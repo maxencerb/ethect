@@ -1,0 +1,312 @@
+---
+title: Address
+description: A 20-byte account address. An Address is a branded string that is always lowercase, so two addresses compare with ===.
+---
+
+A 20-byte account address. An `Address` is a branded string that is always lowercase, so two
+addresses compare with `===`.
+
+```ts {5-6}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const a = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  const b = yield* Address.make("0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266");
+  return {
+    address: a, // "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+    same: a === b, // true
+    display: Address.checksum(a), // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  };
+});
+```
+
+Every method that takes an account takes an `Address.Address`, and every address in a result is
+one. A plain string is a type error: validate it once with [`make`](#make), where it enters
+your program.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`make`](#make) | function | Validates a string and returns an `Address`, as an `Effect`. |
+| [`makeResult`](#makeresult) | function | The same, as a `Result`. |
+| [`isAddress`](#isaddress) | function | Whether a value is a valid address string. |
+| [`checksum`](#checksum) | function | The EIP-55 form of an address, for display. |
+| [`equals`](#equals) | function | Whether two addresses are the same account. |
+| [`zero`](#zero) | constant | The zero address. |
+| [`schema`](#schema) | schema | Decodes an address a person wrote to an `Address`. |
+| [`wireSchema`](#wireschema) | schema | Decodes an address a node or a wallet sent to an `Address`. |
+| [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
+| [`Address`](#address) | type | A validated, lowercase address. |
+| [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
+| [`InvalidAddressError`](#invalidaddresserror) | error | What `make` fails with. |
+
+## Validation
+
+`make`, `makeResult`, `isAddress`, `schema` and `checksumSchema` apply the same rule: 20 bytes
+of hex after `0x`, and a valid EIP-55 checksum when the letters are in mixed case.
+
+| Input | Accepted |
+| --- | --- |
+| `0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266`, all lowercase | yes |
+| `0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266`, all uppercase | yes |
+| `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`, mixed case with a valid checksum | yes |
+| `0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266`, mixed case with a wrong checksum | no |
+| `0x1234`, or 40 hex digits without `0x` | no |
+
+An all-lowercase or all-uppercase string carries no checksum, so there is nothing to check. A
+mixed-case string claims one: a wrong checksum is a mistyped address, and it is refused.
+
+[`wireSchema`](#wireschema) is the exception: it reads what a node sent, in any case, and
+checks no checksum.
+
+## make
+
+Validates a string and returns it as an `Address`, in lowercase.
+
+```ts {6}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const balance = Effect.gen(function* () {
+  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+  return yield* Eth.getBalance(address, "latest");
+});
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`.
+
+A string that is not an address is a failure in the error channel, not an exception. Handle it
+with `Effect.catchTag`.
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+const parse = (input: string) =>
+  Address.make(input).pipe(
+    Effect.catchTag("InvalidAddressError", (error) =>
+      Effect.succeed(`not an address: ${error.value}`),
+    ),
+  );
+
+const result = parse("0x1234"); // succeeds with "not an address: 0x1234"
+```
+
+## makeResult
+
+The same validation as a `Result`, for code that is not inside an `Effect`.
+
+```ts {4}
+import { Result } from "effect";
+import { Address } from "@ethect/core";
+
+const result = Address.makeResult("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const address = Result.isSuccess(result) ? result.success : Address.zero;
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Result<Address.Address, Address.InvalidAddressError>`. `make` is this function
+  lifted into an `Effect`.
+
+## isAddress
+
+Tells whether a value is a valid address string.
+
+```ts {3-4}
+import { Address } from "@ethect/core";
+
+const valid = Address.isAddress("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"); // true
+const typo = Address.isAddress("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266"); // false
+```
+
+- **Parameters:** `u` (`unknown`).
+- **Returns:** `boolean`. As a type guard it narrows to `Hex.Hex`, not to `Address`: the
+  string can still be in mixed case. Use `make` to get an `Address`.
+
+## checksum
+
+Returns the EIP-55 form of an address: the mixed-case form to show to a user.
+
+```ts {6}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+const display = Effect.gen(function* () {
+  const address = yield* Address.make("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
+  return Address.checksum(address); // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+});
+```
+
+- **Parameters:** `address` (`Address.Address`).
+- **Returns:** `Address.ChecksumAddress`. It cannot fail: the address is already validated.
+
+## equals
+
+Tells whether two addresses are the same account.
+
+```ts {7}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+const same = Effect.gen(function* () {
+  const a = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  const b = yield* Address.make("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
+  return Address.equals(a, b); // true
+});
+```
+
+- **Parameters:** `self` (`Address.Address`), then `that` (`Address.Address`).
+- **Returns:** `boolean`. It is `self === that`, as a function.
+
+## zero
+
+The zero address, `0x0000000000000000000000000000000000000000`, as an `Address`.
+
+```ts {3}
+import { Address } from "@ethect/core";
+
+const isUnset = (owner: Address.Address) => owner === Address.zero;
+```
+
+## schema
+
+The schema of an address a person wrote: a form field, a config file, an argument. It decodes
+any valid address to a lowercase `Address`, and encodes an `Address` as that same lowercase
+string.
+
+```ts {4-7}
+import { Schema } from "effect";
+import { Address } from "@ethect/core";
+
+const Approval = Schema.Struct({
+  owner: Address.schema,
+  spender: Address.schema,
+});
+
+const decode = Schema.decodeUnknownEffect(Approval);
+```
+
+- **Type:** `Address.Address`. **Encoded:** a `string`.
+- A mixed-case string with a wrong EIP-55 checksum is refused, as by `make`.
+- A value it refuses fails with a `SchemaError`, not with an `InvalidAddressError`.
+
+## wireSchema
+
+The schema of an address as a node or a wallet sends it: 20 bytes of hex in any case, decoded
+to a lowercase `Address`. The case is not read as a checksum.
+
+```ts {8}
+import { Schema } from "effect";
+import { Address } from "@ethect/core";
+import { BlockId, Method } from "@ethect/core/rpc";
+
+/** Whether an address has code. An Otterscan method, which anvil serves. */
+const hasCode = Method.make<[address: unknown, block: unknown]>()(
+  "ots_hasCode",
+  [Address.wireSchema, BlockId.numberOrTagSchema],
+  Schema.Boolean,
+);
+```
+
+- **Type:** `Address.Address`. **Encoded:** a `string`.
+- Every method of the library uses it for its account params and results. Use it in
+  [your own methods](/rpc/guides/custom-methods/).
+- **Encoding takes a lowercase `Address`** and sends it as it is.
+- A value it refuses, inside a method call, fails with a `CodecError`.
+
+| Decoding | `schema` | `wireSchema` |
+| --- | --- | --- |
+| all lowercase, all uppercase, or a valid checksum | lowercase `Address` | lowercase `Address` |
+| mixed case with a wrong checksum | refused | lowercase `Address` |
+| not 20 bytes of hex | refused | refused |
+
+## checksumSchema
+
+The schema of an address in its EIP-55 form. It decodes any valid address to a
+`ChecksumAddress`, and encodes one back to lowercase.
+
+```ts {4,7-8}
+import { Schema } from "effect";
+import { Address } from "@ethect/core";
+
+const Row = Schema.Struct({ owner: Address.checksumSchema });
+
+const row = Schema.decodeUnknownEffect(Row)({
+  // decodes to "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+  owner: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+});
+```
+
+- **Type:** `Address.ChecksumAddress`. **Encoded:** a `string`.
+
+## Address
+
+The type of a validated address: `Hex.Hex & Brand<"Address">`.
+
+```ts {3}
+import type { Address } from "@ethect/core";
+
+const isOwner = (owner: Address.Address, caller: Address.Address) => owner === caller;
+```
+
+- **Branded.** The brand is what stops a plain string from being passed as an account. You get
+  an `Address` from `make`, `makeResult`, `schema`, `wireSchema`, or the result of a method.
+- **Lowercase.** An address has one form. Two addresses that name the same account are the
+  same string, so `===`, `Set` and the keys of a `Map` work with no helper.
+
+## ChecksumAddress
+
+The type of an address in its EIP-55 form: `Hex.Hex & Brand<"ChecksumAddress">`.
+
+```ts {3-4}
+import { Address } from "@ethect/core";
+
+const label = (address: Address.Address): Address.ChecksumAddress =>
+  Address.checksum(address);
+```
+
+It is for display. It is not an `Address`: keep the `Address` for calls and comparisons, and
+take the checksum when you show it.
+
+## InvalidAddressError
+
+The error `make` and `makeResult` fail with: a string that is not an address, or whose mixed
+case is not a valid EIP-55 checksum.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
+| `value` | `string` | the input |
+| `message` | `string` | which of the two rules failed |
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+// one letter of the checksum is in the wrong case
+const typo = Address.make("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266").pipe(
+  Effect.catchTag("InvalidAddressError", (error) =>
+    Effect.succeed(error.message),
+  ),
+);
+```
+
+The two messages, for the input above and for `0x1234`:
+
+```txt
+Invalid EIP-55 checksum for address 0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+Expected a 0x-prefixed 20-byte hex address, got 0x1234
+```
+
+## Behavior
+
+- **Lowercase in results.** A method returns every address in lowercase, whatever case the
+  node used. Call `checksum` to display one.
+- **No checksum check on results.** An address a node sends in mixed case is not checked
+  against EIP-55: a chain that checksums its own way still decodes.
+- **Lowercase on the wire.** A method sends an address in lowercase.
+  [`Wallet.watchAsset`](/rpc/wallet/watch-asset/) is the exception: its EIP wants the
+  checksummed form, and the method sends it.
+- **The prefix is `0x`.** An uppercase `0X` is refused.

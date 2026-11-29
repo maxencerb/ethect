@@ -1,0 +1,63 @@
+{
+  "name": "ethect-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "ready": "vp check && vp run -r test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
+    "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
+    "dev": "vp run @ethect/docs#dev",
+    "prepare": "vp config"
+  },
+  "devDependencies": {
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "overrides": {
+    "vite": "catalog:",
+    "vitest": "5.1.1"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.4.5",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "catalog": {
+    "@effect/platform-node": "4.1.7",
+    "@effect/vitest": "4.1.7",
+    "@noble/hashes": "^2.4.0",
+    "@types/node": "^26.6.11",
+    "effect": "^4.1.7",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "1.8.0"
+  },
+  "catalogs": {
+    "docs": {
+      "@astrojs/check": "^0.9.10",
+      "@astrojs/starlight": "^0.42.4",
+      "@expressive-code/plugin-collapsible-sections": "^0.44.2",
+      "@fontsource-variable/geist": "^5.3.0",
+      "astro": "^7.3.5",
+      "satteri": "^0.10.3",
+      "starlight-links-validator": "^0.26.0",
+      "typescript": "^6.0.3",
+      "typescript-7": "npm:typescript@^7.0.2",
+      "viem": "^2.58.8",
+      "wrangler": "^4.144.0"
+    },
+    "checkers": {
+      "tsrs": "7.1.0-beta.tsrs4"
+    }
+  }
+}

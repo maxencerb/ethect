@@ -1,0 +1,24 @@
+---
+// Wordmark for the top bar: the site title as text. There is no glyph: the project has no logo.
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="wordmark" aria-label={`${siteTitle} home`}>
+  <span translate="no">{siteTitle}</span>
+</a>
+
+<style>
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: var(--ethect-radius-md);
+    color: var(--ethect-heading);
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+</style>

@@ -1,0 +1,158 @@
+/**
+ * A local anvil node as a scoped resource: started when its layer is built,
+ * and gone, with its files, when the scope closes or the process that started
+ * it dies.
+ */
+import { Context, Data, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
+import type { Duration, Scope } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+/** Where a running anvil listens. */
+export class AnvilNode extends Context.Service<
+  AnvilNode,
+  {
+    /** The HTTP JSON-RPC endpoint, `http://127.0.0.1:<port>`. */
+    readonly httpUrl: string;
+    /** The WebSocket JSON-RPC endpoint, on the same port. */
+    readonly wsUrl: string;
+    /** The path of the IPC socket. */
+    readonly ipcPath: string;
+  }
+>()("@ethect/core/testing/AnvilNode") {}
+
+/** How to start anvil. */
+export interface Options {
+  /** The anvil binary. Defaults to `anvil` on the `PATH`. */
+  readonly binary?: string;
+  /** Extra command line arguments, such as `["--block-time", "1"]` or a fork URL. */
+  readonly args?: ReadonlyArray<string>;
+  /** How long anvil may take to say it listens. Defaults to 10 seconds. */
+  readonly startTimeout?: Duration.Input;
+}
+
+/** Anvil could not be started. `output` is what it printed before giving up. */
+export class AnvilError extends Data.TaggedError("AnvilError")<{
+  readonly message: string;
+  readonly output: string;
+  readonly cause?: unknown;
+}> {}
+
+// Runs anvil under a shell that outlives nothing: it stops anvil and removes
+// the node's directory when it is signalled (the scope closed) or when its
+// stdin reaches end of file (the process holding the other end died, however
+// it died). `$1` is the directory, the rest is the anvil command line.
+const supervisor = `
+dir=$1; shift
+command -v "$1" >/dev/null || exit 127
+exec 3<&0
+"$@" 3<&- &
+anvil=$!
+( cat <&3 >/dev/null 2>&1; kill "$anvil" 2>/dev/null ) &
+watcher=$!
+trap 'kill "$anvil" 2>/dev/null' TERM INT HUP
+wait "$anvil"
+status=$?
+wait "$anvil" 2>/dev/null
+kill "$watcher" 2>/dev/null
+rm -rf "$dir"
+exit "$status"
+`;
+
+const notInstalled = (binary: string) =>
+  `Could not find the anvil binary "${binary}". Install Foundry (https://getfoundry.sh): ` +
+  "curl -L https://foundry.paradigm.xyz | bash && foundryup";
+
+const LISTENING = /^Listening on (.+):(\d+)$/;
+
+// Where to dial a node: where it listens, or the loopback when that is every address.
+const dialable = (host: string) =>
+  host === "0.0.0.0" ? "127.0.0.1" : host === "[::]" ? "[::1]" : host;
+
+/**
+ * Starts anvil on a port the OS assigns and waits until it accepts requests.
+ * Every node has its own port, IPC socket and chain, so nodes never interfere.
+ */
+export const make = (
+  options: Options = {},
+): Effect.Effect<
+  AnvilNode["Service"],
+  AnvilError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const { binary = "anvil", args = [], startTimeout = "10 seconds" } = options;
+    const fs = yield* FileSystem.FileSystem;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const lines: Array<string> = [];
+    const fail = (message: string, cause?: unknown) =>
+      new AnvilError({ message, output: lines.join("\n"), cause });
+
+    // Under /tmp, not the platform's temporary directory: the path of a Unix
+    // socket is limited to about 100 bytes.
+    const directory = yield* fs
+      .makeTempDirectoryScoped({ directory: "/tmp", prefix: "ethect-anvil-" })
+      .pipe(Effect.mapError((cause) => fail("Could not create a directory for anvil", cause)));
+    const ipcPath = `${directory}/anvil.ipc`;
+
+    const handle = yield* spawner
+      .spawn(
+        ChildProcess.make(
+          "sh",
+          ["-c", supervisor, "sh", directory, binary, "--port", "0", "--ipc", ipcPath, ...args],
+          { forceKillAfter: "2 seconds" },
+        ),
+      )
+      .pipe(Effect.mapError((cause) => fail("Could not start a shell to run anvil", cause)));
+
+    // anvil logs every request: its output is read for as long as it runs, and
+    // kept only until it says where it listens.
+    const listening = yield* Deferred.make<string>();
+    yield* handle.all.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.runForEach((line) =>
+        Effect.suspend(() => {
+          if (Deferred.isDoneUnsafe(listening)) return Effect.void;
+          lines.push(line);
+          const match = LISTENING.exec(line);
+          return match === null
+            ? Effect.void
+            : Deferred.succeed(listening, `${dialable(match[1]!)}:${match[2]}`);
+        }),
+      ),
+      Effect.ignore,
+      Effect.forkScoped,
+    );
+
+    const exited = handle.exitCode.pipe(
+      Effect.matchEffect({
+        onFailure: (cause) => Effect.fail(fail("anvil could not be watched", cause)),
+        onSuccess: (code) =>
+          Effect.fail(
+            fail(
+              code === 127
+                ? notInstalled(binary)
+                : `anvil exited with code ${code} before listening`,
+            ),
+          ),
+      }),
+    );
+    const host = yield* Deferred.await(listening).pipe(
+      Effect.raceFirst(exited),
+      Effect.timeoutOrElse({
+        duration: startTimeout,
+        orElse: () => Effect.fail(fail("anvil did not say which port it listens on in time")),
+      }),
+    );
+    return { httpUrl: `http://${host}`, wsUrl: `ws://${host}`, ipcPath };
+  });
+
+/** A layer providing a fresh {@link AnvilNode}. */
+export const layer = (
+  options?: Options,
+): Layer.Layer<
+  AnvilNode,
+  AnvilError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+> => Layer.effect(AnvilNode)(make(options));

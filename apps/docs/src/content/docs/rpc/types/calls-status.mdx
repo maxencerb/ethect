@@ -1,0 +1,74 @@
+---
+title: CallsStatus
+description: The status of a batch of calls, as wallet_getCallsStatus returns it (EIP-5792). A status code, whether the batch ran atomically, and the receipts of its transactions.
+---
+
+The status of a batch of calls, as `wallet_getCallsStatus` returns it (EIP-5792): a status
+code, whether the batch ran atomically, and the receipts of its transactions.
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Wallet } from "@ethect/core/rpc";
+
+const hashes = (id: string) =>
+  Effect.gen(function* () {
+    const status = yield* Wallet.getCallsStatus(id);
+    // status: CallsStatus.CallsStatus
+    return (status.receipts ?? []).map((receipt) => receipt.transactionHash);
+  });
+```
+
+## Schemas
+
+| Schema | Type | Describes | Returned by |
+| --- | --- | --- | --- |
+| `CallsStatus.schema` | `CallsStatus.CallsStatus` | where a batch stands | [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) |
+| `CallsStatus.receiptSchema` | `CallsStatus.Receipt` | the receipt of a transaction that carried calls of the batch | the `receipts` of a status |
+
+## Status fields
+
+`CallsStatus.CallsStatus`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `version` | `string` | as the wallet sends it, such as `"2.0.0"` |
+| `id` | `string` | the id of the batch |
+| `chainId` | `number` | the chain the batch was sent on |
+| `status` | `number` | a code, in the table below |
+| `atomic` | `boolean` | whether the wallet ran the calls atomically |
+| `receipts` | `ReadonlyArray<CallsStatus.Receipt>` (optional) | in the order the transactions were included |
+| `capabilities` | [`WalletCapabilities`](/rpc/types/wallet-capabilities/) (optional) | what the wallet attached to its answer |
+
+## Status codes
+
+| Code | Meaning |
+| --- | --- |
+| `100` | pending |
+| `200` | confirmed |
+| `400` | failed off chain |
+| `500` | reverted |
+| `600` | partly reverted |
+
+## Receipt fields
+
+`CallsStatus.Receipt`, a subset of a [`Receipt`](/rpc/types/receipt/).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `logs` | `ReadonlyArray<{ address: Address, data: Hex, topics: ReadonlyArray<Hash> }>` | only the logs of the batch's own calls |
+| `status` | `"success" \| "reverted"` | |
+| `blockHash` | `Hash` | |
+| `blockNumber` | `bigint` | |
+| `gasUsed` | `bigint` | |
+| `transactionHash` | `Hash` | |
+
+## Behavior
+
+- **Codes come in hundreds.** A more specific code stays in the hundred of its kind. Test the
+  range, such as `status >= 200 && status < 300`, not one value.
+- **`status` twice.** The `status` of the batch is a number. The `status` of a receipt is a
+  name, decoded from `"0x1"` and `"0x0"`.
+- **Receipts are optional.** The key is absent when the wallet leaves it out.
+- **One receipt or several.** When `atomic` is `true`, all the calls may be in one receipt.
+- **A log has three fields.** `address`, `data` and `topics`. The other fields of a
+  [`Log`](/rpc/types/log/) are dropped when a wallet sends them.

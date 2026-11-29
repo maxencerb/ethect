@@ -1,0 +1,161 @@
+---
+title: How it works
+description: Every call ethect makes is a JSON-RPC method sent through a transport. A method is a definition, a transport is a service, and a schema sits on each side of every call.
+---
+
+Every call ethect makes is a JSON-RPC method sent through a transport. Three pieces do that:
+a method is a definition, a transport is a service, and a schema sits on each side of every
+call. Knowing them explains everything else the library does.
+
+| Piece | Lives in | Imported from |
+| --- | --- | --- |
+| the method definitions and the wire types | the [JSON-RPC layer](/rpc/) | `@ethect/core/rpc` |
+| the transports, the errors, the primitives | the base | `@ethect/core` |
+
+The higher-level APIs, when they are written, will be built from the same pieces. Today a
+program calls the definitions directly.
+
+## A method is a definition
+
+A method is a value: a wire name and two schemas. It is also a function, so you call it
+directly.
+
+```ts
+import { Eth } from "@ethect/core/rpc";
+
+Eth.getBalance.method; // "eth_getBalance"
+Eth.getBalance.params; // schema: [address, block?]
+Eth.getBalance.result; // schema: a hex quantity, decoded to bigint
+```
+
+The whole `Eth` namespace is a list of such definitions, one line each. There is no client
+object that holds them, and no method knows about HTTP or WebSocket.
+
+## A call has three steps
+
+```ts
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const balance = Effect.gen(function* () {
+  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  return yield* Eth.getBalance(address, 255n);
+});
+```
+
+| Step | What happens | Can fail with |
+| --- | --- | --- |
+| 1. Encode | the arguments go through the `params` schema: `255n` becomes `"0xff"` | `CodecError` on the params. Nothing is sent. |
+| 2. Request | the transport sends the wire name and the encoded params, and returns the raw `result` | `RpcError`, `TransportError` |
+| 3. Decode | the `result` goes through the `result` schema: `"0x21e19e0c9bab2400000"` becomes a `bigint` | `CodecError` on the result |
+
+What travels is plain JSON-RPC 2.0, with nothing added:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 0,
+  "method": "eth_getBalance",
+  "params": ["0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "0xff"]
+}
+```
+
+## A transport is a service
+
+Step 2 is a call to a service named `Transport`, which has one function.
+
+```ts
+import type { Effect } from "effect";
+import type { Transport } from "@ethect/core";
+
+type Request = (
+  method: string,
+  params: Transport.Params,
+) => Effect.Effect<unknown, Transport.Error>;
+```
+
+A method requires that service, and a transport is a `Layer` that provides it. That is the
+whole link between the two: the type of `Eth.getBalance(…)` says it needs a `Transport`, and
+`Effect.provide(Transport.http(url))` gives it one.
+
+| Because a method only needs the service | You can |
+| --- | --- |
+| it does not depend on a transport | run one program over HTTP, a socket or a wallet |
+| the service is one function | [write a transport](/guides/custom-transports/) in a few lines |
+| a test can provide another | run the program against [`MockProvider`](/reference/testing/mock-provider/) |
+
+Subscriptions use a second service, `Subscriptions`, which only the transports that can push
+provide. A program that subscribes asks for it in its type, so providing HTTP alone to it does
+not compile.
+
+## Schemas on both sides
+
+The same schema decodes what comes in and encodes what goes out, and one definition is used in
+both directions.
+
+```ts {7-9}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+import { MockProvider } from "@ethect/core/testing";
+
+// A mock runs the schemas the other way round:
+// it decodes the params and encodes the result.
+const handler = MockProvider.handler(Eth.getBalance, (address, block) =>
+  Effect.succeed(7n),
+);
+```
+
+| What the schemas give | Where it shows |
+| --- | --- |
+| native types in your code | `bigint` and `number`, never hex strings for numbers |
+| a checked boundary | a node that answers in another shape is a `CodecError`, not a wrong value later |
+| typed mocks | a handler receives decoded arguments and returns a decoded result |
+| tolerance | fields a chain adds are dropped, fields a client omits are optional |
+
+See [Values on the wire](/rpc/guides/values/) for the conventions.
+
+## Errors are part of the result
+
+Each step fails with a value, never an exception, and the three kinds stay apart: the node said
+no (`RpcError`), nobody answered (`TransportError`), or the data is not what was promised
+(`CodecError`). A program's type lists the ones it has not handled.
+
+See [Errors](/guides/errors/).
+
+## Definitions shake out of a bundle
+
+Because a definition is a pure value, a bundler can drop the ones a program does not call.
+Naming a namespace does not keep it whole.
+
+```ts
+// with Rolldown, a program that calls Eth.getBalance bundles that one definition
+import { Eth } from "@ethect/core/rpc";
+```
+
+The sizes, and what esbuild does instead, are on the
+[Installation](/getting-started/installation/#bundle-size) page.
+
+## Why its own JSON-RPC layer
+
+Effect has an RPC module, and ethect does not use it at run time. Three behaviours of its
+client, observed with `effect` 4.1.7 against anvil 1.9.0, do not fit Ethereum nodes:
+
+- **Tracing fields in the request.** The default client adds `traceId`, `spanId` and `sampled`
+  to the request, and anvil answers `-32600` to any field it does not know.
+- **A schema mismatch is a defect.** A result of another shape kills the fiber instead of
+  failing the call, which leaves nothing to catch.
+- **Its own keep-alive.** Over a socket it sends a ping method nodes do not answer, and the
+  connection closes.
+
+ethect keeps what Effect does well underneath: `HttpClient` for requests, `Socket` for
+connections, `Schema` for the boundary, `Stream` for subscriptions, `Layer` for wiring.
+
+## Next steps
+
+- [The JSON-RPC layer](/rpc/): the definitions, by namespace.
+- [Values on the wire](/rpc/guides/values/): how each kind of value is typed.
+- [Connection lifecycle](/concepts/connection-lifecycle/): what a socket transport does over
+  time.
+- [`Method`](/rpc/method/): the definition type and its three constructors.
+- [`Transport`](/reference/transport/): the two services.

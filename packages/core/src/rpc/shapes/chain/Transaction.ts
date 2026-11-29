@@ -1,0 +1,176 @@
+/**
+ * Transactions as a node returns them: signed, with their place in the chain
+ * (`null` while pending). {@link schema} is the union of every type; `type`
+ * tells them apart.
+ */
+import { Effect, Option, Schema, Struct } from "effect";
+import * as AccessList from "./AccessList.ts";
+import * as Address from "../../../primitives/Address.ts";
+import * as Authorization from "./Authorization.ts";
+import * as Hash from "../../../primitives/Hash.ts";
+import * as Hex from "../../../primitives/Hex.ts";
+import { emptyIfAbsent, named, nullish } from "../../../internal/schema.ts";
+import * as Quantity from "../../../primitives/Quantity.ts";
+
+const types = {
+  "0x0": "legacy",
+  "0x1": "eip2930",
+  "0x2": "eip1559",
+  "0x3": "eip4844",
+  "0x4": "eip7702",
+} as const;
+
+/** Transaction types by the name of the EIP that introduced them. */
+export const typeSchema = named(types);
+export type Type = typeof typeSchema.Type;
+
+const knownType = Schema.decodeUnknownOption(typeSchema);
+
+/** The raw type byte of a transaction type this library has no name for. */
+export const unknownTypeSchema = Hex.schema.check(
+  Schema.makeFilter((type) => Option.isNone(knownType(type)), {
+    expected: "an unknown transaction type",
+  }),
+);
+
+/** A transaction type by name, or the raw type byte of one this library does not know. */
+export const anyTypeSchema = Schema.Union([typeSchema, unknownTypeSchema]);
+
+const typed = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
+  named({ [wire]: name } as { readonly [W in Wire]: Name });
+
+// What every transaction has, whatever its type.
+const base = {
+  hash: Hash.schema,
+  from: Address.wireSchema,
+  to: Schema.NullOr(Address.wireSchema),
+  nonce: Quantity.numberSchema,
+  gas: Quantity.schema,
+  value: Quantity.schema,
+  input: Hex.schema,
+  blockHash: Schema.NullOr(Hash.schema),
+  blockNumber: Schema.NullOr(Quantity.schema),
+  blockTimestamp: nullish(Quantity.schema),
+  transactionIndex: Schema.NullOr(Quantity.numberSchema),
+  r: Hex.schema,
+  s: Hex.schema,
+  v: nullish(Quantity.schema),
+};
+
+// EIP-2718 typed transactions sign a parity bit and name their chain.
+const envelope = {
+  chainId: Quantity.numberSchema,
+  yParity: nullish(Quantity.numberSchema),
+  // zkSync leaves the list out of a transaction that has none.
+  accessList: emptyIfAbsent(AccessList.entrySchema),
+};
+
+const fees = {
+  maxFeePerGas: Quantity.schema,
+  maxPriorityFeePerGas: Quantity.schema,
+  // The price actually paid, once mined; nodes fill it in.
+  gasPrice: nullish(Quantity.schema),
+};
+
+/**
+ * A transaction from before typed transactions. Unprotected ones have no
+ * `chainId`, and a node that predates types, or keeps to their absence as
+ * zkSync does, sends no `type`: it is read as `legacy`.
+ */
+export const legacySchema = Schema.Struct({
+  ...base,
+  type: typed("0x0", "legacy").pipe(Schema.withDecodingDefaultKey(Effect.succeed("0x0"))),
+  gasPrice: Quantity.schema,
+  chainId: nullish(Quantity.numberSchema),
+});
+export type Legacy = typeof legacySchema.Type;
+
+/** An EIP-2930 transaction: a gas price and an access list. */
+export const eip2930Schema = Schema.Struct({
+  ...base,
+  ...envelope,
+  type: typed("0x1", "eip2930"),
+  gasPrice: Quantity.schema,
+});
+export type Eip2930 = typeof eip2930Schema.Type;
+
+/** An EIP-1559 transaction: a fee cap and a priority fee. */
+export const eip1559Schema = Schema.Struct({
+  ...base,
+  ...envelope,
+  ...fees,
+  type: typed("0x2", "eip1559"),
+});
+export type Eip1559 = typeof eip1559Schema.Type;
+
+/** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
+export const eip4844Schema = Schema.Struct({
+  ...base,
+  ...envelope,
+  ...fees,
+  type: typed("0x3", "eip4844"),
+  to: Address.wireSchema,
+  maxFeePerBlobGas: Quantity.schema,
+  blobVersionedHashes: Schema.Array(Hash.schema),
+});
+export type Eip4844 = typeof eip4844Schema.Type;
+
+/** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
+export const eip7702Schema = Schema.Struct({
+  ...base,
+  ...envelope,
+  ...fees,
+  type: typed("0x4", "eip7702"),
+  to: Address.wireSchema,
+  authorizationList: Authorization.listSchema,
+});
+export type Eip7702 = typeof eip7702Schema.Type;
+
+/**
+ * A transaction of a type this library does not know, such as an L2's deposit
+ * transaction. `type` is the raw type byte; extend the schema to read the
+ * fields that chain adds. Not all of them are signed: zkSync's transactions
+ * from L1 have no `r` and `s`.
+ */
+export const unknownSchema = Schema.Struct({
+  ...base,
+  r: nullish(Hex.schema),
+  s: nullish(Hex.schema),
+  type: unknownTypeSchema,
+});
+export type Unknown = typeof unknownSchema.Type;
+
+/** Any transaction. */
+export const schema = Schema.Union([
+  legacySchema,
+  eip2930Schema,
+  eip1559Schema,
+  eip4844Schema,
+  eip7702Schema,
+  unknownSchema,
+]);
+export type Transaction = typeof schema.Type;
+
+// What a transaction gains by being signed and mined.
+const signed = [
+  "hash",
+  "from",
+  "blockHash",
+  "blockNumber",
+  "blockTimestamp",
+  "transactionIndex",
+  "r",
+  "s",
+  "v",
+] as const;
+const signedTyped = [...signed, "yParity"] as const;
+
+/** Any transaction before it is signed, as `eth_fillTransaction` returns it. */
+export const unsignedSchema = Schema.Union([
+  legacySchema.mapFields(Struct.omit(signed)),
+  eip2930Schema.mapFields(Struct.omit(signedTyped)),
+  eip1559Schema.mapFields(Struct.omit(signedTyped)),
+  eip4844Schema.mapFields(Struct.omit(signedTyped)),
+  eip7702Schema.mapFields(Struct.omit(signedTyped)),
+]);
+export type Unsigned = typeof unsignedSchema.Type;

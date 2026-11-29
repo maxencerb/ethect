@@ -1,0 +1,40 @@
+/** Transaction receipts: what executing a transaction did. */
+import { Schema } from "effect";
+import * as Address from "../../../primitives/Address.ts";
+import * as Hash from "../../../primitives/Hash.ts";
+import * as Hex from "../../../primitives/Hex.ts";
+import { named, nullish } from "../../../internal/schema.ts";
+import * as Log from "./Log.ts";
+import * as Quantity from "../../../primitives/Quantity.ts";
+import * as Transaction from "./Transaction.ts";
+
+/** Whether the transaction's execution succeeded or reverted. */
+export const statusSchema = named({ "0x1": "success", "0x0": "reverted" });
+export type Status = typeof statusSchema.Type;
+
+/**
+ * A receipt. `status` is absent before Byzantium, where `root` is the state
+ * root instead; `contractAddress` is set when the transaction created a
+ * contract. `effectiveGasPrice` is absent from nodes that predate London, and
+ * from zkSync when it has none to report.
+ */
+export const schema = Schema.Struct({
+  type: nullish(Transaction.anyTypeSchema),
+  status: nullish(statusSchema),
+  root: nullish(Hash.schema),
+  transactionHash: Hash.schema,
+  transactionIndex: Quantity.numberSchema,
+  blockHash: Hash.schema,
+  blockNumber: Quantity.schema,
+  from: Address.wireSchema,
+  to: Schema.NullOr(Address.wireSchema),
+  contractAddress: nullish(Address.wireSchema),
+  cumulativeGasUsed: Quantity.schema,
+  gasUsed: Quantity.schema,
+  effectiveGasPrice: nullish(Quantity.schema),
+  blobGasUsed: nullish(Quantity.schema),
+  blobGasPrice: nullish(Quantity.schema),
+  logs: Schema.Array(Log.schema),
+  logsBloom: Hex.schema,
+});
+export type Receipt = typeof schema.Type;

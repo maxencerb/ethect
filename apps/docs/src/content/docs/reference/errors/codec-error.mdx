@@ -1,0 +1,64 @@
+---
+title: CodecError
+description: A value that does not match its method's schema. Params that cannot be encoded, in which case nothing was sent, or a result the node sent in an unexpected shape.
+---
+
+A value that does not match its method's schema: params that cannot be encoded, in which case
+nothing was sent, or a result the node sent in an unexpected shape.
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+// A block count must be a non-negative integer.
+const history = Eth.feeHistory(-1, "latest", []).pipe(
+  Effect.catchTag("CodecError", (error) =>
+    Effect.succeed(`${error.method}: bad ${error.on}`), // "eth_feeHistory: bad params"
+  ),
+);
+```
+
+## Properties
+
+| Property | Type | Holds |
+| --- | --- | --- |
+| `_tag` | `"CodecError"` | the tag `Effect.catchTag` matches |
+| `method` | `string` | the wire name of the method |
+| `on` | `"params" \| "result"` | which side failed |
+| `cause` | `Schema.SchemaError` | the schema failure, with the path of the value that did not fit |
+| `message` | `string` | `Invalid params for eth_feeHistory: …`, built from the three above |
+
+The message of the example above, as it prints:
+
+```txt
+Invalid params for eth_feeHistory: Expected a value between 0 and 9007199254740991
+  at [0]
+```
+
+## When it is raised
+
+| `on` | Cause | Was anything sent? |
+| --- | --- | --- |
+| `"params"` | an argument is outside what its schema allows: a negative quantity, a `number` that is not a safe integer, hex of the wrong length | no |
+| `"result"` | the node answered, and the answer does not have the shape the method promises | yes, and the node executed the call |
+
+TypeScript catches most wrong arguments first. A `CodecError` on params is for what types
+cannot express, such as the sign of a `bigint`.
+
+## Behavior
+
+- **Unknown fields are not an error.** A result with extra fields decodes, and the extra fields
+  are dropped. Only a missing or mistyped field fails.
+- **A result error is often a chain difference.** A chain whose blocks or transactions lack a
+  field the schema requires fails here. Define the method again with a schema of that chain:
+  see [Custom methods](/rpc/guides/custom-methods/).
+- **Subscriptions and events too.** An item pushed by a subscription that does not fit fails
+  the stream with a `CodecError` whose `method` is `eth_subscribe`. A payload of an
+  [`Eip1193`](/reference/eip1193/) event stream that does not fit fails it with the event name
+  as `method`.
+
+## Types
+
+| Type | Is |
+| --- | --- |
+| `CodecError.CodecError` | the error class |

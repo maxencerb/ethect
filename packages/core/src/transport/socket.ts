@@ -1,0 +1,250 @@
+import {
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  PubSub,
+  Schedule,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import * as Socket from "effect/socket/Socket";
+import { TransportError } from "../errors/TransportError.ts";
+import type { Framing } from "./framing.ts";
+import * as JsonRpc from "./jsonRpc.ts";
+import { type Error, Subscriptions, Transport } from "./service.ts";
+import * as SubscriptionsOver from "./subscriptions.ts";
+
+/** How a socket transport behaves over the life of its connection. */
+export interface Options {
+  /**
+   * The pauses between attempts to connect, after one fails or a connection
+   * ends within 5 seconds of opening. Defaults to an exponential backoff
+   * capped at 5 seconds, forever. A connection that lasted longer is replaced
+   * at once, and the schedule starts over. When the schedule ends, the
+   * transport gives up: calls and subscriptions fail from then on.
+   */
+  readonly reconnect?: Schedule.Schedule<unknown, TransportError>;
+  /**
+   * Calls `net_version` this often to keep the connection open, and reconnects
+   * when the node does not answer before the next one is due.
+   */
+  readonly keepAlive?: Duration.Input | false;
+}
+
+const defaultReconnect = Schedule.min([Schedule.exponential(500, 1.5), Schedule.spaced(5000)]);
+
+// How long a connection has to last to count as one that worked. Replacing
+// those at once, and only those, bounds how fast a node that accepts
+// connections and drops them can be dialled.
+const settledAfter = Duration.toMillis(Duration.seconds(5));
+
+/**
+ * Where the connection stands: the one thing calls and subscriptions look at.
+ *
+ * - `Connecting`: an attempt is under way. Calls wait for it.
+ * - `Connected`: calls go out on connection number `connection`, open `since`.
+ * - `Down`: the last attempt failed and the next is scheduled. Calls fail.
+ * - `Abandoned`: the schedule has ended. Calls and subscriptions fail.
+ */
+type State =
+  | { readonly _tag: "Connecting" }
+  | { readonly _tag: "Connected"; readonly connection: number; readonly since: number }
+  | { readonly _tag: "Down" | "Abandoned"; readonly error: TransportError };
+
+const unreachable = (cause: unknown) =>
+  new TransportError({
+    reason: { _tag: "Unreachable" },
+    message: "The node cannot be reached",
+    cause,
+  });
+
+const connectionLost = (cause?: unknown) =>
+  new TransportError({
+    reason: { _tag: "ConnectionLost" },
+    message: "The socket closed before the node answered",
+    cause,
+  });
+
+/**
+ * A transport over the `Socket` in context: one connection, shared by every
+ * call and subscription, reopened when it ends.
+ *
+ * - A call in flight when the connection ends fails with `ConnectionLost`.
+ * - A call made while the node cannot be reached fails with `Unreachable`.
+ * - Subscriptions wait for a connection, and survive losing one: each is
+ *   issued again on the next.
+ */
+export const layer = (
+  framing: Framing,
+  options: Options = {},
+): Layer.Layer<Transport | Subscriptions, never, Socket.Socket> =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const socket = yield* Socket.Socket;
+      const scope = yield* Effect.scope;
+      const writer = yield* socket.writer;
+
+      const state = yield* SubscriptionRef.make<State>({ _tag: "Connecting" });
+      const pending = new Map<string, Deferred.Deferred<unknown, Error>>();
+      const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
+      let nextId = 0;
+      let connections = 0;
+
+      const failPending = (error: TransportError) =>
+        Effect.sync(() => {
+          const calls = Array.from(pending.values());
+          pending.clear();
+          for (const call of calls) Deferred.doneUnsafe(call, Exit.fail(error));
+        });
+
+      // Ids are compared as text: a node may echo a number as a string.
+      const complete = (id: unknown, outcome: JsonRpc.Outcome) =>
+        Effect.suspend(() => {
+          const key = String(id);
+          const call = pending.get(key);
+          if (call === undefined) return Effect.void;
+          pending.delete(key);
+          return Deferred.done(call, outcome);
+        });
+
+      const dispatch = (raw: unknown) => {
+        const message = JsonRpc.read(raw);
+        switch (message._tag) {
+          case "Notification":
+            return PubSub.publish(items, message);
+          case "Unreadable":
+            return complete(message.id, Exit.fail(JsonRpc.malformed(raw)));
+          case "Answer": {
+            // The error for a request the node could not read names no
+            // request: with one call waiting, that call is the one.
+            const unnamed = Exit.isFailure(message.outcome) && pending.size === 1;
+            return complete(
+              message.id ?? (unnamed ? pending.keys().next().value : undefined),
+              message.outcome,
+            );
+          }
+        }
+      };
+
+      const request: Transport["Service"]["request"] = (method, params) =>
+        Effect.suspend(() => {
+          const current = SubscriptionRef.getUnsafe(state);
+          if ("error" in current) return Effect.fail(current.error);
+          const id = nextId++;
+          const key = String(id);
+          const call = Deferred.makeUnsafe<unknown, Error>();
+          pending.set(key, call);
+          const send = JsonRpc.stringify(JsonRpc.request(id, method, params)).pipe(
+            Effect.flatMap((text) =>
+              Effect.mapError(writer.write(text + framing.terminator), connectionLost),
+            ),
+            Effect.andThen(Effect.never),
+          );
+          // The write waits for a connection; a failed attempt fails the call.
+          return Effect.raceFirst(Deferred.await(call), send).pipe(
+            Effect.ensuring(Effect.sync(() => pending.delete(key))),
+          );
+        });
+
+      const keepAlive =
+        options.keepAlive === undefined || options.keepAlive === false
+          ? Effect.never
+          : request("net_version", []).pipe(
+              // any answer shows the node is there, an error included
+              Effect.catchTag("RpcError", () => Effect.void),
+              Effect.timeoutOrElse({
+                duration: options.keepAlive,
+                orElse: () => Effect.fail(connectionLost("The keep-alive call was not answered")),
+              }),
+              Effect.delay(options.keepAlive),
+              Effect.forever,
+            );
+
+      // One connection, from open to close. It only ever fails: with why it
+      // could not be opened, or why it ended. Text that is not JSON ends it,
+      // since nothing after it can be trusted to be a whole message.
+      const connection = Effect.gen(function* () {
+        const reader = yield* Effect.mapError(socket.reader, unreachable);
+        const since = yield* Clock.currentTimeMillis;
+        yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
+        const split = framing.splitter();
+        const read = Effect.gen(function* () {
+          while (true) {
+            for (const chunk of yield* Effect.mapError(reader.pull, connectionLost)) {
+              for (const text of split(chunk)) {
+                const messages = yield* JsonRpc.parse(text);
+                for (const message of Array.isArray(messages) ? messages : [messages]) {
+                  yield* dispatch(message);
+                }
+              }
+            }
+          }
+        });
+        return yield* Effect.raceFirst(read, keepAlive);
+      }).pipe(
+        Effect.scoped,
+        // A socket can also die: its constructor throws on a URL it cannot use.
+        Effect.catchDefect((defect) => Effect.fail(unreachable(defect))),
+      );
+
+      // Every end of a connection is a failure for the schedule to pace,
+      // except that of a connection that had settled, which is replaced at
+      // once under a schedule that starts over. Calls are failed after the
+      // socket is closed, so none slips onto a connection nobody reads.
+      const attempt = Effect.catch(connection, (error) =>
+        Effect.gen(function* () {
+          const ended = SubscriptionRef.getUnsafe(state);
+          const settled =
+            ended._tag === "Connected" &&
+            (yield* Clock.currentTimeMillis) - ended.since >= settledAfter;
+          // What the calls in flight are told is why the connection ended;
+          // those made until the next one opens, that there is none.
+          const down = error.reason._tag === "Unreachable" ? error : unreachable(error);
+          yield* SubscriptionRef.set(
+            state,
+            settled ? { _tag: "Connecting" } : { _tag: "Down", error: down },
+          );
+          yield* failPending(error);
+          if (!settled) return yield* Effect.fail(down);
+        }),
+      );
+
+      yield* attempt.pipe(
+        Effect.retry(options.reconnect ?? defaultReconnect),
+        Effect.forever,
+        Effect.catch((error) =>
+          Effect.andThen(
+            SubscriptionRef.set(state, { _tag: "Abandoned", error }),
+            failPending(error),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+
+      return Context.make(Transport, { request }).pipe(
+        Context.add(
+          Subscriptions,
+          SubscriptionsOver.make({
+            request,
+            items,
+            scope,
+            isLive: (connection) => {
+              const current = SubscriptionRef.getUnsafe(state);
+              return current._tag === "Connected" && current.connection === connection;
+            },
+            connections: SubscriptionRef.changes(state).pipe(
+              Stream.mapEffect((current) =>
+                current._tag === "Abandoned" ? Effect.fail(current.error) : Effect.succeed(current),
+              ),
+              Stream.filter((current) => current._tag === "Connected"),
+              Stream.map((current) => current.connection),
+            ),
+          }),
+        ),
+      );
+    }),
+  );

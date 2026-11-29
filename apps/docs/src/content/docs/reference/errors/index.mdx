@@ -1,0 +1,87 @@
+---
+title: Errors
+description: The three tagged errors a call can fail with. RpcError when the node answered with an error, TransportError when no answer came back, CodecError when a value does not match its schema.
+---
+
+A call fails with one of three tagged errors: `RpcError` when the node answered with an error,
+`TransportError` when no answer came back, `CodecError` when a value does not match its schema.
+They are values in the error channel of the `Effect`. Nothing throws.
+
+```ts {6-10}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const head = Eth.blockNumber().pipe(
+  Effect.map((number) => `block ${number}`),
+  Effect.catchTags({
+    RpcError: (error) => Effect.succeed(`the node refused: ${error.code}`),
+    TransportError: (error) => Effect.succeed(`no answer: ${error.reason._tag}`),
+    CodecError: (error) => Effect.succeed(`unexpected ${error.on}`),
+  }),
+);
+// Effect<string, never, Transport>
+```
+
+## The three errors
+
+| Error | Raised when | Tells you |
+| --- | --- | --- |
+| [`RpcError`](/reference/errors/rpc-error/) | the node or wallet answered with a JSON-RPC error | `code`, `message`, `data`, and a `reason` such as `ExecutionReverted` or `UserRejectedRequest` |
+| [`TransportError`](/reference/errors/transport-error/) | no JSON-RPC answer came back | a `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`, `MalformedResponse` or `Unserializable` |
+| [`CodecError`](/reference/errors/codec-error/) | the params could not be encoded, or the result has another shape | the `method`, whether it failed `on` the `"params"` or the `"result"`, and the schema error |
+
+Their union is [`Method.Error`](/rpc/method/#types), the error type of every method and
+every subscription.
+
+## Which one, and what to do
+
+| Situation | Error | Reason | Usual response |
+| --- | --- | --- | --- |
+| a call or an estimate reverted | `RpcError` | `ExecutionReverted` | read `reason.data` |
+| the user closed the wallet prompt | `RpcError` | `UserRejectedRequest` | carry on without the result |
+| the node does not serve the method | `RpcError` | `MethodNotFound`, `MethodNotSupported` or `UnsupportedMethod` | fall back to another method |
+| the node rate-limits | `RpcError` | `LimitExceeded` | wait and retry |
+| the node is down or the URL is wrong | `TransportError` | `Unreachable` | retry, or use another endpoint |
+| a proxy answered with an error page | `TransportError` | `HttpStatus` | read `reason.status` |
+| the socket closed mid-call | `TransportError` | `ConnectionLost` | repeat the call if it is safe to |
+| an argument is out of range | `CodecError` | `on: "params"` | fix the argument: nothing was sent |
+| the chain answers in another shape | `CodecError` | `on: "result"` | [define the method](/rpc/guides/custom-methods/) with a schema of that shape |
+
+The [Errors guide](/guides/errors/) shows each of these with code.
+
+## Catching
+
+Four functions of Effect cover most handling. Each removes what it handles from the error
+type.
+
+| Function | Handles |
+| --- | --- |
+| `Effect.catchTag("RpcError", handler)` | one of the three errors |
+| `Effect.catchTags({ RpcError, TransportError, CodecError })` | several of them, one handler each |
+| `Effect.catchReason("RpcError", "ExecutionReverted", handler)` | one reason of an error. The handler receives the reason. |
+| `Effect.catchReasons("RpcError", { MethodNotFound, LimitExceeded })` | several reasons of an error |
+
+```ts {7-9}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const result = Effect.gen(function* () {
+  const to = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+  return yield* Eth.call({ to }, "latest").pipe(
+    Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
+      Effect.succeed(reason.data ?? "0x"),
+    ),
+  );
+});
+```
+
+## Other tagged errors
+
+Three more errors exist outside the call path. They never come out of a method.
+
+| Error | Raised by | When |
+| --- | --- | --- |
+| `Address.InvalidAddressError` | [`Address.make`](/reference/primitives/address/#make) | the string is not an address, or its checksum is wrong |
+| `Hex.InvalidHexError` | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
+| `AnvilNode.AnvilError` | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |

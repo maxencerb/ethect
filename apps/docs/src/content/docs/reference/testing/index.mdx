@@ -1,0 +1,39 @@
+---
+title: Testing
+description: The @ethect/core/testing entry point. AnvilNode starts a real local node per test, and MockProvider is a wallet or node double that answers from typed handlers.
+---
+
+`@ethect/core/testing` holds what the library tests itself with: `AnvilNode` starts a real
+local node per test, and `MockProvider` is a wallet or node double that answers from typed
+handlers.
+
+```ts
+import { AnvilNode, MockProvider } from "@ethect/core/testing";
+```
+
+| Export | Is | Use it to |
+| --- | --- | --- |
+| [`AnvilNode`](/reference/testing/anvil-node/) | a scoped anvil process with its own port, IPC socket and chain | run a program against a real node, over any transport |
+| [`MockProvider`](/reference/testing/mock-provider/) | an EIP-1193 provider that answers from handlers | test wallet flows, refusals and anything a node cannot be made to do |
+
+## Which one
+
+| You want to test | Use |
+| --- | --- |
+| reads, transactions, logs, subscriptions, state set up with [`Anvil`](/rpc/anvil/) methods | `AnvilNode` |
+| a wallet prompt the user accepts or refuses | `MockProvider` |
+| a method anvil does not serve, or an answer of a precise shape | `MockProvider` |
+| the exact request your code sends | `MockProvider`, through its `requests` |
+| provider events: `accountsChanged`, `chainChanged` | `MockProvider`, through `emit` |
+
+## Requirements
+
+| | Needs |
+| --- | --- |
+| `AnvilNode` | [Foundry](https://getfoundry.sh) on the `PATH`, a POSIX shell and `/tmp`, so it does not run on Windows. From Effect: a `ChildProcessSpawner` and a `FileSystem`, which `NodeServices.layer` of `@effect/platform-node` provides. |
+| `MockProvider` | nothing. It runs wherever the library does. |
+
+The entry point is separate from `@ethect/core` so that an application bundle never contains
+it.
+
+The [Testing guide](/guides/testing/) builds a test file with each.

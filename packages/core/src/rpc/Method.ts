@@ -1,0 +1,125 @@
+/**
+ * Typed JSON-RPC method definitions.
+ *
+ * A {@link Method} is the wire name of a method with the schemas of its params
+ * and result, and is itself the function that calls it: `Eth.getBalance(address,
+ * "latest")` is an `Effect` that needs a `Transport`. The definition is written
+ * once and works over every transport.
+ */
+import { Effect, Schema } from "effect";
+import type { CodecError } from "../errors/CodecError.ts";
+import {
+  type Codec,
+  decodeResult,
+  encodeParams,
+  type Ordered,
+  positional,
+} from "../internal/codec.ts";
+import type { Matching, Named, Unnamed } from "../internal/names.ts";
+import * as Internal from "../internal/overload.ts";
+import type { Overloaded } from "../internal/overload.ts";
+import * as Service from "../transport/service.ts";
+
+/** What calling a method can fail with. */
+export type Error = Service.Error | CodecError;
+
+/** The arguments of a call: the positional params spread out, or the one by-name object. */
+export type Args<Params extends Codec> =
+  Params["Type"] extends ReadonlyArray<unknown> ? Params["Type"] : [params: Params["Type"]];
+
+/**
+ * A JSON-RPC method.
+ *
+ * - `method`: its name on the wire.
+ * - `params`: the schema of the request's `params`, a tuple for positional
+ *   params or a struct for the few methods that take them by name.
+ * - `result`: the schema of the response's `result`.
+ *
+ * `Names` holds the names of its positional params, where its definition
+ * gives them: they are what a call shows for its arguments.
+ */
+export interface Method<
+  Name extends string,
+  Params extends Codec,
+  Result extends Codec,
+  Names extends ReadonlyArray<unknown> = Unnamed,
+> {
+  (...args: Named<Args<Params>, Names>): Effect.Effect<Result["Type"], Error, Service.Transport>;
+  readonly method: Name;
+  readonly params: Params;
+  readonly result: Result;
+}
+
+/** Any method, whatever its schemas. */
+export type Any = Method<string, any, any, any>;
+
+const define = <Name extends string, Params extends Codec, Result extends Codec>(
+  method: Name,
+  params: Params,
+  result: Result,
+  encode: (args: ReadonlyArray<unknown>) => Effect.Effect<Params["Encoded"], CodecError>,
+): Method<Name, Params, Result> => {
+  const decode = decodeResult(method, result);
+  const call = (...args: ReadonlyArray<unknown>) =>
+    Service.Transport.use((transport) =>
+      encode(args).pipe(
+        Effect.flatMap((params) => transport.request(method, params)),
+        Effect.flatMap(decode),
+      ),
+    ).pipe(Effect.withSpan(method, { kind: "client" }));
+  return Object.assign(call, { method, params, result }) as Method<Name, Params, Result>;
+};
+
+/**
+ * Defines a method with positional params. Optional ones come last.
+ *
+ * The type argument names the params, in a tuple whose labels are the names
+ * and whose types are not read: the schemas give them. An optional param has
+ * an optional name. Without names, the method takes the same arguments.
+ *
+ * ```ts
+ * const getBalance = Method.make<[address: unknown, block: unknown]>()(
+ *   "eth_getBalance",
+ *   [Address.wireSchema, BlockId.schema],
+ *   Quantity.schema,
+ * )
+ * // getBalance(address, block)
+ * ```
+ */
+export const make =
+  <Names extends ReadonlyArray<unknown> = Unnamed>() =>
+  <const Name extends string, const Params extends ReadonlyArray<Codec>, Result extends Codec>(
+    method: Name,
+    params: Params & Ordered<Params> & Matching<Schema.Tuple<Params>["Type"], Names>,
+    result: Result,
+  ): Method<Name, Schema.Tuple<Params>, Result, Names> => {
+    const { schema, encode } = positional(method, params);
+    return define(method, schema as Codec, result, encode) as Method<Name, any, Result, Names>;
+  };
+
+/**
+ * Defines a method whose params are one object sent by name, such as
+ * `wallet_watchAsset`. The type argument names that object, as it names the
+ * params of {@link make}; without it, the argument is `params`.
+ */
+export const makeByName =
+  <Names extends ReadonlyArray<unknown> = Unnamed>() =>
+  <const Name extends string, Params extends Codec, Result extends Codec>(
+    method: Name,
+    params: Params & Matching<[Params["Type"]], Names>,
+    result: Result,
+  ): Method<Name, Params, Result, Names> => {
+    const schema: Params = params;
+    const encode = encodeParams(method, schema);
+    const call = define(method, schema, result, ([params]) => encode(params));
+    return call as Method<Name, Params, Result, Names>;
+  };
+
+/**
+ * One method whose result depends on its params, such as a block asked for
+ * with its transactions as hashes or in full. Each variant is a definition of
+ * its own; a call goes to the first one whose params accept the arguments.
+ */
+export const overload = <const Variants extends readonly [Any, ...Array<Any>]>(
+  ...variants: Variants
+): Overloaded<Variants, "method"> => Internal.overload(variants, "method");

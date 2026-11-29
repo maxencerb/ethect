@@ -1,0 +1,4 @@
+// a transaction of zkSync's own type, 0x71
+// recorded from zkSync/v2.0 on 2026-11-28
+>> {"jsonrpc":"2.0","id":1,"method":"eth_getTransactionByHash","params":["0x942ba8d2e2f2862eef77fda56b80ca4e52541bdacc72924deb91f3f4f020d4ff"]}
+<< {"jsonrpc":"2.0","id":1,"result":{"blockHash":"0x7be8e2d521712430619a1ce29fc9472f2ef636c92f7212e7e37e2e3d1bf57d1a","blockNumber":"0x45bfa55","chainId":"0x144","from":"0xe1e6ea0bb9d542eb548fffc494bf966aaa0b2c16","gas":"0x2b314","gasPrice":"0x2b275d0","hash":"0x942ba8d2e2f2862eef77fda56b80ca4e52541bdacc72924deb91f3f4f020d4ff","input":"0x","maxFeePerGas":"0x2b275d0","maxPriorityFeePerGas":"0x2b275d0","nonce":"0x17c95","r":"0x81467fdf98c0e1212790eb6309f8b4f0bd4e60d15c49b6052ad29a548c0e7499","s":"0x5857b077fac8ff31bc934c8c436deb29454d065724e48c2af8a7c3170c1163e9","to":"0xe1e6ea0bb9d542eb548fffc494bf966aaa0b2c16","transactionIndex":"0x0","type":"0x71","v":"0x1","value":"0x1","yParity":"0x1"}}

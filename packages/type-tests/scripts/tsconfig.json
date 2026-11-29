@@ -1,0 +1,7 @@
+{
+  // scripts/matrix.ts runs on Node, which strips its types; this project only exists so that it
+  // is type-checked with Node's types.
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": { "strict": true, "types": ["node"] },
+  "include": ["."]
+}

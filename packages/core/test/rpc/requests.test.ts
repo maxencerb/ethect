@@ -1,0 +1,159 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Layer, Schema } from "effect";
+import { Address, type Hex, Quantity, Transport } from "../../src/index.ts";
+import { Anvil, Eth, Method, type StateOverride, Subscription, Wallet } from "../../src/rpc.ts";
+import { word } from "../harness/contract.ts";
+import * as Fixtures from "../harness/fixtures.ts";
+
+const account = Address.zero;
+const checksummed = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+
+/** A node that records the calls it gets and answers each with `answer`. */
+const recording = (answer: unknown = "0x") => {
+  const calls: Array<{ readonly method: string; readonly params: Transport.Params }> = [];
+  const layer = Layer.succeed(Transport.Transport)({
+    request: (method, params) => Effect.sync(() => (calls.push({ method, params }), answer)),
+  });
+  return { calls, run: Effect.provide(layer) };
+};
+
+/** The failure of a call that must not reach the node. */
+const refused = <A, E>(call: Effect.Effect<A, E, Transport.Transport>) => {
+  const { calls, run } = recording();
+  return Effect.map(run(Effect.flip(call)), (error) => {
+    assert.deepStrictEqual(calls, []);
+    return error;
+  });
+};
+
+// A value a caller passes is sent, or the call fails with a `CodecError`: it
+// never goes missing between the call and the wire.
+describe("what a call sends", () => {
+  it.effect("hands a transaction read from a node back as a request, calldata included", () =>
+    Effect.gen(function* () {
+      const recorded = Fixtures.exchanges("eth_getTransactionByHash").find(
+        ({ name }) => name === "eth_getTransactionByHash/get-legacy-input.io",
+      )!.response.result as { readonly input: string };
+      const transaction = (yield* Schema.decodeUnknownEffect(Eth.getTransactionByHash.result)(
+        recorded,
+      ))!;
+      assert.isAbove(transaction.input.length, 2);
+
+      const { calls, run } = recording();
+      yield* run(Eth.call(transaction, "latest"));
+      yield* run(Eth.estimateGas(transaction).pipe(Effect.ignore));
+      for (const { params } of calls) {
+        assert.strictEqual((params as ReadonlyArray<{ input?: string }>)[0]!.input, recorded.input);
+      }
+      assert.strictEqual(calls.length, 2);
+    }),
+  );
+
+  it.effect("sends a storage slot as 32 bytes, however short it was written", () =>
+    Effect.gen(function* () {
+      const { calls, run } = recording();
+      yield* run(Eth.getStorageAt(account, "0x0"));
+      yield* run(Eth.getStorageAt(account, "0x"));
+      yield* run(Eth.getStorageAt(account, word(7)));
+      yield* run(Eth.getProof(account, ["0x1", word(2)]).pipe(Effect.ignore));
+      yield* run(Eth.getStorageValues({ [account]: ["0xa"] }).pipe(Effect.ignore));
+      yield* run(Anvil.setStorageAt(account, "0x1", "0x2").pipe(Effect.ignore));
+      assert.deepStrictEqual(
+        calls.map(({ params }) => params),
+        [
+          [account, word(0)],
+          [account, word(0)],
+          [account, word(7)],
+          [account, [word(1), word(2)]],
+          [{ [account]: [word(10)] }],
+          [account, word(1), word(2)],
+        ],
+      );
+      // a slot is at most 32 bytes
+      const tooLong: Hex.Hex = `0x${"00".repeat(33)}`;
+      const error = yield* refused(Eth.getStorageAt(account, tooLong));
+      assert.isTrue(error._tag === "CodecError" && error.on === "params");
+    }),
+  );
+
+  it.effect("sends every slot of a state override, or fails", () =>
+    Effect.gen(function* () {
+      const { calls, run } = recording();
+      const overrides: StateOverride.StateOverride = {
+        [account]: { stateDiff: { "0x0": "0x1" }, state: { [word(2)]: word(3) } },
+      };
+      yield* run(Eth.call({ to: account }, "latest", overrides));
+      assert.deepStrictEqual(calls[0]!.params, [
+        { to: account },
+        "latest",
+        { [account]: { stateDiff: { [word(0)]: word(1) }, state: { [word(2)]: word(3) } } },
+      ]);
+
+      const notASlot = { [account]: { stateDiff: { slot0: word(1) } } } as never;
+      const error = yield* refused(Eth.call({ to: account }, "latest", notASlot));
+      assert.isTrue(error._tag === "CodecError" && error.on === "params");
+      assert.include(error.message, `"slot0"`);
+    }),
+  );
+
+  it.effect("fails on a key that is not one, rather than leave its entry out", () =>
+    Effect.gen(function* () {
+      for (const call of [
+        // an account that is not in lowercase
+        Eth.call({}, "latest", { [checksummed]: { balance: 1n } } as never),
+        Eth.getStorageValues({ [checksummed]: [word(0)] } as never),
+        // a chain that is not a number
+        Wallet.getAssets({ account, assetFilter: { "eip155:1": [] } as never }),
+      ]) {
+        const error = yield* refused(
+          call as Effect.Effect<unknown, Method.Error, Transport.Transport>,
+        );
+        assert.isTrue(error._tag === "CodecError" && error.on === "params");
+        assert.include(error.message, "Unexpected key");
+      }
+    }),
+  );
+
+  it.effect("fails on an answer with a key that is not one, rather than read less", () =>
+    Effect.gen(function* () {
+      // One type for the three calls: what a checker infers from a union of
+      // effects depends on the order it holds the union in.
+      const answered: ReadonlyArray<
+        readonly [Effect.Effect<unknown, Method.Error, Transport.Transport>, unknown]
+      > = [
+        [Wallet.getCapabilities(account), { "8453": { atomic: { status: "supported" } } }],
+        [Wallet.getAssets({ account }), { "eip155:1": [] }],
+        [Eth.getStorageValues({ [account]: [word(0)] }), { nobody: [word(1)] }],
+      ];
+      for (const [call, answer] of answered) {
+        const error = yield* recording(answer).run(Effect.flip(call));
+        assert.isTrue(error._tag === "CodecError" && error.on === "result");
+      }
+      const byChain = yield* recording({ "0x2105": {}, "0x0": {} }).run(
+        Wallet.getCapabilities(account),
+      );
+      assert.deepStrictEqual(byChain, { 0: {}, 8453: {} });
+    }),
+  );
+});
+
+describe("a definition with a required param after an optional one", () => {
+  const optional = Schema.optionalKey(Quantity.schema);
+  // @ts-expect-error a required param cannot follow an optional one
+  const method = Method.make()("test_misordered", [optional, Quantity.schema], Schema.Null);
+  // @ts-expect-error nor in a subscription
+  const subscription = Subscription.make()("misordered", [optional, Quantity.schema], Schema.Null);
+
+  it.effect("is refused by the types, and fails as a value where they are bypassed", () =>
+    Effect.gen(function* () {
+      const call = method as unknown as Method.Method<
+        string,
+        Schema.Tuple<[typeof Quantity.schema]>,
+        typeof Schema.Null
+      >;
+      const error = yield* refused(call(1n));
+      assert.isTrue(error._tag === "CodecError" && error.on === "params");
+      assert.strictEqual(subscription.kind, "misordered");
+    }),
+  );
+});

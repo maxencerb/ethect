@@ -1,0 +1,220 @@
+---
+title: Errors
+description: A call fails in one of three ways, and each is a tagged value in the error channel. How to handle a kind, a single reason, a revert, a refusal, a timeout, and when to retry.
+---
+
+A call fails in one of three ways, and each is a value in the error channel of the `Effect`.
+Nothing throws, and the type of a program lists what can still go wrong.
+
+| Error | The situation |
+| --- | --- |
+| [`RpcError`](/reference/errors/rpc-error/) | the node or wallet answered, with an error |
+| [`TransportError`](/reference/errors/transport-error/) | no answer came back |
+| [`CodecError`](/reference/errors/codec-error/) | a value does not match its schema |
+
+## Handle one kind
+
+`Effect.catchTag` handles one error and removes it from the type.
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const head = Eth.blockNumber().pipe(
+  Effect.map((number): bigint | undefined => number),
+  Effect.catchTag("TransportError", (error) =>
+    Effect.as(Effect.logWarning(`no answer: ${error.reason._tag}`), undefined),
+  ),
+);
+// Effect<bigint | undefined, RpcError | CodecError, Transport>
+```
+
+`Effect.catchTags` takes one handler per error, for when you want all three.
+
+## Handle one reason
+
+`RpcError` and `TransportError` carry a `reason` that says which case it is.
+`Effect.catchReason` handles one reason and lets the others through.
+
+```ts {8-10}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const send = Effect.gen(function* () {
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  return yield* Eth.sendTransaction({ to, value: 10n ** 16n }).pipe(
+    Effect.map((hash) => ({ sent: true as const, hash })),
+    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+      Effect.succeed({ sent: false as const }),
+    ),
+  );
+});
+```
+
+A user who closes the wallet prompt is not a failure of your program. Every other `RpcError`
+still is, and stays in the type.
+
+The reasons are listed on the pages of [`RpcError`](/reference/errors/rpc-error/#reasons) and
+[`TransportError`](/reference/errors/transport-error/#reasons).
+
+## A revert
+
+A call that reverts fails with the reason `ExecutionReverted`, which carries the revert data.
+
+```ts {5-8}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const simulate = (to: Address.Address, data: `0x${string}`) =>
+  Eth.call({ to, data }, "latest").pipe(
+    Effect.map((returned) => ({ ok: true as const, returned })),
+    Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
+      Effect.succeed({ ok: false as const, revertData: reason.data }),
+    ),
+  );
+```
+
+- **`reason.data` is hex, or `undefined`** when the node sent none. The classification reads
+  the shapes of geth, anvil, reth, Nethermind, Rootstock and Hardhat, and of a wallet that
+  relays its node: see [Reverts](/reference/errors/rpc-error/#reverts).
+- **Only simulations fail this way.** A transaction that reverts once mined is not an error:
+  its receipt has `status: "reverted"`.
+
+## Not found is not an error
+
+A lookup for something the node does not have succeeds with `null`.
+
+```ts {6}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const confirmations = (hash: `0x${string}`) =>
+  Effect.gen(function* () {
+    const receipt = yield* Eth.getTransactionReceipt(hash);
+    if (receipt === null) return 0; // not mined yet
+    const head = yield* Eth.blockNumber();
+    return Number(head - receipt.blockNumber) + 1;
+  });
+```
+
+## The node is not there
+
+`Unreachable` means no connection could be made. Decide per call whether to retry.
+
+```ts {8-12}
+import { Effect, Schedule } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const balance = (address: Address.Address) =>
+  Eth.getBalance(address, "latest").pipe(
+    // a read: repeating it cannot do harm
+    Effect.retry({
+      while: (error) => error._tag === "TransportError",
+      schedule: Schedule.exponential("250 millis"),
+      times: 4,
+    }),
+  );
+```
+
+:::caution[Do not retry a call that sends]
+After `ConnectionLost`, `HttpStatus` or `MalformedResponse` the node may have executed the
+call. Repeating `Eth.sendTransaction` can then send a second transaction. A signed transaction
+is different: it is mined at most once, so repeating `Eth.sendRawTransaction` cannot send it
+twice, though the node may answer the repeat with an error.
+:::
+
+## A slow node
+
+No transport times out by itself. Put the limit on the call.
+
+```ts {5-8}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const head = Eth.blockNumber().pipe(
+  Effect.timeoutOrElse({
+    duration: "5 seconds",
+    orElse: () => Effect.succeed(undefined),
+  }),
+);
+// Effect<bigint | undefined, …>
+```
+
+The timeout interrupts the call. Over HTTP the request is aborted, and on a socket the
+connection stays usable.
+
+## An answer of another shape
+
+A `CodecError` on the result means the node answered and the answer does not have the shape
+the method promises. Retrying does not help.
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const block = Eth.getBlockByNumber("latest", false).pipe(
+  Effect.tapErrorTag("CodecError", (error) =>
+    // which method, which side, and the path of the value that did not fit
+    Effect.logError(error.message),
+  ),
+);
+```
+
+It is usually a chain whose blocks or transactions differ from Ethereum's. Define the method
+again with a schema of that chain: see [Custom methods](/rpc/guides/custom-methods/).
+
+A `CodecError` on the params is different: an argument does not fit its schema, such as a
+negative number or a key that is not a storage slot, and nothing was sent.
+
+## Keep the failure as a value
+
+`Effect.result` moves the failure into the success type, for when you want to look at both
+outcomes yourself.
+
+```ts {5}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const outcome = Effect.gen(function* () {
+  const result = yield* Effect.result(Eth.blockNumber());
+  if (result._tag === "Success") return `block ${result.success}`;
+  return `failed with ${result.failure._tag}`;
+});
+// Effect<string, never, Transport>
+```
+
+## What you do not handle
+
+An error you leave in the type reaches whoever runs the program. With `Effect.runPromise`, the
+promise rejects with the error value.
+
+```ts {9-12}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const program = Eth.blockNumber().pipe(
+  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(FetchHttpClient.layer),
+);
+
+Effect.runPromise(program).catch((error) => {
+  // error is the TransportError, RpcError or CodecError itself
+  console.error(error._tag, error.message);
+});
+```
+
+Each error is an `Error` with a `message` written for a log, and its fields are there for
+code.
+
+## Next steps
+
+- [`RpcError`](/reference/errors/rpc-error/): every reason, with its code and the standard
+  that defines it.
+- [`TransportError`](/reference/errors/transport-error/): which transport raises which reason.
+- [Wallets](/guides/wallets/): refusals, unknown chains and unsupported methods.
+- [Testing](/guides/testing/): making a node or a wallet fail on purpose.

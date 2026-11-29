@@ -1,0 +1,29 @@
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  staged: {
+    "*": "vp check --fix",
+  },
+  fmt: {
+    ignorePatterns: [
+      // The documentation pages are MDX: their code fences are typechecked by the docs app's
+      // snippet gate, and the prose is wrapped by hand.
+      "apps/docs/src/content/**",
+      "**/.astro/**",
+      "**/.wrangler/**",
+      "**/.snippets/**",
+    ],
+  },
+  lint: {
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
+    options: { typeAware: true, typeCheck: true },
+    // The docs app is an Astro site: `astro check` types it (`vp run @ethect/docs#typecheck`).
+    // The fixtures of `packages/type-tests` use the built package, which does not exist before
+    // a build: `vp run typecheck:checkers` checks them, under every type checker.
+    ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**"],
+  },
+  run: {
+    cache: true,
+  },
+});

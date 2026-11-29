@@ -1,0 +1,5 @@
+{
+  // The same fixtures as an application built by a bundler resolves them.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler" }
+}

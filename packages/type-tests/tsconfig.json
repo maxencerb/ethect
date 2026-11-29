@@ -1,0 +1,20 @@
+{
+  // An application's project, not the library's: its own compiler options, and the library
+  // reached through `node_modules`, so through its `exports` and its built declarations. Every
+  // type checker in scripts/matrix.ts runs this project. `skipLibCheck` is off: the declarations
+  // this package publishes have to stand on their own.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "NodeNext",
+    "moduleDetection": "force",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": false,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["src"]
+}

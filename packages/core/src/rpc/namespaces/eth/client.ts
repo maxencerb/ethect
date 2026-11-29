@@ -1,0 +1,37 @@
+/** `eth_` methods about the node itself: its chain, its head, its accounts, what it keeps. */
+import { Schema } from "effect";
+import * as Address from "../../../primitives/Address.ts";
+import * as Capabilities from "../../shapes/node/Capabilities.ts";
+import * as ChainConfig from "../../shapes/node/ChainConfig.ts";
+import * as Method from "../../Method.ts";
+import * as Quantity from "../../../primitives/Quantity.ts";
+import * as SyncStatus from "../../shapes/node/SyncStatus.ts";
+
+/** The chain id of the network (EIP-155). */
+export const chainId = Method.make()("eth_chainId", [], Quantity.numberSchema);
+
+/** The number of the most recent block. */
+export const blockNumber = Method.make()("eth_blockNumber", [], Quantity.schema);
+
+/** Whether the node is syncing, and how far it is. */
+export const syncing = Method.make()("eth_syncing", [], SyncStatus.schema);
+
+/** The address that receives the node's block rewards. */
+export const coinbase = Method.make()("eth_coinbase", [], Address.wireSchema);
+
+/** The accounts the node or wallet holds keys for. */
+export const accounts = Method.make()("eth_accounts", [], Schema.Array(Address.wireSchema));
+
+/** The version of the `eth` wire protocol. Not served by every client. */
+export const protocolVersion = Method.make()(
+  "eth_protocolVersion",
+  [],
+  // a quantity everywhere but anvil, which answers with a JSON number
+  Schema.Union([Quantity.numberSchema, Schema.Number]),
+);
+
+/** The fork configuration: the fork in effect, the next and the last (EIP-7910). */
+export const config = Method.make()("eth_config", [], ChainConfig.schema);
+
+/** What history the node keeps, for routing queries to a node that can answer them. */
+export const capabilities = Method.make()("eth_capabilities", [], Capabilities.schema);

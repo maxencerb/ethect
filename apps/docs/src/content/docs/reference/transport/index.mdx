@@ -1,0 +1,115 @@
+---
+title: Transport
+description: A transport carries JSON-RPC calls to a node or a wallet. Each one is a Layer that provides the Transport service, and the Subscriptions service when its connection can push.
+---
+
+A transport carries JSON-RPC calls to a node or a wallet. Each one is a `Layer` that provides
+the `Transport` service, and the `Subscriptions` service when its connection can push.
+
+```ts {7}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Http = Transport.http("http://127.0.0.1:8545").pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const chainId = await Eth.chainId().pipe(Effect.provide(Http), Effect.runPromise);
+```
+
+## Transports
+
+| Constructor | Provides | Needs from the platform | Connects to |
+| --- | --- | --- | --- |
+| [`Transport.http(url, options?)`](/reference/transport/http/) | `Transport` | an `HttpClient` | a node over HTTP |
+| [`Transport.webSocket(url, options?)`](/reference/transport/web-socket/) | `Transport`, `Subscriptions` | a `WebSocketConstructor` | a node over WebSocket |
+| [`Transport.ipc(options?)`](/reference/transport/ipc/) | `Transport`, `Subscriptions` | a `Socket` | a node on the same machine |
+| [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | `Transport`, `Subscriptions` | nothing | a wallet, through its EIP-1193 provider |
+
+The [Transports guide](/guides/transports/) explains how to choose one and where the platform
+layers come from.
+
+## Transport
+
+- **Type:** a service with one member, `request(method, params)`
+
+Sends one call and returns its `result` as the node sent it, undecoded. Every
+[method](/rpc/method/) is written against this service, which is why a definition works
+over every transport.
+
+```ts {5-6}
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+
+const version = Effect.gen(function* () {
+  const transport = yield* Transport.Transport;
+  return yield* transport.request("web3_clientVersion", []);
+  // unknown: "anvil/v1.9.0" as the node sent it
+});
+```
+
+| Member | Type |
+| --- | --- |
+| `request` | `(method: string, params: Transport.Params) => Effect<unknown, Transport.Error>` |
+
+Call it directly only for a method you have no definition for and do not want to define. A
+[definition](/rpc/method/make/) is one line and types both directions.
+
+## Subscriptions
+
+- **Type:** a service with one member, `subscribe(params)`
+
+Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
+does not provide it, so a program that subscribes does not compile against HTTP alone.
+
+```ts {5-6}
+import { Effect, Stream } from "effect";
+import { Transport } from "@ethect/core";
+
+const firstHead = Effect.gen(function* () {
+  const subscriptions = yield* Transport.Subscriptions;
+  return yield* subscriptions.subscribe(["newHeads"]).pipe(Stream.runHead);
+});
+```
+
+| Member | Type |
+| --- | --- |
+| `subscribe` | `(params: ReadonlyArray<unknown>) => Stream<unknown, Transport.Error>` |
+
+`params` are the params of `eth_subscribe`: the kind, then its own params. The subscription is
+cancelled with `eth_unsubscribe` when the stream ends. The typed kinds are under
+[`Eth.subscribe`](/rpc/eth/subscribe/), and
+[`Subscription.make`](/rpc/subscription/make/) defines another.
+
+[`Transport.subscriptionsOver(connection)`](/reference/transport/subscriptions-over/) builds
+this service for a transport of your own.
+
+## Types
+
+| Type | Is |
+| --- | --- |
+| `Transport.Error` | what a transport can fail with: `RpcError \| TransportError` |
+| `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
+| `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) |
+| `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional) and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |
+| `Transport.PushConnection` | what [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/#connection) takes: `request`, `items`, `scope`, and `connections` and `isLive` for a transport that reconnects |
+| `Transport.PushedItem` | an item a node pushed, under the id of its subscription: `{ subscription, result }` |
+
+## Behavior
+
+- **Plain JSON-RPC 2.0.** A request is `jsonrpc`, `id`, `method` and `params`, and nothing
+  else.
+- **A layer is built where it is provided.** Each `Effect.provide(transport)` that reaches
+  `Effect.runPromise` builds a transport of its own: a new HTTP batcher, or a new socket
+  connection. Provide it once, around the whole program. See
+  [Transports](/guides/transports/#provide-it-once).
+- **A transport is scoped.** A socket transport closes its connection when the scope that
+  built its layer closes, which is when the program it was provided to ends.
+- **No timeout.** No transport gives up on a slow call. Use `Effect.timeout` on the call.
+- **No retry.** A failed call is not sent again. Use `Effect.retry` on the calls that are safe
+  to repeat.
+
+[Custom transports](/guides/custom-transports/) shows how to write a layer that provides these
+services.

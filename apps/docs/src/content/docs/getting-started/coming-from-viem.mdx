@@ -1,0 +1,251 @@
+---
+title: Coming from viem
+description: What changes when you move from viem to ethect. A client becomes a program plus a transport, each action has a method, and several things viem does are not there yet.
+---
+
+ethect covers viem's JSON-RPC layer and nothing above it yet. This page maps what you know to
+its counterpart, and lists what has none.
+
+The methods named here are those of ethect's [JSON-RPC layer](/rpc/), imported from
+`@ethect/core/rpc`. The transports and `Address` come from `@ethect/core`.
+
+## A client becomes a program and a transport
+
+In viem a client holds the transport, and each action is a method of the client that runs when
+you call it.
+
+```ts
+import { createPublicClient, http } from "viem";
+
+const client = createPublicClient({ transport: http("http://127.0.0.1:8545") });
+
+const balance = await client.getBalance({
+  address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+});
+```
+
+In ethect the call is a description that needs a transport, and the transport is provided
+where the program runs.
+
+```ts
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const program = Effect.gen(function* () {
+  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  return yield* Eth.getBalance(address, "latest");
+});
+
+const balance = await program.pipe(
+  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+```
+
+| In viem | In ethect |
+| --- | --- |
+| `createPublicClient`, `createWalletClient`, `createTestClient` | no client: one transport serves every namespace |
+| an action takes one object: `getBalance({ address, blockTag })` | a method takes the JSON-RPC params in order: `getBalance(address, "latest")` |
+| `blockNumber`, `blockTag`, `blockHash` options | one [block](/rpc/guides/calling-methods/#naming-a-block) param: a `bigint`, a tag, or a hash object |
+| an address is any `` `0x${string}` `` | an address is validated once with `Address.make` |
+| `await` | `yield*` inside `Effect.gen`, and `Effect.runPromise` at the edge |
+
+[Effect essentials](/guides/effect-essentials/) covers the last row.
+
+## Transports
+
+| viem | ethect | Differences |
+| --- | --- | --- |
+| `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | No default timeout and no automatic retry. Headers and retries are set on the `HttpClient`. |
+| `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | Reconnects forever by default. |
+| `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer. |
+| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | |
+| `fallback([…])` | none | [Write the wrapper](/guides/custom-transports/#fall-back-to-a-second-endpoint). |
+
+viem retries a failed request three times and times out after ten seconds unless told
+otherwise. ethect does neither: add `Effect.retry` and `Effect.timeout` to the calls that
+should have them.
+
+## Reading the chain
+
+| viem action | ethect method |
+| --- | --- |
+| `getChainId()` | [`Eth.chainId()`](/rpc/eth/chain-id/) |
+| `getBlockNumber()` | [`Eth.blockNumber()`](/rpc/eth/block-number/) |
+| `getBlock({ blockNumber, includeTransactions })` | [`Eth.getBlockByNumber(number, full)`](/rpc/eth/get-block-by-number/) |
+| `getBlock({ blockHash })` | [`Eth.getBlockByHash(hash, full)`](/rpc/eth/get-block-by-hash/) |
+| `getBlockTransactionCount` | [`Eth.getBlockTransactionCountByNumber`](/rpc/eth/block-details/#getblocktransactioncountbynumber), [`ByHash`](/rpc/eth/block-details/#getblocktransactioncountbyhash) |
+| `getBlockReceipts` | [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/) |
+| `getBalance` | [`Eth.getBalance`](/rpc/eth/get-balance/) |
+| `getTransactionCount` | [`Eth.getTransactionCount`](/rpc/eth/get-transaction-count/) |
+| `getCode` | [`Eth.getCode`](/rpc/eth/get-code/) |
+| `getStorageAt` | [`Eth.getStorageAt`](/rpc/eth/get-storage-at/) |
+| `getStorageValues` | [`Eth.getStorageValues`](/rpc/eth/get-storage-values/) |
+| `getProof` | [`Eth.getProof`](/rpc/eth/get-proof/) |
+| `getTransaction({ hash })` | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) |
+| `getTransaction` by block and index, or sender and nonce | the [other lookups](/rpc/eth/transaction-lookups/) |
+| `getTransactionReceipt` | [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
+| `getGasPrice`, `getBlobBaseFee` | [`Eth.gasPrice`](/rpc/eth/fees/#gasprice), [`Eth.blobBaseFee`](/rpc/eth/fees/#blobbasefee) |
+| `getFeeHistory` | [`Eth.feeHistory`](/rpc/eth/fee-history/) |
+| `estimateGas` | [`Eth.estimateGas`](/rpc/eth/estimate-gas/) |
+| `call` | [`Eth.call`](/rpc/eth/call/) |
+| `createAccessList` | [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
+| `simulateBlocks` | [`Eth.simulateV1`](/rpc/eth/simulate-v1/) |
+| `getLogs` | [`Eth.getLogs`](/rpc/eth/get-logs/) |
+| `createEventFilter`, `getFilterChanges`, `uninstallFilter` | the [filter methods](/rpc/eth/filters/) |
+
+Three differences hold for all of them:
+
+- **Not found is `null`.** viem throws `BlockNotFoundError` or `TransactionNotFoundError`.
+  ethect returns `null`, as the node does.
+- **No prepared defaults.** viem's `estimateGas` fills a request in first, and its `getBalance`
+  can go through multicall. An ethect method sends exactly its JSON-RPC call.
+- **No decoding beyond the wire types.** `getLogs` returns logs with hex topics and data, not
+  decoded events.
+
+## Watching
+
+| viem | ethect |
+| --- | --- |
+| `watchBlocks`, `watchBlockNumber` | [`Eth.subscribe.newHeads()`](/rpc/eth/subscribe/new-heads/) |
+| `watchEvent`, `watchContractEvent` | [`Eth.subscribe.logs(filter)`](/rpc/eth/subscribe/logs/) |
+| `watchPendingTransactions` | [`Eth.subscribe.newPendingTransactions()`](/rpc/eth/subscribe/new-pending-transactions/) |
+| `unwatch()` | end the stream |
+
+viem's watchers poll when the transport cannot push. ethect's subscriptions need a transport
+that can: over HTTP, [poll on a schedule](/rpc/guides/subscriptions/#polling-over-http).
+
+## Wallets
+
+| viem action | ethect method |
+| --- | --- |
+| `requestAddresses` | [`Wallet.requestAccounts`](/rpc/wallet/request-accounts/) |
+| `getAddresses` | [`Eth.accounts`](/rpc/eth/accounts/) |
+| `switchChain`, `addChain` | [`Wallet.switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/), [`Wallet.addEthereumChain`](/rpc/wallet/add-ethereum-chain/) |
+| `watchAsset` | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/) |
+| `getPermissions`, `requestPermissions` | the [permission methods](/rpc/wallet/permissions/) |
+| `sendTransaction` through a wallet | [`Eth.sendTransaction`](/rpc/eth/send-transaction/) |
+| `signMessage` through a wallet | [`Wallet.personalSign`](/rpc/wallet/personal-sign/), with the message as hex |
+| `signTypedData` through a wallet | [`Eth.signTypedDataV4`](/rpc/eth/sign-typed-data-v4/), with the typed data as JSON text |
+| `sendCalls`, `getCallsStatus`, `getCapabilities` | [`Wallet.sendCalls`](/rpc/wallet/send-calls/), [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus), [`Wallet.getCapabilities`](/rpc/wallet/get-capabilities/) |
+
+viem's wallet actions also work with a local account. ethect has no local accounts: every
+signature comes from the wallet or the node.
+
+## Test nodes
+
+viem's test client picks a method prefix from its `mode`. ethect has the namespaces
+themselves, and anvil is the test node they are written for and tested against.
+
+| viem test action | ethect method |
+| --- | --- |
+| `setBalance`, `setCode`, `setNonce`, `setStorageAt` | [`Anvil.setBalance`](/rpc/anvil/state/#setbalance) and the other [state methods](/rpc/anvil/state/) |
+| `impersonateAccount`, `stopImpersonatingAccount` | [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount) |
+| `mine`, `setAutomine`, `setIntervalMining` | the [mining methods](/rpc/anvil/mining/) |
+| `increaseTime`, `setNextBlockTimestamp` | the [time methods](/rpc/anvil/time/) |
+| `snapshot`, `revert`, `dumpState`, `loadState` | the [history methods](/rpc/anvil/history/) |
+| `reset` | [`Anvil.reset`](/rpc/anvil/fork/#reset) |
+| `getTxpoolContent`, `getTxpoolStatus`, `inspectTxpool` | [`Txpool`](/rpc/txpool/) |
+
+To start a node for a test, see [`AnvilNode`](/guides/testing/).
+
+## Errors
+
+viem throws, and you find the cause by walking the error.
+
+```ts
+import { BaseError, ContractFunctionRevertedError } from "viem";
+
+const describe = (error: unknown) => {
+  if (!(error instanceof BaseError)) return "unknown";
+  const revert = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
+  return revert === null ? error.shortMessage : "reverted";
+};
+```
+
+ethect fails with a value, and you match its tag and its reason.
+
+```ts
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const outcome = (to: Address.Address) =>
+  Eth.call({ to }, "latest").pipe(
+    Effect.catchReason("RpcError", "ExecutionReverted", () =>
+      Effect.succeed("reverted"),
+    ),
+    Effect.catchTag("RpcError", (error) => Effect.succeed(error.message)),
+  );
+```
+
+| viem | ethect |
+| --- | --- |
+| `RpcRequestError`, and a class per code | [`RpcError`](/reference/errors/rpc-error/), with a `reason` per code |
+| `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
+| `UserRejectedRequestError` | `RpcError` with the reason `UserRejectedRequest` |
+| a decoded revert reason | `reason.data`, as hex |
+
+## Values
+
+| | viem | ethect |
+| --- | --- | --- |
+| Wei, gas, block numbers | `bigint` | `bigint` |
+| Chain ids, nonces, indexes | `number` | `number` |
+| Transaction `type` | `"legacy"`, `"eip1559"`, … | the same names |
+| Receipt `status` | `"success"`, `"reverted"` | the same names |
+| An address | a `` `0x${string}` `` | [`Address.Address`](/reference/primitives/address/): lowercase and branded |
+| Request calldata | `data` | `data` |
+
+An ethect address is accepted wherever viem wants a `` `0x${string}` ``. The other way, pass a
+viem address through `Address.make`.
+
+## Using viem's ABI coding with ethect
+
+ethect has no ABI layer yet, and viem's is a set of pure functions. They work together: encode
+with viem, call with ethect, decode with viem.
+
+```ts {9-11}
+import { Effect } from "effect";
+import { decodeFunctionResult, encodeFunctionData, erc20Abi } from "viem";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const balanceOf = (token: Address.Address, owner: Address.Address) =>
+  Effect.gen(function* () {
+    const read = { abi: erc20Abi, functionName: "balanceOf" } as const;
+    const data = encodeFunctionData({ ...read, args: [owner] });
+    const returned = yield* Eth.call({ to: token, data }, "latest");
+    return decodeFunctionResult({ ...read, data: returned });
+  });
+// Effect<bigint, …>
+```
+
+`decodeFunctionResult` throws when the data does not match the ABI. Wrap it in `Effect.try` to
+keep that failure a value.
+
+## What has no counterpart yet
+
+| viem | Status in ethect |
+| --- | --- |
+| `readContract`, `writeContract`, `simulateContract`, `multicall`, `getContract` | none: [`Eth.call`](/rpc/eth/call/) with hex |
+| `encodeFunctionData`, `decodeEventLog` and the other ABI utilities | none |
+| `privateKeyToAccount`, `mnemonicToAccount`, local signing | none |
+| `prepareTransactionRequest`, `serializeTransaction`, `parseTransaction` | none: [`Eth.fillTransaction`](/rpc/eth/fill-transaction/) asks the node |
+| `waitForTransactionReceipt`, `getTransactionConfirmations` | none: poll [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
+| `estimateFeesPerGas`, `estimateMaxPriorityFeePerGas` | the raw [fee methods](/rpc/eth/fees/) |
+| `parseEther`, `formatUnits` | none: `bigint` arithmetic |
+| `viem/chains` | none: you give the URL |
+| ENS, SIWE, `verifyMessage` | none |
+| account abstraction, OP Stack and ZKsync extensions | none |
+
+## Next steps
+
+- [Quick start](/getting-started/quick-start/): a first program.
+- [Effect essentials](/guides/effect-essentials/): the ideas behind `yield*` and `provide`.
+- [Calling methods](/rpc/guides/calling-methods/), in the JSON-RPC layer: params, blocks and
+  results.
+- [Why ethect](/getting-started/why-ethect/): what the library covers today.

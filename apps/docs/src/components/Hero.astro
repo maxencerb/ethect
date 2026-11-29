@@ -1,0 +1,576 @@
+---
+// Landing-page hero: Starlight's default `Hero` (title / tagline / actions from the page
+// frontmatter) in a bordered panel, with a few extras that are specific to the landing page: a
+// facts strip, actions split into a primary row and a minimal row, an install line with a
+// package-manager switcher and a copy button, and a "copy prompt" button that hands an AI coding
+// agent the gist of the library plus the /llms.txt endpoints. Registered via `components.Hero` in
+// `astro.config.mjs`; every other page keeps Starlight's built-in hero.
+//
+// The panel carries no artwork: the project has none yet. `.backdrop` is the empty layer where
+// a drawing would go (absolutely positioned behind the text, `aria-hidden`); it paints nothing.
+import { LinkButton } from '@astrojs/starlight/components';
+
+import { PACKAGE_NAME, SITE_URL } from '../../site.mjs';
+
+const { data, id } = Astro.locals.starlightRoute.entry;
+// The 404 page (src/pages/404.astro) also renders through this component (it has a hero); the
+// install line and the facts strip are for the landing page only.
+const isLanding = id !== '404';
+const { title = data.title, tagline, actions = [] } = data.hero || {};
+const primaryActions = actions.filter((a) => a.variant !== 'minimal');
+const minimalActions = actions.filter((a) => a.variant === 'minimal');
+
+// Same value as Starlight's `PAGE_TITLE_ID` (`_top`): the skip-link / ToC target.
+const PAGE_TITLE_ID = '_top';
+
+const facts = [
+  { term: 'Every method is a function', detail: 'The low-level layer: the eth, wallet, debug and test-node methods, typed in both directions.' },
+  { term: 'A transport is a Layer', detail: 'HTTP, WebSocket, IPC and EIP-1193, behind one definition of each method.' },
+  { term: 'Errors are values', detail: 'Three tagged errors in the error channel. Nothing throws.' },
+  { term: 'Subscriptions are streams', detail: 'They unsubscribe when they end and subscribe again after a reconnection.' },
+];
+
+const managers = [
+  { id: 'bun', label: 'bun', command: `bun add ${PACKAGE_NAME} effect` },
+  { id: 'npm', label: 'npm', command: `npm install ${PACKAGE_NAME} effect` },
+  { id: 'pnpm', label: 'pnpm', command: `pnpm add ${PACKAGE_NAME} effect` },
+  { id: 'yarn', label: 'yarn', command: `yarn add ${PACKAGE_NAME} effect` },
+  { id: 'deno', label: 'deno', command: `deno add npm:${PACKAGE_NAME} npm:effect` },
+];
+
+const site = Astro.site?.href.replace(/\/$/, '') ?? SITE_URL;
+const agentPrompt = `I want to use ${PACKAGE_NAME} ("ethect") in this project.
+
+ethect is a TypeScript library for Ethereum built on Effect v4, meant to replace viem. Today it is the base of the library and its low-level JSON-RPC layer only. The package has three entry points:
+- "${PACKAGE_NAME}": Transport (a transport is a Layer: Transport.http, Transport.webSocket, Transport.ipc, Transport.eip1193), the three tagged errors (RpcError, TransportError, CodecError), the primitives (Address, Hex, Hash, Quantity) and Eip1193.
+- "${PACKAGE_NAME}/rpc": the JSON-RPC layer. Every method (Eth, Wallet, Anvil, Evm, Debug, Txpool, Net, Web3) is a typed function that returns an Effect, for example Eth.getBalance(address, "latest"). Subscriptions are Streams (Eth.subscribe.newHeads()). The wire types (Block, Transaction, Receipt, Log, …), Method and Subscription are here too.
+- "${PACKAGE_NAME}/testing": AnvilNode and MockProvider.
+No other import path exists. There is no contract, ABI, transaction-building or account API yet: do not invent one.
+
+Install: ${managers[0]?.command} (effect v4 is a peer dependency, ESM only).
+
+Read the documentation before writing code:
+- Index: ${site}/llms.txt
+- Full text: ${site}/llms-full.txt
+
+Rules that matter: an address is a branded value, so build it with Address.make(string) inside the Effect, never pass a plain string. Quantities such as wei, gas and block numbers are bigint, while chain ids, nonces and indexes are number. Nothing throws: handle failures with Effect.catchTag and Effect.catchReason. Provide a transport with Effect.provide, plus the platform layer it needs (FetchHttpClient.layer for HTTP, Socket.layerWebSocketConstructorGlobal for WebSocket).
+`;
+---
+
+<section class="hero">
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <div class="sl-flex stack">
+    <div class="sl-flex copy">
+      <h1 id={PAGE_TITLE_ID} data-page-title set:html={title} />
+      {tagline && <div class="tagline" set:html={tagline} />}
+    </div>
+
+    {
+      primaryActions.length > 0 && (
+        <div class="sl-flex actions">
+          {primaryActions.map(
+            ({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
+              <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
+                {text}
+                {icon?.html && <Fragment set:html={icon.html} />}
+              </LinkButton>
+            ),
+          )}
+        </div>
+      )
+    }
+    {
+      minimalActions.length > 0 && (
+        <div class="sl-flex actions actions-minimal">
+          {minimalActions.map(
+            ({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
+              <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
+                {text}
+                {icon?.html && <Fragment set:html={icon.html} />}
+              </LinkButton>
+            ),
+          )}
+        </div>
+      )
+    }
+
+    {
+      isLanding && (
+        <div class="install" data-install>
+          <div class="pm-tabs" role="tablist" aria-label="Package manager">
+            {managers.map((pm, i) => (
+              <button
+                type="button"
+                role="tab"
+                class="pm-tab"
+                data-pm={pm.id}
+                data-command={pm.command}
+                aria-selected={i === 0 ? 'true' : 'false'}
+                tabindex={i === 0 ? 0 : -1}
+              >
+                {pm.label}
+              </button>
+            ))}
+          </div>
+          <div class="install-line">
+            <code class="install-cmd" data-install-cmd translate="no">{managers[0]?.command}</code>
+            <button
+              type="button"
+              class="copy-btn"
+              data-copy-install
+              aria-label="Copy install command"
+            >
+              <span class="copy-label">Copy</span>
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    {
+      isLanding && (
+        <button type="button" class="prompt-btn" data-copy-prompt data-prompt={agentPrompt}>
+          <span class="copy-label">Copy a prompt for your AI agent</span>
+        </button>
+      )
+    }
+  </div>
+
+  {
+    isLanding && (
+      <dl class="facts">
+        {facts.map((f) => (
+          <div class="fact">
+            <dt>{f.term}</dt>
+            <dd>{f.detail}</dd>
+          </div>
+        ))}
+      </dl>
+    )
+  }
+</section>
+
+<script>
+  const STORAGE_KEY = 'ethect-pm';
+
+  function flash(button: HTMLElement, text: string) {
+    const label = button.querySelector<HTMLElement>('.copy-label');
+    if (!label) return;
+    const original = label.textContent;
+    label.textContent = text;
+    button.setAttribute('data-copied', '');
+    window.setTimeout(() => {
+      label.textContent = original;
+      button.removeAttribute('data-copied');
+    }, 1600);
+  }
+
+  async function copy(text: string, button: HTMLElement) {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(button, 'Copied');
+    } catch {
+      flash(button, 'Press ⌘C');
+    }
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-install]')) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('.pm-tab')];
+    const cmd = root.querySelector<HTMLElement>('[data-install-cmd]');
+    const copyBtn = root.querySelector<HTMLButtonElement>('[data-copy-install]');
+    if (!cmd || !copyBtn) continue;
+
+    const select = (tab: HTMLButtonElement, persist: boolean) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+      }
+      cmd.textContent = tab.dataset.command ?? '';
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_KEY, tab.dataset.pm ?? '');
+        } catch {
+          /* private mode etc. */
+        }
+      }
+    };
+
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    const initial = tabs.find((t) => t.dataset.pm === stored);
+    if (initial) select(initial, false);
+
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => select(tab, true));
+      tab.addEventListener('keydown', (e) => {
+        const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (dir === 0) return;
+        e.preventDefault();
+        const next = tabs[(tabs.indexOf(tab) + dir + tabs.length) % tabs.length];
+        if (next) {
+          select(next, true);
+          next.focus();
+        }
+      });
+    }
+
+    copyBtn.addEventListener('click', () => void copy(cmd.textContent ?? '', copyBtn));
+    cmd.addEventListener('click', () => void copy(cmd.textContent ?? '', copyBtn));
+  }
+
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy-prompt]')) {
+    btn.addEventListener('click', () => void copy(btn.dataset.prompt ?? '', btn));
+  }
+</script>
+
+<style>
+  .hero {
+    /* Dark mode: a near-black ground. Light mode: the site's paper tones. */
+    --hero-ground: #040404;
+    --hero-ground-top: #141414;
+    --hero-ink: oklch(0.96 0 0);
+    --hero-ink-soft: oklch(0.8 0 0);
+    --hero-ink-mute: oklch(0.64 0 0);
+    --hero-border: oklch(1 0 0 / 0.1);
+    --hero-chip: oklch(1 0 0 / 0.06);
+    --hero-chip-on: oklch(1 0 0 / 0.14);
+    --hero-field: color-mix(in oklch, var(--hero-ground) 90%, var(--hero-ink));
+
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: grid;
+    /* `minmax(0, …)`: the nowrap install command must not set the column's minimum width. */
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(2rem, 6vmin, 3.5rem);
+    margin-block: 0 1rem;
+    padding: clamp(2.5rem, calc(1rem + 8vmin), 6rem) clamp(1.25rem, 4vw, 3.5rem)
+      clamp(1.5rem, 3vmin, 2.5rem);
+    border: 1px solid var(--hero-border);
+    border-radius: var(--ethect-radius-lg);
+    background: linear-gradient(180deg, var(--hero-ground-top), var(--hero-ground));
+    color: var(--hero-ink);
+  }
+
+  :global([data-theme='light']) .hero {
+    --hero-ground: oklch(0.965 0 0);
+    --hero-ground-top: oklch(1 0 0);
+    --hero-ink: oklch(0.2 0 0);
+    --hero-ink-soft: oklch(0.38 0 0);
+    --hero-ink-mute: oklch(0.5 0 0);
+    --hero-border: var(--ethect-border);
+    --hero-chip: oklch(0 0 0 / 0.05);
+    --hero-chip-on: oklch(0 0 0 / 0.1);
+    --hero-field: oklch(1 0 0);
+  }
+
+  /* The artwork layer. Empty on purpose: see the note at the top of this file. It is not given
+     a negative z-index: under `isolation: isolate` that would put it in the same paint pass as
+     the text above it. The content is lifted instead (`.stack` / `.facts` below). */
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .stack {
+    animation: hero-fade-in 1.2s ease-out both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stack {
+      animation: none;
+    }
+  }
+
+  @keyframes hero-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .stack,
+  .facts {
+    position: relative;
+    z-index: 1;
+  }
+
+  .stack {
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25rem;
+    text-align: center;
+  }
+
+  .copy {
+    flex-direction: column;
+    gap: 1.125rem;
+    align-items: center;
+    margin-bottom: 0.5rem;
+  }
+
+  .copy > * {
+    max-width: 56ch;
+  }
+
+  h1 {
+    font-size: clamp(2.25rem, calc(0.75rem + 5vw), 4rem);
+    line-height: 1.05;
+    font-weight: 500;
+    letter-spacing: -0.045em;
+    color: var(--hero-ink);
+  }
+
+  .tagline {
+    font-size: clamp(1rem, calc(0.75rem + 0.8vw), 1.1875rem);
+    line-height: 1.6;
+    color: var(--hero-ink-soft);
+    text-wrap: pretty;
+  }
+
+  .tagline :global(strong) {
+    color: var(--hero-ink);
+    font-weight: 550;
+  }
+
+  .tagline :global(code) {
+    border: 1px solid var(--hero-border);
+    border-radius: var(--ethect-radius-sm);
+    padding: 0.0625rem 0.3125rem;
+    background: var(--hero-chip);
+    color: var(--hero-ink);
+    font-size: 0.875em;
+    font-weight: 500;
+  }
+
+  .actions {
+    gap: 0.75rem 1.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .actions :global(.sl-link-button) {
+    padding: 0.625rem 1.125rem;
+    font-size: 0.9375rem;
+  }
+
+  /* Starlight sizes button icons at 1.5rem; next to 15px text that reads as a second label. */
+  .actions :global(.sl-link-button svg) {
+    font-size: 1.0625rem;
+  }
+
+  .actions-minimal {
+    gap: 0.5rem 1.75rem;
+    margin-top: -0.5rem;
+  }
+
+  .actions-minimal :global(.sl-link-button) {
+    padding-inline: 0;
+    color: var(--hero-ink-soft);
+    font-weight: 450;
+  }
+
+  .actions-minimal :global(.sl-link-button:hover) {
+    color: var(--hero-ink);
+  }
+
+  /* Install line: package-manager tabs above a monospace command + copy button. */
+  .install {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    /* The definite width lives here: as a centred flex item the wrapper would otherwise
+       shrink to its content, and the line's percentage width would follow the command. */
+    width: min(100%, 26rem);
+  }
+
+  .pm-tabs {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border-radius: var(--ethect-radius);
+    background: var(--hero-chip);
+  }
+
+  .pm-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--hero-ink-mute);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: var(--ethect-radius-md);
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .pm-tab:hover {
+    color: var(--hero-ink);
+  }
+
+  .pm-tab[aria-selected='true'] {
+    background: var(--hero-chip-on);
+    color: var(--hero-ink);
+  }
+
+  /* Fixed width whatever the command length: the command scrolls sideways beneath the copy
+     button, and an opaque gradient fades it out before it reaches the button. */
+  .install-line {
+    --install-bg: var(--hero-field);
+    --copy-width: 4.5rem;
+    --fade-width: 2.5rem;
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    border: 1px solid var(--hero-border);
+    border-radius: var(--ethect-radius);
+    background: var(--install-bg);
+    overflow: hidden;
+  }
+
+  .install-cmd {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.5625rem calc(var(--copy-width) + var(--fade-width)) 0.5625rem 0.9rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--hero-ink);
+    background: transparent;
+    white-space: nowrap;
+    text-align: start; /* the hero centres text; a short command must hug the left edge */
+    overflow-x: auto;
+    scrollbar-width: none;
+    user-select: all;
+    cursor: text;
+  }
+
+  .install-cmd::-webkit-scrollbar {
+    display: none;
+  }
+
+  .install-cmd::before {
+    content: '$ ';
+    color: var(--hero-ink-mute);
+    user-select: none;
+  }
+
+  .copy-btn,
+  .prompt-btn {
+    appearance: none;
+    font: inherit;
+    cursor: pointer;
+    color: var(--hero-ink-soft);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .copy-btn {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: var(--copy-width);
+    border: 0;
+    border-inline-start: 1px solid var(--hero-border);
+    background: color-mix(in oklch, var(--install-bg) 94%, var(--hero-ink));
+    padding: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .copy-btn::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 100%;
+    width: var(--fade-width);
+    background: linear-gradient(to right, transparent, var(--install-bg));
+    pointer-events: none;
+  }
+
+  .copy-btn:hover {
+    background: color-mix(in oklch, var(--install-bg) 86%, var(--hero-ink));
+    color: var(--hero-ink);
+  }
+
+  .copy-btn:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .prompt-btn:hover {
+    background: var(--hero-chip-on);
+    color: var(--hero-ink);
+  }
+
+  .copy-btn[data-copied],
+  .prompt-btn[data-copied] {
+    color: var(--ethect-accent);
+  }
+
+  .prompt-btn {
+    border: 1px dashed var(--hero-border);
+    border-radius: var(--ethect-radius);
+    background: transparent;
+    padding: 0.3125rem 0.875rem;
+    font-size: 0.8125rem;
+    font-weight: 450;
+    line-height: 1.25rem;
+  }
+
+  /* Facts strip: four short claims, no cards. */
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem 1.5rem;
+    margin: 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--hero-border);
+    text-align: start;
+  }
+
+  @media (min-width: 50rem) {
+    .facts {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .fact {
+    min-width: 0;
+  }
+
+  .facts dt {
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--hero-ink);
+  }
+
+  .facts dd {
+    margin: 0.2rem 0 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--hero-ink-mute);
+  }
+</style>

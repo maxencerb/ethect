@@ -1,0 +1,186 @@
+---
+title: Transport.http
+description: A transport that POSTs each call to a URL, with optional JSON-RPC batching. It uses the HttpClient in context.
+---
+
+A transport that POSTs each call to a URL, with optional JSON-RPC batching. It uses the
+`HttpClient` in context, so headers, retries and proxies are set on that client.
+
+## Usage
+
+```ts {6-8}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Http = Transport.http("http://127.0.0.1:8545").pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const block = await Eth.blockNumber().pipe(Effect.provide(Http), Effect.runPromise);
+```
+
+`FetchHttpClient.layer` is the client built on the global `fetch`, which browsers, Node, Bun,
+Deno and workers all have.
+
+### Batching
+
+With `batch`, the calls made together leave as one JSON-RPC batch.
+
+```ts {6,12}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Http = Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const [chainId, block, gasPrice] = await Effect.all(
+  [Eth.chainId(), Eth.blockNumber(), Eth.gasPrice()],
+  { concurrency: "unbounded" },
+).pipe(Effect.provide(Http), Effect.runPromise);
+```
+
+One HTTP request carries the three calls. See [Batching](/rpc/guides/batching/) for what counts as
+"made together".
+
+### Headers and authentication
+
+Change the requests on the client, then give that client to the transport.
+
+```ts {5-10}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Transport } from "@ethect/core";
+
+const Authenticated = Layer.effect(HttpClient.HttpClient)(
+  Effect.map(
+    HttpClient.HttpClient,
+    HttpClient.mapRequest(HttpClientRequest.bearerToken("my-api-key")),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const Http = Transport.http("https://rpc.example.com").pipe(
+  Layer.provide(Authenticated),
+);
+```
+
+Every request of the transport now carries `Authorization: Bearer my-api-key`.
+
+### Retries
+
+`HttpClient.retryTransient` sends a request again when it fails in a way Effect considers
+transient, such as a `429` status.
+
+```ts {6-11}
+import { Effect, Layer, Schedule } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+
+const Retrying = Layer.effect(HttpClient.HttpClient)(
+  Effect.map(
+    HttpClient.HttpClient,
+    HttpClient.retryTransient({
+      schedule: Schedule.max([Schedule.exponential("200 millis"), Schedule.recurs(3)]),
+    }),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const Http = Transport.http("https://rpc.example.com").pipe(Layer.provide(Retrying));
+```
+
+The retry happens below the transport: the call only fails when the schedule ends.
+
+:::caution[A retried request is sent twice]
+A node that received `eth_sendRawTransaction` and answered too late gets it again. Retry at
+this level only when every call of the transport is safe to repeat. Otherwise use
+`Effect.retry` on the read calls.
+:::
+
+## Returns
+
+`Layer<Transport, never, HttpClient>`
+
+A layer that provides [`Transport`](/reference/transport/#transport) and needs an
+`HttpClient`. It does not provide `Subscriptions`: HTTP cannot push.
+
+## Parameters
+
+### url
+
+- **Type:** `string | URL`
+
+Where the calls are POSTed.
+
+```ts {5}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+
+const Http = Transport.http(new URL("https://rpc.example.com/v1")).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+### options (optional)
+
+- **Type:** `Transport.HttpOptions`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `batch` | `{ window?, maxSize? }` | no batching | Sends the calls made within `window` of each other as one JSON-RPC batch. |
+| `batch.window` | a `Duration` input, such as `"10 millis"` | the current tick | How long calls are collected before the batch leaves. |
+| `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |
+
+```ts {6}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+
+const Http = Transport.http("http://127.0.0.1:8545", {
+  batch: { window: "10 millis", maxSize: 50 },
+}).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+Pass `batch: {}` for the defaults. Without `batch`, every call is a request of its own.
+
+## Behavior
+
+- **One POST per call**, with `Content-Type: application/json`. With `batch`, one POST per
+  batch, and the body is a JSON array even when the batch holds one call.
+- **Ids count up from 0** for each transport that is built.
+- **An error status can still be an answer.** When a response has a non-2xx status and its
+  body is a JSON-RPC response, the body is used: a `429` that carries a JSON-RPC error fails
+  with `RpcError`, not with `HttpStatus`.
+- **An error that names no request is still the node's error.** A body whose `error` comes
+  with a `null` id, or with none, fails the call with that `RpcError`.
+- **Batch answers are matched by id**, in any order. A call whose answer is missing from the
+  batch fails alone, with `MalformedResponse`, and so does the call named by an entry that is
+  not JSON-RPC. A single error in place of the array fails every call of the batch with that
+  error.
+- **A call that cannot be written as JSON fails alone** with `Unserializable`. The batch is
+  sent without it.
+- **Batching needs concurrency.** Calls share a batch when they start together, as with
+  `Effect.all` and `concurrency: "unbounded"`. Calls run one after the other are one request
+  each. See [Batching](/rpc/guides/batching/).
+- **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
+- **No timeout.** Interrupting the call, for example with `Effect.timeout`, aborts the HTTP
+  request.
+
+## Errors
+
+Failures of the transport itself are [`TransportError`](/reference/errors/transport-error/)s.
+Their `reason` says which:
+
+| Reason | When |
+| --- | --- |
+| `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port |
+| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status` and `body`. |
+| `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`. |
+| `Unserializable` | the request cannot be written as JSON. Nothing was sent. |
+
+A JSON-RPC error in the answer is an [`RpcError`](/reference/errors/rpc-error/), as on every
+transport.

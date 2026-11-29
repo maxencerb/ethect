@@ -1,0 +1,117 @@
+---
+title: Quick start
+description: Read the chain id, the latest block number and a balance from a local node, in one typed program.
+---
+
+Read the chain id, the latest block number and a balance from a local node. You need
+[`@ethect/core` and `effect`](/getting-started/installation/), and
+[Foundry](https://getfoundry.sh) for the node.
+
+## 1. Start a node
+
+```sh
+anvil
+```
+
+anvil listens on `http://127.0.0.1:8545` and funds ten development accounts. Any JSON-RPC
+endpoint works the same way: only the URL changes.
+
+## 2. Describe the calls
+
+Each method is a function that returns an `Effect`: a description of the call that has not run
+yet. `Eth` is a namespace of the [JSON-RPC layer](/rpc/), the low-level part of the library,
+and today it is how a program talks to a node.
+
+```ts title="program.ts" {8-12}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+export const program = Effect.gen(function* () {
+  // anvil's first development account
+  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  const [chainId, block, balance] = yield* Effect.all([
+    Eth.chainId(),
+    Eth.blockNumber(),
+    Eth.getBalance(address, "latest"),
+  ]);
+  return { chainId, block, balance };
+});
+```
+
+[`Address.make`](/reference/primitives/address/#make) validates the string, and `yield*` reads
+the result of a step. The program does not say where the node is.
+
+## 3. Provide a transport and run
+
+A [transport](/guides/transports/) is a `Layer`. HTTP needs an `HttpClient`, and
+`FetchHttpClient.layer` is the one built on `fetch`.
+
+```ts title="main.ts" {6-7}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { program } from "./program";
+
+const result = await program.pipe(
+  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+
+console.log(result);
+```
+
+`Effect.runPromise` runs the program and returns a `Promise` of its result.
+
+## Result
+
+```txt
+{ chainId: 31337, block: 0n, balance: 10000000000000000000000n }
+```
+
+The types follow the [conventions](/rpc/guides/values/): a chain id is a `number`, a block number
+and a balance in wei are `bigint`.
+
+```ts
+type Result = {
+  chainId: number;
+  block: bigint;
+  balance: bigint;
+};
+```
+
+## When it fails
+
+Nothing in the program throws. A failure is a value in the error channel, and TypeScript knows
+which ones are possible.
+
+```ts {9-11}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const block = await Eth.blockNumber().pipe(
+  Effect.map((number) => `block ${number}`),
+  // the node is not running, or the URL is wrong
+  Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.succeed("no node at this URL"),
+  ),
+  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+```
+
+Stop anvil and run it again: the result is `"no node at this URL"` instead of a rejected
+promise.
+
+## Next steps
+
+- [Effect essentials](/guides/effect-essentials/): the five things to know about Effect to use
+  ethect.
+- [Transports](/guides/transports/): HTTP, WebSocket, IPC and a wallet, and how to choose.
+- [Errors](/guides/errors/): the three kinds of failure and how to handle each.
+- [The JSON-RPC layer](/rpc/): what `Eth` and the other namespaces hold, and
+  [calling methods](/rpc/guides/calling-methods/): params, results and block identifiers.

@@ -1,0 +1,376 @@
+// @ts-check
+// Sidebar tree for the docs site, imported by `astro.config.mjs` and by the llms outputs.
+//
+// The top level is shaped for the whole library, not only for what exists today:
+//
+//   Introduction, Guides, Concepts   what applies whichever API a program calls
+//   (the main APIs)                  transactions, contracts, …: each will be a group of its
+//                                    own here, with a URL prefix of its own, when it exists
+//   Transport, Errors, Primitives,   the reference of `@ethect/core` and
+//   Testing                          `@ethect/core/testing`, under `/reference/`
+//   JSON-RPC                         the low-level layer, `@ethect/core/rpc`: its guides, its
+//                                    definitions, its namespaces and its wire types, all
+//                                    under `/rpc/` and all inside this one group
+//
+// Adding a main API later means adding a group and its pages: nothing that exists moves.
+//
+// Inside a group the layout follows viem.sh. A method with something to say has a page of its
+// own; methods that are small variations of each other share a family page with one heading
+// per method. Reference groups are collapsed until the reader is inside one. Every slug here
+// must exist under `src/content/docs/` or the build fails, and `scripts/check-coverage.ts`
+// fails when a public module or method of the library has no page reachable from this tree.
+
+/** @typedef {NonNullable<import('@astrojs/starlight/types').StarlightUserConfig['sidebar']>} Sidebar */
+
+/** @type {Sidebar} */
+export const sidebar = [
+  {
+    label: "Introduction",
+    items: [
+      { label: "Why ethect", slug: "getting-started/why-ethect" },
+      { label: "Installation", slug: "getting-started/installation" },
+      { label: "Quick start", slug: "getting-started/quick-start" },
+      { label: "Coming from viem", slug: "getting-started/coming-from-viem" },
+    ],
+  },
+  {
+    label: "Guides",
+    items: [
+      { label: "Effect essentials", slug: "guides/effect-essentials" },
+      { label: "Transports", slug: "guides/transports" },
+      { label: "Errors", slug: "guides/errors" },
+      { label: "Wallets", slug: "guides/wallets" },
+      { label: "Testing", slug: "guides/testing" },
+      { label: "Custom transports", slug: "guides/custom-transports" },
+    ],
+  },
+  {
+    label: "Concepts",
+    items: [
+      { label: "How it works", slug: "concepts/how-it-works" },
+      { label: "Connection lifecycle", slug: "concepts/connection-lifecycle" },
+    ],
+  },
+  // The main APIs (transactions, contracts, …) go here, one group each.
+  {
+    label: "Transport",
+    collapsed: true,
+    items: [
+      { label: "Overview", slug: "reference/transport" },
+      { label: "http", slug: "reference/transport/http" },
+      { label: "webSocket", slug: "reference/transport/web-socket" },
+      { label: "ipc", slug: "reference/transport/ipc" },
+      { label: "eip1193", slug: "reference/transport/eip1193" },
+      { label: "subscriptionsOver", slug: "reference/transport/subscriptions-over" },
+      { label: "Eip1193 events", slug: "reference/eip1193" },
+    ],
+  },
+  {
+    label: "Errors",
+    collapsed: true,
+    items: [
+      { label: "Overview", slug: "reference/errors" },
+      { label: "RpcError", slug: "reference/errors/rpc-error" },
+      { label: "TransportError", slug: "reference/errors/transport-error" },
+      { label: "CodecError", slug: "reference/errors/codec-error" },
+    ],
+  },
+  {
+    label: "Primitives",
+    collapsed: true,
+    items: [
+      { label: "Address", slug: "reference/primitives/address" },
+      { label: "Hex", slug: "reference/primitives/hex" },
+      { label: "Hash", slug: "reference/primitives/hash" },
+      { label: "Quantity", slug: "reference/primitives/quantity" },
+    ],
+  },
+  {
+    label: "Testing",
+    collapsed: true,
+    items: [
+      { label: "Overview", slug: "reference/testing" },
+      { label: "AnvilNode", slug: "reference/testing/anvil-node" },
+      { label: "MockProvider", slug: "reference/testing/mock-provider" },
+    ],
+  },
+  {
+    label: "JSON-RPC",
+    collapsed: true,
+    items: [
+      { label: "Overview", slug: "rpc" },
+      { label: "Calling methods", slug: "rpc/guides/calling-methods" },
+      { label: "Batching", slug: "rpc/guides/batching" },
+      { label: "Subscriptions", slug: "rpc/guides/subscriptions" },
+      { label: "Custom methods", slug: "rpc/guides/custom-methods" },
+      { label: "Values on the wire", slug: "rpc/guides/values" },
+      {
+        label: "Method",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/method" },
+          { label: "make", slug: "rpc/method/make" },
+          { label: "makeByName", slug: "rpc/method/make-by-name" },
+          { label: "overload", slug: "rpc/method/overload" },
+        ],
+      },
+      {
+        label: "Subscription",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/subscription" },
+          { label: "make", slug: "rpc/subscription/make" },
+          { label: "overload", slug: "rpc/subscription/overload" },
+        ],
+      },
+      {
+        label: "Eth",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/eth" },
+          {
+            label: "Node",
+            items: [
+              { label: "chainId", slug: "rpc/eth/chain-id" },
+              { label: "blockNumber", slug: "rpc/eth/block-number" },
+              { label: "syncing", slug: "rpc/eth/syncing" },
+              { label: "accounts", slug: "rpc/eth/accounts" },
+              { label: "Node information", slug: "rpc/eth/node" },
+            ],
+          },
+          {
+            label: "Blocks",
+            items: [
+              { label: "getBlockByNumber", slug: "rpc/eth/get-block-by-number" },
+              { label: "getBlockByHash", slug: "rpc/eth/get-block-by-hash" },
+              { label: "getBlockReceipts", slug: "rpc/eth/get-block-receipts" },
+              { label: "Headers, counts & uncles", slug: "rpc/eth/block-details" },
+            ],
+          },
+          {
+            label: "Transactions",
+            items: [
+              { label: "getTransactionByHash", slug: "rpc/eth/get-transaction-by-hash" },
+              { label: "getTransactionReceipt", slug: "rpc/eth/get-transaction-receipt" },
+              { label: "More lookups", slug: "rpc/eth/transaction-lookups" },
+            ],
+          },
+          {
+            label: "State",
+            items: [
+              { label: "getBalance", slug: "rpc/eth/get-balance" },
+              { label: "getTransactionCount", slug: "rpc/eth/get-transaction-count" },
+              { label: "getCode", slug: "rpc/eth/get-code" },
+              { label: "getStorageAt", slug: "rpc/eth/get-storage-at" },
+              { label: "getStorageValues", slug: "rpc/eth/get-storage-values" },
+              { label: "getProof", slug: "rpc/eth/get-proof" },
+              { label: "getAccount", slug: "rpc/eth/get-account" },
+            ],
+          },
+          {
+            label: "Execution",
+            items: [
+              { label: "call", slug: "rpc/eth/call" },
+              { label: "estimateGas", slug: "rpc/eth/estimate-gas" },
+              { label: "createAccessList", slug: "rpc/eth/create-access-list" },
+              { label: "simulateV1", slug: "rpc/eth/simulate-v1" },
+            ],
+          },
+          {
+            label: "Fees",
+            items: [
+              { label: "feeHistory", slug: "rpc/eth/fee-history" },
+              { label: "Gas prices", slug: "rpc/eth/fees" },
+            ],
+          },
+          {
+            label: "Logs & filters",
+            items: [
+              { label: "getLogs", slug: "rpc/eth/get-logs" },
+              { label: "Filters", slug: "rpc/eth/filters" },
+            ],
+          },
+          {
+            label: "Sending & signing",
+            items: [
+              { label: "sendTransaction", slug: "rpc/eth/send-transaction" },
+              { label: "sendTransactionSync", slug: "rpc/eth/send-transaction-sync" },
+              { label: "sendRawTransaction", slug: "rpc/eth/send-raw-transaction" },
+              { label: "sendRawTransactionSync", slug: "rpc/eth/send-raw-transaction-sync" },
+              { label: "fillTransaction", slug: "rpc/eth/fill-transaction" },
+              { label: "signTransaction", slug: "rpc/eth/sign-transaction" },
+              { label: "sign", slug: "rpc/eth/sign" },
+              { label: "signTypedDataV4", slug: "rpc/eth/sign-typed-data-v4" },
+            ],
+          },
+          {
+            label: "Subscriptions",
+            items: [
+              { label: "Overview", slug: "rpc/eth/subscribe" },
+              { label: "newHeads", slug: "rpc/eth/subscribe/new-heads" },
+              { label: "logs", slug: "rpc/eth/subscribe/logs" },
+              {
+                label: "newPendingTransactions",
+                slug: "rpc/eth/subscribe/new-pending-transactions",
+              },
+              {
+                label: "transactionReceipts",
+                slug: "rpc/eth/subscribe/transaction-receipts",
+              },
+              { label: "syncing", slug: "rpc/eth/subscribe/syncing" },
+            ],
+          },
+        ],
+      },
+      {
+        label: "Wallet",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/wallet" },
+          {
+            label: "Accounts",
+            items: [
+              { label: "requestAccounts", slug: "rpc/wallet/request-accounts" },
+              { label: "Connections", slug: "rpc/wallet/connections" },
+              { label: "Permissions", slug: "rpc/wallet/permissions" },
+            ],
+          },
+          {
+            label: "Chains & assets",
+            items: [
+              { label: "switchEthereumChain", slug: "rpc/wallet/switch-ethereum-chain" },
+              { label: "addEthereumChain", slug: "rpc/wallet/add-ethereum-chain" },
+              { label: "watchAsset", slug: "rpc/wallet/watch-asset" },
+              { label: "getAssets", slug: "rpc/wallet/get-assets" },
+            ],
+          },
+          {
+            label: "Signing & sending",
+            items: [
+              { label: "personalSign", slug: "rpc/wallet/personal-sign" },
+              { label: "walletSendTransaction", slug: "rpc/wallet/wallet-send-transaction" },
+            ],
+          },
+          {
+            label: "Call batches",
+            items: [
+              { label: "sendCalls", slug: "rpc/wallet/send-calls" },
+              { label: "Call status", slug: "rpc/wallet/calls-status" },
+              { label: "getCapabilities", slug: "rpc/wallet/get-capabilities" },
+            ],
+          },
+        ],
+      },
+      {
+        label: "Anvil",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/anvil" },
+          { label: "Accounts", slug: "rpc/anvil/accounts" },
+          { label: "State", slug: "rpc/anvil/state" },
+          { label: "Chain", slug: "rpc/anvil/chain" },
+          { label: "Mining", slug: "rpc/anvil/mining" },
+          { label: "Pool", slug: "rpc/anvil/pool" },
+          { label: "Time", slug: "rpc/anvil/time" },
+          { label: "History", slug: "rpc/anvil/history" },
+          { label: "reorg", slug: "rpc/anvil/reorg" },
+          { label: "Node", slug: "rpc/anvil/node" },
+          { label: "Fork", slug: "rpc/anvil/fork" },
+          { label: "Blobs", slug: "rpc/anvil/blobs" },
+        ],
+      },
+      {
+        label: "Debug",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/debug" },
+          { label: "Raw data", slug: "rpc/debug/raw" },
+          { label: "traceTransaction", slug: "rpc/debug/trace-transaction" },
+          { label: "traceCall", slug: "rpc/debug/trace-call" },
+          { label: "Tracing blocks", slug: "rpc/debug/trace-block" },
+          { label: "Tracers", slug: "rpc/debug/tracers" },
+        ],
+      },
+      {
+        label: "More namespaces",
+        collapsed: true,
+        items: [
+          { label: "Evm", slug: "rpc/evm" },
+          { label: "Txpool", slug: "rpc/txpool" },
+          { label: "Net", slug: "rpc/net" },
+          { label: "Web3", slug: "rpc/web3" },
+        ],
+      },
+      {
+        label: "Types",
+        collapsed: true,
+        items: [
+          { label: "Overview", slug: "rpc/types" },
+          {
+            label: "Chain",
+            items: [
+              { label: "Block", slug: "rpc/types/block" },
+              { label: "BlockId", slug: "rpc/types/block-id" },
+              { label: "Transaction", slug: "rpc/types/transaction" },
+              { label: "TransactionRequest", slug: "rpc/types/transaction-request" },
+              { label: "Receipt", slug: "rpc/types/receipt" },
+              { label: "Log", slug: "rpc/types/log" },
+              { label: "Filter", slug: "rpc/types/filter" },
+              { label: "FeeHistory", slug: "rpc/types/fee-history" },
+              { label: "AccessList", slug: "rpc/types/access-list" },
+              { label: "Authorization", slug: "rpc/types/authorization" },
+              { label: "Withdrawal", slug: "rpc/types/withdrawal" },
+              { label: "Proof", slug: "rpc/types/proof" },
+              { label: "Account", slug: "rpc/types/account" },
+              { label: "SyncStatus", slug: "rpc/types/sync-status" },
+              { label: "ChainConfig", slug: "rpc/types/chain-config" },
+              { label: "Capabilities", slug: "rpc/types/capabilities" },
+              { label: "BlockAccessList", slug: "rpc/types/block-access-list" },
+            ],
+          },
+          {
+            label: "Execution",
+            items: [
+              { label: "StateOverride", slug: "rpc/types/state-override" },
+              { label: "BlockOverride", slug: "rpc/types/block-override" },
+              { label: "Simulate", slug: "rpc/types/simulate" },
+            ],
+          },
+          {
+            label: "Tracing",
+            items: [
+              { label: "Trace", slug: "rpc/types/trace" },
+              { label: "StructLog", slug: "rpc/types/struct-log" },
+              { label: "CallFrame", slug: "rpc/types/call-frame" },
+              { label: "Prestate", slug: "rpc/types/prestate" },
+            ],
+          },
+          {
+            label: "Test node",
+            items: [
+              { label: "MineOptions", slug: "rpc/types/mine-options" },
+              { label: "MinedBlock", slug: "rpc/types/mined-block" },
+              { label: "NodeInfo", slug: "rpc/types/node-info" },
+              { label: "NodeMetadata", slug: "rpc/types/node-metadata" },
+              { label: "TransactionPool", slug: "rpc/types/transaction-pool" },
+            ],
+          },
+          {
+            label: "Wallet",
+            items: [
+              { label: "WalletChain", slug: "rpc/types/wallet-chain" },
+              { label: "WatchAsset", slug: "rpc/types/watch-asset" },
+              { label: "Permission", slug: "rpc/types/permission" },
+              { label: "PermissionGrant", slug: "rpc/types/permission-grant" },
+              { label: "Calls", slug: "rpc/types/calls" },
+              { label: "CallsStatus", slug: "rpc/types/calls-status" },
+              { label: "WalletCapabilities", slug: "rpc/types/wallet-capabilities" },
+              { label: "WalletAsset", slug: "rpc/types/wallet-asset" },
+              { label: "SubAccount", slug: "rpc/types/sub-account" },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+];

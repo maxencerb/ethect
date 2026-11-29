@@ -1,0 +1,126 @@
+---
+title: Installation
+description: Install @ethect/core together with effect, its one peer dependency, and add the platform layer each transport needs.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+Install `@ethect/core` together with `effect`, its one peer dependency.
+
+<Tabs syncKey="pm">
+  <TabItem label="npm">
+    ```sh
+    npm install @ethect/core effect
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @ethect/core effect
+    ```
+  </TabItem>
+  <TabItem label="bun">
+    ```sh
+    bun add @ethect/core effect
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @ethect/core effect
+    ```
+  </TabItem>
+</Tabs>
+
+## Requirements
+
+| Requirement | Version | Notes |
+| --- | --- | --- |
+| `effect` | `^4.1.7` | Required peer dependency. ethect is built on Effect v4. |
+| TypeScript | | Types resolve under `moduleResolution` `nodenext` and `bundler`. Set `"strict": true`. |
+| Type checker | | The package and consumer fixtures are checked with TypeScript 7, `bun check` and tsrs. |
+| Module format | ESM | No CommonJS build: use `import`. |
+| Runtime | | The library uses no Node API. It is tested on Node. |
+
+## What each transport needs
+
+A transport takes its network access from a layer you provide, which is how one library runs
+on every platform.
+
+| Transport | Needs | Provide | From |
+| --- | --- | --- | --- |
+| [`Transport.http`](/reference/transport/http/) | an `HttpClient` | `FetchHttpClient.layer` | `effect/http` |
+| [`Transport.webSocket`](/reference/transport/web-socket/) | a `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal` | `effect/socket` |
+| [`Transport.ipc`](/reference/transport/ipc/) | a `Socket` | `NodeSocket.layerNet({ path })` | `@effect/platform-node` |
+| [`Transport.eip1193`](/reference/transport/eip1193/) | nothing | | |
+
+The first two ship with `effect` and use the global `fetch` and `WebSocket`. IPC needs the
+platform package:
+
+```sh
+npm install @effect/platform-node
+```
+
+`@effect/platform-node` also has an HTTP client built on undici (`NodeHttpClient.layerUndici`)
+and a WebSocket constructor built on the `ws` package (`NodeWS.layerWebSocketConstructor`), for
+when you want them instead of the globals.
+
+## Verify the setup
+
+```ts
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+const program = Address.make("0xd8da6bf26964af9d7eed9e03e53415d37aa96045").pipe(
+  Effect.map(Address.checksum),
+);
+
+console.log(await Effect.runPromise(program));
+// 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
+```
+
+This runs without a network. If it typechecks and prints the checksummed address, continue
+with the [quick start](/getting-started/quick-start/).
+
+## Entry points
+
+The package has three entry points, one per part of the library.
+
+| Import from | Holds | Documented under |
+| --- | --- | --- |
+| `@ethect/core` | `Transport`, `Eip1193`, the three errors, `Address`, `Hex`, `Hash`, `Quantity` | [Reference](/reference/transport/) |
+| `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider` | [Testing](/reference/testing/) |
+
+```ts
+import { Address, Transport } from "@ethect/core";
+import { type Block, Eth } from "@ethect/core/rpc";
+import { AnvilNode, MockProvider } from "@ethect/core/testing";
+```
+
+- **Each module is a namespace.** `Eth.getBalance`, `Address.make`, `Transport.http`.
+- **No other path is exported.** `@ethect/core/Eth` does not resolve.
+- **The root entry point is for what every program uses.** The low-level calls have their
+  own, `@ethect/core/rpc`, and stay there as the library grows above them.
+
+## Bundle size
+
+A bundler that shakes namespace re-exports keeps the methods a program calls and drops the
+rest, whatever the form of the import.
+
+| What is bundled | Minified | Gzipped |
+| --- | --- | --- |
+| Effect alone: the same request written with `Schema` and `HttpClient` | 129.8 kB | 41.6 kB |
+| ethect: `Address`, `Transport` and one `Eth.getBalance` | 154.3 kB | 50.0 kB |
+
+Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
+for the browser and minified with rolldown 1.3.4, on `effect` 4.1.7 and `@ethect/core` 0.0.0.
+
+Most of a bundle is Effect itself, which an application that already uses Effect pays once.
+
+esbuild does not shake them: with esbuild 0.28.2 the same two programs are 403.8 kB and
+540.9 kB minified, since it keeps every definition of the namespaces a program names.
+
+## Next steps
+
+- [Quick start](/getting-started/quick-start/): a first call against a local node.
+- [Effect essentials](/guides/effect-essentials/): what you need to know about Effect.
+- [Transports](/guides/transports/): choosing a transport, and providing it once.

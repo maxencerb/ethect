@@ -1,0 +1,110 @@
+---
+title: ethect
+description: A viem replacement built on Effect. Today it is the base of the library and its low-level JSON-RPC layer, typed methods over HTTP, WebSocket, IPC and EIP-1193, with errors as values and subscriptions as streams.
+template: splash
+hero:
+  title: Ethereum, on Effect
+  tagline: <strong>ethect</strong> is a viem replacement built on Effect, written from the bottom up. Today it is the base and the low-level layer. A transport is a <code>Layer</code>, a failure is a value, and every JSON-RPC method is a typed function.
+  actions:
+    - text: Quick start
+      link: /getting-started/quick-start/
+      icon: right-arrow
+    - text: Why ethect?
+      link: /getting-started/why-ethect/
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/maxencerb/ethect
+      icon: github
+      variant: minimal
+---
+
+import { CardGrid, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components';
+
+## A call, typed end to end
+
+Read an account's balance and nonce, and decide what a failure means.
+
+<Tabs syncKey="example">
+  <TabItem label="program.ts">
+    ```ts title="program.ts" {7-8,12-14}
+    import { Effect } from "effect";
+    import { Address } from "@ethect/core";
+    import { Eth } from "@ethect/core/rpc";
+
+    export const account = Effect.gen(function* () {
+      const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+      const balance = yield* Eth.getBalance(address, "latest"); // bigint
+      const nonce = yield* Eth.getTransactionCount(address, "latest"); // number
+      return { balance, nonce };
+    }).pipe(
+      // the node is down: a value, not an exception
+      Effect.catchReason("TransportError", "Unreachable", () =>
+        Effect.succeed({ balance: 0n, nonce: 0 }),
+      ),
+    );
+    ```
+  </TabItem>
+  <TabItem label="main.ts">
+    ```ts title="main.ts"
+    import { Effect } from "effect";
+    import { FetchHttpClient } from "effect/http";
+    import { Transport } from "@ethect/core";
+    import { account } from "./program";
+
+    const result = await account.pipe(
+      Effect.provide(Transport.http("http://127.0.0.1:8545")),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.runPromise,
+    );
+    // { balance: 10000000000000000000000n, nonce: 0 }
+    ```
+  </TabItem>
+</Tabs>
+
+The program names no URL and no connection. Swap `Transport.http` for a WebSocket, an IPC
+socket or a wallet, and it runs unchanged.
+
+## What exists today
+
+| Part | Import from | Status |
+| --- | --- | --- |
+| [Transports](/guides/transports/), [errors](/guides/errors/), [primitives](/reference/primitives/address/) | `@ethect/core` | here |
+| [The JSON-RPC layer](/rpc/): 161 methods and 5 subscription kinds, typed | `@ethect/core/rpc` | here |
+| [Test tools](/guides/testing/) | `@ethect/core/testing` | here |
+| Transactions, contract reads, accounts | | not written yet |
+
+The library is built upwards from the wire. The last row is what most programs will call
+once it exists. Until then a program calls the JSON-RPC layer directly, as above.
+
+<CardGrid>
+  <LinkCard
+    title="Quick start"
+    href="/getting-started/quick-start/"
+    description="A first call against a local node, in three steps."
+  />
+  <LinkCard
+    title="Coming from viem"
+    href="/getting-started/coming-from-viem/"
+    description="Each action and transport, and its counterpart."
+  />
+  <LinkCard
+    title="Transports"
+    href="/guides/transports/"
+    description="HTTP, WebSocket, IPC or a wallet, and how to choose."
+  />
+  <LinkCard
+    title="Errors"
+    href="/guides/errors/"
+    description="Three kinds of failure, each handled by its tag."
+  />
+  <LinkCard
+    title="Testing"
+    href="/guides/testing/"
+    description="A fresh anvil per test, and a wallet double."
+  />
+  <LinkCard
+    title="JSON-RPC layer"
+    href="/rpc/"
+    description="Every method, with its JSON-RPC name, params and result."
+  />
+</CardGrid>

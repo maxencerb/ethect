@@ -1,0 +1,163 @@
+---
+title: Effect essentials
+description: The five things to know about Effect to use ethect. An Effect is a description, yield* reads a step, errors are in the type, a transport is provided, and the program runs at the edge.
+---
+
+ethect is built on [Effect](https://effect.website). You need five ideas from it to use the
+library, and each has a counterpart in the `async` code you already write.
+
+| With promises | With Effect |
+| --- | --- |
+| `await client.getBlockNumber()` | `yield* Eth.blockNumber()` |
+| `async function`, `await` | `Effect.gen(function* () { … })`, `yield*` |
+| `Promise.all([a, b])` | `Effect.all([a, b], { concurrency: "unbounded" })` |
+| `try { … } catch (error) { … }` | `Effect.catchTag("RpcError", (error) => …)` |
+| a `client` object passed around | a transport provided once with `Effect.provide` |
+| the call starts when you make it | the call starts when you run the program |
+
+## An Effect is a description
+
+Calling a method builds a value that describes the call. Nothing is sent.
+
+```ts {4,7}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const call = Eth.blockNumber(); // nothing happened yet
+
+// The same description can run twice, be retried, be timed out.
+const twice = Effect.all([call, call]);
+```
+
+A `Promise` is a call already under way. An `Effect` is the call itself, which is why it can be
+retried or cancelled.
+
+## Read a step with `yield*`
+
+`Effect.gen` is the `async` function of Effect, and `yield*` is its `await`.
+
+```ts {5-6}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const latest = Effect.gen(function* () {
+  const number = yield* Eth.blockNumber();
+  const block = yield* Eth.getBlockByNumber(number, false);
+  return block?.timestamp;
+});
+```
+
+`number` is a `bigint`, not an Effect: `yield*` runs the step and gives you its result. The
+steps run in order.
+
+## Errors are in the type
+
+An Effect has three type parameters: what it succeeds with, what it can fail with, and what it
+needs.
+
+```ts
+import type { Effect } from "effect";
+import type { CodecError, RpcError, Transport, TransportError } from "@ethect/core";
+
+type Failure =
+  | RpcError.RpcError
+  | TransportError.TransportError
+  | CodecError.CodecError;
+
+type BlockNumber = Effect.Effect<
+  bigint, // succeeds with
+  Failure, // fails with
+  Transport.Transport // needs
+>;
+```
+
+Handling an error removes it from the type, so the compiler tells you what is left.
+
+```ts {6-7}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const head = Eth.blockNumber().pipe(
+  Effect.map((number) => `block ${number}`),
+  Effect.catchTag("TransportError", () => Effect.succeed("offline")),
+  Effect.catchTag("RpcError", (error) => Effect.succeed(`refused: ${error.code}`)),
+);
+// can still fail with CodecError, and the type says so
+```
+
+`.pipe(a, b, c)` applies `a`, then `b`, then `c` to the value on its left. See
+[Errors](/guides/errors/).
+
+## A transport is provided
+
+The third type parameter is a requirement. Every method needs a `Transport`, and
+`Effect.provide` supplies one.
+
+```ts {11}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Http = Transport.http("http://127.0.0.1:8545").pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const program = Eth.blockNumber(); // Effect<bigint, …, Transport>
+const runnable = program.pipe(Effect.provide(Http)); // Effect<bigint, …, never>
+```
+
+A `Layer` builds a service. Here `Http` builds the `Transport`, and is itself given the
+`HttpClient` it needs with `Layer.provide`. The program never names the URL, so the same
+program runs over HTTP, a WebSocket or a wallet. See [Transports](/guides/transports/).
+
+## Run at the edge
+
+`Effect.runPromise` turns a program with no requirement left into a `Promise`. Call it once,
+where your code meets the outside: a script's top level, a request handler, an event handler.
+
+```ts {12}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Http = Transport.http("http://127.0.0.1:8545").pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const number = await Eth.blockNumber().pipe(
+  Effect.provide(Http),
+  Effect.runPromise,
+);
+```
+
+An error nobody handled rejects the promise with the error value itself, a `TransportError`
+for example.
+
+## Run steps together
+
+`Effect.all` runs its effects one after the other unless you ask otherwise.
+
+```ts {6}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+
+const both = Effect.all(
+  [Eth.chainId(), Eth.blockNumber()],
+  { concurrency: "unbounded" },
+);
+// Effect<[number, bigint], …>
+```
+
+With `concurrency: "unbounded"` the calls start together, which is also what lets the HTTP
+transport [batch](/rpc/guides/batching/) them.
+
+## Next steps
+
+- [Transports](/guides/transports/): which layer to provide, and where.
+- [Calling methods](/rpc/guides/calling-methods/), in the JSON-RPC layer: params, results and
+  block identifiers.
+- [Errors](/guides/errors/): the three kinds of failure and how to handle each.
+- [Subscriptions](/rpc/guides/subscriptions/), in the JSON-RPC layer: a `Stream` is to many
+  values what an `Effect` is to one.

@@ -1,0 +1,190 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { Address, Hash, Hex, Quantity } from "../../src/index.ts";
+
+// EIP-55 test vectors.
+const checksummed = [
+  "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+  "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+  "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB",
+  "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
+] as const;
+
+describe("Address", () => {
+  it.effect.each(checksummed)("normalizes %s to lowercase and checksums it back", (value) =>
+    Effect.gen(function* () {
+      const address = yield* Address.make(value);
+      assert.strictEqual<string>(address, value.toLowerCase());
+      assert.strictEqual<string>(Address.checksum(address), value);
+      assert.strictEqual(yield* Schema.decodeUnknownEffect(Address.schema)(value), address);
+      assert.strictEqual<string>(
+        yield* Schema.decodeUnknownEffect(Address.checksumSchema)(address),
+        value,
+      );
+    }),
+  );
+
+  it.effect("accepts all-lowercase and all-uppercase input", () =>
+    Effect.gen(function* () {
+      const upper = `0x${checksummed[0].slice(2).toUpperCase()}`;
+      assert.strictEqual<string>(yield* Address.make(upper), checksummed[0].toLowerCase());
+    }),
+  );
+
+  it.effect("fails with a typed error on a bad checksum or a bad shape", () =>
+    Effect.gen(function* () {
+      const badChecksum = yield* Effect.flip(
+        Address.make("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"),
+      );
+      assert.strictEqual(badChecksum._tag, "InvalidAddressError");
+      assert.include(badChecksum.message, "EIP-55");
+      assert.strictEqual((yield* Effect.flip(Address.make("0x1234")))._tag, "InvalidAddressError");
+      yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)("0xnope"));
+    }),
+  );
+
+  it.effect("reads an address off the wire in any case, without taking it for a checksum", () =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeUnknownEffect(Address.wireSchema);
+      // EIP-1191: the same account, checksummed for Rootstock
+      const rootstock = "0x5aaEB6053f3e94c9b9a09f33669435E7ef1bEAeD";
+      assert.strictEqual<string>(yield* decode(rootstock), rootstock.toLowerCase());
+      assert.strictEqual<string>(yield* decode(checksummed[0]), checksummed[0].toLowerCase());
+      yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)(rootstock));
+      yield* Effect.flip(decode("0x1234"));
+      // what is written is an `Address`, lowercase
+      yield* Effect.flip(Schema.encodeUnknownEffect(Address.wireSchema)(rootstock));
+    }),
+  );
+
+  it("tells a valid address without calling it canonical", () => {
+    assert.isTrue(Address.isAddress(checksummed[0]));
+    assert.isFalse(Address.isAddress("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"));
+    const value: string = checksummed[0];
+    // @ts-expect-error a checksummed address is valid and is not an `Address`, which is lowercase
+    const address: Address.Address | undefined = Address.isAddress(value) ? value : undefined;
+    assert.strictEqual(address, value);
+  });
+
+  it.effect.prop("any 20 bytes are an address, in any letter case", [Hex.sized(20)], ([hex]) =>
+    Effect.gen(function* () {
+      const address = yield* Address.make(hex.toLowerCase());
+      assert.strictEqual(yield* Address.make(Address.checksum(address)), address);
+      assert.strictEqual(yield* Address.make(hex.toUpperCase().replace("0X", "0x")), address);
+    }),
+  );
+});
+
+describe("Hex", () => {
+  it.effect("turns hex into bytes and back", () =>
+    Effect.gen(function* () {
+      const bytes = yield* Hex.toBytes("0x00ff10Ab");
+      assert.deepStrictEqual([...bytes], [0, 255, 16, 171]);
+      assert.strictEqual(Hex.fromBytes(bytes), "0x00ff10ab");
+      assert.strictEqual(Hex.size("0x00ff10ab"), 4);
+      assert.strictEqual(Hex.concat("0x00", "0xff"), "0x00ff");
+      assert.strictEqual(Hex.fromUtf8("hi"), "0x6869");
+    }),
+  );
+
+  it.effect("reads an odd number of digits as a number is, with a zero in front", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual([...(yield* Hex.toBytes("0x123"))], [0x01, 0x23]);
+      assert.strictEqual((yield* Hex.toBytes("0x123")).length, Hex.size("0x123"));
+      assert.strictEqual(yield* Schema.decodeUnknownEffect(Hex.schema)("0x123"), "0x123");
+    }),
+  );
+
+  it.effect("fails with a typed error on what is not hex", () =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* Effect.flip(Hex.toBytes("0xzz")))._tag, "InvalidHexError");
+      assert.strictEqual((yield* Effect.flip(Hex.toBytes("1234")))._tag, "InvalidHexError");
+    }),
+  );
+
+  it.effect("decodes to lowercase, and writes what it is given", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* Schema.decodeUnknownEffect(Hex.schema)("0xABcd"), "0xabcd");
+      assert.strictEqual(yield* Schema.decodeUnknownEffect(Hex.sized(2))("0xABCD"), "0xabcd");
+      assert.strictEqual(yield* Schema.encodeEffect(Hex.schema)("0xABcd"), "0xABcd");
+      yield* Effect.flip(Schema.decodeUnknownEffect(Hex.schema)("0xzz"));
+      yield* Effect.flip(Schema.decodeUnknownEffect(Hex.sized(2))("0xabc"));
+    }),
+  );
+
+  it.effect.prop("bytes survive the trip through hex", [Schema.Uint8Array], ([bytes]) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* Hex.toBytes(Hex.fromBytes(bytes)), bytes);
+    }),
+  );
+});
+
+describe("Hash", () => {
+  it("computes Keccak-256, not SHA3-256", () => {
+    assert.strictEqual(
+      Hash.keccak256Utf8(""),
+      "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+    );
+    assert.strictEqual(Hash.keccak256Utf8("transfer(address,uint256)").slice(0, 10), "0xa9059cbb");
+  });
+
+  it.effect("decodes to lowercase, so two hashes from two sources compare with ===", () =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeUnknownEffect(Hash.schema);
+      const hash = Hash.keccak256Utf8("");
+      assert.strictEqual(
+        yield* decode(hash.toUpperCase().replace("0X", "0x")),
+        yield* decode(hash),
+      );
+      yield* Effect.flip(decode("0x1234"));
+    }),
+  );
+});
+
+describe("Quantity", () => {
+  const decode = Schema.decodeUnknownEffect(Quantity.schema);
+  const encode = Schema.encodeEffect(Quantity.schema);
+
+  it.effect("reads and writes hex quantities", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* decode("0x0"), 0n);
+      assert.strictEqual(yield* decode("0x1b4"), 436n);
+      // not canonical, but nodes send them
+      assert.strictEqual(yield* decode("0x0001"), 1n);
+      assert.strictEqual(yield* decode("0x"), 0n);
+      assert.strictEqual(yield* Schema.decodeUnknownEffect(Quantity.numberSchema)("0x"), 0);
+      assert.strictEqual(yield* encode(0n), "0x0");
+      assert.strictEqual(yield* encode(2n ** 256n - 1n), `0x${"f".repeat(64)}`);
+      assert.strictEqual(yield* Schema.decodeUnknownEffect(Quantity.numberSchema)("0x7a69"), 31337);
+    }),
+  );
+
+  it.effect.each(["1", "0xg", 1, null, "-0x1"])("rejects %s", (value) =>
+    Effect.flip(decode(value)),
+  );
+
+  it.effect("rejects what cannot be a quantity instead of writing it", () =>
+    Effect.gen(function* () {
+      yield* Effect.flip(encode(-1n));
+      yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(1.5));
+      yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(2 ** 53));
+      // 2^53 is an integer: what is wrong with it is its size
+      const tooLarge = yield* Effect.flip(
+        Schema.decodeUnknownEffect(Quantity.numberSchema)("0x20000000000000"),
+      );
+      assert.notInclude(tooLarge.message, "an integer");
+      assert.include(tooLarge.message, String(Number.MAX_SAFE_INTEGER));
+    }),
+  );
+
+  it.effect.prop(
+    "writes the shortest form",
+    [Schema.BigInt.check(Schema.isGreaterThanOrEqualToBigInt(0n))],
+    ([value]) =>
+      Effect.gen(function* () {
+        const hex = yield* encode(value);
+        assert.match(hex, /^0x(0|[1-9a-f][0-9a-f]*)$/);
+        assert.strictEqual(yield* decode(hex), value);
+      }),
+  );
+});

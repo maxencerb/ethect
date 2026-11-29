@@ -1,0 +1,4 @@
+// the access list of a block (one account for each kind of change)
+// recorded from reth/v2.11.0-b9abbcc/x86_64-unknown-linux-gnu on 2026-11-28
+>> {"jsonrpc":"2.0","id":1,"method":"eth_getBlockAccessList","params":["latest"]}
+<< {"jsonrpc":"2.0","id":1,"result":[{"address":"0x0000f90827f1c53a10cb7a02335b175320002935","balanceChanges":[],"codeChanges":[],"nonceChanges":[],"storageChanges":[{"changes":[{"index":"0x0","value":"0x405fc07ebf0ea5678eb01f5d6ed85338f71614153e3982f6b3ec3e1aec45666"}],"key":"0x359"}],"storageReads":[]},{"address":"0x00000000fb2736c301e53904409f03de06c8467a","balanceChanges":[],"codeChanges":[],"nonceChanges":[],"storageChanges":[],"storageReads":["0x0"]},{"address":"0x001c124488545022f32c963cafa2cef7fcb2796f","balanceChanges":[{"index":"0xb","value":"0x1fede5c908aba47d8"}],"codeChanges":[],"nonceChanges":[{"index":"0xb","value":"0x601ed"}],"storageChanges":[],"storageReads":[]}]}

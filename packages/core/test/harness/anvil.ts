@@ -1,0 +1,42 @@
+import { layer, type Vitest } from "@effect/vitest";
+import { Layer } from "effect";
+import type { Transport } from "../../src/index.ts";
+import type { AnvilNode } from "../../src/testing.ts";
+import * as Transports from "./transports.ts";
+
+type Suite<R> = (it: Vitest.MethodsNonLive<R | AnvilNode.AnvilNode>) => void;
+
+// Every test builds its layer anew, so it has an anvil and a connection of its
+// own: nothing a test does to the chain can reach another test. The clock is
+// the real one, since a node is a real process.
+const suites = <R>(
+  name: string,
+  transports: Record<string, Layer.Layer<R, unknown, AnvilNode.AnvilNode>>,
+  suite: Suite<R>,
+  options?: AnvilNode.Options,
+) => {
+  for (const [transport, transportLayer] of Object.entries(transports)) {
+    layer(Layer.provideMerge(transportLayer, Transports.node(options)), {
+      buildPerTest: true,
+      excludeTestServices: true,
+      concurrent: true,
+    })(`${name} (${transport})`, suite);
+  }
+};
+
+/** Runs a suite against a fresh anvil per test, over HTTP. `options` are those of the anvil. */
+export const anvil = (
+  name: string,
+  suite: Suite<Transport.Transport>,
+  options?: AnvilNode.Options,
+) => suites(name, { http: Transports.all.http }, suite, options);
+
+/** Runs a suite once per transport: HTTP, WebSocket, IPC and EIP-1193. */
+export const everyTransport = (name: string, suite: Suite<Transport.Transport>) =>
+  suites(name, Transports.all, suite);
+
+/** Runs a suite once per transport that can push: WebSocket, IPC and EIP-1193. */
+export const everyPushTransport = (
+  name: string,
+  suite: Suite<Transport.Transport | Transport.Subscriptions>,
+) => suites(name, Transports.push, suite);
