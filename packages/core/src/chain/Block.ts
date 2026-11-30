@@ -1,8 +1,9 @@
 /** New blocks, as one stream per transport that everyone who watches shares. */
-import { Context, Duration, Effect, Option, Predicate, Scope, Stream } from "effect";
+import { Context, Duration, Effect, Option, Predicate, Scope, Stream, Tracer } from "effect";
 import { ask } from "../internal/ask.ts";
 import { newHeads } from "../rpc/namespaces/eth/subscribe.ts";
 import { type Error, Subscriptions, Transport } from "../transport/service.ts";
+import { inContext } from "../transport/streamContext.ts";
 import { advance, type Chain } from "./follow.ts";
 import { fromBlock, type Head, latest } from "./heads.ts";
 
@@ -56,8 +57,9 @@ const pushed = (
   );
 
 /**
- * Every block of a transport, from the latest one on: none is skipped, and after a reorg the
- * new blocks are emitted from where the chain left the old ones.
+ * Every block of a transport, from the latest one on: none is skipped while the head is within
+ * what is remembered, and after a reorg the new blocks are emitted from where the chain left
+ * the old ones.
  */
 const heads = Stream.unwrap(
   Effect.gen(function* () {
@@ -99,9 +101,11 @@ const shared = new WeakMap<Transport["Service"], Stream.Stream<Head, Error>>();
  * - One subscription or one poller per transport, however many watch. It starts with the
  *   first watcher and stops with the last.
  * - No block is skipped: when the head moved by more than one block, the ones in between are
- *   read and emitted in order.
+ *   read and emitted in order, up to 256 of them.
  * - A reorg is not hidden: the new blocks are emitted from the common ancestor, so a number
  *   can come twice. A block whose `parentHash` is not the hash of the one before it says so.
+ * - A block whose parent was never emitted means the stream started over: the reorg was deeper
+ *   than 256 blocks, or the head more than 256 blocks ahead.
  */
 export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
   Effect.gen(function* () {
@@ -110,10 +114,13 @@ export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
     if (known !== undefined) return known;
     const made = yield* heads.pipe(
       Stream.provideService(Transport, transport),
+      // Whoever starts it is inside a span that ends long before the stream does: its
+      // requests are spans with no parent, and not the children of a watcher that left.
+      inContext<never, never>(Context.omit(Tracer.ParentSpan)),
       Stream.share({ capacity: "unbounded", replay: 1 }),
       // It is no watcher's own. It keeps nothing of the one that makes it but a scope that
       // holds nothing while nobody watches, and runs with what the one that starts it has:
-      // its interval, its clock.
+      // its interval, its clock, its tracer.
       Effect.updateContext<never, Scope.Scope>(() => Context.make(Scope.Scope, Scope.makeUnsafe())),
     );
     // Two who are first at the same time each made one: the first to get here is everyone's.

@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type Duration, Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
+import { type Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 
@@ -95,6 +96,32 @@ describe("Block.watch, over a transport that cannot push", () => {
     }),
   );
 
+  it.effect("starts over from a head more than 256 blocks ahead, and reads none in between", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        // as a process that slept: the chain went on without it
+        node.mine(257);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 2);
+        assert.deepStrictEqual(heads, [node.at(4), node.at(261)]);
+        // the head follows a block that was never given: what was derived is to be read again
+        assert.notStrictEqual(heads[1]!.parentHash, heads[0]!.hash);
+        assert.deepStrictEqual(
+          node.calls.filter(([, block]) => block !== "latest"),
+          [],
+        );
+        // and the stream goes on from there
+        node.mine(2);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 4);
+        assert.deepStrictEqual(heads.slice(2), [node.at(262), node.at(263)]);
+      }).pipe(polling(node));
+    }),
+  );
+
   it.effect.each([
     { blockTime: 12, pace: "4 seconds", why: "half the block time is more than 4 s" },
     { blockTime: 2, pace: "1 second", why: "half the block time" },
@@ -181,6 +208,43 @@ describe("Block.watch, over a transport that cannot push", () => {
         yield* TestClock.adjust("1 second");
         assert.strictEqual(latestAsked(node), 5);
       }).pipe(run);
+    }),
+  );
+
+  it.effect("asks under no span: its requests are not those of the watcher that started it", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const spans: Array<Tracer.Span> = [];
+      const native = yield* Tracer.Tracer;
+      const recording = Tracer.make({
+        span: (options) => {
+          const span = native.span(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const named = (name: string) => spans.filter((span) => span.name === name);
+      const parentOf = (span: Tracer.Span) =>
+        Option.map(span.parent, (parent) => (parent._tag === "Span" ? parent.name : parent.spanId));
+
+      yield* Effect.gen(function* () {
+        // the first watcher starts the poller from inside a span, and leaves
+        const first = yield* watching.pipe(Effect.withSpan("a request of the app"));
+        yield* until(() => first.heads.length === 1);
+        // a call made there is under that span: the tracer does see parents
+        yield* Eth.chainId().pipe(Effect.withSpan("a request of the app"));
+        assert.deepStrictEqual(named("eth_chainId").map(parentOf), [
+          Option.some("a request of the app"),
+        ]);
+
+        // the first block, the next ones, and the blocks read in between: none has a parent
+        node.mine(3);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => first.heads.length === 4);
+        const asked = named("eth_getBlockByNumber");
+        assert.strictEqual(asked.length, 4);
+        assert.deepStrictEqual(asked.map(parentOf), Array(4).fill(Option.none()));
+      }).pipe(polling(node), Effect.provideService(Tracer.Tracer, recording));
     }),
   );
 
