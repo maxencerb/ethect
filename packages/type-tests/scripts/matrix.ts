@@ -9,9 +9,16 @@
  * Projects: `@ethect/core` with its tests, and this package's fixtures, which use the built
  * declarations through the `exports` map as an application would, once under Node's module
  * resolution and once under a bundler's. The library has to be built first.
+ *
+ * Then the declarations: `tsconfig.declarations.json` compiles `src/exported.ts` with
+ * `declaration: true`, as a library or a `composite` package of a monorepo is compiled. A type
+ * such a program exports has to be named through the entry points of the package. Every checker
+ * reports one that cannot be (TS2883, TS4023). The two that write files, `tsc` and `tsrs`, also
+ * emit the declarations: what they wrote must import nothing by a path into the package, and
+ * must type-check when it is read back as a dependency reads it (`tsconfig.emitted.json`).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,11 +34,22 @@ const PROJECTS = [
   "packages/type-tests/tsconfig.bundler.json",
 ];
 
+/** What exports one of each thing a program defines, compiled with `declaration: true`. */
+const DECLARATIONS = "packages/type-tests/tsconfig.declarations.json";
+/** What that project emitted, read as a program that depends on it reads it. */
+const EMITTED = "packages/type-tests/tsconfig.emitted.json";
+/** Where it is emitted: the `outDir` of `tsconfig.declarations.json`. */
+const emittedDir = join(packageDir, "dist/declarations");
+
+type Command = ReadonlyArray<string> | { readonly unavailable: string };
+
 interface Checker {
   readonly id: string;
   readonly label: string;
-  /** The command that checks `project`, or why this checker cannot run here. */
-  readonly command: (project: string) => ReadonlyArray<string> | { readonly unavailable: string };
+  /** The command that checks `project` and writes nothing, or why this checker cannot run here. */
+  readonly command: (project: string) => Command;
+  /** The command that writes the declarations of `project`. A checker that only checks has none. */
+  readonly emit?: (project: string) => Command;
 }
 
 /** `bun check` exists since Bun 1.4.3. */
@@ -48,33 +66,24 @@ const bunCheck: Checker["command"] = (project) => {
   return ["bun", "check", "--no-script", "--no-pretty", "-p", project];
 };
 
+/** A compiler with the command line of `tsc`: it checks with `--noEmit`, and emits without. */
+const compiler = (...bin: ReadonlyArray<string>): Pick<Checker, "command" | "emit"> => ({
+  command: (project) => [...bin, "--noEmit", "--pretty", "false", "-p", project],
+  emit: (project) => [...bin, "--pretty", "false", "-p", project],
+});
+
 const CHECKERS: ReadonlyArray<Checker> = [
   {
     id: "tsc",
     label: "TypeScript 7",
-    command: (project) => [
+    ...compiler(
       process.execPath,
       join(dirname(require.resolve("typescript/package.json")), "bin/tsc"),
-      "--noEmit",
-      "--pretty",
-      "false",
-      "-p",
-      project,
-    ],
+    ),
   },
+  // it reports what cannot be named in a declaration, and writes no file
   { id: "bun", label: "bun check", command: bunCheck },
-  {
-    id: "tsrs",
-    label: "tsrs",
-    command: (project) => [
-      join(packageDir, "node_modules/.bin/tsrs"),
-      "--noEmit",
-      "--pretty",
-      "false",
-      "-p",
-      project,
-    ],
-  },
+  { id: "tsrs", label: "tsrs", ...compiler(join(packageDir, "node_modules/.bin/tsrs")) },
 ];
 
 const selectedCheckers = (argv: ReadonlyArray<string>): ReadonlyArray<Checker> => {
@@ -98,6 +107,25 @@ const report = (output: string): string =>
     .map((line) => `    ${line.replaceAll(`${repoRoot}/`, "")}`)
     .join("\n");
 
+/** Every file under a directory. */
+const filesIn = (directory: string): ReadonlyArray<string> =>
+  readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? filesIn(join(directory, entry.name)) : [join(directory, entry.name)],
+  );
+
+/**
+ * The modules the emitted declarations import by a path: a file of this machine, or a folder of
+ * a package that is not one of its entry points. A program that depends on those declarations
+ * could not resolve them. The entry points and the modules of `effect` are named by a specifier.
+ */
+const pathsIn = (directory: string): ReadonlyArray<string> =>
+  filesIn(directory).flatMap((file) =>
+    [...readFileSync(file, "utf8").matchAll(/(?:\bfrom\s*|\bimport\(\s*)["']([^"']+)["']/g)]
+      .map((match) => match[1] ?? "")
+      .filter((specifier) => /^[./]|node_modules|\/dist\/|\/internal\//.test(specifier))
+      .map((specifier) => `${relative(repoRoot, file)} imports "${specifier}"`),
+  );
+
 const main = (): number => {
   if (!existsSync(join(repoRoot, "packages/core/dist/index.d.mts"))) {
     console.error("packages/core/dist is missing: run `vp run -r build` first.");
@@ -107,30 +135,52 @@ const main = (): number => {
   const strict = process.env["CI"] !== undefined && process.env["CI"] !== "";
   let failures = 0;
   let skipped = 0;
+
+  /** Runs one command of a checker on a project. `then` looks at what it left when it passed. */
+  const run = (
+    checker: Checker,
+    project: string,
+    command: Command,
+    then: () => ReadonlyArray<string> = () => [],
+  ): boolean => {
+    const cell = `${checker.label.padEnd(13)} ${project}`;
+    if ("unavailable" in command) {
+      console.log(`${strict ? "FAIL" : "skip"}  ${cell}  (${command.unavailable})`);
+      if (strict) failures += 1;
+      else skipped += 1;
+      return false;
+    }
+    const [bin = "", ...args] = command;
+    const started = performance.now();
+    const ran = spawnSync(bin, args, { cwd: repoRoot, encoding: "utf8" });
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    const found = ran.status === 0 ? then() : [];
+    if (ran.status === 0 && found.length === 0) {
+      console.log(`ok    ${cell}  (${seconds} s)`);
+      return true;
+    }
+    failures += 1;
+    const why = ran.error === undefined ? `exit ${ran.status}` : ran.error.message;
+    console.log(`FAIL  ${cell}  (${found.length > 0 ? "a path in what was emitted" : why})`);
+    console.log(report(`${ran.stdout}${ran.stderr}${found.join("\n")}`));
+    console.log(`    rerun: ${[relative(repoRoot, bin) || bin, ...args].join(" ")}`);
+    return false;
+  };
+
   for (const checker of selectedCheckers(process.argv.slice(2))) {
     for (const project of PROJECTS) {
-      const cell = `${checker.label.padEnd(13)} ${project}`;
-      const command = checker.command(join(repoRoot, project));
-      if ("unavailable" in command) {
-        console.log(`${strict ? "FAIL" : "skip"}  ${cell}  (${command.unavailable})`);
-        if (strict) failures += 1;
-        else skipped += 1;
-        continue;
-      }
-      const [bin = "", ...args] = command;
-      const started = performance.now();
-      const run = spawnSync(bin, args, { cwd: repoRoot, encoding: "utf8" });
-      const seconds = ((performance.now() - started) / 1000).toFixed(1);
-      if (run.status === 0) {
-        console.log(`ok    ${cell}  (${seconds} s)`);
-        continue;
-      }
-      failures += 1;
-      const why = run.error === undefined ? `exit ${run.status}` : run.error.message;
-      console.log(`FAIL  ${cell}  (${why})`);
-      console.log(report(`${run.stdout}${run.stderr}`));
-      console.log(`    rerun: ${[relative(repoRoot, bin) || bin, ...args].join(" ")}`);
+      run(checker, project, checker.command(join(repoRoot, project)));
     }
+    if (checker.emit === undefined) {
+      run(checker, DECLARATIONS, checker.command(join(repoRoot, DECLARATIONS)));
+      continue;
+    }
+    // what an earlier checker emitted is not what this one is asked about
+    rmSync(emittedDir, { recursive: true, force: true });
+    const emitted = run(checker, DECLARATIONS, checker.emit(join(repoRoot, DECLARATIONS)), () =>
+      pathsIn(emittedDir),
+    );
+    if (emitted) run(checker, EMITTED, checker.command(join(repoRoot, EMITTED)));
   }
   if (skipped > 0) console.log(`\n${skipped} check(s) skipped: not every checker is installed.`);
   if (failures > 0) console.log(`\n${failures} check(s) failed.`);
