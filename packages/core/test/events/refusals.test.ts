@@ -13,10 +13,10 @@ const expected = (file: string): Refusals.TooManyBlocks | undefined => {
 };
 
 /**
- * What each node answered `eth_getLogs` with: one folder per client, one file
- * per answer, and `others` for the nodes whose words are not in the table. The
- * second line of a file says where it comes from: recorded from a node, or
- * written from the client's source.
+ * What each node answered `eth_getLogs` with: one folder per client and per
+ * gateway of the table, one file per answer, and `others` for the nodes whose
+ * words are not in the table. The second line of a file says where it comes
+ * from: recorded from a node, or written from the client's source.
  */
 const answers = readdirSync(root).flatMap((client) =>
   readdirSync(new URL(`${client}/`, root)).map((file) => {
@@ -50,17 +50,36 @@ describe("what a node means by refusing a range of blocks", () => {
     }
   });
 
-  it("every client of the table has an answer that holds its words", () => {
-    for (const [client, words] of Object.entries(Refusals.clients)) {
+  it("every client and every gateway of the table has an answer that holds its words", () => {
+    const table = { ...Refusals.clients, ...Refusals.gateways };
+    for (const [node, words] of Object.entries(table)) {
       const messages = answers
-        .filter((answer) => answer.client === client && answer.refusal !== undefined)
+        .filter((answer) => answer.client === node && answer.refusal !== undefined)
         .map((answer) => answer.error.message.toLowerCase());
-      assert.isNotEmpty(messages, client);
+      assert.isNotEmpty(messages, node);
       assert.isTrue(
         messages.some((message) => message.includes(words)),
-        `no answer of ${client} holds "${words}"`,
+        `no answer of ${node} holds "${words}"`,
       );
     }
+    // and every folder is a node of the table, or the one of the answers that are not read
+    assert.deepStrictEqual(
+      [...new Set(answers.map((answer) => answer.client))]
+        .filter((folder) => !(folder in table))
+        .sort(),
+      ["nethermind", "others"],
+    );
+  });
+
+  it("reads a limit written with a separator", () => {
+    assert.deepStrictEqual(refused("eth_getLogs is limited to a 10,000 range"), { limit: 10_000n });
+    assert.deepStrictEqual(refused("exceed maximum block range: 1,000,000"), {
+      limit: 1_000_000n,
+    });
+    // a comma that ends the number is no part of it
+    assert.deepStrictEqual(refused("query exceeds max block range 500, try fewer"), {
+      limit: 500n,
+    });
   });
 
   it("reads the words whatever is around them, and whatever their case", () => {

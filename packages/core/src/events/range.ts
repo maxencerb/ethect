@@ -9,28 +9,42 @@ import { type Criteria, logsIn } from "./criteria.ts";
 import * as Refusals from "./refusals.ts";
 
 /**
- * How wide the pieces of a range are. `width` is how many blocks the next
- * piece asks for, and `most` the most the node reads at once: neither is known
- * until the node refused a range.
+ * How wide the pieces of a range are. Nothing of it is known until the node
+ * refused a range.
+ *
+ * - `width`: how many blocks the next piece asks for.
+ * - `threshold`: the width that worked after the last refusal. From there on
+ *   a piece is only a little wider than the one before.
+ * - `most`: the most the node reads at once, when it said so.
  */
 export interface Pace {
   readonly width: bigint | undefined;
+  readonly threshold: bigint | undefined;
   readonly most: bigint | undefined;
 }
 
 /** Nothing is known of the node: a range is asked for at once. */
-export const unknown: Pace = { width: undefined, most: undefined };
+export const unknown: Pace = { width: undefined, threshold: undefined, most: undefined };
 
 const least = (a: bigint, b: bigint | undefined) => (b === undefined || a < b ? a : b);
 
-/** After a piece was read: the next may be twice as wide, up to the most the node reads. */
-const widened = ({ width, most }: Pace): Pace => ({
-  width: width === undefined ? undefined : least(width * 2n, most),
-  most,
-});
+/**
+ * After a piece as wide as the pace allowed was read: the next one is wider.
+ *
+ * The first width that works after a refusal is a threshold. Below it the next
+ * piece is twice as wide. From it on, an eighth wider: the node refused a
+ * width not far above, and is asked for it again one step at a time. Never
+ * more than what the node said it reads.
+ */
+const widened = ({ width, threshold = width, most }: Pace): Pace => {
+  if (width === undefined || threshold === undefined) return unknown;
+  const wider = width < threshold ? width * 2n : width + (width / 8n || 1n);
+  return { width: least(wider, most), threshold, most };
+};
 
 /**
- * After the node refused `asked` blocks: the next piece is half as wide.
+ * After the node refused `asked` blocks: the next piece is half as wide, and
+ * the width that then works is the threshold.
  *
  * - Refused for the number of blocks: that many are never asked for again.
  *   When the node says its limit, the pieces are that wide at once.
@@ -40,10 +54,10 @@ const widened = ({ width, most }: Pace): Pace => ({
 export const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => {
   const half = asked / 2n;
   const blocks = Refusals.of(refusal);
-  if (blocks === undefined) return { ...pace, width: half };
+  if (blocks === undefined) return { width: half, threshold: undefined, most: pace.most };
   const { limit } = blocks;
   const most = limit !== undefined && limit >= 1n && limit < asked ? limit : half;
-  return { width: most, most };
+  return { width: most, threshold: undefined, most };
 };
 
 /** A piece that was read: what it holds, its last block, and how wide the next one is. */
@@ -66,8 +80,10 @@ export const piece = <A, R>(
   pace: Pace,
 ): Effect.Effect<Piece<A>, Error, R> => {
   const end = pace.width === undefined ? to : least(from + pace.width - 1n, to);
+  // a piece the end of the range cut short says nothing of what the node reads
+  const full = pace.width !== undefined && end - from + 1n === pace.width;
   return read(from, end).pipe(
-    Effect.map((value) => ({ value, toBlock: end, pace: widened(pace) })),
+    Effect.map((value) => ({ value, toBlock: end, pace: full ? widened(pace) : pace })),
     Effect.catchTag("RpcError", (refusal) =>
       end > from
         ? piece(read, from, to, narrowed(pace, end - from + 1n, refusal))

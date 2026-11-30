@@ -173,11 +173,16 @@ The last block of the range.
   it, tags included.
 - **A range the node refuses is halved**, and asked for again, down to one block. One block
   that fails is the failure of the whole.
-- **After a piece is read, the next one asks for twice as many blocks.** A node that limits the
-  number of logs it gives refuses the blocks that hold many, and reads more of the others.
+- **After a refusal, the pieces grow with care.** The first width the node reads is a
+  threshold. Each piece after it is an eighth wider than the one before, until the node
+  refuses again. A node that does not say its limit is then refused about once in seven
+  requests, and not once in two.
+- **A block that holds too many logs narrows what is next to it.** A node that limits the
+  number of logs it gives refuses the blocks that hold many. The pieces are narrow there, and
+  grow back after them.
 - **A node that says its limit is asked for that many.** Geth, reth, Erigon and Besu say how
-  many blocks they read at once when they refuse a range. The pieces are that wide from then
-  on, and no wider.
+  many blocks they read at once when they refuse a range, and so do some gateways. The pieces
+  are that wide from then on, and no wider: such a node refuses one request.
 - **In the order of the chain.** The pieces are read one after the other.
 - **A list of no value matches nothing, and the node is not asked.** `args: { to: [] }` gives
   no event, and so does `address: []`. A node reads an empty list as "any".
@@ -210,14 +215,17 @@ Ev.logs(events, { address, args, fromBlock, toBlock })
 3. refused        eth_getBlockByNumber(tag, false)                     for an end that is a tag
 4. in pieces      eth_getLogs({ …, fromBlock: n, toBlock: m })         half as many blocks
                   refused again: half of that, down to one block
-                  read: the next piece, twice as wide
+                  read: the next piece, an eighth wider
 ```
 
 | The node answers | The next request |
 | --- | --- |
-| the logs | the blocks after them, twice as many |
-| an error that says how many blocks it reads, such as `query exceeds max block range 10000` | that many blocks, and never more |
+| the logs | the blocks after them, an eighth more than this time |
+| an error that says how many blocks it reads, such as `query exceeds max block range 10000` or `limited to a 10,000 range` | that many blocks, and never more |
 | any other error, for more than one block | half as many blocks |
 | any error, for one block | none: it is the failure |
+
+The words that say a limit are those of Geth, reth, Erigon and Besu, and of four gateways whose
+answers were recorded. A node with other words is halved like any other.
 
 A block named by its hash costs one `eth_getBlockByHash` before the first request.

@@ -21,25 +21,45 @@ export const clients: Readonly<Record<Client, string>> = {
   besu: "requested range exceeds maximum rpc range limit",
 };
 
+/** The gateways whose words are known: each is named by where its answer was recorded. */
+export type Gateway = "blockrazor" | "drpc" | "flashbots" | "optimism";
+
+/**
+ * What a gateway in front of nodes writes for a limit of its own, in
+ * lowercase: only those that say a limit on blocks plainly, right after these
+ * words.
+ */
+export const gateways: Readonly<Record<Gateway, string>> = {
+  blockrazor: "log query range must not exceed",
+  drpc: "ranges over",
+  flashbots: "block range greater than",
+  optimism: "eth_getlogs is limited to a",
+};
+
 /** A range refused for its number of blocks, with the most the node reads at once when it says so. */
 export interface TooManyBlocks {
   readonly limit: bigint | undefined;
 }
 
-// The words of a client, then its limit when one follows: "… 1000" or "…: 1000".
-const wording = new RegExp(`(?:${Object.values(clients).join("|")})(?::? (\\d+))?`, "i");
+// The words of a client or of a gateway, then the limit when one follows: "… 1000", "…: 1000",
+// "… 10,000".
+const wording = new RegExp(
+  `(?:${[...Object.values(clients), ...Object.values(gateways)].join("|")})(?::? (\\d[\\d,]*))?`,
+  "i",
+);
 
 const number = /^\d+$/;
 
 /**
  * Whether a node refused a range for its number of blocks: its message has
- * the words of a client. `undefined` for any other refusal, which says nothing
- * of how many blocks the node reads: too many logs, a rate limit, an error of
- * its own.
+ * the words of a client or of a gateway. `undefined` for any other refusal,
+ * which says nothing of how many blocks the node reads: too many logs, a rate
+ * limit, an error of its own.
  */
 export const of = ({ message, data }: RpcError): TooManyBlocks | undefined => {
   const words = wording.exec(message);
   if (words === null) return undefined;
-  const limit = words[1] ?? (typeof data === "string" && number.test(data) ? data : undefined);
+  const said = words[1]?.replaceAll(",", "");
+  const limit = said ?? (typeof data === "string" && number.test(data) ? data : undefined);
   return { limit: limit === undefined ? undefined : BigInt(limit) };
 };
