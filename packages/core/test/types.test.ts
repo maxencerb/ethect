@@ -1,13 +1,15 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Effect, type Layer, Schema, type Stream } from "effect";
+import { type Effect, type Layer, Redacted, Schema, type Stream } from "effect";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
 import {
+  Abi,
   Address,
   type CodecError,
   type Hash,
   Quantity,
   type RpcError,
+  Signer,
   Transport,
   type TransportError,
 } from "../src/index.ts";
@@ -160,5 +162,61 @@ describe("types", () => {
     Subscription.make<[every: unknown]>()("ticks", [block], Quantity.schema);
     // @ts-expect-error params sent by name are one object, under one name
     Method.makeByName<[pair: unknown, depth: unknown]>()("named", Schema.Struct({}), Schema.Null);
+  });
+});
+
+// What the examples of `packages/type-tests/src/design.ts` do not say.
+describe("types of the main APIs", () => {
+  it("several chains need what their transports need, and provide no transport", () => {
+    const chains = Transport.chains({
+      1: Transport.http("https://mainnet.example"),
+      8453: Transport.webSocket("wss://base.example"),
+    });
+    expectTypeOf(chains).toEqualTypeOf<
+      Layer.Layer<Transport.Chains, never, HttpClient.HttpClient | Socket.WebSocketConstructor>
+    >();
+  });
+
+  it("what is on a chain needs the chains in place of a transport", () => {
+    expectTypeOf(Eth.chainId().pipe(Transport.on(8453))).toEqualTypeOf<
+      Effect.Effect<number, Failure | Transport.UnknownChain, Transport.Chains>
+    >();
+    expectTypeOf(Eth.subscribe.newHeads().pipe(Transport.on(8453))).toEqualTypeOf<
+      Stream.Stream<
+        Block.Header,
+        Failure | Transport.UnknownChain,
+        Transport.Subscriptions | Transport.Chains
+      >
+    >();
+    expectTypeOf(Transport.chainId).toEqualTypeOf<
+      Effect.Effect<number, Transport.Error, Transport.Transport>
+    >();
+  });
+
+  it("a URL is a string, or a secret", () => {
+    const keyed = Redacted.make("https://rpc.example/v1/a-key");
+    expectTypeOf(Transport.http).toBeCallableWith(keyed);
+    expectTypeOf(Transport.webSocket).toBeCallableWith(keyed);
+    expectTypeOf<Transport.Url>().toEqualTypeOf<string | Redacted.Redacted<string>>();
+  });
+
+  it("a key is a secret, and nothing else", () => {
+    expectTypeOf(Signer.privateKey).toBeCallableWith(Redacted.make("0x01"));
+    // @ts-expect-error a private key is never a plain string
+    expectTypeOf(Signer.privateKey).toBeCallableWith("0x01");
+  });
+
+  it("a struct as a class is a type, and a class to extend", () => {
+    // never called: the definers are not built yet
+    const define = () =>
+      class Position extends Abi.Class<Position>("Position")({ shares: Abi.uint256 }) {
+        get isEmpty() {
+          return this.shares === 0n;
+        }
+      };
+    type Position = InstanceType<ReturnType<typeof define>>;
+    expectTypeOf<Position["shares"]>().toEqualTypeOf<bigint>();
+    expectTypeOf<Position["isEmpty"]>().toEqualTypeOf<boolean>();
+    expectTypeOf<ReturnType<typeof define>>().toExtend<Abi.Type<Position>>();
   });
 });

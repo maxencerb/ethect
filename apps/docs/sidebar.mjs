@@ -4,15 +4,17 @@
 // The top level is shaped for the whole library, not only for what exists today:
 //
 //   Introduction, Guides, Concepts   what applies whichever API a program calls
-//   (the main APIs)                  transactions, contracts, …: each will be a group of its
-//                                    own here, with a URL prefix of its own, when it exists
-//   Transport, Errors, Primitives,   the reference of `@ethect/core` and
+//   Abi, Fn, …, Chain, Ens           the main APIs: contracts, calls, transactions, wallets.
+//                                    One group per module, each starting with its overview,
+//                                    under `/reference/<module>/`
+//   Transport, Errors, Primitives,   the rest of the reference of `@ethect/core` and
 //   Testing                          `@ethect/core/testing`, under `/reference/`
 //   JSON-RPC                         the low-level layer, `@ethect/core/rpc`: its guides, its
 //                                    definitions, its namespaces and its wire types, all
 //                                    under `/rpc/` and all inside this one group
 //
-// Adding a main API later means adding a group and its pages: nothing that exists moves.
+// Adding a page to a main API means adding it inside the group of its module: nothing that
+// exists moves.
 //
 // Inside a group the layout follows viem.sh. A method with something to say has a page of its
 // own; methods that are small variations of each other share a family page with one heading
@@ -51,7 +53,77 @@ export const sidebar = [
       { label: "Connection lifecycle", slug: "concepts/connection-lifecycle" },
     ],
   },
-  // The main APIs (transactions, contracts, …) go here, one group each.
+  // The main APIs, one group each. A package adds its pages inside the group of its module.
+  {
+    label: "Abi",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/abi" }],
+  },
+  {
+    label: "Fn",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/fn" }],
+  },
+  {
+    label: "Err",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/err" }],
+  },
+  {
+    label: "Ev",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/ev" }],
+  },
+  {
+    label: "Revert",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/revert" }],
+  },
+  {
+    label: "Contract",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/contract" }],
+  },
+  {
+    label: "Call",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/call" }],
+  },
+  {
+    label: "Tx",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/tx" }],
+  },
+  {
+    label: "Signer",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/signer" }],
+  },
+  {
+    label: "Wallets",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/wallets" }],
+  },
+  {
+    label: "Connection",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/connection" }],
+  },
+  {
+    label: "Block",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/block" }],
+  },
+  {
+    label: "Chain",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/chain" }],
+  },
+  {
+    label: "Ens",
+    collapsed: true,
+    items: [{ label: "Overview", slug: "reference/ens" }],
+  },
   {
     label: "Transport",
     collapsed: true,
@@ -73,6 +145,7 @@ export const sidebar = [
       { label: "RpcError", slug: "reference/errors/rpc-error" },
       { label: "TransportError", slug: "reference/errors/transport-error" },
       { label: "CodecError", slug: "reference/errors/codec-error" },
+      { label: "AbiError", slug: "reference/errors/abi-error" },
     ],
   },
   {
@@ -92,6 +165,8 @@ export const sidebar = [
       { label: "Overview", slug: "reference/testing" },
       { label: "AnvilNode", slug: "reference/testing/anvil-node" },
       { label: "MockProvider", slug: "reference/testing/mock-provider" },
+      { label: "TestWallet", slug: "reference/testing/test-wallet" },
+      { label: "TestSigner", slug: "reference/testing/test-signer" },
     ],
   },
   {

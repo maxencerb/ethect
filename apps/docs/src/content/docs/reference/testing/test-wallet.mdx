@@ -1,0 +1,18 @@
+---
+title: TestWallet
+description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what it answers and which account and chain it is on set by the test.
+---
+
+A wallet a test controls, over a node: an EIP-1193 provider that behaves as a browser wallet
+does. The test says what the user answers to each prompt, and changes the account or the chain
+as a user would. It holds no key: it uses the accounts the node has unlocked.
+
+```ts
+import { TestWallet } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `TestWallet.make(options)` | function | A wallet over the node of the transport in context. |
+| `TestWallet.Options` | type | `accounts`, and optionally `atomic`, `approve` and `chains`. |
+| `TestWallet.TestWallet` | type | The wallet: its `provider`, the same as a `wallet` for `Wallets.of`, the `requests` it received, and `setAccounts`, `setChain` and `disconnect`. |

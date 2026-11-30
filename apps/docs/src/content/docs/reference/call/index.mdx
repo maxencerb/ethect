@@ -1,0 +1,43 @@
+---
+title: Call
+description: A call is a message to a contract, as a plain value. A call of a view function is also the effect of reading it, and any call can be sent as a transaction.
+---
+
+A call is a message to a contract, as a plain value: building one does nothing. A call of a
+view function is also the effect of reading it. Reads made together share one request, and any
+call can be sent as a transaction with [`Tx`](/reference/tx/).
+
+```ts
+import { Call } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Call.read(call, options?)` | function | Reads a call: what its function returns, or the error it reverts with. |
+| `Call.all(calls, options?)` | function | Reads several calls together, at one block: a tuple or a record of them. |
+| `Call.make(call)` | function | A raw call: no ABI, the bytes as they are. Without `to`, a deployment. |
+| `Call.encode(call)` | function | The call as a transaction carries it. The only place a call is encoded. |
+| `Call.key(call)` | function | A stable name for a call: a cache key. It cannot fail. |
+| `Call.withBlock(block)` | function | Makes every read inside an effect at one block. |
+| `Call.batching(options)` | function | A layer that tunes how reads are merged into multicalls, or turns it off with `false`. |
+| `Call.blockNumber`, `Call.timestamp`, `Call.chainId`, `Call.baseFee`, `Call.gasLimit` | call | The state of the chain, as calls to read beside others. |
+| `Call.balance(account)`, `Call.blockHash(block)` | function | The same, for an account and for a block. |
+| `Call.Reader` | reference | What runs `eth_call`s. Replace it to change how reads reach the node. |
+| `Call.direct` | reader | One `eth_call` per read. |
+| `Call.TypeId` | constant | The key under which a call holds what reading it gives and fails with. |
+| `Call.Call<A, E>` | type | A call: `fn`, `to`, `args`, `value`, and `data` for a raw call. |
+| `Call.View<A, E>` | type | A call of a view or pure function: also an `Effect`. |
+| `Call.Encoded` | type | A call as a transaction carries it: `to`, `data`, `value`. |
+| `Call.ReadOptions` | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`. |
+| `Call.Error` | type | What any read can fail with, beyond the errors its function declares. |
+| `Call.Request` | type | One read as a reader gets it: encoded, with its block decided. |
+| `Call.Batching` | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
+
+## What a read fails with
+
+| Failure | When |
+| --- | --- |
+| an error the function declares | the call reverted with it |
+| [`Revert.Revert`](/reference/revert/) | the call reverted with something else |
+| [`AbiError`](/reference/errors/abi-error/) | the arguments could not be encoded, or the answer could not be decoded |
+| [`Transport.Error`](/reference/transport/#types) | the node answered with an error, or did not answer |

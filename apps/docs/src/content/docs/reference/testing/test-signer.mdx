@@ -1,0 +1,16 @@
+---
+title: TestSigner
+description: A Signer over the accounts a node has unlocked, for tests of sending. No key and no signing code.
+---
+
+A [`Signer`](/reference/signer/) over the accounts a node has unlocked, for tests of sending.
+It holds no key and has no signing code: the node signs. What it says it can do is what the
+test asks, so each path of [`Tx`](/reference/tx/) can be taken.
+
+```ts
+import { TestSigner } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `TestSigner.layer(options?)` | layer | A signer that reports the `atomic` and `unattended` it is given. |

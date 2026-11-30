@@ -6,6 +6,8 @@
  * function, and {@link subscriptionsOver} makes `Subscriptions` from a way to
  * send calls and the items pushed.
  */
+export { chainId } from "../internal/chainId.ts";
+export { Chains, chains, on, type On, UnknownChain } from "./chains.ts";
 export { eip1193 } from "./provider.ts";
 export { http, type Options as HttpOptions } from "./http.ts";
 export { ipc } from "./ipc.ts";
@@ -17,4 +19,5 @@ export {
   type Item as PushedItem,
   make as subscriptionsOver,
 } from "./subscriptions.ts";
+export type { Url } from "./url.ts";
 export { webSocket } from "./webSocket.ts";

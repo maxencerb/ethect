@@ -86,11 +86,26 @@ cancelled with `eth_unsubscribe` when the stream ends. The typed kinds are under
 [`Transport.subscriptionsOver(connection)`](/reference/transport/subscriptions-over/) builds
 this service for a transport of your own.
 
+## Several chains
+
+An app on one chain provides one transport. An app on several provides one per chain, and each
+part of the program says which chain it is on.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Transport.chains(transports)` | layer | Every chain of an app, each with its node, by chain id. Each transport is built the first time it is used, and kept. |
+| `Transport.on(chainId)` | function | Says which chain an effect or a stream is on: the node of that chain is its `Transport`. |
+| `Transport.chainId` | effect | The chain id of the transport in context. The node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
+| `Transport.Chains` | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
+| `Transport.UnknownChain` | error | A chain the program has no node for. It holds the `chainId`. |
+
 ## Types
 
 | Type | Is |
 | --- | --- |
 | `Transport.Error` | what a transport can fail with: `RpcError \| TransportError` |
+| `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it |
+| `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
 | `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) |
 | `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional) and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |

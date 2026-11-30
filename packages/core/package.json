@@ -20,6 +20,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.mjs",
+    "./ens": "./dist/ens.mjs",
     "./rpc": "./dist/rpc.mjs",
     "./testing": "./dist/testing.mjs",
     "./package.json": "./package.json"
@@ -35,14 +36,17 @@
     "prepublishOnly": "vp run build"
   },
   "dependencies": {
+    "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:"
   },
   "devDependencies": {
+    "@adraffy/ens-normalize": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
+    "viem": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {

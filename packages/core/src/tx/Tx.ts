@@ -1,0 +1,138 @@
+/**
+ * Sending calls as transactions, in four functions: {@link plan} says how many
+ * signatures the calls take, {@link submit} asks for one, {@link wait} follows
+ * what was submitted into a block, and {@link send} is the three together.
+ */
+import type * as Call from "../call/Call.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import type { Constructors } from "../internal/calls.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
+import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
+import type { Rejected, SignerError } from "../signer/errors.ts";
+import type * as Transport from "../transport/service.ts";
+import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+
+export { Broadcast } from "../signer/local/broadcast.ts";
+export {
+  TxDropped as Dropped,
+  TxPartial as Partial,
+  TxReverted as Reverted,
+  TxUnsupported as Unsupported,
+} from "./errors.ts";
+export { plan } from "./plan.ts";
+export { send } from "./send.ts";
+export { simulate, type SimulateOptions, type Simulation } from "./simulate/simulate.ts";
+export { submit } from "./submit.ts";
+export { wait } from "./wait.ts";
+
+/** Transaction fields to set, instead of leaving them to the wallet or to an estimate. */
+export interface Fields {
+  readonly nonce?: number | undefined;
+  readonly gas?: bigint | undefined;
+  readonly maxFeePerGas?: bigint | undefined;
+  readonly maxPriorityFeePerGas?: bigint | undefined;
+  readonly gasPrice?: bigint | undefined;
+  readonly accessList?: AccessList.AccessList | undefined;
+  /** The transaction type. Open: a chain may have its own. */
+  readonly type?:
+    | "legacy"
+    | "eip2930"
+    | "eip1559"
+    | "eip4844"
+    | "eip7702"
+    | (string & {})
+    | undefined;
+}
+
+/** How calls are grouped into signatures. */
+export interface PlanOptions {
+  /**
+   * - `"auto"`: one signature for all the calls when the signer can, one per call otherwise
+   * - `"atomic"`: one signature, all or nothing, or a failure
+   * - `"never"`: one signature per call
+   */
+  readonly batch?: "auto" | "atomic" | "never";
+  /** The sending account. Default the signer's first. */
+  readonly from?: Address.Address;
+}
+
+/** What one signature is asked with. */
+export interface SubmitOptions {
+  readonly from?: Address.Address;
+  /** The id given to a wallet batch. Chosen here, it can be asked about after a reload. */
+  readonly id?: string;
+  /** EIP-5792 capabilities to ask of the wallet. */
+  readonly capabilities?: WalletCapabilities.Request;
+  /** Fields for every transaction, or one set per call. What is set is not estimated. */
+  readonly transaction?: Fields | ReadonlyArray<Fields>;
+}
+
+/** How long to wait, and what a revert may be. */
+export interface WaitOptions<Errors extends Constructors = readonly []> {
+  /** How deep the transactions must be. Default `1`: in a block. */
+  readonly confirmations?: number | "safe" | "finalized";
+  /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
+  readonly errors?: Errors;
+}
+
+/** The options of {@link plan}, {@link submit} and {@link wait}, for all three at once. */
+export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
+  readonly confirmations?: number | "safe" | "finalized";
+}
+
+/** One thing to sign, as `plan` decided it. An open union: other kinds of step can join it. */
+export type Step<E = unknown> = Step.Calls<E>;
+export declare namespace Step {
+  /** Calls to sign as one. */
+  interface Calls<out E = unknown> {
+    readonly _tag: "Calls";
+    readonly calls: ReadonlyArray<Call.Call<unknown, E>>;
+    /** Whether the calls succeed or fail as one. */
+    readonly atomic: boolean;
+    readonly from: Address.Address;
+    readonly chainId: number;
+  }
+}
+
+/** What a signer answered. Plain data: it can be stored, and waited for later. */
+export type Pending = Transactions | Handle;
+
+/** Transaction hashes: any node knows where they stand. */
+export interface Transactions {
+  readonly _tag: "Transactions";
+  /** One per call, in order. */
+  readonly hashes: ReadonlyArray<Hash.Hash>;
+  readonly nonces?: ReadonlyArray<number>;
+  readonly from: Address.Address;
+  readonly chainId: number;
+}
+
+/** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
+export interface Handle {
+  readonly _tag: "Handle";
+  readonly kind: "eip5792" | (string & {});
+  readonly id: string;
+  readonly from: Address.Address;
+  readonly chainId: number;
+}
+export declare namespace Handle {
+  /** Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give. */
+  type Status =
+    | { readonly _tag: "pending" }
+    | { readonly _tag: "included"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | { readonly _tag: "reverted"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | { readonly _tag: "dropped" };
+}
+
+/** Everything sending can fail with. `E` is the errors the calls declare. */
+export type Failure<E> =
+  | Rejected
+  | TxReverted<E>
+  | TxDropped
+  | TxUnsupported
+  | TxPartial
+  | AbiError
+  | SignerError
+  | Transport.Error;

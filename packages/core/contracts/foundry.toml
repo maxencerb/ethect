@@ -1,0 +1,18 @@
+# The Solidity sources of `@ethect/core`. `scripts/bytecode.ts` compiles them and writes their
+# bytecode as constants, which are checked in: nobody needs Foundry to build the library.
+#
+# Sources at the root are what the library ships. Those under `test/` are fixtures of its tests.
+[profile.default]
+src = "."
+out = "out"
+cache_path = "cache"
+libs = []
+# The same compiler and settings for everyone, so that compiling again gives the same bytes.
+solc = "0.8.30"
+# The library places this code on chains it does not know: no opcode newer than the merge.
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 200
+# No metadata hash at the end of the code: it would change with the path of a source.
+bytecode_hash = "none"
+cbor_metadata = false

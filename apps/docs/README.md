@@ -39,7 +39,7 @@ From `apps/docs`:
 bun run dev                              # the site, with reload
 bun run check:snippets                   # typechecks every ts fence
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
-bun run check:coverage                   # every export of the three entry points has a page
+bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
 bun run typecheck                        # astro check, on the components and scripts
 ```
@@ -66,6 +66,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
+| `scripts/pending.json`      | the exports that are still stubs, which the coverage gate does not ask a page for yet        |
 | `wrangler.jsonc`            | the Cloudflare Workers static-assets deployment (`bun run deploy`); no route is declared yet |
 
 The hero carries no artwork and the wordmark is text: the project has no logo yet.
@@ -91,12 +92,13 @@ what they need. Open the nearest existing page next to yours and match it.
 - **Callouts are rare.** `:::caution` for a trap that gives a wrong result or sends twice.
 - **Only confirmed behaviour and measured numbers.** State what the code, a test or a run
   shows. The bundle sizes on the Installation page say how they were measured.
-- **Nothing that does not exist.** The library has no contract, ABI, account or unit API yet:
-  no page documents one. Pages may say that the main APIs are not written yet, and nothing
-  more about them.
-- **Imports follow the entry points.** `Address`, `Hex`, `Hash`, `Quantity`, `Transport`,
-  `Eip1193` and the three errors come from `@ethect/core`. The namespaces, the wire types,
-  `Method` and `Subscription` come from `@ethect/core/rpc`. The gates refuse anything else.
+- **Nothing that is not built.** An export listed in `scripts/pending.json` is a stub: the
+  overview of its module names it, in one line, and no page documents it further. Its page is
+  written with it, by whoever builds it, and its name leaves the list then.
+- **Imports follow the entry points.** The modules of the library, `Address`, `Hex`, `Hash`,
+  `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
+  `@ethect/core/ens`. The namespaces, the wire types, `Method` and `Subscription` come from
+  `@ethect/core/rpc`. The gates refuse anything else.
 - **Guides and concept pages end with `## Next steps`.**
 
 ## Page shapes

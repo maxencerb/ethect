@@ -1,17 +1,18 @@
 /**
- * Coverage gate for the docs site: every module the three entry points of `@ethect/core`
- * export, every export of each module and every JSON-RPC method must be documented on a page
- * that the sidebar reaches, in the part of the site that belongs to its entry point.
+ * Coverage gate for the docs site: every module the entry points of `@ethect/core` export,
+ * every export of each module and every JSON-RPC method must be documented on a page that the
+ * sidebar reaches, in the part of the site that belongs to its entry point.
  *
  * What is public is read from the built package, not listed by hand:
- * - the entry points are the subpaths of its `exports` map (`.`, `./rpc`, `./testing`);
+ * - the entry points are the subpaths of its `exports` map (`.`, `./ens`, `./rpc`, `./testing`);
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/rpc` under `rpc/`, `@ethect/core/testing` under `reference/testing/`;
+ *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/rpc` under `rpc/`,
+ *   `@ethect/core/testing` under `reference/testing/`;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
  *   (`eth_getBalance`) in a code span or a fence;
@@ -25,7 +26,13 @@
  * - any other module (`Block`, `Address`, `RpcError`, …) needs a sidebar page titled with its
  *   name, and every export of the module must be named on that page or, when the page is the
  *   overview of a folder, on a page of that folder. Named means written as `Block.Header`, as
- *   the code span `Header`, or as a heading: a word in a sentence does not count;
+ *   the code span `Header`, or as a heading: a word in a sentence does not count. Two entry
+ *   points may each export a module of one name (`Block`): each has its page, under its own
+ *   part of the site;
+ * - an export that is still a stub is listed in `scripts/pending.json` (`Tx.simulate`) and is
+ *   not asked for a page yet. A name in that list that the package no longer exports fails;
+ * - a type an entry point exports on its own (`_`) is named, as a code span, on a page of that
+ *   entry point;
  * - no page names an import path the package does not export (`@ethect/core/Eth`);
  * - every page under src/content/docs is in the sidebar, and none is a placeholder.
  *
@@ -50,6 +57,7 @@ const PACKAGE = "@ethect/core";
 /** Where the modules of each entry point are documented: the slug prefix of their pages. */
 const HOME_OF_ENTRY: Record<string, string> = {
   ".": "reference/",
+  "./ens": "reference/ens/",
   "./rpc": "rpc/",
   "./testing": "reference/testing/",
 };
@@ -118,6 +126,8 @@ for (const slug of sidebar.flatMap(slugsOf)) {
 }
 
 const byTitle = (title: string) => pages.find((page) => page.title === title);
+/** Whether a page is in a part of the site: the overview of `reference/ens/` is `reference/ens`. */
+const under = (page: Page, home: string) => `${page.slug}/`.startsWith(home);
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whether `name` is written in the text as a word of its own. */
 const names = (text: string, name: string) =>
@@ -132,9 +142,14 @@ const documents = (page: Page, module: string, name: string) =>
   page.text.includes(`\`${name}\``) ||
   page.headings.has(name);
 
-/** The pages that document a module: the one titled with its name and, for an overview, its folder. */
-function pagesOfModule(name: string): Page[] {
-  const home = byTitle(name);
+/**
+ * The pages that document a module: the one titled with its name and, for an overview, its
+ * folder. Where two pages have that title, it is the one under `home`, where its entry point
+ * is documented.
+ */
+function pagesOfModule(name: string, homeOfEntry: string): Page[] {
+  const home =
+    pages.find((page) => page.title === name && under(page, homeOfEntry)) ?? byTitle(name);
   if (home === undefined) return [];
   const isOverview = fileOf(home.slug)?.endsWith("index.mdx") === true;
   return isOverview
@@ -187,6 +202,9 @@ const symbols = new Map<string, ts.Symbol>();
 const resolved = (symbol: ts.Symbol) =>
   symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 
+/** The types an entry point exports on its own, by entry point: `_` is the only one. */
+const typesOfEntry = new Map<string, string[]>();
+
 /** The modules an entry point exports, each with the names it exports. */
 function modulesOf(entry: Entry): Map<string, string[]> {
   const source = program.getSourceFile(entry.declarations);
@@ -195,6 +213,10 @@ function modulesOf(entry: Entry): Map<string, string[]> {
   const modules = new Map<string, string[]>();
   for (const exported of checker.getExportsOfModule(symbol)) {
     const target = resolved(exported);
+    if (target.flags & ts.SymbolFlags.TypeAlias) {
+      typesOfEntry.set(entry.subpath, [...(typesOfEntry.get(entry.subpath) ?? []), exported.name]);
+      continue;
+    }
     if (!(target.flags & ts.SymbolFlags.Module)) {
       throw new Error(`${entry.specifier} exports "${exported.name}", which is not a module`);
     }
@@ -294,6 +316,11 @@ for (const value of Object.values(runtime.get("./rpc")?.["Eth"] ?? {})) {
   if (wireName(value, "method") !== undefined) definedIn.set(value, "Eth");
 }
 
+/** The exports that are still stubs, as `Module.export`: each is built and documented later. */
+const pending = new Set(
+  JSON.parse(await readFile(join(docsRoot, "scripts/pending.json"), "utf8")) as string[],
+);
+
 let moduleCount = 0;
 let named = 0;
 let methods = 0;
@@ -329,18 +356,19 @@ function checkModule(
   const isNamespace = Object.values(values).some(
     (value) => wireName(value, "method") !== undefined,
   );
-  const documentation = pagesOfModule(name);
+  const documentation = pagesOfModule(name, home);
   const [main] = documentation;
   if (main === undefined) {
     fail(`${name}: no sidebar page is titled "${name}"`);
     return;
   }
-  if (!main.slug.startsWith(home)) {
+  if (!under(main, home)) {
     fail(
       `${name}: exported by ${entry.specifier}, so its page belongs under ${home} (it is ${main.slug})`,
     );
   }
   for (const member of exported) {
+    if (pending.has(`${name}.${member}`)) continue;
     const value = values[member];
     const wire = wireName(value, "method");
     if (wire !== undefined) {
@@ -392,7 +420,15 @@ for (const entry of entries) {
     if (!modules.has(name)) fail(`${entry.specifier}: "${name}" has no declarations`);
   }
   for (const [name, exported] of modules) checkModule(entry, name, exported, values[name] ?? {});
+  const home = HOME_OF_ENTRY[entry.subpath] ?? "";
+  for (const type of typesOfEntry.get(entry.subpath) ?? []) {
+    const documented = pages.some((page) => under(page, home) && page.text.includes(`\`${type}\``));
+    if (!documented) fail(`${entry.specifier}: the type \`${type}\` is on no page under ${home}`);
+  }
   summary.push(`${entry.specifier}: ${modules.size} modules`);
+}
+for (const name of pending) {
+  if (!symbols.has(name)) fail(`scripts/pending.json lists ${name}, which is not exported`);
 }
 
 // --- the pages themselves --------------------------------------------------
@@ -420,6 +456,7 @@ console.log(
     `${moduleCount} modules, ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
+    `${pending.size} exports still to build (scripts/pending.json)`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),
 );

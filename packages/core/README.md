@@ -2,9 +2,10 @@
 
 A [viem](https://viem.sh) replacement built on [Effect](https://effect.website) v4.
 
-> **Status: early.** This package is the base layer: typed Ethereum JSON-RPC over HTTP,
-> WebSocket, IPC and EIP-1193. Contracts, ABI coding, transaction building and accounts come on
-> top of it.
+> **Status: early.** What works today is the base layer: typed Ethereum JSON-RPC over HTTP,
+> WebSocket, IPC and EIP-1193. Contracts, calls, events, transactions and wallets are being
+> built on top of it: their modules and their types are there, and a function that is not built
+> yet fails with `not implemented yet`.
 
 - **Every method is a typed function.** `Eth.getBalance(address, "latest")` is an
   `Effect<bigint, …, Transport>`. Params and results go through `Schema`: hex on the wire,
@@ -28,14 +29,15 @@ comes from the layers you provide: an `HttpClient`, a WebSocket constructor, a s
 
 ## Entry points
 
-| Import from            | What is there                                                                                                                           |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `@ethect/core`         | What a program touches whichever API it calls: the values (`Address`, `Hex`, `Hash`, `Quantity`), `Transport`, `Eip1193` and the errors |
-| `@ethect/core/rpc`     | The JSON-RPC layer: `Method` and `Subscription`, the namespaces (`Eth`, `Wallet`, `Anvil`, …) and the shapes they take and return       |
-| `@ethect/core/testing` | `AnvilNode` and `MockProvider`                                                                                                          |
+| Import from            | What is there                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@ethect/core`         | Contracts, calls, events, transactions and wallets, with the values (`Address`, `Hex`, `Hash`, `Quantity`), `Transport`, `Eip1193` and the errors |
+| `@ethect/core/ens`     | `Ens`: names. An entry of its own, so that an application that resolves no name ships nothing of it                                               |
+| `@ethect/core/rpc`     | The JSON-RPC layer: `Method` and `Subscription`, the namespaces (`Eth`, `Wallet`, `Anvil`, …) and the shapes they take and return                 |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet` and `TestSigner`                                                                                        |
 
-The main entry is where the library's higher-level APIs will live; today it holds what they will
-stand on. The methods are the low level, and have an entry of their own.
+The main entry is where the library's higher-level APIs live. The methods are the low level, and
+have an entry of their own.
 
 Each entry gathers its modules as ES namespaces, so a bundler that follows them (Rolldown, and
 so Vite) keeps only what a program uses: calling one method bundles that method, not its

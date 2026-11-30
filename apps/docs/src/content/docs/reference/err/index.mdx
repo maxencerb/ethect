@@ -1,0 +1,19 @@
+---
+title: Err
+description: Custom errors of a contract. Each one is a tagged error class, decoded from revert data and caught by its tag.
+---
+
+Custom errors of a contract. Each one is a tagged error class, decoded from revert data and
+caught by its tag. A function that declares an error fails with it as a typed failure, in a
+read and in a send.
+
+```ts
+import { Err } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Err.make(name, fields)` | function | A custom error: a class to extend, whose instances hold the fields and have the name as `_tag`. |
+| `Err.decode(errors, data)` | function | Revert data as one of these errors, or as a plain [`Revert`](/reference/revert/). |
+| `Err.of(calls)` | function | The errors that a set of calls declares. |
+| `Err.Any` | type | Any custom error class. |

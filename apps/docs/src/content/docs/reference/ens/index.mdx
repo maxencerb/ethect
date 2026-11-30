@@ -1,0 +1,26 @@
+---
+title: Ens
+description: ENS names, from the @ethect/core/ens entry point. A name to an address and back, text records and avatars.
+---
+
+ENS names, from the `@ethect/core/ens` entry point: a name to an address and back, text
+records and avatars. `Ens` is a service that takes a transport of its own, since ENS lives on
+mainnet whatever chain an app reads. A lookup that finds nothing gives `Option.none`: it is not
+a failure.
+
+```ts
+import { Ens } from "@ethect/core/ens";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Ens.layer(options?)` | layer | ENS through its Universal Resolver, on the chain of the transport it is given. It needs an `HttpClient`, for offchain names and avatars. |
+| `Ens.address(name, options?)` | function | The address a name points to. |
+| `Ens.name(address, options?)` | function | The primary name of an address, checked to point back to it. |
+| `Ens.text(name, key)` | function | A text record of a name. |
+| `Ens.avatar(name)` | function | The avatar of a name, as a URL. |
+| `Ens.Ens` | service | A naming system: the four lookups. |
+| `Ens.Error` | error | A name that cannot be asked about, a resolver that misbehaves, or a gateway that fails. Its `_tag` is `"EnsError"`, and `reason` is `"InvalidName"`, `"Gateway"` or `"Resolver"`. |
+
+The entry point is separate from `@ethect/core` so that an application that resolves no name
+ships nothing of it.

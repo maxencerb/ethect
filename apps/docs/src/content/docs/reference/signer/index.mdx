@@ -1,0 +1,65 @@
+---
+title: Signer
+description: A signer holds accounts and makes them sign. A local key, a wallet, or the wallet an app is connected to, each a Layer that provides the Signer service.
+---
+
+A signer holds accounts and makes them sign: a local key, a wallet, or the wallet an app is
+connected to. Each one is a `Layer` that provides the `Signer` service, which
+[`Tx`](/reference/tx/) sends through. A program that only reads needs no signer, and one that
+sends does not compile without one.
+
+```ts
+import { Signer } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Signer.privateKey(key, options?)` | layer | A local key. Always a `Redacted`: a plain string does not compile. |
+| `Signer.fromSign(account, options?)` | layer | Anything that signs a digest: a KMS, an HSM. |
+| `Signer.make(account, options?)` | layer | An account that signs transactions, messages and typed data itself. |
+| `Signer.all(...signers)` | layer | Several signers as one: `from` picks the account. |
+| `Signer.wallet(provider, options?)` | layer | An EIP-1193 wallet. |
+| `Signer.connected(options?)` | layer | The wallet the app is connected to, whichever it is at the time. |
+| `Signer.accounts` | effect | The accounts the signer holds. |
+| `Signer.address` | effect | The first of them: the sender when no `from` is given. |
+| `Signer.capabilities(options?)` | function | What the signer can do for an account on a chain. |
+| `Signer.signMessage(message, options?)` | function | Signs a message, and sends nothing. |
+| `Signer.signTypedData(data, options?)` | function | Signs EIP-712 typed data. |
+| `Signer.signTransaction(call, options?)` | function | Signs a call as a transaction, and sends nothing. |
+| `Signer.Nonces` | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
+| `Signer.Signer` | service | What every signer provides. |
+| `Signer.Error` | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
+| `Signer.Rejected` | error | The user refused what the wallet asked: to connect, to sign, to switch chain. |
+| `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
+| `Signer.Capabilities` | type | `atomic`, `unattended`, and `all` that a wallet reports. |
+| `Signer.TypedData` | type | EIP-712 typed data: `domain`, `types`, `primaryType`, `message`. |
+| `Signer.Signed` | type | A transaction that is signed and not sent: `raw`, `hash`, `nonce`, `from`, `chainId`. |
+| `Signer.Account` | type | What `Signer.make` takes: an `address` and the three functions that sign. |
+| `Signer.Unsigned` | type | A transaction with every field decided, as an `Account` signs it. |
+| `Signer.LocalOptions` | type | The options of a signer that signs here: `nonces`. |
+
+## The service
+
+A signer of your own is a layer that provides `Signer.Signer`. Calls arrive encoded: a signer
+never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none of its own.
+
+| Member | Does |
+| --- | --- |
+| `accounts` | The accounts it holds. |
+| `capabilities(account, chainId)` | What it can do for an account on a chain. |
+| `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. |
+| `status(handle)` | Where a `Tx.Handle` it gave stands: a `Tx.Handle.Status`, with hashes and no receipts. |
+| `signMessage(account, message)` | Signs the bytes of a message. |
+| `signTypedData(account, data)` | Signs typed data. |
+| `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
+
+## Failures
+
+| `Signer.Error` `reason` | Means |
+| --- | --- |
+| `"Unauthorized"` | the signer does not hold the account, or holds none |
+| `"ChainMismatch"` | the wallet is on another chain than the transaction is for |
+| `"UnknownChain"` | the wallet does not know the chain |
+| `"Disconnected"` | no wallet is connected, or it cannot be reached |
+| `"InvalidKey"` | what was given as a key is not one |
+| `"Unknown"` | anything else. `cause` holds what the wallet answered |
