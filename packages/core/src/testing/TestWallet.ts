@@ -2,12 +2,19 @@
  * A wallet a test controls, over a node: what it answers, which account and
  * chain it is on. An EIP-1193 provider that behaves as a browser wallet does.
  */
-import type { Effect } from "effect";
-import { todo } from "../internal/todo.ts";
+import { Effect, Result, type Scope } from "effect";
+import type { CodecError } from "../errors/CodecError.ts";
+import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import type * as Method from "../rpc/Method.ts";
+import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import type * as Transport from "../transport/service.ts";
+import * as Transport from "../transport/service.ts";
+import type { Params } from "../transport/jsonRpc.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
+import * as Batch from "./batch.ts";
+import * as MockProvider from "./MockProvider.ts";
 
 /** What the wallet holds, and what its user answers. */
 export interface Options {
@@ -30,12 +37,267 @@ export interface TestWallet {
   readonly requests: Effect.Effect<
     ReadonlyArray<{ readonly method: string; readonly params?: unknown }>
   >;
+  /** How many listeners one of its events has. */
+  readonly listenerCount: (event: string) => Effect.Effect<number>;
   readonly setAccounts: (accounts: ReadonlyArray<Address.Address>) => Effect.Effect<void>;
   readonly setChain: (chainId: number) => Effect.Effect<void>;
   readonly disconnect: Effect.Effect<void>;
 }
 
-/** Over the node of the transport in context. Undone when the scope closes. */
-export const make: (
+type Failure = MockProvider.Failure;
+
+const refusal = (code: number, message: string): Effect.Effect<never, Failure> =>
+  Effect.fail({ code, message });
+
+const rejected = refusal(4001, "The user rejected the request");
+const disconnected: Failure = {
+  code: 4900,
+  message: "The wallet is disconnected from every chain",
+};
+
+/** What the node answered, as a wallet passes it on. A node that did not answer is the wallet's own failure. */
+const toWire = (error: Transport.Error | CodecError): Failure =>
+  error._tag === "RpcError"
+    ? { code: error.code, message: error.message, data: error.data }
+    : { code: -32603, message: error.message };
+
+/** A method this wallet does not have: refused with `code`, 4200 or -32601 by the wallet. */
+const absent =
+  (code: number) =>
+  (method: string): MockProvider.Handler => ({
+    method,
+    respond: () => refusal(code, `The wallet does not have the method ${method}`),
+  });
+
+/**
+ * Over the node of the transport in context. Undone when the scope closes:
+ * every account it ran a batch from has the code it had.
+ */
+export const make = (
   options: Options,
-) => Effect.Effect<TestWallet, never, Transport.Transport> = () => todo("TestWallet.make");
+): Effect.Effect<TestWallet, never, Transport.Transport | Scope.Scope> =>
+  Effect.gen(function* () {
+    const transport = yield* Transport.Transport;
+    const batches = yield* Batch.make;
+    const { atomic = "supported", approve = () => true } = options;
+    // Only for its events: the calls are answered here.
+    const events = MockProvider.make([]);
+    const log: Array<{ readonly method: string; readonly params?: unknown }> = [];
+
+    let accounts = options.accounts;
+    let connected = true;
+    /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
+    const upgraded = new Set<Address.Address>();
+    /** The batches sent, by id. */
+    const sent = new Map<string, { readonly hash: Hash.Hash; readonly chainId: number }>();
+    // Chains: those given, the first being the one the wallet starts on. Not given, the node's.
+    const given = options.chains?.length ? options.chains : undefined;
+    const added = new Set(given);
+    let picked = given?.[0];
+
+    /** Asks the node, and answers with its failure as a wallet passes it on. */
+    const node = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
+      call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(toWire));
+
+    const known = Effect.suspend(() =>
+      given === undefined
+        ? Effect.map(node(nodeChainId), (id) => [...new Set([id, ...added])])
+        : Effect.succeed([...added]),
+    );
+    const chain = Effect.suspend(() =>
+      picked === undefined ? node(nodeChainId) : Effect.succeed(picked),
+    );
+    const switchTo = (id: number) => {
+      added.add(id);
+      picked = id;
+      events.emit("chainChanged", `0x${id.toString(16)}`);
+    };
+
+    /** The account a request is for: the one it names, which the wallet must hold, or the first. */
+    const holding = (account: Address.Address | undefined = accounts[0]) =>
+      account !== undefined && accounts.includes(account)
+        ? Effect.succeed(account)
+        : refusal(4100, `The wallet does not hold ${account ?? "any account"}`);
+
+    /** What the wallet says of batches for an account: one that agreed to the upgrade has it. */
+    const statusOf = (account: Address.Address) =>
+      atomic === "ready" && upgraded.has(account) ? "supported" : atomic;
+
+    /**
+     * Answers a method. `respond` gets the method's arguments decoded, after
+     * `asked`: the user's answer to this request, to wait for where a wallet
+     * would show its prompt. A no fails with 4001.
+     */
+    const serve = <M extends Method.Any>(
+      method: M,
+      respond: (
+        asked: Effect.Effect<void, Failure>,
+        ...args: Parameters<M>
+      ) => Effect.Effect<M["result"]["Type"], Failure>,
+    ): MockProvider.Handler => ({
+      method: method.method,
+      respond: (params) => {
+        const request = { method: method.method, params };
+        const asked = Effect.suspend(() => (approve(request) ? Effect.void : rejected));
+        // The method types what `respond` takes and gives: the glue to the handler does not.
+        return MockProvider.handler<Method.Any>(method, (...args) =>
+          respond(asked, ...(args as Parameters<M>)),
+        ).respond(params);
+      },
+    });
+
+    const batching = [
+      serve(Wallet.getCapabilities, (_asked, address, chainIds) =>
+        Effect.gen(function* () {
+          const account = yield* holding(address);
+          const chains = (yield* known).filter((id) => chainIds?.includes(id) ?? true);
+          return Object.fromEntries(
+            chains.map((id) => [id, { atomic: { status: statusOf(account) } }]),
+          );
+        }),
+      ),
+      serve(Wallet.sendCalls, (asked, { calls, capabilities, chainId, from, id }) =>
+        Effect.gen(function* () {
+          const account = yield* holding(from);
+          if (chainId !== (yield* chain)) {
+            return yield* refusal(5710, `The wallet is not on the chain ${chainId}`);
+          }
+          if (statusOf(account) === "unsupported") {
+            return yield* refusal(5760, "The wallet does not run several calls as one");
+          }
+          const lacking = Batch.required(capabilities, ...calls.map((call) => call.capabilities));
+          if (lacking !== undefined) {
+            return yield* refusal(5700, `The wallet has no capability "${lacking}"`);
+          }
+          if (id !== undefined && sent.has(id)) {
+            return yield* refusal(5720, `A batch already has the id ${id}`);
+          }
+          const batch = calls.flatMap(({ to, data = "0x", value = 0n }) =>
+            to === undefined ? [] : [{ to, data, value }],
+          );
+          if (batch.length < calls.length) {
+            return yield* refusal(
+              -32602,
+              "A call of a batch needs a `to`: a batch deploys nothing",
+            );
+          }
+          if (statusOf(account) === "ready") {
+            if (!approve({ method: "upgrade", params: [account] })) {
+              return yield* refusal(5750, "The user rejected the upgrade of the account");
+            }
+            upgraded.add(account);
+          }
+          yield* asked;
+          const hash = yield* node(batches.send(account, batch));
+          sent.set(id ?? hash, { hash, chainId });
+          return { id: id ?? hash };
+        }),
+      ),
+      serve(Wallet.getCallsStatus, (_asked, id) =>
+        Effect.gen(function* () {
+          const batch = sent.get(id);
+          if (batch === undefined) return yield* refusal(5730, `No batch has the id ${id}`);
+          const standing = yield* node(Batch.standing(batch.hash));
+          const status = { version: "2.0.0", id, chainId: batch.chainId, atomic: true };
+          if (standing === "pending") return { ...status, status: 100 };
+          if (standing === "dropped") return { ...status, status: 400 };
+          const outcome = standing.status ?? "success";
+          const receipt = { ...standing, status: outcome };
+          return { ...status, status: outcome === "success" ? 200 : 500, receipts: [receipt] };
+        }),
+      ),
+    ];
+
+    const handlers: ReadonlyArray<MockProvider.Handler> = [
+      serve(Wallet.requestAccounts, (asked) => Effect.as(asked, accounts)),
+      serve(Wallet.accounts, () => Effect.succeed(accounts)),
+      serve(Wallet.chainId, () => chain),
+      serve(Wallet.sendTransaction, (asked, request) =>
+        Effect.gen(function* () {
+          const from = yield* holding(request.from);
+          yield* asked;
+          return yield* node(Wallet.sendTransaction({ ...request, from }));
+        }),
+      ),
+      serve(Wallet.personalSign, (asked, message, address) =>
+        Effect.gen(function* () {
+          yield* holding(address);
+          yield* asked;
+          return yield* node(Wallet.personalSign(message, address));
+        }),
+      ),
+      serve(Wallet.signTypedDataV4, (asked, address, typedData) =>
+        Effect.gen(function* () {
+          yield* holding(address);
+          yield* asked;
+          return yield* node(Wallet.signTypedDataV4(address, typedData));
+        }),
+      ),
+      serve(Wallet.switchEthereumChain, (asked, { chainId }) =>
+        Effect.gen(function* () {
+          if (!(yield* known).includes(chainId)) {
+            return yield* refusal(4902, `The wallet does not know the chain ${chainId}`);
+          }
+          yield* asked;
+          switchTo(chainId);
+        }),
+      ),
+      serve(Wallet.addEthereumChain, (asked, { chainId }) =>
+        Effect.andThen(
+          asked,
+          Effect.sync(() => void added.add(chainId)),
+        ),
+      ),
+      ...(atomic === "none"
+        ? ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
+            absent(-32601),
+          )
+        : batching),
+      // It pushes nothing: a subscription passed on to the node would never be heard of again.
+      ...["eth_subscribe", "eth_unsubscribe"].map(absent(4200)),
+    ];
+
+    /** The answer to a request: the wallet's own, or the node's for what the wallet leaves to it. */
+    const answer = ({ method, params = [] }: (typeof log)[number]) => {
+      if (!connected) return Effect.fail(disconnected);
+      const handler = handlers.find((handler) => handler.method === method);
+      // Before anything else: an account whose batch is mined has its own code back.
+      return Effect.andThen(
+        Effect.mapError(batches.settle, toWire),
+        handler?.respond(params) ?? node(transport.request(method, params as Params)),
+      );
+    };
+
+    const provider: Eip1193.Provider = {
+      on: (event, listener) => events.on(event, listener),
+      removeListener: (event, listener) => events.removeListener(event, listener),
+      request: (request) => {
+        log.push(request);
+        return Effect.runPromise(Effect.result(answer(request))).then((result) =>
+          Result.isSuccess(result) ? result.success : Promise.reject(result.failure),
+        );
+      },
+    };
+
+    return {
+      provider,
+      wallet: { id: "test.wallet", name: "Test wallet", provider: Effect.succeed(provider) },
+      requests: Effect.sync(() => [...log]),
+      listenerCount: (event) => Effect.sync(() => events.listenerCount(event)),
+      setAccounts: (next) =>
+        Effect.sync(() => {
+          accounts = next;
+          events.emit("accountsChanged", next);
+        }),
+      setChain: (id) =>
+        Effect.sync(() => {
+          if (!connected) events.emit("connect", { chainId: `0x${id.toString(16)}` });
+          connected = true;
+          switchTo(id);
+        }),
+      disconnect: Effect.sync(() => {
+        connected = false;
+        events.emit("disconnect", disconnected);
+      }),
+    };
+  });

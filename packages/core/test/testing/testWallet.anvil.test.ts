@@ -1,0 +1,514 @@
+import { assert } from "@effect/vitest";
+import { Effect, Fiber, Stream } from "effect";
+import { decodeFunctionResult, encodeFunctionData } from "viem";
+import { type Address, Eip1193, Hex, Transport } from "../../src/index.ts";
+import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
+import { TestWallet } from "../../src/testing.ts";
+import * as Probe from "../fixtures/contracts/Probe.ts";
+import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
+import { deploy } from "../harness/deploy.ts";
+
+const ANVIL = 31337;
+
+/** The first two accounts of the node. */
+const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
+
+/** Runs a program as an app does: every request goes to the wallet. */
+const through = (wallet: TestWallet.TestWallet) =>
+  Effect.provide(Transport.eip1193(wallet.provider));
+
+/** The code a wallet refuses a request with. */
+const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.map(Effect.flip(effect), (error) => ("code" in error ? error.code : error._tag));
+
+/** A user who says no to the methods given, and yes to the rest. Every prompt is kept. */
+const user = (...refused: ReadonlyArray<string>) => {
+  const prompts: Array<string> = [];
+  return {
+    prompts,
+    approve: ({ method }: { readonly method: string }) => {
+      prompts.push(method);
+      return !refused.includes(method);
+    },
+  };
+};
+
+const set = (value: bigint) =>
+  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
+const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
+const pay = encodeFunctionData({ abi: Probe.abi, functionName: "pay" });
+
+/** The value the probe holds. */
+const valueOf = (probe: Address.Address) =>
+  Effect.map(
+    Eth.call({ to: probe, data: encodeFunctionData({ abi: Probe.abi, functionName: "value" }) }),
+    (data) => decodeFunctionResult({ abi: Probe.abi, functionName: "value", data }),
+  );
+
+/** A batch for the wallet to send as one: version 2.0.0, on anvil's chain, all or nothing. */
+const batch = (
+  from: Address.Address,
+  calls: ReadonlyArray<{ to: Address.Address; data: Hex.Hex; value?: bigint }>,
+  more: { readonly id?: string; readonly capabilities?: WalletCapabilities.Request } = {},
+) =>
+  Wallet.sendCalls({
+    version: "2.0.0",
+    chainId: ANVIL,
+    atomicRequired: true,
+    from,
+    calls,
+    ...more,
+  });
+
+/** The status of a batch, asked for until it is no longer pending. */
+const settled = (id: string) =>
+  Effect.repeat(Wallet.getCallsStatus(id), { until: ({ status }) => status !== 100 });
+
+/** Waits for a listener of the wallet's event: a stream registers its own when it starts to run. */
+const listening = (wallet: TestWallet.TestWallet, event: string) =>
+  Effect.repeat(Effect.andThen(Effect.yieldNow, wallet.listenerCount(event)), {
+    until: (count) => count > 0,
+  });
+
+anvil("TestWallet: accounts and chain", (it) => {
+  it.effect("gives its accounts when the user agrees, and 4001 when they do not", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice, bob] });
+      assert.deepStrictEqual(yield* Wallet.requestAccounts().pipe(through(wallet)), [alice, bob]);
+
+      const refusing = user("eth_requestAccounts");
+      const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      assert.strictEqual(yield* refusal(Wallet.requestAccounts()).pipe(through(closed)), 4001);
+      // what it holds and where it is are said without asking
+      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(closed)), [alice]);
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(closed)), ANVIL);
+      assert.deepStrictEqual(refusing.prompts, ["eth_requestAccounts"]);
+    }),
+  );
+
+  it.effect("switches to a chain it knows, and answers 4902 for another", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 10] });
+      const changes = yield* Eip1193.chainChanged(wallet.provider).pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* listening(wallet, "chainChanged");
+
+      assert.strictEqual(
+        yield* refusal(Wallet.switchEthereumChain({ chainId: 1 })).pipe(through(wallet)),
+        4902,
+      );
+      yield* Wallet.switchEthereumChain({ chainId: 10 }).pipe(through(wallet));
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 10);
+      assert.deepStrictEqual(yield* Fiber.join(changes), [10]);
+    }),
+  );
+
+  it.effect("starts on the first chain it is given, and knows the node's only when told", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const elsewhere = yield* TestWallet.make({ accounts: [alice], chains: [1] });
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(elsewhere)), 1);
+      assert.strictEqual(
+        yield* refusal(Wallet.switchEthereumChain({ chainId: ANVIL })).pipe(through(elsewhere)),
+        4902,
+      );
+      // told nothing, it knows the node's chain: a user who went elsewhere can be brought back
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      yield* wallet.setChain(1);
+      yield* Wallet.switchEthereumChain({ chainId: ANVIL }).pipe(through(wallet));
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), ANVIL);
+    }),
+  );
+
+  it.effect("asks before it switches, and before it adds a chain", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const refusing = user("wallet_switchEthereumChain", "wallet_addEthereumChain");
+      const closed = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 10],
+        approve: refusing.approve,
+      });
+      const switching = Wallet.switchEthereumChain({ chainId: 10 });
+      assert.strictEqual(yield* refusal(switching).pipe(through(closed)), 4001);
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(closed)), ANVIL);
+      const adding = Wallet.addEthereumChain({ chainId: 1 });
+      assert.strictEqual(yield* refusal(adding).pipe(through(closed)), 4001);
+      assert.strictEqual(
+        yield* refusal(Wallet.switchEthereumChain({ chainId: 1 })).pipe(through(closed)),
+        4902,
+      );
+
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      yield* adding.pipe(through(wallet));
+      // adding a chain does not switch to it
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), ANVIL);
+      yield* Wallet.switchEthereumChain({ chainId: 1 }).pipe(through(wallet));
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 1);
+    }),
+  );
+});
+
+anvil("TestWallet: signing and sending", (it) => {
+  it.effect("sends a transaction the user approves", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const asked = user();
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asked.approve });
+      const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(through(wallet));
+      // no `from`: the wallet's first account sends
+      assert.strictEqual((yield* Chain.mined(hash)).from, alice);
+      assert.deepStrictEqual(asked.prompts, ["eth_sendTransaction"]);
+    }),
+  );
+
+  it.effect("sends nothing when the user refuses, or for an account it does not hold", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const refusing = user("eth_sendTransaction");
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      yield* Chain.automine(false);
+      const transfer = (from: Address.Address) =>
+        refusal(Wallet.sendTransaction({ from, to: bob, value: 1n })).pipe(through(wallet));
+      assert.strictEqual(yield* transfer(alice), 4001);
+      assert.strictEqual(yield* transfer(bob), 4100);
+      // the user is not asked about an account that is not theirs
+      assert.deepStrictEqual(refusing.prompts, ["eth_sendTransaction"]);
+      assert.strictEqual((yield* Txpool.status()).pending, 0);
+    }),
+  );
+
+  it.effect("signs a message and typed data as the node does, when the user agrees", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const message = Hex.fromUtf8("hello");
+      const typedData = JSON.stringify({
+        types: {
+          EIP712Domain: [{ name: "name", type: "string" }],
+          Mail: [{ name: "contents", type: "string" }],
+        },
+        primaryType: "Mail",
+        domain: { name: "ethect" },
+        message: { contents: "hello" },
+      });
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      assert.strictEqual(
+        yield* Wallet.personalSign(message, alice).pipe(through(wallet)),
+        yield* Wallet.personalSign(message, alice),
+      );
+      assert.strictEqual(
+        yield* Wallet.signTypedDataV4(alice, typedData).pipe(through(wallet)),
+        yield* Wallet.signTypedDataV4(alice, typedData),
+      );
+      assert.strictEqual(
+        yield* refusal(Wallet.personalSign(message, bob)).pipe(through(wallet)),
+        4100,
+      );
+
+      const refusing = user("personal_sign", "eth_signTypedData_v4");
+      const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      assert.strictEqual(
+        yield* refusal(Wallet.personalSign(message, alice)).pipe(through(closed)),
+        4001,
+      );
+      assert.strictEqual(
+        yield* refusal(Wallet.signTypedDataV4(alice, typedData)).pipe(through(closed)),
+        4001,
+      );
+    }),
+  );
+
+  it.effect("leaves every other method to the node, and remembers every request", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      yield* Chain.mine(2);
+      assert.strictEqual(yield* Eth.blockNumber().pipe(through(wallet)), 2n);
+      assert.strictEqual(yield* Eth.getBalance(alice, "latest").pipe(through(wallet)), 10n ** 22n);
+      // the node's refusal comes back as it gave it
+      assert.strictEqual(
+        yield* refusal(Wallet.showCallsStatus("0x1")).pipe(through(wallet)),
+        -32601,
+      );
+      // it pushes nothing, and says so: a subscription is not left to a node it could not hear
+      const heads = Stream.runHead(Eth.subscribe.newHeads());
+      assert.strictEqual(yield* refusal(heads).pipe(through(wallet)), 4200);
+      assert.deepStrictEqual(yield* wallet.requests, [
+        { method: "eth_blockNumber", params: [] },
+        { method: "eth_getBalance", params: [alice, "latest"] },
+        { method: "wallet_showCallsStatus", params: ["0x1"] },
+        { method: "eth_subscribe", params: ["newHeads"] },
+      ]);
+    }),
+  );
+});
+
+anvil("TestWallet: batches", (it) => {
+  it.effect("says what it does with several calls, for the chains it is asked about", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const capabilities = (atomic: NonNullable<TestWallet.Options["atomic"]>) =>
+        Effect.flatMap(TestWallet.make({ accounts: [alice], atomic, chains: [ANVIL, 10] }), (w) =>
+          Wallet.getCapabilities(alice).pipe(through(w)),
+        );
+      for (const status of ["supported", "ready", "unsupported"] as const) {
+        const atomic = { atomic: { status } };
+        assert.deepStrictEqual(yield* capabilities(status), { [ANVIL]: atomic, 10: atomic });
+      }
+      assert.strictEqual(yield* refusal(capabilities("none")), -32601);
+
+      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 10] });
+      assert.deepStrictEqual(yield* Wallet.getCapabilities(alice, [10, 1]).pipe(through(wallet)), {
+        10: { atomic: { status: "supported" } },
+      });
+      assert.strictEqual(yield* refusal(Wallet.getCapabilities(bob)).pipe(through(wallet)), 4100);
+    }),
+  );
+
+  it.effect("runs the calls as one transaction, and gives the account its code back", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const asked = user();
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asked.approve });
+      yield* Chain.automine(false);
+      const calls = [
+        { to: probe, data: set(7n) },
+        { to: probe, data: pay, value: 5n },
+      ];
+      const { id } = yield* batch(alice, calls).pipe(through(wallet));
+      assert.deepStrictEqual(asked.prompts, ["wallet_sendCalls"]);
+
+      const pending = yield* Wallet.getCallsStatus(id).pipe(through(wallet));
+      assert.deepStrictEqual(pending, {
+        version: "2.0.0",
+        id,
+        chainId: ANVIL,
+        status: 100,
+        atomic: true,
+      });
+      assert.strictEqual((yield* Txpool.status()).pending, 1);
+      // the account has code for as long as its batch waits for a block
+      assert.notStrictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+
+      yield* Chain.mine();
+      const status = yield* Wallet.getCallsStatus(id).pipe(through(wallet));
+      assert.strictEqual(status.status, 200);
+      const [receipt] = status.receipts!;
+      assert.strictEqual(status.receipts!.length, 1);
+      assert.strictEqual(receipt!.status, "success");
+      assert.deepStrictEqual(
+        receipt!.logs.map((log) => log.address),
+        [probe],
+      );
+      assert.strictEqual((yield* Chain.mined(receipt!.transactionHash)).from, alice);
+      assert.strictEqual(yield* valueOf(probe), 7n);
+      assert.strictEqual(yield* Eth.getBalance(probe, "latest"), 5n);
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("changes nothing on chain when a call of the batch reverts", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const calls = [
+        { to: probe, data: set(7n) },
+        { to: probe, data: fail },
+      ];
+      const { id } = yield* batch(alice, calls).pipe(through(wallet));
+      const status = yield* settled(id).pipe(through(wallet));
+      assert.strictEqual(status.status, 500);
+      assert.strictEqual(status.receipts![0]!.status, "reverted");
+      assert.strictEqual(yield* valueOf(probe), 0n);
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("asks an account that is ready to upgrade, once", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const calls = [{ to: probe, data: set(7n) }];
+      const refusing = user("upgrade");
+      const closed = yield* TestWallet.make({
+        accounts: [alice],
+        atomic: "ready",
+        approve: refusing.approve,
+      });
+      assert.strictEqual(yield* refusal(batch(alice, calls)).pipe(through(closed)), 5750);
+      assert.deepStrictEqual(refusing.prompts, ["upgrade"]);
+
+      const asked = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        atomic: "ready",
+        approve: asked.approve,
+      });
+      const first = yield* batch(alice, calls).pipe(through(wallet));
+      assert.strictEqual((yield* settled(first.id).pipe(through(wallet))).status, 200);
+      assert.deepStrictEqual(yield* Wallet.getCapabilities(alice, [ANVIL]).pipe(through(wallet)), {
+        [ANVIL]: { atomic: { status: "supported" } },
+      });
+      yield* batch(alice, calls).pipe(through(wallet));
+      assert.deepStrictEqual(asked.prompts, ["upgrade", "wallet_sendCalls", "wallet_sendCalls"]);
+    }),
+  );
+
+  it.effect("refuses a batch it cannot run as one, each time with the code of the reason", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const probe = yield* deploy(Probe);
+      const calls = [{ to: probe, data: set(7n) }];
+      const sending = (options: Omit<TestWallet.Options, "accounts">) =>
+        Effect.flatMap(TestWallet.make({ accounts: [alice], ...options }), (wallet) =>
+          refusal(batch(alice, calls)).pipe(through(wallet)),
+        );
+      assert.strictEqual(yield* sending({ atomic: "unsupported" }), 5760);
+      assert.strictEqual(yield* sending({ atomic: "none" }), -32601);
+      assert.strictEqual(yield* sending({ approve: user("wallet_sendCalls").approve }), 4001);
+      assert.strictEqual(yield* sending({ chains: [1] }), 5710);
+
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const refused = <A, E extends { readonly _tag: string }>(
+        effect: Effect.Effect<A, E, Transport.Transport>,
+      ) => refusal(effect).pipe(through(wallet));
+      assert.strictEqual(yield* refused(batch(bob, calls)), 4100);
+      const paymaster = { paymasterService: { url: "https://paymaster.example" } };
+      assert.strictEqual(yield* refused(batch(alice, calls, { capabilities: paymaster })), 5700);
+      // a batch deploys nothing: each of its calls has a target
+      assert.strictEqual(
+        yield* refused(
+          Wallet.sendCalls({
+            version: "2.0.0",
+            chainId: ANVIL,
+            atomicRequired: true,
+            calls: [{ data: Probe.creation }],
+          }),
+        ),
+        -32602,
+      );
+      assert.strictEqual(yield* refused(Wallet.getCallsStatus("0xunknown")), 5730);
+      assert.strictEqual(yield* valueOf(probe), 0n);
+    }),
+  );
+
+  it.effect("takes a capability it lacks when it is optional, and an id only once", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const calls = [{ to: probe, data: set(7n) }];
+      const capabilities = { paymasterService: { optional: true } };
+      const sent = yield* batch(alice, calls, { id: "mine", capabilities }).pipe(through(wallet));
+      assert.strictEqual(sent.id, "mine");
+      assert.strictEqual((yield* settled("mine").pipe(through(wallet))).status, 200);
+      assert.strictEqual(
+        yield* refusal(batch(alice, calls, { id: "mine" })).pipe(through(wallet)),
+        5720,
+      );
+    }),
+  );
+
+  it.effect("says a batch whose transaction left the pool is given up", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      yield* Chain.automine(false);
+      const { id } = yield* batch(alice, [{ to: probe, data: set(7n) }]).pipe(through(wallet));
+      const [transaction] = Object.values((yield* Txpool.content()).pending[alice] ?? {});
+      yield* Chain.drop(transaction!.hash);
+      assert.strictEqual((yield* Wallet.getCallsStatus(id).pipe(through(wallet))).status, 400);
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("puts every account's code back when its scope closes", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const probe = yield* deploy(Probe);
+      yield* Chain.automine(false);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({ accounts: [alice, bob] });
+          const calls = [{ to: probe, data: set(7n) }];
+          yield* batch(alice, calls).pipe(through(wallet));
+          yield* batch(alice, calls).pipe(through(wallet));
+          yield* batch(bob, calls).pipe(through(wallet));
+          assert.notStrictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+          assert.notStrictEqual(yield* Eth.getCode(bob, "latest"), "0x");
+        }),
+      );
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+      assert.strictEqual(yield* Eth.getCode(bob, "latest"), "0x");
+    }),
+  );
+});
+
+anvil("TestWallet: what the user does", (it) => {
+  it.effect("tells its listeners when the accounts or the chain change", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const first = <A, E>(stream: Stream.Stream<A, E>) =>
+        stream.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+      const accounts = yield* first(Eip1193.accountsChanged(wallet.provider));
+      const chains = yield* first(Eip1193.chainChanged(wallet.provider));
+      const gone = yield* first(Eip1193.disconnect(wallet.provider));
+      yield* Effect.forEach(["accountsChanged", "chainChanged", "disconnect"], (event) =>
+        listening(wallet, event),
+      );
+
+      yield* wallet.setAccounts([bob]);
+      assert.deepStrictEqual(yield* Fiber.join(accounts), [[bob]]);
+      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [bob]);
+
+      yield* wallet.setChain(1);
+      assert.deepStrictEqual(yield* Fiber.join(chains), [1]);
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 1);
+
+      yield* wallet.disconnect;
+      assert.strictEqual((yield* Fiber.join(gone))[0]!.code, 4900);
+      // a stream that ended has taken its listener back
+      assert.strictEqual(yield* wallet.listenerCount("chainChanged"), 0);
+    }),
+  );
+
+  it.effect("answers nothing once disconnected, until the user picks a chain", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const connected = yield* Eip1193.connect(wallet.provider).pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* listening(wallet, "connect");
+
+      yield* wallet.disconnect;
+      assert.strictEqual(yield* refusal(Wallet.accounts()).pipe(through(wallet)), 4900);
+      assert.strictEqual(yield* refusal(Eth.blockNumber()).pipe(through(wallet)), 4900);
+
+      yield* wallet.setChain(ANVIL);
+      assert.deepStrictEqual(yield* Fiber.join(connected), [ANVIL]);
+      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+    }),
+  );
+
+  it.effect("is a wallet for a list of wallets", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const { provider, wallet } = yield* TestWallet.make({ accounts: [alice] });
+      assert.strictEqual(wallet.id, "test.wallet");
+      assert.strictEqual(yield* wallet.provider, provider);
+    }),
+  );
+});
