@@ -129,18 +129,26 @@ const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigi
 The same nonce with more fees replaces a transaction that is stuck. To cancel it: nothing,
 sent to yourself, at that nonce.
 
-```ts {6,10}
+```ts {15,19}
 import { type Address, Call, Tx } from "@ethect/core";
 import { Token } from "./token";
 
-const bump = (usdc: Address.Address, to: Address.Address, nonce: number, fee: bigint) =>
-  // most nodes replace a transaction only when its fees are at least a tenth higher
-  Tx.submit(Token.at(usdc).transfer(to, 1n), { transaction: { nonce, maxFeePerGas: fee * 2n } });
+/** What the stuck transaction was sent with. */
+interface Stuck {
+  readonly nonce: number;
+  readonly gas: bigint;
+  readonly fee: bigint;
+}
 
-const cancel = (me: Address.Address, nonce: number, fee: bigint) =>
-  Tx.submit(Call.make({ to: me }), {
-    transaction: { nonce, maxFeePerGas: fee * 2n },
+const bump = (usdc: Address.Address, to: Address.Address, { nonce, gas, fee }: Stuck) =>
+  Tx.submit(Token.at(usdc).transfer(to, 1n), {
+    // Its gas too: a node may measure the call on top of the transaction it replaces.
+    // Most nodes replace a transaction only when its fees are at least a tenth higher.
+    transaction: { nonce, gas, maxFeePerGas: fee * 2n },
   });
+
+const cancel = (me: Address.Address, { nonce, fee }: Stuck) =>
+  Tx.submit(Call.make({ to: me }), { transaction: { nonce, maxFeePerGas: fee * 2n } });
 ```
 
 A [wait](/reference/tx/wait/#a-transaction-that-is-replaced) on the first transaction then
@@ -244,6 +252,9 @@ optional, and one left `undefined` is not set.
   calls.** A call often reverts with an error of a contract it calls, such as the token a
   vault pulls from: another call of the step may be the one that declares it.
 - **A wallet estimates nothing.** Its revert shows later, in [`Tx.wait`](/reference/tx/wait/).
+- **What is not set is estimated as the node sees it.** Some nodes measure a call on their
+  pending state, where a transaction that is stuck has already run. A replacement measured
+  there can get less gas than it needs alone: set `gas` with the `nonce`.
 - **Fields on a wallet batch are refused.** EIP-5792 has no place for a nonce, a gas limit or
   fees: several calls with `transaction` set fail with `TxUnsupported` `"atomic"` on a wallet.
 - **No call is nothing to sign.** A list of no call gives a `Tx.Transactions` with no hash,
