@@ -7,7 +7,10 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
-import * as Transport from "../transport/service.ts";
+import * as Service from "../transport/service.ts";
+// What a signature names is named through the public module: a program that exports what a
+// lookup gives, and emits its declarations, can then name it too.
+import type * as Transport from "../transport/Transport.ts";
 import * as Avatar from "./avatar.ts";
 import { following, read } from "./ccip.ts";
 import { EnsError } from "./errors.ts";
@@ -77,8 +80,8 @@ export const layer = (
   Layer.effect(Ens)(
     Effect.gen(function* () {
       // The names have a transport of their own: every read of a lookup is made on it.
-      const transport = yield* Transport.Transport;
-      const onTransport = Effect.provideService(Transport.Transport, transport);
+      const transport = yield* Service.Transport;
+      const onTransport = Effect.provideService(Service.Transport, transport);
       const client = yield* HttpClient.HttpClient;
       const reading = read(following(yield* Call.Reader, client));
       const resolving: Resolving = {

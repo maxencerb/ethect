@@ -45,6 +45,16 @@ describe("the entry points", () => {
     assert.isTrue(reached.has("ens/normalize/data.ts"));
   });
 
+  // A program that exports what a lookup gives, and emits its declarations, has to name the types
+  // of its signature. TypeScript names a type through a module that exports it and has a path of
+  // its own: the transport and its failures are declared in a private file, so `Ens.ts` reaches
+  // them through `Transport.ts`, which then is a file of any program that imports the names.
+  it("Ens.ts names what its signatures hold through the public modules that export it", () => {
+    const imported = importsOf(resolve(src, "ens/Ens.ts")).map((file) => relative(src, file));
+    assert.include(imported, "transport/Transport.ts");
+    assert.include(imported, "primitives/Address.ts");
+  });
+
   it("the tables are read by the modules that normalise, and by no other", () => {
     const readers = [...reachedFrom("ens.ts")].filter((file) =>
       importsOf(resolve(src, file)).includes(resolve(src, "ens/normalize/data.ts")),
