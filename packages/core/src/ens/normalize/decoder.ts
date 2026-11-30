@@ -1,4 +1,4 @@
-/*! Ported from @adraffy/ens-normalize (MIT). Copyright (c) 2021 Andrew Raffensperger. See ./LICENSE. */
+/*! Ported from @adraffy/ens-normalize, MIT License, Copyright (c) 2021 Andrew Raffensperger: the notice is in normalize.ts. */
 /**
  * Reads a table of `data.ts`: base64, then an arithmetic decoder, then lists
  * written as small numbers. A port of `src/decoder.js` of the reference

@@ -33,10 +33,5 @@
   "Connection.disconnect",
   "Connection.switchChain",
   "Connection.toJson",
-  "Connection.fromJson",
-  "Ens.layer",
-  "Ens.address",
-  "Ens.name",
-  "Ens.text",
-  "Ens.avatar"
+  "Connection.fromJson"
 ]

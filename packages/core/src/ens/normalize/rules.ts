@@ -1,4 +1,4 @@
-/*! Ported from @adraffy/ens-normalize (MIT). Copyright (c) 2021 Andrew Raffensperger. See ./LICENSE. */
+/*! Ported from @adraffy/ens-normalize, MIT License, Copyright (c) 2021 Andrew Raffensperger: the notice is in normalize.ts. */
 /**
  * The rules of ENSIP-15, read from `data.ts` the first time a name is
  * normalised: what each character is, the scripts, the characters confused

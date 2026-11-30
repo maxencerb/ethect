@@ -1,4 +1,4 @@
-/*! Ported from @adraffy/ens-normalize (MIT). Copyright (c) 2021 Andrew Raffensperger. See ./LICENSE. */
+/*! Ported from @adraffy/ens-normalize, MIT License, Copyright (c) 2021 Andrew Raffensperger: the notice is in normalize.ts. */
 /**
  * The Unicode normalisation forms NFC and NFD (UAX #15), on code points.
  *
