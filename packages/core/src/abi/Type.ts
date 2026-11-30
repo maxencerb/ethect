@@ -17,9 +17,14 @@ export type Value =
 /** A Solidity type. A schema from the type you use to the plain ABI value. */
 export interface Type<out T> extends Schema.Codec<T, Value> {}
 
-/** An event field stored in a topic: it can be filtered on. */
+/**
+ * An event field stored in a topic: it can be filtered on. `T` is what the
+ * topic gives: the value of the field, or its hash where Solidity stores no more.
+ */
 export interface Indexed<out T> extends Type<T> {
   readonly indexed: true;
+  /** The type Solidity declares, where the topic holds the hash of its value: the event's signature names it. */
+  readonly hashed?: Type<any>;
 }
 
 /** One value of a tuple or of a struct: a struct names its own. */

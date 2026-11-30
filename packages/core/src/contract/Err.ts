@@ -2,29 +2,68 @@
  * Custom errors: each one a tagged error class, decoded from revert data and
  * caught by its tag.
  */
+import { type Cause, Data } from "effect";
 import type * as Abi from "../abi/Abi.ts";
-import type * as Call from "../call/Call.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
-import { todoSync } from "../internal/todo.ts";
+import type { Calls, ErrorsOf } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import * as Internal from "./internal/error.ts";
+import { fieldsOf } from "./internal/fields.ts";
+import { TypeId as FnTypeId } from "./internal/function.ts";
+import { selectorOf, signatureOf } from "./internal/signature.ts";
+import { written } from "./internal/text.ts";
 import type * as Revert from "./Revert.ts";
 
 /** Any custom error. */
 export type Any = new (value: any) => { readonly _tag: string };
 
-/** A custom error: a tagged error class, decoded from revert data. */
-export const make: <const Name extends string, const F extends Abi.Fields>(
+/** A value of a field as a message shows it: a struct or a list as its text, anything else as it is. */
+const shown = (value: unknown): string =>
+  typeof value === "object" && value !== null ? written(value) : String(value);
+
+/**
+ * A custom error: a tagged error class, decoded from revert data.
+ *
+ * Its `message` is the error as Solidity writes it, with its values:
+ * `ERC20InsufficientBalance(sender: 0x…, balance: 0, needed: 1)`. `new` checks
+ * nothing, so an instance built from decoded data cannot throw.
+ */
+export const make = <const Name extends string, const F extends Abi.Fields>(
   name: Name,
   fields: F & Solidity<F>,
-) => new (value: TypeOf<F>) => TypeOf<F> & { readonly _tag: Name } = () => todoSync("Err.make");
+): new (value: TypeOf<F>) => Cause.YieldableError & TypeOf<F> & { readonly _tag: Name } => {
+  const defined = fieldsOf(fields);
+  const signature = signatureOf(name, defined.types);
+  const definition: Internal.Definition = {
+    name,
+    signature,
+    selector: selectorOf(signature),
+    fields: defined,
+  };
+  return class extends Data.TaggedError(name)<{ readonly [field: string]: unknown }> {
+    static readonly [Internal.TypeId] = definition;
 
-/** The errors a set of calls declares. */
-export const of: <E>(
-  calls: ReadonlyArray<Call.Call<unknown, E>>,
-) => ReadonlyArray<new (value: any) => E> = () => todoSync("Err.of");
+    override get message(): string {
+      const values = defined.names.map((field) => `${field}: ${shown(this[field])}`);
+      return `${name}(${values.join(", ")})`;
+    }
+  } as never;
+};
 
-/** Revert data as one of these errors, or as a plain revert. */
-export const decode: <const Errors extends ReadonlyArray<new (value: any) => unknown>>(
+/**
+ * The errors a set of calls declares: those of their functions, each once.
+ *
+ * The calls are taken as they are, so that calls of different functions give
+ * the errors of them all: as one type argument, the errors of the first call
+ * would be asked of the others.
+ */
+export const of = <const C extends Calls>(
+  calls: C,
+): ReadonlyArray<new (value: any) => ErrorsOf<C>> =>
+  [...new Set(calls.flatMap((call) => call.fn?.[FnTypeId].errors ?? []))] as never;
+
+/** Revert data as one of these errors, or as a plain revert. It never fails. */
+export const decode = <const Errors extends ReadonlyArray<new (value: any) => unknown>>(
   errors: Errors,
   data: Hex.Hex,
-) => InstanceType<Errors[number]> | Revert.Revert = () => todoSync("Err.decode");
+): InstanceType<Errors[number]> | Revert.Revert => Internal.decode(errors, data) as never;
