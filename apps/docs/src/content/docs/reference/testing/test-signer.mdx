@@ -204,7 +204,7 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
   does.
 - **A reorg does not run the calls again.** Once their transaction is mined and `status` has
   seen it, the account has its own code back: the same transaction mined again in another
-  block does nothing.
+  block does nothing. A test of a reorg uses a plain transaction, one call at a time.
 - **A handle is not stored.** Its id is the hash of the transaction: `status` asks the node,
   and any `TestSigner` answers for it. The `id` given to `submit` is not used.
 - **It has no capability.** A capability asked for without `optional` is refused.

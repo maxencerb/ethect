@@ -150,10 +150,11 @@ const service = (
         );
       }
       const request = { ...Batch.request(from, batch), ...set(fields) };
-      // The estimate runs on the code the transaction will find at the account.
-      const gas = yield* gasOf(request, (data) => new Reverted(Batch.failure(data)), {
-        [from]: { code: Batch.code },
-      });
+      const gas = yield* gasOf(
+        request,
+        (data) => new Reverted(Batch.failure(data)),
+        Batch.override(from),
+      );
       const id = yield* batches.send(from, batch, { ...set(fields), gas });
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;

@@ -10,7 +10,7 @@ import {
 } from "viem";
 import { type Address, Hex } from "../../src/index.ts";
 import { Eth, type Receipt, Wallet } from "../../src/rpc.ts";
-import * as Batch from "../fixtures/contracts/Batch.ts";
+import * as Batch from "../../src/internal/bytecode/Batch.ts";
 import * as Nft from "../fixtures/contracts/Nft.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
 import * as Token from "../fixtures/contracts/Token.ts";
@@ -240,7 +240,7 @@ anvil("fixtures: Nft", (it) => {
   );
 });
 
-anvil("fixtures: Probe and Batch", (it) => {
+anvil("fixtures: Probe, and the batch code as its caller", (it) => {
   const call = encodeFunctionData<typeof Probe.abi>;
   /** Asks the probe something as `from`, which has the batch's code when `batching`. */
   const ask = (

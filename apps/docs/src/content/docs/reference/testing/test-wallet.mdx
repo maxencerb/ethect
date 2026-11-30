@@ -251,7 +251,7 @@ asked to switch to the chain of the test.
   with code refuses a call of a batch.
 - **A reorg does not run a batch again.** Once the batch is mined, the account has its own
   code back. The same transaction mined again in another block finds no code to run the calls:
-  it succeeds and does nothing.
+  it succeeds and does nothing. A test of a reorg uses a plain transaction.
 - **A batch that reverts is still sent.** anvil mines a transaction that reverts, so the status
   is `500` and nothing of the batch is kept. A single `eth_sendTransaction` that reverts is
   mined as well.

@@ -1,16 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { Address } from "../../src/index.ts";
 import * as Batch from "../../src/testing/batch.ts";
-import * as Fixture from "../fixtures/contracts/Batch.ts";
 
 const account = `0x${"a1".repeat(20)}` as Address.Address;
 const target = `0x${"b0".repeat(20)}` as Address.Address;
 
 describe("the batch of the testing kit", () => {
-  it("ships the code its source compiles to", () => {
-    assert.strictEqual(Batch.code, Fixture.runtime);
-  });
-
   it("packs calls as the contract reads them: target, value, length, data", () => {
     const request = Batch.request(account, [
       { to: target, value: 5n, data: "0xdeadbeef" },

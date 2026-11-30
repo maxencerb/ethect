@@ -1,12 +1,13 @@
 /**
  * Several calls as one transaction of an account, all or nothing: what a
  * wallet that batches does, here on a test node. The code of
- * `contracts/test/Batch.sol` is put at the account's own address, the account
+ * `contracts/Batch.sol` is put at the account's own address, the account
  * sends itself one transaction that carries the calls, and its own code is put
  * back once that transaction is mined.
  */
 import { Effect, type Scope, Semaphore } from "effect";
 import { ask } from "../internal/ask.ts";
+import { runtime } from "../internal/bytecode/Batch.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -15,12 +16,10 @@ import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import { type Error, Transport } from "../transport/service.ts";
-import { code } from "./batchCode.ts";
-
-export { code };
 
 /** One call of a batch. A batch creates no contract: every call has a target. */
 export interface Call {
@@ -48,6 +47,14 @@ export const request = (from: Address.Address, calls: ReadonlyArray<Call>) => ({
       data,
     ]),
   ),
+});
+
+/**
+ * The state a batch of `account` is estimated on: the account with the code
+ * its transaction will find there.
+ */
+export const override = (account: Address.Address): StateOverride.StateOverride => ({
+  [account]: { code: runtime },
 });
 
 /**
@@ -128,7 +135,7 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
   const place = (transport: Transport["Service"], account: Address.Address) =>
     Effect.gen(function* () {
       const own = yield* ask(getCode(account, "latest"));
-      yield* ask(setCode(account, code));
+      yield* ask(setCode(account, runtime));
       const entry: Placed = { transport, account, own, pending: new Set() };
       placed.add(entry);
       return entry;

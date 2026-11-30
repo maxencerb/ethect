@@ -1,13 +1,5 @@
-// Written by scripts/bytecode.ts from contracts/test/Batch.sol. Do not edit: change the source and run it again.
-import type * as Hex from "../../../src/primitives/Hex.ts";
-
-/** Its ABI, as the compiler gives it. */
-export const abi = [
-  {
-    "type": "fallback",
-    "stateMutability": "payable"
-  }
-] as const;
+// Written by scripts/bytecode.ts from contracts/Batch.sol. Do not edit: change the source and run it again.
+import type * as Hex from "../../primitives/Hex.ts";
 
 /** What deploys the contract: its constructor, then its code. */
 export const creation: Hex.Hex =

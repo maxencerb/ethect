@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
-import * as Batch from "../fixtures/contracts/Batch.ts";
+import * as Batch from "../../src/internal/bytecode/Batch.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
