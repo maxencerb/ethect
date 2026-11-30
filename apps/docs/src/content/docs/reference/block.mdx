@@ -4,15 +4,244 @@ description: New blocks, as one stream per transport that everyone who watches s
 ---
 
 New blocks, as one stream per transport that everyone who watches shares. A block is pushed
-when the transport can push, and polled otherwise. This module is the one of `@ethect/core`:
-the shape of a block on the wire is [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
+when the transport can push, and polled otherwise: the line you write is the same. This module
+is the one of `@ethect/core`: the shape of a block on the wire is
+[`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
 
-```ts
-import { Block } from "@ethect/core";
+```ts {10-12}
+import { Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Block, Transport } from "@ethect/core";
+
+const Http = Transport.http("http://127.0.0.1:8545").pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+// Logs the latest block, then each new one, until the program is stopped.
+const watch = Block.watch.pipe(
+  Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
+);
+
+await watch.pipe(Effect.provide(Http), Effect.runPromise);
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `Block.watch` | stream | The latest block at once, then every new one. |
-| `Block.Interval` | reference | How often to ask a transport that cannot push. `"auto"`, the default, follows the block time. |
-| `Block.Head` | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`. |
+| [`Block.watch`](#watch) | stream | The latest block at once, then every new one. |
+| [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`. |
+| [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
+
+## watch
+
+The latest block at once, then every new one, in order. It needs a
+[`Transport`](/reference/transport/#transport) and nothing else.
+
+### Keep a read fresh
+
+Read again at every block, and tell only when the value moved.
+
+```ts {7-10}
+import { Stream } from "effect";
+import { Address, Block } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** The balance of an account, each time it changes. */
+const balanceOf = (account: Address.Address) =>
+  Block.watch.pipe(
+    Stream.mapEffect((head) => Eth.getBalance(account, { blockHash: head.hash })),
+    Stream.changes,
+  );
+// Stream<bigint, Method.Error, Transport>
+```
+
+The read names the block by its hash, so it is the balance at that block whatever a reorg
+does next. `Stream.changes` drops a value equal to the one before it.
+
+### Wait for the next block
+
+```ts {5-8}
+import { Effect, Stream } from "effect";
+import { Block } from "@ethect/core";
+
+// The latest block is given at once: the block after it is the second.
+const nextBlock = Block.watch.pipe(
+  Stream.drop(1),
+  Stream.runHead,
+);
+// Effect<Option<Block.Head>, Transport.Error, Transport>
+```
+
+### On one of several chains
+
+With [`Transport.chains`](/reference/transport/chains/), say the chain of the stream. Each
+chain has a stream of its own.
+
+```ts {5}
+import { Effect, Stream } from "effect";
+import { Block, Transport } from "@ethect/core";
+
+const onBase = Block.watch.pipe(
+  Transport.on(8453),
+  Stream.runForEach((head) => Effect.log(`Base is at ${head.number}`)),
+);
+// Effect<void, Transport.Error | Transport.UnknownChain, Transport.Chains>
+```
+
+### Returns
+
+`Stream<Block.Head, Transport.Error, Transport>`
+
+A stream of [`Block.Head`](#head). It does not end by itself: it stops when you stop reading
+it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
+
+### Behavior
+
+- **It starts with the latest block.** Each watcher gets it at once, whenever it starts. A
+  page that shows a value per block does not wait for the next block to show the first one.
+- **One per transport.** However many watch, there is one subscription or one poller. It
+  starts with the first watcher and stops with the last. A watcher that joins gets the latest
+  block from the stream, and the node is not asked for it.
+- **No block is skipped.** When the head moved by more than one block, the blocks in between
+  are read and given in order.
+- **A reorg is shown.** The new blocks are given from the common ancestor, so a number can
+  come twice. See [What a reorg looks like](#what-a-reorg-looks-like).
+- **After a reconnection, what was missed is read.** A socket transport that reconnects asks
+  for the latest block of the new connection, and gives the blocks mined while there was none.
+- **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and
+  answer it with an error. The stream then asks at every interval, as over HTTP.
+- **The last 256 blocks are remembered.** A reorg is walked back that far. A deeper one starts
+  over from its head: that block follows one the stream never gave.
+- **A failure ends the stream for all who watch.** The next watcher starts it again, from the
+  latest block.
+- **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow.
+
+### Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `TransportError` | `Unreachable` | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
+| `TransportError` | `HttpStatus` | the server answered a request with an error status |
+| `TransportError` | `MalformedResponse` | a block the node sent does not have the shape of a block |
+| `RpcError` | the node's | the node answered a request for a block with an error, such as a rate limit |
+
+A socket transport that is reconnecting does not fail the stream: the stream waits, then
+reads what it missed. See [Connection lifecycle](/concepts/connection-lifecycle/).
+
+### Under the hood
+
+The `Transport` is asked, and its `Subscriptions` when the transport has one.
+
+```text
+The transport pushes: WebSocket, IPC, a provider that serves eth_subscribe
+  eth_subscribe("newHeads")                 once, for all who watch
+  eth_getBlockByNumber("latest", false)     at once, and again after each reconnection
+
+It does not, or the node refuses eth_subscribe
+  eth_getBlockByNumber("latest", false)     at once, then at every interval
+
+The head is more than one block ahead
+  eth_getBlockByNumber(n, false)            the blocks in between, 16 at a time, together
+
+The head does not follow the last block given: a reorg
+  eth_getBlockByHash(parentHash, false)     its parents, back to a block that was given
+
+The last watcher stops
+  eth_unsubscribe(id)
+```
+
+## Head
+
+- **Type:** `Block.Head`
+
+What a watcher gets of a block: where it is, and what it follows.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `number` | `bigint` | the height of the block |
+| `hash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of the block |
+| `parentHash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of the block it follows |
+| `timestamp` | `bigint` | when it was mined, in seconds since the Unix epoch |
+
+For the rest of a block, read it by its hash with
+[`Eth.getBlockByHash`](/rpc/eth/get-block-by-hash/).
+
+```ts {7}
+import { Stream } from "effect";
+import { Block } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** Each new block in full, with its transactions. */
+const blocks = Block.watch.pipe(
+  Stream.mapEffect((head) => Eth.getBlockByHash(head.hash, true)),
+);
+```
+
+## Interval
+
+- **Type:** `Context.Reference<Duration.Input | "auto">`
+- **Default:** `"auto"`
+
+How often a transport that cannot push is asked for its latest block. It is read when the
+stream of a transport starts, and has no effect on a transport that pushes.
+
+| Value | The node is asked |
+| --- | --- |
+| `"auto"` | every half of the time between the last two blocks, and never more often than every 250 ms or less often than every 4 s. Until two blocks are known, every 4 s. |
+| a `Duration` input, such as `"1 second"` | that often |
+
+```ts {7}
+import { Effect, Stream } from "effect";
+import { Block } from "@ethect/core";
+
+// Asks every second, whatever the pace of the chain.
+const watch = Block.watch.pipe(
+  Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
+  Effect.provideService(Block.Interval, "1 second"),
+);
+```
+
+The poller is shared: its interval is the one of the watcher that started it. Set it once,
+around the whole program.
+
+## What a reorg looks like
+
+A reorg replaces the last blocks of the chain by others. The stream does not hide it: it
+gives the new blocks, from the first one that differs.
+
+```text
+the chain was     100 ── 101 ── 102
+the chain is      100 ── 101'── 102'── 103'
+
+the stream gave   100, 101, 102
+then gives        101', 102', 103'
+                  ^ its parentHash is the hash of 100, not of 102
+```
+
+- A number comes twice: `101` and `102` are given again, as other blocks.
+- A block that does not follow the one before it is the first block of a reorg. Its
+  `parentHash` is the hash of the common ancestor.
+- What you derived from the blocks after the ancestor is to be done again.
+
+```ts {7-13}
+import { Stream } from "effect";
+import { Block } from "@ethect/core";
+
+/** Each block, with whether it replaces blocks given before it. */
+const withReorgs = Block.watch.pipe(
+  Stream.mapAccum(
+    () => undefined as Block.Head | undefined,
+    (before, head) => {
+      const reorg = before !== undefined && head.parentHash !== before.hash;
+      return [head, [{ head, reorg }]] as const;
+    },
+  ),
+);
+// Stream<{ head: Block.Head, reorg: boolean }, Transport.Error, Transport>
+```
+
+| The head of the node | The stream gives |
+| --- | --- |
+| follows the last block given | that block |
+| is further ahead | the blocks in between, then the head |
+| is a block already given | nothing |
+| follows another block than the last one given | its ancestors that were not given, then the head |

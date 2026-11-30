@@ -110,7 +110,32 @@ When a subscription is issued again on a new connection, the node starts pushing
 moment. What it emitted while the connection was down is not replayed, and the stream does not
 mark the place.
 
-For block headers, the stream itself shows the gap: block numbers stop being consecutive.
+The transport marks it. [`connections`](/reference/transport/#subscriptions), on the
+`Subscriptions` service, emits an identifier each time a connection is established: the one
+that is open, at once, then each one that replaces it.
+
+| You watch | To miss nothing |
+| --- | --- |
+| new blocks | use [`Block.watch`](/reference/block/): after a reconnection it reads the latest block and gives every block mined in between, in order |
+| anything else | read what you missed each time `connections` emits again, as below for logs |
+
+```ts {7-11}
+import { Effect, Stream } from "effect";
+import { Transport } from "@ethect/core";
+
+/** Runs `catchUp` each time a connection replaces one that dropped. */
+const onReconnection = <A, E, R>(catchUp: Effect.Effect<A, E, R>) =>
+  Stream.unwrap(
+    Effect.map(Transport.Subscriptions, ({ connections }) =>
+      // the first one is the connection that is open: nothing was missed yet
+      connections.pipe(Stream.drop(1), Stream.mapEffect(() => catchUp)),
+    ),
+  );
+// Stream<A, E | Transport.Error, R | Subscriptions>
+```
+
+With a raw `newHeads` subscription, the stream itself shows the gap: block numbers stop being
+consecutive.
 
 ```ts {5-12}
 import { Effect, Stream } from "effect";
@@ -133,11 +158,12 @@ const headsWithGaps = Eth.subscribe.newHeads().pipe(
 );
 ```
 
-For logs, nothing in the stream tells you. Two ways to not miss any:
+For logs, nothing in the stream tells you. Three ways to not miss any:
 
 | Approach | How |
 | --- | --- |
-| drive everything from block headers | subscribe to `newHeads`, and for each new head read its logs with [`Eth.getLogs`](/rpc/eth/get-logs/) over the blocks since the last one you handled |
+| drive everything from blocks | watch the blocks, and for each new one read its logs with [`Eth.getLogs`](/rpc/eth/get-logs/) over the blocks since the last one you handled |
+| read the gap when the connection is replaced | each time `connections` emits again, read with `Eth.getLogs` from the last block you handled |
 | make the stream fail instead | give the transport a `reconnect` schedule that ends, catch the failure, read what you missed with `Eth.getLogs`, and start again |
 
 ```ts {9-16}

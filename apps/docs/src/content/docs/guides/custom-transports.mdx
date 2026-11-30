@@ -221,7 +221,7 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {6-25}
+```ts {6-27}
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";
@@ -244,6 +244,8 @@ const PolledHeads = Layer.effect(Transport.Subscriptions)(
         : Stream.fail(
             RpcError.fromWire({ code: -32601, message: `Cannot poll ${String(kind)}` }),
           ),
+    // one connection, as far as a subscriber can tell
+    connections: Stream.make(0),
   })),
 );
 
@@ -257,6 +259,9 @@ const HttpWithHeads = Layer.provideMerge(PolledHeads, Http);
 
 The typed kinds decode what `subscribe` emits, so the items must have the wire shape of the
 kind: here a block, whose header fields `newHeads` keeps.
+
+For new blocks you do not need this: [`Block.watch`](/reference/block/) polls a transport that
+cannot push by itself.
 
 ## Behavior
 

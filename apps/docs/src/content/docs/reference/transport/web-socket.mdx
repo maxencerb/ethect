@@ -78,8 +78,8 @@ A layer that provides [`Transport`](/reference/transport/#transport) and
 
 - **Type:** `Transport.Url`
 
-The WebSocket endpoint, `ws://` or `wss://`: a `string`, or a `Redacted<string>` for a URL with
-a key in it.
+The WebSocket endpoint, `ws://` or `wss://`: a `string`, or a `Redacted<string>` for a URL
+that is a secret.
 
 ```ts {5}
 import { Layer } from "effect";
@@ -90,6 +90,34 @@ const WebSocket = Transport.webSocket("wss://rpc.example.com/ws").pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
+
+A plain string says the URL is not a secret. A `Redacted` one, such as a URL with an API key
+in it, is unwrapped only where the socket is opened, and nothing of it is written anywhere
+else.
+
+| | A `string` | A `Redacted<string>` |
+| --- | --- | --- |
+| the `cause` of a failure | the socket's error, which holds the socket and its URL | a plain error: the tag of the socket's error, and its message without the URL |
+| the reason a node gave when it closed the connection | as it was sent | without the URL, where the node repeats it |
+| the message of the node's own error | as it was sent | without the URL, where the node repeats it |
+
+```ts {6-9}
+import { Config, Effect, Layer } from "effect";
+import { Socket } from "effect/socket";
+import { Transport } from "@ethect/core";
+
+const WebSocket = Layer.unwrap(
+  // a Redacted<string>, read from the environment
+  Effect.map(Config.Redacted("RPC_WS_URL"), (url) =>
+    Transport.webSocket(url, { keepAlive: "20 seconds" }),
+  ),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+// Layer<Transport | Subscriptions, ConfigError>
+```
+
+This holds for the failures of calls, of subscriptions and of
+[`connections`](/reference/transport/#subscriptions). The `message` of a socket failure never
+names the URL, secret or not.
 
 ### options (optional)
 
@@ -126,7 +154,9 @@ const WebSocket = Transport.webSocket("ws://127.0.0.1:8545", {
   `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
-  is not replayed.
+  is not replayed: [`connections`](/reference/transport/#subscriptions) says when to read it.
+- **A secret URL is never written.** With a `Redacted` URL, no failure of the transport holds
+  it: see [`url`](#url).
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error
   included. No answer before the next one is due closes the connection and reconnects.
 - **A message that is JSON but not JSON-RPC fails the call it names** with

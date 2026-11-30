@@ -59,7 +59,7 @@ Call it directly only for a method you have no definition for and do not want to
 
 ## Subscriptions
 
-- **Type:** a service with one member, `subscribe(params)`
+- **Type:** a service with two members, `subscribe(params)` and `connections`
 
 Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
 does not provide it, so a program that subscribes does not compile against HTTP alone.
@@ -77,11 +77,39 @@ const firstHead = Effect.gen(function* () {
 | Member | Type |
 | --- | --- |
 | `subscribe` | `(params: ReadonlyArray<unknown>) => Stream<unknown, Transport.Error>` |
+| `connections` | `Stream<number, Transport.Error>` |
 
 `params` are the params of `eth_subscribe`: the kind, then its own params. The subscription is
 cancelled with `eth_unsubscribe` when the stream ends. The typed kinds are under
 [`Eth.subscribe`](/rpc/eth/subscribe/), and
 [`Subscription.make`](/rpc/subscription/make/) defines another.
+
+`connections` emits an identifier each time a connection is established: the one that is open
+now, at once, then each one that replaces it. A subscription is issued again on a new
+connection, and what the node emitted in between is not replayed. This stream is when to read
+what was missed.
+
+```ts {7-10}
+import { Effect, Stream } from "effect";
+import { Transport } from "@ethect/core";
+
+const logReconnections = Effect.gen(function* () {
+  const { connections } = yield* Transport.Subscriptions;
+  yield* connections.pipe(
+    // the first one is the connection that is open: the others replaced one that dropped
+    Stream.drop(1),
+    Stream.runForEach(() => Effect.log("reconnected: reading what was missed")),
+  );
+});
+```
+
+| The transport | `connections` emits |
+| --- | --- |
+| WebSocket, IPC | once per connection, and fails when the transport gives up reconnecting |
+| EIP-1193, or one of your own with a single connection | once |
+
+[`Block.watch`](/reference/block/) uses it to give the blocks mined while there was no
+connection.
 
 [`Transport.subscriptionsOver(connection)`](/reference/transport/subscriptions-over/) builds
 this service for a transport of your own.
@@ -93,18 +121,18 @@ part of the program says which chain it is on.
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `Transport.chains(transports)` | layer | Every chain of an app, each with its node, by chain id. Each transport is built the first time it is used, and kept. |
-| `Transport.on(chainId)` | function | Says which chain an effect or a stream is on: the node of that chain is its `Transport`. |
-| `Transport.chainId` | effect | The chain id of the transport in context. The node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
+| [`Transport.chains(transports)`](/reference/transport/chains/) | layer | Every chain of an app, each with its node, by chain id. Each transport is built the first time it is used, and kept. |
+| [`Transport.on(chainId)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on: the node of that chain is its `Transport`. |
+| [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. Under `Transport.on` it is the id given. For a transport alone, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
 | `Transport.Chains` | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
-| `Transport.UnknownChain` | error | A chain the program has no node for. It holds the `chainId`. |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
 
 ## Types
 
 | Type | Is |
 | --- | --- |
 | `Transport.Error` | what a transport can fail with: `RpcError \| TransportError` |
-| `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it |
+| `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it, which is then [never written](/reference/transport/http/#url) |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
 | `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) |

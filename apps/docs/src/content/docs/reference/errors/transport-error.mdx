@@ -26,7 +26,7 @@ const head = Eth.blockNumber().pipe(
 | `_tag` | `"TransportError"` | the tag `Effect.catchTag` matches |
 | `reason` | `TransportError.Reason` | why no answer came back |
 | `message` | `string` | a sentence for a log |
-| `cause` | `unknown` (optional) | the underlying failure: the HTTP client's error, the socket's error, a parse error |
+| `cause` | `unknown` (optional) | the underlying failure: the HTTP client's error, the socket's error, a parse error. For a transport whose URL is a secret, a plain error with the tag and the message of that failure, [without the URL](/reference/transport/http/#url). |
 
 ## Reasons
 

@@ -133,6 +133,7 @@ export const sidebar = [
       { label: "webSocket", slug: "reference/transport/web-socket" },
       { label: "ipc", slug: "reference/transport/ipc" },
       { label: "eip1193", slug: "reference/transport/eip1193" },
+      { label: "chains", slug: "reference/transport/chains" },
       { label: "subscriptionsOver", slug: "reference/transport/subscriptions-over" },
       { label: "Eip1193 events", slug: "reference/eip1193" },
     ],
