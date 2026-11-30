@@ -11,7 +11,7 @@ import {
   type Revert,
   type RpcError,
   type Signer,
-  type Transport,
+  Transport,
   type TransportError,
   Tx,
   type _,
@@ -132,8 +132,10 @@ export const flow = Effect.gen(function* () {
   return receipts;
 });
 expectType<Same<Effect.Success<typeof flow>, Array<Receipt.Receipt>>>();
-expectType<Same<Effect.Error<typeof flow>, Tx.Failure<Declared>>>();
+// by hand, the wait compares the chain of what it is given with the transport's: a send does not
+expectType<Same<Effect.Error<typeof flow>, Tx.Failure<Declared> | Transport.UnknownChain>>();
 expectType<Same<Effect.Services<typeof flow>, Env>>();
+expectType<Same<Extract<Tx.Failure<Declared>, { readonly _tag: "UnknownChain" }>, never>>();
 
 // a plan signs nothing: it fails with what a signer and a node can say, and no more
 expectType<
@@ -161,13 +163,29 @@ declare const handle: Tx.Handle;
 // transaction hashes: any node knows where they stand
 export const byHashes = Tx.wait(transactions, { errors: Err.of(calls) });
 expectType<Same<Effect.Services<typeof byHashes>, Transport.Transport>>();
-expectType<Same<Effect.Error<typeof byHashes>, Tx.Reverted<Declared> | Tx.Dropped | Node>>();
+// what a signer answered says its chain: on a transport of another one it is not waited for
+expectType<
+  Same<
+    Effect.Error<typeof byHashes>,
+    Tx.Reverted<Declared> | Tx.Dropped | Transport.UnknownChain | Node
+  >
+>();
+export const onItsChain = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(Transport.on(pending.chainId));
+expectType<
+  Same<Effect.Services<ReturnType<typeof onItsChain>>, Signer.Signer | Transport.Chains>
+>();
 // a handle: only its signer knows it
 export const byHandle = Tx.wait(handle);
 expectType<Same<Effect.Services<typeof byHandle>, Env>>();
 expectType<
-  Same<Effect.Error<typeof byHandle>, Tx.Reverted<never> | Tx.Dropped | Signer.Error | Node>
+  Same<
+    Effect.Error<typeof byHandle>,
+    Tx.Reverted<never> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Node
+  >
 >();
+// a hash says no chain: its wait has no such failure
+expectType<Same<Extract<Effect.Error<typeof byHash>, { readonly _tag: "UnknownChain" }>, never>>();
 
 // what was stored comes back as plain data
 export const stored: Tx.Pending = JSON.parse(JSON.stringify(transactions));
