@@ -1,0 +1,45 @@
+/**
+ * What a node means when it refuses a request for logs over too many blocks.
+ * It says its limit in words, not in a code, and each client has its own
+ * words: this is the one place of the events where the text of an error is
+ * read.
+ */
+import type { RpcError } from "../errors/RpcError.ts";
+
+/** The clients whose words are known. */
+export type Client = "geth" | "reth" | "erigon" | "besu";
+
+/**
+ * What each client writes, in lowercase, when a range holds more blocks than
+ * it reads at once. Geth, reth and Erigon write their limit after these words.
+ * Besu sends it as the `data` of its error.
+ */
+export const clients: Readonly<Record<Client, string>> = {
+  geth: "exceed maximum block range",
+  reth: "query exceeds max block range",
+  erigon: "query block range exceeds server limit, narrow your filter",
+  besu: "requested range exceeds maximum rpc range limit",
+};
+
+/** A range refused for its number of blocks, with the most the node reads at once when it says so. */
+export interface TooManyBlocks {
+  readonly limit: bigint | undefined;
+}
+
+// The words of a client, then its limit when one follows: "… 1000" or "…: 1000".
+const wording = new RegExp(`(?:${Object.values(clients).join("|")})(?::? (\\d+))?`, "i");
+
+const number = /^\d+$/;
+
+/**
+ * Whether a node refused a range for its number of blocks: its message has
+ * the words of a client. `undefined` for any other refusal, which says nothing
+ * of how many blocks the node reads: too many logs, a rate limit, an error of
+ * its own.
+ */
+export const of = ({ message, data }: RpcError): TooManyBlocks | undefined => {
+  const words = wording.exec(message);
+  if (words === null) return undefined;
+  const limit = words[1] ?? (typeof data === "string" && number.test(data) ? data : undefined);
+  return { limit: limit === undefined ? undefined : BigInt(limit) };
+};
