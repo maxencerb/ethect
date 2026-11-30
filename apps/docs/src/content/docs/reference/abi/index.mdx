@@ -45,7 +45,7 @@ const program = Effect.gen(function* () {
 | [`Abi.tuple(items)`](/reference/abi/tuple/) | function | Unnamed components, as a readonly tuple. |
 | [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
 | [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
-| [`Abi.indexed(type)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. |
+| [`Abi.indexed(type, stored?)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. With `"hash"`, as the hash of its value. |
 | [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | `Abi.parse(signatures)` | function | A [`Contract`](/reference/contract/) from human-readable signatures. |

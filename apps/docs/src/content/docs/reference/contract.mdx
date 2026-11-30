@@ -7,13 +7,52 @@ The functions, events and errors of a contract under one name. A contract at an 
 its functions bound to it, each one building [calls](/reference/call/). The errors of a
 contract are typed failures of all its functions.
 
-```ts
-import { Contract } from "@ethect/core";
+```ts title="vault.ts"
+import { Abi, Contract, Err, Ev, Fn, type _ } from "@ethect/core";
+
+export class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
+  receiver: Abi.address,
+  assets: Abi.uint256,
+  max: Abi.uint256,
+}) {}
+
+export class Deposit extends Ev.make("Deposit", {
+  sender: Abi.indexed(Abi.address),
+  owner: Abi.indexed(Abi.address),
+  assets: Abi.uint256,
+  shares: Abi.uint256,
+}) {}
+
+export const Vault = Contract.make({
+  totalAssets: Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 }),
+  maxDeposit: Fn.view<[receiver: _]>()("maxDeposit", {
+    inputs: [Abi.address],
+    output: Abi.uint256,
+  }),
+  deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
+    inputs: [Abi.uint256, Abi.address],
+    output: Abi.uint256,
+  }),
+  Deposit, // an event
+  ExceededMaxDeposit, // an error
+});
+```
+
+```ts {6,7,8}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const room = (address: Address.Address, user: Address.Address) => {
+  const vault = Vault.at(address);
+  return Effect.all([vault.totalAssets(), vault.maxDeposit(user)]);
+};
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `Contract.make(definitions)` | function | A contract from one record of functions, events and errors. |
+| [`Contract.make(definitions)`](#make) | function | A contract from one record of functions, events and errors. |
+| [`contract.at(address)`](#at) | member | The functions of a contract at an address. |
 | `Contract.Contract<Fns, Evs, Errs>` | type | A contract: `fn`, `ev`, `err`, and `at(address)`. |
 | `Contract.Bound<Fns>` | type | The functions at an address. |
 | `Contract.Functions<D>` | type | The functions among definitions. |
@@ -22,3 +61,105 @@ import { Contract } from "@ethect/core";
 
 [`Abi.parse`](/reference/abi/) and [`Abi.fromJson`](/reference/abi/) build the same contract
 from signatures and from a JSON ABI.
+
+## make
+
+Gathers the definitions of a contract. It takes one record, and sorts each entry by what it
+is: a function, an event or an error.
+
+```ts
+import { Vault } from "./vault";
+
+Vault.fn.deposit; // the function, unbound: Vault.fn.deposit.at(address)(100n, user)
+Vault.ev.Deposit; // the event class
+Vault.err.ExceededMaxDeposit; // the error class
+```
+
+### Returns
+
+`Contract.Contract<Fns, Evs, Errs>`
+
+| Member | Holds |
+| --- | --- |
+| `fn` | the functions, by the key you gave each |
+| `ev` | the event classes |
+| `err` | the error classes |
+| `at(address)` | the functions bound to an address |
+
+### Parameters
+
+#### definitions
+
+- **Type:** `Readonly<Record<string, Fn.Any | Ev.Any | Err.Any>>`
+
+The definitions, each under a key of your choice. A [function](/reference/fn/view/) is used by
+its key, so the key is most often its name. An [event](/reference/ev/make/) and an
+[error](/reference/err/make/) are classes: a key is how you reach them, and their `_tag` stays
+the name the contract gives them.
+
+### Errors of a contract
+
+An error given to a contract is a failure of every function reached through it, beside the
+errors each function declares itself.
+
+```ts {7,8}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+// `maxDeposit` declares no error. Through the contract, it fails with the contract's.
+const room = (address: Address.Address, user: Address.Address) =>
+  Vault.at(address).maxDeposit(user).pipe(
+    Effect.catchTag("ERC4626ExceededMaxDeposit", (error) => Effect.succeed(error.max)),
+  );
+```
+
+- A contract usually declares its errors once, and any of its functions may revert with one,
+  through a modifier or an internal call. Giving them to the contract says so for all of them.
+- The functions you gave are not changed. `Vault.fn.deposit` is a new function that knows the
+  errors of the contract. The one you defined knows only its own.
+
+## at
+
+Gives the functions of a contract at an address. Each one is called with the arguments of the
+function and builds a [call](/reference/call/).
+
+```ts {7,9,11}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const program = (address: Address.Address, user: Address.Address) =>
+  Effect.gen(function* () {
+    const vault = Vault.at(address);
+    // a view: reading it is an effect
+    const assets = yield* vault.totalAssets();
+    // a write: plain data, to send as a transaction
+    const call = vault.deposit(assets, user);
+    return call;
+  });
+```
+
+### Returns
+
+`Contract.Bound<Fns>`
+
+An object with the keys of `fn`. Each value is what
+[`fn.at(address)`](/reference/fn/at/) gives: a function from the arguments to a call.
+
+### Parameters
+
+#### to
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+The address of the contract.
+
+## Behavior
+
+- **Nothing is encoded or sent.** A contract is definitions under a name. A call is built when
+  you call a function, and reaches a node when it is read or sent.
+- **An entry is sorted by what it is, not by its key.** A class that `Ev.make` built is an
+  event, any other class is an error, and an object is a function.
+- **Two functions of one name need two keys.** An overloaded name is one key for each
+  definition.
