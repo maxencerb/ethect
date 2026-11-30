@@ -128,8 +128,9 @@ const sponsored = (call: Call.Encoded, url: string) =>
 
 ### A wallet on another chain
 
-A signature is for the chain of the [`Transport`](/reference/transport/) in context. The
-wallet may be on another one.
+A signature is for a chain: a transaction for the chain of the
+[`Transport`](/reference/transport/) in context, typed data for the `chainId` of its domain.
+The wallet may be on another one, so it is asked where it is before every signature.
 
 ```ts {7,11-14}
 import { Effect } from "effect";
@@ -167,6 +168,13 @@ const submit = (call: Call.Encoded, chainId: number) =>
 
 Either way, nothing is signed for a chain the wallet is not on.
 
+| What is signed | The chain it is for |
+| --- | --- |
+| calls, with `submit` | `chainId` of the request: the chain of your transport |
+| a transaction, with `signTransaction` | the chain of the transport in context |
+| typed data whose domain has a `chainId` | that chain |
+| typed data whose domain has none, a message | no chain: the wallet is not asked where it is |
+
 ### Signing without sending
 
 ```ts {9,11}
@@ -184,6 +192,10 @@ const proof = (typedData: Signer.TypedData) =>
     return { hello, signature };
   });
 ```
+
+Typed data whose domain names a chain is for that chain: a permit for Base, asked while the
+wallet is on mainnet, [brings the wallet to Base first](#a-wallet-on-another-chain), or fails
+with `"ChainMismatch"` under `"fail"`.
 
 `signTransaction` asks for `eth_signTransaction`, which most browser wallets do not have: it
 then fails with `TxUnsupported` `"signing"`.
@@ -222,7 +234,7 @@ What happens when a signature is for another chain than the one the wallet is on
 | `submit`, several calls or a capability | `wallet_sendCalls({ version: "2.0.0", id, from, chainId, atomicRequired: true, calls, capabilities })` | `{ _tag: "Handle", kind: "eip5792", id }` |
 | `status(handle)` | `wallet_getCallsStatus(id)` | [where the batch stands](#the-status-of-a-batch) |
 | `signMessage(account, message)` | `personal_sign(message, account)` | the signature |
-| `signTypedData(account, data)` | `eth_signTypedData_v4(account, json)` | the signature |
+| `signTypedData(account, data)` | `eth_signTypedData_v4(account, json)`, on the chain of its domain | the signature |
 | `signTransaction(account, call, fields)` | `eth_signTransaction({ from, to, data, value, chainId, …fields })` | `raw`, with the `hash`, the `nonce` and the `chainId` read from it |
 
 ### The status of a batch
@@ -244,11 +256,13 @@ receipt has the same shape whatever sent the transaction.
   the signer's own. Your reads, your simulations and your receipts go to your node.
 - **One signature at a time.** The chain is checked and the signature asked as one step. Two
   signatures for two chains cannot cross: the second waits for the first to be answered.
-- **The wallet's chain is asked once.** `eth_chainId` is asked before the first signature, and
-  the answer is kept. `chainChanged` updates it with no request.
-- **A switch is checked.** After `wallet_switchEthereumChain`, the wallet has to say it is on
-  the chain: with `chainChanged`, or else when asked `eth_chainId` again. A wallet that
-  answers before it has switched signs nothing.
+- **The wallet's chain is asked before every signature.** `eth_chainId`, each time, and nothing
+  it said before is kept: a user changes chain in the wallet, and not every wallet says so.
+- **A switch is checked.** After `wallet_switchEthereumChain`, the wallet is asked `eth_chainId`
+  again. One that answers before it has switched, or without switching, signs nothing.
+- **Typed data is for the chain of its domain.** With a `chainId` in its domain, it is signed
+  on that chain, as a transaction is. The `chainId` is read as a number, a bigint, or digits in
+  a string. A domain without one is for no chain.
 - **Capabilities are kept per account and chain.** `accountsChanged` and `chainChanged` forget
   them all. A failure is not kept.
 - **Chain `0x0` holds everywhere.** What a wallet reports under chain `0x0` is merged into the
@@ -268,10 +282,11 @@ receipt has the same shape whatever sent the transaction.
   domain when the types leave it out.
 - **A signed transaction is read back.** `nonce` and `chainId` come from the bytes the wallet
   answered. A transaction signed for another chain than the one asked is a failure.
-- **A provider without events is asked every time.** When `on` throws, nothing can say that
-  the chain or the accounts changed, so nothing is kept.
-- **Listeners are removed.** `accountsChanged`, `chainChanged` and `message` are listened to
-  while the layer lives, and removed when its scope closes.
+- **A provider without events is asked its capabilities every time.** When `on` throws,
+  nothing can say that the chain or the accounts changed, so capabilities are not kept.
+- **Listeners are removed.** `accountsChanged` and `chainChanged`, which say when capabilities
+  may have changed, and `message` are listened to while the layer lives, and removed when its
+  scope closes.
 - **Nothing is thrown.** What a provider throws or rejects with is a failure in the error
   channel.
 
@@ -287,7 +302,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read |
-| `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710` or `5760` |
+| `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
@@ -308,13 +323,14 @@ accounts
   eth_accounts                                 every time: the wallet does not prompt
 
 capabilities(account, chainId)
-  wallet_getCapabilities(account, [chainId])   once per account and chain, until an event
+  wallet_getCapabilities(account, [chainId])   once per account and chain, until
+                                               accountsChanged or chainChanged
 
-submit and signTransaction, before the signature
-  eth_chainId                                  once: kept, and updated by chainChanged
+submit, signTransaction, and signTypedData with a chainId in its domain: before the signature
+  eth_chainId                                  every time: nothing is kept
   the wallet is on another chain
     "switch"  wallet_switchEthereumChain({ chainId })
-              eth_chainId                      only when no chainChanged said it is there
+              eth_chainId                      again: the wallet has to be there
     "fail"    no request: SignerError "ChainMismatch"
 
 submit
