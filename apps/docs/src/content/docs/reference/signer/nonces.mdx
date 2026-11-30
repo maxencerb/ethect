@@ -93,21 +93,14 @@ C  waits ───────────────────────�
 - The cost is one transaction per round trip to the node: about twenty a second at 50 ms. A
   KMS signs inside the lock, so it is slower.
 
-```ts {10-14}
+```ts {6-8}
 import { Effect } from "effect";
-import { type Address, Signer, Transport } from "@ethect/core";
+import { type Address, Call, Tx } from "@ethect/core";
 
 // Twenty transfers at once, from one key: twenty nonces in a row.
 const payAll = (recipients: ReadonlyArray<Address.Address>) =>
-  Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    const from = yield* Signer.address;
-    const chainId = yield* Transport.chainId;
-    return yield* Effect.forEach(
-      recipients,
-      (to) => signer.submit({ calls: [{ to, data: "0x", value: 1n }], atomic: false, from, chainId }),
-      { concurrency: 20 },
-    );
+  Effect.forEach(recipients, (to) => Tx.send(Call.make({ to, value: 1n })), {
+    concurrency: 20,
   });
 ```
 
@@ -214,26 +207,18 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
 - **A stuck transaction is replaced by sending at its nonce.** The same nonce and more fees
   replaces it. Nothing, sent to yourself, cancels it.
 
-```ts {13-18}
-import { Effect } from "effect";
-import { type Call, Signer, Transport } from "@ethect/core";
+```ts {6-11}
+import { type Call, Tx } from "@ethect/core";
 
 /** Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. */
-const bump = (call: Call.Encoded, nonce: number, fees: { cap: bigint; tip: bigint }) =>
-  Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    return yield* signer.submit({
-      calls: [call],
-      atomic: false,
-      from: yield* Signer.address,
-      chainId: yield* Transport.chainId,
-      transaction: {
-        nonce,
-        // most nodes replace a transaction only when both are at least a tenth higher
-        maxFeePerGas: fees.cap * 2n,
-        maxPriorityFeePerGas: fees.tip * 2n,
-      },
-    });
+const bump = (call: Call.Call<unknown, unknown>, nonce: number, fees: { cap: bigint; tip: bigint }) =>
+  Tx.submit(call, {
+    transaction: {
+      nonce,
+      // most nodes replace a transaction only when both are at least a tenth higher
+      maxFeePerGas: fees.cap * 2n,
+      maxPriorityFeePerGas: fees.tip * 2n,
+    },
   });
 ```
 

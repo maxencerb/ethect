@@ -38,30 +38,21 @@ program runs with a wallet here and with a key in a script.
 To find the provider of an installed wallet, see
 [Getting the provider](/guides/wallets/#getting-the-provider).
 
-The examples below use the [`Signer` service](/reference/signer/#the-service) itself: what
-`Tx` asks of a signer.
+The examples below send through [`Tx`](/reference/tx/), which asks the
+[`Signer` service](/reference/signer/#the-service) of this wallet.
 
 ### One call
 
 One call, with no capability asked for, is a transaction. The wallet estimates its gas and its
 fees: only the fields you set are sent.
 
-```ts {7-13}
+```ts {5-7}
 import { Effect } from "effect";
-import { type Address, Signer, Transport } from "@ethect/core";
+import { type Address, Call, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
-  Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    const pending = yield* signer.submit({
-      calls: [{ to, data: "0x", value }],
-      atomic: false,
-      from: yield* Signer.address,
-      chainId: yield* Transport.chainId, // the chain of your node
-      transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
-    });
-    // { _tag: "Transactions", hashes: [hash], from, chainId }
-    return pending;
+  Tx.send(Call.make({ to, value }), {
+    transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
   }).pipe(
     // the user said no: nothing was sent
     Effect.catchTag("Rejected", () => Effect.succeed(undefined)),
@@ -73,24 +64,16 @@ const pay = (to: Address.Address, value: bigint) =>
 Several calls go to the wallet as one batch, all or nothing. The answer is a handle: only the
 wallet knows where its batch stands.
 
-```ts {8-14,16}
+```ts {7,9}
 import { Effect } from "effect";
-import { type Call, Signer, Transport } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
-const together = (calls: ReadonlyArray<Call.Encoded>, id?: string) =>
+const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id?: string) =>
   Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    const from = yield* Signer.address;
-    const pending = yield* signer.submit({
-      calls,
-      atomic: true,
-      from,
-      chainId: yield* Transport.chainId,
-      ...(id === undefined ? {} : { id }), // yours, to ask about the batch after a reload
-    });
+    // `id` is yours, to ask about the batch after a reload
+    const pending = yield* Tx.submit(calls, id === undefined ? {} : { id });
     // { _tag: "Handle", kind: "eip5792", id, from, chainId }
-    return pending._tag === "Handle" ? yield* signer.status(pending) : undefined;
-    // { _tag: "pending" }, then { _tag: "included", hashes } once it is in a block
+    return yield* Tx.wait(pending); // asks the wallet where the batch stands, at each block
   });
 ```
 
@@ -108,21 +91,13 @@ Whether a wallet takes a batch is what `capabilities` says, before any prompt.
 A capability is asked of the wallet with the batch, so one call that asks for one is a batch
 too. Without `optional`, a wallet that lacks it refuses.
 
-```ts {11-13}
-import { Effect } from "effect";
-import { type Call, Signer, Transport } from "@ethect/core";
+```ts {5-6}
+import { type Call, Tx } from "@ethect/core";
 
-const sponsored = (call: Call.Encoded, url: string) =>
-  Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    return yield* signer.submit({
-      calls: [call],
-      atomic: true,
-      from: yield* Signer.address,
-      chainId: yield* Transport.chainId,
-      // with `optional`, a wallet that cannot sponsor still sends
-      capabilities: { paymasterService: { url, optional: true } },
-    });
+const sponsored = (call: Call.Call<unknown, unknown>, url: string) =>
+  Tx.send(call, {
+    // with `optional`, a wallet that cannot sponsor still sends: as a plain transaction
+    capabilities: { paymasterService: { url, optional: true } },
   });
 ```
 
@@ -132,21 +107,17 @@ A signature is for a chain: a transaction for the chain of the
 [`Transport`](/reference/transport/) in context, typed data for the `chainId` of its domain.
 The wallet may be on another one, so it is asked where it is before every signature.
 
-```ts {7,11-14}
+```ts {7,10}
 import { Effect } from "effect";
-import { type Call, type Eip1193, Signer } from "@ethect/core";
+import { type Call, type Eip1193, Signer, Tx } from "@ethect/core";
 
 declare const provider: Eip1193.Provider;
 
 // Never asks the wallet to change chain.
 const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
 
-const submit = (call: Call.Encoded, chainId: number) =>
-  Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    const from = yield* Signer.address;
-    return yield* signer.submit({ calls: [call], atomic: false, from, chainId });
-  }).pipe(
+const send = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
     Effect.catchIf(
       (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
       () => Effect.succeed("ask the user to change chain" as const),
