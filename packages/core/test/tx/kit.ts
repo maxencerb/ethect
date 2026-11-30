@@ -84,8 +84,15 @@ export const onChain = (chainId: number) =>
     }),
   );
 
-/** Lets a wait look at the chain: over HTTP its head is asked for every 10 ms. */
+/**
+ * Lets a wait look at the chain: over HTTP its head is asked for every 10 ms. Only for what
+ * must not have happened after it. What must have happened is waited for with `eventually`.
+ */
 export const aLook = Effect.sleep("150 millis");
+
+/** Waits for something to hold, however busy the machine is. */
+export const eventually = (condition: () => boolean) =>
+  Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
 
 /** Fees a test sets, far above what an idle anvil asks, and a replacement's: twice as much. */
 export const fees = { maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };

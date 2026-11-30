@@ -5,7 +5,7 @@ import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
-import { aLook, ANVIL, CAP, quickly, scripted, setup } from "./kit.ts";
+import { aLook, ANVIL, CAP, eventually, quickly, scripted, setup } from "./kit.ts";
 
 const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
@@ -114,9 +114,11 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
           ),
       });
       const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
+      yield* eventually(() => asked === 1);
       yield* aLook;
       assert.strictEqual(asked, 1);
       yield* Chain.mine();
+      yield* eventually(() => asked === 2);
       yield* aLook;
       assert.strictEqual(asked, 2);
       yield* Chain.mine();

@@ -6,7 +6,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import * as Refusing from "../harness/refusing.ts";
-import { aLook, fees, quickly } from "./kit.ts";
+import { aLook, eventually, fees, quickly } from "./kit.ts";
 
 /**
  * Transfers of one account that stay in the pool, however many blocks are mined: they are sent
@@ -31,21 +31,35 @@ const waitingFor = (hashes: ReadonlyArray<Hash.Hash>) =>
   Effect.forkChild(Effect.forEach(hashes, (hash) => Tx.wait(hash), { concurrency: "unbounded" }));
 
 anvil("Tx.wait: many at once", (it) => {
+  /** Waits until this many receipts were asked for by their hash, and this many blocks' receipts. */
+  const asked = (
+    requests: ReturnType<typeof Counting.make>,
+    counts: { readonly byHash: number; readonly byBlock?: number },
+  ) =>
+    Effect.gen(function* () {
+      yield* eventually(
+        () =>
+          requests.count("eth_getTransactionReceipt") >= counts.byHash &&
+          requests.count("eth_getBlockReceipts") >= (counts.byBlock ?? 0),
+      );
+      // and no more than that, once every wait has looked
+      yield* aLook;
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), counts.byHash);
+      assert.strictEqual(requests.count("eth_getBlockReceipts"), counts.byBlock ?? 0);
+    });
+
   it.effect("fifty waits ask for receipts once per block, not once each", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const { hashes, release } = yield* queued(50);
       const waiting = yield* waitingFor(hashes).pipe(requests.provide);
-      yield* aLook;
       // The first look is each wait's own: its transaction may be in any block.
-      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 50);
-      assert.strictEqual(requests.count("eth_getBlockReceipts"), 0);
+      yield* asked(requests, { byHash: 50 });
 
       // Three blocks that hold none of them, then the one that holds them all.
       for (let block = 1; block <= 3; block++) {
         yield* Chain.mine();
-        yield* aLook;
-        assert.strictEqual(requests.count("eth_getBlockReceipts"), block);
+        yield* asked(requests, { byHash: 50, byBlock: block });
       }
       yield* release;
       yield* Chain.mine();
@@ -69,9 +83,9 @@ anvil("Tx.wait: many at once", (it) => {
       const requests = Counting.make();
       const { hashes, release } = yield* queued(8);
       const waiting = yield* waitingFor(hashes).pipe(requests.provide);
-      yield* aLook;
+      yield* asked(requests, { byHash: 8 });
       yield* Chain.mine();
-      yield* aLook;
+      yield* asked(requests, { byHash: 16 });
       yield* release;
       yield* Chain.mine();
       yield* Fiber.join(waiting);
@@ -88,11 +102,11 @@ anvil("Tx.wait: many at once", (it) => {
         requests.provide,
         Refusing.over({ methods: ["eth_getBlockReceipts"] }),
       );
-      yield* aLook;
+      yield* asked(requests, { byHash: 12 });
       yield* Chain.mine();
-      yield* aLook;
+      yield* asked(requests, { byHash: 24, byBlock: 1 });
       yield* Chain.mine();
-      yield* aLook;
+      yield* asked(requests, { byHash: 36, byBlock: 1 });
       yield* release;
       yield* Chain.mine();
       const receipts = yield* Fiber.join(waiting);
@@ -111,17 +125,13 @@ anvil("Tx.wait: many at once", (it) => {
       const [waiting, leaving] = yield* Effect.all([waitingFor([kept!]), waitingFor(others)]).pipe(
         requests.provide,
       );
-      yield* aLook;
+      yield* asked(requests, { byHash: 10 });
       yield* Chain.mine();
-      yield* aLook;
       // ten are waited for: the block's receipts were asked for, once
-      assert.strictEqual(requests.count("eth_getBlockReceipts"), 1);
+      yield* asked(requests, { byHash: 10, byBlock: 1 });
       yield* Fiber.interrupt(leaving);
-      const before = requests.count("eth_getTransactionReceipt");
       yield* Chain.mine();
-      yield* aLook;
-      assert.strictEqual(requests.count("eth_getBlockReceipts"), 1);
-      assert.strictEqual(requests.count("eth_getTransactionReceipt"), before + 1);
+      yield* asked(requests, { byHash: 11, byBlock: 1 });
       yield* release;
       yield* Chain.mine();
       assert.strictEqual((yield* Fiber.join(waiting))[0]?.transactionHash, kept);
