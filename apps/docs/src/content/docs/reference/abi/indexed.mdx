@@ -1,0 +1,53 @@
+---
+title: Abi.indexed
+description: Marks a field of an event as stored in a topic, which is what lets a filter match it.
+---
+
+Marks a field of an event as stored in a topic, which is what lets a filter match it.
+
+## Usage
+
+```ts {5,6}
+import { Abi } from "@ethect/core";
+
+// event Transfer(address indexed from, address indexed to, uint256 value)
+const fields = {
+  from: Abi.indexed(Abi.address),
+  to: Abi.indexed(Abi.address),
+  value: Abi.uint256,
+};
+```
+
+An event is defined from such fields. The mark says where each one is read from: a topic, or
+the data of the log.
+
+## Returns
+
+[`Abi.Indexed<T>`](/reference/abi/#a-type-is-a-schema)
+
+The same type, with `indexed: true`. It is an `Abi.Type<T>`: it encodes and decodes as the
+type it marks.
+
+## Parameters
+
+### type
+
+- **Type:** `Abi.Type<T>`
+
+The type of the field.
+
+```ts {4,5}
+import { Abi } from "@ethect/core";
+
+const owner = Abi.indexed(Abi.address);
+const yes: true = owner.indexed;
+const untouched = "indexed" in Abi.address; // false: the type you gave is not changed
+```
+
+## Behavior
+
+- **The encoding is the same.** `Abi.encode(Abi.indexed(Abi.address), owner)` gives the bytes
+  of `Abi.encode(Abi.address, owner)`.
+- **The mark is on the value returned.** A transformation of an indexed type is a new type,
+  and is not indexed: mark it last.
+- **It only means something in an event.** A function or a struct ignores it.

@@ -1,0 +1,35 @@
+/** Every `bytesN`, from 1 to 32 bytes. */
+import { fixedBytes } from "./hex.ts";
+
+export const bytes1 = fixedBytes(1);
+export const bytes2 = fixedBytes(2);
+export const bytes3 = fixedBytes(3);
+export const bytes4 = fixedBytes(4);
+export const bytes5 = fixedBytes(5);
+export const bytes6 = fixedBytes(6);
+export const bytes7 = fixedBytes(7);
+export const bytes8 = fixedBytes(8);
+export const bytes9 = fixedBytes(9);
+export const bytes10 = fixedBytes(10);
+export const bytes11 = fixedBytes(11);
+export const bytes12 = fixedBytes(12);
+export const bytes13 = fixedBytes(13);
+export const bytes14 = fixedBytes(14);
+export const bytes15 = fixedBytes(15);
+export const bytes16 = fixedBytes(16);
+export const bytes17 = fixedBytes(17);
+export const bytes18 = fixedBytes(18);
+export const bytes19 = fixedBytes(19);
+export const bytes20 = fixedBytes(20);
+export const bytes21 = fixedBytes(21);
+export const bytes22 = fixedBytes(22);
+export const bytes23 = fixedBytes(23);
+export const bytes24 = fixedBytes(24);
+export const bytes25 = fixedBytes(25);
+export const bytes26 = fixedBytes(26);
+export const bytes27 = fixedBytes(27);
+export const bytes28 = fixedBytes(28);
+export const bytes29 = fixedBytes(29);
+export const bytes30 = fixedBytes(30);
+export const bytes31 = fixedBytes(31);
+export const bytes32 = fixedBytes(32);

@@ -1,0 +1,22 @@
+import { Schema } from "effect";
+import type { Solidity, TypeOf, Unconstructed } from "../../internal/abi.ts";
+import type { Type } from "../Type.ts";
+import { type Fields, fieldsOf } from "./struct.ts";
+
+/** A struct as a class, to add methods to. */
+export const Class =
+  <Self>(name: string) =>
+  <const F extends Fields>(
+    fields: F & Solidity<F>,
+  ): (new (value: TypeOf<F>) => TypeOf<F>) & Unconstructed<Type<Self>> => {
+    const Struct = Schema.Class<any>(name)(fieldsOf(fields)) as unknown as new (
+      value: unknown,
+      options?: Schema.MakeOptions,
+    ) => object;
+    // An instance is checked when it is encoded, as a plain struct is: `new` refuses no value.
+    return class extends Struct {
+      constructor(value: unknown, options?: Schema.MakeOptions) {
+        super(value, { ...options, disableChecks: true });
+      }
+    } as never;
+  };

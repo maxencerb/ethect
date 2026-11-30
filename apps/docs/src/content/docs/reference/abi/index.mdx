@@ -8,26 +8,46 @@ a type of your own is a transformation of the type it is stored as. Functions, e
 errors are defined with these types, and a whole contract can come from signatures or from a
 JSON ABI.
 
-```ts
-import { Abi } from "@ethect/core";
+```ts {5-10,18,19}
+import { Effect } from "effect";
+import { Abi, Address } from "@ethect/core";
+
+// struct Order { address maker; uint256 amount; uint48 deadline; bytes32[] proof; }
+const Order = Abi.struct({
+  maker: Abi.address,
+  amount: Abi.uint256,
+  deadline: Abi.uint48,
+  proof: Abi.array(Abi.bytes32),
+});
+
+const program = Effect.gen(function* () {
+  const order = {
+    maker: yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"),
+    amount: 10n ** 18n,
+    deadline: 1_900_000_000,
+    proof: [],
+  };
+  const data = yield* Abi.encode(Order, order); // "0x0000…": the bytes `abi.encode` gives
+  return yield* Abi.decode(Order, data); // the same order
+});
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `Abi.address` | Solidity type | `address`, as an `Address.Address`. |
-| `Abi.bool` | Solidity type | `bool`, as a `boolean`. |
-| `Abi.string` | Solidity type | `string`, as a `string`. |
-| `Abi.bytes` | Solidity type | `bytes`, as a `Hex.Hex`. |
-| `Abi.bytes4`, `Abi.bytes32` | Solidity type | Bytes of a fixed length, as a `Hex.Hex`. |
-| `Abi.uint8`, `Abi.uint32`, `Abi.int24` | Solidity type | An integer of 48 bits or fewer, as a `number`. |
-| `Abi.uint112`, `Abi.uint128`, `Abi.uint256` | Solidity type | A wider integer, as a `bigint`. |
-| `Abi.array(item, length?)` | function | `T[]`, or `T[length]`, as a `ReadonlyArray`. |
-| `Abi.tuple(items)` | function | Unnamed components, as a readonly tuple. |
-| `Abi.struct(fields)` | function | Named components, as a readonly object. The fields are in the order they are written. |
-| `Abi.Class<Self>(name)(fields)` | function | A struct as a class, to add methods to. |
-| `Abi.indexed(type)` | function | Marks an event field as stored in a topic: it can be filtered on. |
-| `Abi.encode(type, value)` | function | The ABI encoding of a value. |
-| `Abi.decode(type, data)` | function | The value that ABI-encoded bytes hold. |
+| [`Abi.address`](/reference/abi/types/#address) | Solidity type | `address`, as an [`Address.Address`](/reference/primitives/address/). |
+| [`Abi.bool`](/reference/abi/types/#bool) | Solidity type | `bool`, as a `boolean`. |
+| [`Abi.string`](/reference/abi/types/#string) | Solidity type | `string`, as a `string`. |
+| [`Abi.bytes`](/reference/abi/types/#bytes) | Solidity type | `bytes`, as a [`Hex.Hex`](/reference/primitives/hex/). |
+| [`Abi.bytes1` to `Abi.bytes32`](/reference/abi/types/#bytesn) | Solidity type | Bytes of a fixed length, as a `Hex.Hex`. |
+| [`Abi.uint8` to `Abi.uint256`](/reference/abi/types/#uintn-and-intn) | Solidity type | An unsigned integer: a `number` up to 48 bits, a `bigint` above. |
+| [`Abi.int8` to `Abi.int256`](/reference/abi/types/#uintn-and-intn) | Solidity type | A signed integer, with the same rule. |
+| [`Abi.array(item, length?)`](/reference/abi/array/) | function | `T[]`, or `T[length]`, as a `ReadonlyArray`. |
+| [`Abi.tuple(items)`](/reference/abi/tuple/) | function | Unnamed components, as a readonly tuple. |
+| [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
+| [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
+| [`Abi.indexed(type)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. |
+| [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
+| [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | `Abi.parse(signatures)` | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | `Abi.fromJson(abi)` | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
 | `Abi.Type<T>` | type | A Solidity type whose values are a `T` in TypeScript. |
@@ -35,3 +55,91 @@ import { Abi } from "@ethect/core";
 | `Abi.Fields` | type | Types by name: the fields of a struct, an event or an error. |
 
 Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value.
+Nothing here throws, and nothing here asks a node.
+
+## A type is a schema
+
+An `Abi.Type<T>` is an Effect `Schema`. Its type side is the `T` you use in code. Its encoded
+side is the plain value the ABI stores: a `bigint` for an integer, hex for bytes and addresses.
+On top of that it knows how the plain value is laid out in bytes.
+
+```text
+encode   value ── schema ──▶ plain value ── layout ──▶ bytes
+decode   bytes ── layout ──▶ plain value ── schema ──▶ value
+```
+
+So a type goes wherever a schema goes: in a `Schema.Struct` of your own, in a form, in a
+property test.
+
+```ts {4,5}
+import { Schema } from "effect";
+import { Abi } from "@ethect/core";
+
+const isFee = Schema.is(Abi.uint24); // a whole number from 0 to 16777215
+const Pool = Schema.Struct({ name: Schema.String, fee: Abi.uint24 });
+```
+
+## Custom types
+
+A type of your own is a transformation of the type it is stored as. Write it with
+`Schema.decodeTo`, where you use it. The result is still a Solidity type: it encodes, it
+decodes, and it goes in a struct, an array or the inputs of a function.
+
+```ts {5,6,9,15,16}
+import { Effect, Schema } from "effect";
+import { Abi } from "@ethect/core";
+
+// An amount of USDC: a bigint that cannot be taken for another number.
+const Usdc = Schema.BigInt.pipe(Schema.brand("Usdc"));
+type Usdc = typeof Usdc.Type;
+
+// Stored as a uint256, used as a Usdc.
+const UsdcAmount = Abi.uint256.pipe(Schema.decodeTo(Usdc));
+
+const Payment = Abi.struct({ to: Abi.address, amount: UsdcAmount });
+
+const program = Effect.gen(function* () {
+  const amount: Usdc = Usdc.make(1_500_000n);
+  const data = yield* Abi.encode(UsdcAmount, amount);
+  const back: Usdc = yield* Abi.decode(UsdcAmount, data);
+  // @ts-expect-error a plain bigint is not an amount of USDC
+  yield* Abi.encode(UsdcAmount, 1_500_000n);
+  return back;
+});
+```
+
+A transformation with a decode and an encode of its own works the same way. Here an amount is
+a class.
+
+```ts {11-16}
+import { Schema, SchemaGetter } from "effect";
+import { Abi } from "@ethect/core";
+
+class Wei {
+  readonly value: bigint;
+  constructor(value: bigint) {
+    this.value = value;
+  }
+}
+
+const WeiAmount = Abi.uint256.pipe(
+  Schema.decodeTo(Schema.instanceOf(Wei), {
+    decode: SchemaGetter.transform((value: bigint) => new Wei(value)),
+    encode: SchemaGetter.transform((wei: Wei) => wei.value),
+  }),
+);
+```
+
+- **The stored type still checks.** A `Wei` of `-1n` fails to encode: `-1` is not a `uint256`.
+- **Your checks are added.** `Abi.uint256.check(Schema.isGreaterThanBigInt(0n))` refuses zero,
+  when encoding and when decoding.
+- **A transformation is synchronous.** One that throws, or that waits, fails with an `AbiError`.
+- **There is no registry.** A custom type is a value you import where you need it.
+
+## Left out
+
+| Not here | Use instead |
+| --- | --- |
+| `abi.encodePacked` | Nothing yet. Packed encoding has no decoder, and it is not what a call carries. |
+| The `function` type | `Abi.bytes24`: an address followed by a selector. |
+| Fixed-point numbers, `fixed` and `ufixed` | Nothing: Solidity cannot assign to them, and no ABI in use has one. |

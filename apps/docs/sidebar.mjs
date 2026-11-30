@@ -57,7 +57,17 @@ export const sidebar = [
   {
     label: "Abi",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/abi" }],
+    items: [
+      { label: "Overview", slug: "reference/abi" },
+      { label: "Types", slug: "reference/abi/types" },
+      { label: "array", slug: "reference/abi/array" },
+      { label: "tuple", slug: "reference/abi/tuple" },
+      { label: "struct", slug: "reference/abi/struct" },
+      { label: "Class", slug: "reference/abi/class" },
+      { label: "indexed", slug: "reference/abi/indexed" },
+      { label: "encode", slug: "reference/abi/encode" },
+      { label: "decode", slug: "reference/abi/decode" },
+    ],
   },
   {
     label: "Fn",

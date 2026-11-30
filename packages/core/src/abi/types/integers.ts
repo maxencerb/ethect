@@ -1,0 +1,71 @@
+/**
+ * Every `uintN` and `intN`, N a multiple of 8. Up to 48 bits a value is a
+ * `number`, and a `bigint` above.
+ */
+import { narrow, wide } from "./integer.ts";
+
+export const uint8 = narrow(false, 8);
+export const uint16 = narrow(false, 16);
+export const uint24 = narrow(false, 24);
+export const uint32 = narrow(false, 32);
+export const uint40 = narrow(false, 40);
+export const uint48 = narrow(false, 48);
+export const uint56 = wide(false, 56);
+export const uint64 = wide(false, 64);
+export const uint72 = wide(false, 72);
+export const uint80 = wide(false, 80);
+export const uint88 = wide(false, 88);
+export const uint96 = wide(false, 96);
+export const uint104 = wide(false, 104);
+export const uint112 = wide(false, 112);
+export const uint120 = wide(false, 120);
+export const uint128 = wide(false, 128);
+export const uint136 = wide(false, 136);
+export const uint144 = wide(false, 144);
+export const uint152 = wide(false, 152);
+export const uint160 = wide(false, 160);
+export const uint168 = wide(false, 168);
+export const uint176 = wide(false, 176);
+export const uint184 = wide(false, 184);
+export const uint192 = wide(false, 192);
+export const uint200 = wide(false, 200);
+export const uint208 = wide(false, 208);
+export const uint216 = wide(false, 216);
+export const uint224 = wide(false, 224);
+export const uint232 = wide(false, 232);
+export const uint240 = wide(false, 240);
+export const uint248 = wide(false, 248);
+export const uint256 = wide(false, 256);
+
+export const int8 = narrow(true, 8);
+export const int16 = narrow(true, 16);
+export const int24 = narrow(true, 24);
+export const int32 = narrow(true, 32);
+export const int40 = narrow(true, 40);
+export const int48 = narrow(true, 48);
+export const int56 = wide(true, 56);
+export const int64 = wide(true, 64);
+export const int72 = wide(true, 72);
+export const int80 = wide(true, 80);
+export const int88 = wide(true, 88);
+export const int96 = wide(true, 96);
+export const int104 = wide(true, 104);
+export const int112 = wide(true, 112);
+export const int120 = wide(true, 120);
+export const int128 = wide(true, 128);
+export const int136 = wide(true, 136);
+export const int144 = wide(true, 144);
+export const int152 = wide(true, 152);
+export const int160 = wide(true, 160);
+export const int168 = wide(true, 168);
+export const int176 = wide(true, 176);
+export const int184 = wide(true, 184);
+export const int192 = wide(true, 192);
+export const int200 = wide(true, 200);
+export const int208 = wide(true, 208);
+export const int216 = wide(true, 216);
+export const int224 = wide(true, 224);
+export const int232 = wide(true, 232);
+export const int240 = wide(true, 240);
+export const int248 = wide(true, 248);
+export const int256 = wide(true, 256);
