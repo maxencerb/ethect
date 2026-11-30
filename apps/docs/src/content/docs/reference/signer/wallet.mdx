@@ -1,0 +1,331 @@
+---
+title: Signer.wallet
+description: A signer over an EIP-1193 wallet. One call is one eth_sendTransaction, and several calls are one EIP-5792 batch.
+---
+
+A [signer](/reference/signer/) over an EIP-1193 wallet. One call is one `eth_sendTransaction`,
+and several calls are one EIP-5792 batch.
+
+## Usage
+
+```ts {9-12}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Eip1193, Signer, Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+// The wallet's provider: `window.ethereum`, or the one a wallet SDK returns.
+declare const provider: Eip1193.Provider;
+
+const Dapp = Layer.merge(
+  Transport.http("https://ethereum-rpc.publicnode.com"), // reads go to your node
+  Signer.wallet(provider), // signatures go to the wallet
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const program = Effect.gen(function* () {
+  const me = yield* Signer.address; // asked of the wallet
+  const balance = yield* Eth.getBalance(me, "latest"); // asked of the node
+  return { me, balance };
+});
+
+const result = await program.pipe(Effect.provide(Dapp), Effect.runPromise);
+```
+
+The wallet signs and your node reads: the signer never replaces the `Transport` of your
+program. [`Tx`](/reference/tx/) sends through whichever signer is provided, so the same
+program runs with a wallet here and with a key in a script.
+
+To find the provider of an installed wallet, see
+[Getting the provider](/guides/wallets/#getting-the-provider).
+
+The examples below use the [`Signer` service](/reference/signer/#the-service) itself: what
+`Tx` asks of a signer.
+
+### One call
+
+One call, with no capability asked for, is a transaction. The wallet estimates its gas and its
+fees: only the fields you set are sent.
+
+```ts {7-13}
+import { Effect } from "effect";
+import { type Address, Signer, Transport } from "@ethect/core";
+
+const pay = (to: Address.Address, value: bigint) =>
+  Effect.gen(function* () {
+    const signer = yield* Signer.Signer;
+    const pending = yield* signer.submit({
+      calls: [{ to, data: "0x", value }],
+      atomic: false,
+      from: yield* Signer.address,
+      chainId: yield* Transport.chainId, // the chain of your node
+      transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
+    });
+    // { _tag: "Transactions", hashes: [hash], from, chainId }
+    return pending;
+  }).pipe(
+    // the user said no: nothing was sent
+    Effect.catchTag("Rejected", () => Effect.succeed(undefined)),
+  );
+```
+
+### Several calls as one
+
+Several calls go to the wallet as one batch, all or nothing. The answer is a handle: only the
+wallet knows where its batch stands.
+
+```ts {8-14,16}
+import { Effect } from "effect";
+import { type Call, Signer, Transport } from "@ethect/core";
+
+const together = (calls: ReadonlyArray<Call.Encoded>, id?: string) =>
+  Effect.gen(function* () {
+    const signer = yield* Signer.Signer;
+    const from = yield* Signer.address;
+    const pending = yield* signer.submit({
+      calls,
+      atomic: true,
+      from,
+      chainId: yield* Transport.chainId,
+      ...(id === undefined ? {} : { id }), // yours, to ask about the batch after a reload
+    });
+    // { _tag: "Handle", kind: "eip5792", id, from, chainId }
+    return pending._tag === "Handle" ? yield* signer.status(pending) : undefined;
+    // { _tag: "pending" }, then { _tag: "included", hashes } once it is in a block
+  });
+```
+
+Whether a wallet takes a batch is what `capabilities` says, before any prompt.
+
+| The wallet says `atomic` is | `capabilities` gives | A batch |
+| --- | --- | --- |
+| `supported` | `atomic: "supported"` | is sent as one transaction |
+| `ready` | `atomic: "ready"` | is sent once the user accepts to upgrade the account |
+| `unsupported`, or nothing | `atomic: "unsupported"` | fails with `TxUnsupported` `"atomic"` |
+| no `wallet_getCapabilities` at all | `atomic: "unsupported"`, and no capability | fails with `TxUnsupported` `"atomic"` |
+
+### Capabilities
+
+A capability is asked of the wallet with the batch, so one call that asks for one is a batch
+too. Without `optional`, a wallet that lacks it refuses.
+
+```ts {11-13}
+import { Effect } from "effect";
+import { type Call, Signer, Transport } from "@ethect/core";
+
+const sponsored = (call: Call.Encoded, url: string) =>
+  Effect.gen(function* () {
+    const signer = yield* Signer.Signer;
+    return yield* signer.submit({
+      calls: [call],
+      atomic: true,
+      from: yield* Signer.address,
+      chainId: yield* Transport.chainId,
+      // with `optional`, a wallet that cannot sponsor still sends
+      capabilities: { paymasterService: { url, optional: true } },
+    });
+  });
+```
+
+### A wallet on another chain
+
+A signature is for the chain of the [`Transport`](/reference/transport/) in context. The
+wallet may be on another one.
+
+```ts {7,11-14}
+import { Effect } from "effect";
+import { type Call, type Eip1193, Signer } from "@ethect/core";
+
+declare const provider: Eip1193.Provider;
+
+// Never asks the wallet to change chain.
+const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
+
+const submit = (call: Call.Encoded, chainId: number) =>
+  Effect.gen(function* () {
+    const signer = yield* Signer.Signer;
+    const from = yield* Signer.address;
+    return yield* signer.submit({ calls: [call], atomic: false, from, chainId });
+  }).pipe(
+    Effect.catchIf(
+      (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+      () => Effect.succeed("ask the user to change chain" as const),
+    ),
+    Effect.provide(Strict),
+  );
+```
+
+| The wallet is | `"switch"`, the default | `"fail"` |
+| --- | --- | --- |
+| on the chain of the signature | signs | signs |
+| on another chain | is asked to switch, then signs | `SignerError` `"ChainMismatch"`: it is not asked to switch |
+
+| Asked to switch, the wallet | Failure |
+| --- | --- |
+| has a user who refuses | `Rejected` |
+| does not know the chain | `SignerError` `"UnknownChain"` |
+| says it switched, and is still on another chain | `SignerError` `"ChainMismatch"` |
+
+Either way, nothing is signed for a chain the wallet is not on.
+
+### Signing without sending
+
+```ts {9,11}
+import { Effect } from "effect";
+import { Hex, Signer } from "@ethect/core";
+
+const proof = (typedData: Signer.TypedData) =>
+  Effect.gen(function* () {
+    const signer = yield* Signer.Signer;
+    const me = yield* Signer.address;
+    // the bytes of the message: the wallet shows them as text when they are text
+    const hello = yield* signer.signMessage(me, Hex.fromUtf8("hello"));
+    // typed data goes to the wallet as JSON, every bigint in decimal
+    const signature = yield* signer.signTypedData(me, typedData);
+    return { hello, signature };
+  });
+```
+
+`signTransaction` asks for `eth_signTransaction`, which most browser wallets do not have: it
+then fails with `TxUnsupported` `"signing"`.
+
+## Returns
+
+`Layer<Signer.Signer>`
+
+A layer that provides the [`Signer` service](/reference/signer/#the-service). It needs
+nothing, and building it cannot fail: the wallet is asked nothing until something is signed or
+read.
+
+## Parameters
+
+### provider
+
+- **Type:** [`Eip1193.Provider`](/reference/eip1193/#provider)
+
+The wallet: any object with `request`, `on` and `removeListener`.
+
+### options.onWrongChain (optional)
+
+- **Type:** `"switch" | "fail"`
+- **Default:** `"switch"`
+
+What happens when a signature is for another chain than the one the wallet is on: see
+[the table above](#a-wallet-on-another-chain).
+
+## What the wallet is asked
+
+| You ask | The wallet is asked | It gives |
+| --- | --- | --- |
+| `accounts` | `eth_accounts` | the accounts, the first being the active one |
+| `capabilities(account, chainId)` | `wallet_getCapabilities(account, [chainId])` | `atomic`, `unattended: false`, and `all` it reports for the chain |
+| `submit`, one call and no capability | `eth_sendTransaction({ from, to, data, value, …fields })` | `{ _tag: "Transactions", hashes: [hash] }` |
+| `submit`, several calls or a capability | `wallet_sendCalls({ version: "2.0.0", id, from, chainId, atomicRequired: true, calls, capabilities })` | `{ _tag: "Handle", kind: "eip5792", id }` |
+| `status(handle)` | `wallet_getCallsStatus(id)` | [where the batch stands](#the-status-of-a-batch) |
+| `signMessage(account, message)` | `personal_sign(message, account)` | the signature |
+| `signTypedData(account, data)` | `eth_signTypedData_v4(account, json)` | the signature |
+| `signTransaction(account, call, fields)` | `eth_signTransaction({ from, to, data, value, chainId, …fields })` | `raw`, with the `hash`, the `nonce` and the `chainId` read from it |
+
+### The status of a batch
+
+Only hashes are passed on. [`Tx.wait`](/reference/tx/) reads the receipts from your node, so a
+receipt has the same shape whatever sent the transaction.
+
+| `wallet_getCallsStatus` answers | `status` gives |
+| --- | --- |
+| a status from 100 to 199 | `{ _tag: "pending" }` |
+| 200 to 299 | `{ _tag: "included", hashes }`, the transaction hashes of its receipts |
+| 400 to 499 | `{ _tag: "dropped" }` |
+| 500 to 699 | `{ _tag: "reverted", hashes }` |
+| the error 5730: it does not know the id | `{ _tag: "dropped" }` |
+
+## Behavior
+
+- **The app's transport is never the wallet.** The wallet is reached through a transport of
+  the signer's own. Your reads, your simulations and your receipts go to your node.
+- **One signature at a time.** The chain is checked and the signature asked as one step. Two
+  signatures for two chains cannot cross: the second waits for the first to be answered.
+- **The wallet's chain is asked once.** `eth_chainId` is asked before the first signature, and
+  the answer is kept. `chainChanged` updates it with no request.
+- **A switch is checked.** After `wallet_switchEthereumChain`, the wallet has to say it is on
+  the chain: with `chainChanged`, or else when asked `eth_chainId` again. A wallet that
+  answers before it has switched signs nothing.
+- **Capabilities are kept per account and chain.** `accountsChanged` and `chainChanged` forget
+  them all. A failure is not kept.
+- **Chain `0x0` holds everywhere.** What a wallet reports under chain `0x0` is merged into the
+  capabilities of every chain.
+- **A batch gets an id.** Yours, or 32 random bytes in hex. It is sent to the wallet, so the
+  batch can be asked about later. The id of the handle is the one the wallet answers.
+- **The same id twice is the same batch.** A wallet that answers 5720 already has it: the
+  handle of that id is returned, and nothing is sent again.
+- **A batch has no transaction fields.** EIP-5792 has no place for a nonce, a gas limit or
+  fees. With one of them set, several calls fail with `TxUnsupported` `"atomic"` before the
+  wallet is asked.
+- **Several calls are atomic or refused.** With `atomic: false`, several calls fail with
+  `TxUnsupported` `"atomic"` before the wallet is asked: a wallet takes several calls only as
+  one.
+- **Typed data is checked first.** It has to have a digest, as for a local key: the wallet is
+  not asked to sign data that does not. `EIP712Domain` is declared from the fields of the
+  domain when the types leave it out.
+- **A signed transaction is read back.** `nonce` and `chainId` come from the bytes the wallet
+  answered. A transaction signed for another chain than the one asked is a failure.
+- **A provider without events is asked every time.** When `on` throws, nothing can say that
+  the chain or the accounts changed, so nothing is kept.
+- **Listeners are removed.** `accountsChanged`, `chainChanged` and `message` are listened to
+  while the layer lives, and removed when its scope closes.
+- **Nothing is thrown.** What a provider throws or rejects with is a failure in the error
+  channel.
+
+## Errors
+
+What the wallet answers, by its error code.
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Rejected` | | `4001`: the user refused to sign, to send, or to switch chain |
+| `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app |
+| `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
+| `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
+| `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
+| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read |
+| `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710` or `5760` |
+| `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
+| `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
+| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
+
+`accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
+Every failure has a `message` that says what the wallet was asked and what it answered.
+
+## Under the hood
+
+Only the wallet is asked. The `Transport` in context is asked one thing: its chain id, by
+`signTransaction`.
+
+```text
+building the layer
+  listens to accountsChanged, chainChanged and message. No request
+
+accounts
+  eth_accounts                                 every time: the wallet does not prompt
+
+capabilities(account, chainId)
+  wallet_getCapabilities(account, [chainId])   once per account and chain, until an event
+
+submit and signTransaction, before the signature
+  eth_chainId                                  once: kept, and updated by chainChanged
+  the wallet is on another chain
+    "switch"  wallet_switchEthereumChain({ chainId })
+              eth_chainId                      only when no chainChanged said it is there
+    "fail"    no request: SignerError "ChainMismatch"
+
+submit
+  one call, no capability                      eth_sendTransaction
+  several calls, or a capability               wallet_sendCalls
+
+status(handle)                                 wallet_getCallsStatus(id)
+signMessage                                    personal_sign
+signTypedData                                  eth_signTypedData_v4
+signTransaction                                eth_signTransaction
+
+the layer's scope closes
+  the listeners are removed
+```
