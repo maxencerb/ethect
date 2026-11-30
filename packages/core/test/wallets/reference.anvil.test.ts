@@ -154,15 +154,12 @@ const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
     // { _tag: "Transactions", hashes: [hash], from, chainId }
   }).pipe(Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)));
 
-const signIn = Effect.gen(function* () {
-  // Read from the state: no wallet is asked, and it works while `reconnecting`.
-  const me = yield* Signer.address;
-  const signer = yield* Signer.Signer;
-  return yield* signer.signMessage(me, Hex.fromUtf8("Sign in to Example"));
-}).pipe(
-  // no wallet is connected: show the picker
+// Signed by the active account of the connected wallet, whichever wallet it is.
+const signIn = Signer.signMessage("Sign in to Example").pipe(
+  Effect.catchTag("Rejected", () => Effect.succeed(undefined)), // the user said no
+  // nothing to sign with: show the picker
   Effect.catchIf(
-    (error) => error._tag === "SignerError" && error.reason === "Disconnected",
+    (error) => error.reason === "Disconnected" || error.reason === "Unauthorized",
     () => Effect.succeed(undefined),
   ),
 );
@@ -206,6 +203,8 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
       yield* Effect.gen(function* () {
         assert.strictEqual(yield* onPick(wallet.wallet), "You refused the connection");
         assert.deepStrictEqual(yield* program, { status: "disconnected" });
+        // and nothing is signed: there is no account to sign with
+        assert.isUndefined(yield* signIn);
       }).pipe(Effect.provide(App(Wallets.of([wallet.wallet]))));
     }),
   );

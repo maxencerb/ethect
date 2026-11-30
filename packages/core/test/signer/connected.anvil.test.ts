@@ -103,7 +103,9 @@ anvil("Signer.connected", (it) => {
         assert.deepStrictEqual(second, first);
         const asked = yield* count(wallet, "wallet_getCapabilities");
         yield* Chain.mined(yield* pay(bob));
-        const signature = yield* signer.signMessage(alice, Hex.fromUtf8("hello"));
+        // the functions an app calls go the same way
+        assert.deepStrictEqual(yield* Signer.capabilities(), first);
+        const signature = yield* Signer.signMessage("hello");
         const signedBy = yield* Effect.promise(() =>
           recoverAddress({ hash: hashMessage("hello"), signature }),
         );
@@ -228,9 +230,13 @@ anvil("Signer.connected", (it) => {
         assert.strictEqual(tagged(error), "SignerError Disconnected");
         assert.strictEqual(error.message, "No wallet is connected");
       }
-      // it holds no account: the signer says so in its own words
+      // it holds no account: what signs with the first one says so, in the signer's own words
       assert.deepStrictEqual(yield* Signer.accounts, []);
       assert.strictEqual(tagged(yield* Effect.flip(Signer.address)), "SignerError Unauthorized");
+      const unsigned = yield* Effect.flip(Signer.signMessage("hello"));
+      assert.strictEqual(tagged(unsigned), "SignerError Unauthorized");
+      const named = yield* Effect.flip(Signer.signMessage("hello", { from: alice }));
+      assert.strictEqual(tagged(named), "SignerError Disconnected");
     }).pipe(app(Wallets.of([]))),
   );
 
