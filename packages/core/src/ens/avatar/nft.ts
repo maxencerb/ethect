@@ -1,0 +1,112 @@
+/**
+ * An avatar that is an NFT (ENSIP-12): `eip155:1/erc721:0x…/123`. The token's
+ * URI is read from its contract, and its metadata says where the image is.
+ */
+import { Effect, Option, Predicate, Result } from "effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as Abi from "../../abi/Abi.ts";
+import * as Fn from "../../contract/Fn.ts";
+import type { _ } from "../../internal/names.ts";
+import * as Address from "../../primitives/Address.ts";
+import { type Http, jsonOf, send } from "../http.ts";
+import type { Resolving } from "../resolving.ts";
+import { type Located, locate } from "./uri.ts";
+
+/** ERC-721: where the metadata of a token is. */
+const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", {
+  inputs: [Abi.uint256],
+  output: Abi.string,
+});
+
+/** ERC-1155: the same, as a template that holds `{id}`. */
+const uri = Fn.view<[id: _]>()("uri", { inputs: [Abi.uint256], output: Abi.string });
+
+const standards = { erc721: tokenURI, erc1155: uri };
+
+/** A token an avatar record names. */
+interface Nft {
+  readonly chainId: number;
+  readonly standard: keyof typeof standards;
+  readonly contract: Address.Address;
+  readonly tokenId: bigint;
+}
+
+const isStandard = (name: string): name is keyof typeof standards => name in standards;
+
+/** `eip155:<chain>/<erc721|erc1155>:<contract>/<token>` (CAIP-22 and CAIP-29), or the same as a `did:nft:`. */
+export const parse = (record: string): Option.Option<Nft> => {
+  const caip = record.startsWith("did:nft:")
+    ? record.replace("did:nft:", "").replaceAll("_", "/")
+    : record;
+  const [reference = "", asset = "", tokenId = ""] = caip.split("/");
+  const [namespace = "", chainId = ""] = reference.split(":");
+  const [standard = "", contract = ""] = asset.split(":");
+  const erc = standard.toLowerCase();
+  if (namespace.toLowerCase() !== "eip155" || !isStandard(erc) || !/^\d+$/.test(tokenId)) {
+    return Option.none();
+  }
+  return Option.map(Result.getSuccess(Address.makeResult(contract)), (address) => ({
+    chainId: Number.parseInt(chainId, 10),
+    standard: erc,
+    contract: address,
+    tokenId: BigInt(tokenId),
+  }));
+};
+
+/**
+ * The URI of the metadata, with the token in place of `{id}`. ERC-1155 writes
+ * it as 64 hex digits, ERC-721 as the number.
+ */
+const withId = (template: string, { standard, tokenId }: Nft): string =>
+  template.replace(
+    /(?:0x)?{id}/,
+    standard === "erc1155" ? tokenId.toString(16).padStart(64, "0") : tokenId.toString(),
+  );
+
+/** The image a token's metadata names: `image`, `image_url` or `image_data`. */
+const imageOf = (metadata: unknown): Option.Option<string> =>
+  Option.fromNullishOr(
+    ["image", "image_url", "image_data"]
+      .map((key) => (Predicate.hasProperty(metadata, key) ? metadata[key] : undefined))
+      .find((value): value is string => typeof value === "string" && value !== ""),
+  );
+
+/** The metadata at a URI: the JSON it holds, or the JSON a server answers with. */
+const metadataOf = (
+  http: Http,
+  { uri: location, inline, encoded }: Located,
+  nft: Nft,
+): Effect.Effect<unknown, unknown> => {
+  if (!inline) {
+    return send(http, withId(location, nft)).pipe(
+      Effect.filterOrFail(({ status }) => status >= 200 && status < 300),
+      Effect.map(({ body }) => jsonOf(body)),
+    );
+  }
+  const json = "data:application/json;base64,";
+  if (encoded && location.includes(json)) {
+    return Effect.fromResult(
+      Result.map(Base64.decodeString(location.replace(json, "").replace(/\s/g, "")), jsonOf),
+    );
+  }
+  return location.startsWith("{") ? Effect.succeed(jsonOf(location)) : Effect.fail(undefined);
+};
+
+/**
+ * The image of the token a record names. It fails, with nothing, at any step
+ * that does not give the next: a record that names no token, a token of
+ * another chain than the one the names are read on, a contract that does not
+ * answer, metadata that cannot be had or names no image.
+ */
+export const image = (ens: Resolving, http: Http, record: string): Effect.Effect<string, unknown> =>
+  Effect.gen(function* () {
+    const nft = yield* Effect.fromOption(parse(record));
+    if (nft.chainId !== (yield* ens.chainId)) return yield* Effect.fail(undefined);
+    const tokenUri = yield* ens.read(standards[nft.standard].at(nft.contract)(nft.tokenId));
+    const metadataAt = yield* Effect.fromOption(locate(tokenUri, ens.gateways));
+    const imageAt = imageOf(yield* metadataOf(http, metadataAt, nft));
+    const found = yield* Effect.fromOption(
+      Option.flatMap(imageAt, (at) => locate(at, ens.gateways)),
+    );
+    return found.uri;
+  });

@@ -2,17 +2,18 @@
  * ENS names: a name to an address and back, text records and avatars, through
  * the Universal Resolver.
  */
-import { Context, Data, type Effect, type Layer, type Option } from "effect";
-import type { HttpClient } from "effect/http/HttpClient";
-import { todo, todoLayer } from "../internal/todo.ts";
+import { Context, Effect, Layer, type Option } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Call from "../call/Call.ts";
+import { chainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
-import type * as Transport from "../transport/service.ts";
-
-/** A name that cannot be asked about, a resolver that misbehaves, or a gateway that fails. */
-class EnsError extends Data.TaggedError("EnsError")<{
-  readonly reason: "InvalidName" | "Gateway" | "Resolver";
-  readonly message: string;
-}> {}
+import * as Transport from "../transport/service.ts";
+import * as Avatar from "./avatar.ts";
+import { following, read } from "./ccip.ts";
+import { EnsError } from "./errors.ts";
+import * as Lookups from "./lookups.ts";
+import { mainnet } from "./resolver.ts";
+import type { Resolving } from "./resolving.ts";
 
 export { EnsError as Error };
 
@@ -36,36 +37,62 @@ export class Ens extends Context.Service<
 >()("@ethect/core/Ens") {}
 
 /** The address a name points to. `coinType` asks for another chain's address. */
-export const address: (
+export const address = (
   name: string,
   options?: { readonly coinType?: number },
-) => Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens> = () =>
-  todo("Ens.address");
+): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.address(name, options));
 
 /** The primary name of an address, checked to point back to it. */
-export const name: (
+export const name = (
   address: Address.Address,
   options?: { readonly coinType?: number },
-) => Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> = () => todo("Ens.name");
+): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.name(address, options));
 
 /** A text record of a name. */
-export const text: (
+export const text = (
   name: string,
   key: string,
-) => Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> = () => todo("Ens.text");
+): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.text(name, key));
 
 /** The avatar of a name, as a URL an image can be loaded from. */
-export const avatar: (
+export const avatar = (
   name: string,
-) => Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> = () =>
-  todo("Ens.avatar");
+): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.avatar(name));
 
 /**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
  * Offchain names and avatars are fetched with the `HttpClient` in context.
  */
-export const layer: (options?: {
-  readonly resolver?: Address.Address;
-  /** Where `ipfs://` and `ar://` avatars are loaded from. */
-  readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
-}) => Layer.Layer<Ens, never, Transport.Transport | HttpClient> = () => todoLayer("Ens.layer");
+export const layer = (
+  options: {
+    readonly resolver?: Address.Address;
+    /** Where `ipfs://` and `ar://` avatars are loaded from. */
+    readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
+  } = {},
+): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient> =>
+  Layer.effect(Ens)(
+    Effect.gen(function* () {
+      // The names have a transport of their own: every read of a lookup is made on it.
+      const transport = yield* Transport.Transport;
+      const onTransport = Effect.provideService(Transport.Transport, transport);
+      const client = yield* HttpClient.HttpClient;
+      const reading = read(following(yield* Call.Reader, client));
+      const resolving: Resolving = {
+        resolver: options.resolver ?? mainnet,
+        read: (call) => onTransport(reading(call)),
+        chainId: onTransport(chainId),
+        client,
+        gateways: options.gateways ?? {},
+      };
+      return {
+        address: Lookups.address(resolving),
+        name: Lookups.name(resolving),
+        text: Lookups.text(resolving),
+        avatar: Avatar.avatar(resolving),
+      };
+    }),
+  );
