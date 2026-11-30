@@ -94,6 +94,15 @@ describe("Signer.wallet: where a batch stands", () => {
     }).pipe(node()),
   );
 
+  it.effect("reads a status that has neither `version` nor `atomic`", () =>
+    Effect.gen(function* () {
+      // a wallet that leaves them out still says where its batch stands
+      const sparse = { id: handle.id, chainId: "0x1", status: 200, receipts: [receipt(HASH)] };
+      const signer = yield* over(wallet({ wallet_getCallsStatus: gives(sparse) }));
+      assert.deepStrictEqual(yield* signer.status(handle), { _tag: "included", hashes: [HASH] });
+    }).pipe(node()),
+  );
+
   it.effect("passes on hashes and nothing else: no receipt means no hash", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* standing(200), { _tag: "included", hashes: [] });

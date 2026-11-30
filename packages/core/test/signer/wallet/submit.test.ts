@@ -265,11 +265,11 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     [-32004, "TxUnsupported atomic"],
     [4200, "TxUnsupported atomic"],
     [5710, "TxUnsupported atomic"],
+    // a batch too large: the wallet does not take these calls as one
+    [5740, "TxUnsupported atomic"],
     [5760, "TxUnsupported atomic"],
     [5700, "TxUnsupported capability"],
     [5750, "TxUnsupported upgradeRejected"],
-    // a batch too large is no row of the table: anything else
-    [5740, "SignerError Unknown"],
   ] as const;
 
   for (const [code, failure] of ofBatches) {

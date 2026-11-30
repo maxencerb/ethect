@@ -1,11 +1,8 @@
 import type * as Call from "../../call/Call.ts";
+import { set } from "../../internal/fields.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import type * as Tx from "../../tx/Tx.ts";
-
-/** The fields a caller set. One left `undefined` is not set: the wallet decides it. */
-export const set = (fields: Tx.Fields = {}): Partial<TransactionRequest.TransactionRequest> =>
-  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 
 /** A call as a wallet takes it: `to` is left out of a deployment. */
 export const call = ({ to, data, value }: Call.Encoded) => ({

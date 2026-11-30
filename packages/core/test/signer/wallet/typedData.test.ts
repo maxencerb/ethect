@@ -3,10 +3,30 @@ import { Result } from "effect";
 import { getTypesForEIP712Domain, hashTypedData, serializeTypedData } from "viem";
 import * as TypedData from "../../../src/crypto/TypedData.ts";
 import type { Signer } from "../../../src/index.ts";
-import { toJson } from "../../../src/signer/wallet/typedData.ts";
+import { chainOf, toJson } from "../../../src/signer/wallet/typedData.ts";
 import * as fixtures from "../../crypto/typedData.fixtures.ts";
 
 const json = (data: Signer.TypedData) => JSON.parse(Result.getOrThrow(toJson(data)));
+
+describe("the chain typed data is for", () => {
+  const on = (chainId: unknown) =>
+    chainOf({ ...fixtures.mail, domain: { ...fixtures.mail.domain, chainId } });
+
+  it("is the chainId of its domain, however it is written", () => {
+    assert.strictEqual(chainOf(fixtures.mail), 1);
+    for (const written of [8453, 8453n, "8453", "0x2105"]) {
+      assert.strictEqual(on(written), 8453, typeof written);
+    }
+  });
+
+  it("is none for a domain without one, or with one that is no number", () => {
+    assert.strictEqual(chainOf(fixtures.everything), undefined);
+    const noNumber = [undefined, null, "", "mainnet", "1.5", "-1", 1.5, {}, [1], true];
+    for (const [index, written] of noNumber.entries()) {
+      assert.strictEqual(on(written), undefined, `at index ${index}`);
+    }
+  });
+});
 
 describe("typed data as a wallet takes it", () => {
   for (const [name, data] of Object.entries(fixtures.all)) {

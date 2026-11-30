@@ -8,10 +8,13 @@ import {
   asked,
   bob,
   gives,
+  HASH,
   node,
+  on,
   over,
   paramsOf,
   refuses,
+  submission,
   tagged,
   transfer,
   wallet,
@@ -55,9 +58,12 @@ describe("Signer.wallet: signing a message", () => {
 });
 
 describe("Signer.wallet: signing typed data", () => {
+  /** A wallet on `chainId` that signs typed data. */
+  const signing = (chainId: number) => on(chainId, { eth_signTypedData_v4: gives(SIGNATURE) });
+
   it.effect("is eth_signTypedData_v4, with the data as JSON text", () =>
     Effect.gen(function* () {
-      const provider = wallet({ eth_signTypedData_v4: gives(SIGNATURE) });
+      const { provider } = signing(1);
       const signer = yield* over(provider);
       assert.strictEqual(yield* signer.signTypedData(alice, fixtures.permit), SIGNATURE);
       const [[account, text]] = paramsOf(provider, "eth_signTypedData_v4") as [[string, string]];
@@ -86,7 +92,7 @@ describe("Signer.wallet: signing typed data", () => {
 
   it.effect("asks the wallet nothing for data that has no digest", () =>
     Effect.gen(function* () {
-      const provider = wallet({ eth_signTypedData_v4: gives(SIGNATURE) });
+      const { provider } = signing(1);
       const signer = yield* over(provider);
       const error = yield* Effect.flip(
         signer.signTypedData(alice, { ...fixtures.permit, primaryType: "Allowance" }),
@@ -103,12 +109,133 @@ describe("Signer.wallet: signing typed data", () => {
   for (const [code, failure] of rows) {
     it.effect(`${code} is ${failure}`, () =>
       Effect.gen(function* () {
-        const signer = yield* over(wallet({ eth_signTypedData_v4: refuses(code) }));
+        const { provider } = on(1, { eth_signTypedData_v4: refuses(code) });
+        const signer = yield* over(provider);
         const error = yield* Effect.flip(signer.signTypedData(alice, fixtures.mail));
         assert.strictEqual(tagged(error), failure);
       }),
     );
   }
+});
+
+describe("Signer.wallet: typed data whose domain names a chain", () => {
+  const signing = (chainId: number) => on(chainId, { eth_signTypedData_v4: gives(SIGNATURE) });
+  /** The permit of the fixtures, for the chain given as its domain writes it. */
+  const permitOn = (chainId: unknown) => ({
+    ...fixtures.permit,
+    domain: { ...fixtures.permit.domain, chainId },
+  });
+
+  it.effect("is signed where the wallet is, when that is its chain", () =>
+    Effect.gen(function* () {
+      const { provider } = signing(1);
+      const signer = yield* over(provider);
+      yield* signer.signTypedData(alice, fixtures.permit);
+      assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_signTypedData_v4"]);
+    }),
+  );
+
+  it.effect("has the wallet brought to that chain first, as a transaction does", () =>
+    Effect.gen(function* () {
+      const { provider } = signing(10);
+      const signer = yield* over(provider);
+      assert.strictEqual(yield* signer.signTypedData(alice, fixtures.permit), SIGNATURE);
+      assert.deepStrictEqual(asked(provider), [
+        "eth_chainId",
+        "wallet_switchEthereumChain",
+        "eth_chainId",
+        "eth_signTypedData_v4",
+      ]);
+      assert.deepStrictEqual(paramsOf(provider, "wallet_switchEthereumChain"), [
+        [{ chainId: "0x1" }],
+      ]);
+    }),
+  );
+
+  it.effect('fails with ChainMismatch under "fail", and nothing is signed', () =>
+    Effect.gen(function* () {
+      const { provider } = signing(10);
+      const signer = yield* over(provider, { onWrongChain: "fail" });
+      const error = yield* Effect.flip(signer.signTypedData(alice, fixtures.permit));
+      assert.strictEqual(tagged(error), "SignerError ChainMismatch");
+      assert.deepStrictEqual(asked(provider), ["eth_chainId"]);
+    }),
+  );
+
+  it.effect("fails as a switch fails: a refusal, a chain the wallet does not know", () =>
+    Effect.gen(function* () {
+      const refusing = (code: number) =>
+        Effect.gen(function* () {
+          const { provider } = on(10, {
+            wallet_switchEthereumChain: refuses(code),
+            eth_signTypedData_v4: gives(SIGNATURE),
+          });
+          const signer = yield* over(provider);
+          const error = yield* Effect.flip(signer.signTypedData(alice, fixtures.permit));
+          assert.notInclude(asked(provider), "eth_signTypedData_v4");
+          return tagged(error);
+        });
+      assert.strictEqual(yield* refusing(4001), "Rejected");
+      assert.strictEqual(yield* refusing(4902), "SignerError UnknownChain");
+    }),
+  );
+
+  for (const written of [8453, 8453n, "8453", "0x2105"]) {
+    it.effect(`reads the chain as the domain writes it: ${typeof written} ${written}`, () =>
+      Effect.gen(function* () {
+        const { provider } = signing(1);
+        const signer = yield* over(provider);
+        yield* signer.signTypedData(alice, permitOn(written));
+        assert.deepStrictEqual(paramsOf(provider, "wallet_switchEthereumChain"), [
+          [{ chainId: "0x2105" }],
+        ]);
+      }),
+    );
+  }
+
+  it.effect("is for no chain when the domain names none: the wallet is not asked where it is", () =>
+    Effect.gen(function* () {
+      const { provider } = signing(10);
+      const signer = yield* over(provider, { onWrongChain: "fail" });
+      // a domain of a name and a salt
+      yield* signer.signTypedData(alice, fixtures.everything);
+      yield* signer.signTypedData(alice, permitOn(undefined));
+      assert.deepStrictEqual(asked(provider), ["eth_signTypedData_v4", "eth_signTypedData_v4"]);
+    }),
+  );
+
+  it.effect("waits its turn behind a signature for another chain", () =>
+    Effect.gen(function* () {
+      /** The chain the wallet was on when it was asked for each signature. */
+      const signedOn: Array<readonly [string, number]> = [];
+      const { provider, state } = on(1, {
+        eth_sendTransaction: () =>
+          Effect.sync(() => {
+            signedOn.push(["transaction", state.chainId]);
+            return HASH;
+          }),
+        eth_signTypedData_v4: () =>
+          Effect.sync(() => {
+            signedOn.push(["typed data", state.chainId]);
+            return SIGNATURE;
+          }),
+      });
+      const signer = yield* over(provider);
+      yield* Effect.all(
+        [
+          signer.submit({ ...submission, chainId: 10 }),
+          signer.signTypedData(alice, fixtures.permit),
+          signer.submit({ ...submission, chainId: 10 }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.deepStrictEqual(signedOn, [
+        ["transaction", 10],
+        ["typed data", 1],
+        ["transaction", 10],
+      ]);
+    }).pipe(node()),
+  );
 });
 
 describe("Signer.wallet: signing a transaction", () => {
@@ -145,24 +272,20 @@ describe("Signer.wallet: signing a transaction", () => {
 
   it.effect("has the wallet on that chain first, as a send does", () =>
     Effect.gen(function* () {
-      const provider = wallet({
-        eth_chainId: gives("0xa"),
-        wallet_switchEthereumChain: () =>
-          Effect.sync(() => {
-            provider.emit("chainChanged", "0x1");
-            return null;
-          }),
+      const sign = {
         eth_signTransaction: () => Effect.promise(() => viem.signTransaction(eip1559)),
-      });
+      };
+      const { provider } = on(10, sign);
       const signer = yield* over(provider);
       yield* signer.signTransaction(alice, transfer, {});
       assert.deepStrictEqual(asked(provider), [
         "eth_chainId",
         "wallet_switchEthereumChain",
+        "eth_chainId",
         "eth_signTransaction",
       ]);
       // and with "fail" it is not asked to sign
-      const strict = yield* over(wallet({ eth_chainId: gives("0xa") }), { onWrongChain: "fail" });
+      const strict = yield* over(on(10, sign).provider, { onWrongChain: "fail" });
       const error = yield* Effect.flip(strict.signTransaction(alice, transfer, {}));
       assert.strictEqual(tagged(error), "SignerError ChainMismatch");
     }).pipe(node(1)),

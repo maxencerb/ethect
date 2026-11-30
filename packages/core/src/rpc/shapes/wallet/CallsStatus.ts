@@ -32,13 +32,16 @@ export type Receipt = typeof receiptSchema.Type;
  *   be in one receipt.
  * - `receipts`: in the order the transactions were included.
  * - `version`: the version of the EIP the wallet answers in.
+ *
+ * `version` and `atomic` are read when the wallet sends them. One that leaves
+ * them out still says where its batch stands.
  */
 export const schema = Schema.Struct({
-  version: Schema.String,
+  version: optional(Schema.String),
   id: Schema.String,
   chainId: Quantity.numberSchema,
   status: Schema.Number,
-  atomic: Schema.Boolean,
+  atomic: optional(Schema.Boolean),
   receipts: optional(Schema.Array(receiptSchema)),
   capabilities: optional(WalletCapabilities.schema),
 });

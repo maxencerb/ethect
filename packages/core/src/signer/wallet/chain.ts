@@ -1,22 +1,18 @@
 /**
- * The chain the wallet is on, and how it is brought to the chain a signature
- * is for.
+ * How the wallet is brought to the chain a signature is for.
  *
  * ```text
- * eth_chainId                          once: the answer is kept, and `chainChanged` updates it
+ * eth_chainId                          before every signature: nothing the wallet said is kept
  * the chain a signature is for is another one:
- *   "switch"  wallet_switchEthereumChain. The wallet then has to be there: it said so with
- *             `chainChanged`, or it is asked eth_chainId again
+ *   "switch"  wallet_switchEthereumChain, then eth_chainId again: the wallet has to be there
  *   "fail"    SignerError "ChainMismatch"
  * ```
  */
-import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
-import * as Quantity from "../../primitives/Quantity.ts";
+import { Effect, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
-import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { type Rejected, SignerError } from "../errors.ts";
 import { failure, refusal } from "./failures.ts";
-import { type Link, listen } from "./link.ts";
+import type { Link } from "./link.ts";
 
 /** What a wallet does when a signature is for another chain than the one it is on. */
 export type OnWrongChain = "switch" | "fail";
@@ -33,41 +29,14 @@ export interface Chain {
   ) => Effect.Effect<A, E | Rejected | SignerError>;
 }
 
-const decodeChain = Schema.decodeUnknownOption(Quantity.numberSchema);
-
 const mismatch = (message: string) => new SignerError({ reason: "ChainMismatch", message });
 
-export const make = (
-  provider: Eip1193.Provider,
-  wallet: Link,
-  onWrongChain: OnWrongChain,
-): Effect.Effect<Chain, never, Scope.Scope> =>
+export const make = (wallet: Link, onWrongChain: OnWrongChain): Effect.Effect<Chain> =>
   Effect.gen(function* () {
-    /** The chain the wallet last said it is on. Not known before it is asked. */
-    let known: number | undefined;
-    /** How many times the wallet said it changed chain. */
-    let changes = 0;
-    const listening = yield* listen(provider, {
-      chainChanged: (payload) => {
-        changes += 1;
-        // an id that cannot be read is no id: the wallet is asked again
-        known = Option.getOrUndefined(decodeChain(payload));
-      },
-    });
-
-    const asked = wallet(Wallet.chainId()).pipe(
+    // Asked each time: a user changes chain in the wallet, and not every wallet says so.
+    const current = wallet(Wallet.chainId()).pipe(
       Effect.mapError(failure("say which chain it is on")),
     );
-    const current = Effect.suspend(() => {
-      if (known !== undefined) return Effect.succeed(known);
-      const before = changes;
-      return Effect.map(asked, (id) => {
-        if (!listening) return id;
-        // The wallet changed chain while it was asked: what it said then is the later of the two.
-        if (changes === before) known = id;
-        return known ?? id;
-      });
-    });
 
     const switchTo = (chainId: number) =>
       wallet(Wallet.switchEthereumChain({ chainId })).pipe(
@@ -95,10 +64,7 @@ export const make = (
           );
         }
         yield* switchTo(chainId);
-        // The wallet says where it is with `chainChanged`. One that has not is asked: a wallet
-        // can answer before it has switched, or without switching.
-        if (known === chainId) return;
-        known = undefined;
+        // a wallet can answer before it has switched, or without switching
         const after = yield* current;
         if (after !== chainId) {
           return yield* mismatch(

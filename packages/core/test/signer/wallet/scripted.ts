@@ -29,6 +29,29 @@ export const wallet = (script: Readonly<Record<string, Answer>>): MockProvider.M
   MockProvider.make(Object.entries(script).map(([method, respond]) => ({ method, respond })));
 
 /**
+ * A wallet on `chainId`, which answers everything else as `script` says. Asked
+ * to switch, it goes where `switching` says: by default to the chain it is
+ * asked for. It says nothing of it: no `chainChanged`.
+ */
+export const on = (
+  chainId: number,
+  script: Readonly<Record<string, Answer>> = {},
+  switching: (asked: number) => number = (asked) => asked,
+) => {
+  const state = { chainId };
+  const provider = wallet({
+    eth_chainId: () => Effect.sync(() => `0x${state.chainId.toString(16)}`),
+    wallet_switchEthereumChain: ([{ chainId }]) =>
+      Effect.sync(() => {
+        state.chainId = switching(Number(chainId));
+        return null;
+      }),
+    ...script,
+  });
+  return { state, provider };
+};
+
+/**
  * The same provider, with events that cannot be listened to: what a minimal
  * provider is, one that has `request` and nothing else that works.
  */

@@ -24,8 +24,9 @@ export interface Options {
 
 /**
  * The `Signer` service over an EIP-1193 provider. It lives as long as its
- * scope: it listens to the provider's `accountsChanged` and `chainChanged`
- * until the scope closes, and to nothing afterwards.
+ * scope: it listens to the provider's `accountsChanged` and `chainChanged`,
+ * which say when capabilities may have changed, until the scope closes, and to
+ * nothing afterwards.
  *
  * `Signer.wallet` is this as a layer. What follows a connection builds one per
  * wallet, each in a scope it closes when the wallet changes.
@@ -37,7 +38,7 @@ export const make = (
   Effect.gen(function* () {
     const context = yield* Layer.build(eip1193(provider));
     const wallet: Link = Effect.provideService(Transport, Context.get(context, Transport));
-    const chain = yield* Chain.make(provider, wallet, options.onWrongChain ?? "switch");
+    const chain = yield* Chain.make(wallet, options.onWrongChain ?? "switch");
     return {
       accounts: wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts"))),
       capabilities: yield* Capabilities.make(provider, wallet),

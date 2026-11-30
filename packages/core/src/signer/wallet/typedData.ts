@@ -1,7 +1,23 @@
-import { Result } from "effect";
+import { Predicate, Result } from "effect";
 import { digest } from "../../crypto/TypedData.ts";
 import { domainType } from "../../crypto/typedData/types.ts";
 import type { TypedData } from "../service.ts";
+
+/** A chain id as typed data writes an integer: a bigint, a number, or digits in a string. */
+const DIGITS_REGEXP = /^(\d+|0x[0-9a-fA-F]+)$/;
+
+/**
+ * The chain typed data is for: the `chainId` of its domain. A domain without
+ * one is for no chain, and so is one whose `chainId` is no number.
+ */
+export const chainOf = ({ domain }: TypedData): number | undefined => {
+  const chainId = domain["chainId"];
+  const written =
+    Predicate.isBigInt(chainId) ||
+    (Predicate.isNumber(chainId) && Number.isSafeInteger(chainId)) ||
+    (Predicate.isString(chainId) && DIGITS_REGEXP.test(chainId));
+  return written ? Number(BigInt(chainId)) : undefined;
+};
 
 /**
  * Typed data as the JSON text `eth_signTypedData_v4` takes, with every

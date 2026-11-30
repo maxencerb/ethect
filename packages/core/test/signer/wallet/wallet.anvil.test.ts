@@ -362,21 +362,24 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
     Effect.gen(function* () {
       const asking = user();
       const wallet = yield* TestWallet.make({ accounts: [alice], approve: asking.approve });
-      yield* wallet.setChain(1);
       const signer = yield* over(wallet.provider);
+      yield* wallet.setChain(1);
       const pending = yield* signer.submit(transfer);
       assert.strictEqual(pending._tag, "Transactions");
       assert.deepStrictEqual(asking.prompts, ["wallet_switchEthereumChain", "eth_sendTransaction"]);
-      assert.deepStrictEqual((yield* wallet.requests).slice(0, 2), [
+      assert.deepStrictEqual((yield* wallet.requests).slice(0, 3), [
         { method: "eth_chainId", params: [] },
         { method: "wallet_switchEthereumChain", params: [{ chainId: "0x7a69" }] },
+        { method: "eth_chainId", params: [] },
       ]);
-      // it is there for the next one, which asks neither
+      // it is there for the next one, which is asked where it is and no more
       yield* signer.submit(transfer);
       assert.deepStrictEqual(yield* asked(wallet), [
         "eth_chainId",
         "wallet_switchEthereumChain",
+        "eth_chainId",
         "eth_sendTransaction",
+        "eth_chainId",
         "eth_sendTransaction",
       ]);
     }),
@@ -386,15 +389,21 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
     Effect.gen(function* () {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const signer = yield* over(wallet.provider, { onWrongChain: "fail" });
-      // the user leaves for another chain: the wallet says so, and is not asked
+      // the user leaves for another chain
       yield* wallet.setChain(1);
+      yield* Chain.automine(false);
       const error = yield* Effect.flip(signer.submit(transfer));
       assert.strictEqual(tagged(error), "SignerError ChainMismatch");
-      assert.deepStrictEqual(yield* asked(wallet), []);
+      assert.deepStrictEqual(yield* asked(wallet), ["eth_chainId"]);
+      assert.strictEqual((yield* Txpool.status()).pending, 0);
       // they come back, and the same call signs
       yield* wallet.setChain(ANVIL);
       assert.strictEqual((yield* signer.submit(transfer))._tag, "Transactions");
-      assert.deepStrictEqual(yield* asked(wallet), ["eth_sendTransaction"]);
+      assert.deepStrictEqual(yield* asked(wallet), [
+        "eth_chainId",
+        "eth_chainId",
+        "eth_sendTransaction",
+      ]);
     }),
   );
 
@@ -483,7 +492,8 @@ anvil("Signer.wallet: signing without sending", (it) => {
   for (const [name, typedData] of Object.entries({ ...fixtures.all, everything: flat })) {
     it.effect(`signs typed data as the account's key does: ${name}`, () =>
       Effect.gen(function* () {
-        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        // on the chain of the node, and it knows mainnet, which most of the fixtures are for
+        const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 1] });
         const signer = yield* over(wallet.provider);
         // anvil hashes the JSON with code of its own: the same signature is the same digest
         assert.strictEqual(
@@ -493,6 +503,44 @@ anvil("Signer.wallet: signing without sending", (it) => {
       }),
     );
   }
+
+  it.effect("brings the wallet to the chain typed data is for, before it signs", () =>
+    Effect.gen(function* () {
+      const asking = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 1],
+        approve: asking.approve,
+      });
+      const signer = yield* over(wallet.provider);
+      // a permit for mainnet, asked of a wallet that is elsewhere
+      yield* signer.signTypedData(alice, fixtures.permit);
+      assert.deepStrictEqual(asking.prompts, [
+        "wallet_switchEthereumChain",
+        "eth_signTypedData_v4",
+      ]);
+      assert.deepStrictEqual(yield* asked(wallet), [
+        "eth_chainId",
+        "wallet_switchEthereumChain",
+        "eth_chainId",
+        "eth_signTypedData_v4",
+      ]);
+      // typed data for no chain leaves the wallet where it is, and asks nothing of its chain
+      yield* signer.signTypedData(alice, flat);
+      assert.deepStrictEqual((yield* asked(wallet)).slice(4), ["eth_signTypedData_v4"]);
+
+      // a wallet that does not know the chain, and one that may not be moved
+      const elsewhere = yield* TestWallet.make({ accounts: [alice] });
+      const unknown = yield* Effect.flip(
+        (yield* over(elsewhere.provider)).signTypedData(alice, fixtures.permit),
+      );
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      const strict = yield* over(elsewhere.provider, { onWrongChain: "fail" });
+      const mismatch = yield* Effect.flip(strict.signTypedData(alice, fixtures.permit));
+      assert.strictEqual(tagged(mismatch), "SignerError ChainMismatch");
+      assert.notInclude(yield* asked(elsewhere), "eth_signTypedData_v4");
+    }),
+  );
 
   it.effect("signs a transaction that the node then takes, with the nonce it has", () =>
     Effect.gen(function* () {

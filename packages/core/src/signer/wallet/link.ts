@@ -13,7 +13,7 @@ export type Link = <A, E>(request: Effect.Effect<A, E, Transport>) => Effect.Eff
 /**
  * Listens to events of the wallet until the scope closes, and says whether it
  * could. A provider that cannot be listened to never says that something
- * changed: nothing it answers can be kept, and it is asked every time.
+ * changed: what it answers cannot be kept, and it is asked every time.
  */
 export const listen = (
   provider: Eip1193.Provider,

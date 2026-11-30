@@ -137,7 +137,9 @@ anvil("reference: Signer.wallet", (it) => {
   it.effect("a message and typed data are signed, and nothing is sent", () =>
     Effect.gen(function* () {
       const [alice] = yield* Eth.accounts();
-      const { hello, signature } = yield* proof(fixtures.permit).pipe(Effect.provide(Dapp));
+      // a permit for the chain of the node: one for another chain would move the wallet first
+      const permit = { ...fixtures.permit, domain: { ...fixtures.permit.domain, chainId: 31337 } };
+      const { hello, signature } = yield* proof(permit).pipe(Effect.provide(Dapp));
       assert.strictEqual(Hex.size(hello), 65);
       assert.strictEqual(Hex.size(signature), 65);
       assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);

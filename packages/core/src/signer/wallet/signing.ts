@@ -4,6 +4,7 @@
  * ```text
  * a message       personal_sign(message, account)
  * typed data      eth_signTypedData_v4(account, the data as JSON text)
+ *                 its domain names a chain → the wallet is on that chain first, as for a transaction
  * a transaction   eth_signTransaction({ from, to, data, value, chainId, …the fields set })
  *                 a wallet without the method → TxUnsupported "signing"
  * ```
@@ -36,11 +37,14 @@ export const make = (wallet: Link, chain: Chain): Signing => ({
   signTypedData: (account, data) =>
     Effect.fromResult(TypedData.toJson(data)).pipe(
       Effect.mapError((problem) => unknown(`The typed data cannot be signed: ${problem}`)),
-      Effect.flatMap((text) =>
-        wallet(Wallet.signTypedDataV4(account, text)).pipe(
+      Effect.flatMap((text) => {
+        const sign = wallet(Wallet.signTypedDataV4(account, text)).pipe(
           Effect.mapError(refusal("sign the typed data")),
-        ),
-      ),
+        );
+        // A wallet signs typed data for the chain it is on, and refuses any other.
+        const chainId = TypedData.chainOf(data);
+        return chainId === undefined ? sign : chain.on(chainId, sign);
+      }),
     ),
 
   signTransaction: (account, call, fields) =>

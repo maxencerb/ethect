@@ -11,14 +11,15 @@
  *
  * What a wallet refuses a batch with, beyond the rows of `failures.ts`:
  *
- * | The wallet answers                             | Failure                             |
- * | ---------------------------------------------- | ----------------------------------- |
- * | `wallet_sendCalls` not found, 4200, 5710, 5760 | `TxUnsupported` `"atomic"`          |
- * | 5700                                           | `TxUnsupported` `"capability"`      |
- * | 5750                                           | `TxUnsupported` `"upgradeRejected"` |
- * | 5720, a duplicate id                           | none: the handle of that id         |
+ * | The wallet answers                                   | Failure                             |
+ * | ---------------------------------------------------- | ----------------------------------- |
+ * | `wallet_sendCalls` not found, 4200, 5710, 5740, 5760 | `TxUnsupported` `"atomic"`          |
+ * | 5700                                                 | `TxUnsupported` `"capability"`      |
+ * | 5750                                                 | `TxUnsupported` `"upgradeRejected"` |
+ * | 5720, a duplicate id                                 | none: the handle of that id         |
  */
 import { Effect, Random } from "effect";
+import { set } from "../../internal/fields.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
@@ -49,6 +50,7 @@ const rows: Partial<Record<Code, keyof typeof explained>> = {
   MethodNotSupported: "atomic",
   UnsupportedMethod: "atomic",
   UnsupportedChainId: "atomic",
+  BundleTooLarge: "atomic",
   AtomicityNotSupported: "atomic",
   UnsupportedNonOptionalCapability: "capability",
   AtomicReadyWalletRejectedUpgrade: "upgradeRejected",
@@ -104,7 +106,7 @@ export const make = (wallet: Link, chain: Chain): Submit => {
           "A wallet takes several calls only as one: submit each call on its own instead",
         );
       }
-      const stray = fieldsOf(request).flatMap((fields) => Object.keys(Request.set(fields)))[0];
+      const stray = fieldsOf(request).flatMap((fields) => Object.keys(set(fields)))[0];
       if (stray !== undefined) {
         return yield* unsupported(
           "atomic",
