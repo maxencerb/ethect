@@ -1,0 +1,178 @@
+/**
+ * Several calls as one transaction of an account, all or nothing: what a
+ * wallet that batches does, here on a test node. The code of
+ * `contracts/Batch.sol` is put at the account's own address, the account
+ * sends itself one transaction that carries the calls, and its own code is put
+ * back once that transaction is mined.
+ */
+import { Effect, type Scope, Semaphore } from "effect";
+import { ask } from "../internal/ask.ts";
+import { runtime } from "../internal/bytecode/Batch.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import * as Hex from "../primitives/Hex.ts";
+import { setCode } from "../rpc/namespaces/anvil/state.ts";
+import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
+import { getCode } from "../rpc/namespaces/eth/state.ts";
+import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
+import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
+import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
+import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
+import { type Error, Transport } from "../transport/service.ts";
+
+/** One call of a batch. A batch creates no contract: every call has a target. */
+export interface Call {
+  readonly to: Address.Address;
+  readonly data: Hex.Hex;
+  readonly value: bigint;
+}
+
+const padded = (value: bigint, bytes: number): Hex.Hex =>
+  `0x${value.toString(16).padStart(bytes * 2, "0")}`;
+
+/**
+ * The transaction an account sends itself to run the calls. Its data is what
+ * `Batch.sol` reads: `[to (20) | value (32) | length (4) | data]*`. It carries
+ * no value: each call is paid from the account's own balance.
+ */
+export const request = (from: Address.Address, calls: ReadonlyArray<Call>) => ({
+  from,
+  to: from,
+  data: Hex.concat(
+    ...calls.flatMap(({ to, value, data }) => [
+      to,
+      padded(value, 32),
+      padded(BigInt(Hex.size(data)), 4),
+      data,
+    ]),
+  ),
+});
+
+/**
+ * The state a batch of `account` is estimated on: the account with the code
+ * its transaction will find there.
+ */
+export const override = (account: Address.Address): StateOverride.StateOverride => ({
+  [account]: { code: runtime },
+});
+
+/**
+ * What a batch that fails reverts with, taken apart: which call failed, and
+ * what that call reverted with. `Batch.sol` writes the first before the second.
+ */
+export const failure = (
+  data: Hex.Hex | undefined,
+): { readonly call: number; readonly data: Hex.Hex | undefined } =>
+  data === undefined || Hex.size(data) < 32
+    ? { call: 0, data }
+    : { call: Number(BigInt(data.slice(0, 66))), data: `0x${data.slice(66)}` };
+
+/**
+ * The first capability asked for that is not marked `optional`. Nothing here
+ * has a capability to offer, so that one cannot be given.
+ */
+export const required = (
+  ...requests: ReadonlyArray<WalletCapabilities.Request | undefined>
+): string | undefined =>
+  requests
+    .flatMap((request) => Object.entries(request ?? {}))
+    .find(([, capability]) => capability.optional !== true)?.[0];
+
+/**
+ * Where a transaction stands: its receipt once it is mined, `"pending"` while
+ * the node holds it, `"dropped"` when the node no longer knows it.
+ */
+export const standing = (
+  hash: Hash.Hash,
+): Effect.Effect<Receipt.Receipt | "pending" | "dropped", Error, Transport> =>
+  Effect.gen(function* () {
+    const receipt = yield* ask(getTransactionReceipt(hash));
+    if (receipt !== null) return receipt;
+    return (yield* ask(getTransactionByHash(hash))) === null ? "dropped" : "pending";
+  });
+
+/** An account that has `Batch.sol`'s code for now, and the batches that still need it there. */
+interface Placed {
+  readonly transport: Transport["Service"];
+  readonly account: Address.Address;
+  /** The code to put back. */
+  readonly own: Hex.Hex;
+  readonly pending: Set<Hash.Hash>;
+}
+
+/** Sends batches, and puts back the code of the accounts that sent them. */
+export interface Batches {
+  /**
+   * Sends the calls as one transaction of `from`, on the transport in
+   * context, and gives its hash. The account has `Batch.sol`'s code from then
+   * on, until {@link Batches.settle} finds the transaction mined or dropped.
+   */
+  readonly send: (
+    from: Address.Address,
+    calls: ReadonlyArray<Call>,
+    fields?: Partial<TransactionRequest.TransactionRequest>,
+  ) => Effect.Effect<Hash.Hash, Error, Transport>;
+  /** Puts back the code of every account whose batches are all mined or dropped. */
+  readonly settle: Effect.Effect<void, Error>;
+}
+
+/**
+ * Batches that leave no account changed: when the scope closes, every account
+ * that still has `Batch.sol`'s code gets its own back.
+ */
+export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(function* () {
+  // One change of code at a time: a second batch must not take the first one's code for the account's own.
+  const lock = yield* Semaphore.make(1);
+  const placed = new Set<Placed>();
+
+  const restore = (entry: Placed) =>
+    ask(setCode(entry.account, entry.own)).pipe(
+      Effect.provideService(Transport, entry.transport),
+      Effect.andThen(Effect.sync(() => void placed.delete(entry))),
+    );
+
+  const place = (transport: Transport["Service"], account: Address.Address) =>
+    Effect.gen(function* () {
+      const own = yield* ask(getCode(account, "latest"));
+      yield* ask(setCode(account, runtime));
+      const entry: Placed = { transport, account, own, pending: new Set() };
+      placed.add(entry);
+      return entry;
+    });
+
+  const send: Batches["send"] = (from, calls, fields) =>
+    Transport.use((transport) =>
+      Effect.gen(function* () {
+        const entry =
+          [...placed].find((entry) => entry.transport === transport && entry.account === from) ??
+          (yield* place(transport, from));
+        const hash = yield* ask(sendTransaction({ ...fields, ...request(from, calls) })).pipe(
+          // Nothing left to run: the code has no reason to stay.
+          Effect.tapError(() =>
+            entry.pending.size === 0 ? Effect.ignore(restore(entry)) : Effect.void,
+          ),
+        );
+        entry.pending.add(hash);
+        return hash;
+      }),
+    ).pipe(Semaphore.withPermit(lock));
+
+  const settleOne = (entry: Placed) =>
+    Effect.gen(function* () {
+      for (const hash of entry.pending) {
+        if ((yield* standing(hash)) !== "pending") entry.pending.delete(hash);
+      }
+      if (entry.pending.size === 0) yield* restore(entry);
+    }).pipe(Effect.provideService(Transport, entry.transport));
+
+  const settle = Effect.suspend(() =>
+    Effect.forEach([...placed], settleOne, { discard: true }),
+  ).pipe(Semaphore.withPermit(lock));
+
+  // The node may be gone already: there is nothing left to put back then.
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach([...placed], (entry) => Effect.ignore(restore(entry)), { discard: true }),
+  );
+  return { send, settle };
+});

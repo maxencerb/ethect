@@ -1,10 +1,210 @@
 /** A signer for tests of sending, over the accounts a node has unlocked: no key, no signing code. */
-import type { Layer } from "effect";
-import { todoLayer } from "../internal/todo.ts";
-import type { Signer } from "../signer/service.ts";
+import { Effect, Layer } from "effect";
+import type * as Call from "../call/Call.ts";
+import { ask } from "../internal/ask.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
+import { estimateGas } from "../rpc/namespaces/eth/execution.ts";
+import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
+import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
+import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
+import { SignerError } from "../signer/errors.ts";
+import { Reverted } from "../signer/Estimate.ts";
+import { Signer } from "../signer/service.ts";
+import type { Error } from "../transport/service.ts";
+import { TxPartial, TxUnsupported } from "../tx/errors.ts";
+import type * as Tx from "../tx/Tx.ts";
+import * as Batch from "./batch.ts";
 
-/** A `Signer` over the accounts a node has unlocked: no key, for tests of `Tx`. */
-export const layer: (options?: {
+/** What the signer holds, and what it says it can do. */
+export interface Options {
+  /**
+   * What it says of several calls as one, and does with them. `"supported"`
+   * and `"ready"` run them as one transaction. Default `"unsupported"`.
+   */
   readonly atomic?: "supported" | "ready" | "unsupported";
+  /** Whether it says it signs without asking anyone, as a local key does. Default `false`. */
   readonly unattended?: boolean;
-}) => Layer.Layer<Signer> = () => todoLayer("TestSigner.layer");
+  /** The accounts it holds, which the node must have unlocked. Default: the ten of anvil. */
+  readonly accounts?: ReadonlyArray<Address.Address>;
+}
+
+/** The accounts anvil starts with, unlocked: those of its published test mnemonic. */
+const anvilAccounts = [
+  "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+  "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+  "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+  "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+  "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+  "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+  "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+  "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+  "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+  "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+] as ReadonlyArray<Hex.Hex> as ReadonlyArray<Address.Address>;
+
+/** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
+const KIND = "batch";
+
+/** The fields a caller set, as a transaction request takes them: one left `undefined` is left out. */
+const set = (fields: Tx.Fields = {}) =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as Partial<TransactionRequest.TransactionRequest>;
+
+const isList = (
+  transaction: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+): transaction is ReadonlyArray<Tx.Fields> => Array.isArray(transaction);
+
+/**
+ * The gas to send a transaction with: what was set, or the node's estimate. A
+ * revert found while estimating fails with what `reverted` makes of its data,
+ * and nothing is sent. `override` is the state the estimate runs on.
+ */
+const gasOf = (
+  request: TransactionRequest.TransactionRequest,
+  reverted: (data: Hex.Hex | undefined) => Reverted,
+  override?: StateOverride.StateOverride,
+) =>
+  request.gas !== undefined
+    ? Effect.succeed(request.gas)
+    : ask(
+        override === undefined ? estimateGas(request) : estimateGas(request, "latest", override),
+      ).pipe(
+        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
+          Effect.fail(reverted(data)),
+        ),
+      );
+
+/** A node that did not answer is a signer that cannot be reached. */
+const unreachable = (error: Error) =>
+  error._tag === "RpcError"
+    ? new SignerError({ reason: "Unknown", message: error.message, cause: error })
+    : new SignerError({ reason: "Disconnected", message: error.message });
+
+const noKey = (what: string) =>
+  new SignerError({
+    reason: "Unknown",
+    message: `TestSigner holds no key, so it signs no ${what}. Use Signer.privateKey with a key of the node, or Signer.wallet over a TestWallet`,
+  });
+
+const unsupported = (reason: TxUnsupported["reason"], message: string) =>
+  new TxUnsupported({ reason, message });
+
+const service = (
+  { atomic = "unsupported", unattended = false, accounts = anvilAccounts }: Options,
+  batches: Batch.Batches,
+): Signer["Service"] => {
+  /** One call as its own transaction: its hash. */
+  const one = (from: Address.Address, { to, data, value }: Call.Encoded, fields?: Tx.Fields) =>
+    Effect.gen(function* () {
+      const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
+      const gas = yield* gasOf(request, (data) => new Reverted({ call: 0, data }));
+      return yield* ask(sendTransaction({ ...request, gas }));
+    });
+
+  /** Each call as its own transaction, in order. One refused after others left is a `TxPartial`. */
+  const each = (
+    from: Address.Address,
+    chainId: number,
+    calls: ReadonlyArray<Call.Encoded>,
+    fields: (index: number) => Tx.Fields | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const hashes: Array<Hash.Hash> = [];
+      const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
+      for (const [index, call] of calls.entries()) {
+        const hash = yield* one(from, call, fields(index)).pipe(
+          Effect.mapError((error) =>
+            index === 0
+              ? error
+              : new TxPartial({
+                  sent: sent(),
+                  failedAt: index,
+                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
+                }),
+          ),
+        );
+        hashes.push(hash);
+      }
+      return sent();
+    });
+
+  /** Several calls as one transaction: a handle whose id is the hash of that transaction. */
+  const asOne = (
+    from: Address.Address,
+    chainId: number,
+    calls: ReadonlyArray<Call.Encoded>,
+    fields?: Tx.Fields,
+  ) =>
+    Effect.gen(function* () {
+      if (atomic === "unsupported") {
+        return yield* unsupported("atomic", "This TestSigner runs no several calls as one");
+      }
+      const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
+      if (batch.length < calls.length) {
+        return yield* unsupported(
+          "atomic",
+          "A deployment cannot be one of several calls run as one",
+        );
+      }
+      const request = { ...Batch.request(from, batch), ...set(fields) };
+      const gas = yield* gasOf(
+        request,
+        (data) => new Reverted(Batch.failure(data)),
+        Batch.override(from),
+      );
+      const id = yield* batches.send(from, batch, { ...set(fields), gas });
+      const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
+      return handle;
+    });
+
+  return {
+    accounts: Effect.succeed(accounts),
+    capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
+    submit: ({ calls, atomic: together, from, chainId, capabilities, transaction }) =>
+      Effect.gen(function* () {
+        const lacking = Batch.required(capabilities);
+        if (lacking !== undefined) {
+          return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
+        }
+        const fields = (index: number) => (isList(transaction) ? transaction[index] : transaction);
+        return calls.length > 1 && together
+          ? yield* asOne(from, chainId, calls, fields(0))
+          : yield* each(from, chainId, calls, fields);
+      }),
+    status: (handle) =>
+      Effect.gen(function* () {
+        if (handle.kind !== KIND) {
+          return yield* new SignerError({
+            reason: "Unknown",
+            message: `TestSigner gave no handle of the kind "${handle.kind}"`,
+          });
+        }
+        // Mined or dropped, the account that sent the calls has its own code back from here on.
+        yield* batches.settle;
+        const standing = yield* Batch.standing(handle.id as Hash.Hash);
+        if (typeof standing === "string") return { _tag: standing };
+        const hashes = [standing.transactionHash];
+        return { _tag: standing.status === "reverted" ? "reverted" : "included", hashes } as const;
+      }).pipe(
+        Effect.mapError((error) => (error._tag === "SignerError" ? error : unreachable(error))),
+      ),
+    signMessage: () => Effect.fail(noKey("message")),
+    signTypedData: () => Effect.fail(noKey("typed data")),
+    signTransaction: () =>
+      Effect.fail(
+        unsupported("signing", "TestSigner holds no key: it signs nothing without sending"),
+      ),
+  };
+};
+
+/**
+ * A `Signer` over the accounts a node has unlocked: no key, for tests of `Tx`.
+ * It sends with `eth_sendTransaction` on the transport of whoever calls it, and
+ * says of itself what `options` say. When its scope closes, every account it
+ * ran several calls as one from has the code it had.
+ */
+export const layer = (options: Options = {}): Layer.Layer<Signer> =>
+  Layer.effect(Signer)(Effect.map(Batch.make, (batches) => service(options, batches)));

@@ -1,0 +1,318 @@
+// Written by scripts/bytecode.ts from contracts/test/Token.sol. Do not edit: change the source and run it again.
+import type * as Hex from "../../../src/primitives/Hex.ts";
+
+/** Its ABI, as the compiler gives it. */
+export const abi = [
+  {
+    "type": "function",
+    "name": "allowance",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "spender",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "approve",
+    "inputs": [
+      {
+        "name": "spender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "balanceOf",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "decimals",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "mint",
+    "inputs": [
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "name",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "symbol",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "totalSupply",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "transfer",
+    "inputs": [
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "transferFrom",
+    "inputs": [
+      {
+        "name": "from",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "event",
+    "name": "Approval",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "spender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "Transfer",
+    "inputs": [
+      {
+        "name": "from",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "ERC20InsufficientAllowance",
+    "inputs": [
+      {
+        "name": "spender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "allowance",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "needed",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ERC20InsufficientBalance",
+    "inputs": [
+      {
+        "name": "sender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "balance",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "needed",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ERC20InvalidReceiver",
+    "inputs": [
+      {
+        "name": "receiver",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ERC20InvalidSpender",
+    "inputs": [
+      {
+        "name": "spender",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  }
+] as const;
+
+/** What deploys the contract: its constructor, then its code. */
+export const creation: Hex.Hex =
+  "0x6080604052348015600f57600080fd5b506105fd8061001f6000396000f3fe608060405234801561001057600080fd5b506004361061009e5760003560e01c806340c10f191161006657806340c10f191461014957806370a082311461015e57806395d89b411461017e578063a9059cbb146101a1578063dd62ed3e146101b457600080fd5b806306fdde03146100a3578063095ea7b3146100e257806318160ddd1461010557806323b872dd1461011c578063313ce5671461012f575b600080fd5b6100cc6040518060400160405280600a8152602001692a32b9ba102a37b5b2b760b11b81525081565b6040516100d9919061049b565b60405180910390f35b6100f56100f0366004610505565b6101df565b60405190151581526020016100d9565b61010e60005481565b6040519081526020016100d9565b6100f561012a36600461052f565b61027d565b610137601281565b60405160ff90911681526020016100d9565b61015c610157366004610505565b610320565b005b61010e61016c36600461056c565b60016020526000908152604090205481565b6100cc60405180604001604052806004815260200163151154d560e21b81525081565b6100f56101af366004610505565b610330565b61010e6101c236600461058e565b600260209081526000928352604080842090915290825290205481565b60006001600160a01b03831661021857604051634a1406b160e11b81526001600160a01b03841660048201526024015b60405180910390fd5b3360008181526002602090815260408083206001600160a01b03881680855290835292819020869055518581529192917f8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925910160405180910390a35060015b92915050565b6001600160a01b0383166000908152600260209081526040808320338452909152812054828110156102d257604051637dc7a0d960e11b8152336004820152602481018290526044810184905260640161020f565b600019811461030a576102e583826105d7565b6001600160a01b03861660009081526002602090815260408083203384529091529020555b610315858585610346565b506001949350505050565b61032c60008383610346565b5050565b600061033d338484610346565b50600192915050565b6001600160a01b0382166103785760405163ec442f0560e01b81526001600160a01b038316600482015260240161020f565b6001600160a01b0383166103a2578060008082825461039791906105ea565b9091555061041a9050565b6001600160a01b038316600090815260016020526040902054818110156103f55760405163391434e360e21b81526001600160a01b0385166004820152602481018290526044810183905260640161020f565b6103ff82826105d7565b6001600160a01b038516600090815260016020526040902055505b6001600160a01b038216600090815260016020526040812080548392906104429084906105ea565b92505081905550816001600160a01b0316836001600160a01b03167fddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef8360405161048e91815260200190565b60405180910390a3505050565b602081526000825180602084015260005b818110156104c957602081860181015160408684010152016104ac565b506000604082850101526040601f19601f83011684010191505092915050565b80356001600160a01b038116811461050057600080fd5b919050565b6000806040838503121561051857600080fd5b610521836104e9565b946020939093013593505050565b60008060006060848603121561054457600080fd5b61054d846104e9565b925061055b602085016104e9565b929592945050506040919091013590565b60006020828403121561057e57600080fd5b610587826104e9565b9392505050565b600080604083850312156105a157600080fd5b6105aa836104e9565b91506105b8602084016104e9565b90509250929050565b634e487b7160e01b600052601160045260246000fd5b81810381811115610277576102776105c1565b80820180821115610277576102776105c156";
+
+/** The code of the contract once it is deployed. */
+export const runtime: Hex.Hex =
+  "0x608060405234801561001057600080fd5b506004361061009e5760003560e01c806340c10f191161006657806340c10f191461014957806370a082311461015e57806395d89b411461017e578063a9059cbb146101a1578063dd62ed3e146101b457600080fd5b806306fdde03146100a3578063095ea7b3146100e257806318160ddd1461010557806323b872dd1461011c578063313ce5671461012f575b600080fd5b6100cc6040518060400160405280600a8152602001692a32b9ba102a37b5b2b760b11b81525081565b6040516100d9919061049b565b60405180910390f35b6100f56100f0366004610505565b6101df565b60405190151581526020016100d9565b61010e60005481565b6040519081526020016100d9565b6100f561012a36600461052f565b61027d565b610137601281565b60405160ff90911681526020016100d9565b61015c610157366004610505565b610320565b005b61010e61016c36600461056c565b60016020526000908152604090205481565b6100cc60405180604001604052806004815260200163151154d560e21b81525081565b6100f56101af366004610505565b610330565b61010e6101c236600461058e565b600260209081526000928352604080842090915290825290205481565b60006001600160a01b03831661021857604051634a1406b160e11b81526001600160a01b03841660048201526024015b60405180910390fd5b3360008181526002602090815260408083206001600160a01b03881680855290835292819020869055518581529192917f8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925910160405180910390a35060015b92915050565b6001600160a01b0383166000908152600260209081526040808320338452909152812054828110156102d257604051637dc7a0d960e11b8152336004820152602481018290526044810184905260640161020f565b600019811461030a576102e583826105d7565b6001600160a01b03861660009081526002602090815260408083203384529091529020555b610315858585610346565b506001949350505050565b61032c60008383610346565b5050565b600061033d338484610346565b50600192915050565b6001600160a01b0382166103785760405163ec442f0560e01b81526001600160a01b038316600482015260240161020f565b6001600160a01b0383166103a2578060008082825461039791906105ea565b9091555061041a9050565b6001600160a01b038316600090815260016020526040902054818110156103f55760405163391434e360e21b81526001600160a01b0385166004820152602481018290526044810183905260640161020f565b6103ff82826105d7565b6001600160a01b038516600090815260016020526040902055505b6001600160a01b038216600090815260016020526040812080548392906104429084906105ea565b92505081905550816001600160a01b0316836001600160a01b03167fddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef8360405161048e91815260200190565b60405180910390a3505050565b602081526000825180602084015260005b818110156104c957602081860181015160408684010152016104ac565b506000604082850101526040601f19601f83011684010191505092915050565b80356001600160a01b038116811461050057600080fd5b919050565b6000806040838503121561051857600080fd5b610521836104e9565b946020939093013593505050565b60008060006060848603121561054457600080fd5b61054d846104e9565b925061055b602085016104e9565b929592945050506040919091013590565b60006020828403121561057e57600080fd5b610587826104e9565b9392505050565b600080604083850312156105a157600080fd5b6105aa836104e9565b91506105b8602084016104e9565b90509250929050565b634e487b7160e01b600052601160045260246000fd5b81810381811115610277576102776105c1565b80820180821115610277576102776105c156";

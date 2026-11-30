@@ -1,6 +1,6 @@
 ---
 title: TestWallet
-description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what it answers and which account and chain it is on set by the test.
+description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what its user answers and which account and chain it is on set by the test.
 ---
 
 A wallet a test controls, over a node: an EIP-1193 provider that behaves as a browser wallet
@@ -13,6 +13,303 @@ import { TestWallet } from "@ethect/core/testing";
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `TestWallet.make(options)` | function | A wallet over the node of the transport in context. |
-| `TestWallet.Options` | type | `accounts`, and optionally `atomic`, `approve` and `chains`. |
-| `TestWallet.TestWallet` | type | The wallet: its `provider`, the same as a `wallet` for `Wallets.of`, the `requests` it received, and `setAccounts`, `setChain` and `disconnect`. |
+| [`TestWallet.make(options)`](#returns) | function | A wallet over the node of the transport in context. |
+| [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve` and `chains`. |
+| [`TestWallet.TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
+
+## Usage
+
+A transfer, sent when the user approves and not sent when they refuse.
+
+```ts title="transfer.test.ts" {20,22,31-34}
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth, Wallet } from "@ethect/core/rpc";
+import { AnvilNode, TestWallet } from "@ethect/core/testing";
+
+// A fresh anvil per test, and an HTTP transport that reaches it.
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)),
+).pipe(Layer.provide(FetchHttpClient.layer));
+const Chain = Layer.provideMerge(Http, Node);
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (it) => {
+  it.effect("is sent when the user approves", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      const wallet = yield* TestWallet.make({ accounts: [alice!] });
+      // the app talks to the wallet, as it does to `window.ethereum`
+      const App = Transport.eip1193(wallet.provider);
+      const hash = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(Effect.provide(App));
+      assert.strictEqual((yield* Eth.getTransactionByHash(hash))?.from, alice);
+    }),
+  );
+
+  it.effect("is not sent when the user refuses", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice!],
+        approve: (request) => request.method !== "eth_sendTransaction",
+      });
+      const sent = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
+        Effect.as(true),
+        Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
+        Effect.provide(Transport.eip1193(wallet.provider)),
+      );
+      assert.isFalse(sent);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
+    }),
+  );
+});
+```
+
+The wallet is made inside the test, over the test's node. `wallet.provider` goes wherever a
+provider goes: [`Transport.eip1193`](/reference/transport/eip1193/) here. The examples below
+leave the node out.
+
+### Several calls as one
+
+A wallet that batches takes [`wallet_sendCalls`](/rpc/wallet/send-calls/). The calls run as
+one transaction: all of them, or none.
+
+```ts {10-15,17}
+import { Effect } from "effect";
+import { type Address, type Hex, Transport } from "@ethect/core";
+import { Eth, Wallet } from "@ethect/core/rpc";
+import { TestWallet } from "@ethect/core/testing";
+
+const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly data: Hex.Hex }>) =>
+  Effect.gen(function* () {
+    const [alice] = yield* Eth.accounts();
+    const wallet = yield* TestWallet.make({ accounts: [alice!], atomic: "supported" });
+    const { id } = yield* Wallet.sendCalls({
+      version: "2.0.0",
+      chainId: 31337,
+      atomicRequired: true,
+      calls,
+    }).pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+    // 100 until a block is mined. Then 200 with one receipt, or 500 when a call reverted.
+    return yield* Wallet.getCallsStatus(id).pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+  });
+```
+
+| `atomic` | `wallet_getCapabilities` says | `wallet_sendCalls` |
+| --- | --- | --- |
+| `"supported"`, the default | `supported` | runs the calls as one transaction |
+| `"ready"` | `ready`, then `supported` once the account agreed | first asks `approve` with a request named `"upgrade"` |
+| `"unsupported"` | `unsupported` | answers `5760` |
+| `"none"` | `-32601`: the method does not exist | `-32601`, and so does `wallet_getCallsStatus` |
+
+### Changing account and chain
+
+`setAccounts`, `setChain` and `disconnect` do what a user does in the wallet, and emit the
+event a wallet emits.
+
+```ts {9,11,13}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { TestWallet } from "@ethect/core/testing";
+
+const user = (alice: Address.Address, bob: Address.Address) =>
+  Effect.gen(function* () {
+    const wallet = yield* TestWallet.make({ accounts: [alice] });
+    // the user picks another account: `accountsChanged` with [bob]
+    yield* wallet.setAccounts([bob]);
+    // the user picks another chain: `chainChanged` with "0x1"
+    yield* wallet.setChain(1);
+    // the wallet loses every chain: `disconnect`, and every request is refused with 4900
+    yield* wallet.disconnect;
+    // the user picks a chain again: `connect`, then `chainChanged`
+    yield* wallet.setChain(31337);
+  });
+```
+
+A listener only receives what is emitted after it registered. A stream of
+[`Eip1193`](/reference/eip1193/) registers its listener when it starts to run: wait for
+`wallet.listenerCount("chainChanged")` to be above zero before changing the chain.
+
+### What the app sent
+
+`requests` gives every request the wallet received, as it came.
+
+```ts {11-12}
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { Eth, Wallet } from "@ethect/core/rpc";
+import { TestWallet } from "@ethect/core/testing";
+
+const sent = Effect.gen(function* () {
+  const [alice] = yield* Eth.accounts();
+  const wallet = yield* TestWallet.make({ accounts: [alice!] });
+  yield* Wallet.requestAccounts().pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+  yield* Eth.blockNumber().pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+  return yield* wallet.requests;
+  // [{ method: "eth_requestAccounts", params: [] }, { method: "eth_blockNumber", params: [] }]
+});
+```
+
+## Returns
+
+`Effect<TestWallet.TestWallet, never, Transport | Scope>`
+
+The wallet, over the node of the [`Transport`](/reference/transport/) in context. It needs a
+scope: an `it.effect` test of `@effect/vitest` has one, and `Effect.scoped` gives one anywhere
+else.
+
+| Member | Type | Does |
+| --- | --- | --- |
+| `provider` | [`Eip1193.Provider`](/reference/eip1193/#provider) | What an app uses: `request`, `on`, `removeListener`. |
+| `wallet` | [`Wallets.Wallet`](/reference/wallets/) | The same, as a wallet of a list: its id is `"test.wallet"`. |
+| `requests` | `Effect<ReadonlyArray<{ method, params? }>>` | Every request received, in order. |
+| `listenerCount(event)` | `Effect<number>` | How many listeners an event has. |
+| `setAccounts(accounts)` | `Effect<void>` | Changes the accounts, and emits `accountsChanged`. |
+| `setChain(chainId)` | `Effect<void>` | Changes the chain, which it then knows, and emits `chainChanged`. |
+| `disconnect` | `Effect<void>` | Emits `disconnect`. Every request is refused with `4900` until `setChain`. |
+
+## Parameters
+
+### options.accounts
+
+- **Type:** `ReadonlyArray<Address.Address>`
+
+The accounts the wallet holds, the first being the one it sends from when a request names
+none. The node must have them unlocked: anvil's ten are, and so is an account passed to
+[`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
+
+### options.atomic (optional)
+
+- **Type:** `"supported" | "ready" | "unsupported" | "none"`
+- **Default:** `"supported"`
+
+What the wallet does with several calls: see [the table above](#several-calls-as-one).
+
+### options.approve (optional)
+
+- **Type:** `(request: { method: string; params?: unknown }) => boolean`
+- **Default:** yes to everything
+
+What the user answers to a prompt. It gets the request as the app sent it. A `false` refuses
+the request with `4001`, and nothing reaches the node.
+
+```ts {7-8}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { TestWallet } from "@ethect/core/testing";
+
+const cautious = (alice: Address.Address) => {
+  const prompts: Array<string> = [];
+  // signs messages, and refuses to send anything
+  const approve = ({ method }: { readonly method: string }) =>
+    prompts.push(method) > 0 && method === "personal_sign";
+  return Effect.map(TestWallet.make({ accounts: [alice], approve }), (wallet) => ({
+    wallet,
+    prompts, // every prompt the user saw, in order
+  }));
+};
+```
+
+### options.chains (optional)
+
+- **Type:** `ReadonlyArray<number>`
+- **Default:** the chain of the node
+
+The chains the wallet knows. It starts on the first. Given a list, it knows those chains and
+no other, not even the node's: `chains: [1]` is a wallet on mainnet that answers `4902` when
+asked to switch to the chain of the test.
+
+## What it answers
+
+| Request | It does |
+| --- | --- |
+| `eth_requestAccounts` | Asks `approve`. Yes: the accounts. |
+| `eth_accounts`, `eth_chainId` | Answers without asking. |
+| `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
+| `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
+| `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. |
+| `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. |
+| `wallet_getCapabilities` | `atomic` as configured, for each chain it knows among those asked. |
+| `wallet_sendCalls` | Asks `approve`, then runs the calls as one transaction. Its id is the one given, or the hash of that transaction. |
+| `wallet_getCallsStatus` | `100` until the transaction is mined, then `200`, or `500` when it reverted, with its receipt. `400` when it left the pool. |
+| `eth_subscribe`, `eth_unsubscribe` | Answers `4200`: the wallet pushes nothing. |
+| anything else | Sends the request to the node, and answers what the node answers. |
+
+## Behavior
+
+- **A batch really is one transaction.** The wallet puts a small contract at the account's own
+  address, has the account send itself one transaction that carries the calls, and puts the
+  account's own code back. Every call sees the account as `msg.sender` and as `tx.origin`. One
+  hash, all or nothing.
+- **The account has code while its batch is pending.** It gets its own back the next time the
+  wallet is asked anything once the transaction is mined or dropped, and at the latest when the
+  scope closes. With that code the account takes tokens (ERC-721, ERC-1155) and validates its
+  own signatures (ERC-1271), as a wallet that batches does. A contract that refuses callers
+  with code refuses a call of a batch.
+- **A reorg does not run a batch again.** Once the batch is mined, the account has its own
+  code back. The same transaction mined again in another block finds no code to run the calls:
+  it succeeds and does nothing. A test of a reorg uses a plain transaction.
+- **A batch that reverts is still sent.** anvil mines a transaction that reverts, so the status
+  is `500` and nothing of the batch is kept. A single `eth_sendTransaction` that reverts is
+  mined as well.
+- **A batch is one transaction or nothing.** The wallet never sends the calls of a batch one
+  by one: `atomicRequired: false` changes nothing, and an `"unsupported"` wallet refuses every
+  batch.
+- **A batch deploys nothing.** A call without a `to` is refused with `-32602`.
+- **The wallet's chain is what it says, not where it sends.** `setChain(1)` changes what
+  `eth_chainId` answers. Transactions still go to the node of the test.
+- **`"ready"` asks once per account.** After a yes the account is upgraded: the wallet says
+  `supported` for it and does not ask again.
+- **Nothing is shared.** Each wallet has its own accounts, chain, batches and listeners.
+
+## Errors
+
+`make` cannot fail. A request the wallet refuses is rejected with the error object a wallet
+answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) with a `reason`.
+
+| Code | Reason | When |
+| --- | --- | --- |
+| `4001` | `UserRejectedRequest` | `approve` answered `false` |
+| `4100` | `Unauthorized` | the request names an account the wallet does not hold |
+| `4200` | `UnsupportedMethod` | `eth_subscribe` and `eth_unsubscribe` |
+| `4900` | `Disconnected` | any request after `disconnect`, until `setChain` |
+| `4902` | `UnrecognizedChain` | `wallet_switchEthereumChain` to a chain it does not know |
+| `5700` | `UnsupportedNonOptionalCapability` | a batch asks for a capability without marking it `optional`: the wallet has none |
+| `5710` | `UnsupportedChainId` | a batch for another chain than the one the wallet is on |
+| `5720` | `DuplicateId` | a batch with an id the wallet already has |
+| `5730` | `UnknownBundleId` | `wallet_getCallsStatus` for an id it does not have |
+| `5750` | `AtomicReadyWalletRejectedUpgrade` | a `"ready"` wallet whose user refused the upgrade |
+| `5760` | `AtomicityNotSupported` | a batch for an `"unsupported"` wallet |
+| `-32601` | `MethodNotFound` | a batch method on a wallet with `atomic: "none"` |
+| `-32602` | `InvalidParams` | params the method does not take, or a batch call without a `to` |
+| `-32603` | `InternalError` | the node could not be reached |
+
+An error of the node, for a request passed on to it, comes back as the node gave it.
+
+## Under the hood
+
+Every request is answered by the wallet or passed to the node of its transport.
+
+```text
+eth_requestAccounts, eth_accounts     the wallet: no request
+eth_chainId                           the wallet. Given no chains: eth_chainId, once
+eth_sendTransaction                   approve, then eth_sendTransaction
+personal_sign, eth_signTypedData_v4   approve, then the same request
+wallet_sendCalls                      approve, then
+                                        eth_getCode(account)             its own code, kept
+                                        anvil_setCode(account, batch)    the code that runs the calls
+                                        eth_sendTransaction({ from: account, to: account, data: calls })
+wallet_getCallsStatus                 eth_getTransactionReceipt(hash)
+                                      none: eth_getTransactionByHash(hash), pending or dropped
+before any request, a batch being out the same two requests. Mined or dropped:
+                                        anvil_setCode(account, its own code)
+when the scope closes                 anvil_setCode(account, its own code), for each account left
+eth_subscribe, eth_unsubscribe        the wallet: refused
+anything else                         the same request
+```
+
+The calls of a batch are packed one after the other in the data of its transaction:
+`[to (20 bytes) | value (32) | length of data (4) | data]`.
