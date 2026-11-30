@@ -190,6 +190,18 @@ describe("Transport.on", () => {
         // a part on a chain that cannot push, inside a part on one that can
         assert.isFalse(yield* canPush.pipe(Transport.on(1), Transport.on(8453)));
         assert.isTrue(yield* canPush.pipe(Transport.on(8453), Transport.on(1)));
+        // and the same for a stream, which reads what is around it when it runs
+        const pushes = (...chains: ReadonlyArray<number>) =>
+          chains
+            .reduce(
+              (stream, chain) => stream.pipe(Transport.on(chain)),
+              Stream.fromEffect(canPush) as Stream.Stream<boolean, Transport.UnknownChain, any>,
+            )
+            .pipe(Stream.runCollect);
+        assert.deepStrictEqual(yield* pushes(1), [false]);
+        assert.deepStrictEqual(yield* pushes(8453), [true]);
+        assert.deepStrictEqual(yield* pushes(1, 8453), [false]);
+        assert.deepStrictEqual(yield* pushes(8453, 1), [true]);
         // so the blocks watched there are polled from its own node
         const head = yield* Block.watch.pipe(Transport.on(1), Transport.on(8453), Stream.runHead);
         assert.deepStrictEqual(head, Option.some(mainnet.at()));

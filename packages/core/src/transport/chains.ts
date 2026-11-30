@@ -3,6 +3,7 @@ import { ask } from "../internal/ask.ts";
 import { register } from "../internal/chainId.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
 import { Subscriptions, Transport } from "./service.ts";
+import { inContext } from "./streamContext.ts";
 
 /** A chain the program has no node for, or a node that is not on the chain it was given for. */
 export class UnknownChain extends Data.TaggedError("UnknownChain")<{
@@ -108,9 +109,7 @@ export const on =
       ),
     );
     const onIt = Stream.isStream(self)
-      ? Stream.unwrap(
-          Effect.map(inside, (provide) => Stream.updateContext(self as Inside, provide)),
-        )
+      ? Stream.unwrap(Effect.map(inside, (provide) => inContext(provide)(self as Inside)))
       : Effect.flatMap(inside, (provide) => Effect.updateContext(self as InsideEffect, provide));
     return onIt as On<Self>;
   };
