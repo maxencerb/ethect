@@ -207,6 +207,40 @@ describe("Ev.decode", () => {
     });
   });
 
+  it("gives a log to the first event it decodes as: the same event twice gets it once", () => {
+    class Again extends Ev.make("Transfer", {
+      sender: Abi.indexed(Abi.address),
+      receiver: Abi.indexed(Abi.address),
+      amount: Abi.uint256,
+    }) {}
+    const logs = [transfer(5n, 0), transfer(6n, 1)];
+    assert.lengthOf(Ev.decode([Transfer, Transfer, Again], logs), 2);
+    assert.isTrue(Ev.decode([Again, Transfer], logs).every((event) => event instanceof Again));
+    const sorted = Ev.decode({ first: Transfer, second: Transfer, third: Again }, logs);
+    assert.deepStrictEqual(
+      [sorted.first.length, sorted.second.length, sorted.third.length],
+      [2, 0, 0],
+    );
+  });
+
+  it("keeps its own tag and its own log over a field of that name", () => {
+    // Solidity lets a field be named `log` or `_tag`, and the types refuse a class of such an
+    // event: its tag and its log would each be two things. Past the types, the event's own win.
+    const Logged = Ev.make("Transfer", {
+      _tag: Abi.indexed(Abi.address),
+      log: Abi.indexed(Abi.address),
+      value: Abi.uint256,
+    });
+    const [event] = Ev.decode(Logged as never, [transfer(5n)]) as ReadonlyArray<{
+      readonly _tag: unknown;
+      readonly log: unknown;
+      readonly value: bigint;
+    }>;
+    assert.strictEqual(event?._tag, "Transfer");
+    assert.deepStrictEqual(event?.log, transfer(5n));
+    assert.strictEqual(event?.value, 5n);
+  });
+
   it("never throws on a class that is no event", () => {
     class Plain {}
     const events = Ev.decode([Plain as never, Transfer], [transfer(5n)]);

@@ -62,6 +62,25 @@ describe("Err.make", () => {
     assert.include(Cause.pretty(Cause.fail(error)), "not today");
   });
 
+  it("keeps its tag over a field named _tag, and takes the other names an error has", () => {
+    class Odd extends Err.make("Odd", {
+      _tag: Abi.string,
+      name: Abi.string,
+      cause: Abi.uint8,
+      stack: Abi.uint8,
+    }) {}
+    const error = new Odd({ _tag: "mine", name: "odd", cause: 1, stack: 2 } as never) as {
+      readonly _tag: unknown;
+      readonly name: unknown;
+      readonly cause: unknown;
+      readonly stack: unknown;
+      readonly message: string;
+    };
+    assert.strictEqual(error._tag, "Odd");
+    assert.deepStrictEqual([error.name, error.cause, error.stack], ["odd", 1, 2]);
+    assert.strictEqual(error.message, "Odd(_tag: Odd, name: odd, cause: 1, stack: 2)");
+  });
+
   it.effect("is a failure that is caught by its tag", () =>
     Effect.gen(function* () {
       const failing: Effect.Effect<never, InsufficientBalance | ExceededMaxDeposit> = Effect.fail(

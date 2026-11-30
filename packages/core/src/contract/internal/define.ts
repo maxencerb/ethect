@@ -34,6 +34,8 @@ export const define = <M extends Fn.Mutability>(
 
 /** The same function, whose calls can also revert with `errors`: those of the contract it is reached through. */
 export const withErrors = <F extends Fn.Any>(fn: F, errors: ReadonlyArray<Err.Any>): F => {
+  // what no definer built, such as several functions under one name, is left as it is
+  if (!(TypeId in fn)) return fn;
   const definition = fn[TypeId];
   const all = [...new Set([...definition.errors, ...errors])];
   return define(fn.mutability, fn.name, { ...definition, errors: all }) as F;

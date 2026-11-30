@@ -54,8 +54,7 @@ called does not declare.
   its [`Contract`](/reference/contract/): the read then fails with the error itself.
 - Read it afterwards with [`Err.decode`](/reference/err/decode/) and the errors it may be:
   `unknown.data` is what to pass.
-- Data that is `0x` is a `revert()` with nothing, or a call the node stopped: out of gas, an
-  opcode the chain does not have.
+- Data that is `0x` is a `revert()` with nothing, or a revert the node gave no data for.
 
 ## Panic codes
 

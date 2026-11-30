@@ -110,6 +110,8 @@ class Broken extends Err.make("Broken", { 0: Abi.uint256 }) {}
   throw. A value out of range is only refused when it is encoded.
 - **A field named `message` is the message.** Such an error has the text the contract gave it.
   Without one, the message is the error written with its values.
+- **A field named `_tag` is hidden by the tag.** Give it another name: only the order and the
+  types of the fields are in the selector.
 - **The tag is the name of the error, not the name of your class.** Two errors of one name
   have one tag: `Effect.catchTag` takes them both.
 - **An error that is not a definition decodes nothing.** A field that is no Solidity type, or

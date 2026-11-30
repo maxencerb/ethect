@@ -127,6 +127,7 @@ event or an array of them, and `Ev.Of<E>` what they decode to.
 - **An event that is not a definition decodes nothing.** A field that is no Solidity type, a
   field named by a number, or an indexed `string` that is not marked `"hash"`: no log is an
   event of it, and nothing throws.
-- **A field named `log` or `_tag` is hidden** by the event's own. Give it another name: only
-  the order and the types of the fields are in the signature.
+- **Name no field `log` or `_tag`.** The event has its own, and a class of such an event does
+  not compile. Any other name reads the same logs: only the order and the types of the fields
+  are in the signature.
 - **Anonymous events are not supported.** Their logs have no topic for the signature.
