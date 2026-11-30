@@ -97,6 +97,10 @@ export const sidebar = [
       { label: "Overview", slug: "reference/ev" },
       { label: "make", slug: "reference/ev/make" },
       { label: "decode", slug: "reference/ev/decode" },
+      { label: "logs", slug: "reference/ev/logs" },
+      { label: "watch", slug: "reference/ev/watch" },
+      { label: "pages", slug: "reference/ev/pages" },
+      { label: "Source", slug: "reference/ev/source" },
     ],
   },
   {
