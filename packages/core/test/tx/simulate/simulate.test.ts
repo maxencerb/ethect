@@ -1,0 +1,366 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { encodeErrorResult } from "viem";
+import {
+  type Address,
+  Call,
+  type Hex,
+  Revert,
+  RpcError,
+  Transport,
+  TransportError,
+  Tx,
+} from "../../../src/index.ts";
+import { runtime } from "../../../src/internal/bytecode/Executor.ts";
+import { withExecutor } from "../../../src/tx/simulate/executor.ts";
+import { pack } from "../../../src/tx/simulate/pack.ts";
+import { Probe } from "../../contract/definitions.ts";
+import { fieldsOf } from "../../contract/logs.ts";
+import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
+import { alice, bob, made, word } from "./kit.ts";
+
+// What a node answers, written by the test: the shapes anvil does not give, and the failures.
+
+/**
+ * A node a test writes: each method answers with what its function gives for
+ * the params. An answer that is an `RpcError` or a `TransportError` is the
+ * failure of the request.
+ */
+const node = (answers: Readonly<Record<string, (params: ReadonlyArray<unknown>) => unknown>>) => {
+  const requests: Array<string> = [];
+  const transport = Transport.Transport.of({
+    request: (method, params) =>
+      Effect.suspend(() => {
+        requests.push(method);
+        const answer = answers[method]?.(params as ReadonlyArray<unknown>);
+        return answer instanceof RpcError.RpcError ||
+          answer instanceof TransportError.TransportError
+          ? Effect.fail(answer)
+          : Effect.succeed(answer);
+      }),
+  });
+  return {
+    /** The methods the node was asked, in order. */
+    requests: requests as ReadonlyArray<string>,
+    provide: Effect.provideService(Transport.Transport, transport),
+  };
+};
+
+const probe = Probe.at(made(1));
+const calls = [probe.set(7n), probe.value()] as const;
+
+const refusal = (code: number, message: string) => RpcError.fromWire({ code, message });
+const noSuchMethod = refusal(-32601, "the method does not exist");
+
+/** One call of an `eth_simulateV1` answer. */
+const simulated = (call: {
+  readonly returnData?: Hex.Hex;
+  readonly error?: { readonly code: number; readonly message: string; readonly data?: Hex.Hex };
+}) => ({
+  status: call.error === undefined ? "0x1" : "0x0",
+  returnData: call.returnData ?? "0x",
+  gasUsed: "0x5209",
+  logs: [],
+  ...(call.error && { error: call.error }),
+});
+
+/** A block of an `eth_simulateV1` answer: what the definition reads of it, and its calls. */
+const block = (...answered: ReadonlyArray<ReturnType<typeof simulated>>) => [
+  {
+    hash: `0x${"00".repeat(32)}`,
+    parentHash: `0x${"00".repeat(32)}`,
+    sha3Uncles: `0x${"00".repeat(32)}`,
+    miner: `0x${"00".repeat(20)}`,
+    stateRoot: `0x${"00".repeat(32)}`,
+    transactionsRoot: `0x${"00".repeat(32)}`,
+    receiptsRoot: `0x${"00".repeat(32)}`,
+    logsBloom: null,
+    number: "0x1",
+    gasLimit: "0x0",
+    gasUsed: "0x0",
+    timestamp: "0x0",
+    extraData: "0x",
+    size: "0x0",
+    uncles: [],
+    transactions: [],
+    calls: answered,
+  },
+];
+
+/** What the executor returns for calls that succeeded with these words. */
+const executed = (...words: ReadonlyArray<bigint>): Hex.Hex =>
+  `0x${words.map((value) => `01${"00".repeat(8)}00000020${word(value)}`).join("")}`;
+
+describe("Tx.simulate: what a node answers", () => {
+  /** What `fail` reverts with, as viem encodes it from the compiled ABI. */
+  const failedWith = (sender: Address.Address, value: bigint) =>
+    encodeErrorResult({ abi: CompiledProbe.abi, errorName: "Failed", args: [sender, value] });
+
+  it.effect(
+    "reads the revert of an eth_simulateV1 call from its error, or from what it returned",
+    () =>
+      Effect.gen(function* () {
+        const data = failedWith(bob, 7n);
+        const shapes = {
+          // Geth, anvil: the data is in the error
+          "in the error": { error: { code: 3, message: "execution reverted", data } },
+          // the data is what the call returned, and the error only says that it reverted
+          "in what it returned": {
+            returnData: data,
+            error: { code: 3, message: "execution reverted" },
+          },
+          // Nethermind and its kind: a code of their own, the data behind a word
+          "behind a prefix": {
+            error: {
+              code: -32015,
+              message: "VM execution error.",
+              data: `Reverted ${data}` as never,
+            },
+          },
+        };
+        for (const [where, shape] of Object.entries(shapes)) {
+          const { provide } = node({
+            eth_simulateV1: () =>
+              block(simulated({ returnData: `0x${word(0n)}` }), simulated(shape)),
+          });
+          const failure = yield* Effect.flip(
+            Tx.simulate([probe.set(7n), probe.fail()], { method: "simulateV1" }),
+          ).pipe(provide);
+          assert.instanceOf(failure, Tx.Reverted, where);
+          assert.strictEqual(failure.call, 1, where);
+          assert.deepStrictEqual(
+            fieldsOf(failure.reason),
+            { _tag: "Failed", sender: bob, value: 7n },
+            where,
+          );
+        }
+      }),
+  );
+
+  it.effect("says a call that failed without reverting reverted without data", () =>
+    Effect.gen(function* () {
+      const { provide } = node({
+        eth_simulateV1: () =>
+          block(simulated({ error: { code: -32015, message: "out of gas" } }), simulated({})),
+      });
+      const failure = yield* Effect.flip(Tx.simulate(calls, { method: "simulateV1" })).pipe(
+        provide,
+      );
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.strictEqual(failure.call, 0);
+      assert.instanceOf(failure.reason, Revert.Unknown);
+      assert.strictEqual(failure.message, "The call at index 0 reverted: Reverted without data");
+    }),
+  );
+
+  it.effect("gives each call's gas used and half as much again, rounded down", () =>
+    Effect.gen(function* () {
+      const { provide } = node({
+        eth_simulateV1: () =>
+          block(
+            simulated({ returnData: `0x${word(0n)}` }),
+            simulated({ returnData: `0x${word(7n)}` }),
+          ),
+      });
+      const { results, gas } = yield* Tx.simulate(calls, { method: "simulateV1" }).pipe(provide);
+      assert.deepStrictEqual(results, [0n, 7n]);
+      // 0x5209 is 21,001
+      assert.deepStrictEqual(gas, [31_501n, 31_501n]);
+    }),
+  );
+
+  it.effect("does not take an answer that is not one outcome per call", () =>
+    Effect.gen(function* () {
+      for (const answer of [[], block(), block(simulated({}))]) {
+        const { provide } = node({ eth_simulateV1: () => answer });
+        const failure = yield* Effect.flip(Tx.simulate(calls, { method: "simulateV1" })).pipe(
+          provide,
+        );
+        assert.instanceOf(failure, Tx.Unsupported);
+        assert.strictEqual(
+          failure.message,
+          "The calls cannot be simulated: eth_simulateV1 did not answer for each call",
+        );
+      }
+    }),
+  );
+
+  it.effect("takes each answer a node has for a state override it refuses", () =>
+    Effect.gen(function* () {
+      const refusals = [
+        // Rootstock
+        refusal(-32602, "State override is not allowed"),
+        // too many params for the method, as Geth words it
+        refusal(-32602, "too many arguments, want at most 2"),
+        refusal(-32601, "the method eth_call does not exist"),
+        refusal(-32004, "method not supported"),
+        // a wallet's provider
+        refusal(4200, "unsupported method"),
+      ];
+      for (const refused of refusals) {
+        const { provide, requests } = node({
+          eth_call: () => refused,
+          eth_simulateV1: () =>
+            block(
+              simulated({ returnData: `0x${word(0n)}` }),
+              simulated({ returnData: `0x${word(7n)}` }),
+            ),
+        });
+        assert.deepStrictEqual((yield* Tx.simulate(calls).pipe(provide)).results, [0n, 7n]);
+        assert.deepStrictEqual(requests, ["eth_call", "eth_simulateV1"], refused.message);
+      }
+    }),
+  );
+
+  it.effect("passes on what is no refusal of the override, and forgets nothing for it", () =>
+    Effect.gen(function* () {
+      const failures: ReadonlyArray<RpcError.RpcError | TransportError.TransportError> = [
+        refusal(-32000, "header not found"),
+        refusal(-32005, "rate limit exceeded"),
+        refusal(-32603, "internal error"),
+        new TransportError.TransportError({ reason: { _tag: "Unreachable" }, message: "no node" }),
+      ];
+      for (const failing of failures) {
+        let answers = 0;
+        const { provide, requests } = node({
+          // it fails once, then answers
+          eth_call: () => (answers++ === 0 ? failing : executed(0n, 7n)),
+          eth_simulateV1: () => noSuchMethod,
+        });
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)), failing);
+          // the node is asked for an override again: it was not taken for one that refuses them
+          assert.deepStrictEqual((yield* Tx.simulate(calls)).results, [0n, 7n]);
+        }).pipe(provide);
+        assert.deepStrictEqual(requests, ["eth_call", "eth_call"], failing.message);
+      }
+    }),
+  );
+
+  it.effect("passes on what eth_simulateV1 fails with when it is served", () =>
+    Effect.gen(function* () {
+      // the sender cannot pay for a call: the node refuses to run any
+      const poor = refusal(-38014, "insufficient funds for gas * price + value");
+      const { provide, requests } = node({
+        eth_call: () => refusal(-32602, "State override is not allowed"),
+        eth_simulateV1: () => poor,
+      });
+      assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)).pipe(provide), poor);
+      // nothing ran either way: what the node refused may have been these calls, not the override
+      assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)).pipe(provide), poor);
+      assert.deepStrictEqual(requests, [
+        "eth_call",
+        "eth_simulateV1",
+        "eth_call",
+        "eth_simulateV1",
+      ]);
+      // one call that reverts with no data, from a node that gives none
+      const silent = node({ eth_call: () => refusal(3, "execution reverted") });
+      const failure = yield* Effect.flip(Tx.simulate(probe.value())).pipe(silent.provide);
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.instanceOf(failure.reason, Revert.Unknown);
+      // and a failure of one call that is no revert is the node's
+      const down = node({ eth_call: () => refusal(-32000, "header not found") });
+      const passed = yield* Effect.flip(Tx.simulate(probe.value())).pipe(down.provide);
+      assert.strictEqual(passed._tag, "RpcError");
+    }),
+  );
+
+  it.effect("remembers a refusal for the transport that gave it, and for no other", () =>
+    Effect.gen(function* () {
+      const answer = () =>
+        block(
+          simulated({ returnData: `0x${word(0n)}` }),
+          simulated({ returnData: `0x${word(7n)}` }),
+        );
+      const refusing = node({
+        eth_call: () => refusal(-32602, "State override is not allowed"),
+        eth_simulateV1: answer,
+      });
+      const serving = node({ eth_call: () => executed(0n, 7n), eth_simulateV1: answer });
+      yield* Tx.simulate(calls).pipe(refusing.provide);
+      yield* Tx.simulate(calls).pipe(serving.provide);
+      yield* Tx.simulate(calls).pipe(refusing.provide);
+      yield* Tx.simulate(calls).pipe(serving.provide);
+      assert.deepStrictEqual(refusing.requests, ["eth_call", "eth_simulateV1", "eth_simulateV1"]);
+      assert.deepStrictEqual(serving.requests, ["eth_call", "eth_call"]);
+    }),
+  );
+
+  it.effect("sends each way its request: the calls, their sender, the block and the state", () =>
+    Effect.gen(function* () {
+      const sent: Array<ReadonlyArray<unknown>> = [];
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.sync(() => {
+            sent.push([method, ...(params as ReadonlyArray<unknown>)]);
+            return method === "eth_call"
+              ? executed(0n, 7n)
+              : block(
+                  simulated({ returnData: `0x${word(0n)}` }),
+                  simulated({ returnData: `0x${word(7n)}` }),
+                );
+          }),
+      });
+      const stateOverride = { [alice]: { balance: 5n }, [made(1)]: { code: "0x00" as const } };
+      const options = { from: alice, block: 19_000_000n, stateOverride };
+      yield* Effect.gen(function* () {
+        yield* Tx.simulate(calls, options);
+        yield* Tx.simulate(calls, { ...options, method: "simulateV1" });
+        yield* Tx.simulate(calls);
+      }).pipe(Effect.provideService(Transport.Transport, transport));
+      const [set, value] = yield* Effect.forEach(calls, Call.encode);
+      const packed = pack([
+        { to: made(1), value: 0n, data: set!.data },
+        { to: made(1), value: 0n, data: value!.data },
+      ]);
+      const wire = { [alice]: { balance: "0x5" }, [made(1)]: { code: "0x00" } };
+      const zero = `0x${"00".repeat(20)}`;
+      assert.deepStrictEqual(sent, [
+        // the executor joins what was put on the sender
+        [
+          "eth_call",
+          { from: alice, to: alice, data: packed },
+          "0x121eac0",
+          { ...wire, [alice]: { balance: "0x5", code: runtime } },
+        ],
+        [
+          "eth_simulateV1",
+          {
+            blockStateCalls: [
+              {
+                stateOverrides: wire,
+                calls: [
+                  { from: alice, to: made(1), data: set!.data, value: "0x0" },
+                  { from: alice, to: made(1), data: value!.data, value: "0x0" },
+                ],
+              },
+            ],
+          },
+          "0x121eac0",
+        ],
+        // no option: the zero address, at the latest block, on the state of the chain
+        [
+          "eth_call",
+          { from: zero, to: zero, data: packed },
+          "latest",
+          { [zero]: { code: runtime } },
+        ],
+      ]);
+    }),
+  );
+
+  it("places the executor on the sender, next to what was put there", () => {
+    assert.deepStrictEqual(withExecutor(alice), { [alice]: { code: runtime } });
+    const stateOverride = {
+      [alice]: { balance: 1n, nonce: 2, stateDiff: { "0x1": "0x2" }, code: "0x00" },
+      [bob]: { code: "0x00" },
+    } as const;
+    assert.deepStrictEqual(withExecutor(alice, stateOverride), {
+      [alice]: { balance: 1n, nonce: 2, stateDiff: { "0x1": "0x2" }, code: runtime },
+      [bob]: { code: "0x00" },
+    });
+    // and what was given is not changed
+    assert.strictEqual(stateOverride[alice]?.code, "0x00");
+  });
+});
