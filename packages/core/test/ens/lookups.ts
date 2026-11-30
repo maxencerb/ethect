@@ -4,16 +4,13 @@ import { Ens } from "../../src/ens.ts";
 
 /** A lookup as a recording names it: which function, and with what. */
 export type Lookup =
-  | { readonly lookup: "address"; readonly args: readonly [string, { coinType: number }?] }
-  | { readonly lookup: "name"; readonly args: readonly [string, { coinType: number }?] }
+  | { readonly lookup: "address"; readonly args: readonly [string, { chainId: number }?] }
+  | { readonly lookup: "name"; readonly args: readonly [string, { chainId: number }?] }
   | { readonly lookup: "text"; readonly args: readonly [string, string] }
   | { readonly lookup: "avatar"; readonly args: readonly [string] };
 
 /** What a lookup gave: the answer, `null` for none, or the failure it ended with. */
 export type Answer = string | null | { readonly failed: string; readonly reason?: string };
-
-/** The coin type of an EVM chain (ENSIP-11). */
-export const coinTypeOf = (chainId: number): number => 0x80000000 + chainId;
 
 /**
  * The lookups recorded on mainnet, each under the name of its file in
@@ -32,15 +29,10 @@ export const lookups: { readonly [file: string]: Lookup } = {
   "address-subname": { lookup: "address", args: ["ricmoo.firefly.eth"] },
   "address-no-resolver": { lookup: "address", args: ["thisnamedoesnotexist-xyz12345.eth"] },
   "address-no-record": { lookup: "address", args: ["dao.eth"] },
-  "address-coin-type-eth": { lookup: "address", args: ["vitalik.eth", { coinType: 60 }] },
-  "address-coin-type-base": {
-    lookup: "address",
-    args: ["jesse.base.eth", { coinType: coinTypeOf(8453) }],
-  },
-  "address-coin-type-none": {
-    lookup: "address",
-    args: ["vitalik.eth", { coinType: coinTypeOf(10) }],
-  },
+  // the address on a chain: Ethereum, Base, and Optimism where the name has none
+  "address-on-ethereum": { lookup: "address", args: ["vitalik.eth", { chainId: 1 }] },
+  "address-on-base": { lookup: "address", args: ["jesse.base.eth", { chainId: 8453 }] },
+  "address-on-optimism": { lookup: "address", args: ["vitalik.eth", { chainId: 10 }] },
   // offchain names: the resolver names a gateway
   "address-offchain": { lookup: "address", args: ["jesse.base.eth"] },
   "address-offchain-example": { lookup: "address", args: ["1.offchainexample.eth"] },
@@ -61,7 +53,7 @@ export const lookups: { readonly [file: string]: Lookup } = {
   },
   "name-on-base": {
     lookup: "name",
-    args: ["0x2211d1d0020daea8039e46cf1367962070d77da9", { coinType: coinTypeOf(8453) }],
+    args: ["0x2211d1d0020daea8039e46cf1367962070d77da9", { chainId: 8453 }],
   },
   // text records
   text: { lookup: "text", args: ["vitalik.eth", "url"] },

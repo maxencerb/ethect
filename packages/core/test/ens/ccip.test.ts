@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Redacted } from "effect";
-import { HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -43,7 +43,10 @@ const responseOf = (request: Call.Request): Hex.Hex =>
   decodeAbiParameters([{ type: "bytes" }, { type: "bytes" }], `0x${request.data.slice(10)}`)[0];
 
 /** Names whose first read asks for a lookup, and whose callback returns what the gateway answered. */
-const names = (first: ReturnType<typeof lookup>, http: FakeHttp.FakeHttp) =>
+const names = (
+  first: ReturnType<typeof lookup>,
+  http: NonNullable<Parameters<typeof Names.make>[0]["http"]>,
+) =>
   Names.make({
     http,
     answer: (request, index) => (index === 0 ? first : Names.resolved(responseOf(request))),
@@ -146,6 +149,47 @@ describe("an offchain lookup", () => {
       const [ours, theirs] = http.requests;
       assert.deepStrictEqual(ours!.headers, {});
       assert.containsAllKeys(theirs!.headers, ["traceparent", "b3"]);
+    }),
+  );
+});
+
+describe("a redirect", () => {
+  /** A `fetch` whose server answers every request with a redirect, as the platform's handles one. */
+  const redirecting = (asked: Array<RequestInit>) =>
+    Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
+      asked.push(init);
+      if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+      // followed: this is what the server it was sent to answers
+      return FakeHttp.json({ data: text("from elsewhere") });
+    });
+
+  it.effect("is followed by the fetch client as it is, wherever the gateway sends it", () =>
+    Effect.gen(function* () {
+      const asked: Array<RequestInit> = [];
+      const http = { layer: FetchHttpClient.layer.pipe(Layer.provide(redirecting(asked))) };
+      const ens = names(lookup(["https://gateway.test/{data}"]), http);
+      const found = yield* Effect.provide(Ens.text("a.eth", "url"), ens.layer);
+      assert.deepStrictEqual(found, Option.some("from elsewhere"));
+      assert.strictEqual(asked[0]!.redirect, undefined);
+    }),
+  );
+
+  it.effect("fails the request with the client the page shows for a server: the lookup fails", () =>
+    Effect.gen(function* () {
+      const asked: Array<RequestInit> = [];
+      // the two lines of `reference/ens`: a fetch client that does not follow redirects
+      const Client = FetchHttpClient.layer.pipe(
+        Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+      );
+      const http = { layer: Client.pipe(Layer.provide(redirecting(asked))) };
+      const ens = names(lookup(["https://gateway.test/{data}"]), http);
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      assert.strictEqual(asked[0]!.redirect, "error");
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached",
+      );
     }),
   );
 });

@@ -66,7 +66,7 @@ export const resolve = Fn.view<[name: _, data: _, gateways: _]>()("resolveWithGa
   errors,
 });
 
-/** The primary name of an address for a coin type, checked to resolve back to it. */
+/** The primary name of an address on the chain of a coin type, checked to resolve back to it. */
 export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("reverseWithGateways", {
   inputs: [Abi.bytes, Abi.uint256, Abi.array(Abi.string)],
   outputs: { name: Abi.string, resolver: Abi.address, reverseResolver: Abi.address },
@@ -76,7 +76,7 @@ export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("revers
 /** A resolver's address record, for Ethereum. */
 export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], output: Abi.address });
 
-/** A resolver's address record for a coin type (ENSIP-9): the address as that chain writes it. */
+/** A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain writes it. */
 export const addrOf = Fn.view<[node: _, coinType: _]>()("addr", {
   inputs: [Abi.bytes32, Abi.uint256],
   output: Abi.bytes,

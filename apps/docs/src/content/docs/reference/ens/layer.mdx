@@ -67,6 +67,30 @@ const Names = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
+### On a server
+
+A gateway of an [offchain name](/reference/ens/#offchain-names) is a server the owner of a name
+chose, and it can answer with a redirect to anywhere. Give the names a client that does not
+follow one when your program resolves names someone else typed.
+
+```ts {6,7,12}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const Client = FetchHttpClient.layer.pipe(
+  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+);
+
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Client),
+);
+```
+
+See [redirects](/reference/ens/#on-a-server-redirects). In a browser there is nothing to do.
+
 ### Another resolver
 
 `resolver` replaces the Universal Resolver: for a chain that has one of its own, or for a test
@@ -109,7 +133,8 @@ const Names = Ens.layer({
 
 A layer that provides [the service](/reference/ens/#the-service). It needs a
 [`Transport`](/reference/transport/), which becomes the transport of the names, and Effect's
-`HttpClient`. It cannot fail to be built.
+`HttpClient`, which the gateways of offchain names and the metadata of NFT avatars are asked
+with. It cannot fail to be built.
 
 ## Parameters
 
@@ -135,6 +160,9 @@ named by the name's resolver.
 - **Nothing is sent when the layer is built.** The first request is the first lookup.
 - **The transport is kept.** Every lookup reads on the transport the layer was given, wherever
   it is called from. `Transport.on` and the transport of your program do not change it.
+- **The client is kept, and it is yours.** What it adds to a request, it adds for a gateway.
+  Whether it follows a redirect is its own rule: on a server, give one that
+  [does not](#on-a-server).
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
   lookups followed on top of it. Provide another to the layer to change how its reads reach

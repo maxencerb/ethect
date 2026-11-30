@@ -35,13 +35,15 @@ expectType<Same<ReturnType<typeof Ens.name>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.avatar>, Lookup<string>>>();
 
-export const onBase = Ens.address("jesse.base.eth", { coinType: 0x80000000 + 8453 });
-export const primaryOnBase = Ens.name(user, { coinType: 0x80000000 + 8453 });
+export const onBase = Ens.address("jesse.base.eth", { chainId: 8453 });
+export const primaryOnBase = Ens.name(user, { chainId: 8453 });
 
 // @ts-expect-error a name is not an address: `Ens.name` takes what `Ens.address` gives
 Ens.name("vitalik.eth");
-// @ts-expect-error a coin type is a number
-Ens.address("vitalik.eth", { coinType: 60n });
+// @ts-expect-error the chain is asked for by its id: no coin type is written
+Ens.address("vitalik.eth", { coinType: 60 });
+// @ts-expect-error a chain id is a number
+Ens.name(user, { chainId: 8453n });
 // @ts-expect-error the gateways are for IPFS and Arweave
 Ens.layer({ gateways: { swarm: "https://swarm.example" } });
 

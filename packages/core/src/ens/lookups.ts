@@ -47,17 +47,19 @@ const normalized = (name: string): Effect.Effect<string, EnsError> =>
 /** The coin type of Ethereum (SLIP-44). */
 const ETH = 60;
 
-/** Where the coin types of EVM chains start: `0x80000000 | chainId` (ENSIP-11). */
+/** Where the coin types of the other EVM chains start: `0x80000000 + chainId` (ENSIP-11). */
 const EVM = 0x80000000;
 
-/** A coin type whose addresses are twenty bytes: Ethereum's, or an EVM chain's. */
-const evm = (coinType: number): Effect.Effect<bigint, EnsError> =>
-  coinType === ETH || (Number.isInteger(coinType) && coinType >= EVM && coinType < 2 * EVM)
-    ? Effect.succeed(BigInt(coinType))
+/**
+ * The coin type a resolver knows a chain by: 60 for Ethereum, and
+ * `0x80000000 + chainId` for any other EVM chain. A chain id is a whole number
+ * below 2^31: what is not one is no chain, and nothing is asked about it.
+ */
+const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
+  Number.isInteger(chainId) && chainId >= 0 && chainId < EVM
+    ? Effect.succeed(BigInt(chainId === 1 ? ETH : EVM + chainId))
     : Effect.fail(
-        invalidName(
-          `Coin type ${coinType} is not an EVM chain's: only 60 (Ethereum) and 0x80000000 + a chain id have an address`,
-        ),
+        resolver(`${chainId} is not a chain id: one is a whole number from 0 to ${EVM - 1}`),
       );
 
 /**
@@ -71,9 +73,8 @@ const record = (
 ): Lookup<Hex.Hex> =>
   Effect.gen(function* () {
     const normal = yield* normalized(name);
-    const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) =>
-      invalidName(message),
-    );
+    // what is asked of the resolver does not encode: a key that is no text
+    const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
     const resolve = Resolver.resolve.at(universal)(dnsEncoded(normal), data, [
       Resolver.LOCAL_BATCH,
     ]);
@@ -104,7 +105,7 @@ const bareAddress = (data: Hex.Hex): Hex.Hex | undefined => {
     : undefined;
 };
 
-/** The address of a coin type's record: its twenty bytes. */
+/** The address of a chain's record: its twenty bytes. */
 const addressOf = (data: Hex.Hex) =>
   Effect.catchTag(decoded(Resolver.addrOf, data), "EnsError", (failure) => {
     const bare = bareAddress(data);
@@ -122,13 +123,14 @@ const addressOf = (data: Hex.Hex) =>
 
 /**
  * The address a name points to: `addr(node)`, or `addr(node, coinType)` for
- * the address on another EVM chain. None when the record is empty or zero.
+ * its address on the chain asked for. None when the record is empty or zero.
  */
 export const address =
   (ens: Resolving) =>
-  (name: string, options?: { readonly coinType?: number }): Lookup<Address.Address> =>
+  (name: string, options?: { readonly chainId?: number }): Lookup<Address.Address> =>
     Effect.gen(function* () {
-      const coinType = options?.coinType === undefined ? undefined : yield* evm(options.coinType);
+      const chainId = options?.chainId;
+      const coinType = chainId === undefined ? undefined : yield* coinTypeOf(chainId);
       const answer = yield* record(ens, name, (node) =>
         coinType === undefined
           ? Fn.encodeInput(Resolver.addr, node)
@@ -142,15 +144,16 @@ export const address =
     });
 
 /**
- * The primary name of an address. The Universal Resolver checks that the name
- * resolves back to the address. A name that is not in normalised form is no
+ * The primary name of an address, on Ethereum or on the chain asked for. The
+ * Universal Resolver checks that the name resolves back to the address. A name that is not in normalised form is no
  * answer either: it only looks like the name it would normalise to.
  */
 export const name =
   (ens: Resolving) =>
-  (address: Address.Address, options?: { readonly coinType?: number }): Lookup<string> =>
+  (address: Address.Address, options?: { readonly chainId?: number }): Lookup<string> =>
     Effect.gen(function* () {
-      const coinType = yield* evm(options?.coinType ?? ETH);
+      // without a chain, the primary name is the one on Ethereum
+      const coinType = yield* coinTypeOf(options?.chainId ?? 1);
       const reverse = Resolver.reverse.at(ens.resolver)(address, coinType, [Resolver.LOCAL_BATCH]);
       const answer = yield* answered(ens.read(reverse));
       return Option.filter(

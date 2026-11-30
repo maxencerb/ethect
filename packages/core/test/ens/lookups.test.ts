@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
 import { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
-import { namehash, packetToBytes } from "viem/ens";
+import { namehash, packetToBytes, toCoinType } from "viem/ens";
 import { bytesToHex } from "viem";
 import { type Address, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
@@ -158,12 +158,9 @@ describe("no answer is none", () => {
       const answers = {
         "the resolver returned nothing": [Ens.address("a.eth"), Names.resolved("0x")],
         "the zero address": [Ens.address("a.eth"), Names.resolved(address(`0x${"00".repeat(20)}`))],
-        "no bytes for a coin type": [
-          Ens.address("a.eth", { coinType: 60 }),
-          Names.resolved(bytes("0x")),
-        ],
-        "zero bytes for a coin type": [
-          Ens.address("a.eth", { coinType: 60 }),
+        "no bytes for a chain": [Ens.address("a.eth", { chainId: 1 }), Names.resolved(bytes("0x"))],
+        "zero bytes for a chain": [
+          Ens.address("a.eth", { chainId: 1 }),
           Names.resolved(bytes(`0x${"00".repeat(20)}`)),
         ],
         "an empty text": [Ens.text("a.eth", "url"), Names.resolved(text(""))],
@@ -186,29 +183,68 @@ describe("no answer is none", () => {
   );
 });
 
-describe("a coin type", () => {
-  const base = 0x80000000 + 8453;
+describe("a chain", () => {
+  const BASE = 8453;
+  /** The call of a resolver a lookup asks for on a chain, given the coin type viem computes for it. */
+  const recordOn = (chainId: number) =>
+    encodeFunctionData({
+      abi: resolverAbi,
+      functionName: "addr",
+      args: [namehash("a.eth"), toCoinType(chainId)],
+    });
 
   it.effect("asks for addr(node, coinType), and reads the twenty bytes it answers", () =>
     Effect.gen(function* () {
-      const { result, requests } = yield* lookup(Ens.address("a.eth", { coinType: base }), () =>
+      const { result, requests } = yield* lookup(Ens.address("a.eth", { chainId: BASE }), () =>
         Names.resolved(bytes(VITALIK)),
       );
       assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
-      const record = encodeFunctionData({
-        abi: resolverAbi,
-        functionName: "addr",
-        args: [namehash("a.eth"), BigInt(base)],
-      });
-      assert.isTrue(requests[0]!.data.includes(record.slice(2)));
+      assert.isTrue(requests[0]!.data.includes(recordOn(BASE).slice(2)));
     }),
+  );
+
+  it.effect(
+    "is known to a resolver by its coin type: 60 for Ethereum, 0x80000000 + its id for any other",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(toCoinType(1), 60n);
+        assert.strictEqual(toCoinType(BASE), BigInt(0x80000000 + BASE));
+        // every chain id there is, at its edges and in between, as viem's `toCoinType` has it
+        for (const chainId of [0, 1, 2, 10, 137, BASE, 42_161, 11_155_111, 2 ** 31 - 1]) {
+          const { requests } = yield* lookup(Ens.address("a.eth", { chainId }), () =>
+            Names.resolved(bytes(VITALIK)),
+          );
+          assert.isTrue(requests[0]!.data.includes(recordOn(chainId).slice(2)), `chain ${chainId}`);
+        }
+      }),
+  );
+
+  it.effect(
+    "without one, the address is asked for with addr(node), and the name for Ethereum",
+    () =>
+      Effect.gen(function* () {
+        const plain = encodeFunctionData({
+          abi: resolverAbi,
+          functionName: "addr",
+          args: [namehash("a.eth")],
+        });
+        const asked = yield* lookup(Ens.address("a.eth"), () => Names.resolved(address(VITALIK)));
+        assert.isTrue(asked.requests[0]!.data.includes(plain.slice(2)));
+        // the same primary name is asked for with no chain and with chain 1
+        const reverse = (options?: { chainId: number }) =>
+          Effect.map(
+            lookup(Ens.name(VITALIK, options), () => Names.reversed("vitalik.eth")),
+            ({ requests }) => requests[0]!.data,
+          );
+        assert.strictEqual(yield* reverse(), yield* reverse({ chainId: 1 }));
+      }),
   );
 
   it.effect("reads an address answered bare: twenty bytes, or a word", () =>
     Effect.gen(function* () {
       const word = address(VITALIK);
       for (const answer of [VITALIK, word, word.toUpperCase().replace("0X", "0x") as Hex.Hex]) {
-        const { result } = yield* lookup(Ens.address("a.eth", { coinType: base }), () =>
+        const { result } = yield* lookup(Ens.address("a.eth", { chainId: BASE }), () =>
           Names.resolved(answer),
         );
         assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
@@ -218,30 +254,33 @@ describe("a coin type", () => {
 
   it.effect("is of the primary name too", () =>
     Effect.gen(function* () {
-      const { requests } = yield* lookup(Ens.name(VITALIK, { coinType: base }), () =>
+      const { requests } = yield* lookup(Ens.name(VITALIK, { chainId: BASE }), () =>
         Names.reversed("vitalik.eth"),
       );
       const data = encodeFunctionData({
         abi: Names.universal,
         functionName: "reverseWithGateways",
-        args: [VITALIK, BigInt(base), ["x-batch-gateway:true"]],
+        args: [VITALIK, toCoinType(BASE), ["x-batch-gateway:true"]],
       });
       assert.strictEqual(requests[0]!.data, data);
     }),
   );
 
-  it.effect("that is not an EVM chain's is refused, and nothing is read", () =>
+  it.effect("that is no chain id is refused by its name, and nothing is read", () =>
     Effect.gen(function* () {
-      for (const coinType of [0, 61, 501, -1, 1.5, 0x7fffffff, 2 ** 32, Number.NaN]) {
-        for (const effect of [
-          Ens.address("a.eth", { coinType }),
-          Ens.name(VITALIK, { coinType }),
-        ]) {
+      for (const chainId of [-1, 1.5, 2 ** 31, 2 ** 32, Number.NaN, Number.POSITIVE_INFINITY]) {
+        for (const effect of [Ens.address("a.eth", { chainId }), Ens.name(VITALIK, { chainId })]) {
           const { result, requests } = yield* lookup(effect, () => Effect.die("nothing is read"));
           assert.strictEqual(result._tag, "Failure");
-          const error = (result as { failure: Ens.Error }).failure;
-          assert.strictEqual(error.reason, "InvalidName");
-          assert.match(error.message, /^Coin type .* is not an EVM chain's/);
+          const { _tag, reason, message } = (result as { failure: Ens.Error }).failure;
+          assert.deepStrictEqual(
+            { _tag, reason, message },
+            {
+              _tag: "EnsError",
+              reason: "Resolver",
+              message: `${chainId} is not a chain id: one is a whole number from 0 to 2147483647`,
+            },
+          );
           assert.deepStrictEqual(requests, []);
         }
       }
@@ -267,6 +306,19 @@ describe("what cannot be asked, and what misbehaves", () => {
         );
         assert.deepStrictEqual(requests, []);
       }
+    }),
+  );
+
+  it.effect("a key that is no text cannot be asked for: nothing is read", () =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(Ens.text("a.eth", 5 as never), () =>
+        Effect.die("nothing is read"),
+      );
+      assert.strictEqual(result._tag, "Failure");
+      const error = (result as { failure: Ens.Error }).failure;
+      assert.strictEqual(error.reason, "Resolver");
+      assert.match(error.message, /^text: Cannot encode string/);
+      assert.deepStrictEqual(requests, []);
     }),
   );
 
@@ -311,8 +363,8 @@ describe("what cannot be asked, and what misbehaves", () => {
       const cases = [
         // an address record that is one byte
         [Ens.address("a.eth"), Names.resolved("0x01")],
-        // twenty-one bytes for a coin type whose addresses are twenty
-        [Ens.address("a.eth", { coinType: 60 }), Names.resolved(bytes(`0x${"11".repeat(21)}`))],
+        // twenty-one bytes for a chain whose addresses are twenty
+        [Ens.address("a.eth", { chainId: 1 }), Names.resolved(bytes(`0x${"11".repeat(21)}`))],
         // a text record that is not ABI text
         [Ens.text("a.eth", "url"), Names.resolved("0x01")],
         // an answer of the Universal Resolver itself that does not decode

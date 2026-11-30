@@ -76,6 +76,7 @@ A lookup gives an `Option`. `EnsError` is for what went wrong, never for what is
 | a gateway of an offchain name refuses the lookup, with a 4xx | `Option.none` |
 | the primary name of an address does not point back to it | `Option.none` |
 | the name does not normalise | `EnsError`, `"InvalidName"` |
+| the chain asked for is no chain id | `EnsError`, `"Resolver"` |
 | a gateway of an offchain name does not answer | `EnsError`, `"Gateway"` |
 | the Universal Resolver reverts, or an answer does not decode | `EnsError`, `"Resolver"` |
 | the node does not answer | [`TransportError`](/reference/errors/transport-error/) or [`RpcError`](/reference/errors/rpc-error/) |
@@ -107,9 +108,10 @@ const recipient = (typed: string) =>
 
 | `reason` | When | `message` |
 | --- | --- | --- |
-| `"InvalidName"` | the name does not normalise, or a coin type is not an EVM chain's | the reason ENSIP-15 gives, or which coin types are taken |
+| `"InvalidName"` | the name does not normalise | `Not a valid name: `, then the reason ENSIP-15 gives |
 | `"Gateway"` | a server an offchain name sent the lookup to did not answer | which gateway, and what it did |
 | `"Resolver"` | a contract reverted where it may not, answered what does not decode, or asked for a lookup it may not ask for | what it did |
+| `"Resolver"` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id | what was given |
 
 ## Offchain names
 
@@ -149,9 +151,36 @@ And it is bounded:
 - **A refusal is an answer.** The Universal Resolver is told, and says the name has no record:
   the lookup gives none. A gateway that did not answer at all fails the lookup, with which
   gateway and why.
-- **A redirect is followed or not by the `HttpClient` you give.** With `FetchHttpClient`, it is.
 - **The client you give is the one the gateways are asked with.** Give the names a plain one: a
   client that adds a key to every request for your node's sake would add it for the gateways.
+
+### On a server: redirects
+
+The `https` bound is on the URL a resolver names. A gateway can answer that request with a
+redirect to anywhere, an address of your own network included, and whether it is followed is
+up to the `HttpClient` you give: `FetchHttpClient` follows it. A program that resolves names
+someone else typed, on a server, gives the names a client that does not:
+
+```ts {6,7}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const Client = FetchHttpClient.layer.pipe(
+  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+);
+
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Client),
+);
+```
+
+A gateway that redirects then gives no answer, as one that is down: the next is asked, and the
+lookup fails with an `EnsError` `"Gateway"` when none answers. A client that refuses private
+addresses does the same job, and lets a redirect to a public address through. In a browser
+the page's own rules apply, and there is nothing to do.
 
 ## What your bundle holds
 

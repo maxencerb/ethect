@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";
-import { normalize } from "viem/ens";
+import { normalize, toCoinType } from "viem/ens";
 import { Call, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -27,8 +27,9 @@ const client = createPublicClient({ chain: mainnet, transport: http(url) });
 
 /** The same lookup through viem, which is given the name normalised. An avatar is not compared: viem asks its URL first. */
 const viemAnswer = ({ lookup, args }: Exclude<Lookup, { lookup: "avatar" }>): Promise<Answer> => {
-  const coinType = (options?: { coinType: number }) =>
-    options === undefined ? {} : { coinType: BigInt(options.coinType) };
+  // viem takes a coin type: the one of the chain, as its own `toCoinType` gives it
+  const coinType = (options?: { chainId: number }) =>
+    options === undefined ? {} : { coinType: toCoinType(options.chainId) };
   switch (lookup) {
     case "address":
       return client

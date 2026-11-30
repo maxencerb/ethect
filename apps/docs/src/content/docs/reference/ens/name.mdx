@@ -33,8 +33,7 @@ The examples below leave the layer out: see [`Ens.layer`](/reference/ens/layer/)
 ### The name on another chain
 
 An account can have a primary name per chain
-([ENSIP-19](https://docs.ens.domains/ensip/19)). `coinType` asks for the one of an EVM chain:
-`0x80000000 + chainId`.
+([ENSIP-19](https://docs.ens.domains/ensip/19)). `chainId` asks for the one on an EVM chain.
 
 ```ts {6}
 import { type Address } from "@ethect/core";
@@ -42,7 +41,7 @@ import { Ens } from "@ethect/core/ens";
 
 const BASE = 8453;
 
-const onBase = (user: Address.Address) => Ens.name(user, { coinType: 0x80000000 + BASE });
+const onBase = (user: Address.Address) => Ens.name(user, { chainId: BASE });
 ```
 
 ### Many accounts
@@ -73,13 +72,14 @@ The name, normalised, or `Option.none` when the address has no primary name that
 The account. A name is not taken here: [`Ens.address`](/reference/ens/address/) gives the
 address of one.
 
-### options.coinType (optional)
+### options.chainId (optional)
 
 - **Type:** `number`
-- **Default:** `60`, Ethereum
+- **Default:** `1`, Ethereum
 
-The coin type of an EVM chain: `60`, or `0x80000000 + chainId`. Any other fails with an
-`EnsError`.
+The id of an EVM chain: a whole number from 0 to 2,147,483,647. It is turned into the coin
+type a resolver knows the chain by: `60` for Ethereum, `0x80000000 + chainId` for any other
+([ENSIP-11](https://docs.ens.domains/ensip/11)).
 
 ## Behavior
 
@@ -96,9 +96,9 @@ The coin type of an EVM chain: `60`, or `0x80000000 + chainId`. Any other fails 
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"InvalidName"` | `coinType` is not an EVM chain's: nothing was sent |
 | `EnsError` | `"Gateway"` | a gateway of an offchain name did not answer |
 | `EnsError` | `"Resolver"` | the Universal Resolver reverted, answered what does not decode, or there is no contract at its address |
+| `EnsError` | `"Resolver"` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
@@ -112,6 +112,7 @@ Ens.name(address)
 
 1. Call.Reader   eth_call({ to: UniversalResolver, data }, "latest")
                  data: reverseWithGateways(address, 60, ["x-batch-gateway:true"])
+                 60 is Ethereum's coin type: another chain's is 0x80000000 + chainId
                  the contract reads the primary name, resolves it, and compares
 2. decode        (string name, address resolver, address reverseResolver)   no request
 3. normalise     the name is kept when it is its own normal form            no request

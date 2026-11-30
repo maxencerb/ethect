@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { afterEach, vi } from "vite-plus/test";
 import { createPublicClient, custom, RpcRequestError } from "viem";
 import { mainnet } from "viem/chains";
-import { normalize } from "viem/ens";
+import { normalize, toCoinType } from "viem/ens";
 import { type Answer, answerOf, type Lookup, lookups } from "./lookups.ts";
 import * as Recorded from "./recorded.ts";
 
@@ -69,8 +69,9 @@ const viemAnswer = async (
   client: ReturnType<typeof viem>["client"],
   { lookup, args }: Lookup,
 ): Promise<Answer> => {
-  const coinType = (options?: { coinType: number }) =>
-    options === undefined ? {} : { coinType: BigInt(options.coinType) };
+  // viem takes a coin type: the one of the chain, as its own `toCoinType` gives it
+  const coinType = (options?: { chainId: number }) =>
+    options === undefined ? {} : { coinType: toCoinType(options.chainId) };
   switch (lookup) {
     case "address":
       return client

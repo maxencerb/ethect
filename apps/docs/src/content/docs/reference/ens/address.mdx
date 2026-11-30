@@ -49,20 +49,26 @@ const refused = Ens.address("vitalik .eth").pipe(
 
 ### The address on another chain
 
-A name can hold one address per chain. `coinType` asks for the one of an EVM chain: 60 for
-Ethereum, and `0x80000000 + chainId` for any other
-([ENSIP-11](https://docs.ens.domains/ensip/11)).
+A name can hold one address per chain. `chainId` asks for the one on an EVM chain.
 
 ```ts {5,8}
 import { Ens } from "@ethect/core/ens";
 
 const BASE = 8453;
 
-const onBase = Ens.address("jesse.base.eth", { coinType: 0x80000000 + BASE });
+const onBase = Ens.address("jesse.base.eth", { chainId: BASE });
 
-// Without a coin type, the address is the one for Ethereum.
+// Without a chain, the address is the one on Ethereum.
 const onEthereum = Ens.address("jesse.base.eth");
 ```
+
+You never write a coin type: the chain id is turned into the one a resolver knows the chain
+by ([ENSIP-11](https://docs.ens.domains/ensip/11)).
+
+| `chainId` | The resolver is asked for coin type |
+| --- | --- |
+| `1` | `60`, Ethereum's |
+| any other, such as `8453` | `0x80000000 + chainId` |
 
 ### A name or an address
 
@@ -97,13 +103,13 @@ has none.
 The name, as it was typed. It is normalised by the rules of
 [ENSIP-15](/reference/ens/#a-name-is-normalised-first) before it is hashed.
 
-### options.coinType (optional)
+### options.chainId (optional)
 
 - **Type:** `number`
-- **Default:** none: the address for Ethereum
+- **Default:** none: the address on Ethereum
 
-The coin type of an EVM chain: `60`, or `0x80000000 + chainId`. Any other, such as `0` for
-Bitcoin, fails with an `EnsError`: its addresses are not twenty bytes.
+The id of an EVM chain: a whole number from 0 to 2,147,483,647. Only EVM chains can be asked
+for, since their addresses are the twenty bytes an `Address.Address` is.
 
 ## Behavior
 
@@ -114,8 +120,8 @@ Bitcoin, fails with an `EnsError`: its addresses are not twenty bytes.
   [no answer is not a failure](/reference/ens/#no-answer-is-not-a-failure).
 - **An offchain name resolves the same way**, with one request to its gateway and one more
   `eth_call`. See [offchain names](/reference/ens/#offchain-names).
-- **With `coinType: 60`, the resolver is asked `addr(node, 60)`**, not `addr(node)`. The two
-  are the same record in most resolvers.
+- **With `chainId: 1`, the resolver is asked `addr(node, 60)`**, not `addr(node)`. The two are
+  the same record in most resolvers.
 - **An address a resolver answers bare is read.** `addr(node, coinType)` returns `bytes`. Some
   resolvers answer twenty bytes or one word instead.
 - **The address is not checksummed.** Every `Address.Address` is lowercase:
@@ -126,9 +132,9 @@ Bitcoin, fails with an `EnsError`: its addresses are not twenty bytes.
 | Error | Reason | When |
 | --- | --- | --- |
 | `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
-| `EnsError` | `"InvalidName"` | `coinType` is not an EVM chain's: nothing was sent |
 | `EnsError` | `"Gateway"` | a gateway of an offchain name did not answer |
 | `EnsError` | `"Resolver"` | the record is not an address, the Universal Resolver reverted, or there is no contract at its address |
+| `EnsError` | `"Resolver"` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
@@ -154,7 +160,7 @@ An offchain name: step 3 reverts with OffchainLookup
 | Call | The resolver is asked |
 | --- | --- |
 | `Ens.address(name)` | `addr(bytes32 node)` |
-| `Ens.address(name, { coinType })` | `addr(bytes32 node, uint256 coinType)` |
+| `Ens.address(name, { chainId })` | `addr(bytes32 node, uint256 coinType)`, with the coin type of the chain |
 
 This is the `eth_call` viem's `getEnsAddress` sends for the same name, once normalised.
 Lookups made together are separate reads: a reader that

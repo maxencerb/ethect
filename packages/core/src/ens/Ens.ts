@@ -25,28 +25,28 @@ export class Ens extends Context.Service<
   {
     readonly address: (
       name: string,
-      options?: { readonly coinType?: number },
+      options?: { readonly chainId?: number },
     ) => Lookup<Address.Address>;
     readonly name: (
       address: Address.Address,
-      options?: { readonly coinType?: number },
+      options?: { readonly chainId?: number },
     ) => Lookup<string>;
     readonly text: (name: string, key: string) => Lookup<string>;
     readonly avatar: (name: string) => Lookup<string>;
   }
 >()("@ethect/core/Ens") {}
 
-/** The address a name points to. `coinType` asks for another chain's address. */
+/** The address a name points to. `chainId` asks for its address on another EVM chain (ENSIP-11). */
 export const address = (
   name: string,
-  options?: { readonly coinType?: number },
+  options?: { readonly chainId?: number },
 ): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens> =>
   Ens.use((ens) => ens.address(name, options));
 
-/** The primary name of an address, checked to point back to it. */
+/** The primary name of an address, checked to point back to it. `chainId` asks for its name on another EVM chain. */
 export const name = (
   address: Address.Address,
-  options?: { readonly coinType?: number },
+  options?: { readonly chainId?: number },
 ): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
   Ens.use((ens) => ens.name(address, options));
 

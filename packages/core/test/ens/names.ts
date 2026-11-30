@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import type { HttpClient } from "effect/http";
 import { encodeErrorResult, encodeFunctionResult, parseAbi } from "viem";
 import { type Address, Call, type Hex, type Revert, Transport } from "../../src/index.ts";
 import { unknown } from "../../src/contract/internal/revert.ts";
@@ -55,7 +56,8 @@ export const reverting = (error: Parameters<typeof encodeErrorResult<typeof univ
 export const make = (options: {
   /** What the reader answers each read with. */
   readonly answer: (request: Call.Request, index: number) => Answer;
-  readonly http?: FakeHttp.FakeHttp;
+  /** The client the gateways and the metadata are asked with: a scripted one, or any other. */
+  readonly http?: { readonly layer: Layer.Layer<HttpClient.HttpClient> };
   readonly chainId?: number;
   readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
 }) => {

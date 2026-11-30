@@ -24,9 +24,11 @@ describe("the types of Ens", () => {
     >();
   });
 
-  it("a coin type is an option of an address and of a primary name", () => {
-    expectTypeOf(Ens.address).toBeCallableWith("vitalik.eth", { coinType: 60 });
-    expectTypeOf(Ens.name).toBeCallableWith(user, { coinType: 0x80000000 + 8453 });
+  it("a chain is an option of an address and of a primary name", () => {
+    expectTypeOf(Ens.address).toBeCallableWith("vitalik.eth", { chainId: 1 });
+    expectTypeOf(Ens.name).toBeCallableWith(user, { chainId: 8453 });
+    // @ts-expect-error a coin type is not written: the chain is asked for
+    void Ens.address("vitalik.eth", { coinType: 60 });
     // @ts-expect-error a name is never an address: resolving is a step of its own
     void Ens.name("vitalik.eth");
     // @ts-expect-error a text record has a key
