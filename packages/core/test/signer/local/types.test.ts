@@ -117,10 +117,28 @@ describe("types of the local signers", () => {
       readonly from: Address.Address;
       readonly chainId: number;
     }>();
-    expectTypeOf(Signer.capabilities()).toEqualTypeOf<
-      Effect.Effect<Signer.Capabilities, Signer.Error, Signer.Signer>
+  });
+
+  it("what a signer can do is asked for a chain: the one given, or the transport's", () => {
+    type Answer<R> = Effect.Effect<Signer.Capabilities, Signer.Error, R>;
+    // the chain is said: a signer answers, and nothing else is needed
+    expectTypeOf(Signer.capabilities({ chainId: 1 })).toEqualTypeOf<Answer<Signer.Signer>>();
+    expectTypeOf(Signer.capabilities({ chainId: 1, from: Address.zero })).toEqualTypeOf<
+      Answer<Signer.Signer>
     >();
-    expectTypeOf(Signer.capabilities).toBeCallableWith({ from: Address.zero, chainId: 1 });
+    // the chain is left out: it is the transport's, which is then needed
+    expectTypeOf(Signer.capabilities()).toEqualTypeOf<
+      Answer<Signer.Signer | Transport.Transport>
+    >();
+    expectTypeOf(Signer.capabilities({ from: Address.zero })).toEqualTypeOf<
+      Answer<Signer.Signer | Transport.Transport>
+    >();
+    // with a signer provided, the first is ready to run, and the second still needs its transport
+    const signer = Signer.make(account);
+    const ready: Answer<never> = Signer.capabilities({ chainId: 1 }).pipe(Effect.provide(signer));
+    // @ts-expect-error with no chain and no transport, it does not compile
+    const stuck: Answer<never> = Signer.capabilities().pipe(Effect.provide(signer));
+    void [ready, stuck];
   });
 
   it("how signed bytes go out is a reference: one function, replaced for what is inside", () => {

@@ -15,6 +15,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
+import { unserved } from "./unserved.ts";
 
 type Request = TransactionRequest.TransactionRequest;
 
@@ -43,9 +44,6 @@ export const single = (
   fields.gas === undefined
     ? ask(estimateGas(request(from, call, fields)))
     : Effect.succeed(fields.gas);
-
-/** What a node that has no `eth_simulateV1` answers with. */
-const notServed = new Set(["MethodNotFound", "MethodNotSupported", "UnsupportedMethod"]);
 
 const unsupported = (why: string) =>
   new TxUnsupported({
@@ -81,12 +79,8 @@ const measured = (
 const several = (requests: ReadonlyArray<Request>) =>
   Effect.gen(function* () {
     const [block] = yield* ask(simulateV1({ blockStateCalls: [{ calls: requests }] })).pipe(
-      Effect.catchTag("RpcError", (error) =>
-        Effect.fail(
-          notServed.has(error.reason._tag)
-            ? unsupported(`the node does not serve it (${error.message})`)
-            : error,
-        ),
+      Effect.mapError((error) =>
+        unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
       ),
     );
     if (block?.calls.length !== requests.length) {

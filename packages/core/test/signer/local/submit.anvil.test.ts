@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult } from "viem";
-import { Signer, type Tx } from "../../../src/index.ts";
+import { RpcError, Signer, Transport, type Tx } from "../../../src/index.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import * as Probe from "../../fixtures/contracts/Probe.ts";
 import { anvil } from "../../harness/anvil.ts";
@@ -117,6 +117,49 @@ anvil("a local signer sends", (it) => {
       const [second] = yield* transactions(tight);
       assert.strictEqual(second!.maxFeePerGas, cap);
       assert.strictEqual(second!.maxPriorityFeePerGas, cap);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a tip from the gas price, when the node has no eth_maxPriorityFeePerGas", () =>
+    Effect.gen(function* () {
+      /** The node, with one method answered as the test says. */
+      const answering = (method: string, answer: Effect.Effect<unknown, Transport.Error>) =>
+        Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (asked, params) => (asked === method ? answer : inner.request(asked, params)),
+          }),
+        );
+      const missing = Refusing.over({ methods: ["eth_maxPriorityFeePerGas"] });
+      const baseFee = Effect.map(
+        Eth.getBlockByNumber("latest", false),
+        (block) => block!.baseFeePerGas!,
+      );
+
+      // what the node asks above the base fee is the tip
+      const [base, price] = yield* Effect.all([baseFee, Eth.gasPrice()]);
+      const counter = Counting.make();
+      const first = yield* sent(alice.address, [pay(bob.address)]).pipe(counter.provide, missing);
+      const [fallen] = yield* transactions(first);
+      assert.isAbove(Number(price - base), 0);
+      assert.strictEqual(fallen!.maxPriorityFeePerGas, price - base);
+      assert.strictEqual(fallen!.maxFeePerGas, 2n * base + (price - base));
+      assert.strictEqual(counter.count("eth_maxPriorityFeePerGas"), 1);
+      assert.strictEqual(counter.count("eth_gasPrice"), 1);
+      yield* receipts(first);
+
+      // a gas price under the base fee is no tip, not a tip below zero
+      const cheap = answering("eth_gasPrice", Effect.succeed("0x1"));
+      const lower = yield* baseFee;
+      const second = yield* sent(alice.address, [pay(bob.address)]).pipe(missing, cheap);
+      const [floored] = yield* transactions(second);
+      assert.strictEqual(floored!.maxPriorityFeePerGas, 0n);
+      assert.strictEqual(floored!.maxFeePerGas, 2n * lower);
+
+      // a method that is there and fails is a failure: nothing is guessed in its place
+      const failure = RpcError.fromWire({ code: -32000, message: "no tip today" });
+      const broken = answering("eth_maxPriorityFeePerGas", Effect.fail(failure));
+      const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)])).pipe(broken);
+      assert.strictEqual(error, failure);
     }).pipe(Effect.provide(Alice)),
   );
 

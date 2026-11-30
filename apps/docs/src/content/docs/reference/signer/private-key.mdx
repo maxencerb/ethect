@@ -173,6 +173,7 @@ submit({ calls, from, chainId, transaction })
   the fees, unless set              one estimate for all the calls
     eth_getBlockByNumber("latest")    its base fee. None: eth_gasPrice, and a legacy transaction
     eth_maxPriorityFeePerGas          the tip. The cap is twice the base fee plus the tip
+      a node without that method      eth_gasPrice less the base fee, and never less than zero
   the gas, unless set
     one call      eth_estimateGas
     several       eth_simulateV1 of the sequence: what each call used, and half as much again

@@ -8,6 +8,7 @@ import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { gasPrice, maxPriorityFeePerGas } from "../../rpc/namespaces/eth/fees.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { unserved } from "./unserved.ts";
 
 /** The fields that price a transaction. */
 export type Fees = Pick<Tx.Fields, "gasPrice" | "maxFeePerGas" | "maxPriorityFeePerGas">;
@@ -20,17 +21,26 @@ export interface Market {
   readonly price: Asked<bigint>;
   /** The base fee of the latest block. None on a chain without EIP-1559. */
   readonly base: Asked<bigint | undefined>;
-  /** `eth_maxPriorityFeePerGas`. */
+  /**
+   * `eth_maxPriorityFeePerGas`. A node that does not have the method is asked
+   * its gas price instead: what it suggests above the base fee is the tip.
+   */
   readonly tip: Asked<bigint>;
 }
 
 /** The suggestions of the node in context, none of them asked yet. */
-export const market: Effect.Effect<Market> = Effect.all({
-  price: Effect.cached(ask(gasPrice())),
-  base: Effect.cached(
+export const market: Effect.Effect<Market> = Effect.gen(function* () {
+  const price = yield* Effect.cached(ask(gasPrice()));
+  const base = yield* Effect.cached(
     Effect.map(ask(getBlockByNumber("latest", false)), (block) => block?.baseFeePerGas),
-  ),
-  tip: Effect.cached(ask(maxPriorityFeePerGas())),
+  );
+  const aboveBase = Effect.zipWith(price, base, (price, base = 0n) =>
+    price > base ? price - base : 0n,
+  );
+  const tip = yield* Effect.cached(
+    Effect.catchIf(ask(maxPriorityFeePerGas()), unserved, () => aboveBase),
+  );
+  return { price, base, tip };
 });
 
 /**

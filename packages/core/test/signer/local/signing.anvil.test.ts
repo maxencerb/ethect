@@ -5,7 +5,16 @@ import * as Message from "../../../src/crypto/Message.ts";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
 import * as Transaction from "../../../src/crypto/Transaction.ts";
-import { type Address, type Call, Hex, Signer, type Tx } from "../../../src/index.ts";
+import {
+  type Address,
+  type Call,
+  Hex,
+  RpcError,
+  Signer,
+  Transport,
+  TransportError,
+  type Tx,
+} from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { accounts, compact, mirrored, ok } from "../../crypto/keys.ts";
 import * as Fixtures from "../../crypto/typedData.fixtures.ts";
@@ -107,13 +116,49 @@ describe("a local signer signs", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect("and says what it can do, on the chain it is told", () =>
+  it.effect("and says what it can do, on the chain it is told: no transport is needed", () =>
     Effect.gen(function* () {
       const expected = { atomic: "unsupported", unattended: true, all: {} };
       assert.deepStrictEqual(yield* Signer.capabilities({ chainId: 1 }), expected);
-      // no chain given, and no transport to say it
-      const error = yield* Effect.flip(Signer.capabilities());
-      assert.strictEqual(error.reason, "UnknownChain");
+      const mine = { from: alice.address, chainId: 8453 };
+      assert.deepStrictEqual(yield* Signer.capabilities(mine), expected);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("or on the chain of the transport, which then has to say it", () =>
+    Effect.gen(function* () {
+      const asked: Array<number> = [];
+      const recording = Signer.Signer.of({
+        ...(yield* Signer.Signer),
+        capabilities: (_account, chainId) =>
+          Effect.sync(() => {
+            asked.push(chainId);
+            return { atomic: "supported", unattended: false, all: {} };
+          }),
+      });
+      const onChain = (answer: Effect.Effect<unknown, Transport.Error>) =>
+        Signer.capabilities().pipe(
+          Effect.provideService(Signer.Signer, recording),
+          Effect.provideService(Transport.Transport, { request: () => answer }),
+        );
+      assert.strictEqual((yield* onChain(Effect.succeed("0x2105"))).atomic, "supported");
+      assert.deepStrictEqual(asked, [8453]);
+
+      // a node that cannot say its chain is a signer that cannot answer
+      const away = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The node could not be reached",
+      });
+      const unreachable = yield* Effect.flip(onChain(Effect.fail(away)));
+      assert.deepStrictEqual(
+        [unreachable._tag, unreachable.reason, unreachable.message],
+        ["SignerError", "Disconnected", "The node could not be reached"],
+      );
+      const refusal = RpcError.fromWire({ code: -32000, message: "no chain today" });
+      const refused = yield* Effect.flip(onChain(Effect.fail(refusal)));
+      assert.strictEqual(refused.reason, "Unknown");
+      assert.strictEqual(refused.cause, refusal);
+      assert.deepStrictEqual(asked, [8453]);
     }).pipe(Effect.provide(Alice)),
   );
 });

@@ -68,9 +68,34 @@ const describe = Effect.gen(function* () {
 });
 ```
 
+### The chain
+
+A signer answers for a chain. Say it, and nothing but a signer is needed. Leave it out, and
+the chain is the one of the [`Transport`](/reference/transport/chains/#chainid) in context,
+which the effect then needs: with no chain and no transport, the program does not compile.
+
+```ts {6,8,12-13}
+import { Effect } from "effect";
+import { Signer, Transport } from "@ethect/core";
+
+const both = Effect.gen(function* () {
+  // the chain is said: no transport is needed
+  const onBase = yield* Signer.capabilities({ chainId: 8453 });
+  // the chain of the part of the program this runs in
+  const here = yield* Signer.capabilities().pipe(Transport.on(1));
+  return { onBase, here };
+});
+
+// Effect<Signer.Capabilities, Signer.Error, Signer.Signer | Transport.Transport>
+const needsItsChain = Signer.capabilities();
+```
+
 ### Returns
 
-`Effect<Signer.Capabilities, Signer.Error, Signer.Signer>`
+| Called with | Returns |
+| --- | --- |
+| `{ chainId, from? }` | `Effect<Signer.Capabilities, Signer.Error, Signer.Signer>` |
+| `{ from? }`, or nothing | `Effect<Signer.Capabilities, Signer.Error, Signer.Signer \| Transport.Transport>` |
 
 | Property | Type | Says |
 | --- | --- | --- |
@@ -85,40 +110,21 @@ every chain.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
+| `options.chainId` (optional) | `number` | The chain. Left out: the chain of the transport in context. |
 | `options.from` (optional) | `Address.Address` | The account. Default: the signer's first. |
-| `options.chainId` (optional) | `number` | The chain. Default: the chain of the transport in context. |
-
-### The chain
-
-The function needs no transport: a signer answers for the chain it is told. Left out, the
-chain is the one of the [`Transport`](/reference/transport/chains/#chainid) in context. With
-no chain and no transport, it fails with `"UnknownChain"`.
-
-```ts {6,8}
-import { Effect } from "effect";
-import { Signer, Transport } from "@ethect/core";
-
-const both = Effect.gen(function* () {
-  // the chain is said: no transport is needed
-  const onBase = yield* Signer.capabilities({ chainId: 8453 });
-  // the chain of the part of the program this runs in
-  const here = yield* Signer.capabilities().pipe(Transport.on(1));
-  return { onBase, here };
-});
-```
 
 ## Errors
 
 | Error | Reason | From | When |
 | --- | --- | --- | --- |
 | `Signer.Error` | `"Unauthorized"` | `address`, `capabilities` | the signer holds no account, or not the one asked for |
-| `Signer.Error` | `"UnknownChain"` | `capabilities` | no `chainId`, and no transport in context |
-| `Signer.Error` | `"Disconnected"`, `"Unknown"` | all three | a wallet could not be asked, or the transport could not say its chain |
+| `Signer.Error` | `"Disconnected"` | all three | a wallet could not be asked. For `capabilities` with no `chainId`: the transport did not answer when asked its chain |
+| `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error. For `capabilities` with no `chainId`: the node did, and `cause` holds its `RpcError` |
 
 ## Under the hood
 
 ```text
 a local signer        nothing is asked: it knows its account, and what it can do
 a wallet              eth_accounts, wallet_getCapabilities
-the chain, left out   Transport.chainId: eth_chainId once per transport, nothing under Transport.on
+capabilities()        Transport.chainId first: eth_chainId once per transport, nothing under Transport.on
 ```

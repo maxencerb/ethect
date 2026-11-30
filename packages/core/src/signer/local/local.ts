@@ -9,11 +9,11 @@ import * as Message from "../../crypto/Message.ts";
 import * as Signature from "../../crypto/Signature.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
+import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import type * as WalletCapabilities from "../../rpc/shapes/wallet/WalletCapabilities.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { SignerError } from "../errors.ts";
@@ -48,10 +48,6 @@ const serialised = <A>(result: Result.Result<A, Transaction.Error>) =>
       ? new TxUnsupported({ reason: "signing", message: error.message })
       : failed("Unknown", error.message),
   );
-
-/** The first capability asked for that is not marked `optional`: a local signer has none to give. */
-const required = (asked: WalletCapabilities.Request = {}): string | undefined =>
-  Object.entries(asked).find(([, capability]) => capability.optional !== true)?.[0];
 
 /** A transaction is for the chain of the transport it is sent on. */
 const onChain = (chainId: number) =>

@@ -80,6 +80,22 @@ expectType<Same<Effect.Services<typeof signing>, Signer.Signer | Transport.Trans
 // @ts-expect-error raw bytes are hex
 Signer.signMessage({ raw: "hello" });
 
+// --- what a signer can do, for a chain --------------------------------------------------------
+type Answer<R> = Effect.Effect<Signer.Capabilities, Signer.Error, R>;
+// the chain is said: a signer answers, and no transport is needed
+const onBase = Signer.capabilities({ chainId: 8453, from: treasury });
+expectType<Same<typeof onBase, Answer<Signer.Signer>>>();
+void Effect.runPromise(Effect.provide(onBase, Kms));
+// the chain is left out: it is the one of the transport, which is then needed
+const here = Signer.capabilities();
+expectType<Same<typeof here, Answer<Signer.Signer | Transport.Transport>>>();
+expectType<Same<ReturnType<typeof Signer.capabilities>, typeof here>>();
+// @ts-expect-error with no chain and no transport, it does not compile
+void Effect.runPromise(Effect.provide(here, Kms));
+// under several chains, the part of the program says which
+const onMainnet = here.pipe(Transport.on(1));
+expectType<Same<Effect.Services<typeof onMainnet>, Signer.Signer | Transport.Chains>>();
+
 // --- how signed bytes go out ------------------------------------------------------------------
 declare const relay: Tx.Broadcast["send"];
 const viaRelay = signing.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
