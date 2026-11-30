@@ -18,7 +18,7 @@ contract OffchainResolver {
 
     /// The gateways to ask, in order.
     string[] public urls;
-    /// How many lookups a read asks for, one after the other.
+    /// How many lookups a read asks for, one after the other. None: the record is kept here.
     uint256 public hops = 1;
     /// Who a lookup says is asking. Zero: this contract, as EIP-3668 requires.
     address public sender;
@@ -38,6 +38,8 @@ contract OffchainResolver {
         view
         returns (bytes memory, address)
     {
+        // with no lookup to make, every text record is "onchain"
+        if (hops == 0) return (abi.encode("onchain"), address(this));
         if (batched) {
             Query[] memory queries = new Query[](1);
             queries[0] = Query(address(this), urls, data);
