@@ -1,0 +1,164 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { type Address, Call, type Signer, Tx } from "../../src/index.ts";
+import { TestSigner } from "../../src/testing.ts";
+import { Token } from "../contract/definitions.ts";
+import { onChain, scripted } from "./kit.ts";
+
+const TOKEN = `0x${"70".repeat(20)}` as Address.Address;
+const bob = `0x${"b0".repeat(20)}` as Address.Address;
+const carol = `0x${"c0".repeat(20)}` as Address.Address;
+/** The first account a `TestSigner` holds. */
+const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
+
+const token = Token.at(TOKEN);
+const approve = token.approve(bob, 1n);
+const transfer = token.transfer(bob, 2n);
+const pay = Call.make({ to: carol, value: 3n });
+const calls = [approve, transfer, pay] as const;
+
+/** What a plan is, said shortly: the calls of each step by name, and whether they are atomic. */
+const shape = (steps: ReadonlyArray<Tx.Step>) =>
+  steps.map((step) => [step.calls.map((call) => call.fn?.name ?? "pay").join("+"), step.atomic]);
+
+const together = [["approve+transfer+pay", true]];
+const side = [["approve+transfer+pay", false]];
+const each = [
+  ["approve", true],
+  ["transfer", true],
+  ["pay", true],
+];
+
+/** The plan a signer that says this of itself gets, for each way to batch. */
+const plans = (options: TestSigner.Options) =>
+  Effect.forEach(["auto", "atomic", "never"] as const, (batch) =>
+    Tx.plan(calls, { batch }).pipe(
+      Effect.map(shape),
+      Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason)),
+    ),
+  ).pipe(Effect.provide(TestSigner.layer(options)), onChain(8453));
+
+describe("Tx.plan: how many signatures several calls take", () => {
+  it.effect('a signer whose atomic is "supported": one step, unless told never', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* plans({ atomic: "supported" }), [together, together, each]);
+    }),
+  );
+
+  it.effect('a signer whose atomic is "ready": the same', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* plans({ atomic: "ready" }), [together, together, each]);
+      // and one that is unattended as well is still asked for one atomic step
+      assert.deepStrictEqual(yield* plans({ atomic: "ready", unattended: true }), [
+        together,
+        together,
+        each,
+      ]);
+    }),
+  );
+
+  it.effect("an unattended signer: one step that is not atomic, and no atomic one", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* plans({ unattended: true }), [side, "atomic", each]);
+    }),
+  );
+
+  it.effect("a signer that is neither: one step per call, and no atomic one", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* plans({}), [each, "atomic", each]);
+    }),
+  );
+});
+
+describe("Tx.plan: what a step holds", () => {
+  const capable: Signer.Capabilities = { atomic: "supported", unattended: false, all: {} };
+
+  it.effect("the calls as given, the sender and the chain of the transport", () =>
+    Effect.gen(function* () {
+      const steps = yield* Tx.plan(calls).pipe(
+        Effect.provide(TestSigner.layer({ atomic: "supported" })),
+        onChain(8453),
+      );
+      assert.deepStrictEqual(steps, [
+        { _tag: "Calls", calls, atomic: true, from: alice, chainId: 8453 },
+      ]);
+    }),
+  );
+
+  it.effect("the sender is the one asked for, and the signer is asked what it can do as it", () =>
+    Effect.gen(function* () {
+      const signer = scripted({ capabilities: () => Effect.succeed(capable) });
+      const steps = yield* Tx.plan(calls, { from: carol }).pipe(signer.provide, onChain(10));
+      assert.deepStrictEqual(
+        steps.map((step) => [step.from, step.chainId]),
+        [[carol, 10]],
+      );
+      assert.deepStrictEqual(signer.asked.capabilities, [[carol, 10]]);
+    }),
+  );
+
+  it.effect("one call is one atomic step, and the signer is not asked what it can do", () =>
+    Effect.gen(function* () {
+      const signer = scripted({});
+      for (const batch of ["auto", "atomic", "never"] as const) {
+        const steps = yield* Tx.plan(transfer, { batch }).pipe(signer.provide, onChain(1));
+        assert.deepStrictEqual(steps, [
+          { _tag: "Calls", calls: [transfer], atomic: true, from: signer.account, chainId: 1 },
+        ]);
+        // a list of one call is the same
+        assert.deepStrictEqual(
+          yield* Tx.plan([transfer], { batch }).pipe(signer.provide, onChain(1)),
+          steps,
+        );
+      }
+      assert.deepStrictEqual(signer.asked.capabilities, []);
+    }),
+  );
+
+  it.effect("one signature per call asks the signer nothing either", () =>
+    Effect.gen(function* () {
+      const signer = scripted({});
+      const steps = yield* Tx.plan(calls, { batch: "never" }).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(shape(steps), each);
+      assert.deepStrictEqual(signer.asked.capabilities, []);
+    }),
+  );
+
+  it.effect("no call is no step", () =>
+    Effect.gen(function* () {
+      const signer = scripted({});
+      assert.deepStrictEqual(yield* Tx.plan([]).pipe(signer.provide, onChain(1)), []);
+    }),
+  );
+
+  it.effect("nothing is signed: the signer is never asked to submit", () =>
+    Effect.gen(function* () {
+      const signer = scripted({ capabilities: () => Effect.succeed(capable) });
+      yield* Tx.plan(calls).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+
+  it.effect("a signer with no account fails with a SignerError", () =>
+    Effect.gen(function* () {
+      const error = yield* Tx.plan(calls).pipe(
+        Effect.flip,
+        Effect.provide(TestSigner.layer({ accounts: [] })),
+        onChain(1),
+      );
+      assert.strictEqual(error._tag, "SignerError");
+    }),
+  );
+
+  it.effect("the refusal of an atomic plan says what to do instead", () =>
+    Effect.gen(function* () {
+      const error = yield* Tx.plan(calls, { batch: "atomic" }).pipe(
+        Effect.flip,
+        Effect.provide(TestSigner.layer()),
+        onChain(1),
+      );
+      assert.strictEqual(error._tag, "TxUnsupported");
+      assert.include(error.message, "all or nothing");
+    }),
+  );
+});

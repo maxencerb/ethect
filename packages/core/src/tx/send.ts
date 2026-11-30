@@ -1,9 +1,59 @@
-import type { Effect } from "effect";
+/**
+ * All of it, as a loop over the other three:
+ *
+ * ```text
+ * steps = Tx.plan(calls, options)
+ * for each step
+ *   pending  = Tx.submit(step, options)
+ *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) })
+ *
+ * One rule on top. Under batch "auto", a step of several calls that the signer refuses
+ * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
+ * ```
+ */
+import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
-import type { Calls, Env, ErrorsOf } from "../internal/calls.ts";
-import { todo } from "../internal/todo.ts";
+import * as Err from "../contract/Err.ts";
+import type { Calls, Env, ErrorsOf, Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Failure, SendOptions } from "./Tx.ts";
+import { TxDropped, TxReverted } from "./errors.ts";
+import { isCalls, plan } from "./plan.ts";
+import { submit } from "./submit.ts";
+import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
+import { wait } from "./wait.ts";
+
+/** The transaction fields of the calls of one step: a list has one set per call sent. */
+const fieldsOf = (
+  transaction: Fields | ReadonlyArray<Fields> | undefined,
+  first: number,
+  { calls }: Step,
+) => (Array.isArray(transaction) ? transaction.slice(first, first + calls.length) : transaction);
+
+/**
+ * The failure of one signature, as a failure of the whole send: its call is counted from the
+ * first call sent, and its receipts come after those of the signatures before it.
+ */
+const placed =
+  (first: number, before: ReadonlyArray<Receipt.Receipt>) =>
+  <E>(error: E): E => {
+    if (error instanceof TxReverted) {
+      const { call, reason, receipts } = error;
+      return new TxReverted({
+        reason,
+        receipts: [...before, ...receipts],
+        ...(call !== undefined && { call: first + call }),
+      }) as E;
+    }
+    if (error instanceof TxDropped) {
+      const { transaction, replacedBy, receipts } = error;
+      return new TxDropped({
+        receipts: [...before, ...receipts],
+        ...(transaction !== undefined && { transaction }),
+        ...(replacedBy !== undefined && { replacedBy }),
+      }) as E;
+    }
+    return error;
+  };
 
 /** All of it: `plan`, then `submit` and `wait` for each signature. */
 export const send: {
@@ -15,4 +65,41 @@ export const send: {
     calls: C,
     options?: SendOptions,
   ): Effect.Effect<ReadonlyArray<Receipt.Receipt>, Failure<ErrorsOf<C>>, Env>;
-} = () => todo("Tx.send");
+} = (input: Input, options: SendOptions = {}): Effect.Effect<any, Failure<unknown>, Env> =>
+  Effect.gen(function* () {
+    const { batch = "auto", confirmations, transaction } = options;
+    const receipts: Array<Receipt.Receipt> = [];
+
+    /** One signature, and its receipts. `first` is the place of its first call among those sent. */
+    const sign = (step: Step, first: number) =>
+      Effect.gen(function* () {
+        const fields = fieldsOf(transaction, first, step);
+        const pending = yield* submit(step, { ...options, ...(fields && { transaction: fields }) });
+        const errors = Err.of(step.calls);
+        const depth = confirmations === undefined ? {} : { confirmations };
+        receipts.push(...(yield* wait(pending, { ...depth, errors })));
+      }).pipe(Effect.mapError(placed(first, [...receipts])));
+
+    /** The one rule: calls the signer refuses to take together are planned again, one each. */
+    const signOrSplit = (step: Step, first: number): Effect.Effect<void, Failure<unknown>, Env> =>
+      batch !== "auto" || step.calls.length < 2
+        ? sign(step, first)
+        : Effect.catchTag(sign(step, first), "TxUnsupported", () =>
+            Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
+              run(each, first),
+            ),
+          );
+
+    /** Each step in turn: one is signed once the one before it is in a block. */
+    const run = (steps: ReadonlyArray<Step>, first: number) =>
+      Effect.gen(function* () {
+        let at = first;
+        for (const step of steps) {
+          yield* signOrSplit(step, at);
+          at += step.calls.length;
+        }
+      });
+
+    yield* run(yield* plan(input, options), 0);
+    return isCalls(input) ? receipts : receipts[0];
+  });

@@ -1,0 +1,207 @@
+import { describe, expectTypeOf, it } from "@effect/vitest";
+import { Effect } from "effect";
+import {
+  type AbiError,
+  type Address,
+  Call,
+  Err,
+  type Hash,
+  type Revert,
+  type RpcError,
+  type Signer,
+  type Transport,
+  type TransportError,
+  Tx,
+} from "../../src/index.ts";
+import type { Receipt } from "../../src/rpc.ts";
+import {
+  type ExceededMaxDeposit,
+  type ExceededMaxWithdraw,
+  type InsufficientAllowance,
+  type InsufficientBalance,
+  type InvalidReceiver,
+  type InvalidSpender,
+  Token,
+  Vault,
+} from "../contract/definitions.ts";
+
+// Values that exist: the file is also loaded by the test runner, which runs every line of it.
+const TOKEN = `0x${"70".repeat(20)}` as Address.Address;
+const VAULT = `0x${"7a".repeat(20)}` as Address.Address;
+const me = `0x${"a1".repeat(20)}` as Address.Address;
+const hash: Hash.Hash = `0x${"11".repeat(32)}`;
+const transactions: Tx.Transactions = { _tag: "Transactions", hashes: [], from: me, chainId: 1 };
+const handle: Tx.Handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from: me, chainId: 1 };
+const stepOf = <E>(calls: Tx.Step<E>["calls"]): Tx.Step<E> => ({
+  _tag: "Calls",
+  calls,
+  atomic: true,
+  from: me,
+  chainId: 1,
+});
+
+const approve = Token.at(TOKEN).approve(VAULT, 1n);
+const deposit = Vault.at(VAULT).deposit(1n, me);
+const pay = Call.make({ to: me, value: 1n });
+
+/** The errors a call of the token declares, and the two the vault adds. */
+type OfToken = InsufficientBalance | InvalidReceiver | InsufficientAllowance | InvalidSpender;
+type OfVault = OfToken | ExceededMaxDeposit | ExceededMaxWithdraw;
+
+type Env = Signer.Signer | Transport.Transport;
+type Node = RpcError.RpcError | TransportError.TransportError;
+type Of<T> = T extends Effect.Effect<infer A, infer E, infer R> ? { a: A; e: E; r: R } : never;
+
+// The assertions are checked by `vp check`: nothing built here is ever run.
+describe("types of Tx.send", () => {
+  it("one call gives a receipt, several give a list of them", () => {
+    expectTypeOf<
+      Of<ReturnType<typeof Tx.send<void, OfVault>>>["a"]
+    >().toEqualTypeOf<Receipt.Receipt>();
+    expectTypeOf(Tx.send(deposit)).toEqualTypeOf<
+      Effect.Effect<Receipt.Receipt, Tx.Failure<OfVault>, Env>
+    >();
+    expectTypeOf(Tx.send([approve, deposit])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<OfVault>, Env>
+    >();
+    // a raw call declares no error
+    expectTypeOf(Tx.send(pay)).toEqualTypeOf<
+      Effect.Effect<Receipt.Receipt, Tx.Failure<never>, Env>
+    >();
+  });
+
+  it("fails with everything sending can fail with, and nothing else", () => {
+    expectTypeOf<Tx.Failure<OfToken>>().toEqualTypeOf<
+      | Signer.Rejected
+      | Tx.Reverted<OfToken>
+      | Tx.Dropped
+      | Tx.Unsupported
+      | Tx.Partial
+      | AbiError.AbiError
+      | Signer.Error
+      | Node
+    >();
+    expectTypeOf<Tx.Failure<never>["_tag"]>().toEqualTypeOf<
+      | "Rejected"
+      | "TxReverted"
+      | "TxDropped"
+      | "TxUnsupported"
+      | "TxPartial"
+      | "AbiError"
+      | "SignerError"
+      | "RpcError"
+      | "TransportError"
+    >();
+  });
+
+  it("the reason of a revert is one of the errors of the calls, or a plain revert", () => {
+    const handled = Tx.send([approve, deposit]).pipe(
+      Effect.catchTag("TxReverted", (error) => {
+        expectTypeOf(error.reason).toEqualTypeOf<OfVault | Revert.Revert>();
+        if (error.reason._tag === "ERC4626ExceededMaxDeposit") {
+          expectTypeOf(error.reason.max).toEqualTypeOf<bigint>();
+        }
+        expectTypeOf(error.call).toEqualTypeOf<number | undefined>();
+        return Effect.succeed(error.receipts);
+      }),
+    );
+    expectTypeOf<Extract<Of<typeof handled>["e"], { _tag: "TxReverted" }>>().toEqualTypeOf<never>();
+  });
+
+  it("takes the options of the three, and no id", () => {
+    expectTypeOf(Tx.send).toBeCallableWith(deposit, {
+      batch: "never",
+      from: me,
+      confirmations: "finalized",
+      capabilities: { paymasterService: { url: "https://paymaster.example", optional: true } },
+      transaction: [{ gas: 1n }],
+    });
+    // @ts-expect-error an id names one signature: a send may take several
+    void Tx.send(deposit, { id: "0x01" });
+    // @ts-expect-error calls go together, as one, or never
+    void Tx.send(deposit, { batch: "always" });
+    // @ts-expect-error a hash is not a call
+    void Tx.send(hash);
+  });
+});
+
+describe("types of Tx.plan and Tx.submit", () => {
+  it("a plan is steps that hold the errors of their calls", () => {
+    expectTypeOf(Tx.plan([approve, deposit])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Tx.Step<OfVault>>, Tx.Unsupported | Signer.Error | Node, Env>
+    >();
+    expectTypeOf(Tx.plan(approve)).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Tx.Step<OfToken>>, Tx.Unsupported | Signer.Error | Node, Env>
+    >();
+    // a step of calls whose errors are not known is still a step
+    expectTypeOf<Tx.Step<OfToken>>().toExtend<Tx.Step>();
+  });
+
+  it("a submit fails with what one signature can fail with: nothing was waited for", () => {
+    type Submitted<E> = Effect.Effect<
+      Tx.Pending,
+      | Signer.Rejected
+      | Tx.Unsupported
+      | Tx.Partial
+      | Tx.Reverted<E>
+      | AbiError.AbiError
+      | Signer.Error
+      | Node,
+      Env
+    >;
+    expectTypeOf(Tx.submit(deposit)).toEqualTypeOf<Submitted<OfVault>>();
+    expectTypeOf(Tx.submit([approve, pay])).toEqualTypeOf<Submitted<OfToken>>();
+    // a step carries the errors of its calls with it
+    const step = stepOf([deposit]);
+    expectTypeOf(step).toEqualTypeOf<Tx.Step<OfVault>>();
+    expectTypeOf(Tx.submit(step)).toEqualTypeOf<Submitted<OfVault>>();
+    expectTypeOf(Tx.submit).toBeCallableWith(step, { id: "0x01", transaction: { nonce: 1 } });
+    expectTypeOf<
+      Extract<Of<Submitted<never>>["e"], { _tag: "TxDropped" }>
+    >().toEqualTypeOf<never>();
+  });
+});
+
+describe("types of Tx.wait", () => {
+  type Waited<E, More = never, R = Transport.Transport> = Effect.Effect<
+    ReadonlyArray<Receipt.Receipt>,
+    Tx.Reverted<E> | Tx.Dropped | Node | More,
+    R
+  >;
+
+  it("a hash needs no signer, and gives one receipt", () => {
+    expectTypeOf(Tx.wait(hash)).toEqualTypeOf<
+      Effect.Effect<Receipt.Receipt, Tx.Reverted<never> | Tx.Dropped | Node, Transport.Transport>
+    >();
+    expectTypeOf(Tx.wait).toBeCallableWith(hash, { confirmations: 3 });
+    expectTypeOf(Tx.wait).toBeCallableWith(hash, { confirmations: "safe" });
+  });
+
+  it("transaction hashes need no signer either, and a handle does", () => {
+    const pending: Tx.Pending = handle;
+    expectTypeOf(Tx.wait(transactions)).toEqualTypeOf<Waited<never>>();
+    expectTypeOf(Tx.wait(handle)).toEqualTypeOf<Waited<never, Signer.Error, Env>>();
+    expectTypeOf(Tx.wait(pending)).toEqualTypeOf<Waited<never, Signer.Error, Env>>();
+  });
+
+  it("the errors given type the reason of a revert", () => {
+    const errors = Err.of([approve, deposit]);
+    expectTypeOf(Tx.wait(transactions, { errors })).toEqualTypeOf<Waited<OfVault>>();
+    // those of a step are the ones `Tx.plan` typed it with
+    const step = stepOf([approve]);
+    expectTypeOf(Tx.wait(transactions, { errors: Err.of(step.calls) })).toEqualTypeOf<
+      Waited<OfToken>
+    >();
+    const failed = Tx.wait(transactions, { errors }).pipe(
+      Effect.catchTag("TxReverted", (error) => Effect.succeed(error.reason)),
+    );
+    expectTypeOf<
+      Extract<Of<typeof failed>["a"], { _tag: "ERC20InvalidSpender" }>
+    >().toEqualTypeOf<InvalidSpender>();
+  });
+
+  it("refuses what is no depth", () => {
+    // @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
+    void Tx.wait(hash, { confirmations: "latest" });
+  });
+});

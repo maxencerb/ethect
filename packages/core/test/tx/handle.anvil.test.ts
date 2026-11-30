@@ -1,0 +1,168 @@
+import { assert } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+import { type Hash, Signer, Tx } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { TestSigner } from "../../src/testing.ts";
+import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
+import { aLook, ANVIL, CAP, quickly, scripted, setup } from "./kit.ts";
+
+const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
+
+/** A signer that runs several calls as one transaction, and gives a handle for it. */
+const Batching = TestSigner.layer({ atomic: "supported" });
+
+/**
+ * An approval and a deposit, handed to the signer as one. With `held`, no block is mined until
+ * the test mines one: the batch stays in the pool.
+ */
+const deposit = (assets: bigint, options?: Tx.SubmitOptions & { readonly held?: boolean }) =>
+  Effect.gen(function* () {
+    const { alice, token, vault, vaultAt } = yield* setup;
+    if (options?.held) yield* Chain.automine(false);
+    const pending = yield* Tx.submit(
+      [token.approve(vaultAt, assets), vault.deposit(assets, alice)],
+      options,
+    );
+    assert.strictEqual(pending._tag, "Handle");
+    return { alice, vault, pending: pending as Tx.Handle };
+  });
+
+anvil("Tx.wait: a handle", (it) => {
+  it.effect("is pending, then included: the receipt of the one transaction", () =>
+    Effect.gen(function* () {
+      const { alice, vault, pending } = yield* deposit(40n, { held: true });
+      const waiting = yield* Effect.forkChild(Tx.wait(pending));
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      yield* Chain.mine();
+      const receipts = yield* Fiber.join(waiting);
+      assert.deepStrictEqual(
+        receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
+        [[pending.id as Hash.Hash, "success"]],
+      );
+      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("its hashes are followed on the node for the depth", () =>
+    Effect.gen(function* () {
+      const { pending } = yield* deposit(40n);
+      const waiting = yield* Effect.forkChild(Tx.wait(pending, { confirmations: 2 }));
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      yield* Chain.mine();
+      const [receipt] = yield* Fiber.join(waiting);
+      assert.strictEqual((yield* Eth.blockNumber()) - receipt!.blockNumber + 1n, 2n);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("that reverted fails with TxReverted, which names no call", () =>
+    Effect.gen(function* () {
+      // its gas is set: nothing is estimated, and the batch is mined and reverts
+      const { pending } = yield* deposit(CAP + 1n, { transaction: { gas: 500_000n } });
+      const error = yield* Tx.wait(pending).pipe(Effect.flip);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.isUndefined(error.call);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
+        [[pending.id as Hash.Hash, "reverted"]],
+      );
+      assert.strictEqual(error.reason._tag, "UnknownRevert");
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("that the signer gave up on fails with TxDropped", () =>
+    Effect.gen(function* () {
+      const { pending } = yield* deposit(40n, { held: true });
+      yield* Chain.drop(pending.id as Hash.Hash);
+      const error = yield* Tx.wait(pending).pipe(Effect.flip);
+      assert.instanceOf(error, Tx.Dropped);
+      assert.deepStrictEqual([error.transaction, error.receipts], [undefined, []]);
+      assert.strictEqual(error.message, "The wallet gave up on the batch");
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("needs the signer that gave it: another one does not know it", () =>
+    Effect.gen(function* () {
+      const { pending } = yield* deposit(40n);
+      const error = yield* Tx.wait({ ...pending, kind: "eip5792" }).pipe(Effect.flip);
+      assert.instanceOf(error, Signer.Error);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+});
+
+anvil("Tx.wait: what a signer says of a handle", (it) => {
+  const handle: Tx.Handle = {
+    _tag: "Handle",
+    kind: "eip5792",
+    id: "0xb47c",
+    from: `0x${"a1".repeat(20)}`,
+    chainId: ANVIL,
+  } as Tx.Handle;
+
+  it.effect("is asked at every head, until it is no longer pending", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      let asked = 0;
+      const signer = scripted({
+        status: () =>
+          Effect.sync(() =>
+            ++asked < 3
+              ? { _tag: "pending" as const }
+              : { _tag: "included" as const, hashes: [mined.transactionHash] },
+          ),
+      });
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
+      yield* aLook;
+      assert.strictEqual(asked, 1);
+      yield* Chain.mine();
+      yield* aLook;
+      assert.strictEqual(asked, 2);
+      yield* Chain.mine();
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
+      assert.strictEqual(asked, 3);
+    }).pipe(quickly),
+  );
+
+  it.effect("reverted, with no transaction named: a revert nothing explains", () =>
+    Effect.gen(function* () {
+      const signer = scripted({ status: () => Effect.succeed({ _tag: "reverted", hashes: [] }) });
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.deepStrictEqual(
+        [error.call, error.reason._tag, error.receipts],
+        [undefined, "UnknownRevert", []],
+      );
+    }).pipe(quickly),
+  );
+
+  it.effect("reverted, with receipts that all succeeded: still a revert, with the receipts", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "reverted", hashes: [mined.transactionHash] }),
+      });
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.deepStrictEqual(error.receipts, [mined]);
+    }).pipe(quickly),
+  );
+
+  it.effect("included, with no transaction named: there is no receipt to give", () =>
+    Effect.gen(function* () {
+      const signer = scripted({ status: () => Effect.succeed({ _tag: "included", hashes: [] }) });
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Signer.Error);
+      assert.include(error.message, "0xb47c");
+    }).pipe(quickly),
+  );
+
+  it.effect("its failure to say is the failure of the wait", () =>
+    Effect.gen(function* () {
+      const down = new Signer.Error({ reason: "Disconnected", message: "The wallet is gone" });
+      const signer = scripted({ status: () => Effect.fail(down) });
+      assert.strictEqual(yield* Tx.wait(handle).pipe(Effect.flip, signer.provide), down);
+    }).pipe(quickly),
+  );
+});
