@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Ev, Transport, TransportError } from "../../src/index.ts";
+import { Block, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
@@ -196,6 +196,86 @@ describe("Ev.pages", () => {
         );
         assert.notStrictEqual(seen[4]!.hash, seen[2]!.hash);
       }).pipe(over(node));
+    }),
+  );
+
+  it.effect(
+    "after a reorg that follows the past at once, gives a page that goes back far enough",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 3 });
+        node.emit();
+        node.emit();
+        yield* Effect.gen(function* () {
+          const { seen, has } = yield* noting(pages());
+          yield* has(1);
+          assert.deepStrictEqual(seen.map(shown), ["0..4 +1@3 +2@4"]);
+          // The past was one range: only its last block is remembered. Blocks 3 and 4 are
+          // replaced, and nothing says that block 3 was.
+          node.reorg(2);
+          node.emit();
+          yield* poll;
+          yield* has(2);
+          // the page goes back as far as a reorg is followed: here, to the first block
+          assert.deepStrictEqual(shown(seen[1]!), "0..5 +3@5");
+        }).pipe(over(node));
+      }),
+  );
+
+  it.effect("gives no page for a head the chain replaced before its block was read", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      // a node that forgets the blocks a reorg left behind
+      node.limits.orphans = false;
+      let race = false;
+      const racing = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => {
+            const [filter] = params as ReadonlyArray<object>;
+            if (race && method === "eth_getLogs" && "blockHash" in filter!) {
+              race = false;
+              node.reorg(1, 0);
+              node.emit();
+            }
+            return node.transport.request(method, params);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(pages());
+        yield* has(1);
+        // the block is replaced between its head and the request for its logs
+        race = true;
+        node.emit();
+        yield* poll;
+        assert.strictEqual(seen.length, 1);
+        yield* poll;
+        yield* has(2);
+        // the page of the block that took its place follows the page before: none was given
+        // for the block that is gone
+        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..3 +2@3"]);
+        assert.strictEqual(seen[1]!.hash, node.chain.at(3).hash);
+      }).pipe(
+        Effect.provideService(Transport.Transport, racing),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+    }),
+  );
+
+  it.effect("fails when a node refuses a block that is on the chain", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const refusal = RpcError.fromWire({ code: -32005, message: "limit exceeded" });
+      const refusing = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_getLogs" && "blockHash" in (params as ReadonlyArray<object>)[0]!
+            ? Effect.fail(refusal)
+            : node.transport.request(method, params),
+      });
+      const error = yield* Stream.runCollect(pages({ fromBlock: 2n })).pipe(
+        Effect.flip,
+        Effect.provideService(Transport.Transport, refusing),
+      );
+      assert.strictEqual(error, refusal);
     }),
   );
 

@@ -45,8 +45,8 @@ Ev.polling
 
 | Source | After a gap | Reorgs |
 | --- | --- | --- |
-| `Ev.subscription` | on a new connection, `eth_getLogs` from the last block read | the node sends the lost logs again, as `removed` |
-| `Ev.filter` | a filter the node forgot is replaced, with `eth_getLogs` from the last block read | the node sends the lost logs again, as `removed` |
+| `Ev.subscription` | on a new connection, `eth_getLogs` from 64 blocks before the last log given | the node sends the lost logs again, as `removed` |
+| `Ev.filter` | a filter the node forgot is replaced, with `eth_getLogs` from 64 blocks before the last log given | the node sends the lost logs again, as `removed` |
 | `Ev.polling` | [`Block.watch`](/reference/block/#watch) skips no block up to 256. Past that, `eth_getLogs` over the blocks in between. | it remembers 64 blocks, and gives their logs again as `removed` |
 
 Forcing a source chooses where that chain starts. `Ev.filter` never subscribes, and
@@ -108,15 +108,17 @@ const once: Ev.Source = {
 
 The node pushes each log as its block is added: `eth_subscribe("logs")`.
 
-- **On each connection, what the socket did not carry is read**: the logs since the last block
-  read, with `eth_getLogs`. That is the past, on the first connection, and what was mined
-  while there was no connection, on each one that replaces it.
+- **On each connection, what the socket did not carry is read**, with `eth_getLogs`. That is
+  the past, on the first connection, and what was mined while there was no connection, on each
+  one that replaces it. The read starts 64 blocks before the last log given: the events of a
+  reorg that happened meanwhile are in it.
 - **The first log the node pushes is preceded by one more read.** Nothing says when a node
   took a subscription, and a block can be mined before it has. A pushed log shows that it
   has, so what was mined until then is read once more, and given first.
 - **No log is given twice**, whether it was read or pushed.
 - **A reorg is the node's to tell**: it pushes the lost logs again with `removed`. Only a log
-  that was given is taken back, and one lost while there was no connection is not.
+  that was given is taken back. One lost while there was no connection is not: the node had
+  nobody to tell.
 - **A transport that cannot push is asked through `Ev.filter`**, and so is a node that answers
   `eth_subscribe` with an error, as most wallets do.
 
@@ -132,8 +134,9 @@ The node collects the logs in a filter, and is asked for them at every interval:
 - **It is asked with each new block**, or as often as [`Block.Interval`](/reference/block/#interval)
   says when one is set. The `interval` of `Ev.watch` sets it.
 - **A filter the node forgot is replaced.** A node drops a filter that is not asked for a few
-  minutes, and loses them all when it restarts. A new one is installed, and the logs since the
-  last block read are read.
+  minutes, and loses them all when it restarts. A new one is installed, and the logs are read
+  from 64 blocks before the last one given. A log lost between the two filters is not taken
+  back.
 - **The filter is removed when the stream ends**: `eth_uninstallFilter`. The stream does not
   wait for the answer.
 - **A reorg is the node's to tell**: the lost logs come again with `removed` among the
@@ -155,6 +158,11 @@ with each head of [`Block.watch`](/reference/block/#watch).
 - **It tells the reorgs itself.** The logs given for the last 64 blocks are remembered. When a
   head replaces blocks, their logs are given again with `removed`, oldest first, then the logs
   of the new blocks.
+- **When it cannot tell where a reorg starts, it reads further back.** That is right after the
+  past was read as a range, of which only the last block is remembered. Up to 64 blocks are
+  read again: what is no longer there is taken back, and what still is is not given twice.
+- **A head the chain replaced before its block was read is not read.** The block that took
+  its place comes with a next head.
 - **When the stream of blocks starts over**, after more than 256 blocks were missed, the
   blocks remembered are checked by number, and the blocks in between are read as a range.
 - **It works wherever `eth_getLogs` does.** It is what the two others fall back on.
@@ -182,12 +190,14 @@ Ev.filter
 Ev.polling, on every head of Block.watch
   eth_getLogs({ address, topics, blockHash })
   the first head, or a head whose parent was never given
+    eth_getBlockByNumber(n, false)                             the blocks remembered, until one did not change
     eth_getLogs({ address, topics, fromBlock: last, toBlock: head - 1 })
 ```
 
-`last` is the first block whose logs may not all have been given: the block of the last log,
-or the block after the last head that was read. A range the node refuses is read in pieces, as
-[`Ev.logs`](/reference/ev/logs/#under-the-hood) does.
+For `Ev.subscription` and `Ev.filter`, `last` is 64 blocks before the last log given, and no
+earlier than the block they were asked from. After a read that gave nothing, it is the block
+after the head. For `Ev.polling` it is the first block that was not read. A range the node
+refuses is read in pieces, as [`Ev.logs`](/reference/ev/logs/#under-the-hood) does.
 
 With `"auto"`, the default of `Block.Interval`, `Ev.filter` asks with each head of
 [`Block.watch`](/reference/block/#under-the-hood), whose own requests are on its page.

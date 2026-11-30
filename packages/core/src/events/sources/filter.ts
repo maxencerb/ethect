@@ -5,6 +5,7 @@ import { getFilterChanges, newFilter, uninstallFilter } from "../../rpc/namespac
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { remembered } from "../blocks.ts";
 import type { Asked, Source } from "../Source.ts";
 import * as Given from "./given.ts";
 import { polled } from "./polling.ts";
@@ -37,8 +38,8 @@ const hasNoFilters = (error: Error) =>
 /**
  * The logs a filter of the node collects, asked for at every tick.
  *
- * - Each filter starts with what it did not see: the logs since the last block
- *   read, asked for once the node has the filter.
+ * - Each filter starts with what it did not see: the logs of the last blocks
+ *   read and of every block since, asked for once the node has the filter.
  * - A filter the node forgets is replaced by a new one.
  * - A node that has no filters, or that forgets one before answering for it
  *   once, is polled from then on.
@@ -77,7 +78,12 @@ export const installed = (
     }),
   );
 
-  const polling = Stream.suspend(() => polled({ ...asked, fromBlock: given.next() }));
+  // Polling takes over a little before where the filter left: it then knows the logs that were
+  // just given, and takes them back if a reorg replaces their blocks. None is given twice.
+  const polling = Stream.suspend(() => {
+    const back = given.next() - BigInt(remembered);
+    return polled({ ...asked, fromBlock: back < asked.fromBlock ? asked.fromBlock : back });
+  });
   const filters: Stream.Stream<Log.Log, Error, Transport> = one.pipe(
     Stream.catchTag("Lost", (lost) => (lost.kept ? filters : polling)),
   );

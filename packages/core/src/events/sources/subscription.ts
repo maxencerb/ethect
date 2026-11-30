@@ -19,11 +19,11 @@ class Refused extends Data.TaggedError("Refused") {}
  * The logs a node pushes.
  *
  * - On each connection, the first one too, what the socket did not carry is
- *   read: the logs since the last block read. What the node pushes meanwhile
- *   waits.
+ *   read: the logs of the last blocks read and of every block since. What the
+ *   node pushes meanwhile waits.
  * - Nothing says when the node took the subscription, and blocks are mined
- *   until it has. The first log it pushes shows that it has: the logs since
- *   the last block read are read once more before that log is given.
+ *   until it has. The first log it pushes shows that it has: the same is read
+ *   once more before that log is given.
  * - A transport that cannot push, or a node that refuses the subscription, is
  *   asked through a filter instead.
  */
@@ -48,7 +48,12 @@ const pushed = (asked: Asked, given: Given.Given): Stream.Stream<Log.Log, Error,
               () => true,
               (first, log) =>
                 first
-                  ? Effect.map(missed, (logs) => [false, [...logs, log]] as const)
+                  ? Effect.map(
+                      missed,
+                      // what the chain took back goes before what replaced it
+                      (logs) =>
+                        [false, log.removed === true ? [log, ...logs] : [...logs, log]] as const,
+                    )
                   : Effect.succeed([false, [log]] as const),
             ),
           ),

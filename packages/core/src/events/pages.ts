@@ -4,7 +4,7 @@ import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Transport from "../transport/service.ts";
-import { type Blocks, hashAt, numberOf, remember, remembered, settle } from "./blocks.ts";
+import { type Blocks, hashAt, numberOf, onChain, remember, remembered, settle } from "./blocks.ts";
 import { criteriaOf, logsIn } from "./criteria.ts";
 import * as Range from "./range.ts";
 import type { WatchOptions } from "./watch.ts";
@@ -61,7 +61,10 @@ export const pages: <const E extends Ev.Events>(
       const read = (from: bigint, to: bigint) =>
         from === to
           ? Effect.flatMap(hashOf(to), (hash) =>
-              Effect.map(logsIn(criteria, { blockHash: hash }), (logs) => ({ logs, hash })),
+              onChain(
+                { number: to, hash },
+                Effect.map(logsIn(criteria, { blockHash: hash }), (logs) => ({ logs, hash })),
+              ),
             )
           : Effect.all(
               { logs: logsIn(criteria, { fromBlock: from, toBlock: to }), hash: hashOf(to) },
@@ -86,10 +89,15 @@ export const pages: <const E extends Ev.Events>(
         return toBlock === undefined || deep < toBlock ? deep : toBlock;
       });
 
-      /** The page that starts at the cursor: as many blocks up to `target` as the node accepts. */
+      /**
+       * The page that starts at the cursor: as many blocks up to `target` as the node accepts.
+       * None when its one block left the chain before it was read: a next head brings the
+       * block that replaced it.
+       */
       const next = Effect.fnUntraced(function* (target: bigint) {
         const from = cursor;
         const { value, toBlock: to, pace: then } = yield* Range.piece(read, from, target, pace);
+        if (value === undefined) return undefined;
         pace = then;
         cursor = to + 1n;
         known = kept(remember(known, { number: to, hash: value.hash }), cursor);
@@ -108,7 +116,7 @@ export const pages: <const E extends Ev.Events>(
           Stream.unfold(target, (target) =>
             cursor > target
               ? Effect.succeed(undefined)
-              : Effect.map(next(target), (page) => [page, target] as const),
+              : Effect.map(next(target), (page) => page && ([page, target] as const)),
           ),
           Stream.suspend(() =>
             toBlock !== undefined && cursor > toBlock ? Stream.make(undefined) : Stream.empty,

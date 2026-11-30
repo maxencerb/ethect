@@ -21,8 +21,8 @@ export interface Given {
    */
   readonly fresh: (log: Log.Log) => boolean;
   /**
-   * The logs a node did not send: those of the first block that may be
-   * incomplete and of every block since, as `Ev.logs` reads them.
+   * The logs a node did not send: those of the last blocks read, as far back
+   * as a reorg is followed, and of every block since, as `Ev.logs` reads them.
    */
   readonly missed: (criteria: Criteria) => Effect.Effect<ReadonlyArray<Log.Log>, Error, Transport>;
 }
@@ -33,9 +33,14 @@ export const from = (fromBlock: bigint): Given => {
   // The logs given, of the latest blocks: those a gap, or a filter that starts, can show again.
   const given = new Map<string, bigint>();
 
+  // where `next` was when the logs of blocks far behind it were last forgotten
+  let swept = fromBlock;
+
   const reach = (block: bigint) => {
     if (block <= next) return;
     next = block;
+    if (next - swept < BigInt(remembered)) return;
+    swept = next;
     for (const [key, at] of given) if (at < next - BigInt(remembered)) given.delete(key);
   };
 
@@ -57,8 +62,14 @@ export const from = (fromBlock: bigint): Given => {
       // The head is read first, to bound the range: a node refuses one that starts after its
       // head, and the block after the last one read may not be there yet.
       const head = yield* numberOf("latest");
-      const logs = yield* between(criteria, next < head ? next : head, "latest");
-      reach(head + 1n);
+      // Read from as far back as a reorg is followed: the blocks a reorg replaced while nothing
+      // was listening hold logs that were not given. Those that were are not given twice.
+      const back = next - BigInt(remembered);
+      const from = back < fromBlock ? fromBlock : back;
+      const logs = yield* between(criteria, from < head ? from : head, "latest");
+      // Logs that are read are not given yet: where to read from moves as they are. With none,
+      // every block up to the head is done.
+      if (logs.length === 0) reach(head + 1n);
       return logs;
     }),
   };

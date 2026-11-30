@@ -59,6 +59,21 @@ export const hashAt = (number: bigint): Effect.Effect<Hash.Hash, Error, Transpor
     head === undefined ? Effect.fail(noBlock(number)) : Effect.succeed(head.hash),
   );
 
+/**
+ * What the read of one block by its hash gave, or `undefined` when the node refused it and no
+ * longer has that block at its height: the chain replaced it, and the block that took its
+ * place comes with a next head. Any other refusal is the failure.
+ */
+export const onChain = <A, R>(
+  block: Block,
+  read: Effect.Effect<A, Error, R>,
+): Effect.Effect<A | undefined, Error, R | Transport> =>
+  Effect.catchTag(read, "RpcError", (refusal) =>
+    Effect.flatMap(byNumber(block.number), (now) =>
+      now?.hash === block.hash ? Effect.fail(refusal) : Effect.succeed(undefined),
+    ),
+  );
+
 /** The blocks with one more, in order. A height that is remembered keeps the block it has. */
 export const remember = (blocks: Blocks, block: Block): Blocks => {
   const after = blocks.findIndex((known) => known.number >= block.number);
@@ -75,15 +90,25 @@ export interface Settled {
   readonly replacedFrom: bigint | undefined;
 }
 
-const settled = (known: Blocks, standing: number): Settled => ({
-  standing: known.slice(0, standing),
-  replacedFrom:
-    standing === known.length
-      ? undefined
-      : standing === 0
-        ? known[0]!.number
-        : known[standing - 1]!.number + 1n,
-});
+/**
+ * Where the chain replaced what was remembered, when the first `standing` blocks still stand:
+ * after the last of them. When none stands, nothing says how far back it goes: as far as a
+ * reorg is followed, before the oldest block remembered.
+ */
+const settled = (known: Blocks, standing: number): Settled => {
+  const before = known[0]!.number - BigInt(remembered - 1);
+  return {
+    standing: known.slice(0, standing),
+    replacedFrom:
+      standing === known.length
+        ? undefined
+        : standing === 0
+          ? before < 0n
+            ? 0n
+            : before
+          : known[standing - 1]!.number + 1n,
+  };
+};
 
 /**
  * What a head of `Block.watch` leaves of the blocks remembered.
@@ -98,8 +123,10 @@ export const settle = Effect.fnUntraced(function* (
   known: Blocks,
   head: Head,
 ): Effect.fn.Return<Settled, Error, Transport> {
-  // a block that is remembered changes nothing
-  if (known.some((block) => block.hash === head.hash)) return settled(known, known.length);
+  // nothing is remembered, or the head is: nothing changes
+  if (known.length === 0 || known.some((block) => block.hash === head.hash)) {
+    return { standing: known, replacedFrom: undefined };
+  }
   const parent = known.findLastIndex((block) => block.hash === head.parentHash);
   if (parent !== -1) return settled(known, parent + 1);
   for (let last = known.length - 1; last >= 0; last--) {

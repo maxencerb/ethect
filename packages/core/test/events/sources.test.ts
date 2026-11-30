@@ -70,7 +70,7 @@ describe("Ev.filter", () => {
 
   it.effect("goes on with a new filter when the node forgets its filter", () =>
     Effect.gen(function* () {
-      const node = MockNode.make({ length: 3 });
+      const node = MockNode.make({ length: 100 });
       node.emit();
       yield* Effect.gen(function* () {
         const { seen, has } = yield* watching(Ev.filter);
@@ -89,12 +89,13 @@ describe("Ev.filter", () => {
         yield* poll;
         yield* has(5);
         // every event, once
-        assert.deepStrictEqual(seen, ["+1@3", "+2@4", "+3@5", "+4@6", "+5@7"]);
+        assert.deepStrictEqual(seen, ["+1@100", "+2@101", "+3@102", "+4@103", "+5@104"]);
         assert.strictEqual(node.called("eth_newFilter").length, 2);
-        // what the new filter did not see is read from the last block that gave a log
+        // What the new filter did not see is read from 64 blocks before the last log given, at
+        // block 101: a reorg the first filter did not tell of is read too.
         assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
           "0..latest",
-          "4..latest",
+          "37..latest",
         ]);
       }).pipe(over(node));
     }),
@@ -168,6 +169,26 @@ describe("Ev.filter", () => {
           node.chain.at(4).hash,
           node.chain.at(5).hash,
         ]);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect("when polling takes over, it knows what the filter gave: a reorg takes it back", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 100 });
+      node.limits.filters = "lost";
+      node.emit();
+      node.emit();
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.filter);
+        yield* has(2);
+        yield* poll;
+        // the block of the second event is replaced by one that holds another
+        node.reorg(1, 0);
+        node.emit();
+        yield* poll;
+        yield* has(4);
+        assert.deepStrictEqual(seen, ["+1@100", "+2@101", "-2@101", "+3@101"]);
       }).pipe(over(node));
     }),
   );
@@ -278,6 +299,81 @@ describe("Ev.polling", () => {
       }).pipe(over(node));
     }),
   );
+
+  it.effect("takes back what it read as a range when a reorg follows it at once", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      node.emit();
+      node.emit();
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.polling);
+        yield* has(2);
+        // The past was read as a range: only its last block is remembered. Blocks 3 and 4 are
+        // replaced, and nothing says that block 3 was: the blocks before are read again.
+        node.reorg(2);
+        node.emit();
+        yield* poll;
+        yield* has(5);
+        assert.deepStrictEqual(seen, ["+1@3", "+2@4", "-1@3", "-2@4", "+3@5"]);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect("takes back nothing that is still on the chain when it reads blocks again", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      node.emit();
+      node.emit();
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.polling);
+        yield* has(2);
+        // only block 4 is replaced: block 3 is read again, and its event is neither taken back
+        // nor given twice
+        node.reorg(1);
+        node.emit();
+        yield* poll;
+        yield* has(4);
+        assert.deepStrictEqual(seen, ["+1@3", "+2@4", "-2@4", "+3@5"]);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect("goes on when the chain replaces a head before its block is read", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      // a node that forgets the blocks a reorg left behind
+      node.limits.orphans = false;
+      let race = false;
+      const racing = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => {
+            const [filter] = params as ReadonlyArray<object>;
+            if (race && method === "eth_getLogs" && "blockHash" in filter!) {
+              race = false;
+              node.reorg(1, 0);
+              node.emit();
+            }
+            return node.transport.request(method, params);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.polling);
+        yield* poll;
+        // the block is replaced between its head and the request for its logs
+        race = true;
+        node.emit();
+        yield* poll;
+        assert.deepStrictEqual(seen, []);
+        yield* poll;
+        yield* has(1);
+        // the event of the block that took its place, and no failure
+        assert.deepStrictEqual(seen, ["+2@3"]);
+      }).pipe(
+        Effect.provideService(Transport.Transport, racing),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+    }),
+  );
 });
 
 /** The mock node behind a socket: it answers over it, and pushes its logs when a test says so. */
@@ -322,7 +418,7 @@ const pushing = (node: MockNode.MockNode, options: { readonly refuses?: boolean 
 describe("Ev.subscription", () => {
   it.effect("reads what the subscription did not see, then gives what the node pushes", () =>
     Effect.gen(function* () {
-      const node = MockNode.make({ length: 3 });
+      const node = MockNode.make({ length: 100 });
       node.emit();
       const { push, sent, run } = pushing(node);
       yield* Effect.gen(function* () {
@@ -343,12 +439,12 @@ describe("Ev.subscription", () => {
         node.emit();
         push();
         yield* has(6);
-        assert.deepStrictEqual(seen, ["+1@3", "+2@4", "+3@4", "-2@4", "-3@4", "+4@5"]);
+        assert.deepStrictEqual(seen, ["+1@100", "+2@101", "+3@101", "-2@101", "-3@101", "+4@102"]);
         // The first log the node pushed showed that it had the subscription: what was mined
         // until then was read once more, and the logs it holds were not given twice.
         assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
           "0..latest",
-          "4..latest",
+          "36..latest",
         ]);
         // nothing is polled, and nothing else is asked
         yield* TestClock.adjust("1 minute");
@@ -358,9 +454,31 @@ describe("Ev.subscription", () => {
     }),
   );
 
+  it.effect(
+    "gives a log the chain took back before the logs that replaced it, also as the first push",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 100 });
+        node.emit();
+        const { push, sent, run } = pushing(node);
+        yield* Effect.gen(function* () {
+          const { seen, has } = yield* watching(Ev.subscription);
+          yield* has(1);
+          yield* until(() => sent("eth_subscribe").length === 1);
+          node.news();
+          // the first thing the node pushes is that the event was taken back
+          node.reorg(1, 0);
+          node.emit();
+          push();
+          yield* has(3);
+          assert.deepStrictEqual(seen, ["+1@100", "-1@100", "+2@100"]);
+        }).pipe(run);
+      }),
+  );
+
   it.effect("after a dropped connection, reads what was mined while there was none", () =>
     Effect.gen(function* () {
-      const node = MockNode.make({ length: 3 });
+      const node = MockNode.make({ length: 100 });
       const { socket, push, sent, run } = pushing(node);
       yield* Effect.gen(function* () {
         const { seen, has } = yield* watching(Ev.subscription);
@@ -378,23 +496,53 @@ describe("Ev.subscription", () => {
         node.emit(2);
         node.news();
         yield* has(4);
-        assert.deepStrictEqual(seen, ["+1@3", "+2@4", "+3@5", "+4@5"]);
+        assert.deepStrictEqual(seen, ["+1@100", "+2@101", "+3@102", "+4@102"]);
         assert.strictEqual(socket.connections(), 2);
         yield* until(() => sent("eth_subscribe").length === 2);
-        // read from the block after the last one that was read
+        // read from 64 blocks before the last log given, at block 100
         assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
           "0..latest",
-          "3..latest",
-          "4..latest",
+          "36..latest",
+          "36..latest",
         ]);
 
         // and the subscription of the new connection carries on
         node.emit();
         push();
         yield* has(5);
-        assert.deepStrictEqual(seen.at(-1), "+5@6");
+        assert.deepStrictEqual(seen.at(-1), "+5@103");
       }).pipe(run);
     }),
+  );
+
+  it.effect(
+    "after a dropped connection, gives the events of the blocks a reorg brought meanwhile",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 100 });
+        const { socket, push, sent, run } = pushing(node);
+        yield* Effect.gen(function* () {
+          const { seen, has } = yield* watching(Ev.subscription);
+          yield* until(() => sent("eth_subscribe").length === 1);
+          node.emit();
+          node.emit();
+          push();
+          yield* has(2);
+
+          yield* TestClock.adjust("5 seconds");
+          socket.drop();
+          // while there is no connection, the two blocks are replaced by three that hold events
+          node.reorg(2, 0);
+          node.emit();
+          node.emit();
+          node.emit();
+          node.news();
+          yield* has(5);
+          // The new events are given, at heights that were read before. Nothing told that the
+          // old ones were taken back: only the node says so, and it had nobody to tell.
+          assert.deepStrictEqual(seen, ["+1@100", "+2@101", "+3@100", "+4@101", "+5@102"]);
+        }).pipe(run);
+      }),
   );
 
   it.effect("is Ev.filter on a transport that cannot push", () =>

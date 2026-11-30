@@ -47,6 +47,8 @@ export interface Limits {
   refusal: string;
   /** `"none"`: the node has no filter method. `"lost"`: it takes a filter and never answers for it. */
   filters: "kept" | "lost" | "none";
+  /** Whether the node still answers for a block a reorg left behind, as Geth does. Otherwise it does not know it. */
+  orphans: boolean;
 }
 
 /** A chain whose blocks hold transfers of a token, behind the methods the events ask a node. */
@@ -76,7 +78,12 @@ export interface MockNode {
 /** A chain of `length` blocks with no log in them. It refuses a range that ends after its head, as Erigon does. */
 export const make = (options: { readonly length?: number } = {}): MockNode => {
   const chain = MockChain.make({ length: options.length ?? 1 });
-  const limits: Limits = { maxRange: undefined, refusal: "limit exceeded", filters: "kept" };
+  const limits: Limits = {
+    maxRange: undefined,
+    refusal: "limit exceeded",
+    filters: "kept",
+    orphans: true,
+  };
   const calls: MockNode["calls"] = [];
   const logs = new Map<string, Array<WireLog>>();
   // What a filter or a subscription is told, in order: each log as it is mined, and again as removed.
@@ -114,11 +121,13 @@ export const make = (options: { readonly length?: number } = {}): MockNode => {
 
   const getLogs = (filter: WireFilter) => {
     if (filter.blockHash !== undefined) {
-      const found = logs.get(filter.blockHash);
-      if (found === undefined && chain.answer("eth_getBlockByHash", [filter.blockHash]) === null) {
-        refuse(-32000, "unknown block");
-      }
-      return (found ?? []).filter((log) => matches(filter, log));
+      const block = chain.answer("eth_getBlockByHash", [filter.blockHash]) as {
+        readonly number: string;
+      } | null;
+      const onChain =
+        block !== null && chain.wireAt(Number(block.number))?.hash === filter.blockHash;
+      if (block === null || (!onChain && !limits.orphans)) refuse(-32000, "unknown block");
+      return (logs.get(filter.blockHash) ?? []).filter((log) => matches(filter, log));
     }
     const [from, to] = [numberOf(filter.fromBlock), numberOf(filter.toBlock)];
     if (from > head() || to > head()) {

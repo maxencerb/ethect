@@ -205,10 +205,14 @@ How often a transport that cannot push is asked for its latest block. It sets
   reads them: each range that is read is a page.
 - **A page of one block is read by the hash of the block**, so it holds one version of that
   block and no other. At the head of the chain every page is one block.
-- **A reorg gives a page that starts at the first block that changed.** The number and the
-  hash of the last 64 blocks the pages covered are remembered: a reorg deeper than that is
-  followed back to the oldest of them. Of a range read at once, only the last block is
-  remembered.
+- **A reorg gives a page that starts at the first block that changed, or before it.** The
+  number and the hash of the last 64 blocks the pages covered are remembered. Of a range read
+  at once, only the last block is. When the pages cannot tell where a reorg starts, the page
+  starts earlier: after the last block they know did not change, or 64 blocks before the
+  oldest one they remember. A reorg deeper than that is not followed to its start.
+- **A block the chain replaced before it was read gives no page.** A node may not know such a
+  block any more. The block that took its place comes with a next head, and its page follows
+  the page before.
 - **When the stream of blocks starts over, the pages check what they gave.** That is after
   more than 256 blocks were missed, or a very deep reorg. The block before the cursor is read
   by its number. When its hash is not the one remembered, the blocks remembered are read back
@@ -227,7 +231,7 @@ How often a transport that cannot push is asked for its latest block. It sets
 | Error | When |
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
-| [`RpcError`](/reference/errors/rpc-error/) | the node refused a range of one block, or does not know the block of a hash |
+| [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
 | `TransportError` | the node does not have a block it was asked for by number |
 
@@ -258,5 +262,6 @@ on every head of Block.watch
 | replaces blocks a page covered | `cursor` goes back to the first block that changed |
 | replaces blocks no page covered yet | nothing: they were not deep enough |
 | has a parent that was never given | `eth_getBlockByNumber(cursor - 1)`, and further back while the hash differs |
+| was replaced before its block was read | `eth_getBlockByNumber(n)` after the node refused the block: another hash, so no page |
 
 At the head of the chain, a new block costs one `eth_getLogs`.

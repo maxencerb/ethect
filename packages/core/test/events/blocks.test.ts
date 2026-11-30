@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { Transport } from "../../src/index.ts";
+import { RpcError, Transport } from "../../src/index.ts";
 import * as Blocks from "../../src/events/blocks.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
@@ -97,16 +97,41 @@ describe("the blocks a watcher of events remembers", () => {
       }),
   );
 
-  it.effect("are replaced from the first of them when none is on the chain", () =>
+  it.effect("when none is on the chain, are replaced from as far back as a reorg is followed", () =>
     Effect.gen(function* () {
-      const node = MockChain.make({ length: 6 });
-      const known = blocks(node, 3, 4, 5);
+      const node = MockChain.make({ length: 103 });
+      const known = blocks(node, 100, 101, 102);
       node.reorg(4);
       node.mine(300);
+      // nothing says where the chain changed: 64 blocks, counted from the oldest one remembered
       assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
         standing: [],
-        replacedFrom: 3n,
+        replacedFrom: 37n,
       });
+    }),
+  );
+
+  it.effect("are replaced from the first block when the chain is shorter than that", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const known = blocks(node, 5);
+      node.reorg(2);
+      node.mine();
+      assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
+        standing: [],
+        replacedFrom: 0n,
+      });
+    }),
+  );
+
+  it.effect("are none for the first head, and nothing is asked", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      assert.deepStrictEqual(yield* Blocks.settle([], node.at()).pipe(over(node)), {
+        standing: [],
+        replacedFrom: undefined,
+      });
+      assert.deepStrictEqual(node.calls, []);
     }),
   );
 
@@ -124,6 +149,44 @@ describe("the blocks a watcher of events remembers", () => {
           replacedFrom: 10n,
         });
       }),
+  );
+});
+
+describe("a block read by its hash", () => {
+  const refusal = RpcError.fromWire({ code: -32000, message: "unknown block" });
+
+  it.effect("is not read when the chain replaced it: the refusal of the node is no failure", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [gone] = blocks(node, 5);
+      node.reorg(1);
+      const read = yield* Blocks.onChain(gone!, Effect.fail(refusal)).pipe(over(node));
+      assert.isUndefined(read);
+    }),
+  );
+
+  it.effect("fails with the refusal when the block is still on the chain", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      const error = yield* Blocks.onChain(last!, Effect.fail(refusal)).pipe(
+        Effect.flip,
+        over(node),
+      );
+      assert.strictEqual(error, refusal);
+    }),
+  );
+
+  it.effect("asks nothing more when the block is read", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      assert.strictEqual(
+        yield* Blocks.onChain(last!, Effect.succeed("logs")).pipe(over(node)),
+        "logs",
+      );
+      assert.deepStrictEqual(node.calls, []);
+    }),
   );
 });
 
