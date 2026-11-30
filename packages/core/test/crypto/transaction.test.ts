@@ -151,7 +151,7 @@ describe("Transaction", () => {
     assert.strictEqual(ok(Secp256k1.recover(digest, signature)), address);
   });
 
-  it("takes what an account is asked to sign: its fields, then what was decided", () => {
+  it("takes what an account is asked to sign as it is: the call, then its fields", () => {
     const asked: Signer.Unsigned = {
       to: transfer.to,
       data: "0x",
@@ -159,11 +159,10 @@ describe("Transaction", () => {
       nonce: 7,
       gas: 21_000n,
       chainId: 1,
-      // the nonce and the gas of the fields are the ones asked for, not the ones decided
-      fields: { ...fees, nonce: undefined, gas: 1n },
+      ...fees,
     };
     assert.strictEqual(
-      ok(Transaction.serialize({ ...asked.fields, ...asked })),
+      ok(Transaction.serialize(asked)),
       ok(Transaction.serialize({ ...transfer, ...fees, value: 1n, nonce: 7 })),
     );
   });

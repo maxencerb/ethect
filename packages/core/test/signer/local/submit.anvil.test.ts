@@ -1,0 +1,297 @@
+import { assert } from "@effect/vitest";
+import { Effect } from "effect";
+import { decodeErrorResult } from "viem";
+import { Signer, type Tx } from "../../../src/index.ts";
+import { Anvil, Eth } from "../../../src/rpc.ts";
+import * as Probe from "../../fixtures/contracts/Probe.ts";
+import { anvil } from "../../harness/anvil.ts";
+import * as Counting from "../../harness/counting.ts";
+import { deploy } from "../../harness/deploy.ts";
+import * as Refusing from "../../harness/refusing.ts";
+import {
+  Alice,
+  alice,
+  ANVIL,
+  bob,
+  carol,
+  fail,
+  mined,
+  pay,
+  probe,
+  receipts,
+  sent,
+  set,
+  submit,
+  transactions,
+} from "./kit.ts";
+
+anvil("a local signer sends", (it) => {
+  it.effect("one transaction, with the node's estimate of its fees and its gas", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const pending = yield* sent(alice.address, [pay(bob.address, 5n)]).pipe(counter.provide);
+      const { hashes, ...rest } = pending;
+      assert.deepStrictEqual(rest, {
+        _tag: "Transactions",
+        nonces: [0],
+        from: alice.address,
+        chainId: ANVIL,
+      });
+      assert.deepStrictEqual(counter.requests.map((request) => request.method).sort(), [
+        "eth_chainId",
+        "eth_estimateGas",
+        "eth_getBlockByNumber",
+        "eth_getTransactionCount",
+        "eth_maxPriorityFeePerGas",
+        "eth_sendRawTransaction",
+      ]);
+      const [receipt] = yield* receipts(pending);
+      assert.strictEqual(receipt!.status, "success");
+      assert.strictEqual(receipt!.from, alice.address);
+      const [transaction] = yield* transactions(pending);
+      assert.strictEqual(transaction!.hash, hashes[0]);
+      assert.strictEqual(transaction!.type, "eip1559");
+      assert.strictEqual(transaction!.value, 5n);
+      assert.strictEqual(transaction!.gas, 21_000n);
+      // twice the base fee of the block it was estimated on, and the tip
+      const tip = transaction!.maxPriorityFeePerGas!;
+      const before = (yield* Eth.getBlockByNumber(receipt!.blockNumber - 1n, false))!;
+      assert.strictEqual(transaction!.maxFeePerGas, 2n * before.baseFeePerGas! + tip);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("what the fields set as it is: nothing is asked but the nonce", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const transaction = { gas: 30_000n, maxFeePerGas: 3n * 10n ** 9n, maxPriorityFeePerGas: 7n };
+      const pending = yield* sent(alice.address, [pay(bob.address)], { transaction }).pipe(
+        counter.provide,
+      );
+      assert.deepStrictEqual(
+        counter.requests.map((request) => request.method),
+        ["eth_chainId", "eth_getTransactionCount", "eth_sendRawTransaction"],
+      );
+      const [mined] = yield* transactions(pending);
+      assert.strictEqual(mined!.gas, 30_000n);
+      assert.strictEqual(mined!.maxFeePerGas, 3n * 10n ** 9n);
+      assert.strictEqual(mined!.maxPriorityFeePerGas, 7n);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a transaction priced by its gas price when the fields say so", () =>
+    Effect.gen(function* () {
+      const suggested = yield* Eth.gasPrice();
+      const legacy = yield* sent(alice.address, [pay(bob.address)], {
+        transaction: { type: "legacy" },
+      });
+      const [first] = yield* transactions(legacy);
+      assert.strictEqual(first!.type, "legacy");
+      assert.strictEqual(first!.gasPrice, suggested);
+
+      const listed = yield* sent(alice.address, [pay(bob.address)], {
+        transaction: { gasPrice: 4n * 10n ** 9n, accessList: [] },
+      });
+      const [second] = yield* transactions(listed);
+      assert.strictEqual(second!.type, "eip2930");
+      assert.strictEqual(second!.gasPrice, 4n * 10n ** 9n);
+      assert.deepStrictEqual(legacy.nonces!.concat(listed.nonces!), [0, 1]);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a cap that is set, with the node's tip under it", () =>
+    Effect.gen(function* () {
+      const tip = yield* Eth.maxPriorityFeePerGas();
+      const roomy = yield* sent(alice.address, [pay(bob.address)], {
+        transaction: { maxFeePerGas: 50n * 10n ** 9n },
+      });
+      const [first] = yield* transactions(roomy);
+      assert.strictEqual(first!.maxFeePerGas, 50n * 10n ** 9n);
+      assert.strictEqual(first!.maxPriorityFeePerGas, tip);
+
+      // a cap below the node's tip: the tip gives way, or it would be no transaction
+      const cap = tip - 1n;
+      yield* Anvil.setNextBlockBaseFeePerGas(1n);
+      const tight = yield* sent(alice.address, [pay(bob.address)], {
+        transaction: { maxFeePerGas: cap },
+      });
+      const [second] = yield* transactions(tight);
+      assert.strictEqual(second!.maxFeePerGas, cap);
+      assert.strictEqual(second!.maxPriorityFeePerGas, cap);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("three calls together: three nonces in a row, three receipts", () =>
+    Effect.gen(function* () {
+      const contract = yield* deploy(Probe);
+      yield* submit(alice.address, [pay(bob.address)]);
+      const counter = Counting.make();
+      const calls = [probe(contract, set(1n)), probe(contract, set(2n)), pay(bob.address, 3n)];
+      const pending = yield* sent(alice.address, calls).pipe(counter.provide);
+      // the deployment and the first transfer took 0 and 1
+      assert.deepStrictEqual(pending.nonces, [2, 3, 4]);
+      assert.strictEqual(pending.hashes.length, 3);
+      const mined = yield* receipts(pending);
+      assert.deepStrictEqual(
+        mined.map((receipt) => receipt.status),
+        ["success", "success", "success"],
+      );
+      // one estimate of the fees and one simulation for the three, then one send each
+      assert.strictEqual(counter.count("eth_simulateV1"), 1);
+      assert.strictEqual(counter.count("eth_estimateGas"), 0);
+      assert.strictEqual(counter.count("eth_maxPriorityFeePerGas"), 1);
+      assert.strictEqual(counter.count("eth_getBlockByNumber"), 1);
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 3);
+      // each call has what it used and half as much again
+      const sentOnes = yield* transactions(pending);
+      for (const [index, receipt] of mined.entries()) {
+        assert.isAtLeast(Number(sentOnes[index]!.gas), Number(receipt.gasUsed));
+      }
+      assert.strictEqual(sentOnes[2]!.gas, 31_500n);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("twenty at once from one key: twenty nonces in a row, all mined", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const pendings = yield* Effect.forEach(
+        Array.from({ length: 20 }, (_, index) => BigInt(index + 1)),
+        (value) => sent(alice.address, [pay(bob.address, value)]),
+        { concurrency: "unbounded" },
+      ).pipe(counter.provide);
+      const nonces = pendings.flatMap((pending) => pending.nonces ?? []);
+      assert.deepStrictEqual(
+        nonces.toSorted((a, b) => a - b),
+        Array.from({ length: 20 }, (_, index) => index),
+      );
+      yield* Effect.forEach(pendings, receipts);
+      assert.strictEqual(yield* mined(alice.address), 20);
+      // the node was asked for the account's count once
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 1);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a deployment: a call with no target", () =>
+    Effect.gen(function* () {
+      const pending = yield* sent(alice.address, [
+        { to: undefined, data: Probe.creation, value: 0n },
+      ]);
+      const [receipt] = yield* receipts(pending);
+      assert.strictEqual(receipt!.status, "success");
+      assert.notStrictEqual(yield* Eth.getCode(receipt!.contractAddress!, "latest"), "0x");
+    }).pipe(Effect.provide(Alice)),
+  );
+});
+
+anvil("a local signer sends nothing", (it) => {
+  const reverted = (error: unknown) => error as Signer.Estimate.Reverted;
+
+  it.effect("when its one call would revert: the estimate says so, with the data", () =>
+    Effect.gen(function* () {
+      const contract = yield* deploy(Probe);
+      const counter = Counting.make();
+      const error = yield* Effect.flip(submit(alice.address, [probe(contract, fail)])).pipe(
+        counter.provide,
+      );
+      assert.strictEqual(error._tag, "EstimateReverted");
+      assert.strictEqual(reverted(error).call, 0);
+      const { args } = decodeErrorResult({ abi: Probe.abi, data: reverted(error).data! });
+      assert.strictEqual(args[0].toLowerCase(), alice.address);
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 0);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("when one of several would revert: the simulation says which", () =>
+    Effect.gen(function* () {
+      const contract = yield* deploy(Probe);
+      const counter = Counting.make();
+      const calls = [probe(contract, set(7n)), probe(contract, fail), probe(contract, set(8n))];
+      const error = yield* Effect.flip(submit(alice.address, calls)).pipe(counter.provide);
+      assert.strictEqual(error._tag, "EstimateReverted");
+      assert.strictEqual(reverted(error).call, 1);
+      // the second call saw what the first one wrote
+      const { args } = decodeErrorResult({ abi: Probe.abi, data: reverted(error).data! });
+      assert.strictEqual(args[1], 7n);
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("when the node has no eth_simulateV1 for several calls, unless their gas is set", () =>
+    Effect.gen(function* () {
+      const contract = yield* deploy(Probe);
+      const calls = [probe(contract, set(1n)), probe(contract, set(2n))];
+      const old = Refusing.over({ methods: ["eth_simulateV1"] });
+      const error = yield* Effect.flip(submit(alice.address, calls)).pipe(old);
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.include(error.message, "eth_simulateV1");
+      assert.strictEqual(yield* mined(alice.address), 1);
+
+      const transaction = [{ gas: 60_000n }, { gas: 60_000n }];
+      const pending = yield* sent(alice.address, calls, { transaction }).pipe(old);
+      assert.deepStrictEqual(
+        (yield* receipts(pending)).map((receipt) => receipt.status),
+        ["success", "success"],
+      );
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("for an account it does not hold, calls that must be one, or another chain", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const reason = <A, R>(effect: Effect.Effect<A, { readonly _tag: string }, R>) =>
+        Effect.map(Effect.flip(effect), (error) =>
+          "reason" in error ? `${error._tag}: ${String(error.reason)}` : error._tag,
+        );
+      const calls = [pay(bob.address), pay(carol.address)];
+      const refused = yield* Effect.all([
+        reason(submit(bob.address, [pay(alice.address)])),
+        reason(submit(alice.address, calls, { atomic: true })),
+        reason(
+          submit(alice.address, [pay(bob.address)], {
+            capabilities: { paymasterService: { url: "https://paymaster.example" } },
+          }),
+        ),
+        reason(submit(alice.address, [pay(bob.address)], { chainId: 1 })),
+        reason(submit(alice.address, [pay(bob.address)], { transaction: { type: "eip4844" } })),
+        reason(
+          submit(alice.address, [pay(bob.address)], {
+            transaction: { maxFeePerGas: 1n, maxPriorityFeePerGas: 2n },
+          }),
+        ),
+      ]).pipe(counter.provide);
+      assert.deepStrictEqual(refused, [
+        "SignerError: Unauthorized",
+        "TxUnsupported: atomic",
+        "TxUnsupported: capability",
+        "SignerError: ChainMismatch",
+        "TxUnsupported: signing",
+        "SignerError: Unknown",
+      ]);
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 0);
+      // one call is one transaction, whatever `atomic` says, and an optional capability is none
+      const optional = { paymasterService: { optional: true } };
+      const pending = yield* sent(alice.address, [pay(bob.address)], {
+        atomic: true,
+        capabilities: optional,
+      });
+      assert.deepStrictEqual(pending.nonces, [0]);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("for a handle: it gives none", () =>
+    Effect.gen(function* () {
+      const signer = yield* Signer.Signer;
+      const handle: Tx.Handle = {
+        _tag: "Handle",
+        kind: "eip5792",
+        id: "0x01",
+        from: alice.address,
+        chainId: ANVIL,
+      };
+      const error = yield* Effect.flip(signer.status(handle));
+      assert.strictEqual(error.reason, "Unknown");
+      assert.include(error.message, "eip5792");
+    }).pipe(Effect.provide(Alice)),
+  );
+});
