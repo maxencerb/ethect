@@ -1,20 +1,17 @@
 import { identity, Option, Predicate, Schema, SchemaGetter, SchemaTransformation } from "effect";
+// The type of such a field is declared where it is public, in `Method`: a program names a type
+// through the module that declares it, whatever else it imports.
+import type { nullish as Nullish } from "../rpc/Method.ts";
 
 /** A struct field, or a trailing param, that may be absent. */
 export const optional = <S extends Schema.Top>(schema: S): Schema.optionalKey<S> =>
   Schema.optionalKey(schema);
 
-/** The type of a {@link nullish} field, under a name: the types built on it stay short. */
-export interface nullish<S extends Schema.Top> extends Schema.decodeTo<
-  Schema.optionalKey<Schema.toType<S>>,
-  Schema.optionalKey<Schema.NullOr<S>>
-> {}
-
 /**
  * A field some clients or forks leave out and others send as `null`: both
  * decode to an absent key.
  */
-export const nullish = <S extends Schema.Top>(schema: S): nullish<S> =>
+export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
   optional(Schema.NullOr(schema)).pipe(
     Schema.decodeTo(
       optional(Schema.toType(schema)),

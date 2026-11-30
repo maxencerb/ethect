@@ -122,10 +122,30 @@ const decoded = Effect.gen(function* () {
 | `Method.Any` | any method, whatever its schemas: the bound of a generic that takes a method |
 | `Method.Args<Params>` | the arguments of a call: the positional params spread out, or the one by-name object |
 | `Method.Error` | what calling a method can fail with: `RpcError \| TransportError \| CodecError` |
+| `Method.Overloaded<Variants, Key>` | what [`Method.overload`](/rpc/method/overload/) and [`Subscription.overload`](/rpc/subscription/overload/) return: the call signatures of the variants, the name they share (`"method"` or `"kind"`) and the `variants` |
+| `Method.nullish<S>` | the schema of a field some nodes leave out and others send as `null`: both decode to an absent key. The schemas of the wire types name such a field by it |
 
 ```ts
 import type { Method } from "@ethect/core/rpc";
 
 // A helper that accepts any method and reads its wire name.
 const nameOf = (method: Method.Any): string => method.method;
+```
+
+`Method.Overloaded` and `Method.nullish` are the two names you read more than you write. A
+hover on [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/) shows the first, and a hover
+on the schema of a [wire type](/rpc/types/) shows the second on each field of that kind.
+
+```ts {5,8}
+import type { Quantity } from "@ethect/core";
+import { Eth, Log, type Method } from "@ethect/core/rpc";
+
+// the timestamp of a log: absent from some nodes, `null` from others
+const timestamp: Method.nullish<Quantity.schema> = Log.schema.fields.blockTimestamp;
+
+// any overloaded method: its variants, under the wire name they share
+type AnyOverloaded = Method.Overloaded<readonly [Method.Any, ...Array<Method.Any>], "method">;
+const count = (method: AnyOverloaded): number => method.variants.length;
+
+count(Eth.getBlockByNumber); // 3
 ```

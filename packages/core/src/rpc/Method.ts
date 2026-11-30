@@ -17,8 +17,28 @@ import {
 } from "../internal/codec.ts";
 import type { Matching, Named, Unnamed } from "../internal/names.ts";
 import * as Internal from "../internal/overload.ts";
-import type { Overloaded } from "../internal/overload.ts";
+import type { Definition, Overloads } from "../internal/overload.ts";
 import * as Service from "../transport/service.ts";
+
+/**
+ * Several definitions under the name they share: what {@link overload} returns, and
+ * `Subscription.overload` with it. It is the function the variants make together, with that
+ * name (their `Key`: `"method"`, or `"kind"` for a subscription) and the variants themselves.
+ */
+export type Overloaded<
+  Variants extends readonly [Definition, ...Array<Definition>],
+  Key extends keyof Variants[0],
+> = Overloads<Variants> & { readonly [K in Key]: Variants[0][K] } & { readonly variants: Variants };
+
+/**
+ * The schema of a field some nodes leave out and others send as `null`: both decode to an
+ * absent key. The schemas of the wire types name such a field by it, which keeps them short:
+ * `Method.nullish<Quantity.schema>`.
+ */
+export interface nullish<S extends Schema.Top> extends Schema.decodeTo<
+  Schema.optionalKey<Schema.toType<S>>,
+  Schema.optionalKey<Schema.NullOr<S>>
+> {}
 
 /** What calling a method can fail with. */
 export type Error = Service.Error | CodecError;

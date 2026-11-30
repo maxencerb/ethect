@@ -1,8 +1,9 @@
 import { Schema } from "effect";
+import type { Overloaded } from "../rpc/Method.ts";
 import { type Codec, trimEnd } from "./codec.ts";
 
 /** A callable definition with positional params: a method or a subscription. */
-type Definition = ((...args: any) => unknown) & { readonly params: Codec };
+export type Definition = ((...args: any) => unknown) & { readonly params: Codec };
 
 /** The call signatures of the variants, as overloads in their order. */
 export type Overloads<Variants> = Variants extends readonly [infer Head, ...infer Tail]
@@ -10,14 +11,9 @@ export type Overloads<Variants> = Variants extends readonly [infer Head, ...infe
       Overloads<Tail>
   : unknown;
 
-/**
- * Several definitions under the name they share: the callable they make
- * together, with that name (their `Key`) and the variants themselves.
- */
-export type Overloaded<
-  Variants extends readonly [Definition, ...Array<Definition>],
-  Key extends keyof Variants[0],
-> = Overloads<Variants> & { readonly [K in Key]: Variants[0][K] } & { readonly variants: Variants };
+// What `overload` returns is declared where it is public, in `Method`: a program names a type
+// through the module that declares it, whatever else it imports.
+export type { Overloaded };
 
 /** Calls the first variant whose params accept the arguments. */
 export const overload = <
