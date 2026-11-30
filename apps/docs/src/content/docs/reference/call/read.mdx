@@ -182,8 +182,8 @@ one than take a state override.
 - **Nothing is sent when the arguments do not encode.** The read fails with an `AbiError`
   first.
 - **A function that returns nothing reads nothing.** Its result is `void`, whatever came back.
-- **One read is one request** with [`Call.direct`](/reference/call/reader/#direct), the reader
-  in place. Two reads are two requests.
+- **One read alone is one request**, sent a few milliseconds later: reads that wait together
+  [merge into one](/reference/call/batching/). Two `yield*` in a row are two requests.
 
 ## Errors
 
@@ -202,7 +202,7 @@ one than take a state override.
 ## Under the hood
 
 One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
-With `Call.direct`, the reader of this package:
+For a read that nothing joined, or with [`Call.direct`](/reference/call/reader/#direct):
 
 ```text
 Call.read(call, options)

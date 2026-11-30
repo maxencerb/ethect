@@ -115,6 +115,9 @@ export const sidebar = [
     items: [
       { label: "Overview", slug: "reference/call" },
       { label: "read", slug: "reference/call/read" },
+      { label: "all", slug: "reference/call/all" },
+      { label: "batching", slug: "reference/call/batching" },
+      { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
       { label: "make", slug: "reference/call/make" },
       { label: "encode", slug: "reference/call/encode" },
       { label: "key", slug: "reference/call/key" },
