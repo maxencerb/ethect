@@ -5,6 +5,7 @@ import {
   type AbiEvent,
   type AbiFunction,
   toEventSelector,
+  toEventSignature,
   toFunctionSelector,
   toFunctionSignature,
 } from "viem";
@@ -61,7 +62,8 @@ describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
     );
     for (const item of compiled) {
       const event = defined.ev[item.name];
-      assert.strictEqual(eventOf(event)?.topic, toEventSelector(item));
+      assert.strictEqual(event.signature, toEventSignature(item));
+      assert.strictEqual(event.topic, toEventSelector(item));
       assert.deepStrictEqual(Result.getOrThrow(topicsOf(event)), [toEventSelector(item)]);
       assert.deepStrictEqual(
         eventOf(event)?.indexed.names,
@@ -79,10 +81,14 @@ describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
     for (const error of Object.values(defined.err)) {
       const item = compiled.find((candidate) => candidate.name === errorOf(error)?.name)!;
       // an error is called as a function is: by the first four bytes of the hash of its signature
-      assert.strictEqual(
-        errorOf(error)?.selector,
-        toFunctionSelector({ ...item, type: "function", outputs: [], stateMutability: "view" }),
-      );
+      const asFunction = {
+        ...item,
+        type: "function",
+        outputs: [],
+        stateMutability: "view",
+      } as const;
+      assert.strictEqual(error.signature, toFunctionSignature(asFunction));
+      assert.strictEqual(error.selector, toFunctionSelector(asFunction));
     }
   });
 });

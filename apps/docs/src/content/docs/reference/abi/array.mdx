@@ -42,9 +42,10 @@ const Orders = Abi.array(Order); // (address,uint256)[]
 
 ## Returns
 
-[`Abi.Type<ReadonlyArray<T>>`](/reference/abi/#a-type-is-a-schema)
+[`Abi.Reference<ReadonlyArray<T>>`](/reference/abi/#reference-types)
 
-The array type. A value is a readonly array of the item's values.
+The array type. A value is a readonly array of the item's values. It is an `Abi.Type` that says
+it is a reference type.
 
 ## Parameters
 
