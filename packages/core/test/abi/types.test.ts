@@ -119,6 +119,38 @@ describe("the types of Abi", () => {
     void (() => Abi.encode(Abi.bytes, "1234"));
   });
 
+  it("a list of types takes one value for each, and decodes to a tuple of them", () => {
+    expectTypeOf(Abi.encode([Abi.uint256, Abi.string], [1n, "one"])).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, AbiError.AbiError>
+    >();
+    expectTypeOf(Abi.decode([Abi.uint256, Abi.string], "0x")).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, string], AbiError.AbiError>
+    >();
+    expectTypeOf(Abi.decode([Position, Abi.array(Abi.uint8)], "0x")).toEqualTypeOf<
+      Effect.Effect<readonly [Position, ReadonlyArray<number>], AbiError.AbiError>
+    >();
+    // no type, no value
+    expectTypeOf(Abi.encode([], [])).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+    expectTypeOf(Abi.decode([], "0x")).toEqualTypeOf<
+      Effect.Effect<readonly [], AbiError.AbiError>
+    >();
+    // a list only known as the program runs: as many values, of the type they share
+    const types: ReadonlyArray<Abi.Type<bigint>> = [Abi.uint256, Abi.uint128];
+    expectTypeOf(Abi.decode(types, "0x")).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<bigint>, AbiError.AbiError>
+    >();
+    // @ts-expect-error one value is missing
+    void (() => Abi.encode([Abi.uint256, Abi.string], [1n]));
+    // @ts-expect-error the values are in the order of the types
+    void (() => Abi.encode([Abi.uint256, Abi.string], ["one", 1n]));
+    // @ts-expect-error a number is not a uint256, in a list either
+    void (() => Abi.encode([Abi.uint256], [1]));
+    // @ts-expect-error hex starts with 0x: a value does not widen what its type takes
+    void (() => Abi.encode([Abi.bytes], ["1234"]));
+    // @ts-expect-error several values are a list, not more arguments
+    void (() => Abi.encode([Abi.uint256, Abi.string], 1n, "one"));
+  });
+
   it("a transformation of a type is a type, of what it transforms to", () => {
     const Amount = Abi.uint256.pipe(Schema.brand("Amount"));
     type Amount = bigint & Brand.Brand<"Amount">;

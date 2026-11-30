@@ -54,7 +54,8 @@ export const encodeParameters = (
   const components = tupleOf(types);
   if (Result.isFailure(components)) return Result.fail(components.failure);
   if (values.length !== types.length) {
-    return fail(`${named(types)} takes ${types.length} values, and ${values.length} are given`);
+    const taken = types.length === 1 ? "1 value" : `${types.length} values`;
+    return fail(`${signatureOf(types)} takes ${taken}, not ${values.length}`);
   }
   const plain: Array<Value> = [];
   for (let index = 0; index < types.length; index++) {

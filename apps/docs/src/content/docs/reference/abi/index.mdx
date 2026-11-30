@@ -46,8 +46,8 @@ const program = Effect.gen(function* () {
 | [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
 | [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
 | [`Abi.indexed(type)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. |
-| [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value. |
-| [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold. |
+| [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
+| [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | `Abi.parse(signatures)` | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | `Abi.fromJson(abi)` | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
 | `Abi.Type<T>` | type | A Solidity type whose values are a `T` in TypeScript. |

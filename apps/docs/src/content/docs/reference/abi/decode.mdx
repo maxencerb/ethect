@@ -1,24 +1,48 @@
 ---
 title: Abi.decode
-description: Decodes ABI bytes to a value of a Solidity type, as strictly as abi.decode does.
+description: Decodes ABI bytes to one value, or to several, as strictly as abi.decode does.
 ---
 
-Decodes ABI bytes to a value of a Solidity type, as strictly as `abi.decode` does.
+Decodes ABI bytes to one value, or to several, as strictly as `abi.decode` does.
 
 ## Usage
+
+```ts {5,6}
+import { Abi, type Hex } from "@ethect/core";
+
+// one type, or a list of types
+const read = (data: Hex.Hex) => ({
+  one: Abi.decode(Abi.string, data), // abi.decode(data, (string))
+  several: Abi.decode([Abi.uint256, Abi.string], data), // abi.decode(data, (uint256, string))
+});
+```
+
+A list gives a readonly tuple, with one value for each type.
 
 ```ts {8}
 import { Effect } from "effect";
 import { Abi, type Hex } from "@ethect/core";
 
-const Reserves = Abi.tuple([Abi.uint112, Abi.uint112, Abi.uint32]);
-
-const read = (data: Hex.Hex) =>
+// what `getReserves()` returns
+const reserves = (data: Hex.Hex) =>
   Effect.gen(function* () {
-    const [reserve0, reserve1, updatedAt] = yield* Abi.decode(Reserves, data);
+    const types = [Abi.uint112, Abi.uint112, Abi.uint32] as const;
+    const [reserve0, reserve1, updatedAt] = yield* Abi.decode(types, data);
     return { reserve0, reserve1, updatedAt }; // bigint, bigint, number
   });
 ```
+
+### Several values, or one tuple
+
+A list of types and a tuple of the same types read different data, as in Solidity.
+
+| The types are | `Abi.decode([A, B], data)` next to `Abi.decode(Abi.tuple([A, B]), data)` |
+| --- | --- |
+| static only | the same data, the same values |
+| one of them dynamic: `bytes`, `string`, `T[]` | the tuple expects one word more at the start: `0x20`, its own offset |
+
+What a function returns for `returns (uint256, string memory)` is two values: decode it with
+a list. A function that returns one struct returns one value: decode it with the struct.
 
 ### Data that is not an encoding
 
@@ -36,19 +60,21 @@ const flag = Abi.decode(Abi.bool, `0x${"00".repeat(31)}02`).pipe(
 
 ## Returns
 
-`Effect<T, AbiError>`
+`Effect<T, AbiError>`, or `Effect<readonly [A, B, …], AbiError>` for a list
 
-The value. What `T` is for each type is in
-[this table](/reference/abi/types/#what-each-type-is). It needs no service: no node is asked.
+The value, or for a list of types a readonly tuple of the values. What `T` is for each type
+is in [this table](/reference/abi/types/#what-each-type-is). It needs no service: no node is
+asked.
 
 ## Parameters
 
 ### type
 
-- **Type:** `Abi.Type<T>`
+- **Type:** `Abi.Type<T>`, or a list of them
 
 The Solidity type the bytes hold: one of [`Abi`'s](/reference/abi/types/), or a
-[type of your own](/reference/abi/#custom-types).
+[type of your own](/reference/abi/#custom-types). A list of types reads several values. An
+empty list reads none, whatever the data.
 
 ### data
 
@@ -97,9 +123,8 @@ What is let through, as Solidity lets it through:
   address.
 - **A struct is built by position**, with its keys in the order of the layout. A
   [class](/reference/abi/class/) gives instances.
-- **One value is read.** The arguments of a call, and what a function returns, are several
-  values: for those that are all static, a tuple reads the same bytes. With a dynamic one, a
-  tuple expects its own offset first, which the arguments of a call do not have.
+- **One type is a list of one.** `Abi.decode(Abi.string, data)` reads what
+  `Abi.decode([Abi.string], data)` reads, and gives the value alone.
 - **Calldata starts with a selector.** Its four bytes are not part of the encoding.
 
 ## Errors

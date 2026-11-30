@@ -92,6 +92,24 @@ export const unchecked = () => Abi.encode(Abi.address, "0xa0b86991c6218b36c1d19d
 // @ts-expect-error hex starts with 0x
 export const unprefixed = () => Abi.encode(Abi.bytes, "1234");
 
+// --- several values: abi.encode(a, b) and abi.decode(data, (A, B)) -----------------
+const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]);
+expectType<Same<typeof several, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+const read = Abi.decode([Abi.uint256, Abi.string, Position], "0x");
+expectType<
+  Same<typeof read, Effect.Effect<readonly [bigint, string, Position], AbiError.AbiError>>
+>();
+const nothing = Abi.decode([], "0x");
+expectType<Same<typeof nothing, Effect.Effect<readonly [], AbiError.AbiError>>>();
+export const noValue = Abi.encode([], []);
+
+// @ts-expect-error one value is missing
+export const tooFew = () => Abi.encode([Abi.uint256, Abi.string], [1n]);
+// @ts-expect-error the values are in the order of the types
+export const swapped = () => Abi.encode([Abi.uint256, Abi.string], ["one", 1n]);
+// @ts-expect-error hex starts with 0x, in a list too
+export const unprefixedInList = () => Abi.encode([Abi.bytes], ["1234"]);
+
 // --- a type of one's own ------------------------------------------------------
 type Usdc = bigint & Brand.Brand<"Usdc">;
 const Usdc = Schema.BigInt.pipe(Schema.brand("Usdc"));

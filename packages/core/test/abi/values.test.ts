@@ -209,7 +209,7 @@ describe("a value its type refuses is a failure of encoding", () => {
     const types = [Abi.address, Abi.uint256];
     const message = (values: ReadonlyArray<unknown>) =>
       Result.getOrThrow(Result.flip(encodeParameters(types, values))).message;
-    assert.strictEqual(message([address]), "(address,uint256) takes 2 values, and 1 are given");
+    assert.strictEqual(message([address]), "(address,uint256) takes 2 values, not 1");
     assert.strictEqual(
       message([address, -5n]),
       "Cannot encode uint256, value 1 of (address,uint256): -5 does not fit in uint256",

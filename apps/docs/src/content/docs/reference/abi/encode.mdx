@@ -1,13 +1,23 @@
 ---
 title: Abi.encode
-description: Encodes a value as its Solidity type, to the bytes abi.encode gives.
+description: Encodes one value, or several, to the bytes abi.encode gives.
 ---
 
-Encodes a value as its Solidity type, to the bytes `abi.encode` gives.
+Encodes one value, or several, to the bytes `abi.encode` gives.
 
 ## Usage
 
-```ts {7}
+```ts {4,5}
+import { Abi } from "@ethect/core";
+
+// one type and its value, or a list of types and one value for each
+const one = Abi.encode(Abi.uint256, 1n); // abi.encode(x)
+const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]); // abi.encode(a, b)
+```
+
+Both are effects. Run one, or `yield*` it inside another.
+
+```ts {8}
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -23,25 +33,27 @@ const data = await Effect.runPromise(program);
 //   0000000000000000000000000000000000000000000000000000000000000064
 ```
 
-### Several values
+### Several values, or one tuple
 
-`Abi.encode` takes one value. For several, encode a tuple of them.
+A list of types and a tuple of the same types are two things, as they are in Solidity.
 
-```ts {4}
+```ts {4,6}
 import { Abi } from "@ethect/core";
 
-// abi.encode(uint256(1), true)
-const data = Abi.encode(Abi.tuple([Abi.uint256, Abi.bool]), [1n, true]);
+// abi.encode(a, b): two values
+const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]);
+// abi.encode(pair), for a struct `pair`: one value
+const pair = Abi.encode(Abi.tuple([Abi.uint256, Abi.string]), [1n, "one"]);
 ```
 
-| The tuple holds | Next to `abi.encode(a, b)` in Solidity |
+| The types are | `Abi.encode([A, B], …)` next to `Abi.encode(Abi.tuple([A, B]), …)` |
 | --- | --- |
-| static types only | the same bytes |
-| a dynamic type: `bytes`, `string`, `T[]` | one word more at the start: `0x20`, the offset of the tuple |
+| static only | the same bytes |
+| one of them dynamic: `bytes`, `string`, `T[]` | the tuple is one word longer: it starts with `0x20`, its own offset |
 
 A tuple with a dynamic component is one dynamic value, and a dynamic value is written by its
-offset. It is the encoding of `abi.encode(pair)` for a struct `pair`, not of
-`abi.encode(a, b)`.
+offset. Hook data, callback data and the keys you hash are most often several values: use the
+list.
 
 ### A value that does not fit
 
@@ -68,26 +80,27 @@ asked.
 
 ### type
 
-- **Type:** `Abi.Type<T>`
+- **Type:** `Abi.Type<T>`, or a list of them
 
 The Solidity type: one of [`Abi`'s](/reference/abi/types/), or a
-[type of your own](/reference/abi/#custom-types).
+[type of your own](/reference/abi/#custom-types). A list of types encodes several values. An
+empty list encodes to `0x`.
 
 ### value
 
-- **Type:** `T`
+- **Type:** `T`, or one value for each type of the list
 
 A value of the type. What `T` is for each type is in
 [this table](/reference/abi/types/#what-each-type-is).
 
-```ts {5,7}
+```ts {3,5,7}
 import { Abi } from "@ethect/core";
 
-const Fee = Abi.tuple([Abi.uint24, Abi.bool]);
-
-const data = Abi.encode(Fee, [3000, true]);
+const fee = Abi.encode([Abi.uint24, Abi.bool], [3000, true]);
 // @ts-expect-error the fee is a number, not a bigint
-const wrong = Abi.encode(Fee, [3000n, true]);
+const wrong = Abi.encode([Abi.uint24, Abi.bool], [3000n, true]);
+// @ts-expect-error one value for each type
+const short = Abi.encode([Abi.uint24, Abi.bool], [3000]);
 ```
 
 ## Behavior
@@ -97,9 +110,11 @@ const wrong = Abi.encode(Fee, [3000n, true]);
 - **Every value is checked before a byte is written.** What each type checks is in
   [this table](/reference/abi/types/#what-each-type-is).
 - **The message says where.** A value deep in a struct is named by its path:
-  `at ["orders"][1]["amount"]`.
-- **A single value is encoded as a tuple of one**, as `abi.encode` does. A dynamic value
-  starts with its offset, `0x20`.
+  `at ["orders"][1]["amount"]`. In a list it says which value: `value 1 of (address,uint256)`.
+- **One type is a list of one.** `Abi.encode(Abi.string, "one")` and
+  `Abi.encode([Abi.string], ["one"])` are the same bytes. A dynamic value starts with its
+  offset, `0x20`.
+- **A type is told from a list with `Array.isArray`.** A type is a schema, never an array.
 - **This is not the calldata of a call.** Calldata is a selector followed by the encoding of
   the arguments.
 
@@ -107,6 +122,7 @@ const wrong = Abi.encode(Fee, [3000n, true]);
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | the value is not one its type takes: out of range, of the wrong length, a field missing |
-| `AbiError` | `type` is not a Solidity type: a schema that was not built from `Abi` |
-| `AbiError` | `type` is a definition Solidity has no type for: `T[0]`, a tuple of nothing, a field named `0` |
+| [`AbiError`](/reference/errors/abi-error/) | a value is not one its type takes: out of range, of the wrong length, a field missing |
+| `AbiError` | a list of types is given another number of values |
+| `AbiError` | a type is not a Solidity type: a schema that was not built from `Abi` |
+| `AbiError` | a type is a definition Solidity has no type for: `T[0]`, a tuple of nothing, a field named `0` |
