@@ -102,14 +102,26 @@ export const sidebar = [
   {
     label: "Tx",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/tx" }],
+    items: [
+      { label: "Overview", slug: "reference/tx" },
+      { label: "Broadcast", slug: "reference/tx/broadcast" },
+    ],
   },
   {
     label: "Signer",
     collapsed: true,
     items: [
       { label: "Overview", slug: "reference/signer" },
+      { label: "privateKey", slug: "reference/signer/private-key" },
+      { label: "fromSign", slug: "reference/signer/from-sign" },
+      { label: "make", slug: "reference/signer/make" },
+      { label: "all", slug: "reference/signer/all" },
       { label: "wallet", slug: "reference/signer/wallet" },
+      { label: "Nonces", slug: "reference/signer/nonces" },
+      { label: "accounts", slug: "reference/signer/accounts" },
+      { label: "signMessage", slug: "reference/signer/sign-message" },
+      { label: "signTypedData", slug: "reference/signer/sign-typed-data" },
+      { label: "signTransaction", slug: "reference/signer/sign-transaction" },
     ],
   },
   {

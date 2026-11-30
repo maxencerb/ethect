@@ -18,7 +18,6 @@ import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/e
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
-import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import { type Error, Transport } from "../transport/service.ts";
 
 /** One call of a batch. A batch creates no contract: every call has a target. */
@@ -68,16 +67,8 @@ export const failure = (
     ? { call: 0, data }
     : { call: Number(BigInt(data.slice(0, 66))), data: `0x${data.slice(66)}` };
 
-/**
- * The first capability asked for that is not marked `optional`. Nothing here
- * has a capability to offer, so that one cannot be given.
- */
-export const required = (
-  ...requests: ReadonlyArray<WalletCapabilities.Request | undefined>
-): string | undefined =>
-  requests
-    .flatMap((request) => Object.entries(request ?? {}))
-    .find(([, capability]) => capability.optional !== true)?.[0];
+// Nothing here has a capability to offer: one asked for without `optional` cannot be given.
+export { required } from "../internal/capability.ts";
 
 /**
  * Where a transaction stands: its receipt once it is mined, `"pending"` while

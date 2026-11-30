@@ -1,15 +1,57 @@
-import type { Layer, Redacted } from "effect";
-import { todoLayer } from "../../internal/todo.ts";
-import type { SignerError } from "../errors.ts";
-import type { Signer } from "../service.ts";
+import { Effect, Layer, Predicate, Redacted, Result } from "effect";
+import * as Secp256k1 from "../../crypto/Secp256k1.ts";
+import * as Signature from "../../crypto/Signature.ts";
+import type * as Hex from "../../primitives/Hex.ts";
+import { SignerError } from "../errors.ts";
+import { Signer } from "../service.ts";
+import { account } from "./fromSign.ts";
+import { service } from "./local.ts";
 import type { LocalOptions } from "./nonces.ts";
+
+/** What a value that is no key fails with. Its message is always the same: it quotes nothing. */
+const invalid = () =>
+  new SignerError({ reason: "InvalidKey", message: new Secp256k1.InvalidKey().message });
+
+/**
+ * The one place the key is read. Its bytes are made from the `Redacted` for
+ * the time of `use`, then wiped: nothing keeps the key out of its wrapper.
+ */
+const withKey = <A>(
+  key: Redacted.Redacted<string>,
+  use: (bytes: Uint8Array) => Result.Result<A, unknown>,
+): Result.Result<A, SignerError> =>
+  Result.try({ try: () => Redacted.value(key), catch: invalid }).pipe(
+    // What is no text is no key, whatever its type says: reading it as one could throw.
+    Result.flatMap((text): Result.Result<Uint8Array, unknown> =>
+      Predicate.isString(text) ? Secp256k1.privateKey(text) : Result.fail(invalid()),
+    ),
+    Result.flatMap((bytes) => {
+      const used = use(bytes);
+      bytes.fill(0);
+      return used;
+    }),
+    Result.mapError(invalid),
+  );
 
 /**
  * A local key. Always a `Redacted`: a plain string does not compile, and the key is never
  * written anywhere. A value that is not a key fails the layer with `SignerError` `"InvalidKey"`.
  * It uses the `Transport` of whoever calls it: one key works on several chains.
  */
-export const privateKey: (
+export const privateKey = (
   key: Redacted.Redacted<string>,
   options?: LocalOptions,
-) => Layer.Layer<Signer, SignerError> = () => todoLayer("Signer.privateKey");
+): Layer.Layer<Signer, SignerError> =>
+  Layer.effect(Signer)(
+    Effect.fromResult(
+      withKey(key, (bytes) => Result.flatMap(Secp256k1.publicKey(bytes), Secp256k1.address)),
+    ).pipe(
+      Effect.map((address) => {
+        const sign = (digest: Hex.Hex) =>
+          Effect.fromResult(
+            withKey(key, (bytes) => Result.map(Secp256k1.sign(digest, bytes), Signature.toHex)),
+          );
+        return service(account({ address, sign }), options);
+      }),
+    ),
+  );

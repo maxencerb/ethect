@@ -1,0 +1,154 @@
+import { describe, expectTypeOf, it } from "@effect/vitest";
+import { type Context, Effect, Layer, Redacted } from "effect";
+import type * as Transaction from "../../../src/crypto/Transaction.ts";
+import {
+  type AbiError,
+  Address,
+  type Call,
+  type Hash,
+  type Hex,
+  Signer,
+  type Transport,
+  Tx,
+} from "../../../src/index.ts";
+
+// Values that are never read: the layers and the effects built from them are never run.
+const key = Redacted.make("never read");
+const never = () => Effect.die("never asked");
+const account: Signer.Account = {
+  address: Address.zero,
+  signTransaction: never,
+  signMessage: never,
+  signTypedData: never,
+};
+const call = {} as Call.Call<unknown, never>;
+const remote = Layer.empty as unknown as Layer.Layer<Signer.Signer, "down", Transport.Transport>;
+
+// The assertions are checked by `vp check`.
+describe("types of the local signers", () => {
+  it("a key is a secret, and its layer can fail to be built", () => {
+    expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<Layer.Layer<Signer.Signer, Signer.Error>>();
+    expectTypeOf(Signer.privateKey).toBeCallableWith(key, { nonces: Signer.Nonces.serial });
+    // @ts-expect-error a private key is never a plain string
+    void Signer.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+    // @ts-expect-error nor its bytes
+    void Signer.privateKey(new Uint8Array(32));
+    // @ts-expect-error nor a secret that is no text
+    void Signer.privateKey(Redacted.make(new Uint8Array(32)));
+  });
+
+  it("an account and a function that signs digests are signers that cannot fail to be built", () => {
+    expectTypeOf(Signer.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    const kms = Signer.fromSign({
+      address: Address.zero,
+      sign: (digest) => Effect.succeed(digest),
+    });
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signer.fromSign)
+      .parameter(0)
+      .toHaveProperty("sign")
+      .toEqualTypeOf<(digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>>();
+    // @ts-expect-error what signs a digest fails as a signer does
+    void Signer.fromSign({ address: Address.zero, sign: () => Effect.fail("no") });
+  });
+
+  it("a transaction to sign is flat, with its nonce and its gas decided", () => {
+    expectTypeOf<Signer.Unsigned["nonce"]>().toEqualTypeOf<number>();
+    expectTypeOf<Signer.Unsigned["gas"]>().toEqualTypeOf<bigint>();
+    expectTypeOf<Signer.Unsigned["chainId"]>().toEqualTypeOf<number>();
+    expectTypeOf<Signer.Unsigned["maxFeePerGas"]>().toEqualTypeOf<bigint | undefined>();
+    expectTypeOf<Signer.Unsigned>().not.toHaveProperty("fields");
+    // it is what the serialiser takes, as it is
+    expectTypeOf<Signer.Unsigned>().toExtend<Transaction.Unsigned>();
+    expectTypeOf<Signer.Account["signTransaction"]>().toEqualTypeOf<
+      (transaction: Signer.Unsigned) => Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error>
+    >();
+  });
+
+  it("several signers as one fail and need as any of them does", () => {
+    expectTypeOf(Signer.all(Signer.make(account))).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signer.all(Signer.privateKey(key), Signer.make(account))).toEqualTypeOf<
+      Layer.Layer<Signer.Signer, Signer.Error>
+    >();
+    expectTypeOf(Signer.all(Signer.privateKey(key), remote)).toEqualTypeOf<
+      Layer.Layer<Signer.Signer, Signer.Error | "down", Transport.Transport>
+    >();
+  });
+
+  it("a strategy for nonces is one function, which adds a node's failures to those of the send", () => {
+    const used = Signer.Nonces.serial.use(Address.zero, 1, (nonce) =>
+      nonce > 0 ? Effect.succeed("sent" as const) : Effect.fail("refused" as const),
+    );
+    expectTypeOf(used).toEqualTypeOf<
+      Effect.Effect<"sent", "refused" | Transport.Error, Transport.Transport>
+    >();
+    expectTypeOf(Signer.Nonces.pipelined({ inFlight: 16 })).toEqualTypeOf<Signer.Nonces>();
+    expectTypeOf(Signer.Nonces.pipelined).toBeCallableWith({ inFlight: 16, gap: "leave" });
+    // @ts-expect-error how many at once has to be said
+    void Signer.Nonces.pipelined({});
+    // @ts-expect-error a hole is filled or left
+    void Signer.Nonces.pipelined({ inFlight: 16, gap: "skip" });
+    const own: Signer.Nonces = { use: (_account, _chainId, send) => send(0) };
+    expectTypeOf<Signer.LocalOptions>().toEqualTypeOf<{ readonly nonces?: Signer.Nonces }>();
+    expectTypeOf(Signer.make).toBeCallableWith(account, { nonces: own });
+  });
+
+  it("signing needs a signer, and a transaction a node too", () => {
+    expectTypeOf(Signer.signMessage("hello")).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, Signer.Signer>
+    >();
+    expectTypeOf(Signer.signMessage).toBeCallableWith({ raw: "0x01" }, { from: Address.zero });
+    // @ts-expect-error raw bytes are hex
+    void Signer.signMessage({ raw: "hello" });
+    expectTypeOf(Signer.signTypedData).returns.toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, Signer.Signer>
+    >();
+    expectTypeOf(Signer.signTransaction(call, { transaction: { nonce: 1 } })).toEqualTypeOf<
+      Effect.Effect<
+        Signer.Signed,
+        Signer.Rejected | Tx.Unsupported | AbiError.AbiError | Signer.Error | Transport.Error,
+        Signer.Signer | Transport.Transport
+      >
+    >();
+    expectTypeOf<Signer.Signed>().toEqualTypeOf<{
+      readonly raw: Hex.Hex;
+      readonly hash: Hash.Hash;
+      readonly nonce: number;
+      readonly from: Address.Address;
+      readonly chainId: number;
+    }>();
+  });
+
+  it("what a signer can do is asked for a chain: the one given, or the transport's", () => {
+    type Answer<R> = Effect.Effect<Signer.Capabilities, Signer.Error, R>;
+    // the chain is said: a signer answers, and nothing else is needed
+    expectTypeOf(Signer.capabilities({ chainId: 1 })).toEqualTypeOf<Answer<Signer.Signer>>();
+    expectTypeOf(Signer.capabilities({ chainId: 1, from: Address.zero })).toEqualTypeOf<
+      Answer<Signer.Signer>
+    >();
+    // the chain is left out: it is the transport's, which is then needed
+    expectTypeOf(Signer.capabilities()).toEqualTypeOf<
+      Answer<Signer.Signer | Transport.Transport>
+    >();
+    expectTypeOf(Signer.capabilities({ from: Address.zero })).toEqualTypeOf<
+      Answer<Signer.Signer | Transport.Transport>
+    >();
+    // with a signer provided, the first is ready to run, and the second still needs its transport
+    const signer = Signer.make(account);
+    const ready: Answer<never> = Signer.capabilities({ chainId: 1 }).pipe(Effect.provide(signer));
+    // @ts-expect-error with no chain and no transport, it does not compile
+    const stuck: Answer<never> = Signer.capabilities().pipe(Effect.provide(signer));
+    void [ready, stuck];
+  });
+
+  it("how signed bytes go out is a reference: one function, replaced for what is inside", () => {
+    expectTypeOf(Tx.Broadcast).toEqualTypeOf<Context.Reference<Tx.Broadcast>>();
+    expectTypeOf<Tx.Broadcast["send"]>().toEqualTypeOf<
+      (raw: Hex.Hex) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport>
+    >();
+    const relayed = Signer.signMessage("hello").pipe(
+      Effect.provideService(Tx.Broadcast, { send: () => Effect.succeed("0x00") }),
+    );
+    expectTypeOf(relayed).toEqualTypeOf(Signer.signMessage("hello"));
+  });
+});
