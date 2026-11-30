@@ -26,7 +26,7 @@ export const braced = (codePoint: number): string =>
  * A text between quotes. The mark after it reads left to right: it keeps the
  * rest of the message in its direction after a quote that reads the other way.
  */
-export const quoted = (text: string): string => `"${text}"‎`;
+export const quoted = (text: string): string => `"${text}"\u200E`;
 
 /**
  * Text that is safe to print: an invisible character is written as its code

@@ -24,7 +24,11 @@ export const lookups: { readonly [file: string]: Lookup } = {
   // a name to its address
   address: { lookup: "address", args: ["vitalik.eth"] },
   "address-normalised": { lookup: "address", args: ["Nick.ETH"] },
-  "address-emoji": { lookup: "address", args: ["RaFFY🚴‍♂️.eTh"] },
+  // a cyclist, a joiner, the male sign and the selector that asks for an emoji
+  "address-emoji": {
+    lookup: "address",
+    args: ["RaFFY\ud83d\udeb4\u200d\u2642\ufe0f.eTh"],
+  },
   "address-subname": { lookup: "address", args: ["ricmoo.firefly.eth"] },
   "address-no-resolver": { lookup: "address", args: ["thisnamedoesnotexist-xyz12345.eth"] },
   "address-no-record": { lookup: "address", args: ["dao.eth"] },

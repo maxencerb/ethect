@@ -220,8 +220,9 @@ const normalizeLabel = (input: ReadonlyArray<number>): Result.Result<Array<numbe
 
 /**
  * The normalised form of a name, or the reason it has none, as the reference
- * implementation words it: `Invalid label "a‎_b"‎: underscore allowed only at start`.
- * It never throws. The empty name is the root, and is its own normal form.
+ * implementation words it: `underscore allowed only at start`, after
+ * `Invalid label "a_b": ` when the name has several labels. It never throws.
+ * The empty name is the root, and is its own normal form.
  */
 export const normalize = (name: string): Result.Result<string, string> => {
   if (name === "") return Result.succeed("");
