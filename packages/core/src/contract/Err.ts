@@ -26,12 +26,18 @@ const shown = (value: unknown): string =>
  *
  * Its `message` is the error as Solidity writes it, with its values:
  * `ERC20InsufficientBalance(sender: 0x…, balance: 0, needed: 1)`. `new` checks
- * nothing, so an instance built from decoded data cannot throw.
+ * nothing, so an instance built from decoded data cannot throw. The class
+ * says what a node knows the error by: its `signature` and its `selector`.
  */
 export const make = <const Name extends string, const F extends Abi.Fields>(
   name: Name,
   fields: F & Solidity<F>,
-): new (value: TypeOf<F>) => Cause.YieldableError & TypeOf<F> & { readonly _tag: Name } => {
+): (new (value: TypeOf<F>) => Cause.YieldableError & TypeOf<F> & { readonly _tag: Name }) & {
+  /** `ERC20InsufficientBalance(address,uint256,uint256)` */
+  readonly signature: string;
+  /** The first four bytes of the hash of the signature: what its revert data starts with. */
+  readonly selector: Hex.Hex;
+} => {
   const defined = fieldsOf(fields);
   const signature = signatureOf(name, defined.types);
   const definition: Internal.Definition = {
@@ -42,6 +48,8 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
   };
   return class extends Data.TaggedError(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
+    static readonly signature = signature;
+    static readonly selector = definition.selector;
 
     override get message(): string {
       const values = defined.names.map((field) => `${field}: ${shown(this[field])}`);
