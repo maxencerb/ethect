@@ -1,6 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, type Address, Call, Fn, type Signer, Tx, type _ } from "../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  Call,
+  Err,
+  Fn,
+  type Hex,
+  type Signer,
+  Tx,
+  type _,
+} from "../../src/index.ts";
 import { Reverted } from "../../src/signer/Estimate.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { onChain, scripted } from "./kit.ts";
@@ -168,16 +178,16 @@ describe("Tx.submit: optional capabilities", () => {
 });
 
 describe("Tx.submit: what the signer answers", () => {
+  /** `ERC4626ExceededMaxDeposit(bob, 5, 3)`, as a node gives the data of a revert. */
+  const overTheCap: Hex.Hex = `0x79012fb2${[bob.slice(2), "5", "3"]
+    .map((word) => word.padStart(64, "0"))
+    .join("")}`;
+
   it.effect("a revert found while estimating is a TxReverted with the errors of that call", () =>
     Effect.gen(function* () {
-      const data =
-        "0x79012fb2" + // ERC4626ExceededMaxDeposit(address,uint256,uint256)
-        bob.slice(2).padStart(64, "0") +
-        (5).toString(16).padStart(64, "0") +
-        (3).toString(16).padStart(64, "0");
       const signer = scripted({
         capabilities: () => Effect.succeed({ ...none, unattended: true }),
-        submit: () => Effect.fail(new Reverted({ call: 1, data: data as `0x${string}` })),
+        submit: () => Effect.fail(new Reverted({ call: 1, data: overTheCap })),
       });
       const error = yield* Tx.submit([transfer, deposit]).pipe(
         Effect.flip,
@@ -189,6 +199,47 @@ describe("Tx.submit: what the signer answers", () => {
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.strictEqual(error.reason.max, 3n);
       assert.deepStrictEqual(error.receipts, []);
+    }),
+  );
+
+  it.effect("the revert is read with the errors of the other calls too", () =>
+    Effect.gen(function* () {
+      // The transfer fails with an error only the vault declares: that of a contract it calls.
+      const signer = scripted({
+        capabilities: () => Effect.succeed({ ...none, unattended: true }),
+        submit: () => Effect.fail(new Reverted({ call: 0, data: overTheCap })),
+      });
+      const error = yield* Tx.submit([transfer, deposit]).pipe(
+        Effect.flip,
+        signer.provide,
+        onChain(1),
+      );
+      assert.instanceOf(error, Tx.Reverted);
+      assert.strictEqual(error.call, 0);
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+    }),
+  );
+
+  it.effect("and with those of the call that failed first", () =>
+    Effect.gen(function* () {
+      // Two errors of one signature: each contract has its own class for it.
+      class PausedHere extends Err.make("Paused", {}) {}
+      class PausedThere extends Err.make("Paused", {}) {}
+      const here = Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] }).at(TOKEN)();
+      const there = Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] }).at(VAULT)();
+      const paused = "0x9e87fac8"; // Paused()
+      const failingAt = (call: number) =>
+        Tx.submit([here, there]).pipe(
+          Effect.flip,
+          scripted({
+            capabilities: () => Effect.succeed({ ...none, unattended: true }),
+            submit: () => Effect.fail(new Reverted({ call, data: paused })),
+          }).provide,
+          onChain(1),
+          Effect.map((error) => (error._tag === "TxReverted" ? error.reason : error)),
+        );
+      assert.instanceOf(yield* failingAt(0), PausedHere);
+      assert.instanceOf(yield* failingAt(1), PausedThere);
     }),
   );
 

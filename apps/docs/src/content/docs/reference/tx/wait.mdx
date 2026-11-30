@@ -1,0 +1,293 @@
+---
+title: Tx.wait
+description: Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails if a transaction reverted or was dropped.
+---
+
+Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails
+if a transaction reverted or was dropped.
+
+## Usage
+
+```ts title="pay.ts" {8,10}
+import { Effect } from "effect";
+import { type Address, type Hash, Tx } from "@ethect/core";
+import { Token } from "./token";
+
+const pay = (usdc: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit(Token.at(usdc).transfer(to, 1_000_000n));
+    const receipts = yield* Tx.wait(pending); // one receipt per transaction, in order
+    // deeper: the same transaction, once five blocks are on top of its own
+    const [receipt] = yield* Tx.wait(pending, { confirmations: 6 });
+    return [receipts.length, receipt?.blockNumber];
+  });
+
+// A hash from anywhere: one receipt, and no signer needed.
+const other = (hash: Hash.Hash) => Tx.wait(hash);
+```
+
+```ts title="token.ts"
+import { Abi, Contract, Err, Fn, type _ } from "@ethect/core";
+
+export class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
+  sender: Abi.address,
+  balance: Abi.uint256,
+  needed: Abi.uint256,
+}) {}
+
+export const Token = Contract.make({
+  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
+    inputs: [Abi.address, Abi.uint256],
+    output: Abi.bool,
+  }),
+  InsufficientBalance,
+});
+```
+
+What [`Tx.submit`](/reference/tx/submit/) returned decides who is asked. Transaction hashes
+are followed on your node. A handle is followed on the signer that gave it, since only that
+signer knows its id.
+
+### What is waited for
+
+| Given | Asked | Needs | Gives |
+| --- | --- | --- | --- |
+| a hash | the node | `Transport` | one `Receipt` |
+| [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
+| [`Tx.Handle`](#txhandle) | the signer, then the node | `Signer` and `Transport` | the receipts of the transactions the signer names |
+
+### How deep
+
+`confirmations` is a number of blocks, the one of the transaction included, or a tag of the
+chain.
+
+```ts {4,6,8}
+import { type Hash, Tx } from "@ethect/core";
+
+const depths = (hash: Hash.Hash) => [
+  Tx.wait(hash), // 1, the default: in a block
+  // two blocks on top of its own
+  Tx.wait(hash, { confirmations: 3 }),
+  // the chain's finalized block has reached its block
+  Tx.wait(hash, { confirmations: "finalized" }),
+];
+```
+
+### What a revert may be
+
+A receipt says that a transaction reverted, and not why. `errors` gives the custom errors to
+read the reason with: [`Err.of(calls)`](/reference/err/of/) gives those of the calls.
+
+```ts {8,10-11}
+import { Effect } from "effect";
+import { type Address, Err, Tx } from "@ethect/core";
+import { Token } from "./token";
+
+const pay = (usdc: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const call = Token.at(usdc).transfer(to, 1_000_000n);
+    const pending = yield* Tx.submit(call, { transaction: { gas: 80_000n } });
+    return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
+      Effect.catchTag("TxReverted", ({ reason }) =>
+        Effect.succeed(reason._tag === "ERC20InsufficientBalance" ? reason.needed : reason.message),
+      ),
+    );
+  });
+```
+
+Without `errors`, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or
+the data as it is.
+
+### A transaction that is replaced
+
+A wallet lets its user speed a transaction up, or cancel it. Both send another transaction at
+the same nonce.
+
+| What took the nonce | The wait |
+| --- | --- |
+| the same call with other fees: same `to`, data and value | follows the new hash, and gives its receipt |
+| anything else: a cancellation, another call | fails with `TxDropped`, with `replacedBy` |
+| a transaction mined before the wait began | fails with `TxDropped`, without `replacedBy` |
+
+```ts {7-9}
+import { Effect } from "effect";
+import { type Hash, Tx } from "@ethect/core";
+
+const followed = (hash: Hash.Hash) =>
+  Tx.wait(hash).pipe(
+    // the hash of the receipt is the new one when the wallet sped the transaction up
+    Effect.map((receipt) => receipt.transactionHash),
+    Effect.catchTag("TxDropped", (error) =>
+      Effect.succeed(error.replacedBy ?? "gone, and nothing says what took its place"),
+    ),
+  );
+```
+
+A fee bump is told from a cancellation by what the first transaction carried, which the node
+is asked once. A [`Tx.Transactions`](#txtransactions) with `nonces`, as a local signer gives,
+saves that request: any replacement then drops it, and `replacedBy` is what to wait for
+instead.
+
+## Returns
+
+`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Transport.Error, Transport>` for a hash.
+
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.Error, Transport>` for
+a `Tx.Transactions`.
+
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Signer.Error | Transport.Error, Signer | Transport>`
+for a `Tx.Pending`, which may be a handle.
+
+The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
+given in `errors`.
+
+## Parameters
+
+### pending
+
+- **Type:** [`Hash.Hash`](/reference/primitives/hash/) `|` [`Tx.Pending`](#txpending)
+
+A transaction hash, or what `Tx.submit` returned.
+
+### options.confirmations (optional)
+
+- **Type:** `number | "safe" | "finalized"`
+- **Default:** `1`
+
+How deep the transactions must be.
+
+| Value | Deep enough when |
+| --- | --- |
+| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1`, or less, is any block |
+| `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
+
+### options.errors (optional)
+
+- **Type:** `ReadonlyArray<new (value: any) => unknown>`
+
+The custom errors a revert may be, as [`Err.make`](/reference/err/make/) builds them. They type
+the `reason` of a `TxReverted`. This type and the one above are `Tx.WaitOptions`.
+
+## What is given to it
+
+### Tx.Pending
+
+- **Type:** `Tx.Transactions | Tx.Handle`
+
+What a signer answered. Plain data, told apart by `_tag`: it can be stored as JSON and waited
+for later.
+
+### Tx.Transactions
+
+Transaction hashes: any node knows where they stand.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `_tag` | `"Transactions"` | |
+| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order |
+| `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, when the signer knows them: a local key does |
+| `from` | [`Address.Address`](/reference/primitives/address/) | the account that sent them |
+| `chainId` | `number` | the chain they are on |
+
+### Tx.Handle
+
+An id only its signer can resolve: a wallet batch today, a user operation tomorrow.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `_tag` | `"Handle"` | |
+| `kind` | `"eip5792"`, or a signer's own | what the id is: a signer refuses a kind it did not give |
+| `id` | `string` | the id |
+| `from` | `Address.Address` | the account that sent the calls |
+| `chainId` | `number` | the chain they are on |
+
+`Tx.Handle.Status` is where a handle stands, as its signer says.
+
+| Status | The wait |
+| --- | --- |
+| `{ _tag: "pending" }` | goes on, and asks again at the next head |
+| `{ _tag: "included", hashes }` | follows the hashes on the node, for the receipts and the depth |
+| `{ _tag: "reverted", hashes }` | reads the receipts, and fails with `TxReverted` |
+| `{ _tag: "dropped" }` | fails with `TxDropped` |
+
+## Behavior
+
+- **It looks once per block.** Every wait follows [`Block.watch`](/reference/block/): pushed
+  over a WebSocket, polled over HTTP. Nothing else is polled.
+- **A wait that is slower than the blocks looks at the latest one.** It never queues behind
+  blocks it has not looked at.
+- **A receipt that is deep enough is asked for once more.** Gone, or in another block: a reorg
+  took it. The wait goes on with what the node says now.
+- **A reorg is seen at once.** A head that does not follow the one before it makes the wait
+  ask again for every receipt it holds. That covers a stream that started over, after more
+  than 256 blocks were missed.
+- **A transaction with no receipt is still looked after.** The nonce of its sender is read at
+  each head. Taken at two heads in a row, with no receipt, it went to another transaction,
+  which is looked for in the blocks since the nonce was last free.
+- **A hash the node has never heard of is given three heads**, then fails with `TxDropped`.
+  A transaction whose nonce is known is waited for until that nonce is used.
+- **Every transaction is waited for before the wait judges.** When all are as deep as asked,
+  one that reverted fails the wait, with all the receipts.
+- **The reason of a revert is found by running the transaction again**, with `eth_call` on the
+  block before its own. A run that does not revert again, or a node that no longer has that
+  state, leaves a `Revert.Unknown` with no data.
+- **A handle names no call.** The transactions of a wallet batch are not one per call: its
+  `TxReverted` has no `call`. A hash from anywhere has none either.
+- **Many waits share their requests.** Waits on one transport follow the same heads. What one
+  asks at a head, the others do not ask again: the nonce of a sender, the block of a tag. With
+  more than eight transactions waited for, the receipts of each new block are asked for in one
+  request, `eth_getBlockReceipts`, in place of one request per transaction.
+- **It has no timeout.** Compose one: `Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it, or the signer gave up on the batch |
+| [`Signer.Error`](/reference/signer/) | a handle, and the signer could not say where it stands. Or it says included and names no transaction |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
+
+## Under the hood
+
+For transaction hashes, only the `Transport` is asked.
+
+```text
+Tx.wait(pending, { confirmations, errors })
+
+Block.watch                               one stream of heads per transport, shared
+at each head, for a transaction with no receipt
+  eth_getTransactionReceipt(hash)         or eth_getBlockReceipts(head), once for every wait,
+                                          when more than eight transactions are waited for
+  none, and nobody said who sent it
+    eth_getTransactionByHash(hash)        once: its sender, its nonce, what it carries
+    unknown to the node at three heads in a row                      → TxDropped
+  none, and its sender is known
+    eth_getTransactionCount(sender, "latest")       once per sender and head
+    past its nonce at two heads in a row
+      eth_getBlockByNumber(n, true)       the blocks since the nonce was last free, 256 at most
+        the same call under another hash  the new hash is followed
+        anything else, or nothing         → TxDropped { transaction, replacedBy }
+
+at each head, for a transaction with a receipt
+  a number                                no request: the head says how deep it is
+  "safe", "finalized"                     eth_getBlockByNumber(tag), once per head
+  deep enough                             eth_getTransactionReceipt(hash), once more
+  a head that does not follow the last    eth_getTransactionReceipt(hash): a reorg
+
+every transaction is deep enough
+  one reverted                            eth_getTransactionByHash(hash)
+                                          eth_call({ from, to, data, value, gas }, block - 1)
+                                                                      → TxReverted
+  otherwise                               → the receipts
+```
+
+For a handle, the `Signer` is asked first.
+
+```text
+at each head     Signer.status(handle)    a wallet: wallet_getCallsStatus(id)
+  pending        the wait goes on
+  included       the hashes are followed on the node, as above
+  reverted       the same, then TxReverted
+  dropped        → TxDropped
+```

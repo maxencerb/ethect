@@ -1,0 +1,141 @@
+---
+title: Failures
+description: What sending fails with. Each failure is a value with a tag and a message, and says what was sent before it.
+---
+
+What sending fails with. Each failure is a value with a tag and a message, and says what was
+sent before it.
+
+```ts {7-12}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const outcome = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+  Tx.send(calls).pipe(
+    Effect.map((receipts) => `Mined: ${receipts.length} receipts`),
+    Effect.catchTags({
+      Rejected: () => Effect.succeed("You refused to sign"),
+      TxReverted: (error) => Effect.succeed(`Reverted, after ${error.receipts.length} receipts`),
+      TxDropped: (error) => Effect.succeed(`Replaced by ${error.replacedBy ?? "nothing known"}`),
+      TxPartial: (error) => Effect.succeed(`Stopped at call ${error.failedAt}`),
+    }),
+    // every failure has a message
+    Effect.catch((error) => Effect.succeed(error.message)),
+  );
+```
+
+| Failure | `_tag` | From | What was sent |
+| --- | --- | --- | --- |
+| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `send`, `simulate` | nothing, or what its `receipts` show |
+| [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | a transaction that will not be mined |
+| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
+| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
+| [`Signer.Rejected`](/reference/signer/) | `"Rejected"` | `submit`, `send` | nothing: the user refused |
+| [`Signer.Error`](/reference/signer/) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing |
+| [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | nothing: a call did not encode |
+| [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | see below |
+| [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | see below |
+
+`Tx.Failure<E>` is the union of them all: what [`Tx.send`](/reference/tx/send/) fails with.
+`E` is the errors the calls declare.
+
+A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
+signer has then given its nonce back, or sent the same bytes again for two minutes: see
+[`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered). From `wait`, it means the
+node could not say where the transaction stands, and the transaction may still be mined: wait
+again.
+
+## Tx.Reverted
+
+A call reverted: in its block, or before anything was sent.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
+| `call` | `number`, optional | which call, counted from the first one given, when it is known |
+| `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
+| `message` | `string` | `The call at index 1 reverted: ` and the message of the reason |
+
+```ts {7-9}
+import { Effect } from "effect";
+import { type Call, type Revert, Tx } from "@ethect/core";
+
+const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =>
+  Tx.send(call).pipe(
+    Effect.catchTag("TxReverted", (error) => {
+      const reason: E | Revert.Revert = error.reason;
+      // nothing sent when the estimate found it, one reverted receipt when a block did
+      return Effect.succeed([reason._tag, error.receipts.length] as const);
+    }),
+  );
+```
+
+| From | When | `call` | `receipts` |
+| --- | --- | --- | --- |
+| `Tx.submit` | a local signer estimates, and a call would revert | its index | empty |
+| `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
+| `Tx.wait`, on a hash or a handle | the same | none | every receipt of the wait |
+| `Tx.send` | either of the two | its index among the calls sent | those of the signatures before, then the above |
+
+## Tx.Dropped
+
+A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `transaction` | [`Hash.Hash`](/reference/primitives/hash/), optional | the transaction that will not be mined. Absent for a wallet batch |
+| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce, when it was found |
+| `receipts` | `ReadonlyArray<Receipt>` | what was mined before it |
+| `message` | `string` | built from the two hashes |
+
+| When | `transaction` | `replacedBy` |
+| --- | --- | --- |
+| another call took its nonce: a cancellation | its hash | the hash that took it |
+| its nonce was taken before the wait began | its hash | absent |
+| the node never heard of the hash, for three heads | its hash | absent |
+| a signer says its handle was dropped | absent | absent |
+
+A fee bump is not a failure: the same call under another hash is
+[followed](/reference/tx/wait/#a-transaction-that-is-replaced).
+
+## Tx.Unsupported
+
+The signer, or the node, cannot do what was asked. Nothing was sent.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `reason` | see below | what cannot be done |
+| `message` | `string` | given by whoever refused, with what it answered |
+
+| `reason` | Means | Then |
+| --- | --- | --- |
+| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
+| `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
+| `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
+| `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
+| `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
+| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/) |
+
+## Tx.Partial
+
+Some of the calls went out before one was refused. Only a signer that sends several calls as
+several transactions fails this way: a local key.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | what did go out: it can be waited for |
+| `failedAt` | `number` | the first call that did not |
+| `message` | `string` | given by the signer, with what the node answered |
+
+```ts {7-8}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const sendAll = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+  Tx.send(calls).pipe(
+    Effect.catchTag("TxPartial", (error) =>
+      // the calls before `failedAt` are on their way: their receipts, then what is left to send
+      Effect.map(Tx.wait(error.sent), (receipts) => [receipts, calls.slice(error.failedAt)] as const),
+    ),
+  );
+```

@@ -29,28 +29,26 @@ const fieldsOf = (
   { calls }: Step,
 ) => (Array.isArray(transaction) ? transaction.slice(first, first + calls.length) : transaction);
 
+/** What a failure holds, as the plain data it was made of: every field, whichever they are. */
+const held = <Fields>(error: object): Fields => Object.fromEntries(Object.entries(error)) as Fields;
+
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
- * first call sent, and its receipts come after those of the signatures before it.
+ * first call sent, and its receipts come after those of the signatures before it. Whatever
+ * else the failure holds, it keeps.
  */
 const placed =
   (first: number, before: ReadonlyArray<Receipt.Receipt>) =>
   <E>(error: E): E => {
     if (error instanceof TxReverted) {
-      const { call, reason, receipts } = error;
-      return new TxReverted({
-        reason,
-        receipts: [...before, ...receipts],
-        ...(call !== undefined && { call: first + call }),
-      }) as E;
+      const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
+      const call = fields.call === undefined ? {} : { call: first + fields.call };
+      const receipts = [...before, ...fields.receipts];
+      return new TxReverted({ ...fields, ...call, receipts }) as E;
     }
     if (error instanceof TxDropped) {
-      const { transaction, replacedBy, receipts } = error;
-      return new TxDropped({
-        receipts: [...before, ...receipts],
-        ...(transaction !== undefined && { transaction }),
-        ...(replacedBy !== undefined && { replacedBy }),
-      }) as E;
+      const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
+      return new TxDropped({ ...fields, receipts: [...before, ...fields.receipts] }) as E;
     }
     return error;
   };

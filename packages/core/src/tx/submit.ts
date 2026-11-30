@@ -6,7 +6,8 @@
  * capabilities asked as optional   Signer.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
  * Signer.submit({ calls, atomic, from, chainId, id, capabilities, transaction })
- *   a call would revert            → TxReverted, with the errors of that call. Nothing was sent
+ *   a call would revert            → TxReverted, read with the errors of that call first, then
+ *                                    with those of the other calls. Nothing was sent
  * ```
  */
 import { Effect } from "effect";
@@ -101,14 +102,12 @@ export const submit: <const I extends Input | Step<any>>(
         ...(transaction !== undefined && { transaction }),
       })
       .pipe(
-        Effect.catchTag("EstimateReverted", ({ call, data }) =>
-          Effect.fail(
-            new TxReverted({
-              call,
-              reason: Err.decode(Err.of(calls.slice(call, call + 1)), data ?? "0x"),
-              receipts: [],
-            }),
-          ),
-        ),
+        Effect.catchTag("EstimateReverted", ({ call, data }) => {
+          // Read with the errors of the call that failed, then with those of the others: a
+          // call may revert with an error of a contract it calls, which another call declares.
+          const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
+          const reason = Err.decode(errors, data ?? "0x");
+          return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
+        }),
       );
   }) as never;
