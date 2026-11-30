@@ -314,29 +314,42 @@ export type Contract<Fns, Evs, Errs> = {
 /** The failures every function of an ABI can revert with: an instance of one of its errors. */
 type Failures<Errs> = InstanceType<Extract<Errs[keyof Errs], Err.Any>>;
 
-/** The contract the items of an ABI declare. */
-export type ContractOf<Items, Errs = Classes<Items, "error">> = Contract<
+/**
+ * The contract the items of an ABI declare. It is not exported, and neither is
+ * the loose one: a type of this file that another file imported by its name
+ * would be written under that name in the declarations of a program.
+ */
+type ContractOf<Items, Errs = Classes<Items, "error">> = Contract<
   Functions<Items, Failures<Errs>>,
   Classes<Items, "event">,
   Errs
->;
+> & {};
 
-/** A function that is only known when the program runs: it takes any arguments and returns `unknown`. */
-export type AnyFunction<E> = Fn.Fn<string, ReadonlyArray<unknown>, unknown, E, Fn.Mutability>;
-
-/** The contract of an ABI that is only known when the program runs. */
-export type Loose = Contract<
+/**
+ * The contract of an ABI that is only known when the program runs: its
+ * functions take any arguments and return `unknown`. The type of such a
+ * function is written out twice, and not under a name a hover would show.
+ */
+type Loose = Contract<
   Readonly<
     Record<
       string,
-      AnyFunction<InstanceType<Err.Any>> | Overloaded<string, AnyFunction<InstanceType<Err.Any>>>
+      | Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
+      | Overloaded<
+          string,
+          Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
+        >
     >
   >,
   Readonly<Record<string, Ev.Any>>,
   Readonly<Record<string, Err.Any>>
->;
+> & {};
 
-/** The contract a JSON ABI declares: typed when the ABI is `as const`, loose otherwise. */
+/**
+ * The contract a JSON ABI declares: typed when the ABI is `as const`, loose
+ * otherwise. A list of signatures declares the contract of the items it is
+ * read into.
+ */
 export type FromJson<Json extends ReadonlyArray<unknown>> = number extends Json["length"]
   ? Loose
   : ContractOf<Json[number]>;

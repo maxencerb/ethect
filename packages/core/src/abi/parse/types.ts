@@ -7,7 +7,7 @@
  */
 import type * as Fn from "../../contract/Fn.ts";
 import type { Elementary } from "../json/elementary.ts";
-import type { AnyFunction, ContractOf, FunctionOf, Loose } from "../json/types.ts";
+import type { FromJson, FunctionOf } from "../json/types.ts";
 
 type Space = " " | "\n" | "\t";
 
@@ -295,10 +295,16 @@ export type Checked<Signatures extends ReadonlyArray<string>> = {
   [Index in keyof Signatures]: Verdict<Signatures[Index], StructsOf<Signatures[number]>>;
 };
 
-/** The contract a list of signatures declares: typed when the signatures are literals, loose otherwise. */
+/**
+ * The contract a list of signatures declares: the one of the JSON ABI they are
+ * read into, item by item. Signatures that are no literals give no item to
+ * read: the contract is the loose one.
+ */
 export type ParseAll<Signatures extends ReadonlyArray<string>> = string extends Signatures[number]
-  ? Loose
-  : ContractOf<ItemOf<Signatures[number], StructsOf<Signatures[number]>>>;
+  ? FromJson<ReadonlyArray<unknown>>
+  : FromJson<{
+      [Index in keyof Signatures]: ItemOf<Signatures[Index], StructsOf<Signatures[number]>>;
+    }>;
 
 /** The signature of a function as it is, and otherwise a message: why it does not parse, or that it is no function. */
 export type CheckedFn<
@@ -319,5 +325,5 @@ export type ParseFn<
   Signature extends string,
   Structs extends ReadonlyArray<string> = readonly [],
 > = string extends Signature
-  ? AnyFunction<never>
+  ? Fn.Fn<string, ReadonlyArray<unknown>, unknown, never, Fn.Mutability>
   : FunctionOf<ItemOf<Signature, StructsOf<Structs[number]>>, never>;
