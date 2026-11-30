@@ -72,6 +72,36 @@ const then = (user: Address.Address) => [
 [merged](/reference/call/batching/#what-joins-a-group). The answer is the same both ways. What
 changes is the request, and that the reads of a group are all of one block.
 
+## Under an override
+
+Only a contract sees a `stateOverride` or a `blockOverride`. A state call read with one is
+therefore an `eth_call` to its getter of Multicall3, with the override, and not the plain
+method.
+
+```ts {6}
+import { Call, type Address } from "@ethect/core";
+
+// what the account would hold, were it given one ether
+const funded = (user: Address.Address) =>
+  Call.read(Call.balance(user), {
+    stateOverride: { [user]: { balance: 10n ** 18n } },
+  });
+```
+
+The answer is then what a contract sees, which is not always what the node says:
+
+| Call | Under an override |
+| --- | --- |
+| `Call.balance`, `Call.timestamp`, `Call.gasLimit`, `Call.chainId` | as the override makes them |
+| `Call.blockNumber` | the number a contract sees. On Arbitrum, the number of an L1 block |
+| `Call.baseFee` | the base fee a contract sees inside an `eth_call`: zero on most nodes |
+| `Call.blockHash(block)` | `blockhash(block)`: 32 zero bytes beyond the last 256 blocks |
+
+- **The getter needs Multicall3 at that block.** Where it is not deployed, the read fails with
+  an [`AbiError`](/reference/errors/abi-error/): it returned no data.
+- **`from` and `gas` alone change nothing of the chain.** A read with only those keeps the
+  plain method.
+
 ## blockNumber
 
 `Call.View<bigint>`
@@ -153,7 +183,8 @@ on the block it is asked at, and a contract only sees the last 256.
   number of the block, then the group at that number. At a block named by its number it is
   one.
 - **They take the options of a read.** With `from`, `gas` or an override, a read does not
-  join a group, and is answered with the plain method: the override is not applied to it.
+  join a group. With an override it is asked of the getter, so that the override
+  [applies](#under-an-override).
 
 ## Errors
 
@@ -162,6 +193,7 @@ As [any read](/reference/call/#what-a-read-fails-with). None declares an error o
 | Error | When |
 | --- | --- |
 | [`Revert.Unknown`](/reference/revert/#what-is-unknown) | `Call.baseFee` on a chain that has no base fee |
+| [`AbiError`](/reference/errors/abi-error/) | a read with an override, at a block where Multicall3 is not deployed: nothing came back |
 | [`TransportError`](/reference/errors/transport-error/) | the node does not have the block the read is at: `MalformedResponse`, "The node has no block …" |
 | [`RpcError`](/reference/errors/rpc-error/), `TransportError` | the node answered with an error, or did not answer |
 
@@ -178,6 +210,13 @@ Call.baseFee          → eth_getBlockByNumber(block, false), or eth_getBlockByH
 Call.gasLimit         → eth_getBlockByNumber(block, false), or eth_getBlockByHash
 Call.balance(a)       → eth_getBalance(a, block)
 Call.blockHash(n)     → eth_getBlockByNumber(n, false)
+```
+
+With a `stateOverride` or a `blockOverride`, each is the call of its getter:
+
+```text
+Call.read(Call.balance(a), { stateOverride })
+  → eth_call({ to: Multicall3, data: getEthBalance(a) }, block, stateOverride)
 ```
 
 In a group at `"latest"`, with Multicall3 deployed:

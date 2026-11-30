@@ -67,6 +67,10 @@ export const outcomesOf = (
     }),
   );
 
+/** A read of the state of the chain is a call to the aggregator itself, wherever that one is. */
+export const aimedAt = (at: Address.Address, request: Request): Request =>
+  request.state === undefined ? request : { ...request, to: at };
+
 /** The override that puts the code of Multicall3 at `at`, for the length of one `eth_call`. */
 export const placedAt = (at: Address.Address): StateOverride.StateOverride => ({
   [at]: { code: runtime },

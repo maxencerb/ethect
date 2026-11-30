@@ -522,6 +522,60 @@ describe("the state of the chain, in a group", () => {
   );
 });
 
+describe("a state call read with an override", () => {
+  it.effect("is an eth_call to the getter of the aggregator, alone and at once", () =>
+    Effect.gen(function* () {
+      // a node whose every contract says 10: the aggregator may be at any address
+      const node = FakeNode.make({ contract: () => FakeNode.word(10) });
+      const stateOverride = { [TOKEN]: { balance: 1n } };
+      // the clock never moves: the read waits for no window
+      assert.strictEqual(yield* Call.read(Call.chainId, { stateOverride }).pipe(node.provide), 10);
+      const elsewhere = "0x00000000000000000000000000000000000000cc" as Address.Address;
+      const there = yield* Call.read(Call.chainId, { blockOverride: { number: 5n } }).pipe(
+        node.provide,
+        Effect.provide(Call.batching({ multicall: elsewhere })),
+      );
+      assert.strictEqual(there, 10);
+      const { data } = yield* Call.encode(Call.chainId);
+      assert.deepStrictEqual(node.requests, [
+        {
+          method: "eth_call",
+          params: [{ to: MULTICALL3, data }, "latest", { [TOKEN]: { balance: "0x1" } }],
+        },
+        // the aggregator the reader was given is the one that is asked
+        { method: "eth_call", params: [{ to: elsewhere, data }, "latest", {}, { number: "0x5" }] },
+      ]);
+    }),
+  );
+
+  it.effect("needs Multicall3 at that block: without it the read says nothing came back", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ deployed: false });
+      const failure = yield* Effect.flip(
+        Call.read(Call.chainId, { stateOverride: { [TOKEN]: { balance: 1n } } }).pipe(node.provide),
+      );
+      assert.strictEqual(failure._tag, "AbiError");
+      assert.strictEqual(
+        failure.message,
+        `getChainId: it returned no data: there may be no contract at ${MULTICALL3}`,
+      );
+    }),
+  );
+
+  it.effect("keeps the plain method with a sender or a gas limit alone", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
+      assert.strictEqual(yield* Call.read(Call.chainId, { from: alice }).pipe(node.provide), 10);
+      assert.strictEqual(yield* Call.read(Call.blockNumber, { gas: 1n }).pipe(node.provide), 9n);
+      assert.deepStrictEqual(
+        node.requests.map(({ method }) => method),
+        ["eth_chainId", "eth_blockNumber"],
+      );
+    }),
+  );
+});
+
 describe("the requests of a group", () => {
   it.effect("are spans with no parent when the group waited, and the caller's for Call.all", () =>
     Effect.gen(function* () {

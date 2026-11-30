@@ -120,7 +120,7 @@ export const make = (options: Batching = {}): Reader => {
             Waiting({ read }),
             Effect.map(node, ({ resolver }) => resolver),
           )
-        : direct.call(read),
+        : direct.call(Multicall3.aimedAt(settings.address, read)),
     // complete when called: nothing more can join, so nothing is waited for
     callMany: (reads) =>
       Effect.gen(function* () {

@@ -150,6 +150,7 @@ a request with `state`         → the plain method that gives it
   balance                      → eth_getBalance(account, block)
   timestamp, gasLimit, baseFee → eth_getBlockByNumber(block, false), or eth_getBlockByHash
   blockHash                    → eth_getBlockByNumber(thatBlock, false)
+  any, with an override        → the eth_call above, to its getter: only a contract sees one
 ```
 
 The answer to a request with `state` is given as one word, as a contract would return it, so

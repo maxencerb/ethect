@@ -13,6 +13,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { Request } from "../Reader.ts";
 import { cut, type Limits } from "./cut.ts";
+import * as Multicall3 from "./multicall3.ts";
 import type { Outcome } from "./outcome.ts";
 import { moves, type Piece, pinned } from "./piece.ts";
 
@@ -33,13 +34,10 @@ const ofTheNode = ({ state }: Request) =>
   state?._tag === "blockNumber" || state?._tag === "baseFee";
 
 /** The group of a node, whose aggregator is at `address` and whose pieces `piece` runs. */
-export const groupOf = (address: Address.Address, limits: Limits, piece: Piece): Group => {
-  /** A read of the state of the chain is a call to the aggregator itself, wherever that one is. */
-  const aimed = (request: Request): Request =>
-    request.state === undefined ? request : { ...request, to: address };
-
-  return (requests) => {
-    const asked = requests.map(aimed);
+export const groupOf =
+  (address: Address.Address, limits: Limits, piece: Piece): Group =>
+  (requests) => {
+    const asked = requests.map((request) => Multicall3.aimedAt(address, request));
     const distinct = [...new Map(asked.map((request) => [keyOf(request), request])).values()];
     const pieces = [
       ...cut(
@@ -63,4 +61,3 @@ export const groupOf = (address: Address.Address, limits: Limits, piece: Piece):
       return asked.map((request) => answers.get(keyOf(request))!);
     });
   };
-};

@@ -123,6 +123,48 @@ anvil("Call.all on a node", (it) => {
     }),
   );
 
+  it.effect("reads the state of the chain as a contract sees it under an override", () =>
+    Effect.gen(function* () {
+      const [alice] = yield* Eth.accounts();
+      const stateOverride = { [alice!]: { balance: 123n } };
+      // the getter needs Multicall3: without it nothing comes back
+      const without = yield* Effect.flip(Call.read(Call.balance(alice!), { stateOverride }));
+      assert.strictEqual(
+        without.message,
+        `getEthBalance: it returned no data: there may be no contract at ${MULTICALL3}`,
+      );
+      yield* deployed();
+      const head = (yield* Eth.getBlockByNumber("latest", false))!;
+      const counting = Counting.make();
+      const [ether, number, fee, real] = yield* Effect.all([
+        Call.read(Call.balance(alice!), { stateOverride }),
+        Call.read(Call.blockNumber, { stateOverride }),
+        Call.read(Call.baseFee, { stateOverride }),
+        Call.balance(alice!),
+      ]).pipe(counting.provide);
+      // the balance the override says, and the block number a contract sees
+      assert.deepStrictEqual([ether, number], [123n, head.number!]);
+      // inside an eth_call a node runs with a base fee of zero: that is what the getter sees
+      assert.strictEqual(fee, 0n);
+      assert.notStrictEqual(head.baseFeePerGas, 0n);
+      assert.strictEqual(real, yield* Eth.getBalance(alice!));
+      assert.deepStrictEqual(
+        counting.requests.map(({ method, params }) => [method, params.length]),
+        [
+          ["eth_call", 3],
+          ["eth_call", 3],
+          ["eth_call", 3],
+          ["eth_getBalance", 2],
+        ],
+      );
+      // in Call.all too: an override sends each call alone, to its getter
+      assert.deepStrictEqual(
+        yield* Call.all([Call.balance(alice!), Call.chainId], { stateOverride }),
+        [123n, 31337],
+      );
+    }),
+  );
+
   it.effect("reads every piece of a group that is cut at one block", () =>
     Effect.gen(function* () {
       yield* deployed();
