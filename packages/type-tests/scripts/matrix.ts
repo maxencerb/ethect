@@ -10,12 +10,14 @@
  * declarations through the `exports` map as an application would, once under Node's module
  * resolution and once under a bundler's. The library has to be built first.
  *
- * Then the declarations: `tsconfig.declarations.json` compiles `src/exported.ts` with
- * `declaration: true`, as a library or a `composite` package of a monorepo is compiled. A type
- * such a program exports has to be named through the entry points of the package. Every checker
- * reports one that cannot be (TS2883, TS4023). The two that write files, `tsc` and `tsrs`, also
- * emit the declarations: what they wrote must import nothing by a path into the package, and
- * must type-check when it is read back as a dependency reads it (`tsconfig.emitted.json`).
+ * Then the declarations: `tsconfig.declarations.json` compiles `src/exported` with
+ * `declaration: true`, as a library or a `composite` package of a monorepo is compiled. Each of
+ * its files imports the modules it calls and nothing else, so a type it exports is often of a
+ * module it does not import: that type has to be named through a path of the package's `exports`,
+ * which has one for each module that exports types. Every checker reports a type that cannot be
+ * (TS2883, TS4023). The two that write files, `tsc` and `tsrs`, also emit the declarations: what
+ * they wrote must import nothing by a path into a package, and must type-check when it is read
+ * back as a dependency reads it (`tsconfig.emitted.json`).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -34,7 +36,7 @@ const PROJECTS = [
   "packages/type-tests/tsconfig.bundler.json",
 ];
 
-/** What exports one of each thing a program defines, compiled with `declaration: true`. */
+/** Programs that export one of each thing they define or get, compiled with `declaration: true`. */
 const DECLARATIONS = "packages/type-tests/tsconfig.declarations.json";
 /** What that project emitted, read as a program that depends on it reads it. */
 const EMITTED = "packages/type-tests/tsconfig.emitted.json";
@@ -113,16 +115,26 @@ const filesIn = (directory: string): ReadonlyArray<string> =>
     entry.isDirectory() ? filesIn(join(directory, entry.name)) : [join(directory, entry.name)],
   );
 
+/** A specifier that reaches into a package by its folders, or names a file of this machine. */
+const INTO_A_PACKAGE = /^\/|node_modules|\/dist\/|\/internal\//;
+
 /**
  * The modules the emitted declarations import by a path: a file of this machine, or a folder of
- * a package that is not one of its entry points. A program that depends on those declarations
- * could not resolve them. The entry points and the modules of `effect` are named by a specifier.
+ * a package that its `exports` does not open. A program that depends on those declarations could
+ * not resolve them. A module of a package is named by a specifier, and another file of the
+ * program by its place beside this one.
  */
 const pathsIn = (directory: string): ReadonlyArray<string> =>
   filesIn(directory).flatMap((file) =>
     [...readFileSync(file, "utf8").matchAll(/(?:\bfrom\s*|\bimport\(\s*)["']([^"']+)["']/g)]
       .map((match) => match[1] ?? "")
-      .filter((specifier) => /^[./]|node_modules|\/dist\/|\/internal\//.test(specifier))
+      .filter(
+        (specifier) =>
+          INTO_A_PACKAGE.test(specifier) ||
+          // a relative path stays among what was emitted
+          (specifier.startsWith(".") &&
+            relative(directory, resolve(dirname(file), specifier)).startsWith("..")),
+      )
       .map((specifier) => `${relative(repoRoot, file)} imports "${specifier}"`),
   );
 

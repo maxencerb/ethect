@@ -1,7 +1,7 @@
 {
   // An application that publishes its declarations: a library, or a package of a monorepo built
-  // with `composite`. Every export of `src/exported.ts` has to be named through the entry points
-  // of the package. Nothing is kept of what is emitted: `dist` is ignored.
+  // with `composite`. Every export of `src/exported` has to be named through the `exports` of
+  // the package. Nothing is kept of what is emitted: `dist` is ignored.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
@@ -10,5 +10,5 @@
     "rootDir": "src",
     "outDir": "dist/declarations"
   },
-  "include": ["src/exported.ts"]
+  "include": ["src/exported"]
 }
