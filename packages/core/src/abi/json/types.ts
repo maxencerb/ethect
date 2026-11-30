@@ -5,6 +5,12 @@
  * An item is read as it is written, and nothing is checked here: an item that
  * is not one of an ABI is left out, and a type that is not one of Solidity is
  * `unknown`. The function refuses them when the program runs.
+ *
+ * Every type here that a program can come to hold ends with `& {}`. It is then
+ * shown, and written in the declarations a program emits, as the object it
+ * is: a contract reads as its functions, its events and its errors, and no
+ * name of this file, which nothing outside the package can import, is left
+ * in what a program exports.
  */
 import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
@@ -53,12 +59,14 @@ type ValueOf<Parameter> = Parameter extends { readonly type: infer T }
   : unknown;
 
 /** Values by position. */
-type Positional<Parameters> = { readonly [Index in keyof Parameters]: ValueOf<Parameters[Index]> };
+type Positional<Parameters> = {
+  readonly [Index in keyof Parameters]: ValueOf<Parameters[Index]>;
+} & {};
 
 /** Values under the names of their parameters. */
 type ByName<Parameters extends { readonly name: string }> = {
   readonly [Parameter in Parameters as Parameter["name"]]: ValueOf<Parameter>;
-};
+} & {};
 
 /**
  * The components of a tuple, or the several values a function returns: an
@@ -78,7 +86,7 @@ type Composite<Parameters> =
 /** The arguments of a function: positional, and without names. */
 type Arguments<Inputs extends ReadonlyArray<unknown>> = {
   -readonly [Index in keyof Inputs]: ValueOf<Inputs[Index]>;
-};
+} & {};
 
 /** What a function returns: nothing, the one value there is, or several. */
 type Returned<Outputs> = Outputs extends readonly []
@@ -243,29 +251,35 @@ export type Overloaded<Name extends string, Variants extends Fn.Any> = {
   readonly at: (
     to: Address.Address,
   ) => (...args: Parameters<ReturnType<Variants["at"]>>) => ReturnType<ReturnType<Variants["at"]>>;
-};
+} & {};
+
+/** Two records as the one object they make. */
+type Merged<Records> = { readonly [Key in keyof Records]: Records[Key] } & {};
 
 /**
  * The functions of an ABI. A name that several functions share is one
  * function taking each of their argument lists, and each of them is under its
  * signature too: `fn["safeTransferFrom(address,address,uint256)"]`.
  */
-type Functions<Items, E, Groups = Named<Items, "function">> = {
-  readonly [Name in keyof Groups]: Shared<Groups[Name]> extends true
-    ? Overloaded<Name & string, FunctionOf<Groups[Name], E>>
-    : FunctionOf<Groups[Name], E>;
-} & BySignature<Overloads<Groups>, E>;
+type Functions<Items, E, Groups = Named<Items, "function">> = Merged<
+  {
+    readonly [Name in keyof Groups]: Shared<Groups[Name]> extends true
+      ? Overloaded<Name & string, FunctionOf<Groups[Name], E>>
+      : FunctionOf<Groups[Name], E>;
+  } & BySignature<Overloads<Groups>, E>
+>;
 
 /**
  * The events or the errors of an ABI. Those that share a name are each under
  * their signature, and nothing is under the name.
  */
-type Classes<Items, Kind extends string, Groups = Named<Items, Kind>> = {
-  readonly [Name in keyof Groups as Shared<Groups[Name]> extends true ? never : Name]: DefinitionOf<
-    Groups[Name],
-    never
-  >;
-} & BySignature<Overloads<Groups>, never>;
+type Classes<Items, Kind extends string, Groups = Named<Items, Kind>> = Merged<
+  {
+    readonly [
+      Name in keyof Groups as Shared<Groups[Name]> extends true ? never : Name
+    ]: DefinitionOf<Groups[Name], never>;
+  } & BySignature<Overloads<Groups>, never>
+>;
 
 /** Definitions under their signatures. */
 type BySignature<Items, E> = {
@@ -281,7 +295,7 @@ type Bound<Fns> = {
   }
     ? Calls
     : never;
-};
+} & {};
 
 /**
  * The contract an ABI declares. As a `Contract.Contract`, whose `at` also
@@ -295,7 +309,7 @@ export type Contract<Fns, Evs, Errs> = {
   readonly err: Errs;
   /** The functions at an address. */
   readonly at: (to: Address.Address) => Bound<Fns>;
-};
+} & {};
 
 /** The failures every function of an ABI can revert with: an instance of one of its errors. */
 type Failures<Errs> = InstanceType<Extract<Errs[keyof Errs], Err.Any>>;

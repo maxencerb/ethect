@@ -1,0 +1,3266 @@
+{
+  "numTotalTestSuites": 44,
+  "numPassedTestSuites": 44,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 263,
+  "numPassedTests": 263,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796078872058,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes a function is a view, a pure, a nonpayable or a payable one, by its stateMutability",
+          "status": "passed",
+          "title": "a function is a view, a pure, a nonpayable or a payable one, by its stateMutability",
+          "duration": 1.3090830000000437,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes a function is the one a definer builds by hand",
+          "status": "passed",
+          "title": "a function is the one a definer builds by hand",
+          "duration": 1.1648329999999874,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes one output is that value, several with names are an object, and one without a name makes them a tuple",
+          "status": "passed",
+          "title": "one output is that value, several with names are an object, and one without a name makes them a tuple",
+          "duration": 4.518708000000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes a tuple whose components all have a name is a struct, and a tuple when one has none",
+          "status": "passed",
+          "title": "a tuple whose components all have a name is a struct, and a tuple when one has none",
+          "duration": 3.013499999999965,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes an event has its indexed fields in topics, and a field without a name is named by its place",
+          "status": "passed",
+          "title": "an event has its indexed fields in topics, and a field without a name is named by its place",
+          "duration": 0.9099590000000148,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes an error has its fields by name, and one without a name by its place",
+          "status": "passed",
+          "title": "an error has its fields by name, and one without a name by its place",
+          "duration": 0.46291700000000446,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes every error of the ABI is a failure of every function",
+          "status": "passed",
+          "title": "every error of the ABI is a failure of every function",
+          "duration": 1.444833000000017,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes a constructor, fallback, receive and an anonymous event declare nothing",
+          "status": "passed",
+          "title": "a constructor, fallback, receive and an anonymous event declare nothing",
+          "duration": 0.27499999999997726,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes an item that is there twice declares one definition",
+          "status": "passed",
+          "title": "an item that is there twice declares one definition",
+          "duration": 0.4500419999999963,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes uint and int are 256 bits, as Solidity reads them",
+          "status": "passed",
+          "title": "uint and int are 256 bits, as Solidity reads them",
+          "duration": 0.1129579999999919,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson: what each item becomes"],
+          "fullName": "Abi.fromJson: what each item becomes an ABI from before stateMutability says it with constant and payable",
+          "status": "passed",
+          "title": "an ABI from before stateMutability says it with constant and payable",
+          "duration": 0.3279579999999669,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872498,
+      "endTime": 1796078872512.328,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/json/items.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` reads a valid ABI: its functions take any arguments, and are checked when encoded",
+          "status": "passed",
+          "title": "reads a valid ABI: its functions take any arguments, and are checked when encoded",
+          "duration": 9.38575000000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with a type that is none fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with a type that is none fails where it is used, and says why",
+          "duration": 1.1036250000000223,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with an array of no item fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with an array of no item fails where it is used, and says why",
+          "duration": 0.8164170000000013,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with a parameter without a type fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with a parameter without a type fails where it is used, and says why",
+          "duration": 0.8775830000000155,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with a parameter that is no object fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with a parameter that is no object fails where it is used, and says why",
+          "duration": 0.7512920000000349,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with a tuple without components fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with a tuple without components fails where it is used, and says why",
+          "duration": 0.7223749999999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with a tuple of nothing fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with a tuple of nothing fails where it is used, and says why",
+          "duration": 0.8133749999999509,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with inputs that are no list fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with inputs that are no list fails where it is used, and says why",
+          "duration": 0.5649579999999901,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with no inputs fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with no inputs fails where it is used, and says why",
+          "duration": 0.9165840000000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with a stateMutability that is none fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with a stateMutability that is none fails where it is used, and says why",
+          "duration": 1.0669169999999895,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function with outputs that are no list fails where it is used, and says why",
+          "status": "passed",
+          "title": "a function with outputs that are no list fails where it is used, and says why",
+          "duration": 0.5719170000000418,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a function that cannot be read is a view: reading it fails, and nothing throws",
+          "status": "passed",
+          "title": "a function that cannot be read is a view: reading it fails, and nothing throws",
+          "duration": 0.6073749999999905,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` an output that is no type is refused when what came back is decoded",
+          "status": "passed",
+          "title": "an output that is no type is refused when what came back is decoded",
+          "duration": 0.25220899999999347,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` an event or an error that cannot be read decodes nothing",
+          "status": "passed",
+          "title": "an event or an error that cannot be read decodes nothing",
+          "duration": 1.0963330000000155,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` a type nests 32 arrays and tuples at most: one made to nest without end is refused",
+          "status": "passed",
+          "title": "a type nests 32 arrays and tuples at most: one made to nest without end is refused",
+          "duration": 1.936125000000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` what has no kind or no name declares nothing",
+          "status": "passed",
+          "title": "what has no kind or no name declares nothing",
+          "duration": 0.172458000000006,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.fromJson of an ABI that is not `as const`"],
+          "fullName": "Abi.fromJson of an ABI that is not `as const` what is no list declares nothing, and nothing throws",
+          "status": "passed",
+          "title": "what is no list declares nothing, and nothing throws",
+          "duration": 0.17566700000003266,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872488,
+      "endTime": 1796078872509.1758,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/json/loose.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name takes each of its argument lists, and calls the function they are those of",
+          "status": "passed",
+          "title": "takes each of its argument lists, and calls the function they are those of",
+          "duration": 5.213250000000016,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name has each of its functions under its signature",
+          "status": "passed",
+          "title": "has each of its functions under its signature",
+          "duration": 0.8454590000000053,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name is a name and what binds it: it has no signature of its own",
+          "status": "passed",
+          "title": "is a name and what binds it: it has no signature of its own",
+          "duration": 0.2721250000000168,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name picks by the number of arguments, then by their types",
+          "status": "passed",
+          "title": "picks by the number of arguments, then by their types",
+          "duration": 2.337582999999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name picks the first function the arguments fit, in the order of the ABI",
+          "status": "passed",
+          "title": "picks the first function the arguments fit, in the order of the ABI",
+          "duration": 0.34033399999998437,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name takes a payment after the arguments of a function that is payable",
+          "status": "passed",
+          "title": "takes a payment after the arguments of a function that is payable",
+          "duration": 0.24699999999995725,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name is a view when its functions are: the call is the effect of reading it",
+          "status": "passed",
+          "title": "is a view when its functions are: the call is the effect of reading it",
+          "duration": 0.2899590000000103,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name events and errors that share a name are each under their signature, and nothing is under the name",
+          "status": "passed",
+          "title": "events and errors that share a name are each under their signature, and nothing is under the name",
+          "duration": 0.6601249999999936,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["an overloaded name"],
+          "fullName": "an overloaded name two events of one signature are one: Solidity declares no such pair in a contract",
+          "status": "passed",
+          "title": "two events of one signature are one: Solidity declares no such pair in a contract",
+          "duration": 0.30070800000004283,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872488,
+      "endTime": 1796078872498.6602,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/json/overloads.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions customSolidityErrorsHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "customSolidityErrorsHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 3.1057089999999903,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions ensHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "ensHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 2.3455410000000256,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions ensRegistryWithFallbackHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "ensRegistryWithFallbackHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 1.3142500000000155,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions erc20HumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "erc20HumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 0.6294169999999895,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions nestedTupleArrayHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "nestedTupleArrayHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 1.163332999999966,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions nounsAuctionHouseHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "nounsAuctionHouseHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 1.9047080000000278,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions seaportHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "seaportHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 7.09054100000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions wagmiMintExampleHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "wagmiMintExampleHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 0.8199999999999932,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions wethHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "wethHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 0.5348749999999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions writingEditionsFactoryHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "writingEditionsFactoryHumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 1.8877919999999904,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions eip165HumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "status": "passed",
+          "title": "eip165HumanReadableAbi: the signatures, and the JSON viem parses them into",
+          "duration": 0.15137499999997317,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions customSolidityErrorsAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "customSolidityErrorsAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.19395900000000665,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions ensAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "ensAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.46133300000002464,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions ensRegistryWithFallbackAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "ensRegistryWithFallbackAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.7231250000000387,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions erc20Abi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "erc20Abi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.40137500000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions nestedTupleArrayAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "nestedTupleArrayAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.34287499999999227,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions nounsAuctionHouseAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "nounsAuctionHouseAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.6350830000000087,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions seaportAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "seaportAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 3.605124999999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions wagmiMintExampleAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "wagmiMintExampleAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.4457500000000323,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions wethAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "wethAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.3360829999999737,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions writingEditionsFactoryAbi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "writingEditionsFactoryAbi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.9883750000000191,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions eip165Abi: the JSON, and the signatures abitype formats it into",
+          "status": "passed",
+          "title": "eip165Abi: the JSON, and the signatures abitype formats it into",
+          "duration": 0.05475000000001273,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse and Abi.fromJson build equal definitions"],
+          "fullName": "Abi.parse and Abi.fromJson build equal definitions the items a list of signatures becomes are those viem parses it into",
+          "status": "passed",
+          "title": "the items a list of signatures becomes are those viem parses it into",
+          "duration": 0.6128330000000233,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872494,
+      "endTime": 1796078872523.6128,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/json/roundtrip.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson a function takes its arguments by position, and is what its stateMutability says",
+          "status": "passed",
+          "title": "a function takes its arguments by position, and is what its stateMutability says",
+          "duration": 0.6660830000000146,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson one output is that value, several with names an object, and one without a name makes them a tuple",
+          "status": "passed",
+          "title": "one output is that value, several with names an object, and one without a name makes them a tuple",
+          "duration": 0.06925000000001091,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson an event and an error are the classes Ev.make and Err.make give",
+          "status": "passed",
+          "title": "an event and an error are the classes Ev.make and Err.make give",
+          "duration": 0.10675000000003365,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson a constructor, receive and an anonymous event declare nothing",
+          "status": "passed",
+          "title": "a constructor, receive and an anonymous event declare nothing",
+          "duration": 0.05329100000000153,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson an ABI written in the call is typed as one declared `as const`",
+          "status": "passed",
+          "title": "an ABI written in the call is typed as one declared `as const`",
+          "duration": 0.12208299999997507,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson the ABIs viem exports are typed",
+          "status": "passed",
+          "title": "the ABIs viem exports are typed",
+          "duration": 0.40241699999995717,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson an overloaded name takes each of its argument lists, and each function is under its signature",
+          "status": "passed",
+          "title": "an overloaded name takes each of its argument lists, and each function is under its signature",
+          "duration": 1.1984169999999494,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson an ABI that is not `as const` gives loose functions",
+          "status": "passed",
+          "title": "an ABI that is not `as const` gives loose functions",
+          "duration": 0.18216699999999264,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.fromJson"],
+          "fullName": "the types of Abi.fromJson what is not an item of an ABI is not typed: the function refuses it when the program runs",
+          "status": "passed",
+          "title": "what is not an item of an ABI is not typed: the function refuses it when the program runs",
+          "duration": 0.3176660000000311,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872489,
+      "endTime": 1796078872492.3176,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/json/types.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "customSolidityErrorsAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem customSolidityErrorsAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.7961660000000279,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "customSolidityErrorsAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem customSolidityErrorsAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.0696659999999838,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "customSolidityErrorsAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem customSolidityErrorsAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 1.7662920000000213,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "customSolidityErrorsAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem customSolidityErrorsAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.2720830000000092,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "customSolidityErrorsAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem customSolidityErrorsAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.09833399999996573,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "customSolidityErrorsAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem customSolidityErrorsAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.7700000000000387,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "ensAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem ensAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.17262499999998226,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "ensAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem ensAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.292541999999969,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "ensAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem ensAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 1.693667000000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "ensAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem ensAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.5401669999999967,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "ensAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem ensAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.6965000000000146,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "ensAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem ensAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.02483399999999847,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "ensRegistryWithFallbackAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem ensRegistryWithFallbackAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.09616699999997991,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "ensRegistryWithFallbackAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem ensRegistryWithFallbackAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.23758299999997234,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "ensRegistryWithFallbackAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem ensRegistryWithFallbackAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.5954580000000078,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "ensRegistryWithFallbackAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem ensRegistryWithFallbackAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.23887500000000728,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "ensRegistryWithFallbackAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem ensRegistryWithFallbackAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.29554200000001174,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "ensRegistryWithFallbackAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem ensRegistryWithFallbackAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.01645899999999756,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "erc20Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem erc20Abi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.06454199999996035,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "erc20Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem erc20Abi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.17279200000001538,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "erc20Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem erc20Abi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.4650420000000395,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "erc20Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem erc20Abi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.4403750000000173,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "erc20Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem erc20Abi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.18995899999998755,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "erc20Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem erc20Abi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.01741599999996879,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nestedTupleArrayAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nestedTupleArrayAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.05479200000002038,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nestedTupleArrayAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nestedTupleArrayAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.0604579999999828,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nestedTupleArrayAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nestedTupleArrayAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.7559170000000108,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nestedTupleArrayAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nestedTupleArrayAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.36183399999998755,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nestedTupleArrayAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nestedTupleArrayAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.030833999999970274,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nestedTupleArrayAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nestedTupleArrayAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.012333000000012362,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nounsAuctionHouseAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nounsAuctionHouseAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.07500000000004547,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nounsAuctionHouseAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nounsAuctionHouseAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.27291700000000674,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nounsAuctionHouseAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nounsAuctionHouseAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.4914590000000203,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nounsAuctionHouseAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nounsAuctionHouseAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.2506660000000238,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nounsAuctionHouseAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nounsAuctionHouseAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.4860840000000053,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "nounsAuctionHouseAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem nounsAuctionHouseAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.018625000000042746,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "seaportAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem seaportAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.2429580000000442,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "seaportAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem seaportAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.5834169999999972,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "seaportAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem seaportAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 2.5553749999999695,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "seaportAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem seaportAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.6593330000000037,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "seaportAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem seaportAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.48295799999999645,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "seaportAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem seaportAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 1.621417000000008,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wagmiMintExampleAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wagmiMintExampleAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.08937500000001819,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wagmiMintExampleAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wagmiMintExampleAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.19591700000000856,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wagmiMintExampleAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wagmiMintExampleAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.45358299999998053,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wagmiMintExampleAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wagmiMintExampleAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.16174999999998363,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wagmiMintExampleAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wagmiMintExampleAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.1639589999999771,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wagmiMintExampleAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wagmiMintExampleAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.01495900000003303,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wethAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wethAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.058834000000047126,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wethAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wethAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.16612500000002228,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wethAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wethAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.24858299999999645,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wethAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wethAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.1650409999999738,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wethAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wethAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.21420799999998508,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "wethAbi"],
+          "fullName": "every JSON ABI abitype ships, against viem wethAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.016958999999985735,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "writingEditionsFactoryAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem writingEditionsFactoryAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.13908300000002782,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "writingEditionsFactoryAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem writingEditionsFactoryAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.396000000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "writingEditionsFactoryAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem writingEditionsFactoryAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.7778749999999945,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "writingEditionsFactoryAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem writingEditionsFactoryAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.28254200000003493,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "writingEditionsFactoryAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem writingEditionsFactoryAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.7801249999999982,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every JSON ABI abitype ships, against viem",
+            "writingEditionsFactoryAbi"
+          ],
+          "fullName": "every JSON ABI abitype ships, against viem writingEditionsFactoryAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.01850000000001728,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "eip165Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem eip165Abi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.049458000000015545,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "eip165Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem eip165Abi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.021457999999995536,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "eip165Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem eip165Abi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.075458000000026,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "eip165Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem eip165Abi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.07179200000001629,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "eip165Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem eip165Abi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.021875000000022737,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["every JSON ABI abitype ships, against viem", "eip165Abi"],
+          "fullName": "every JSON ABI abitype ships, against viem eip165Abi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.010167000000024018,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "customSolidityErrorsHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem customSolidityErrorsHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.03470899999996391,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "customSolidityErrorsHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem customSolidityErrorsHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.01029199999999264,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "customSolidityErrorsHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem customSolidityErrorsHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.05291599999998198,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "customSolidityErrorsHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem customSolidityErrorsHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.08808399999998073,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "customSolidityErrorsHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem customSolidityErrorsHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.014042000000017651,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "customSolidityErrorsHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem customSolidityErrorsHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.059542000000021744,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.06029200000000401,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.07954100000000608,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.20125000000001592,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.08299999999996999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.1519999999999868,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.011542000000019925,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensRegistryWithFallbackHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensRegistryWithFallbackHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.060000000000002274,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensRegistryWithFallbackHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensRegistryWithFallbackHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.14312499999999773,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensRegistryWithFallbackHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensRegistryWithFallbackHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.28125,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensRegistryWithFallbackHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensRegistryWithFallbackHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.11299999999999955,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensRegistryWithFallbackHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensRegistryWithFallbackHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.1913340000000403,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "ensRegistryWithFallbackHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem ensRegistryWithFallbackHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.012875000000008185,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "erc20HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem erc20HumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.04637500000001182,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "erc20HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem erc20HumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.09483399999999165,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "erc20HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem erc20HumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.179458000000011,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "erc20HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem erc20HumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.11404199999998355,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "erc20HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem erc20HumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.10099999999999909,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "erc20HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem erc20HumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.012249999999994543,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nestedTupleArrayHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nestedTupleArrayHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.04362500000002001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nestedTupleArrayHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nestedTupleArrayHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.07287499999995362,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nestedTupleArrayHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nestedTupleArrayHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.213416000000052,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nestedTupleArrayHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nestedTupleArrayHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.09941600000001927,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nestedTupleArrayHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nestedTupleArrayHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.012584000000003925,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nestedTupleArrayHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nestedTupleArrayHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.010000000000047748,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nounsAuctionHouseHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nounsAuctionHouseHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.06654200000002675,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nounsAuctionHouseHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nounsAuctionHouseHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.17895800000002282,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nounsAuctionHouseHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nounsAuctionHouseHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.2588749999999891,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nounsAuctionHouseHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nounsAuctionHouseHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.166499999999985,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nounsAuctionHouseHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nounsAuctionHouseHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.29983399999997573,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "nounsAuctionHouseHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem nounsAuctionHouseHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.02045900000001666,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "seaportHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem seaportHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.22024999999996453,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "seaportHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem seaportHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 1.2430830000000128,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "seaportHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem seaportHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 1.6124999999999545,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "seaportHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem seaportHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.492999999999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "seaportHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem seaportHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.26395800000000236,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "seaportHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem seaportHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.7524589999999876,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wagmiMintExampleHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wagmiMintExampleHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.061542000000031294,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wagmiMintExampleHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wagmiMintExampleHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.1087500000000432,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wagmiMintExampleHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wagmiMintExampleHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.25320799999997234,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wagmiMintExampleHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wagmiMintExampleHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.11812500000002046,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wagmiMintExampleHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wagmiMintExampleHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.10670799999996916,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wagmiMintExampleHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wagmiMintExampleHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.010541999999986729,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wethHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wethHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.04208299999999099,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wethHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wethHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.09183300000000827,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wethHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wethHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.152417000000014,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wethHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wethHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.11750000000000682,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wethHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wethHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.11275000000000546,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "wethHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem wethHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.010041999999998552,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "writingEditionsFactoryHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem writingEditionsFactoryHumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.08441600000003291,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "writingEditionsFactoryHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem writingEditionsFactoryHumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.18625000000002956,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "writingEditionsFactoryHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem writingEditionsFactoryHumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.40387500000002774,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "writingEditionsFactoryHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem writingEditionsFactoryHumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.17133300000000418,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "writingEditionsFactoryHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem writingEditionsFactoryHumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.4480839999999944,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "writingEditionsFactoryHumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem writingEditionsFactoryHumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.011832999999967342,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "eip165HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem eip165HumanReadableAbi has each function, each event and each error under its name",
+          "status": "passed",
+          "title": "has each function, each event and each error under its name",
+          "duration": 0.03187500000001364,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "eip165HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem eip165HumanReadableAbi gives each function the signature and the selector viem computes",
+          "status": "passed",
+          "title": "gives each function the signature and the selector viem computes",
+          "duration": 0.01658300000002555,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "eip165HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem eip165HumanReadableAbi encodes the arguments of each function to the bytes viem gives",
+          "status": "passed",
+          "title": "encodes the arguments of each function to the bytes viem gives",
+          "duration": 0.06862499999999727,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "eip165HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem eip165HumanReadableAbi decodes what each function returns from the bytes viem encodes",
+          "status": "passed",
+          "title": "decodes what each function returns from the bytes viem encodes",
+          "duration": 0.04724999999996271,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "eip165HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem eip165HumanReadableAbi gives each event the topic viem hashes, and decodes the log viem encodes",
+          "status": "passed",
+          "title": "gives each event the topic viem hashes, and decodes the log viem encodes",
+          "duration": 0.008332999999993262,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "every list of signatures abitype ships, against viem",
+            "eip165HumanReadableAbi"
+          ],
+          "fullName": "every list of signatures abitype ships, against viem eip165HumanReadableAbi gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "status": "passed",
+          "title": "gives each error the selector viem hashes, and decodes the revert data viem encodes",
+          "duration": 0.007833000000005086,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872517,
+      "endTime": 1796078872552.0686,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/json/viem.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Fn.parse"],
+          "fullName": "Fn.parse gives the function its signature declares, and reads with it",
+          "status": "passed",
+          "title": "gives the function its signature declares, and reads with it",
+          "duration": 7.458292000000029,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Fn.parse"],
+          "fullName": "Fn.parse takes the structs its signature uses by name, each as its own signature",
+          "status": "passed",
+          "title": "takes the structs its signature uses by name, each as its own signature",
+          "duration": 2.6574999999999704,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Fn.parse"],
+          "fullName": "Fn.parse declares no error: those of a contract come with Abi.parse",
+          "status": "passed",
+          "title": "declares no error: those of a contract come with Abi.parse",
+          "duration": 0.3263750000000414,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Fn.parse"],
+          "fullName": "Fn.parse given what is no signature of a function, gives a function whose every use fails",
+          "status": "passed",
+          "title": "given what is no signature of a function, gives a function whose every use fails",
+          "duration": 3.2405840000000126,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872486,
+      "endTime": 1796078872499.2405,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/parse/fn.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint256 amount",
+          "status": "passed",
+          "title": "function transfer(address to, uint256 amount",
+          "duration": 5.592874999999992,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to uint256 amount)",
+          "status": "passed",
+          "title": "function transfer(address to uint256 amount)",
+          "duration": 1.3592909999999847,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to,, uint256 amount)",
+          "status": "passed",
+          "title": "function transfer(address to,, uint256 amount)",
+          "duration": 0.685209000000043,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(adress to, uint256 amount)",
+          "status": "passed",
+          "title": "function transfer(adress to, uint256 amount)",
+          "duration": 0.6630000000000109,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint7 amount)",
+          "status": "passed",
+          "title": "function transfer(address to, uint7 amount)",
+          "duration": 0.5987079999999878,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function fill(Order order)",
+          "status": "passed",
+          "title": "function fill(Order order)",
+          "duration": 0.4420409999999606,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint256 amount) vew returns (bool)",
+          "status": "passed",
+          "title": "function transfer(address to, uint256 amount) vew returns (bool)",
+          "duration": 0.42216700000000174,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint256 amount) returns (bool) view",
+          "status": "passed",
+          "title": "function transfer(address to, uint256 amount) returns (bool) view",
+          "duration": 0.419083999999998,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint256 amount) returns bool",
+          "status": "passed",
+          "title": "function transfer(address to, uint256 amount) returns bool",
+          "duration": 0.4524589999999762,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address indexed to, uint256 amount)",
+          "status": "passed",
+          "title": "function transfer(address indexed to, uint256 amount)",
+          "duration": 0.4823340000000371,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address memory to, uint256 amount)",
+          "status": "passed",
+          "title": "function transfer(address memory to, uint256 amount)",
+          "duration": 0.5308749999999804,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(uint256 payable amount)",
+          "status": "passed",
+          "title": "function transfer(uint256 payable amount)",
+          "duration": 0.384666999999979,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint256[0] amounts)",
+          "status": "passed",
+          "title": "function transfer(address to, uint256[0] amounts)",
+          "duration": 0.42487500000004275,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer(address to, uint256[ amounts)",
+          "status": "passed",
+          "title": "function transfer(address to, uint256[ amounts)",
+          "duration": 0.27933300000000827,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer((address to, uint256 amount order)",
+          "status": "passed",
+          "title": "function transfer((address to, uint256 amount order)",
+          "duration": 0.47991700000000037,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse function transfer",
+          "status": "passed",
+          "title": "function transfer",
+          "duration": 0.2674999999999841,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse is a view: reading it fails with the same message, and no node is asked",
+          "status": "passed",
+          "title": "is a view: reading it fails with the same message, and no node is asked",
+          "duration": 0.8269580000000474,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse an event or an error that does not parse is there under its name, and decodes nothing",
+          "status": "passed",
+          "title": "an event or an error that does not parse is there under its name, and decodes nothing",
+          "duration": 1.4234580000000392,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order { }, where it is used",
+          "status": "passed",
+          "title": "struct Order { }, where it is used",
+          "duration": 0.42508299999997234,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order { adress maker; }, where it is used",
+          "status": "passed",
+          "title": "struct Order { adress maker; }, where it is used",
+          "duration": 0.45699999999999363,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order { address maker, uint256 amount; }, where it is used",
+          "status": "passed",
+          "title": "struct Order { address maker, uint256 amount; }, where it is used",
+          "duration": 0.4002909999999815,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order { address indexed maker; }, where it is used",
+          "status": "passed",
+          "title": "struct Order { address indexed maker; }, where it is used",
+          "duration": 0.302250000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order address maker; }, where it is used",
+          "status": "passed",
+          "title": "struct Order address maker; }, where it is used",
+          "duration": 0.22083300000002737,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order { address maker; } and more, where it is used",
+          "status": "passed",
+          "title": "struct Order { address maker; } and more, where it is used",
+          "duration": 0.2674170000000231,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse struct Order { Order inner; }, where it is used",
+          "status": "passed",
+          "title": "struct Order { Order inner; }, where it is used",
+          "duration": 0.28658400000000483,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse structs that hold each other have no end",
+          "status": "passed",
+          "title": "structs that hold each other have no end",
+          "duration": 0.3342079999999896,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse a type nests 32 arrays and tuples at most: one made to nest without end is refused",
+          "status": "passed",
+          "title": "a type nests 32 arrays and tuples at most: one made to nest without end is refused",
+          "duration": 5.537166000000013,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["a signature that does not parse"],
+          "fullName": "a signature that does not parse what has no kind or no name declares nothing, and nothing throws",
+          "status": "passed",
+          "title": "what has no kind or no name declares nothing, and nothing throws",
+          "duration": 0.25379099999997834,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872487,
+      "endTime": 1796078872512.254,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/parse/malformed.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar a function is the one a definer builds by hand",
+          "status": "passed",
+          "title": "a function is the one a definer builds by hand",
+          "duration": 3.729083000000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar a function says what it does to the chain with one word, and writes without one",
+          "status": "passed",
+          "title": "a function says what it does to the chain with one word, and writes without one",
+          "duration": 0.3940830000000233,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar names and where a value is kept are read and not kept: arguments are by position",
+          "status": "passed",
+          "title": "names and where a value is kept are read and not kept: arguments are by position",
+          "duration": 0.6847500000000082,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar returns one value, several with names as an object, and a tuple when one has none",
+          "status": "passed",
+          "title": "returns one value, several with names as an object, and a tuple when one has none",
+          "duration": 3.6614170000000286,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar an event is the one Ev.make builds: an indexed field is stored in a topic",
+          "status": "passed",
+          "title": "an event is the one Ev.make builds: an indexed field is stored in a topic",
+          "duration": 1.0765410000000202,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar an error is the one Err.make builds",
+          "status": "passed",
+          "title": "an error is the one Err.make builds",
+          "duration": 0.6875410000000102,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar a struct is used by name in the other signatures, wherever it is declared",
+          "status": "passed",
+          "title": "a struct is used by name in the other signatures, wherever it is declared",
+          "duration": 2.736083000000008,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar parameters in parentheses are a struct when each has a name, and a tuple when one has none",
+          "status": "passed",
+          "title": "parameters in parentheses are a struct when each has a name, and a tuple when one has none",
+          "duration": 2.065041000000008,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar address payable is an address, and uint and int are 256 bits",
+          "status": "passed",
+          "title": "address payable is an address, and uint and int are 256 bits",
+          "duration": 0.339540999999997,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar a constructor, fallback and receive declare nothing",
+          "status": "passed",
+          "title": "a constructor, fallback and receive declare nothing",
+          "duration": 0.15066600000000108,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar spaces between words do not count",
+          "status": "passed",
+          "title": "spaces between words do not count",
+          "duration": 0.650792000000024,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar a signature that is there twice declares one definition",
+          "status": "passed",
+          "title": "a signature that is there twice declares one definition",
+          "duration": 0.2454169999999749,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["Abi.parse: the grammar"],
+          "fullName": "Abi.parse: the grammar a name with $ or _ in it is a name",
+          "status": "passed",
+          "title": "a name with $ or _ in it is a name",
+          "duration": 0.11212499999999181,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872486,
+      "endTime": 1796078872502.651,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/parse/signatures.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse a function takes its arguments by position, without names",
+          "status": "passed",
+          "title": "a function takes its arguments by position, without names",
+          "duration": 0.6849169999999845,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse a function is a view or a write by the word that says so, and only a payable one takes a value",
+          "status": "passed",
+          "title": "a function is a view or a write by the word that says so, and only a payable one takes a value",
+          "duration": 0.16458299999999326,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse returns one value, several with names as an object, and a tuple when one has none",
+          "status": "passed",
+          "title": "returns one value, several with names as an object, and a tuple when one has none",
+          "duration": 0.05112500000001319,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse a struct is an object of its members, an array of a fixed length a tuple, and parentheses a tuple",
+          "status": "passed",
+          "title": "a struct is an object of its members, an array of a fixed length a tuple, and parentheses a tuple",
+          "duration": 0.048125000000027285,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse each elementary type is the type `Abi` gives it",
+          "status": "passed",
+          "title": "each elementary type is the type `Abi` gives it",
+          "duration": 0.2498340000000212,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse an array of 32 items or fewer is a tuple, and a longer one a list",
+          "status": "passed",
+          "title": "an array of 32 items or fewer is a tuple, and a longer one a list",
+          "duration": 0.463292000000024,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse structs and tuples nest five levels deep",
+          "status": "passed",
+          "title": "structs and tuples nest five levels deep",
+          "duration": 0.45808300000004465,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse an event is a class of its fields: an indexed one can be filtered on, as its hash where it is one",
+          "status": "passed",
+          "title": "an event is a class of its fields: an indexed one can be filtered on, as its hash where it is one",
+          "duration": 0.17500000000001137,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse an error is a class of its fields, and a failure of every function",
+          "status": "passed",
+          "title": "an error is a class of its fields, and a failure of every function",
+          "duration": 0.18529100000000653,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse spaces between words do not count, nor do lines",
+          "status": "passed",
+          "title": "spaces between words do not count, nor do lines",
+          "duration": 0.3602080000000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse a constructor, fallback, receive and a struct declare no definition",
+          "status": "passed",
+          "title": "a constructor, fallback, receive and a struct declare no definition",
+          "duration": 0.06829099999998789,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse an overloaded name takes each of its argument lists, and each function is under its signature",
+          "status": "passed",
+          "title": "an overloaded name takes each of its argument lists, and each function is under its signature",
+          "duration": 0.5171249999999645,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse signatures that are only known when the program runs give loose functions",
+          "status": "passed",
+          "title": "signatures that are only known when the program runs give loose functions",
+          "duration": 0.1566670000000272,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Abi.parse"],
+          "fullName": "the types of Abi.parse a signature that does not parse does not compile, and the message says why",
+          "status": "passed",
+          "title": "a signature that does not parse does not compile, and the message says why",
+          "duration": 0.10883300000000418,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Fn.parse"],
+          "fullName": "the types of Fn.parse gives the function of the signature, with no error of its own",
+          "status": "passed",
+          "title": "gives the function of the signature, with no error of its own",
+          "duration": 0.6061249999999632,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Fn.parse"],
+          "fullName": "the types of Fn.parse takes the structs its signature uses",
+          "status": "passed",
+          "title": "takes the structs its signature uses",
+          "duration": 0.20070799999996325,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["the types of Fn.parse"],
+          "fullName": "the types of Fn.parse takes the signature of a function, and no other",
+          "status": "passed",
+          "title": "takes the signature of a function, and no other",
+          "duration": 0.0674579999999878,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1796078872489,
+      "endTime": 1796078872494.2007,
+      "status": "passed",
+      "message": "",
+      "name": "/Users/maxencerb/.t3/worktrees/ethect/wp-03-abi-parse-9c2c79a87d36db53/packages/core/test/abi/parse/types.test.ts"
+    }
+  ]
+}
