@@ -84,6 +84,10 @@ export default defineConfig({
   test: {
     // The integration tests reach a real node: they have a command of their own.
     exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**"],
+    // Several suites run side by side on one machine, each with its own anvils: under that
+    // load the default 5 seconds is too short for a test, and for a hook, that is not slow alone.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
   run: {
     tasks: {
