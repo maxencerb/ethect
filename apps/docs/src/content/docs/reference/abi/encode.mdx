@@ -1,0 +1,103 @@
+---
+title: Abi.encode
+description: Encodes a value as its Solidity type, to the bytes abi.encode gives.
+---
+
+Encodes a value as its Solidity type, to the bytes `abi.encode` gives.
+
+## Usage
+
+```ts {7}
+import { Effect } from "effect";
+import { Abi, Address } from "@ethect/core";
+
+const Transfer = Abi.struct({ to: Abi.address, amount: Abi.uint256 });
+
+const program = Effect.gen(function* () {
+  const to = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  return yield* Abi.encode(Transfer, { to, amount: 100n });
+});
+
+const data = await Effect.runPromise(program);
+// 0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266
+//   0000000000000000000000000000000000000000000000000000000000000064
+```
+
+### Several values
+
+`abi.encode(a, b)` in Solidity encodes a tuple. Do the same.
+
+```ts {4}
+import { Abi } from "@ethect/core";
+
+// abi.encode(uint256(1), "one")
+const data = Abi.encode(Abi.tuple([Abi.uint256, Abi.string]), [1n, "one"]);
+```
+
+### A value that does not fit
+
+A failure is a value. Handle it with `Effect.catchTag`.
+
+```ts {5}
+import { Effect } from "effect";
+import { Abi } from "@ethect/core";
+
+const data = Abi.encode(Abi.uint8, 256).pipe(
+  Effect.catchTag("AbiError", (error) => Effect.succeed(error.message)),
+);
+// succeeds with "Cannot encode uint8: 256 does not fit in uint8"
+```
+
+## Returns
+
+`Effect<Hex.Hex, AbiError>`
+
+The encoding, as lowercase [hex](/reference/primitives/hex/). It needs no service: no node is
+asked.
+
+## Parameters
+
+### type
+
+- **Type:** `Abi.Type<T>`
+
+The Solidity type: one of [`Abi`'s](/reference/abi/types/), or a
+[type of your own](/reference/abi/#custom-types).
+
+### value
+
+- **Type:** `T`
+
+A value of the type. What `T` is for each type is in
+[this table](/reference/abi/types/#what-each-type-is).
+
+```ts {5,7}
+import { Abi } from "@ethect/core";
+
+const Fee = Abi.tuple([Abi.uint24, Abi.bool]);
+
+const data = Abi.encode(Fee, [3000, true]);
+// @ts-expect-error the fee is a number, not a bigint
+const wrong = Abi.encode(Fee, [3000n, true]);
+```
+
+## Behavior
+
+- **Two steps.** The type's schema turns the value into the plain ABI value, checking it. Then
+  the layout writes the bytes: heads first, then tails, each dynamic value by its offset.
+- **Every value is checked before a byte is written.** What each type checks is in
+  [this table](/reference/abi/types/#what-each-type-is).
+- **The message says where.** A value deep in a struct is named by its path:
+  `at ["orders"][1]["amount"]`.
+- **A single value is encoded as a tuple of one**, as `abi.encode` does. A dynamic value
+  starts with its offset, `0x20`.
+- **This is not the calldata of a call.** Calldata is a selector followed by the encoding of
+  the arguments.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AbiError`](/reference/errors/abi-error/) | the value is not one its type takes: out of range, of the wrong length, a field missing |
+| `AbiError` | `type` is not a Solidity type: a schema that was not built from `Abi` |
+| `AbiError` | `type` is a definition Solidity has no type for: `T[0]`, a tuple of nothing, a field named `0` |
