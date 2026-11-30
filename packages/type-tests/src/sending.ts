@@ -1,0 +1,180 @@
+/** Sending, as an application writes it against the built package: the four functions of `Tx`. */
+import {
+  Abi,
+  type AbiError,
+  type Address,
+  Call,
+  Contract,
+  Err,
+  Fn,
+  type Hash,
+  type Revert,
+  type RpcError,
+  type Signer,
+  type Transport,
+  type TransportError,
+  Tx,
+  type _,
+} from "@ethect/core";
+import type { Receipt } from "@ethect/core/rpc";
+import { Effect } from "effect";
+import { expectType, type Same } from "./assert.js";
+
+declare const USDC: Address.Address;
+declare const VAULT: Address.Address;
+declare const me: Address.Address;
+declare const hash: Hash.Hash;
+
+class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
+  receiver: Abi.address,
+  assets: Abi.uint256,
+  max: Abi.uint256,
+}) {}
+class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
+  spender: Abi.address,
+  allowance: Abi.uint256,
+  needed: Abi.uint256,
+}) {}
+
+const Token = Contract.make({
+  approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
+    inputs: [Abi.address, Abi.uint256],
+    output: Abi.bool,
+  }),
+  InsufficientAllowance,
+});
+const Vault = Contract.make({
+  deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
+    inputs: [Abi.uint256, Abi.address],
+    output: Abi.uint256,
+  }),
+  ExceededMaxDeposit,
+});
+
+const approve = Token.at(USDC).approve(VAULT, 100n);
+const deposit = Vault.at(VAULT).deposit(100n, me);
+const calls = [approve, deposit] as const;
+
+type Env = Signer.Signer | Transport.Transport;
+type Node = RpcError.RpcError | TransportError.TransportError;
+type Declared = InsufficientAllowance | ExceededMaxDeposit;
+
+// --- send -------------------------------------------------------------------------------------
+// one call in, one receipt out: an array in, an array out
+export const one = Tx.send(deposit);
+expectType<Same<typeof one, Effect.Effect<Receipt.Receipt, Tx.Failure<ExceededMaxDeposit>, Env>>>();
+export const several = Tx.send(calls);
+expectType<
+  Same<typeof several, Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<Declared>, Env>>
+>();
+// a raw call declares no error: its revert is a plain one
+export const ether = Tx.send(Call.make({ to: me, value: 1n }));
+expectType<Same<Effect.Error<typeof ether>, Tx.Failure<never>>>();
+
+// everything a send can fail with, each told apart by its tag
+expectType<
+  Same<
+    Tx.Failure<Declared>,
+    | Signer.Rejected
+    | Tx.Reverted<Declared>
+    | Tx.Dropped
+    | Tx.Unsupported
+    | Tx.Partial
+    | AbiError.AbiError
+    | Signer.Error
+    | Node
+  >
+>();
+
+// the vault's own error, typed, out of the failure of the whole send
+export const handled = several.pipe(
+  Effect.catchTag("Rejected", () => Effect.succeed([])),
+  Effect.catchTag("TxReverted", (error) => {
+    expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
+    expectType<Same<typeof error.call, number | undefined>>();
+    return error.reason._tag === "ERC4626ExceededMaxDeposit"
+      ? Effect.succeed(error.reason.max)
+      : Effect.fail(error.reason);
+  }),
+);
+type Left = Effect.Error<typeof handled>;
+expectType<Same<Extract<Left, { readonly _tag: "Rejected" | "TxReverted" }>, never>>();
+expectType<Same<Extract<Left, { readonly _tag: "TxDropped" }>, Tx.Dropped>>();
+
+export const options = Tx.send(calls, {
+  batch: "atomic",
+  from: me,
+  confirmations: "finalized",
+  capabilities: { paymasterService: { url: "https://paymaster.example", optional: true } },
+  transaction: [{ gas: 60_000n }, { gas: 200_000n, maxFeePerGas: 1n }],
+});
+// @ts-expect-error an id names one signature, and a send may take several
+Tx.send(calls, { id: "0x01" });
+// @ts-expect-error calls go together when the signer can, as one, or never
+Tx.send(calls, { batch: "always" });
+// @ts-expect-error a nonce is a number
+Tx.send(deposit, { transaction: { nonce: 1n } });
+
+// --- plan, submit, wait: the same send, with its steps in the open -----------------------------
+export const flow = Effect.gen(function* () {
+  const steps = yield* Tx.plan(calls);
+  expectType<Same<typeof steps, ReadonlyArray<Tx.Step<Declared>>>>();
+  const receipts: Array<Receipt.Receipt> = [];
+  for (const step of steps) {
+    // what a button shows: the calls of the signature, and who signs them where
+    expectType<Same<typeof step.atomic, boolean>>();
+    expectType<Same<typeof step.from, Address.Address>>();
+    expectType<Same<typeof step.chainId, number>>();
+    const pending = yield* Tx.submit(step, { id: "0x01" });
+    expectType<Same<typeof pending, Tx.Pending>>();
+    receipts.push(...(yield* Tx.wait(pending, { errors: Err.of(step.calls) })));
+  }
+  return receipts;
+});
+expectType<Same<Effect.Success<typeof flow>, Array<Receipt.Receipt>>>();
+expectType<Same<Effect.Error<typeof flow>, Tx.Failure<Declared>>>();
+expectType<Same<Effect.Services<typeof flow>, Env>>();
+
+// a plan signs nothing: it fails with what a signer and a node can say, and no more
+expectType<
+  Same<Effect.Error<ReturnType<typeof Tx.plan<typeof calls>>>, Tx.Unsupported | Signer.Error | Node>
+>();
+// a submit waits for nothing: no transaction was dropped yet
+type Submitted = Effect.Error<ReturnType<typeof Tx.submit<typeof deposit>>>;
+expectType<Same<Extract<Submitted, { readonly _tag: "TxDropped" }>, never>>();
+expectType<
+  Same<Extract<Submitted, { readonly _tag: "TxReverted" }>, Tx.Reverted<ExceededMaxDeposit>>
+>();
+
+// --- wait: who is asked is in the type ---------------------------------------------------------
+// a hash from anywhere: one receipt, and a node is enough
+export const byHash = Tx.wait(hash, { confirmations: 3 });
+expectType<
+  Same<
+    typeof byHash,
+    Effect.Effect<Receipt.Receipt, Tx.Reverted<never> | Tx.Dropped | Node, Transport.Transport>
+  >
+>();
+
+declare const transactions: Tx.Transactions;
+declare const handle: Tx.Handle;
+// transaction hashes: any node knows where they stand
+export const byHashes = Tx.wait(transactions, { errors: Err.of(calls) });
+expectType<Same<Effect.Services<typeof byHashes>, Transport.Transport>>();
+expectType<Same<Effect.Error<typeof byHashes>, Tx.Reverted<Declared> | Tx.Dropped | Node>>();
+// a handle: only its signer knows it
+export const byHandle = Tx.wait(handle);
+expectType<Same<Effect.Services<typeof byHandle>, Env>>();
+expectType<
+  Same<Effect.Error<typeof byHandle>, Tx.Reverted<never> | Tx.Dropped | Signer.Error | Node>
+>();
+
+// what was stored comes back as plain data
+export const stored: Tx.Pending = JSON.parse(JSON.stringify(transactions));
+expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
+expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
+
+// @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
+Tx.wait(hash, { confirmations: "latest" });
+// @ts-expect-error a call is not something that was submitted
+Tx.wait(deposit);
