@@ -90,7 +90,5 @@
   "Ens.address",
   "Ens.name",
   "Ens.text",
-  "Ens.avatar",
-  "TestWallet.make",
-  "TestSigner.layer"
+  "Ens.avatar"
 ]
