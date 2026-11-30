@@ -1,0 +1,36 @@
+---
+title: Revert
+description: What a call reverts with when it is none of the errors its function declares. A message, a panic, or data that nothing reads.
+---
+
+What a call reverts with when it is none of the errors its function declares: a message, a
+panic, or data that nothing reads. Each is a tagged error with a `message`. A read fails with
+one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference/tx/).
+
+```ts
+import { Revert } from "@ethect/core";
+```
+
+| Export | Kind | `_tag` | Description |
+| --- | --- | --- | --- |
+| `Revert.Reason` | error | `"Revert"` | `Error(string)`: a `require` or a `revert` with a message, which is its `message`. |
+| `Revert.Panic` | error | `"Panic"` | `Panic(uint256)`: an assertion, an overflow, a division by zero. `code` says which. |
+| `Revert.Unknown` | error | `"UnknownRevert"` | Revert data that no declared error matches, with its `selector` and its `data`. |
+| `Revert.Revert` | type | | Any of the three. |
+
+## Panic codes
+
+The `message` of a `Revert.Panic` names its code.
+
+| `code` | Message |
+| --- | --- |
+| `0x00` | `Panic 0x00: a panic the compiler inserted` |
+| `0x01` | `Panic 0x01: an assertion failed` |
+| `0x11` | `Panic 0x11: an arithmetic operation overflowed or underflowed` |
+| `0x12` | `Panic 0x12: a division or a modulo by zero` |
+| `0x21` | `Panic 0x21: a value is not a member of its enum` |
+| `0x22` | `Panic 0x22: a storage byte array is incorrectly encoded` |
+| `0x31` | `Panic 0x31: pop() on an empty array` |
+| `0x32` | `Panic 0x32: an index is out of bounds` |
+| `0x41` | `Panic 0x41: too much memory was allocated` |
+| `0x51` | `Panic 0x51: a call to a function variable that was never set` |

@@ -1,0 +1,18 @@
+---
+title: Block
+description: New blocks, as one stream per transport that everyone who watches shares.
+---
+
+New blocks, as one stream per transport that everyone who watches shares. A block is pushed
+when the transport can push, and polled otherwise. This module is the one of `@ethect/core`:
+the shape of a block on the wire is [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
+
+```ts
+import { Block } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Block.watch` | stream | The latest block at once, then every new one. |
+| `Block.Interval` | reference | How often to ask a transport that cannot push. `"auto"`, the default, follows the block time. |
+| `Block.Head` | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`. |

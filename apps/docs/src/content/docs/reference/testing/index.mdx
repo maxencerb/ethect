@@ -15,6 +15,8 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 | --- | --- | --- |
 | [`AnvilNode`](/reference/testing/anvil-node/) | a scoped anvil process with its own port, IPC socket and chain | run a program against a real node, over any transport |
 | [`MockProvider`](/reference/testing/mock-provider/) | an EIP-1193 provider that answers from handlers | test wallet flows, refusals and anything a node cannot be made to do |
+| [`TestWallet`](/reference/testing/test-wallet/) | a wallet over a node, whose user is the test | test what an app does when a user approves, refuses, or changes account or chain |
+| [`TestSigner`](/reference/testing/test-signer/) | a `Signer` over the accounts a node has unlocked | test sending without a key |
 
 ## Which one
 

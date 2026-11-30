@@ -29,6 +29,10 @@ dist-ssr
 *.sln
 *.sw?
 
+# What `forge build` leaves: the bytecode it gives is written elsewhere
+packages/core/contracts/out
+packages/core/contracts/cache
+
 # AI agent worktrees
 .claude/worktrees/
 !.vscode/

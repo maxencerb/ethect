@@ -1,0 +1,36 @@
+---
+title: Connection
+description: Which wallet an app is connected to, with which accounts, on which chain. One state, as plain data that can be stored and rendered from.
+---
+
+Which wallet an app is connected to, with which accounts, on which chain. It is one state, as
+plain data: it can be stored in a cookie and rendered from on a server.
+[`Signer.connected`](/reference/signer/) signs with the wallet of that state, whichever it is
+at the time.
+
+```ts
+import { Connection } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Connection.layer(options?)` | layer | The connection of an app, over its [`Wallets`](/reference/wallets/). `initial` is what storage held. |
+| `Connection.get` | effect | The state now. |
+| `Connection.changes` | stream | The state now, and again each time the user changes account, chain or wallet. |
+| `Connection.connect(wallet)` | function | Asks the wallet for its accounts. The user sees a prompt. |
+| `Connection.reconnect` | effect | Asks the remembered wallet for its accounts, without a prompt. |
+| `Connection.disconnect` | effect | Ends the connection. |
+| `Connection.switchChain(chain)` | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
+| `Connection.toJson(state)` | function | The state as text, for a cookie or local storage. |
+| `Connection.fromJson(text)` | function | Reads it back. It never fails. |
+| `Connection.Connection` | service | The connection: `get` and `changes`. |
+| `Connection.State` | type | Any of the four states below. |
+
+## The states
+
+| Type | `status` | Holds |
+| --- | --- | --- |
+| `Connection.Disconnected` | `"disconnected"` | nothing |
+| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is asking the user |
+| `Connection.Reconnecting` | `"reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
+| `Connection.Connected` | `"connected"` | `wallet`, `accounts` with the active one first, `chainId` |

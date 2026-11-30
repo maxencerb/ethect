@@ -1,0 +1,24 @@
+---
+title: Contract
+description: The functions, events and errors of a contract under one name, and its functions bound to an address.
+---
+
+The functions, events and errors of a contract under one name. A contract at an address gives
+its functions bound to it, each one building [calls](/reference/call/). The errors of a
+contract are typed failures of all its functions.
+
+```ts
+import { Contract } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Contract.make(definitions)` | function | A contract from one record of functions, events and errors. |
+| `Contract.Contract<Fns, Evs, Errs>` | type | A contract: `fn`, `ev`, `err`, and `at(address)`. |
+| `Contract.Bound<Fns>` | type | The functions at an address. |
+| `Contract.Functions<D>` | type | The functions among definitions. |
+| `Contract.Events<D>` | type | The events among definitions. |
+| `Contract.Errors<D>` | type | The errors among definitions. |
+
+[`Abi.parse`](/reference/abi/) and [`Abi.fromJson`](/reference/abi/) build the same contract
+from signatures and from a JSON ABI.

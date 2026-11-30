@@ -4,6 +4,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Error, Transport } from "./service.ts";
+import { named, reveal, type Url } from "./url.ts";
 
 /** How the HTTP transport sends calls. */
 export interface Options {
@@ -32,7 +33,7 @@ const Call = Request.of<Call>();
  * and everything set on it (headers, retries, a proxy) apply.
  */
 export const http = (
-  url: string | URL,
+  url: Url | URL,
   options: Options = {},
 ): Layer.Layer<Transport, never, HttpClient.HttpClient> =>
   Layer.effect(Transport)(
@@ -44,7 +45,7 @@ export const http = (
       // whatever in it is not a JSON-RPC answer: the HTTP status when it is an
       // error status, the body itself otherwise.
       const exchange = Effect.fnUntraced(function* (body: string) {
-        const [status, text] = yield* HttpClientRequest.post(url).pipe(
+        const [status, text] = yield* HttpClientRequest.post(reveal(url)).pipe(
           HttpClientRequest.bodyText(body, "application/json"),
           client.execute,
           Effect.flatMap((response) =>
@@ -54,7 +55,7 @@ export const http = (
             (cause) =>
               new TransportError({
                 reason: { _tag: "Unreachable" },
-                message: `The HTTP request to ${String(url)} failed`,
+                message: `The HTTP request to ${named(url)} failed`,
                 cause,
               }),
           ),
@@ -64,7 +65,7 @@ export const http = (
             ? JsonRpc.malformed(text)
             : new TransportError({
                 reason: { _tag: "HttpStatus", status, body: text },
-                message: `${String(url)} answered with HTTP status ${status}`,
+                message: `${named(url)} answered with HTTP status ${status}`,
               });
         const json = yield* Effect.mapError(JsonRpc.parse(text), () => unanswered);
         return { json, unanswered };

@@ -1,0 +1,23 @@
+---
+title: Wallets
+description: The wallets a page can talk to. A list, and a stream of that list which tells when a wallet announces itself.
+---
+
+The wallets a page can talk to: a list, and a stream of that list which tells when a wallet
+announces itself. `Wallets` is a service, so the list comes from the browser, from a fixed
+list in a test or on a server, or from several sources at once. Connecting to one of them is
+[`Connection`](/reference/connection/).
+
+```ts
+import { Wallets } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Wallets.browser` | layer | Injected wallets: EIP-6963 announcements, and `window.ethereum` when no wallet announced it. |
+| `Wallets.of(wallets)` | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
+| `Wallets.all(...sources)` | layer | Several sources as one list. |
+| `Wallets.get` | effect | The wallets known now. |
+| `Wallets.changes` | stream | The list now, and again each time a wallet announces itself. |
+| `Wallets.Wallets` | service | Where the wallets come from: `get` and `changes`. |
+| `Wallets.Wallet` | type | A wallet: `id`, `name`, `icon`, and the `provider` asked for when connecting. |

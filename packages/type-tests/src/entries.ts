@@ -1,5 +1,6 @@
-/** The three entry points, and nothing else, as an application's resolver finds them. */
+/** The four entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
+import * as Names from "@ethect/core/ens";
 import * as Rpc from "@ethect/core/rpc";
 import * as Testing from "@ethect/core/testing";
 // @ts-expect-error the modules are reached through the entry points, not one by one
@@ -8,25 +9,24 @@ import { expectType, type Same } from "./assert.js";
 
 export type { Deep };
 
-expectType<
-  Same<
-    keyof typeof Core,
-    | "Address"
-    | "Hash"
-    | "Hex"
-    | "Quantity"
-    | "Eip1193"
-    | "Transport"
-    | "CodecError"
-    | "RpcError"
-    | "TransportError"
-  >
->();
+type Values = "Address" | "Hash" | "Hex" | "Quantity";
+type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call";
+type Sending = "Tx" | "Signer" | "Wallets" | "Connection";
+type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
+type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
+expectType<Same<keyof typeof Core, Values | Contracts | Sending | Nodes | Errors>>();
 
 type Namespaces = "Eth" | "Net" | "Web3" | "Txpool" | "Debug" | "Wallet" | "Anvil" | "Evm";
 expectType<Same<Extract<keyof typeof Rpc, Namespaces>, Namespaces>>();
 expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" | "Subscription">>();
-// the values and the transports are the main entry's, and not also here
-expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, never>>();
+// the values and the transports are the main entry's, and not also here. One name is in both
+// for two things: the blocks a program watches, and the shape of a block on the wire
+expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, "Block">>();
 
-expectType<Same<keyof typeof Testing, "AnvilNode" | "MockProvider">>();
+expectType<Same<keyof typeof Names, "Ens">>();
+// names are an entry of their own: the main one has none of it
+expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
+
+expectType<
+  Same<keyof typeof Testing, "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet">
+>();

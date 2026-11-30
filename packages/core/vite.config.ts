@@ -22,7 +22,7 @@ const callsAtLoad = (node: Node, calls: Array<Node> = []): Array<Node> => {
  * load-time side effects: its modules only define schemas, methods and layers.
  * With the marks, a bundler drops the definitions an application does not use.
  */
-const pureDefinitions = {
+export const pureDefinitions = {
   name: "pure-definitions",
   transform(
     this: { parse(code: string, options: { lang: "ts" }): unknown },
@@ -40,8 +40,12 @@ const pureDefinitions = {
   },
 };
 
-/** The modules that only gather others under a name: the three entry points, and `Eth` with its `subscribe`. */
-const gathering = ["index", "rpc", "testing", "rpc/namespaces/Eth"];
+/** The modules that only gather others under a name: the four entry points, and `Eth` with its `subscribe`. */
+const gathering = ["index", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
+
+/** What such a module is made of: comments, and re-exports of modules or of types. */
+const GATHERS = /^(export \* (as \w+ )?from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
+const TYPES = /^export type \{.*\} from ".*";$/;
 
 /**
  * Writes the modules that only gather others (`export * as Eth from "./…"`)
@@ -56,12 +60,13 @@ const namespaces = {
   }) {
     for (const module of gathering) {
       const source = readFileSync(`src/${module}.ts`, "utf8").replaceAll('.ts";', '.mjs";');
+      const lines = source.split("\n");
       // Copied as it is, the module has to be JavaScript: nothing but re-exports and comments.
-      const other = source
-        .split("\n")
-        .find((line) => !/^(export \* (as \w+ )?from ".*";|\s*(\/\*|\*|\/\/).*|)$/.test(line));
+      const other = lines.find((line) => !GATHERS.test(line) && !TYPES.test(line));
       if (other !== undefined) throw new Error(`src/${module}.ts only gathers modules: ${other}`);
-      this.emitFile({ type: "asset", fileName: `${module}.mjs`, source });
+      // A type it re-exports is for the declarations alone.
+      const script = lines.filter((line) => !TYPES.test(line)).join("\n");
+      this.emitFile({ type: "asset", fileName: `${module}.mjs`, source: script });
       this.emitFile({ type: "asset", fileName: `${module}.d.mts`, source });
     }
   },
@@ -70,7 +75,7 @@ const namespaces = {
 export default defineConfig({
   pack: {
     // Every module is built to a file of its own, in the folders of `src`.
-    // The entry points of the package are the three in `exports`.
+    // The entry points of the package are the four in `exports`.
     entry: ["src/**/*.ts", ...gathering.map((module) => `!src/${module}.ts`)],
     unbundle: true,
     dts: { generator: "tsgo" },

@@ -12,6 +12,9 @@ export default defineConfig({
       "**/.astro/**",
       "**/.wrangler/**",
       "**/.snippets/**",
+      // Written by `packages/core/scripts/bytecode.ts`, and compared with what it writes.
+      "packages/core/src/internal/bytecode/**",
+      "packages/core/test/fixtures/contracts/**",
     ],
   },
   lint: {

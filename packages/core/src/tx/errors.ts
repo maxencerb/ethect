@@ -1,0 +1,57 @@
+import { Data, Predicate } from "effect";
+import type * as Revert from "../contract/Revert.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type { Transactions } from "./Tx.ts";
+
+/** What a revert is called in a sentence: its own message when it has one, its tag otherwise. */
+const named = (reason: unknown): string => {
+  const message = Predicate.hasProperty(reason, "message") ? reason.message : undefined;
+  if (Predicate.isString(message) && message !== "") return message;
+  return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
+};
+
+/** A call reverted: on chain, or before anything was sent. */
+export class TxReverted<out E> extends Data.TaggedError("TxReverted")<{
+  /** Why, as one of the errors given, or as a plain revert. */
+  readonly reason: E | Revert.Revert;
+  /** Which call, when it is known. */
+  readonly call?: number;
+  /** Empty when nothing was sent. */
+  readonly receipts: ReadonlyArray<Receipt.Receipt>;
+}> {
+  override get message(): string {
+    const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
+    return `${call} reverted: ${named(this.reason)}`;
+  }
+}
+
+/** A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. */
+export class TxDropped extends Data.TaggedError("TxDropped")<{
+  readonly transaction?: Hash.Hash;
+  readonly replacedBy?: Hash.Hash;
+  /** What was mined before it. */
+  readonly receipts: ReadonlyArray<Receipt.Receipt>;
+}> {
+  override get message(): string {
+    if (this.transaction === undefined) return "The wallet gave up on the batch";
+    return this.replacedBy === undefined
+      ? `The transaction ${this.transaction} left the mempool`
+      : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;
+  }
+}
+
+/** The signer cannot do what was asked. */
+export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
+  readonly reason: "atomic" | "upgradeRejected" | "capability" | "gas" | "signing" | "simulation";
+  readonly message: string;
+}> {}
+
+/** Some of the calls went out before one was refused. */
+export class TxPartial extends Data.TaggedError("TxPartial")<{
+  /** What did go out: it can be waited for. */
+  readonly sent: Transactions;
+  /** The first call that did not. */
+  readonly failedAt: number;
+  readonly message: string;
+}> {}

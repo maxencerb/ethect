@@ -111,9 +111,10 @@ A layer that provides [`Transport`](/reference/transport/#transport) and needs a
 
 ### url
 
-- **Type:** `string | URL`
+- **Type:** `Transport.Url | URL`
 
-Where the calls are POSTed.
+Where the calls are POSTed. A `Transport.Url` is a `string`, or a `Redacted<string>` for a URL
+with a key in it: a failure names such a URL `<redacted>` in its `message`.
 
 ```ts {5}
 import { Layer } from "effect";

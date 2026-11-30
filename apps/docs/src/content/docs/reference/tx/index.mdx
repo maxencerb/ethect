@@ -1,0 +1,51 @@
+---
+title: Tx
+description: Sending calls as transactions, in four functions. plan says how many signatures the calls take, submit asks for one, wait follows it into a block, and send is the three together.
+---
+
+Sending [calls](/reference/call/) as transactions, in four functions. `plan` says how many
+signatures the calls take, `submit` asks for one, `wait` follows what was submitted into a
+block, and `send` is the three together. A [`Signer`](/reference/signer/) signs, the transport
+follows what was sent, and every failure is a value with a `message`.
+
+```ts
+import { Tx } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Tx.send(calls, options?)` | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give the receipts in order. |
+| `Tx.plan(calls, options?)` | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
+| `Tx.submit(step, options?)` | function | One signature: a step, or calls to sign as one. Hands them to the network and does not wait. |
+| `Tx.wait(pending, options?)` | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
+| `Tx.simulate(calls, options?)` | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
+| `Tx.Broadcast` | reference | How signed bytes reach the network. |
+| `Tx.Reverted` | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. |
+| `Tx.Dropped` | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
+| `Tx.Unsupported` | error | The signer cannot do what was asked. `reason` says what. |
+| `Tx.Partial` | error | Some of the calls went out before one was refused. `sent` has them. |
+| `Tx.Failure<E>` | type | Everything sending can fail with. `E` is the errors the calls declare. |
+| `Tx.Fields` | type | Transaction fields to set instead of leaving them to the wallet or to an estimate: `nonce`, `gas`, the fees, `accessList`, `type`. |
+| `Tx.Step` | type | One thing to sign, as `plan` decided it. Today a `Tx.Step.Calls`: `calls`, `atomic`, `from`, `chainId`. |
+| `Tx.Pending` | type | What a signer answered, as plain data: `Tx.Transactions` or `Tx.Handle`. |
+| `Tx.Transactions` | type | Transaction hashes, one per call, with their sender and chain. |
+| `Tx.Handle` | type | An id only the signer can resolve, such as a wallet batch. `Tx.Handle.Status` is where it stands. |
+| `Tx.PlanOptions` | type | `batch` and `from`. |
+| `Tx.SubmitOptions` | type | `from`, `id`, `capabilities` and `transaction`. |
+| `Tx.WaitOptions` | type | `confirmations`, and the `errors` a revert may be. |
+| `Tx.SendOptions` | type | The options of the three, for `send`. |
+| `Tx.SimulateOptions` | type | `from`, `block`, `stateOverride` and `method`. |
+| `Tx.Simulation` | type | What simulated calls did: `results`, and `gas` when the node gave it. |
+
+## Failures
+
+| Failure | `_tag` | Its `message` |
+| --- | --- | --- |
+| `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused` |
+| `Tx.Dropped` | `"TxDropped"` | built from `transaction` and `replacedBy` |
+| `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
+| `Tx.Partial` | `"TxPartial"` | given by the signer |
+
+Sending also fails with [`Signer.Rejected`](/reference/signer/),
+[`Signer.Error`](/reference/signer/), [`AbiError`](/reference/errors/abi-error/) and
+[`Transport.Error`](/reference/transport/#types).

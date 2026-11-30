@@ -1,17 +1,33 @@
 /**
- * `@ethect/core`: what a program touches whichever API it calls. The values it
- * holds, the transports that reach a node or a wallet, and the errors a call
- * fails with.
+ * `@ethect/core`: contracts, calls, events, transactions and wallets, with the
+ * values they hold, the transports that reach a node or a wallet, and the
+ * errors a call fails with.
  *
  * The JSON-RPC layer underneath, one typed definition per method, is
- * `@ethect/core/rpc`.
+ * `@ethect/core/rpc`. ENS names are `@ethect/core/ens`.
  */
 export * as Address from "./primitives/Address.ts";
 export * as Hash from "./primitives/Hash.ts";
 export * as Hex from "./primitives/Hex.ts";
 export * as Quantity from "./primitives/Quantity.ts";
+export * as Abi from "./abi/Abi.ts";
+export * as Fn from "./contract/Fn.ts";
+export * as Err from "./contract/Err.ts";
+export * as Ev from "./contract/Ev.ts";
+export * as Revert from "./contract/Revert.ts";
+export * as Contract from "./contract/Contract.ts";
+export * as Call from "./call/Call.ts";
+export * as Tx from "./tx/Tx.ts";
+export * as Signer from "./signer/Signer.ts";
+export * as Wallets from "./wallets/Wallets.ts";
+export * as Connection from "./wallets/Connection.ts";
+export * as Block from "./chain/Block.ts";
+export * as Chain from "./chain/Chain.ts";
 export * as Eip1193 from "./transport/Eip1193.ts";
 export * as Transport from "./transport/Transport.ts";
+export * as AbiError from "./errors/AbiError.ts";
 export * as CodecError from "./errors/CodecError.ts";
 export * as RpcError from "./errors/RpcError.ts";
 export * as TransportError from "./errors/TransportError.ts";
+// The one type that is no module: it stands for a type in the names of a definition.
+export type { _ } from "./internal/names.ts";

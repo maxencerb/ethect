@@ -76,9 +76,10 @@ A layer that provides [`Transport`](/reference/transport/#transport) and
 
 ### url
 
-- **Type:** `string`
+- **Type:** `Transport.Url`
 
-The WebSocket endpoint, `ws://` or `wss://`.
+The WebSocket endpoint, `ws://` or `wss://`: a `string`, or a `Redacted<string>` for a URL with
+a key in it.
 
 ```ts {5}
 import { Layer } from "effect";

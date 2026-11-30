@@ -1,0 +1,37 @@
+---
+title: Abi
+description: Solidity types as values, and the encoding of what they hold. A type is an Effect Schema, and a whole contract can come from signatures or from a JSON ABI.
+---
+
+Solidity types as values, and the encoding of what they hold. A type is an Effect `Schema`, so
+a type of your own is a transformation of the type it is stored as. Functions, events and
+errors are defined with these types, and a whole contract can come from signatures or from a
+JSON ABI.
+
+```ts
+import { Abi } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Abi.address` | Solidity type | `address`, as an `Address.Address`. |
+| `Abi.bool` | Solidity type | `bool`, as a `boolean`. |
+| `Abi.string` | Solidity type | `string`, as a `string`. |
+| `Abi.bytes` | Solidity type | `bytes`, as a `Hex.Hex`. |
+| `Abi.bytes4`, `Abi.bytes32` | Solidity type | Bytes of a fixed length, as a `Hex.Hex`. |
+| `Abi.uint8`, `Abi.uint32`, `Abi.int24` | Solidity type | An integer of 48 bits or fewer, as a `number`. |
+| `Abi.uint112`, `Abi.uint128`, `Abi.uint256` | Solidity type | A wider integer, as a `bigint`. |
+| `Abi.array(item, length?)` | function | `T[]`, or `T[length]`, as a `ReadonlyArray`. |
+| `Abi.tuple(items)` | function | Unnamed components, as a readonly tuple. |
+| `Abi.struct(fields)` | function | Named components, as a readonly object. The fields are in the order they are written. |
+| `Abi.Class<Self>(name)(fields)` | function | A struct as a class, to add methods to. |
+| `Abi.indexed(type)` | function | Marks an event field as stored in a topic: it can be filtered on. |
+| `Abi.encode(type, value)` | function | The ABI encoding of a value. |
+| `Abi.decode(type, data)` | function | The value that ABI-encoded bytes hold. |
+| `Abi.parse(signatures)` | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
+| `Abi.fromJson(abi)` | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
+| `Abi.Type<T>` | type | A Solidity type whose values are a `T` in TypeScript. |
+| `Abi.Indexed<T>` | type | A type marked with `Abi.indexed`. |
+| `Abi.Fields` | type | Types by name: the fields of a struct, an event or an error. |
+
+Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value.

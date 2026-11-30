@@ -1,0 +1,36 @@
+---
+title: Fn
+description: A function of a contract as a definition. Its name, the types it takes and returns, and the errors it reverts with. A definition at an address builds calls.
+---
+
+A function of a contract as a definition: its name, the types it takes and returns, and the
+errors it reverts with. A definition at an address builds [calls](/reference/call/), and
+encodes nothing until a call is read or sent. There is one definer per mutability, and only a
+`view` or a `pure` function gives a call that is also the effect of reading it.
+
+```ts
+import { Fn, type _ } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Fn.view<Names>()(name, definition)` | function | Defines a function that reads the chain. |
+| `Fn.pure<Names>()(name, definition)` | function | Defines a function that reads nothing. |
+| `Fn.nonpayable<Names>()(name, definition)` | function | Defines a function that writes. |
+| `Fn.payable<Names>()(name, definition)` | function | Defines a function that writes and takes ether: its calls take `{ value }` as a last argument. |
+| `Fn.parse(signature)` | function | A function from its human-readable signature. |
+| `Fn.encodeInput(fn, ...args)` | function | The calldata of a call: the selector, then the arguments. |
+| `Fn.decodeOutput(fn, data)` | function | What the function returned, from the bytes a node answered. |
+| `Fn.Fn<Name, Args, A, E, M>` | type | A function: `name`, `signature`, `selector`, `mutability` and `at(address)`. |
+| `Fn.Any` | type | Any function, whatever it takes and returns. |
+| `Fn.Mutability` | type | `"pure" \| "view" \| "nonpayable" \| "payable"`. |
+| `Fn.Payment` | type | What a call of a payable function can carry: `{ value? }`. |
+| `_` | type | Stands for the type of an input whose name alone is said, as in `Fn.view<[owner: _]>()`. Exported by `@ethect/core` itself. |
+
+## Names
+
+A definer takes the names of the inputs as a type argument: a tuple whose labels are the names.
+The types of that tuple are not read, since `inputs` gives them. `_` is what to write in their
+place.
+
+Without names a function takes the same arguments, shown as `args_0`, `args_1`.

@@ -82,13 +82,14 @@ with the [quick start](/getting-started/quick-start/).
 
 ## Entry points
 
-The package has three entry points, one per part of the library.
+The package has four entry points, one per part of the library.
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
-| `@ethect/core` | `Transport`, `Eip1193`, the three errors, `Address`, `Hex`, `Hash`, `Quantity` | [Reference](/reference/transport/) |
+| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Address`, `Hex`, `Hash`, `Quantity` | [Reference](/reference/transport/) |
+| `@ethect/core/ens` | `Ens` | [Ens](/reference/ens/) |
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider` | [Testing](/reference/testing/) |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
 
 ```ts
 import { Address, Transport } from "@ethect/core";

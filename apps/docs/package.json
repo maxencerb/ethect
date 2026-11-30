@@ -25,10 +25,12 @@
     "@effect/vitest": "catalog:",
     "@ethect/core": "workspace:*",
     "@types/node": "catalog:",
+    "@types/react": "catalog:docs",
     "effect": "catalog:",
+    "react": "catalog:docs",
     "typescript": "catalog:docs",
     "typescript-7": "catalog:docs",
-    "viem": "catalog:docs",
+    "viem": "catalog:",
     "wrangler": "catalog:docs"
   }
 }

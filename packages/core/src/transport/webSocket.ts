@@ -3,6 +3,7 @@ import * as Socket from "effect/socket/Socket";
 import * as Framing from "./framing.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
+import { reveal, type Url } from "./url.ts";
 
 /**
  * A transport over one WebSocket connection to `url`, which also serves
@@ -14,9 +15,9 @@ import * as SocketTransport from "./socket.ts";
  * (browsers, Node 22+, Bun, Deno), or a constructor from the platform package.
  */
 export const webSocket = (
-  url: string,
+  url: Url,
   options?: SocketTransport.Options,
 ): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
   SocketTransport.layer(Framing.messages, { keepAlive: "30 seconds", ...options }).pipe(
-    Layer.provide(Socket.layerWebSocket(url)),
+    Layer.provide(Socket.layerWebSocket(reveal(url))),
   );

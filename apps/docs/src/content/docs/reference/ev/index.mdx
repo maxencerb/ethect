@@ -1,0 +1,31 @@
+---
+title: Ev
+description: Events of a contract. Each one is a class, decoded from logs, asked for over a range of blocks, or watched as it happens.
+---
+
+Events of a contract. Each one is a class whose instances are its decoded logs. Events are
+decoded from the logs of a receipt, asked for over a range of blocks, or watched as they
+happen.
+
+```ts
+import { Ev } from "@ethect/core";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `Ev.make(name, fields)` | function | An event: a class to extend. Its `indexed` fields are those marked with `Abi.indexed`. |
+| `Ev.decode(events, logs)` | function | Decodes logs in one pass: as one list in the order of the logs, or sorted by event when given a record. |
+| `Ev.logs(events, filter?)` | function | Past events, in one array. |
+| `Ev.watch(events, options?)` | function | Events as they happen, as a `Stream`. With `fromBlock`, the past ones first. |
+| `Ev.pages(events, options?)` | function | Past then live, one range of blocks at a time. Each page says where it ends. |
+| `Ev.Source` | reference | How logs arrive. The default picks from what the transport can do. |
+| `Ev.subscription` | source | `eth_subscribe`: pushed by the node. |
+| `Ev.filter` | source | `eth_newFilter`, then `eth_getFilterChanges` at every interval. |
+| `Ev.polling` | source | `eth_getLogs` over the new blocks, at every interval. |
+| `Ev.Emitted` | type | What every decoded event carries: `log`, where it comes from. |
+| `Ev.Any` | type | Any event class. |
+| `Ev.Events` | type | One event, or several. |
+| `Ev.Of<E>` | type | What the events decode to: an instance of one of them. |
+| `Ev.Filter<E>` | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
+| `Ev.WatchOptions<E>` | type | A filter without `toBlock`, with `confirmations` and `interval`. |
+| `Ev.Page<E>` | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
