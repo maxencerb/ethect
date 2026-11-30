@@ -122,7 +122,7 @@ anvil("reference: Tx.send", (it) => {
   it.effect("send.ts: the loop it is gives the same receipts", () =>
     Effect.gen(function* () {
       const { me, usdc, vault, shares } = yield* addresses;
-      const send = (calls: ReadonlyArray<Call.Call<unknown, never>>, options?: Tx.SendOptions) =>
+      const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?: Tx.SendOptions) =>
         Effect.gen(function* () {
           const steps = yield* Tx.plan(calls, options); // one step per signature
           const receipts: Array<Receipt.Receipt> = [];
@@ -246,7 +246,7 @@ anvil("reference: the failures of Tx", (it) => {
   it.effect("each failure by its tag, and every other by its message", () =>
     Effect.gen(function* () {
       const { me, usdc, vault } = yield* addresses;
-      const outcome = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+      const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
         Tx.send(calls).pipe(
           Effect.map((receipts) => `Mined: ${receipts.length} receipts`),
           Effect.catchTags({

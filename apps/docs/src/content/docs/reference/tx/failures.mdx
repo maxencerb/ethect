@@ -10,7 +10,7 @@ sent before it.
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const outcome = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.send(calls).pipe(
     Effect.map((receipts) => `Mined: ${receipts.length} receipts`),
     Effect.catchTags({
@@ -131,7 +131,7 @@ several transactions fails this way: a local key.
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const sendAll = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.send(calls).pipe(
     Effect.catchTag("TxPartial", (error) =>
       // the calls before `failedAt` are on their way: their receipts, then what is left to send

@@ -73,7 +73,7 @@ What `batch` gives for several calls, by what the signer says of itself
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const rows = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+const rows = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.plan(calls, { batch: "never" }).pipe(
     Effect.map((steps) => steps.map((step) => step.calls[0]?.fn?.name ?? "transfer")),
   );
@@ -87,7 +87,7 @@ const rows = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const canBeOne = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+const canBeOne = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.plan(calls, { batch: "atomic" }).pipe(
     Effect.as(true),
     Effect.catchTag("TxUnsupported", () => Effect.succeed(false)),

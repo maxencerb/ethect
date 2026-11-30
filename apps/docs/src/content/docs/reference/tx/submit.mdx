@@ -57,7 +57,7 @@ is. Calls are planned first, and have to fit in one signature.
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const both = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+const both = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     const [step] = yield* Tx.plan(calls);
     const fromStep = step === undefined ? undefined : yield* Tx.submit(step);
@@ -104,7 +104,7 @@ the signer makes one.
 ```ts {5}
 import { type Call, Tx } from "@ethect/core";
 
-const together = (calls: ReadonlyArray<Call.Call<unknown, never>>, id: string) =>
+const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id: string) =>
   // 32 bytes in hex is what every wallet takes
   Tx.submit(calls, { id });
 ```

@@ -12,7 +12,7 @@ follows what was sent, and every failure is a value with a `message`.
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const four = (calls: ReadonlyArray<Call.Call<unknown, never>>) =>
+const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls); // one step per signature. Nothing is signed
     for (const step of steps) {

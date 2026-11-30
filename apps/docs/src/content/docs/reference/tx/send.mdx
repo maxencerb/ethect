@@ -117,7 +117,7 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
 ```ts {5,7,9}
 import { type Call, Tx } from "@ethect/core";
 
-const three = (calls: ReadonlyArray<Call.Call<unknown, never>>) => [
+const three = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => [
   // the default: one signature when the signer can, one per call otherwise
   Tx.send(calls, { batch: "auto" }),
   // each call is mined before the next one is signed
@@ -269,7 +269,7 @@ import { Effect } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 
-export const send = (calls: ReadonlyArray<Call.Call<unknown, never>>, options?: Tx.SendOptions) =>
+export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?: Tx.SendOptions) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls, options); // one step per signature
     const receipts: Array<Receipt.Receipt> = [];
