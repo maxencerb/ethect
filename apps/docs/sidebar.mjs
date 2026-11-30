@@ -107,7 +107,10 @@ export const sidebar = [
   {
     label: "Signer",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/signer" }],
+    items: [
+      { label: "Overview", slug: "reference/signer" },
+      { label: "wallet", slug: "reference/signer/wallet" },
+    ],
   },
   {
     label: "Wallets",

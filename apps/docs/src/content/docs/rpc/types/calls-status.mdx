@@ -31,11 +31,11 @@ const hashes = (id: string) =>
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `version` | `string` | as the wallet sends it, such as `"2.0.0"` |
+| `version` | `string` (optional) | as the wallet sends it, such as `"2.0.0"` |
 | `id` | `string` | the id of the batch |
 | `chainId` | `number` | the chain the batch was sent on |
 | `status` | `number` | a code, in the table below |
-| `atomic` | `boolean` | whether the wallet ran the calls atomically |
+| `atomic` | `boolean` (optional) | whether the wallet ran the calls atomically |
 | `receipts` | `ReadonlyArray<CallsStatus.Receipt>` (optional) | in the order the transactions were included |
 | `capabilities` | [`WalletCapabilities`](/rpc/types/wallet-capabilities/) (optional) | what the wallet attached to its answer |
 
@@ -69,6 +69,8 @@ const hashes = (id: string) =>
 - **`status` twice.** The `status` of the batch is a number. The `status` of a receipt is a
   name, decoded from `"0x1"` and `"0x0"`.
 - **Receipts are optional.** The key is absent when the wallet leaves it out.
+- **So are `version` and `atomic`.** A wallet that leaves one out still says where its batch
+  stands: the `status` is read all the same.
 - **One receipt or several.** When `atomic` is `true`, all the calls may be in one receipt.
 - **A log has three fields.** `address`, `data` and `topics`. The other fields of a
   [`Log`](/rpc/types/log/) are dropped when a wallet sends them.

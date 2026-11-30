@@ -52,7 +52,6 @@
   "Signer.make",
   "Signer.all",
   "Signer.Nonces",
-  "Signer.wallet",
   "Signer.connected",
   "Wallets.browser",
   "Wallets.of",

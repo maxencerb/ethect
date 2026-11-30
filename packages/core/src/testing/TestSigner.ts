@@ -2,6 +2,7 @@
 import { Effect, Layer } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
+import { set } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -46,12 +47,6 @@ const anvilAccounts = [
 
 /** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
 const KIND = "batch";
-
-/** The fields a caller set, as a transaction request takes them: one left `undefined` is left out. */
-const set = (fields: Tx.Fields = {}) =>
-  Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== undefined),
-  ) as Partial<TransactionRequest.TransactionRequest>;
 
 const isList = (
   transaction: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,

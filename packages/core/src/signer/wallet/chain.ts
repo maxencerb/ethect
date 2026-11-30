@@ -1,0 +1,80 @@
+/**
+ * How the wallet is brought to the chain a signature is for.
+ *
+ * ```text
+ * eth_chainId                          before every signature: nothing the wallet said is kept
+ * the chain a signature is for is another one:
+ *   "switch"  wallet_switchEthereumChain, then eth_chainId again: the wallet has to be there
+ *   "fail"    SignerError "ChainMismatch"
+ * ```
+ */
+import { Effect, Semaphore } from "effect";
+import * as Wallet from "../../rpc/namespaces/Wallet.ts";
+import { type Rejected, SignerError } from "../errors.ts";
+import { failure, refusal } from "./failures.ts";
+import type { Link } from "./link.ts";
+
+/** What a wallet does when a signature is for another chain than the one it is on. */
+export type OnWrongChain = "switch" | "fail";
+
+export interface Chain {
+  /**
+   * Has the wallet on the chain a signature is for, then asks for the
+   * signature. One at a time: two signatures for two chains would otherwise
+   * cross, the second moving the wallet before the first was asked.
+   */
+  readonly on: <A, E>(
+    chainId: number,
+    sign: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E | Rejected | SignerError>;
+}
+
+const mismatch = (message: string) => new SignerError({ reason: "ChainMismatch", message });
+
+export const make = (wallet: Link, onWrongChain: OnWrongChain): Effect.Effect<Chain> =>
+  Effect.gen(function* () {
+    // Asked each time: a user changes chain in the wallet, and not every wallet says so.
+    const current = wallet(Wallet.chainId()).pipe(
+      Effect.mapError(failure("say which chain it is on")),
+    );
+
+    const switchTo = (chainId: number) =>
+      wallet(Wallet.switchEthereumChain({ chainId })).pipe(
+        Effect.catchReason("RpcError", "UnrecognizedChain", (_, cause) =>
+          Effect.fail(
+            new SignerError({
+              reason: "UnknownChain",
+              message: `The wallet does not know chain ${chainId}: add it to the wallet first`,
+              cause,
+            }),
+          ),
+        ),
+        Effect.mapError((error) =>
+          error._tag === "SignerError" ? error : refusal(`switch to chain ${chainId}`)(error),
+        ),
+      );
+
+    const reach = (chainId: number) =>
+      Effect.gen(function* () {
+        const before = yield* current;
+        if (before === chainId) return;
+        if (onWrongChain === "fail") {
+          return yield* mismatch(
+            `The wallet is on chain ${before}, and what it is asked to sign is for chain ${chainId}`,
+          );
+        }
+        yield* switchTo(chainId);
+        // a wallet can answer before it has switched, or without switching
+        const after = yield* current;
+        if (after !== chainId) {
+          return yield* mismatch(
+            `The wallet said it switched to chain ${chainId}, and it is on chain ${after}`,
+          );
+        }
+      });
+
+    const one = yield* Semaphore.make(1);
+    return {
+      on: (chainId, sign) => Effect.andThen(reach(chainId), sign).pipe(Semaphore.withPermit(one)),
+    };
+  });
