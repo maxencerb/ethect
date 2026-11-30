@@ -7,6 +7,7 @@ import { Effect, Predicate } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { set } from "../../internal/fields.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
@@ -19,7 +20,10 @@ import { unserved } from "./unserved.ts";
 
 type Request = TransactionRequest.TransactionRequest;
 
-/** A call as a node runs it to measure it. Its access list changes what it costs. */
+/**
+ * A call as a node runs it to measure it. Of the fields that were set, only
+ * the access list goes with it: it changes what the call costs.
+ */
 const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
@@ -29,7 +33,7 @@ const request = (
   data,
   value,
   ...(to === undefined ? {} : { to }),
-  ...(accessList === undefined ? {} : { accessList }),
+  ...set({ accessList }),
 });
 
 /**
