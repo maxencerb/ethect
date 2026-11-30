@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { Abi, type Hex } from "../../src/index.ts";
+import { Effect, Result } from "effect";
+import { decodeAbiParameters, parseAbiParameters } from "viem";
+import { Abi, Hex } from "../../src/index.ts";
+import { decodeParameters } from "../../src/abi/codec/parameters.ts";
 import { left, words } from "./words.ts";
 
 /** The message decoding fails with. */
@@ -110,30 +112,20 @@ describe("malformed data", () => {
     }),
   );
 
-  it.effect("offsets that point at the same bytes", () =>
+  it.effect("data built to be read again and again: no ten billion reads", () =>
     Effect.gen(function* () {
-      // three texts, all said to be the one "x"
-      const shared = words("20", "3", "60", "60", "60", "1", left("78"));
+      // ten levels of arrays, each one ten offsets to the array that follows it
+      let type: Abi.Type<any> = Abi.uint256;
+      for (let depth = 0; depth < 10; depth++) type = Abi.array(type);
+      const level = ["a", ...Array.from({ length: 10 }, () => "140")];
+      const data = words("20", ...Array.from({ length: 10 }, () => level).flat(), "0");
+      const started = performance.now();
       assert.strictEqual(
-        yield* refused(Abi.array(Abi.string), shared),
-        "Cannot decode string[]: The same bytes are read again and again: offsets point at each other",
+        yield* refused(type, data),
+        `Cannot decode uint256${"[]".repeat(10)}: The same bytes are read again and again: offsets point at each other`,
       );
+      assert.isBelow(performance.now() - started, 1000);
     }),
-  );
-
-  it.effect(
-    "ten levels of arrays that each hold the next one ten times: no ten billion reads",
-    () =>
-      Effect.gen(function* () {
-        let type: Abi.Type<any> = Abi.uint256;
-        for (let depth = 0; depth < 10; depth++) type = Abi.array(type);
-        // every array is ten offsets to the array that follows it
-        const level = ["a", ...Array.from({ length: 10 }, () => "140")];
-        const data = words("20", ...Array.from({ length: 10 }, () => level).flat(), "0");
-        const started = performance.now();
-        assert.include(yield* refused(type, data), "The same bytes are read again and again");
-        assert.isBelow(performance.now() - started, 1000);
-      }),
   );
 
   it.effect("a fixed array longer than any data", () =>
@@ -161,6 +153,40 @@ describe("data that is unusual, and valid", () => {
     Effect.gen(function* () {
       assert.strictEqual(yield* Abi.decode(Abi.uint256, words("7", ff, ff)), 7n);
       assert.strictEqual(yield* Abi.decode(Abi.string, `${words("20", "1", left("78"))}ffff`), "x");
+    }),
+  );
+
+  it("values that share their bytes are each read, as Solidity and viem read them", () => {
+    const read = (types: ReadonlyArray<Abi.Type<any>>, data: Hex.Hex) =>
+      Result.getOrThrow(decodeParameters(types, Result.getOrThrow(Hex.toBytesResult(data))));
+
+    // two empty texts with one length word
+    const texts = words("40", "40", "0");
+    assert.deepStrictEqual(read([Abi.string, Abi.string], texts), ["", ""]);
+    assert.deepStrictEqual(decodeAbiParameters(parseAbiParameters("string, string"), texts), [
+      "",
+      "",
+    ]);
+
+    // two `bytes` with one tail
+    const tails = words("40", "40", "2", left("abcd"));
+    assert.deepStrictEqual(read([Abi.bytes, Abi.bytes], tails), ["0xabcd", "0xabcd"]);
+    assert.deepStrictEqual(decodeAbiParameters(parseAbiParameters("bytes, bytes"), tails), [
+      "0xabcd",
+      "0xabcd",
+    ]);
+  });
+
+  it.effect("a hundred texts that are all the same one decode", () =>
+    Effect.gen(function* () {
+      const offsets = Array.from({ length: 100 }, () => (100 * 32).toString(16));
+      const data = words("20", "64", ...offsets, "1", left("78"));
+      const texts = yield* Abi.decode(Abi.array(Abi.string), data);
+      assert.deepStrictEqual(
+        texts,
+        Array.from({ length: 100 }, () => "x"),
+      );
+      assert.deepStrictEqual(decodeAbiParameters(parseAbiParameters("string[]"), data), [texts]);
     }),
   );
 

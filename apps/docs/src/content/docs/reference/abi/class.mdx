@@ -73,6 +73,11 @@ takes, with the same [key order](/reference/abi/struct/#key-order).
   build one with `new`.
 - **`new` checks no range.** `new Position({ supplyShares: -1n, collateral: 0n })` is built,
   and fails when it is encoded, as a plain struct does.
+- **`new` throws on a field that is missing, or of the wrong JavaScript type.** The types
+  refuse both, so it takes a cast or plain JavaScript to get there. The constructor is the one
+  of Effect's `Schema.Class`, which reads the shape of what it is given.
+- **Encoding an instance and decoding to one do not throw.** They fail with an `AbiError`,
+  as everything else here.
 - **One class per definition.** Extend what `Abi.Class` returns once. To get a second class
   with the same fields, call `Abi.Class` again.
 

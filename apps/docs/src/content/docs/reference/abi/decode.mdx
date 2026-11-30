@@ -71,7 +71,7 @@ Decoding is strict, as Solidity's own decoder is. Data that fails a check fails 
 | A `uintN` fits N bits | bits above them: `0x100` as a `uint8` |
 | An `intN` carries its sign to the left | `0x80` as an `int8`: -128 is written with ones all the way |
 | A `bytesN` is N bytes | bits below them |
-| No more bytes are read than the data holds | offsets that point at the same bytes: see [Behavior](#behavior) |
+| The data is read 32 times over at most | data built so that its offsets make the same bytes be read again and again: see [Behavior](#behavior) |
 | The hex is whole bytes | an odd number of digits, a digit that is not hex |
 
 What is let through, as Solidity lets it through:
@@ -80,6 +80,7 @@ What is let through, as Solidity lets it through:
 | --- | --- |
 | Bytes after the last value | ignored |
 | An offset that leaves a gap, or that is out of order | followed |
+| Offsets that point at the same bytes | followed: the same value, twice |
 | Bits in what pads a `bytes` or a `string` to a whole word | ignored |
 | A `string` that is not UTF-8 | U+FFFD for each invalid sequence |
 
@@ -88,14 +89,18 @@ What is let through, as Solidity lets it through:
 - **Two steps.** The layout reads the plain ABI value from the bytes, checking them. Then the
   type's schema turns it into the value: a [custom type](/reference/abi/#custom-types)
   transforms it there.
-- **The work is bounded by the data.** Decoding reads at most as many bytes as the data has.
-  Crafted data whose offsets all point at the same array, to make it be read a million times,
-  fails instead. A valid encoding reads each byte once.
+- **The work is bounded by the data.** Decoding reads at most 32 times as many bytes as the
+  data has. A usual encoding reads each byte once, and values that share their bytes are read
+  once each. Data whose offsets all point at the same array, to make it be read a million
+  times, fails instead.
 - **Addresses and bytes come back in lowercase.** Call `Address.checksum` to display an
   address.
 - **A struct is built by position**, with its keys in the order of the layout. A
   [class](/reference/abi/class/) gives instances.
-- **This is not the calldata of a call.** Drop the four bytes of the selector first.
+- **One value is read.** The arguments of a call, and what a function returns, are several
+  values: for those that are all static, a tuple reads the same bytes. With a dynamic one, a
+  tuple expects its own offset first, which the arguments of a call do not have.
+- **Calldata starts with a selector.** Its four bytes are not part of the encoding.
 
 ## Errors
 

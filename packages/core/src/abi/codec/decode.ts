@@ -4,8 +4,9 @@
  * - An offset or a length never leads outside the data.
  * - A word that is not a value of its type is refused: a `bool` that is
  *   neither 0 nor 1, bits above an integer or an address, bits below a `bytesN`.
- * - No more bytes are read than the data holds, so offsets that point at each
- *   other cannot make decoding run away.
+ * - The data is read 32 times over at most. Values may share their bytes, as
+ *   Solidity lets them. Data whose offsets make the same bytes be read a
+ *   million times is refused, so decoding cannot run away.
  * - What follows the last value is ignored.
  *
  * The first thing found wrong is kept, and nothing is read after it.
@@ -17,6 +18,8 @@ import type { Component, Layout, Value } from "../Type.ts";
 // A text keeps the byte order mark it starts with: it is part of what was written.
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const WORD = 32;
+/** How many times over the data may be read: more than any sharing an encoder does. */
+const READS = 32;
 
 interface Input {
   readonly bytes: Uint8Array;
@@ -177,7 +180,7 @@ export const decode = (
   const input: Input = {
     bytes,
     view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-    budget: bytes.length,
+    budget: READS * bytes.length,
     failure: undefined,
   };
   // no component is named: the values are an array

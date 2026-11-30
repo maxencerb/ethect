@@ -25,14 +25,23 @@ const data = await Effect.runPromise(program);
 
 ### Several values
 
-`abi.encode(a, b)` in Solidity encodes a tuple. Do the same.
+`Abi.encode` takes one value. For several, encode a tuple of them.
 
 ```ts {4}
 import { Abi } from "@ethect/core";
 
-// abi.encode(uint256(1), "one")
-const data = Abi.encode(Abi.tuple([Abi.uint256, Abi.string]), [1n, "one"]);
+// abi.encode(uint256(1), true)
+const data = Abi.encode(Abi.tuple([Abi.uint256, Abi.bool]), [1n, true]);
 ```
+
+| The tuple holds | Next to `abi.encode(a, b)` in Solidity |
+| --- | --- |
+| static types only | the same bytes |
+| a dynamic type: `bytes`, `string`, `T[]` | one word more at the start: `0x20`, the offset of the tuple |
+
+A tuple with a dynamic component is one dynamic value, and a dynamic value is written by its
+offset. It is the encoding of `abi.encode(pair)` for a struct `pair`, not of
+`abi.encode(a, b)`.
 
 ### A value that does not fit
 
