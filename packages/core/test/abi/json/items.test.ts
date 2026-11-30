@@ -8,6 +8,7 @@ import {
   keccak256,
   pad,
   toEventSelector,
+  toFunctionSelector,
   toHex,
 } from "viem";
 import { Abi, type Address, Call, Err, Ev, Fn, type Hex, Revert } from "../../../src/index.ts";
@@ -239,6 +240,8 @@ describe("Abi.fromJson: what each item becomes", () => {
   it("an event has its indexed fields in topics, and a field without a name is named by its place", () => {
     const { Filled } = contract.ev;
     assert.sameMembers(Object.keys(Filled.indexed), ["maker", "note", "order"]);
+    assert.strictEqual(Filled.signature, "Filled(address,string,(address,uint256[2]),uint256)");
+    assert.strictEqual(Filled.topic, toEventSelector(Filled.signature));
     const item = abi.find((one) => one.type === "event" && one.name === "Filled")!;
     // viem encodes no topic for a struct: Solidity stores the hash of its values, one word each
     const hashed = keccak256(encodeAbiParameters([order], [{ maker: bob, amounts: [1n, 2n] }]));
@@ -263,6 +266,8 @@ describe("Abi.fromJson: what each item becomes", () => {
 
   it("an error has its fields by name, and one without a name by its place", () => {
     const { TooLate, Paused } = contract.err;
+    assert.strictEqual(TooLate.signature, "TooLate(uint256,uint48)");
+    assert.strictEqual(TooLate.selector, toFunctionSelector(TooLate.signature));
     const data = encodeErrorResult({ abi, errorName: "TooLate", args: [100n, 5] });
     const decoded = Err.decode([Paused, TooLate], data);
     assert.instanceOf(decoded, TooLate);

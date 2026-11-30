@@ -8,6 +8,7 @@ import {
   type Call,
   type Ev,
   Fn,
+  type Hash,
   type Hex,
   type Revert,
   type Transport,
@@ -162,6 +163,9 @@ describe("the types of Abi.parse", () => {
       readonly from: Address.Address;
       readonly to: Address.Address;
     }>();
+    // what it is known by, as on an event defined by hand
+    expectTypeOf(Vault.ev.Transfer.signature).toEqualTypeOf<string>();
+    expectTypeOf(Vault.ev.Transfer.topic).toEqualTypeOf<Hash.Hash>();
     // a text and a struct are stored as their hash, and a field without a name is named by its place
     expectTypeOf(Vault.ev.Named.indexed).toEqualTypeOf<{
       readonly id: bigint;
@@ -179,6 +183,7 @@ describe("the types of Abi.parse", () => {
     expectTypeOf(error._tag).toEqualTypeOf<"InsufficientBalance">();
     expectTypeOf(error.required).toEqualTypeOf<bigint>();
     expectTypeOf(error).toExtend<Cause.YieldableError>();
+    expectTypeOf(Vault.err.InsufficientBalance.selector).toEqualTypeOf<Hex.Hex>();
     type Bare = InstanceType<typeof Vault.err.Bare>;
     expectTypeOf<Bare["arg0"]>().toEqualTypeOf<Address.Address>();
     expectTypeOf<Bare["arg1"]>().toEqualTypeOf<number>();
