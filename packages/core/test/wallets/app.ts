@@ -40,6 +40,13 @@ export const watched = Effect.gen(function* () {
   return states;
 });
 
+/** Waits for the state to be in `status`: what a wallet's answer brings is not there at once. */
+export const until = (status: Connection.State["status"]) =>
+  Connection.changes.pipe(
+    Stream.filter((state) => state.status === status),
+    Stream.runHead,
+  );
+
 /** Whether a fiber ended because it was interrupted, and for no other reason. */
 export const interrupted = (fiber: Fiber.Fiber<unknown, unknown>) => {
   const exit = fiber.pollUnsafe();

@@ -10,11 +10,13 @@
  *
  * accountsChanged(list)   the accounts. An empty list → disconnected
  * chainChanged(id)        the chain
- * disconnect              → disconnected
+ * disconnect              eth_accounts: the wallet lost its chains, which may be for a moment
+ *                           accounts → the accounts. None, or a failure → disconnected
  *
  * reconnect               only while `reconnecting`
- *                         waits for the remembered wallet among `Wallets`, then eth_accounts, eth_chainId
- *                           accounts → connected. None, or no such wallet in time → disconnected
+ *                         waits for the remembered wallet among `Wallets`, up to `reconnectTimeout`
+ *                         its provider, eth_accounts, eth_chainId: up to `reconnectTimeout` again
+ *                           accounts → connected. None, or too late → disconnected
  *
  * disconnect              the wallet is let go, state → disconnected
  * ```
@@ -35,12 +37,13 @@ import {
   SubscriptionRef,
 } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
+import type * as Address from "../../primitives/Address.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type Rejected, SignerError } from "../../signer/errors.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
-import { Connection, type Session } from "./service.ts";
+import { Connection, noWallet, type Session } from "./service.ts";
 import {
   type Connected,
   type Connecting,
@@ -110,18 +113,31 @@ export const layer = (
           Scope.close(session.scope, Exit.void),
         );
 
-      // Called by the wallet, outside of any fiber: the state has changed when a listener
-      // returns. A payload that does not read says nothing.
+      /** The accounts of a session's wallet, or that it has none left. */
+      const holds = (session: Open) => (accounts: ReadonlyArray<Address.Address>) =>
+        Arr.isReadonlyArrayNonEmpty(accounts)
+          ? says(session, (connected) => ({ ...connected, accounts }))
+          : leave(session);
+
+      /**
+       * The wallet says it lost its chains. That is not the user taking their accounts away,
+       * and it may last a moment: the wallet is asked, and is gone only if it gives none.
+       */
+      const lost = (session: Open) =>
+        over(session.provider)(Wallet.accounts()).pipe(
+          Effect.matchEffect({ onFailure: () => leave(session), onSuccess: holds(session) }),
+        );
+
+      // Called by the wallet, outside of any fiber. What it says of its accounts and its chain
+      // has changed the state when the listener returns. A payload that does not read says
+      // nothing.
       const hear = (session: Open) =>
         listen(session.provider, {
           accountsChanged: (payload) =>
             void Effect.runFork(
               Option.match(accountsOf(payload), {
                 onNone: () => Effect.void,
-                onSome: (accounts) =>
-                  Arr.isReadonlyArrayNonEmpty(accounts)
-                    ? says(session, (connected) => ({ ...connected, accounts }))
-                    : leave(session),
+                onSome: holds(session),
               }),
             ),
           chainChanged: (payload) =>
@@ -131,7 +147,8 @@ export const layer = (
                 onSome: (chainId) => says(session, (connected) => ({ ...connected, chainId })),
               }),
             ),
-          disconnect: () => void Effect.runFork(leave(session)),
+          // It lasts as long as the layer, not as the wallet: closing the session is its to do.
+          disconnect: () => void Effect.runFork(Effect.forkIn(lost(session), scope)),
         });
 
       /**
@@ -184,24 +201,33 @@ export const layer = (
 
       // --- reconnect --------------------------------------------------------------
 
+      const patience = options.reconnectTimeout ?? "2 seconds";
+
       /** The remembered wallet, once the page has it: wallets announce themselves one by one. */
       const awaited = (id: string) =>
         wallets.changes.pipe(
           Stream.flattenIterable,
           Stream.filter((wallet) => wallet.id === id),
           Stream.runHead,
-          Effect.timeoutOption(options.reconnectTimeout ?? "2 seconds"),
-          Effect.map(Option.flatten),
+          Effect.flatMap(Effect.fromOption),
+          Effect.timeout(patience),
         );
 
       const confirm = (from: Reconnecting) =>
         Effect.gen(function* () {
-          const wallet = yield* Effect.flatMap(awaited(from.wallet), Effect.fromOption);
-          const provider = yield* wallet.provider;
-          const connected = yield* over(provider)(connection(wallet.id, Wallet.accounts()));
+          const wallet = yield* awaited(from.wallet);
+          // A wallet that is there and does not answer is waited for as long again, and no more.
+          const { provider, connected } = yield* Effect.timeout(
+            Effect.flatMap(wallet.provider, (provider) =>
+              over(provider)(connection(wallet.id, Wallet.accounts())).pipe(
+                Effect.map((connected) => ({ provider, connected })),
+              ),
+            ),
+            patience,
+          );
           yield* open(provider, connected, (now) => now.settled === from);
         }).pipe(
-          // No such wallet in time, or one that gives no account: there is nothing to confirm.
+          // No such wallet, no account, or no answer in time: there is nothing to confirm.
           Effect.catch(() =>
             change((now) => (now.settled === from ? { ...now, settled: disconnected } : now)),
           ),
@@ -248,13 +274,11 @@ export const layer = (
           return Effect.andThen(running, current);
         }
         return Effect.fail(
-          new SignerError({
-            reason: "Disconnected",
-            message:
-              state.status === "reconnecting"
-                ? `No wallet is connected: the connection to ${state.wallet} is not confirmed, which Connection.reconnect does`
-                : "No wallet is connected",
-          }),
+          state.status === "reconnecting"
+            ? noWallet(
+                `the connection to ${state.wallet} is not confirmed, which Connection.reconnect does`,
+              )
+            : noWallet(),
         );
       });
 

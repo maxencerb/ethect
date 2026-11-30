@@ -81,7 +81,8 @@ these layers on a server touches no browser API.
 
 A browser wallet announces itself a moment after the page loads.
 [`reconnect`](/reference/connection/connect/#reconnect) waits for the remembered one, and
-gives up after `reconnectTimeout`.
+gives up after `reconnectTimeout`. Once the wallet is there, its answer is waited for as long
+again.
 
 ```ts {4}
 import { Connection } from "@ethect/core";
@@ -117,8 +118,16 @@ What storage held, usually the result of
 - **Type:** `Duration.Input`
 - **Default:** `"2 seconds"`
 
-How long [`reconnect`](/reference/connection/connect/#reconnect) waits for the remembered
-wallet to be among the `Wallets`. A number is milliseconds.
+How long [`reconnect`](/reference/connection/connect/#reconnect) waits, twice over. A number
+is milliseconds.
+
+| It waits for | Up to | Past it |
+| --- | --- | --- |
+| the remembered wallet to be among the `Wallets` | `reconnectTimeout` | `disconnected` |
+| then that wallet's provider and its answer, together | `reconnectTimeout` again | `disconnected` |
+
+So a reconnection takes twice `reconnectTimeout` at most: four seconds by default. It cannot
+wait without end, and neither can a send that waits for it.
 
 ## Behavior
 
@@ -142,6 +151,7 @@ building the layer
 
 while a wallet is connected
   listens to accountsChanged, chainChanged and disconnect on its provider
+  a disconnect asks eth_accounts, once: the connection stays if the wallet still has accounts
 
 the layer's scope closes
   the listeners are removed

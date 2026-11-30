@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { type Duration, Effect, Fiber, Layer } from "effect";
 import { hashMessage, recoverAddress } from "viem";
 import { type Address, Connection, Hex, Signer, type Transport, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -24,7 +24,7 @@ const app = (
   options?: {
     readonly initial?: Connection.State;
     readonly onWrongChain?: "switch" | "fail";
-    readonly reconnectTimeout?: "1 hour";
+    readonly reconnectTimeout?: Duration.Input;
   },
 ) =>
   Effect.provide(
@@ -126,8 +126,8 @@ anvil("Signer.connected", (it) => {
         yield* pay(bob);
         yield* Connection.disconnect;
         assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0, 0]);
-        assert.deepStrictEqual(yield* Signer.accounts, []);
-        assert.strictEqual(tagged(yield* Effect.flip(pay(bob))), "SignerError Unauthorized");
+        assert.strictEqual(tagged(yield* Effect.flip(Signer.accounts)), "SignerError Disconnected");
+        assert.strictEqual(tagged(yield* Effect.flip(pay(bob))), "SignerError Disconnected");
         // connected again, it is a signer built anew
         yield* Connection.connect(wallet.wallet);
         yield* Chain.mined(yield* pay(bob));
@@ -188,7 +188,7 @@ anvil("Signer.connected", (it) => {
         const connecting = yield* Effect.forkChild(Connection.connect(silent));
         yield* turn;
         // `connecting` is not connected: the app shows a prompt, and no account
-        assert.deepStrictEqual(yield* Signer.accounts, []);
+        assert.strictEqual(tagged(yield* Effect.flip(Signer.accounts)), "SignerError Disconnected");
         const signer = yield* Signer.Signer;
         const error = yield* Effect.flip(signer.signMessage(alice, "0x01"));
         assert.strictEqual(tagged(error), "SignerError Disconnected");
@@ -230,11 +230,13 @@ anvil("Signer.connected", (it) => {
         assert.strictEqual(tagged(error), "SignerError Disconnected");
         assert.strictEqual(error.message, "No wallet is connected");
       }
-      // it holds no account: what signs with the first one says so, in the signer's own words
-      assert.deepStrictEqual(yield* Signer.accounts, []);
-      assert.strictEqual(tagged(yield* Effect.flip(Signer.address)), "SignerError Unauthorized");
+      // and so do its accounts: what signs with the first one says that no wallet is connected
+      const accounts = yield* Effect.flip(Signer.accounts);
+      assert.strictEqual(tagged(accounts), "SignerError Disconnected");
+      assert.strictEqual(accounts.message, "No wallet is connected");
+      assert.strictEqual(tagged(yield* Effect.flip(Signer.address)), "SignerError Disconnected");
       const unsigned = yield* Effect.flip(Signer.signMessage("hello"));
-      assert.strictEqual(tagged(unsigned), "SignerError Unauthorized");
+      assert.strictEqual(tagged(unsigned), "SignerError Disconnected");
       const named = yield* Effect.flip(Signer.signMessage("hello", { from: alice }));
       assert.strictEqual(tagged(named), "SignerError Disconnected");
     }).pipe(app(Wallets.of([]))),
@@ -287,6 +289,26 @@ anvil("Signer.connected", (it) => {
         assert.strictEqual((yield* Fiber.join(reconnecting)).status, "connected");
         assert.strictEqual((yield* Chain.mined(yield* Fiber.join(sending))).from, alice);
       }).pipe(app(source.layer, { initial: stored, reconnectTimeout: "1 hour" }));
+    }),
+  );
+
+  it.effect("does not let a send wait without end for a wallet that never answers", () =>
+    Effect.gen(function* () {
+      // the wallet is there, and its accounts never come
+      const silent = listed("silent.wallet", scripted({ eth_accounts: () => Effect.never }));
+      const stored: Connection.State = {
+        status: "reconnecting",
+        wallet: "silent.wallet",
+        accounts: [alice],
+        chainId: ANVIL,
+      };
+      yield* Effect.gen(function* () {
+        const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+        yield* turn;
+        const error = yield* Effect.flip(pay(bob));
+        assert.strictEqual(tagged(error), "SignerError Disconnected");
+        assert.strictEqual((yield* Fiber.join(reconnecting)).status, "disconnected");
+      }).pipe(app(Wallets.of([silent]), { initial: stored, reconnectTimeout: "50 millis" }));
     }),
   );
 

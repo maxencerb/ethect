@@ -157,9 +157,9 @@ const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
 // Signed by the active account of the connected wallet, whichever wallet it is.
 const signIn = Signer.signMessage("Sign in to Example").pipe(
   Effect.catchTag("Rejected", () => Effect.succeed(undefined)), // the user said no
-  // nothing to sign with: show the picker
+  // no wallet is connected: show the picker
   Effect.catchIf(
-    (error) => error.reason === "Disconnected" || error.reason === "Unauthorized",
+    (error) => error.reason === "Disconnected",
     () => Effect.succeed(undefined),
   ),
 );
@@ -203,7 +203,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
       yield* Effect.gen(function* () {
         assert.strictEqual(yield* onPick(wallet.wallet), "You refused the connection");
         assert.deepStrictEqual(yield* program, { status: "disconnected" });
-        // and nothing is signed: there is no account to sign with
+        // and nothing is signed: no wallet is connected
         assert.isUndefined(yield* signIn);
       }).pipe(Effect.provide(App(Wallets.of([wallet.wallet]))));
     }),

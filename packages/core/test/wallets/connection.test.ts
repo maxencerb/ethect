@@ -15,7 +15,7 @@ import {
   tagged,
   wallet as scripted,
 } from "../signer/wallet/scripted.ts";
-import { announcing, app, EVENTS, interrupted, listed, turn, user, watched } from "./app.ts";
+import { announcing, app, EVENTS, interrupted, listed, turn, until, user, watched } from "./app.ts";
 
 const carol = `0x${"c4".repeat(20)}` as Address.Address;
 
@@ -305,8 +305,11 @@ describe("Connection: what the connected wallet says", () => {
       const wallet = yield* testWallet();
       yield* Connection.connect(wallet.wallet);
       yield* wallet.disconnect;
-      assert.deepStrictEqual(yield* Connection.get, disconnected);
+      // not at once: the wallet is asked first, and it answers nothing any more
+      yield* until("disconnected");
+      yield* turn;
       assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
+      assert.deepStrictEqual((yield* requests(wallet)).slice(2), ["eth_accounts"]);
     }).pipe(app(), node()),
   );
 
@@ -354,9 +357,92 @@ describe("Connection: what the connected wallet says", () => {
       const connecting = yield* Effect.forkChild(Connection.connect(silent()));
       yield* turn;
       yield* wallet.disconnect;
+      yield* turn;
       assert.strictEqual((yield* Connection.get).status, "connecting");
       yield* Fiber.interrupt(connecting);
       assert.deepStrictEqual(yield* Connection.get, disconnected);
+    }).pipe(app(), node()),
+  );
+});
+
+describe("Connection: a wallet that says it lost its chains", () => {
+  /** A wallet that connects alice on mainnet, and answers `eth_accounts` as the test says. */
+  const holding = (accounts: Parameters<typeof scripted>[0][string]) =>
+    scripted({
+      eth_requestAccounts: gives([alice]),
+      eth_chainId: gives("0x1"),
+      eth_accounts: accounts,
+    });
+
+  it.effect("is asked for its accounts, and stays connected when it has them", () =>
+    Effect.gen(function* () {
+      const provider = holding(gives([bob, alice]));
+      yield* Connection.connect(listed("flaky.wallet", provider));
+      // what MetaMask says while it finds its node again
+      provider.emit("disconnect", { code: 1013, message: "Disconnected from chain" });
+      yield* turn;
+      // connected, with the accounts it has now
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("flaky.wallet", [bob, alice]));
+      assert.deepStrictEqual(asked(provider).slice(2), ["eth_accounts"]);
+      assert.deepStrictEqual(
+        EVENTS.map((event) => provider.listenerCount(event)),
+        [1, 1, 1],
+      );
+      // whatever it says with it: no code is read
+      for (const reason of [
+        { code: 4900, message: "Disconnected" },
+        { code: 1011 },
+        undefined,
+        1,
+      ]) {
+        provider.emit("disconnect", reason);
+      }
+      yield* turn;
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("flaky.wallet", [bob, alice]));
+      assert.strictEqual(paramsOf(provider, "eth_accounts").length, 5);
+    }).pipe(app()),
+  );
+
+  it.effect("is disconnected when it has no account left, or cannot say", () =>
+    Effect.gen(function* () {
+      const answers = [
+        gives([]),
+        refuses(4900),
+        gives("alice"),
+        () => Effect.fail(new Error("this provider is broken")),
+      ];
+      for (const accounts of answers) {
+        const provider = holding(accounts);
+        const state = Effect.gen(function* () {
+          yield* Connection.connect(listed("gone.wallet", provider));
+          provider.emit("disconnect", { code: 4900, message: "Disconnected" });
+          yield* turn;
+          return yield* Connection.get;
+        }).pipe(app());
+        assert.deepStrictEqual(yield* state, disconnected);
+        assert.deepStrictEqual(
+          EVENTS.map((event) => provider.listenerCount(event)),
+          [0, 0, 0],
+        );
+      }
+    }),
+  );
+
+  it.effect("changes nothing once another wallet is the connected one", () =>
+    Effect.gen(function* () {
+      // it answers when the test says so
+      const answer = yield* Deferred.make<ReadonlyArray<Address.Address>>();
+      const provider = holding(() => Deferred.await(answer));
+      const other = yield* testWallet({ accounts: [bob] });
+      yield* Connection.connect(listed("slow.wallet", provider));
+      provider.emit("disconnect", { code: 1013, message: "Disconnected from chain" });
+      yield* turn;
+      const state = yield* Connection.connect(other.wallet);
+      // the first wallet has no account left, and that is no longer the app's business
+      yield* Deferred.succeed(answer, []);
+      yield* turn;
+      assert.deepStrictEqual(yield* Connection.get, state);
+      assert.deepStrictEqual(yield* listening(other), [1, 1, 1]);
     }).pipe(app(), node()),
   );
 });
@@ -458,6 +544,60 @@ describe("Connection.reconnect", () => {
         assert.deepStrictEqual(yield* requests(wallet), []);
       }).pipe(app({ initial: stored, reconnectTimeout: "100 millis" }, source.layer));
     }).pipe(node()),
+  );
+
+  it.effect("gives up a wallet that is there and does not answer, after as long again", () =>
+    Effect.gen(function* () {
+      const silent = [
+        // its accounts never come
+        listed("test.wallet", scripted({ eth_accounts: () => Effect.never })),
+        // nor its chain
+        listed(
+          "test.wallet",
+          scripted({ eth_accounts: gives([alice]), eth_chainId: () => Effect.never }),
+        ),
+        // an SDK that never finishes loading
+        { id: "test.wallet", name: "Loading", provider: Effect.never },
+      ];
+      for (const wallet of silent) {
+        const source = yield* announcing;
+        yield* Effect.gen(function* () {
+          const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+          // it shows up at the last moment: the wait for its answer starts then
+          yield* TestClock.adjust("1999 millis");
+          yield* source.announce(wallet);
+          yield* TestClock.adjust("1999 millis");
+          assert.isUndefined(reconnecting.pollUnsafe());
+          assert.deepStrictEqual(yield* Connection.get, stored);
+          // twice the timeout at most: a reconnection always ends
+          yield* TestClock.adjust("1 millis");
+          assert.deepStrictEqual(yield* Fiber.join(reconnecting), disconnected);
+        }).pipe(app({ initial: stored }, source.layer));
+      }
+    }),
+  );
+
+  it.effect("connects a wallet that answers within its own wait, however late it showed up", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<ReadonlyArray<Address.Address>>();
+      const wallet = listed(
+        "test.wallet",
+        scripted({ eth_accounts: () => Deferred.await(answer), eth_chainId: gives("0xa") }),
+      );
+      const source = yield* announcing;
+      yield* Effect.gen(function* () {
+        const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("90 millis");
+        yield* source.announce(wallet);
+        // 180 ms after the page loaded: later than one timeout, sooner than its own
+        yield* TestClock.adjust("90 millis");
+        yield* Deferred.succeed(answer, [alice]);
+        assert.deepStrictEqual(
+          yield* Fiber.join(reconnecting),
+          connectedTo("test.wallet", [alice], 10),
+        );
+      }).pipe(app({ initial: stored, reconnectTimeout: "100 millis" }, source.layer));
+    }),
   );
 
   it.effect("gives up at once when the list of wallets is fixed and has no such wallet", () =>

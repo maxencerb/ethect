@@ -62,9 +62,12 @@ state it gives the state, unchanged.
 | announces itself within `reconnectTimeout` | the same, once it has |
 | does not show up in time | `disconnected` |
 | is there, and gives no account: the user removed the app | `disconnected` |
+| is there, and does not answer within `reconnectTimeout` | `disconnected` |
 | fails, or its provider cannot be had | `disconnected` |
 
-It never fails: a wallet that cannot be reconnected is a connection that is over.
+It never fails: a wallet that cannot be reconnected is a connection that is over. And it
+always ends, after twice
+[`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional) at most.
 
 ### disconnect
 
@@ -113,6 +116,8 @@ for now: a wallet that loads an SDK does it at this point.
 - **`reconnect` is one for all who ask.** Several calls at once share one reconnection, and
   get the same state. A caller that gives up does not stop it: a component that mounts twice
   reconnects once.
+- **`reconnect` always ends.** The wallet is waited for up to `reconnectTimeout`, and its
+  answer for as long again. What waits for a reconnection, such as a send, cannot hang.
 - **`reconnect` does not undo what the user did meanwhile.** If the user connects another
   wallet, or disconnects, while it runs, it changes nothing.
 - **A wallet without events still connects.** A provider that cannot be listened to is
@@ -153,11 +158,12 @@ connect(wallet)
 reconnect
   the state is not `reconnecting`      → the state, unchanged. Nothing is asked
   waits for a wallet with the remembered id among Wallets, up to reconnectTimeout (2 s)
-  the wallet's provider
-  eth_accounts                         no prompt
-  eth_chainId
-    accounts                           → connected, with what the wallet says now, and listened to
-    none, or no such wallet in time    → disconnected
+  then, up to reconnectTimeout again for the three together:
+    the wallet's provider
+    eth_accounts                       no prompt
+    eth_chainId
+  accounts                             → connected, with what the wallet says now, and listened to
+  none, no such wallet, or too late    → disconnected
 
 disconnect
   no request

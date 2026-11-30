@@ -51,18 +51,18 @@ The example uses the [`Signer` service](/reference/signer/#the-service) itself: 
 | --- | --- | --- |
 | `connected` | the state's accounts | goes to that wallet, through [`Signer.wallet`](/reference/signer/wallet/) built for its provider |
 | `reconnecting` | the state's accounts | waits for a running [`reconnect`](/reference/connection/connect/#reconnect) to end, then goes as it ended. None running: `SignerError` `"Disconnected"` |
-| `disconnected`, `connecting` | none | `SignerError` `"Disconnected"` |
+| `disconnected`, `connecting` | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"` |
 
-```ts {5,8-12}
+```ts {5,8-11}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
 // Signed by the active account of the connected wallet, whichever wallet it is.
 const signIn = Signer.signMessage("Sign in to Example").pipe(
   Effect.catchTag("Rejected", () => Effect.succeed(undefined)), // the user said no
-  // nothing to sign with: show the picker
+  // no wallet is connected: show the picker
   Effect.catchIf(
-    (error) => error.reason === "Disconnected" || error.reason === "Unauthorized",
+    (error) => error.reason === "Disconnected",
     () => Effect.succeed(undefined),
   ),
 );
@@ -70,12 +70,13 @@ const signIn = Signer.signMessage("Sign in to Example").pipe(
 
 [`Signer.signMessage`](/reference/signer/sign-message/) and the other functions of
 [`Signer`](/reference/signer/) go to the connected wallet in the same way. With no wallet,
-what signs fails in one of two ways. Both mean that the user has to connect.
+every one of them fails with `SignerError` `"Disconnected"`, and so do
+[`Signer.accounts`](/reference/signer/accounts/) and
+[`Signer.address`](/reference/signer/accounts/#address): "No wallet is connected" is what a
+send says, whether or not it names its sender.
 
-| The state | A signature with no `from`: `Signer.signMessage(message)` | With a `from` |
-| --- | --- | --- |
-| `disconnected`, `connecting` | `SignerError` `"Unauthorized"`: the signer holds no account to sign with | `SignerError` `"Disconnected"` |
-| `reconnecting`, and no `reconnect` runs | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"` |
+To show the account, read the [state](/reference/connection/state/): a page renders from
+`Connection.changes`, and never from a failure.
 
 ### On a server
 
@@ -84,7 +85,7 @@ of the cookie and there is no wallet.
 
 | On a server | Gives |
 | --- | --- |
-| [`Signer.address`](/reference/signer/accounts/#address), [`Signer.accounts`](/reference/signer/accounts/) | the accounts of the cookie |
+| [`Signer.address`](/reference/signer/accounts/#address), [`Signer.accounts`](/reference/signer/accounts/) | the accounts of the cookie. With a cookie that holds no connection, `SignerError` `"Disconnected"` |
 | a read, through your `Transport` | works |
 | a send, a signature | fails at once with `SignerError` `"Disconnected"` |
 
@@ -139,10 +140,11 @@ What happens when a signature is for another chain than the one the wallet is on
 - **It goes with the wallet.** When the user disconnects or connects another wallet, the
   signer of the wallet before is dropped, and nothing listens to that wallet any more.
 - **`accounts` asks no wallet.** They are the accounts of the state, the active one first. A
-  user who changes account in the wallet changes them.
+  user who changes account in the wallet changes them. With no wallet, they fail as a
+  signature does.
 - **A signature waits for a reconnection, and for nothing else.** While `reconnect` runs, a
-  send waits for it to end. With no `reconnect` running, it fails at once: it never waits for
-  a wallet that nobody is looking for.
+  send waits for it to end, which takes twice `reconnectTimeout` at most. With no `reconnect`
+  running, it fails at once: it never waits for a wallet that nobody is looking for.
 - **`connecting` is not connected.** While a wallet is being asked, nothing is signed, even
   when another wallet was connected before.
 - **The chain is checked by the wallet's signer.** The `chainId` of the state is for your
@@ -153,8 +155,8 @@ What happens when a signature is for another chain than the one the wallet is on
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerError` | `"Disconnected"` | no wallet is connected: the state is `disconnected` or `connecting`, or it is `reconnecting` and no `reconnect` runs |
-| `SignerError` | `"Unauthorized"` | `Signer.address`, or a signature with no `from`, and the state has no account |
+| `SignerError` | `"Disconnected"` | no wallet is connected: the state is `disconnected` or `connecting`, or it is `reconnecting` and no `reconnect` runs. While `reconnecting`, `accounts` does not fail: it is the stored accounts |
+| `SignerError` | `"Unauthorized"` | `Signer.address`, and the stored connection of a `reconnecting` state has no account |
 | anything [`Signer.wallet`](/reference/signer/wallet/#errors) fails with | | the connected wallet answered it |
 
 ## Under the hood
@@ -167,7 +169,8 @@ building the layer
   nothing: no wallet is asked, no listener
 
 accounts
-  the accounts of the state. No request
+  the accounts of a `connected` or `reconnecting` state. No request
+  anything else                 → SignerError "Disconnected"
 
 capabilities, submit, status, signMessage, signTypedData, signTransaction
   the state is `connected`      → the signer of that wallet, built once for its provider:

@@ -1,14 +1,14 @@
 /**
  * A signer that follows the connection of an app.
  *
- * | The state      | `accounts`           | Everything else                                                    |
- * | -------------- | -------------------- | ------------------------------------------------------------------ |
- * | `connected`    | the state's accounts | the signer of that wallet, built for its provider                  |
- * | `reconnecting` | the state's accounts | waits for a running `reconnect`, then as it ended. None runs: next |
- * | anything else  | none                 | `SignerError` `"Disconnected"`                                     |
+ * | The state      | `accounts`                     | Everything else                                                    |
+ * | -------------- | ------------------------------ | ------------------------------------------------------------------ |
+ * | `connected`    | the state's accounts           | the signer of that wallet, built for its provider                  |
+ * | `reconnecting` | the state's accounts           | waits for a running `reconnect`, then as it ended. None runs: next |
+ * | anything else  | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"`                                     |
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
-import { Connection, type Session } from "../wallets/connection/service.ts";
+import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
 import { Signer } from "./service.ts";
 import { make, type Options } from "./wallet/make.ts";
 
@@ -34,8 +34,10 @@ export const connected = (options?: Options): Layer.Layer<Signer, never, Connect
       );
 
       return {
-        accounts: Effect.map(connection.get, (state) =>
-          state.status === "connected" || state.status === "reconnecting" ? state.accounts : [],
+        accounts: Effect.flatMap(connection.get, (state) =>
+          state.status === "connected" || state.status === "reconnecting"
+            ? Effect.succeed(state.accounts)
+            : Effect.fail(noWallet()),
         ),
         capabilities: (account, chainId) =>
           Effect.flatMap(signer, (wallet) => wallet.capabilities(account, chainId)),

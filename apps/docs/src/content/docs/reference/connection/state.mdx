@@ -105,7 +105,9 @@ nothing.
 | `reconnect` finds no wallet in time, or no account | `disconnected` |
 | the user changes account in the wallet | `connected`, with the new accounts |
 | the user changes chain in the wallet | `connected`, with the new chain |
-| the user removes every account, or the wallet disconnects | `disconnected` |
+| the user removes every account | `disconnected` |
+| the wallet says it lost its chains, and still gives accounts | `connected`, with those accounts |
+| the wallet says it lost its chains, and gives no account or no answer | `disconnected` |
 | [`disconnect`](/reference/connection/connect/#disconnect) | `disconnected` |
 | [`switchChain`](/reference/connection/switch-chain/) | `connected`, with the chain the wallet is on afterwards |
 
@@ -118,19 +120,24 @@ nothing.
 - **`connecting` hides what is underneath, and loses nothing.** While another wallet is being
   asked, the wallet that was connected still is. What it says in the meantime is kept: when
   the new one refuses, the state is the one the old wallet has by then.
-- **The state has changed when the wallet has said so.** An event of the wallet changes the
-  state before the wallet's own call returns.
+- **The state has changed when the wallet has said so.** A change of account or of chain
+  changes the state before the wallet's own call returns.
+- **A `disconnect` event is checked before it is believed.** It says that the wallet lost its
+  chains, not that the user took the accounts away, and a wallet says it on a blip of its own
+  network. The wallet is asked for its accounts once: with accounts the connection stays.
 - **What a wallet says is read before it is believed.** Accounts that are not addresses, or a
   chain that is not a number, change nothing. Addresses are lowercase, as everywhere here.
 
 ## Under the hood
 
 No request is sent to read the state: it is kept, and the connected wallet's events keep it
-true.
+true. One event asks the wallet something: `disconnect`.
 
 ```text
 accountsChanged(list)   → the accounts, the first being the active one
 accountsChanged([])     → disconnected, and the wallet is no longer listened to
 chainChanged(id)        → the chain
-disconnect              → disconnected, and the wallet is no longer listened to
+disconnect              eth_accounts, once, whatever the code of the event
+                          accounts            → the accounts
+                          none, or a failure  → disconnected, and the wallet is no longer listened to
 ```

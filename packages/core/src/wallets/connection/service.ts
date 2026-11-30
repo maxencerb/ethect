@@ -1,6 +1,6 @@
 import { Context, type Effect, type Scope, type Stream } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
-import type { Rejected, SignerError } from "../../signer/errors.ts";
+import { type Rejected, SignerError } from "../../signer/errors.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { Wallet } from "../service.ts";
 import type { Connected, State } from "./state.ts";
@@ -32,3 +32,10 @@ export class Connection extends Context.Service<
     readonly session: Effect.Effect<Session, SignerError>;
   }
 >()("@ethect/core/Connection") {}
+
+/** What asking for a signature fails with when there is no wallet to give one. */
+export const noWallet = (why?: string): SignerError =>
+  new SignerError({
+    reason: "Disconnected",
+    message: why === undefined ? "No wallet is connected" : `No wallet is connected: ${why}`,
+  });
