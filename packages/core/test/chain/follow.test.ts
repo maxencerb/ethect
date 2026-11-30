@@ -170,12 +170,43 @@ describe("bringing the blocks seen up to a new head", () => {
     }),
   );
 
-  it.effect("no more than the last blocks are remembered", () =>
+  it.effect("a head as far ahead as what is remembered is still walked up to, block by block", () =>
     Effect.gen(function* () {
-      const node = MockChain.make({ length: 300 });
-      const { chain } = yield* upToHead(node, seen(node, 0, 0));
-      assert.strictEqual(chain.length, 256);
-      assert.deepStrictEqual(chain.at(-1), node.at(299));
+      // 256 blocks after the one that was seen
+      const node = MockChain.make({ length: 257 });
+      const { chain, steps } = yield* upToHead(node, seen(node, 0, 0));
+      assert.deepStrictEqual(numbers(steps.flat()), numbers(seen(node, 1, 256)));
+      assertFollows(steps.flat(), node.at(0));
+      assert.strictEqual(node.count("eth_getBlockByNumber"), 255);
+      // and the oldest of the 257 is forgotten
+      assert.deepStrictEqual(chain, seen(node, 1, 256));
+    }),
+  );
+
+  it.effect(
+    "a head further ahead than that starts over: it comes alone, and no block is asked",
+    () =>
+      Effect.gen(function* () {
+        // 257 blocks after the one that was seen
+        const node = MockChain.make({ length: 258 });
+        const before = seen(node, 0, 0);
+        const { chain, steps } = yield* upToHead(node, before);
+        assert.deepStrictEqual(steps, [[node.at(257)]]);
+        // its parent was never given: that is how a watcher knows
+        assert.notStrictEqual(steps[0]![0]!.parentHash, before[0]!.hash);
+        assert.deepStrictEqual(chain, [node.at(257)]);
+        assert.deepStrictEqual(node.calls, []);
+      }),
+  );
+
+  it.effect("no more than the last blocks are remembered, over several heads", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 200 });
+      const first = yield* upToHead(node, seen(node, 0, 0));
+      assert.strictEqual(first.chain.length, 200);
+      node.mine(100);
+      const { chain } = yield* upToHead(node, first.chain);
+      assert.deepStrictEqual(chain, seen(node, 44, 299));
     }),
   );
 

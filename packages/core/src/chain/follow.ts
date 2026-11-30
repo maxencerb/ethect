@@ -1,6 +1,10 @@
 /**
  * How the blocks a watcher has seen are brought up to a new head of the chain: the blocks in
  * between are read, and after a reorg the new blocks, from where the chain left the old ones.
+ *
+ * What a watcher can rely on is one rule. A block whose parent was given follows it, or starts
+ * a reorg from it. A block whose parent was never given means the chain started over: the
+ * reorg was deeper, or the head further ahead, than what is remembered.
  */
 import { Effect, Predicate } from "effect";
 import type { Error, Transport } from "../transport/service.ts";
@@ -9,7 +13,10 @@ import { byHash, byNumber, type Head } from "./heads.ts";
 /** The latest blocks seen, oldest first: each one follows the one before it. */
 export type Chain = ReadonlyArray<Head>;
 
-/** How many blocks are remembered. A reorg is walked back that far, and no further. */
+/**
+ * How many blocks are remembered. A reorg is walked back that far, and a head is walked up to
+ * when it is that far ahead: no further either way.
+ */
 const remembered = 256;
 
 /** How many blocks one step reads when the head is far: they are asked for together. */
@@ -33,8 +40,9 @@ const heightsBetween = (last: Head, tip: Head): ReadonlyArray<bigint> =>
  * - A tip, or a block before it, that follows another block than the one seen at its height is
  *   a reorg: its parents are read back to a block that was seen, and what came after that
  *   block is forgotten.
- * - A reorg deeper than what is remembered starts the chain over: the first new block then
- *   follows a block that was not seen.
+ * - A tip further ahead than what is remembered, or a reorg deeper than that, starts the chain
+ *   over: nothing in between is asked for, and the first new block follows a block that was
+ *   not seen. A process that slept through a hundred thousand blocks does not read them.
  */
 export const advance = Effect.fnUntraced(function* (
   chain: Chain,
@@ -44,6 +52,7 @@ export const advance = Effect.fnUntraced(function* (
   const last = chain.at(-1);
   if (oldest === undefined || last === undefined) return [[tip], [tip]];
   if (chain.some((head) => head.hash === tip.hash)) return [chain, []];
+  if (tip.number - last.number > remembered) return [[tip], [tip]];
 
   const heights = heightsBetween(last, tip);
   const read = (yield* Effect.forEach(heights, byNumber, { concurrency: "unbounded" })).filter(
