@@ -11,7 +11,7 @@ import * as Hex from "../primitives/Hex.ts";
 import { type EnsError, resolver } from "./errors.ts";
 import { ask, isRefusal, type Query, type Unanswered } from "./gateway.ts";
 import type { Http } from "./http.ts";
-import { LOCAL_BATCH } from "./resolver.ts";
+import { HttpError, LOCAL_BATCH } from "./resolver.ts";
 
 /** `query((address sender, string[] urls, bytes data)[])`: what a batch gateway is asked. */
 const QUERY = "0xa780bab6";
@@ -22,16 +22,14 @@ const Queries = Abi.array(
 /** What a batch gateway answers: for each query, whether it failed, and its answer or its error. */
 const Answers = [Abi.array(Abi.bool), Abi.array(Abi.bytes)] as const;
 
-/** `HttpError(uint16 status, string message)`: a gateway answered with an HTTP error. */
-const HTTP_ERROR = "0x01800152";
-/** `Error(string)`: any other failure. */
+/** `Error(string)`: what a query that failed is answered with, unless a gateway gave an HTTP error. */
 const ERROR = "0x08c379a0";
 
 /** How many gateways are asked at once. */
 const CONCURRENCY = 16;
 
 /** How deep a batch may hold another. */
-export const MAX_DEPTH = 4;
+const MAX_DEPTH = 4;
 
 /**
  * What the contract is told of a query that failed, in the words viem tells it:
@@ -46,7 +44,7 @@ const errorData = ({ status }: Unanswered): Effect.Effect<Hex.Hex> =>
     status === undefined
       ? Effect.map(Abi.encode(Abi.string, TOLD), (body) => Hex.concat(ERROR, body))
       : Effect.map(Abi.encode([Abi.uint16, Abi.string], [status, TOLD]), (body) =>
-          Hex.concat(HTTP_ERROR, body),
+          Hex.concat(HttpError.selector, body),
         ),
     (): Hex.Hex => ERROR,
   );

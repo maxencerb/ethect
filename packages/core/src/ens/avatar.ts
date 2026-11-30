@@ -2,7 +2,7 @@
 import { Effect, Option } from "effect";
 import type * as Transport from "../transport/service.ts";
 import { image } from "./avatar/nft.ts";
-import { locate } from "./avatar/uri.ts";
+import { imageAt } from "./avatar/uri.ts";
 import type { EnsError } from "./errors.ts";
 import { within } from "./http.ts";
 import { text } from "./lookups.ts";
@@ -25,6 +25,6 @@ export const avatar =
         onSome: (uri) =>
           /eip155:/i.test(uri)
             ? Effect.option(Effect.flatMap(within(ens.client), (http) => image(ens, http, uri)))
-            : Effect.succeed(Option.map(locate(uri, ens.gateways), (located) => located.uri)),
+            : Effect.succeed(imageAt(uri, ens.gateways)),
       }),
     );

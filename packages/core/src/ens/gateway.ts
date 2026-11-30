@@ -27,8 +27,12 @@ export interface Unanswered {
 export const isRefusal = ({ status }: Unanswered): boolean =>
   status !== undefined && status >= 400 && status < 500;
 
-/** The longest text of a gateway that a message repeats. */
+/** The longest text of a contract or of a gateway that a message repeats. */
 const MAX_TEXT = 200;
+
+/** A gateway as a message names it: its URL as the contract wrote it, cut when it is long. */
+const named = (url: string): string =>
+  `The gateway ${url.length > MAX_TEXT ? `${url.slice(0, MAX_TEXT)}…` : url}`;
 
 /** What a gateway says of its failure: `{ "message": "…" }`, as EIP-3668 has it. */
 const said = (body: string): string => {
@@ -39,8 +43,8 @@ const said = (body: string): string => {
 
 /** The bytes a gateway answered: `{ "data": "0x…" }`, or the hex alone when the body is not JSON. */
 const dataOf = (json: boolean, body: string): Hex.Hex | undefined => {
-  const parsed = json ? jsonOf(body) : body;
-  const data = Predicate.hasProperty(parsed, "data") ? parsed.data : parsed;
+  const parsed = json ? jsonOf(body) : { data: body };
+  const data = Predicate.hasProperty(parsed, "data") ? parsed.data : undefined;
   return Hex.isHex(data) && data.length % 2 === 0 ? data : undefined;
 };
 
@@ -57,17 +61,17 @@ const askOne = (
     const target = url.replace("{sender}", sender).replace("{data}", data);
     const body = url.includes("{data}") ? undefined : { data, sender };
     const answer = yield* Effect.mapError(send(http, target, body), (reason) => ({
-      message: `The gateway ${url} gave no answer: ${reason}`,
+      message: `${named(url)} gave no answer: ${reason}`,
     }));
     if (answer.status < 200 || answer.status >= 300) {
       return yield* Effect.fail({
         status: answer.status,
-        message: `The gateway ${url} answered with HTTP status ${answer.status}${said(answer.body)}`,
+        message: `${named(url)} answered with HTTP status ${answer.status}${said(answer.body)}`,
       });
     }
     const answered = dataOf(answer.json, answer.body);
     return answered === undefined
-      ? yield* Effect.fail({ message: `The gateway ${url} answered what is not hex` })
+      ? yield* Effect.fail({ message: `${named(url)} answered what is not hex` })
       : answered;
   });
 

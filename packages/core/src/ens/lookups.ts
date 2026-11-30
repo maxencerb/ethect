@@ -112,7 +112,10 @@ const addressOf = (data: Hex.Hex) =>
   }).pipe(
     Effect.filterOrFail(
       (bytes) => bytes === "0x" || Hex.size(bytes) === 20,
-      (bytes) => resolver(`The resolver of the name answered ${bytes}, which is not an address`),
+      (bytes) =>
+        resolver(
+          `The resolver of the name answered ${Hex.size(bytes)} bytes, where an address is twenty`,
+        ),
     ),
     Effect.map((bytes) => bytes.toLowerCase() as Address.Address),
   );

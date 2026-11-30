@@ -20,7 +20,7 @@ import { type Http, within } from "./http.ts";
 import { LOCAL_BATCH } from "./resolver.ts";
 
 /** What a contract reverts with to say: ask these servers, then call me back. */
-export class OffchainLookup extends Err.make("OffchainLookup", {
+class OffchainLookup extends Err.make("OffchainLookup", {
   sender: Abi.address,
   urls: Abi.array(Abi.string),
   callData: Abi.bytes,
@@ -29,7 +29,7 @@ export class OffchainLookup extends Err.make("OffchainLookup", {
 }) {}
 
 /** How many lookups a read follows, one after the other. */
-export const MAX_HOPS = 4;
+const MAX_HOPS = 4;
 
 /** What a read through {@link following} fails with. */
 type Failure = Revert.Unknown | Transport.Error | EnsError;

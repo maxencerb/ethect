@@ -43,6 +43,16 @@ export interface Located {
 }
 
 /**
+ * Where an image is: what {@link locate} gives, unless that is JSON written
+ * out, which is metadata and no image.
+ */
+export const imageAt = (uri: string, gateways: Gateways): Option.Option<string> =>
+  Option.filter(
+    Option.map(locate(uri, gateways), (located) => located.uri),
+    (location) => !location.startsWith("{"),
+  );
+
+/**
  * Where a URI points. An `http` or `https` URL is itself. `ipfs://`, `ipns://`,
  * a bare content identifier and a URL of any IPFS gateway go through the IPFS
  * gateway. `ar://` goes through the Arweave gateway. A `data:` URI is itself,

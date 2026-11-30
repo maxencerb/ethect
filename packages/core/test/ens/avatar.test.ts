@@ -132,10 +132,12 @@ describe("an avatar record that is a URI", () => {
     }),
   );
 
-  it.effect("is not given when it only starts like a URL", () =>
+  it.effect("is not given when it is no image a page can load", () =>
     Effect.gen(function* () {
-      // viem gives back any record that starts with `http`
-      assert.strictEqual((yield* ours({ record: "httpx://example.com" })).avatar, null);
+      // viem gives back any record that starts with `http`, and JSON as it is written
+      for (const record of ["httpx://example.com", '{"image":"https://example.com/me.png"}']) {
+        assert.strictEqual((yield* ours({ record })).avatar, null);
+      }
     }),
   );
 });

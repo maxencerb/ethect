@@ -8,13 +8,13 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 /** How long a server has to answer, its body included. */
-export const TIMEOUT = "10 seconds";
+const TIMEOUT = "10 seconds";
 
 /** How many bytes a lookup reads from servers, all their answers together: 10 MiB. */
-export const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 10 * 1024 * 1024;
 
 /** How many requests a lookup makes, whatever it is told to ask. */
-export const MAX_REQUESTS = 256;
+const MAX_REQUESTS = 256;
 
 /** What a lookup may still ask of servers. */
 interface Budget {
@@ -47,7 +47,7 @@ const spend = (
   );
 
 /** What a server answered. */
-export interface Answer {
+interface Answer {
   readonly status: number;
   /** Whether it says its body is JSON. */
   readonly json: boolean;

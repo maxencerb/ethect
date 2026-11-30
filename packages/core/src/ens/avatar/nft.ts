@@ -10,7 +10,7 @@ import type { _ } from "../../internal/names.ts";
 import * as Address from "../../primitives/Address.ts";
 import { type Http, jsonOf, send } from "../http.ts";
 import type { Resolving } from "../resolving.ts";
-import { type Located, locate } from "./uri.ts";
+import { imageAt, type Located, locate } from "./uri.ts";
 
 /** ERC-721: where the metadata of a token is. */
 const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", {
@@ -104,9 +104,6 @@ export const image = (ens: Resolving, http: Http, record: string): Effect.Effect
     if (nft.chainId !== (yield* ens.chainId)) return yield* Effect.fail(undefined);
     const tokenUri = yield* ens.read(standards[nft.standard].at(nft.contract)(nft.tokenId));
     const metadataAt = yield* Effect.fromOption(locate(tokenUri, ens.gateways));
-    const imageAt = imageOf(yield* metadataOf(http, metadataAt, nft));
-    const found = yield* Effect.fromOption(
-      Option.flatMap(imageAt, (at) => locate(at, ens.gateways)),
-    );
-    return found.uri;
+    const named = imageOf(yield* metadataOf(http, metadataAt, nft));
+    return yield* Effect.fromOption(Option.flatMap(named, (uri) => imageAt(uri, ens.gateways)));
   });
