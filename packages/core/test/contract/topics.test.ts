@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Result } from "effect";
+import { Result, Schema } from "effect";
 import { encodeEventTopics, keccak256, parseAbi, toEventSelector } from "viem";
 import { Abi, type Address, Ev, type Hex } from "../../src/index.ts";
 import { topicsOf } from "../../src/contract/internal/topics.ts";
@@ -86,14 +86,19 @@ describe("topicsOf", () => {
     const abi = parseAbi(["event Named(uint256 indexed id, string indexed name)"]);
     class Named extends Ev.make("Named", {
       id: Abi.indexed(Abi.uint256),
-      name: Abi.indexed(Abi.string, "hash"),
+      name: Abi.indexed(Abi.string),
     }) {}
     const name = keccak256(new TextEncoder().encode("alice"));
     // viem takes the text and hashes it: the same topic
-    assert.deepStrictEqual(
-      topics(Named, { name }),
-      encodeEventTopics({ abi, eventName: "Named", args: { name: "alice" } }),
-    );
+    const expected = encodeEventTopics({ abi, eventName: "Named", args: { name: "alice" } });
+    assert.deepStrictEqual(topics(Named, { name }), expected);
+    // and the same for a type of one's own built on a string, marked with the word
+    const Label = Abi.string.pipe(Schema.brand("Label"));
+    class Labelled extends Ev.make("Named", {
+      id: Abi.indexed(Abi.uint256),
+      name: Abi.indexed(Label, "hash"),
+    }) {}
+    assert.deepStrictEqual(topics(Labelled, { name }), expected);
   });
 
   it("fails where no log can be the answer, and says which", () => {
@@ -118,7 +123,8 @@ describe("topicsOf", () => {
   });
 
   it("fails for an event that is no definition, with why it is none", () => {
-    class Unmarked extends Ev.make("Named", { name: Abi.indexed(Abi.string) }) {}
+    const Label = Abi.string.pipe(Schema.brand("Label"));
+    class Unmarked extends Ev.make("Named", { name: Abi.indexed(Label) }) {}
     assert.strictEqual(
       reason(Unmarked),
       'string is stored in a topic as its hash: mark it with Abi.indexed(type, "hash")',

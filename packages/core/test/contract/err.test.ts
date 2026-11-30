@@ -37,6 +37,20 @@ describe("Err.make", () => {
     assert.strictEqual(error.name, "ERC20InsufficientBalance");
   });
 
+  it("says what a node knows it by: its signature, and the selector hashed from it", () => {
+    assert.strictEqual(
+      InsufficientBalance.signature,
+      "ERC20InsufficientBalance(address,uint256,uint256)",
+    );
+    assert.strictEqual(InsufficientBalance.selector, "0xe450d38c");
+    assert.strictEqual(insufficient.slice(0, 10), InsufficientBalance.selector);
+    class Unauthorized extends Err.make("Unauthorized", {}) {}
+    assert.strictEqual(Unauthorized.signature, "Unauthorized()");
+    // a class of one's own on top of an error is known by the same
+    class Mine extends InsufficientBalance {}
+    assert.strictEqual(Mine.selector, InsufficientBalance.selector);
+  });
+
   it("has a message: the error as Solidity writes it, with its values", () => {
     assert.strictEqual(
       new InsufficientBalance({ sender: alice, balance: 0n, needed: 1n }).message,

@@ -59,19 +59,26 @@ export type Of<E> =
  * An event: a class whose instances are its decoded logs.
  *
  * An instance is the fields and the `log` it comes from. `new` checks
- * nothing, so an instance built from a decoded log cannot throw. The `indexed`
- * of the class is there for its type, the values a filter takes: when the
- * program runs it holds the types of those fields.
+ * nothing, so an instance built from a decoded log cannot throw. The class
+ * says what a node knows the event by: its `signature` and its `topic`. Its
+ * `indexed` is there for its type, the values a filter takes: when the program
+ * runs it holds the types of those fields.
  */
 export const make = <const Name extends string, const F extends Abi.Fields>(
   name: Name,
   fields: F & Solidity<F>,
 ): (new (value: TypeOf<F> & Emitted) => TypeOf<F> & Emitted & { readonly _tag: Name }) & {
+  /** `Transfer(address,address,uint256)` */
+  readonly signature: string;
+  /** The hash of the signature: the first topic of its logs. */
+  readonly topic: Hash.Hash;
   readonly indexed: Pick<TypeOf<F>, IndexedKeys<F>>;
 } => {
   const definition = Internal.define(name, fields);
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
+    static readonly signature = definition.signature;
+    static readonly topic = definition.topic;
     static readonly indexed = named(definition.indexed.names, definition.indexed.types);
   } as never;
 };
