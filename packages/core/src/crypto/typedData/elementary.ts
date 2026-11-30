@@ -56,10 +56,7 @@ export const isElementary = (type: string): boolean =>
  * value is not one of that type.
  */
 export const encode = (type: string, value: unknown): Word | undefined => {
-  if (type === "address") {
-    // asked of text only: `isAddress` writes what it refuses, and not every value can be written
-    return Predicate.isString(value) && Address.isAddress(value) ? word(BigInt(value)) : undefined;
-  }
+  if (type === "address") return Address.isAddress(value) ? word(BigInt(value)) : undefined;
   if (type === "bool") return Predicate.isBoolean(value) ? word(value ? 1n : 0n) : undefined;
   if (type === "string") {
     return Predicate.isString(value) ? Hash.keccak256Utf8(value).slice(2) : undefined;

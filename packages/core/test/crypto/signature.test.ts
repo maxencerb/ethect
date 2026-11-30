@@ -60,7 +60,9 @@ describe("Signature", () => {
     const high = mirrored(signature);
     assert.isTrue(high.s > Secp256k1.order / 2n);
     assert.deepStrictEqual(ok(Signature.fromHex(Signature.toHex(high))), signature);
-    assert.deepStrictEqual(ok(Signature.recoverable(compact(high), digest, address)), signature);
+    for (const bytes of [compact(high), Signature.toHex(high)]) {
+      assert.deepStrictEqual(ok(Signature.recoverable(bytes, digest, address)), signature);
+    }
   });
 
   it.prop("finds the parity of a 64-byte signature", [Account, Digest], ([index, digest]) => {
@@ -82,15 +84,36 @@ describe("Signature", () => {
     assert.sameMembers([...new Set(found)], [0, 1]);
   });
 
-  it("takes 65 bytes as they are", () => {
-    const [signer, other] = accounts;
-    const digest = digests[0]!;
-    const signature = ok(Secp256k1.sign(digest, signer!.key));
-    // its parity is read, not checked: it is the signer's word
+  it.prop("takes a 65-byte signature of the account", [Account, Digest], ([index, digest]) => {
+    const { address, key } = accounts[index]!;
+    const signature = ok(Secp256k1.sign(digest, key));
     assert.deepStrictEqual(
-      ok(Signature.recoverable(Signature.toHex(signature), digest, other!.address)),
+      ok(Signature.recoverable(Signature.toHex(signature), digest, address)),
       signature,
     );
+  });
+
+  it("refuses a 65-byte signature that does not recover the account", () => {
+    const [signer, other] = accounts;
+    const [digest, another] = digests;
+    const signature = ok(Secp256k1.sign(digest!, signer!.key));
+    const bytes = Signature.toHex(signature);
+    // of another key
+    const wrongKey = failure(Signature.recoverable(bytes, digest!, other!.address));
+    assert.strictEqual(wrongKey._tag, "SignatureError");
+    assert.include(wrongKey.message, other!.address);
+    // of another digest
+    assert.include(
+      failure(Signature.recoverable(bytes, another!, signer!.address)).message,
+      another!,
+    );
+    // with the parity that is not its own: the `v` is the signer's word, and it is checked
+    for (const v of signature.yParity === 0 ? ["01", "1c"] : ["00", "1b"]) {
+      const flipped = failure(Signature.recoverable(withV(signature, v), digest!, signer!.address));
+      assert.include(flipped.message, signer!.address);
+    }
+    // read alone, the same bytes are a signature: only the account tells
+    assert.deepStrictEqual(ok(Signature.fromHex(bytes)), signature);
   });
 
   it("refuses a 64-byte signature of another key, or of another digest", () => {

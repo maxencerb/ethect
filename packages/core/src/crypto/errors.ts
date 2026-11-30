@@ -12,7 +12,7 @@ import { Data } from "effect";
  */
 export class InvalidKeyError extends Data.TaggedError("InvalidKeyError") {
   override get message(): string {
-    return "Expected a private key: 32 bytes of 0x-prefixed hex, above zero and below the order of secp256k1";
+    return "Expected a private key: 32 bytes of hex, with or without the 0x prefix, above zero and below the order of secp256k1";
   }
 }
 

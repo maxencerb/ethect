@@ -66,6 +66,43 @@ describe("Address", () => {
     assert.strictEqual(address, value);
   });
 
+  it.effect("never throws, whatever it is given", () =>
+    Effect.gen(function* () {
+      const refusing = () => {
+        throw new Error("not to be read");
+      };
+      const values: ReadonlyArray<unknown> = [
+        // these cannot be turned into text
+        { toString: 1 },
+        Object.create(null),
+        { toString: refusing },
+        { [Symbol.toPrimitive]: refusing },
+        new Proxy({}, { get: refusing, has: refusing, ownKeys: refusing }),
+        Symbol("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"),
+        // an address in something that is no text
+        [checksummed[0]],
+        { toString: () => checksummed[0] },
+        new String(checksummed[0]),
+        null,
+        undefined,
+        0x5aae,
+        5n,
+        true,
+        refusing,
+      ];
+      for (const value of values) {
+        assert.isFalse(Address.isAddress(value));
+        const failure = yield* Effect.flip(Address.make(value as never));
+        assert.strictEqual(failure._tag, "InvalidAddressError");
+        assert.include(failure.message, `got a value of type ${typeof value}`);
+      }
+    }),
+  );
+
+  it.prop("says whether any value is an address", [Schema.Unknown], ([value]) => {
+    assert.isBoolean(Address.isAddress(value));
+  });
+
   it.effect.prop("any 20 bytes are an address, in any letter case", [Hex.sized(20)], ([hex]) =>
     Effect.gen(function* () {
       const address = yield* Address.make(hex.toLowerCase());

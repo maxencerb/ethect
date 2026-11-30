@@ -81,15 +81,24 @@ export const toHex = ({ r, s, yParity }: Signature): Hex.Hex =>
 export const fromHex = (signature: Hex.Hex): Result.Result<Signature, SignatureError> =>
   Result.flatMap(parse(signature), withParity);
 
+/** The signatures the bytes can be: the one their `v` says, or one of each parity when they have none. */
+const candidates = (parsed: Parsed): Result.Result<ReadonlyArray<Signature>, SignatureError> =>
+  parsed.v === undefined
+    ? Result.succeed(
+        ([0, 1] as const).map((yParity) => canonical({ r: parsed.r, s: parsed.s, yParity })),
+      )
+    : Result.map(withParity(parsed), (signature) => [signature]);
+
 /**
  * A signature made elsewhere, by a KMS or an HSM, as one a transaction can
- * carry.
+ * carry: the signature of `address` for `digest`.
  *
- * - 65 bytes, `r ‖ s ‖ v`: read as they are, as {@link fromHex} does.
- * - 64 bytes, `r ‖ s`: the parity is the one that recovers `address` from
- *   `digest`. When neither does, the signature is of another key or of another
- *   digest, and this fails.
+ * - 65 bytes, `r ‖ s ‖ v`: read as {@link fromHex} reads them, then checked to
+ *   recover `address`.
+ * - 64 bytes, `r ‖ s`: the parity is the one that recovers `address`.
  *
+ * A signature that does not recover `address` is of another key or of another
+ * digest: it fails here, before a node is given a transaction from a stranger.
  * A high `s` is flipped either way.
  */
 export const recoverable = (
@@ -97,12 +106,11 @@ export const recoverable = (
   digest: Hash.Hash,
   address: Address.Address,
 ): Result.Result<Signature, SignatureError> =>
-  Result.flatMap(parse(signature), (parsed) => {
-    if (parsed.v !== undefined) return withParity(parsed);
-    const found = ([0, 1] as const)
-      .map((yParity) => canonical({ r: parsed.r, s: parsed.s, yParity }))
-      .find((candidate) => Result.getOrUndefined(Secp256k1.recover(digest, candidate)) === address);
+  Result.flatMap(Result.flatMap(parse(signature), candidates), (signatures) => {
+    const found = signatures.find(
+      (candidate) => Result.getOrUndefined(Secp256k1.recover(digest, candidate)) === address,
+    );
     return found === undefined
-      ? fail(`Neither parity of the signature recovers ${address} from the digest ${digest}`)
+      ? fail(`The signature does not recover ${address} from the digest ${digest}`)
       : Result.succeed(found);
   });

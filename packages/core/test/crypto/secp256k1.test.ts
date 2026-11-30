@@ -38,7 +38,35 @@ describe("Secp256k1", () => {
     const publicKey = ok(Secp256k1.publicKey(account.key));
     assert.strictEqual(publicKey, account.viem.publicKey);
     assert.strictEqual(ok(Secp256k1.address(publicKey)), account.address);
-    assert.deepStrictEqual(ok(Secp256k1.privateKey(account.hex)), account.key);
+  });
+
+  it.each(accounts)("reads the key of $address with the 0x prefix or without it", (account) => {
+    const digits = account.hex.slice(2);
+    for (const text of [account.hex, digits, digits.toUpperCase(), `0x${digits.toUpperCase()}`]) {
+      assert.deepStrictEqual(ok(Secp256k1.privateKey(text)), account.key);
+    }
+  });
+
+  it.each([
+    ["no text", ""],
+    ["the prefix alone", "0x"],
+    ["31 bytes", "11".repeat(31)],
+    // as long as a key without its prefix
+    ["31 bytes with the prefix", `0x${"11".repeat(31)}`],
+    ["33 bytes", "11".repeat(33)],
+    ["33 bytes with the prefix", `0x${"11".repeat(33)}`],
+    ["a prefix in capitals", `0X${"11".repeat(32)}`],
+    ["two prefixes", `0x0x${"11".repeat(31)}`],
+    ["digits that are not hex", "zz".repeat(32)],
+    ["spaces around a key", ` ${"11".repeat(32)} `],
+    ["two keys on two lines", `${"11".repeat(32)}\n${"11".repeat(32)}`],
+    ["zero", "00".repeat(32)],
+    ["zero with the prefix", `0x${"00".repeat(32)}`],
+    ["the order", Secp256k1.order.toString(16)],
+    ["the order with the prefix", `0x${Secp256k1.order.toString(16)}`],
+    ["above the order", "ff".repeat(32)],
+  ])("refuses a key written as %s", (_, text) => {
+    assert.strictEqual(tagOf(Secp256k1.privateKey(text)), "InvalidKeyError");
   });
 
   it.effect.prop(
@@ -105,6 +133,7 @@ describe("Secp256k1", () => {
     assert.strictEqual(tagOf(Secp256k1.publicKey(key)), "InvalidKeyError");
     assert.strictEqual(tagOf(Secp256k1.sign(digest, key)), "InvalidKeyError");
     assert.strictEqual(tagOf(Secp256k1.privateKey(Hex.fromBytes(key))), "InvalidKeyError");
+    assert.strictEqual(tagOf(Secp256k1.privateKey(Hex.fromBytes(key).slice(2))), "InvalidKeyError");
   });
 
   it("takes the least and the greatest key", () => {
@@ -119,10 +148,12 @@ describe("Secp256k1", () => {
     const marker = "5ec2e7";
     const texts = [
       `0x${marker.repeat(11)}`, // 33 bytes
+      marker.repeat(11), // and without the prefix
       `0x${marker}`,
-      `${marker.repeat(10)}0000`, // no prefix
       `0x${"f".repeat(58)}${marker}`, // above the order
+      `${"f".repeat(58)}${marker}`, // and without the prefix
       `0x${marker}zz`,
+      `${marker.repeat(10)}zzzz`,
     ];
     const bytes = Uint8Array.from({ length: 33 }, (_, index) => [0x5e, 0xc2, 0xe7][index % 3]!);
     const refused: ReadonlyArray<Result.Result<unknown, Error>> = [

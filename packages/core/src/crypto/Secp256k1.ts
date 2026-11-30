@@ -18,7 +18,8 @@ export { InvalidKeyError as InvalidKey } from "./errors.ts";
 /** The order of the curve: every private key, and both halves of a signature, are below it. */
 export const order: bigint = secp256k1.Point.Fn.ORDER;
 
-const KEY_REGEXP = /^0x[0-9a-fA-F]{64}$/;
+// 32 bytes of hex, with `0x` in front or not: a wallet exports a key without it
+const KEY_REGEXP = /^(?:0x)?([0-9a-fA-F]{64})$/;
 
 /** A private key that is one: 32 bytes, above zero and below the curve's order. */
 const checked = (key: Uint8Array): Result.Result<Uint8Array, InvalidKeyError> =>
@@ -44,13 +45,15 @@ const addressOf = (publicKey: Uint8Array): Address.Address =>
   `0x${Hash.keccak256(publicKey.subarray(1)).slice(-40)}` as Address.Address;
 
 /**
- * The bytes of a private key written as hex. Whatever it is given, what it
- * fails with never quotes it.
+ * The bytes of a private key written as 32 bytes of hex, with the `0x` prefix
+ * or without it. Whatever it is given, what it fails with never quotes it.
  */
-export const privateKey = (hex: string): Result.Result<Uint8Array, InvalidKeyError> =>
-  KEY_REGEXP.test(hex)
-    ? checked(Bytes.fromDigits(hex.slice(2)))
-    : Result.fail(new InvalidKeyError());
+export const privateKey = (hex: string): Result.Result<Uint8Array, InvalidKeyError> => {
+  const digits = KEY_REGEXP.exec(hex)?.[1];
+  return digits === undefined
+    ? Result.fail(new InvalidKeyError())
+    : checked(Bytes.fromDigits(digits));
+};
 
 /** The public key of a private key: 65 bytes, uncompressed. */
 export const publicKey = (key: Uint8Array): Result.Result<Hex.Hex, InvalidKeyError> =>

@@ -50,8 +50,12 @@ const isMixedCase = (value: string): boolean => {
 
 /** Returns an error message, or `undefined` when `value` is a valid address. */
 const validate = (value: unknown): string | undefined => {
-  if (!Predicate.isString(value) || !ADDRESS_REGEXP.test(value)) {
-    return `Expected a 0x-prefixed 20-byte hex address, got ${String(value)}`;
+  // What is no text is named by its type: turning any value into text can throw.
+  if (!Predicate.isString(value)) {
+    return `Expected a 0x-prefixed 20-byte hex address, got a value of type ${typeof value}`;
+  }
+  if (!ADDRESS_REGEXP.test(value)) {
+    return `Expected a 0x-prefixed 20-byte hex address, got ${value}`;
   }
   if (isMixedCase(value) && toChecksum(value.toLowerCase()) !== value) {
     return `Invalid EIP-55 checksum for address ${value}`;
