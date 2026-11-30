@@ -64,6 +64,28 @@ error.message; // "ERC20InsufficientBalance(sender: 0xf39f…2266, balance: 0, n
 You rarely build one: a read, a send and [`Err.decode`](/reference/err/decode/) give you the
 instance a revert decodes to.
 
+### What an error is known by
+
+The class says the signature of the error, and the selector hashed from it: the four bytes
+its revert data starts with.
+
+```ts {9,10}
+import { Abi, Err } from "@ethect/core";
+
+class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
+  sender: Abi.address,
+  balance: Abi.uint256,
+  needed: Abi.uint256,
+}) {}
+
+InsufficientBalance.signature; // "ERC20InsufficientBalance(address,uint256,uint256)"
+InsufficientBalance.selector; // "0xe450d38c"
+```
+
+Use them to check a definition against a contract, or against revert data that came back as a
+[`Revert.Unknown`](/reference/revert/#what-is-unknown): compare its `selector` with the one of
+the error.
+
 ### No field
 
 An error without fields takes an empty object.
@@ -77,10 +99,15 @@ class Unauthorized extends Err.make("Unauthorized", {}) {}
 
 ## Returns
 
-`new (value) => YieldableError & Fields & { readonly _tag: Name }`
+`(new (value) => YieldableError & Fields & { readonly _tag: Name }) & { signature, selector }`
 
 A class. An instance is an `Error` with the fields of the error as properties, and it is a
 failure of an `Effect`: `yield*` on one fails with it.
+
+| On the class | Type | Is |
+| --- | --- | --- |
+| `signature` | `string` | the name of the error and the types of its fields: `ERC20InsufficientBalance(address,uint256,uint256)` |
+| `selector` | `Hex.Hex` | the first four bytes of the hash of the signature: what its revert data starts with |
 
 ## Parameters
 
