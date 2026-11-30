@@ -1,0 +1,91 @@
+import { Context, Effect, Layer } from "effect";
+import { type Address, type Eip1193, type Hex, Signer, Transport } from "../../../src/index.ts";
+import { MockProvider } from "../../../src/testing.ts";
+
+export const alice = `0x${"a1".repeat(20)}` as Address.Address;
+export const bob = `0x${"b0".repeat(20)}` as Address.Address;
+export const HASH = `0x${"7e".repeat(32)}` as Hex.Hex;
+
+/** What a wallet answers a method with: the result as it is on the wire, or the error it rejects with. */
+type Answer = (params: any) => Effect.Effect<unknown, unknown>;
+
+/** Answers with a result, as the wire carries it. */
+export const gives =
+  (result: unknown): Answer =>
+  () =>
+    Effect.succeed(result);
+
+/** Rejects with a JSON-RPC error of that code. */
+export const refuses =
+  (code: number, message = `refused with ${code}`): Answer =>
+  () =>
+    Effect.fail({ code, message });
+
+/**
+ * A wallet that answers each method as the test says, in wire values. A method
+ * it is not told about is refused with 4200.
+ */
+export const wallet = (script: Readonly<Record<string, Answer>>): MockProvider.MockProvider =>
+  MockProvider.make(Object.entries(script).map(([method, respond]) => ({ method, respond })));
+
+/**
+ * The same provider, with events that cannot be listened to: what a minimal
+ * provider is, one that has `request` and nothing else that works.
+ */
+export const deaf = (provider: Eip1193.Provider): Eip1193.Provider => ({
+  request: (args) => provider.request(args),
+  on: () => {
+    throw new Error("this provider has no events");
+  },
+  removeListener: () => {},
+});
+
+/** A failure by its tag, and by its reason when that is a word: `SignerError Unknown`. */
+export const tagged = (error: { readonly _tag: string; readonly reason?: unknown }): string =>
+  typeof error.reason === "string" ? `${error._tag} ${error.reason}` : error._tag;
+
+/** The methods the wallet was asked, in order. */
+export const asked = (provider: MockProvider.MockProvider): ReadonlyArray<string> =>
+  provider.requests.map((request) => request.method);
+
+/** The params of the requests for `method`, in order. */
+export const paramsOf = (
+  provider: MockProvider.MockProvider,
+  method: string,
+): ReadonlyArray<unknown> =>
+  provider.requests.filter((request) => request.method === method).map(({ params }) => params);
+
+/** The signer over a provider, built once and kept for as long as the scope around it. */
+export const over = (
+  provider: Eip1193.Provider,
+  options?: { readonly onWrongChain?: "switch" | "fail" },
+) =>
+  Effect.map(Layer.build(Signer.wallet(provider, options)), (context) =>
+    Context.get(context, Signer.Signer),
+  );
+
+/**
+ * The node of the application, on `chainId`. It says its chain and nothing
+ * else: a wallet signer asks the wallet, and a test that reaches the node dies.
+ */
+export const node = (chainId = 1) =>
+  Effect.provideService(
+    Transport.Transport,
+    Transport.Transport.of({
+      request: (method) =>
+        method === "eth_chainId"
+          ? Effect.succeed(`0x${chainId.toString(16)}`)
+          : Effect.die(new Error(`The node was asked ${method}, which is the wallet's to answer`)),
+    }),
+  );
+
+/** One call, as a signer receives it. */
+export const transfer = { to: bob, data: "0x" as Hex.Hex, value: 1n };
+
+/** What a submission always has: one transfer from alice on chain 1, to be changed by a test. */
+export const submission = {
+  calls: [transfer],
+  atomic: true,
+  from: alice,
+  chainId: 1,
+} as const;
