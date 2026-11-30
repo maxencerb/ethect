@@ -1,13 +1,26 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Err, type Hash, type Transport, Tx } from "../../src/index.ts";
+import { Err, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
-import { aLook, ANVIL, CAP, eventually, fees, more, quickly, sendNow, setup } from "./kit.ts";
+import {
+  aheadOfTime,
+  aLook,
+  ANVIL,
+  CAP,
+  eventually,
+  fees,
+  more,
+  quickly,
+  scripted,
+  sendNow,
+  setup,
+  TWO_MINUTES,
+} from "./kit.ts";
 
 /** A wait that runs beside the test. */
 const beside = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.forkChild(wait.pipe(quickly));
@@ -229,10 +242,19 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
 
   it.effect("a nonce taken before the wait began: dropped, by a transaction it does not name", () =>
     Effect.gen(function* () {
-      const { hash, request } = yield* pendingTransfer;
+      const { alice, hash, nonce, request } = yield* pendingTransfer;
       yield* Eth.sendTransaction({ ...request, ...more });
       yield* Chain.mine(3);
-      const waiting = yield* beside(Tx.wait(hash));
+      // Its sender and its nonce are said: the node, which no longer knows it, is not asked.
+      const waiting = yield* beside(
+        Tx.wait({
+          _tag: "Transactions",
+          hashes: [hash],
+          nonces: [nonce],
+          from: alice,
+          chainId: ANVIL,
+        }),
+      );
       yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
@@ -244,18 +266,29 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
 anvil("Tx.wait: a hash nobody knows", (it) => {
   const nobody = `0x${"5e".repeat(32)}` as Hash.Hash;
 
-  it.effect("is given three heads, then is TxDropped", () =>
+  it.effect("is given three heads and two minutes, then is TxDropped", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
-      const waiting = yield* beside(Tx.wait(nobody).pipe(requests.provide));
+      const clock = aheadOfTime();
+      const waiting = yield* beside(Tx.wait(nobody).pipe(requests.provide, clock.provide));
       /** The node is asked for the transaction at each head at which it has no receipt. */
       const looked = (times: number) =>
         eventually(() => requests.count("eth_getTransactionByHash") === times);
       yield* looked(1);
       yield* Chain.mine();
       yield* looked(2);
+      yield* Chain.mine();
+      // Three heads in a row. A wallet's own node may still be the only one that has it.
+      yield* looked(3);
       yield* aLook;
       assert.isFalse(isDone(waiting));
+      yield* clock.skip(TWO_MINUTES - 5_000);
+      yield* Chain.mine();
+      yield* looked(4);
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      // Two minutes into the wait, and still unknown at the next head.
+      yield* clock.skip(5_000);
       yield* Chain.mine();
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
@@ -264,13 +297,42 @@ anvil("Tx.wait: a hash nobody knows", (it) => {
     }),
   );
 
+  it.effect("two minutes are not enough either, before three heads in a row", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const clock = aheadOfTime();
+      const waiting = yield* beside(Tx.wait(nobody).pipe(requests.provide, clock.provide));
+      const looked = (times: number) =>
+        eventually(() => requests.count("eth_getTransactionByHash") === times);
+      yield* looked(1);
+      yield* clock.skip(TWO_MINUTES);
+      yield* Chain.mine();
+      yield* looked(2);
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      yield* Chain.mine();
+      assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Tx.Dropped);
+    }),
+  );
+
+  /** Starts a wait, lets two minutes go by at once, then as many heads as it takes. */
+  const givenUp = <A, E>(wait: Effect.Effect<A, E, Transport.Transport>) =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const clock = aheadOfTime();
+      const waiting = yield* beside(wait.pipe(requests.provide, clock.provide));
+      // the two minutes count from when the wait began: it has, once it has looked
+      yield* eventually(() => requests.count("eth_getTransactionByHash") > 0);
+      yield* clock.skip(TWO_MINUTES);
+      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
+      return yield* Effect.flip(Fiber.join(waiting));
+    });
+
   it.effect("so is a transaction that left the pool before the wait began", () =>
     Effect.gen(function* () {
       const { hash } = yield* pendingTransfer;
       yield* Chain.drop(hash);
-      const waiting = yield* beside(Tx.wait(hash));
-      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
-      const error = yield* Effect.flip(Fiber.join(waiting));
+      const error = yield* givenUp(Tx.wait(hash));
       assert.instanceOf(error, Tx.Dropped);
       assert.strictEqual(error.transaction, hash);
     }),
@@ -286,9 +348,7 @@ anvil("Tx.wait: a hash nobody knows", (it) => {
         from: alice,
         chainId: ANVIL,
       };
-      const waiting = yield* beside(Tx.wait(pending));
-      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
-      const error = yield* Effect.flip(Fiber.join(waiting));
+      const error = yield* givenUp(Tx.wait(pending));
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual(error.receipts, [mined]);
     }),
@@ -375,6 +435,50 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
 });
 
 anvil("Tx.wait: what was submitted", (it) => {
+  it.effect("on another chain than the transport's is refused, and nothing is asked of it", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const mined = yield* Chain.transfer;
+      // read back from storage, in a program that is on another chain than it was sent on
+      const stored: Tx.Transactions = {
+        _tag: "Transactions",
+        hashes: [mined.transactionHash],
+        from: mined.from,
+        chainId: 8453,
+      };
+      const error = yield* Tx.wait(stored).pipe(Effect.flip, requests.provide, quickly);
+      assert.instanceOf(error, Transport.UnknownChain);
+      assert.strictEqual(error.chainId, 8453);
+      assert.strictEqual(
+        error.message,
+        "What was submitted is on chain 8453, and the transport in context is on chain 31337: wait for it under Transport.on(8453), or with the transport of that chain",
+      );
+      assert.deepStrictEqual(
+        requests.requests.map((request) => request.method),
+        ["eth_chainId"],
+      );
+      // the same hash alone says no chain: it is waited for where the program is
+      assert.deepStrictEqual(yield* Tx.wait(mined.transactionHash).pipe(quickly), mined);
+    }),
+  );
+
+  it.effect("a handle of another chain is refused before its signer is asked", () =>
+    Effect.gen(function* () {
+      const signer = scripted({});
+      const handle: Tx.Handle = {
+        _tag: "Handle",
+        kind: "eip5792",
+        id: "0xb47c",
+        from: signer.account,
+        chainId: 1,
+      };
+      // a signer that was asked where it stands would die: it has no status
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide, quickly);
+      assert.instanceOf(error, Transport.UnknownChain);
+      assert.strictEqual(error.chainId, 1);
+    }),
+  );
+
   it.effect("gives one receipt per hash, in their order, also after a round trip as JSON", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;

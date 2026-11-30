@@ -1,5 +1,5 @@
 /** What the tests of sending share: a token and a vault on a fresh anvil, and a few calls. */
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { type Address, Block, Call, Signer, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token, Vault } from "../contract/definitions.ts";
@@ -97,3 +97,36 @@ export const eventually = (condition: () => boolean) =>
 /** Fees a test sets, far above what an idle anvil asks, and a replacement's: twice as much. */
 export const fees = { maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
 export const more = { maxFeePerGas: 40n * 10n ** 9n, maxPriorityFeePerGas: 2n * 10n ** 9n };
+
+/**
+ * A clock a test moves ahead. It runs as the real one does, since a node is a real process,
+ * and says a time that much later: for what a wait decides by how long it has gone on.
+ */
+export const aheadOfTime = () => {
+  let ahead = 0;
+  return {
+    /** From now on, the clock says a time this many milliseconds later. */
+    skip: (millis: number) =>
+      Effect.sync(() => {
+        ahead += millis;
+      }),
+    /** Runs an effect on that clock. */
+    provide: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Clock.clockWith((real) =>
+        Effect.provideService(effect, Clock.Clock, {
+          currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() + ahead,
+          currentTimeMillis: Effect.sync(() => real.currentTimeMillisUnsafe() + ahead),
+          currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          currentTimeNanos: Effect.sync(
+            () => real.currentTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          ),
+          monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: real.monotonicTimeNanos,
+          sleep: (duration) => real.sleep(duration),
+        }),
+      ),
+  };
+};
+
+/** How long a hash the node knows nothing of is waited for, whatever the heads: two minutes. */
+export const TWO_MINUTES = 120_000;

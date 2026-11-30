@@ -16,7 +16,8 @@
  */
 import { Effect } from "effect";
 import { chainId } from "../internal/chainId.ts";
-import type { AsCalls, Calls, Env, ErrorsOf, Input } from "../internal/calls.ts";
+import type * as Call from "../call/Call.ts";
+import type { Calls, Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -31,8 +32,11 @@ export const isCalls = (input: Input): input is Calls => Array.isArray(input);
 /** Who sends, and on which chain: what every step says. */
 export const origin = (
   from: Address.Address | undefined,
-): Effect.Effect<Pick<Step, "from" | "chainId">, SignerError | Transport.Error, Env> =>
-  Signer.use((signer) => Effect.all({ from: sender(signer, from), chainId }));
+): Effect.Effect<
+  Pick<Step, "from" | "chainId">,
+  SignerError | Transport.Error,
+  Signer | Transport.Transport
+> => Signer.use((signer) => Effect.all({ from: sender(signer, from), chainId }));
 
 const notAsOne = () =>
   new TxUnsupported({
@@ -41,14 +45,27 @@ const notAsOne = () =>
       'The signer cannot run several calls as one, all or nothing. Plan them with batch: "auto" or "never" instead',
   });
 
+// The types of the four functions are written with public names alone, helpers of
+// `src/internal/` left out: a program that exports what one of them gives, with
+// `declaration: true`, has to be able to name every part of it.
+
 /** How many signatures the calls take, and what is in each. Asks nothing of the user. */
-export const plan: <const I extends Input>(
+export const plan: <const I extends Call.Call<any, any> | ReadonlyArray<Call.Call<any, any>>>(
   calls: I,
   options?: PlanOptions,
 ) => Effect.Effect<
-  ReadonlyArray<Step<ErrorsOf<AsCalls<I>>>>,
+  // a step holds the errors its calls declare: those of a list, or of the one call given
+  ReadonlyArray<
+    Step<
+      I extends ReadonlyArray<Call.Call<any, infer E>>
+        ? E
+        : I extends Call.Call<any, infer E>
+          ? E
+          : never
+    >
+  >,
   TxUnsupported | SignerError | Transport.Error,
-  Env
+  Signer | Transport.Transport
 > = (input: Input, { batch = "auto", from: asked }: PlanOptions = {}) =>
   Effect.gen(function* () {
     const calls = isCalls(input) ? input : [input];

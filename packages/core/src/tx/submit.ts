@@ -14,7 +14,7 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { AsCalls, Env, ErrorsOf, Input } from "../internal/calls.ts";
+import type { Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { Rejected, SignerError } from "../signer/errors.ts";
@@ -68,7 +68,9 @@ const offered = (
   });
 
 /** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
-export const submit: <const I extends Input | Step<any>>(
+export const submit: <
+  const I extends Step<any> | Call.Call<any, any> | ReadonlyArray<Call.Call<any, any>>,
+>(
   step: I,
   options?: SubmitOptions,
 ) => Effect.Effect<
@@ -76,11 +78,20 @@ export const submit: <const I extends Input | Step<any>>(
   | Rejected
   | TxUnsupported
   | TxPartial
-  | TxReverted<I extends Step<infer E> ? E : ErrorsOf<AsCalls<I>>>
+  // the errors a step holds, or those the calls declare
+  | TxReverted<
+      I extends Step<infer E>
+        ? E
+        : I extends ReadonlyArray<Call.Call<any, infer E>>
+          ? E
+          : I extends Call.Call<any, infer E>
+            ? E
+            : never
+    >
   | AbiError
   | SignerError
   | Transport.Error,
-  Env
+  Signer | Transport.Transport
 > = (input: Input | Step, options: SubmitOptions = {}) =>
   Effect.gen(function* () {
     const step = isStep(input) ? input : yield* together(input, options.from);

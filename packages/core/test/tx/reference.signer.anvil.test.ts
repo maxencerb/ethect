@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
 import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { TestWallet } from "../../src/testing.ts";
+import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
@@ -10,7 +10,8 @@ import { Alice } from "../signer/local/kit.ts";
 import { fees, quickly, setup } from "./kit.ts";
 
 // The examples of the signer pages that send (`reference/signer/private-key`, `nonces` and
-// `wallet`), run as the pages have them. Only the node, the key and the wallet differ.
+// `wallet`) and of `reference/testing/test-signer`, run as the pages have them. Only the node,
+// the key and the wallet differ.
 
 /** The first two accounts of the node. */
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
@@ -195,5 +196,61 @@ anvil("reference: Signer.wallet", (it) => {
         "wallet_switchEthereumChain",
       );
     }).pipe(quickly),
+  );
+});
+
+anvil("reference: TestSigner", (it) => {
+  it.effect("transfer.test.ts: sent from the signer's first account, and waited for", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      // sent from the signer's first account, and waited for
+      const receipt = yield* Tx.send(Call.make({ to: bob!, value: 1n }));
+      assert.strictEqual(receipt.status, "success");
+      assert.strictEqual(receipt.from, alice);
+    }).pipe(Effect.provide(TestSigner.layer({ unattended: true })), quickly),
+  );
+
+  it.effect("several calls as one: a handle, then one receipt for them all", () =>
+    Effect.gen(function* () {
+      const { alice, token, vault, vaultAt } = yield* setup;
+      const Batching = TestSigner.layer({ atomic: "supported" });
+
+      const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+        Effect.gen(function* () {
+          const pending = yield* Tx.submit(calls);
+          // { _tag: "Handle", kind: "batch", id: the hash, from, chainId }
+          return yield* Tx.wait(pending); // asks the signer its `status`, at each block
+          // one receipt: the calls ran as one transaction
+        }).pipe(Effect.provide(Batching));
+
+      const receipts = yield* together([token.approve(vaultAt, 40n), vault.deposit(40n, alice)]);
+      assert.deepStrictEqual(
+        receipts.map((receipt) => receipt.status),
+        ["success"],
+      );
+      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+    }).pipe(quickly),
+  );
+
+  it.effect("a call that would revert: found before anything is sent", () =>
+    Effect.gen(function* () {
+      const { alice, bob, vault } = yield* setup;
+      const careful = (call: Call.Call<unknown, unknown>) =>
+        Tx.submit(call).pipe(
+          Effect.map((pending) => `sent: ${pending._tag}`),
+          // `Tx.submit` reads the revert with the errors of the call: nothing was sent
+          Effect.catchTag("TxReverted", (reverted) =>
+            Effect.succeed(`call ${reverted.call} would revert: ${reverted.message}`),
+          ),
+        );
+      const before = yield* Eth.getTransactionCount(alice, "pending");
+      // nothing was approved: the token refuses to move
+      assert.match(
+        yield* careful(vault.deposit(1n, alice)),
+        /^call 0 would revert: The call at index 0 reverted: ERC20InsufficientAllowance\(/,
+      );
+      assert.strictEqual(yield* careful(Call.make({ to: bob, value: 1n })), "sent: Transactions");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before + 1);
+    }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 });

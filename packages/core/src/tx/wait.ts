@@ -2,10 +2,12 @@
  * Waiting for what was submitted.
  *
  * ```text
+ * what a signer answered   is on a chain: on a transport of another one → UnknownChain
  * transaction hashes    the node is asked, at every head of Block.watch         wait/follow.ts
  * a handle              the signer is asked, at every head: Signer.status(handle)
  *   pending             the wait goes on
  *   included            its hashes are followed on the node, for the receipts and the depth
+ *                       none named at 3 heads in a row → SignerError
  *   reverted            the same, then TxReverted
  *   dropped             → TxDropped
  *
@@ -17,11 +19,13 @@
 import { Effect, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import * as Err from "../contract/Err.ts";
-import type { Constructors, Env } from "../internal/calls.ts";
+import type { Constructors } from "../internal/calls.ts";
+import { chainId as transportChainId } from "../internal/chainId.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Signer } from "../signer/service.ts";
+import { UnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
@@ -62,12 +66,26 @@ const ofHashes = (
   );
 };
 
-/** Where a handle stands once its signer no longer says it is pending. */
+/** Heads in a row at which a signer says a handle is in a block and names no transaction. */
+const UNNAMED = 3;
+
+/**
+ * Where a handle stands once its signer has settled on it: no longer pending, and with its
+ * transactions named when it says they are in a block. A wallet may list the receipts of a
+ * batch a moment after it says the batch is in: it is asked again, a few heads in a row.
+ */
 const outcomeOf = (handle: Handle) =>
   Signer.use((signer) =>
     ticks.pipe(
       Stream.mapEffect(() => signer.status(handle)),
-      Stream.filter((status) => status._tag !== "pending"),
+      Stream.mapAccum(
+        () => 0,
+        (unnamed, status) => {
+          if (status._tag === "pending") return [0, []] as const;
+          if (status._tag !== "included" || status.hashes.length > 0) return [0, [status]] as const;
+          return [unnamed + 1, unnamed + 1 < UNNAMED ? [] : [status]] as const;
+        },
+      ),
       first,
     ),
   );
@@ -82,24 +100,51 @@ const ofHandle = (handle: Handle, { confirmations, errors = [] }: Options) =>
     if (outcome._tag !== "included" && outcome._tag !== "reverted") {
       return yield* new TxDropped({ receipts: [] });
     }
+    if (outcome._tag === "included" && outcome.hashes.length === 0) {
+      return yield* new SignerError({
+        reason: "Unknown",
+        message: `The signer says the calls of ${handle.id} are in a block, and names no transaction: there is no receipt to read`,
+      });
+    }
     const receipts = yield* follow(
       outcome.hashes.map((hash) => followed(hash)),
       confirmations,
     );
     // Its transactions are not one per call: a revert does not say which call it was.
     yield* succeeded(receipts, errors, false);
-    if (outcome._tag === "reverted") {
-      // the signer says so, and no receipt does: nothing says why
-      return yield* new TxReverted({ reason: Err.decode([], "0x"), receipts });
-    }
-    if (receipts.length === 0) {
-      return yield* new SignerError({
-        reason: "Unknown",
-        message: `The signer says the calls of ${handle.id} are in a block, and names no transaction: there is no receipt to read`,
-      });
-    }
-    return receipts;
+    if (outcome._tag === "included") return receipts;
+    // the signer says it reverted, and no receipt does: nothing says why
+    return yield* new TxReverted({ reason: Err.decode([], "0x"), receipts });
   }).pipe(Effect.scoped);
+
+/**
+ * What a signer answered, waited for on the transport in context, whichever chain it is on:
+ * `Tx.send` waits this way for what it has just submitted there.
+ */
+export const settled = (
+  pending: Pending,
+  options: Options,
+): Effect.Effect<
+  ReadonlyArray<Receipt.Receipt>,
+  TxReverted<unknown> | TxDropped | SignerError | Transport.Error,
+  Signer | Transport.Transport
+> => (pending._tag === "Handle" ? ofHandle(pending, options) : ofHashes(pending, options));
+
+/**
+ * What was submitted is on a chain, and is waited for on that chain: a pending read back from
+ * storage is where a transport of another one is in context.
+ */
+const onItsChain = ({ chainId }: Pending) =>
+  Effect.flatMap(transportChainId, (actual) =>
+    actual === chainId
+      ? Effect.void
+      : Effect.fail(
+          new UnknownChain({
+            chainId,
+            message: `What was submitted is on chain ${chainId}, and the transport in context is on chain ${actual}: wait for it under Transport.on(${chainId}), or with the transport of that chain`,
+          }),
+        ),
+  );
 
 /** Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. */
 export const wait: {
@@ -111,29 +156,33 @@ export const wait: {
     TxReverted<never> | TxDropped | Transport.Error,
     Transport.Transport
   >;
-  <const Errors extends Constructors = readonly []>(
+  <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
     pending: Transactions,
     options?: WaitOptions<Errors>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    TxReverted<InstanceType<Errors[number]>> | TxDropped | Transport.Error,
+    TxReverted<InstanceType<Errors[number]>> | TxDropped | UnknownChain | Transport.Error,
     Transport.Transport
   >;
-  <const Errors extends Constructors = readonly []>(
+  <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
     pending: Pending,
     options?: WaitOptions<Errors>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    TxReverted<InstanceType<Errors[number]>> | TxDropped | SignerError | Transport.Error,
-    Env
+    | TxReverted<InstanceType<Errors[number]>>
+    | TxDropped
+    | UnknownChain
+    | SignerError
+    | Transport.Error,
+    Signer | Transport.Transport
   >;
 } = (pending: Hash.Hash | Pending, options: Options = {}): Effect.Effect<any, any, any> =>
   // A signer is needed for a handle alone, which the signatures say.
   Effect.suspend((): Effect.Effect<any, any, any> => {
     if (typeof pending !== "string") {
-      return pending._tag === "Handle" ? ofHandle(pending, options) : ofHashes(pending, options);
+      return Effect.andThen(onItsChain(pending), settled(pending, options));
     }
-    // A hash from anywhere: one transaction, which is no call of a list.
+    // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     return follow([followed(pending)], options.confirmations).pipe(
       Effect.flatMap((receipts) => succeeded(receipts, options.errors ?? [], false)),
       Effect.map(([receipt]) => receipt),

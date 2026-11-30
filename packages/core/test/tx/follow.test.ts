@@ -184,6 +184,72 @@ describe("Tx.wait: a nonce that is taken, and no receipt", () => {
   );
 });
 
+describe("Tx.wait: a hash the node has never heard of", () => {
+  /** How many heads the wait looked at: the node is asked for the transaction at each. */
+  const looks = (node: Node) => node.count("eth_getTransactionByHash");
+
+  it.effect("is not dropped at three heads: a wallet's own node may be alone to have it", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => looks(node) === 1);
+        yield* nextHead(node, () => looks(node) === 2);
+        yield* nextHead(node, () => looks(node) === 3);
+        yield* nextHead(node, () => looks(node) === 4);
+        // four heads in a row, a few seconds into the wait
+        assert.isUndefined(waiting.pollUnsafe());
+        // It reaches the node, and is mined: the wait was right not to give up.
+        node.state.transactions.set(A, transaction(A, 5));
+        node.chain.mine();
+        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Fiber.join(waiting)).transactionHash, A);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("is dropped at the first head it is still unknown at, two minutes into the wait", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => looks(node) === 1);
+        yield* nextHead(node, () => looks(node) === 2);
+        yield* nextHead(node, () => looks(node) === 3);
+        // one second short of two minutes: the head that comes then changes nothing
+        yield* TestClock.adjust("116 seconds");
+        yield* nextHead(node, () => looks(node) === 4);
+        assert.isUndefined(waiting.pollUnsafe());
+        node.chain.mine();
+        yield* TestClock.adjust("1 second");
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Tx.Dropped);
+        assert.deepStrictEqual([error.transaction, error.replacedBy], [A, undefined]);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("once heard of, is waited for as any transaction: two minutes drop nothing", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => looks(node) === 1);
+        yield* nextHead(node, () => looks(node) === 2);
+        // the node has it in its pool from here on, and is not asked for it again
+        node.state.transactions.set(A, transaction(A, 5));
+        yield* nextHead(node, () => node.count("eth_getTransactionCount") === 1);
+        yield* TestClock.adjust("5 minutes");
+        yield* nextHead(node, () => node.count("eth_getTransactionCount") === 2);
+        assert.isUndefined(waiting.pollUnsafe());
+        assert.strictEqual(looks(node), 3);
+        yield* Fiber.interrupt(waiting);
+      }).pipe(node.provide);
+    }),
+  );
+});
+
 describe("Tx.wait: when it looks", () => {
   it.effect("a wait that is slower than the blocks looks at the latest head only", () =>
     Effect.gen(function* () {

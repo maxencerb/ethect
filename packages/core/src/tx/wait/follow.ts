@@ -5,7 +5,7 @@
  * no receipt yet
  *   its receipt                          eth_getTransactionReceipt, or the receipts of the head
  *   none, and nobody said who sent it    eth_getTransactionByHash: its sender, its nonce
- *     unknown to the node, 3 heads in a row              → TxDropped
+ *     unknown to the node at 3 heads in a row, two minutes into the wait   → TxDropped
  *   none, and its nonce is taken         eth_getTransactionCount(sender, "latest")
  *     2 heads in a row: what took it, in the blocks since the nonce was last seen free
  *       itself                           it is in a block: its receipt is asked for again
@@ -20,7 +20,7 @@
  * all settled        → the receipts, in the order of the hashes
  * ```
  */
-import { Effect, Stream } from "effect";
+import { Clock, Effect, Stream } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -70,10 +70,19 @@ interface Look {
   readonly moved: boolean;
   /** The receipts held before this look: what a transaction that is dropped leaves behind. */
   readonly mined: ReadonlyArray<Receipt.Receipt>;
+  /** How long the wait has gone on, in milliseconds. */
+  readonly waited: number;
 }
 
 /** Heads in a row at which the node knows nothing of a hash before it is given up. */
 const UNHEARD = 3;
+
+/**
+ * How long a hash the node knows nothing of is waited for, in milliseconds, whatever the
+ * heads. A wallet sends through a node of its own: on a chain whose blocks come four a second,
+ * three heads are gone before this node has heard of the transaction. Two minutes.
+ */
+const UNHEARD_FOR = 120_000;
 
 /** Heads in a row at which a nonce is taken, with no receipt, before what took it is looked for. */
 const TAKEN = 2;
@@ -138,9 +147,10 @@ const missing = (
     const absent = { ...tx, receipt: undefined, settled: false, absentAt: head.hash };
     const sent = tx.sent ?? (yield* sentOf(tx.hash));
     if (sent === undefined) {
-      // The node has neither the transaction nor its receipt.
+      // The node has neither the transaction nor its receipt. It may not have heard of it yet.
       const strikes = tx.strikes + 1;
-      return strikes < UNHEARD ? { ...absent, strikes } : yield* dropped(tx.hash, look);
+      const given = strikes < UNHEARD || look.waited < UNHEARD_FOR;
+      return given ? { ...absent, strikes } : yield* dropped(tx.hash, look);
     }
     const count = yield* once(
       head,
@@ -173,20 +183,24 @@ export const follow = (
 ): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> => {
   if (transactions.length === 0) return Effect.succeed([]);
   const deep = deepEnough(confirmations);
-  const settled = ticks.pipe(
-    Stream.mapAccumEffect(
-      () => ({ txs: transactions, breaks: 0 }),
-      ({ txs, breaks }, { head, breaks: now }) => {
-        const mined = txs.flatMap((tx) => tx.receipt ?? []);
-        const look = { head, moved: now !== breaks, mined };
-        return Effect.map(
-          Effect.forEach(txs, (tx) => advance(tx, look, deep), { concurrency: "unbounded" }),
-          (next) =>
-            [{ txs: next, breaks: now }, next.every((tx) => tx.settled) ? [next] : []] as const,
-        );
-      },
+  const settled = Effect.flatMap(Clock.currentTimeMillis, (began) =>
+    ticks.pipe(
+      Stream.mapAccumEffect(
+        () => ({ txs: transactions, breaks: 0 }),
+        ({ txs, breaks }, { head, breaks: now }) =>
+          Effect.gen(function* () {
+            const mined = txs.flatMap((tx) => tx.receipt ?? []);
+            const waited = (yield* Clock.currentTimeMillis) - began;
+            const look = { head, moved: now !== breaks, mined, waited };
+            const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
+              concurrency: "unbounded",
+            });
+            const done = next.every((tx) => tx.settled) ? [next] : [];
+            return [{ txs: next, breaks: now }, done] as const;
+          }),
+      ),
+      first,
     ),
-    first,
   );
   // While it waits, its transactions count among those the transport's waits ask receipts for.
   return Effect.acquireUseRelease(

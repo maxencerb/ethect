@@ -163,9 +163,12 @@ describe("types of Tx.plan and Tx.submit", () => {
 });
 
 describe("types of Tx.wait", () => {
+  const byHash = Tx.wait(hash);
+
+  /** What a wait on what a signer answered gives: it may be for another chain than the transport's. */
   type Waited<E, More = never, R = Transport.Transport> = Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    Tx.Reverted<E> | Tx.Dropped | Node | More,
+    Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Node | More,
     R
   >;
 
@@ -198,6 +201,17 @@ describe("types of Tx.wait", () => {
     expectTypeOf<
       Extract<Of<typeof failed>["a"], { _tag: "ERC20InvalidSpender" }>
     >().toEqualTypeOf<InvalidSpender>();
+  });
+
+  it("only what says its chain can be on another one: a hash, and a send, cannot", () => {
+    type Failed<T> = Extract<Of<T>["e"], { readonly _tag: "UnknownChain" }>;
+    expectTypeOf<Failed<ReturnType<typeof Tx.wait<[]>>>>().toEqualTypeOf<Transport.UnknownChain>();
+    expectTypeOf<Failed<typeof byHash>>().toEqualTypeOf<never>();
+    // a send waits on the transport it has just submitted on
+    expectTypeOf<
+      Extract<Tx.Failure<never>, { readonly _tag: "UnknownChain" }>
+    >().toEqualTypeOf<never>();
+    expectTypeOf<Failed<ReturnType<typeof Tx.send<void, never>>>>().toEqualTypeOf<never>();
   });
 
   it("refuses what is no depth", () => {

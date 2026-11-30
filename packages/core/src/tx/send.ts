@@ -6,6 +6,7 @@
  * for each step
  *   pending  = Tx.submit(step, options)
  *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) })
+ *              without its check of the chain: the step was submitted on this transport
  *
  * One rule on top. Under batch "auto", a step of several calls that the signer refuses
  * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
@@ -14,13 +15,18 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
-import type { Calls, Env, ErrorsOf, Input } from "../internal/calls.ts";
+import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type { Signer } from "../signer/service.ts";
+import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
-import { wait } from "./wait.ts";
+import { settled } from "./wait.ts";
+
+/** What sending needs: a signer to sign, a node to follow what was sent. */
+type Needs = Signer | Transport.Transport;
 
 /** The transaction fields of the calls of one step: a list has one set per call sent. */
 const fieldsOf = (
@@ -58,12 +64,16 @@ export const send: {
   <A, E>(
     call: Call.Call<A, E>,
     options?: SendOptions,
-  ): Effect.Effect<Receipt.Receipt, Failure<E>, Env>;
-  <const C extends Calls>(
+  ): Effect.Effect<Receipt.Receipt, Failure<E>, Signer | Transport.Transport>;
+  <const C extends ReadonlyArray<Call.Call<any, any>>>(
     calls: C,
     options?: SendOptions,
-  ): Effect.Effect<ReadonlyArray<Receipt.Receipt>, Failure<ErrorsOf<C>>, Env>;
-} = (input: Input, options: SendOptions = {}): Effect.Effect<any, Failure<unknown>, Env> =>
+  ): Effect.Effect<
+    ReadonlyArray<Receipt.Receipt>,
+    Failure<C extends ReadonlyArray<Call.Call<any, infer E>> ? E : never>,
+    Signer | Transport.Transport
+  >;
+} = (input: Input, options: SendOptions = {}): Effect.Effect<any, Failure<unknown>, Needs> =>
   Effect.gen(function* () {
     const { batch = "auto", confirmations, transaction } = options;
     const receipts: Array<Receipt.Receipt> = [];
@@ -75,11 +85,12 @@ export const send: {
         const pending = yield* submit(step, { ...options, ...(fields && { transaction: fields }) });
         const errors = Err.of(step.calls);
         const depth = confirmations === undefined ? {} : { confirmations };
-        receipts.push(...(yield* wait(pending, { ...depth, errors })));
+        // on the transport it was just submitted on: the chain is not compared again
+        receipts.push(...(yield* settled(pending, { ...depth, errors })));
       }).pipe(Effect.mapError(placed(first, [...receipts])));
 
     /** The one rule: calls the signer refuses to take together are planned again, one each. */
-    const signOrSplit = (step: Step, first: number): Effect.Effect<void, Failure<unknown>, Env> =>
+    const signOrSplit = (step: Step, first: number): Effect.Effect<void, Failure<unknown>, Needs> =>
       batch !== "auto" || step.calls.length < 2
         ? sign(step, first)
         : Effect.catchTag(sign(step, first), "TxUnsupported", () =>
