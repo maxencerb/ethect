@@ -1,0 +1,223 @@
+---
+title: Call.read
+description: Reads a call of a view function. It gives what the function returns, or fails with the error it reverts with.
+---
+
+Reads a call of a view function. It gives what the function returns, or fails with the error
+it reverts with.
+
+## Usage
+
+```ts {14,16}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
+
+const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
+  inputs: [Abi.address],
+  output: Abi.uint256,
+});
+
+const program = Effect.gen(function* () {
+  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  // a call of a view is the effect of reading it: these two are the same read
+  const now = yield* balanceOf.at(usdc)(user);
+  // `Call.read` takes options
+  const before = yield* Call.read(balanceOf.at(usdc)(user), { block: 19_000_000n });
+  return now - before;
+});
+
+const change = await program.pipe(
+  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+```
+
+`yield* call` is `Call.read(call)`. Use `Call.read` when a read needs an option. The examples
+below leave the transport out.
+
+```ts title="erc20.ts"
+import { Abi, Err, Fn, type _ } from "@ethect/core";
+
+export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
+  tokenId: Abi.uint256,
+}) {}
+
+export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
+  inputs: [Abi.address],
+  output: Abi.uint256,
+});
+
+export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
+  inputs: [Abi.uint256],
+  output: Abi.address,
+  errors: [NonexistentToken],
+});
+```
+
+### As another sender
+
+`from` is the `msg.sender` the contract sees. A view that depends on who asks needs it.
+
+```ts {5}
+import { Call, type Address } from "@ethect/core";
+import { balanceOf } from "./erc20";
+
+const asUser = (token: Address.Address, user: Address.Address) =>
+  Call.read(balanceOf.at(token)(user), { from: user });
+```
+
+### Over a state that does not exist
+
+`stateOverride` replaces the balance, the code or the storage of accounts for the time of the
+read. Nothing is written to the chain.
+
+```ts {7-9}
+import { Call, type Address, type Hex } from "@ethect/core";
+import { balanceOf } from "./erc20";
+
+// What would the balance be if this slot of the token held one million?
+const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
+  Call.read(balanceOf.at(token)(user), {
+    stateOverride: {
+      [token]: { stateDiff: { [slot]: "0xf4240" } },
+    },
+  });
+```
+
+### A declared error
+
+A function fails with the [errors it declares](/reference/fn/view/#errors), as typed
+failures. Catch one by its tag.
+
+```ts {7,8}
+import { Effect, Option } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { ownerOf } from "./erc20";
+
+const owner = (nft: Address.Address, tokenId: bigint) =>
+  Call.read(ownerOf.at(nft)(tokenId)).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
+  );
+```
+
+## Returns
+
+`Effect<A, E | Call.Error, Transport>`
+
+What the function returns, as its definition types it. `E` is the errors the function
+declares, and `Call.Error` is what any read can fail with: see [Errors](#errors).
+
+## Parameters
+
+### call
+
+- **Type:** `Call.View<A, E>`
+
+A call of a `view` or a `pure` function, as [`fn.at(address)(...args)`](/reference/fn/at/)
+builds it. A call of a function that writes is not read: it does not compile.
+
+### options.block (optional)
+
+- **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
+- **Default:** the block of [`Call.withBlock`](/reference/call/with-block/), else `"latest"`
+
+The block to read at: a number, a tag, or an object that names the block by its hash.
+
+```ts {5,6}
+import { Call, type Address } from "@ethect/core";
+import { balanceOf } from "./erc20";
+
+const settled = (token: Address.Address, user: Address.Address) => [
+  Call.read(balanceOf.at(token)(user), { block: "finalized" }),
+  Call.read(balanceOf.at(token)(user), { block: { blockHash: `0x${"ab".repeat(32)}` } }),
+];
+```
+
+### options.from (optional)
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+The sender of the call. Without it the node picks one, most often the zero address.
+
+### options.gas (optional)
+
+- **Type:** `bigint`
+
+The gas the call may use. Without it the node applies its own cap.
+
+### options.stateOverride (optional)
+
+- **Type:** [`StateOverride.StateOverride`](/rpc/types/state-override/)
+
+State to pretend is on chain, per account: `balance`, `nonce`, `code`, and `state` or
+`stateDiff`. Not every node takes one.
+
+### options.blockOverride (optional)
+
+- **Type:** [`BlockOverride.BlockOverride`](/rpc/types/block-override/)
+
+Fields of the block to pretend: `number`, `time`, `baseFeePerGas`, and others. Fewer nodes take
+one than take a state override.
+
+### options.batch (optional)
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+`false` keeps the read out of any batch: it is sent as an `eth_call` of its own.
+
+## Behavior
+
+- **Five steps, and nothing else.** The call is encoded. The request is built. The
+  [reader](/reference/call/reader/) is asked. A revert is decoded with the errors of the
+  function. What came back is decoded as what the function returns.
+- **A read with `from`, `gas` or an override is never batched.** A batch is one call from one
+  sender, over one state. The request says so, whatever `batch` is.
+- **The block is decided before the reader is asked.** The option wins over `Call.withBlock`,
+  which wins over `"latest"`.
+- **Nothing is sent when the arguments do not encode.** The read fails with an `AbiError`
+  first.
+- **A function that returns nothing reads nothing.** Its result is `void`, whatever came back.
+- **One read is one request** with [`Call.direct`](/reference/call/reader/#direct), the reader
+  in place. Two reads are two requests.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| an error the function declares | the call reverted with it |
+| [`Revert.Reason`](/reference/revert/) | the call reverted with a message: `require(…, "…")` |
+| [`Revert.Panic`](/reference/revert/#panic-codes) | an assertion, an overflow, a division by zero |
+| [`Revert.Unknown`](/reference/revert/#what-is-unknown) | the call reverted with data the function does not declare, or with none |
+| [`AbiError`](/reference/errors/abi-error/) | an argument is not a value its type takes: nothing was sent |
+| `AbiError` | nothing came back and the function returns a value: there may be no contract at that address |
+| `AbiError` | what came back is not the encoding of what the function returns |
+| [`RpcError`](/reference/errors/rpc-error/) | the node answered with an error that is not a revert |
+| [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer |
+
+## Under the hood
+
+One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
+With `Call.direct`, the reader of this package:
+
+```text
+Call.read(call, options)
+
+1. encode        selector + arguments                          no request
+2. Call.Reader   eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)
+3. a revert      the node answers an error with the revert data
+                 → decoded with the errors of the function     no request
+4. decode        what the function returns                     no request
+```
+
+| Options | Request |
+| --- | --- |
+| none | `eth_call({ to, data }, "latest")` |
+| `block: 19_000_000n` | `eth_call({ to, data }, "0x121eac0")` |
+| `from`, `gas` | `eth_call({ to, data, from, gas }, "latest")` |
+| `stateOverride` | `eth_call({ to, data }, "latest", { [address]: { … } })` |
+| `blockOverride` | `eth_call({ to, data }, "latest", {}, { … })` |

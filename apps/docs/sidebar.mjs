@@ -72,17 +72,32 @@ export const sidebar = [
   {
     label: "Fn",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/fn" }],
+    items: [
+      { label: "Overview", slug: "reference/fn" },
+      { label: "view, pure, nonpayable, payable", slug: "reference/fn/view" },
+      { label: "at", slug: "reference/fn/at" },
+      { label: "encodeInput", slug: "reference/fn/encode-input" },
+      { label: "decodeOutput", slug: "reference/fn/decode-output" },
+    ],
   },
   {
     label: "Err",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/err" }],
+    items: [
+      { label: "Overview", slug: "reference/err" },
+      { label: "make", slug: "reference/err/make" },
+      { label: "decode", slug: "reference/err/decode" },
+      { label: "of", slug: "reference/err/of" },
+    ],
   },
   {
     label: "Ev",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/ev" }],
+    items: [
+      { label: "Overview", slug: "reference/ev" },
+      { label: "make", slug: "reference/ev/make" },
+      { label: "decode", slug: "reference/ev/decode" },
+    ],
   },
   {
     label: "Revert",
@@ -97,7 +112,15 @@ export const sidebar = [
   {
     label: "Call",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/call" }],
+    items: [
+      { label: "Overview", slug: "reference/call" },
+      { label: "read", slug: "reference/call/read" },
+      { label: "make", slug: "reference/call/make" },
+      { label: "encode", slug: "reference/call/encode" },
+      { label: "key", slug: "reference/call/key" },
+      { label: "withBlock", slug: "reference/call/with-block" },
+      { label: "Reader", slug: "reference/call/reader" },
+    ],
   },
   {
     label: "Tx",

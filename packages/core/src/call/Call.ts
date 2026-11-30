@@ -3,17 +3,19 @@
  * A call of a view function is also the effect of reading it, and any call
  * can be sent as a transaction.
  */
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import type * as Fn from "../contract/Fn.ts";
+import * as Internal from "../contract/internal/call.ts";
+import { written } from "../contract/internal/text.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import { todo, todoSync } from "../internal/todo.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../transport/service.ts";
+import { Block } from "./read.ts";
 
 export { all } from "./all.ts";
 export { type Batching, batching } from "./batching/batching.ts";
@@ -65,22 +67,34 @@ export interface ReadOptions {
   readonly batch?: boolean;
 }
 
-/** A raw call: no ABI, the bytes as they are. */
-export const make: (call: {
+/** A raw call: no ABI, the bytes as they are. Without `to`, a deployment. */
+export const make = (call: {
   readonly to?: Address.Address;
   readonly data?: Hex.Hex;
   readonly value?: bigint;
-}) => Call<Hex.Hex, never> = () => todoSync("Call.make");
+}): Call<Hex.Hex, never> => ({
+  [TypeId]: Internal.variance,
+  fn: undefined,
+  to: call.to,
+  args: [],
+  value: call.value ?? 0n,
+  data: call.data ?? "0x",
+});
 
-/** A stable name for a call: a cache key. Cannot fail. */
-export const key: (call: Call<any, any>) => string = () => todoSync("Call.key");
+/**
+ * A stable name for a call: a cache key. The address, the signature of the
+ * function, the arguments and the value, as text. Nothing is encoded, so it
+ * cannot fail.
+ */
+export const key = (call: Call<any, any>): string =>
+  written([call.to, call.fn?.signature ?? call.data, call.args, call.value]);
 
 /** The call as a transaction carries it. The only place a call is encoded. */
-export const encode: (call: Call<any, any>) => Effect.Effect<Encoded, AbiError> = () =>
-  todo("Call.encode");
+export const encode = (call: Call<any, any>): Effect.Effect<Encoded, AbiError> =>
+  Effect.fromResult(Internal.encode(call));
 
 /** Every read inside `effect` is made at `block`. */
-export const withBlock: (
-  block: BlockId.BlockId,
-) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = () => () =>
-  todo("Call.withBlock");
+export const withBlock =
+  (block: BlockId.BlockId) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.provideService(effect, Block, block);

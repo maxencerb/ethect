@@ -2,16 +2,17 @@
  * Functions as definitions: a name, the types of what it takes and returns,
  * and the errors it can revert with. A definition at an address builds calls.
  */
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import type * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { TypeOf, Values } from "../internal/abi.ts";
 import type { Matching, Named, Unnamed } from "../internal/names.ts";
-import { todo, todoSync } from "../internal/todo.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
+import { define } from "./internal/define.ts";
+import * as Internal from "./internal/function.ts";
 
 export { parse } from "../abi/parse/fn.ts";
 
@@ -37,6 +38,8 @@ export interface Fn<
   /** `0x70a08231` */
   readonly selector: Hex.Hex;
   readonly mutability: M;
+  /** What it is made of: the types of its inputs and outputs, and its errors. Read by the library. */
+  readonly [Internal.TypeId]: Internal.Definition;
   /** The function at a contract: call the result to build a call. */
   readonly at: (
     to: Address.Address,
@@ -80,19 +83,51 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
   M
 >;
 
-export const pure: Definer<"pure"> = () => () => todoSync("Fn.pure");
-export const view: Definer<"view"> = () => () => todoSync("Fn.view");
-export const nonpayable: Definer<"nonpayable"> = () => () => todoSync("Fn.nonpayable");
-export const payable: Definer<"payable"> = () => () => todoSync("Fn.payable");
+/** What a definer is given, whatever the types. */
+interface Written {
+  readonly inputs: ReadonlyArray<Abi.Type<any>>;
+  readonly output?: Abi.Type<any>;
+  readonly outputs?: Abi.Fields | undefined;
+  readonly errors?: ReadonlyArray<Err.Any>;
+}
+
+/** What the function returns: several values by name, the one there is, or nothing. */
+const outputsOf = ({ output, outputs }: Written): Internal.Outputs =>
+  outputs !== undefined
+    ? Internal.several(outputs)
+    : output !== undefined
+      ? Internal.one(output)
+      : Internal.nothing;
+
+const definer = <M extends Mutability>(mutability: M): Definer<M> =>
+  (() => (name: string, written: Written) =>
+    define(mutability, name, {
+      inputs: written.inputs,
+      outputs: outputsOf(written),
+      errors: written.errors ?? [],
+    })) as Definer<M>;
+
+/** Defines a function that reads nothing of the chain. Its calls are effects, as those of a `view`. */
+export const pure: Definer<"pure"> = definer("pure");
+
+/** Defines a function that reads the chain. A call of it is also the effect of reading it. */
+export const view: Definer<"view"> = definer("view");
+
+/** Defines a function that writes. Its calls are sent as transactions. */
+export const nonpayable: Definer<"nonpayable"> = definer("nonpayable");
+
+/** Defines a function that writes and takes ether: its calls take `{ value }` as a last argument. */
+export const payable: Definer<"payable"> = definer("payable");
 
 /** The calldata of a call of the function: its selector, then its arguments. */
-export const encodeInput: <Args extends ReadonlyArray<unknown>>(
+export const encodeInput = <Args extends ReadonlyArray<unknown>>(
   fn: Fn<string, Args, any, any, any>,
   ...args: Args
-) => Effect.Effect<Hex.Hex, AbiError> = () => todo("Fn.encodeInput");
+): Effect.Effect<Hex.Hex, AbiError> => Effect.fromResult(Internal.encodeInput(fn, args));
 
 /** What the function returned, from the bytes a node answered. */
-export const decodeOutput: <A>(
+export const decodeOutput = <A>(
   fn: Fn<string, any, A, any, any>,
   data: Hex.Hex,
-) => Effect.Effect<A, AbiError> = () => todo("Fn.decodeOutput");
+): Effect.Effect<A, AbiError> =>
+  Effect.fromResult(Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError>;

@@ -1,0 +1,257 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Cause, Effect, Schema } from "effect";
+import { decodeErrorResult, encodeErrorResult } from "viem";
+import { Abi, type Address, Call, Err, type Hex, Revert } from "../../src/index.ts";
+import * as CompiledNft from "../fixtures/contracts/Nft.ts";
+import * as CompiledToken from "../fixtures/contracts/Token.ts";
+import * as CompiledVault from "../fixtures/contracts/Vault.ts";
+import {
+  ExceededMaxDeposit,
+  InsufficientAllowance,
+  InsufficientBalance,
+  NonexistentToken,
+  Probe,
+  Token,
+  Vault,
+} from "./definitions.ts";
+import { fieldsOf } from "./logs.ts";
+
+const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
+const VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
+const word = (value: bigint | number) => value.toString(16).padStart(64, "0");
+
+const insufficient = encodeErrorResult({
+  abi: CompiledToken.abi,
+  errorName: "ERC20InsufficientBalance",
+  args: [alice, 0n, 1n],
+});
+
+describe("Err.make", () => {
+  it("gives a class whose instances hold the fields, under its name as their tag", () => {
+    const error = new InsufficientBalance({ sender: alice, balance: 0n, needed: 1n });
+    assert.strictEqual(error._tag, "ERC20InsufficientBalance");
+    assert.strictEqual(error.sender, alice);
+    assert.strictEqual(error.needed, 1n);
+    assert.instanceOf(error, Error);
+    assert.instanceOf(error, InsufficientBalance);
+    assert.strictEqual(error.name, "ERC20InsufficientBalance");
+  });
+
+  it("has a message: the error as Solidity writes it, with its values", () => {
+    assert.strictEqual(
+      new InsufficientBalance({ sender: alice, balance: 0n, needed: 1n }).message,
+      `ERC20InsufficientBalance(sender: ${alice}, balance: 0, needed: 1)`,
+    );
+    class Unauthorized extends Err.make("Unauthorized", {}) {}
+    assert.strictEqual(new Unauthorized({}).message, "Unauthorized()");
+    class Rejected extends Err.make("Rejected", {
+      order: Abi.struct({ maker: Abi.address, amount: Abi.uint256 }),
+      path: Abi.array(Abi.uint24),
+    }) {}
+    assert.strictEqual(
+      new Rejected({ order: { maker: alice, amount: 5n }, path: [100, 500] }).message,
+      `Rejected(order: {"amount":"5","maker":"${alice}"}, path: [100,500])`,
+    );
+  });
+
+  it("takes a field named message as its message", () => {
+    class Refused extends Err.make("Refused", { message: Abi.string, code: Abi.uint8 }) {}
+    const error = new Refused({ message: "not today", code: 3 });
+    assert.strictEqual(error.message, "not today");
+    assert.strictEqual(error.code, 3);
+    assert.include(Cause.pretty(Cause.fail(error)), "not today");
+  });
+
+  it("keeps its tag over a field named _tag, and takes the other names an error has", () => {
+    class Odd extends Err.make("Odd", {
+      _tag: Abi.string,
+      name: Abi.string,
+      cause: Abi.uint8,
+      stack: Abi.uint8,
+    }) {}
+    const error = new Odd({ _tag: "mine", name: "odd", cause: 1, stack: 2 } as never) as {
+      readonly _tag: unknown;
+      readonly name: unknown;
+      readonly cause: unknown;
+      readonly stack: unknown;
+      readonly message: string;
+    };
+    assert.strictEqual(error._tag, "Odd");
+    assert.deepStrictEqual([error.name, error.cause, error.stack], ["odd", 1, 2]);
+    assert.strictEqual(error.message, "Odd(_tag: Odd, name: odd, cause: 1, stack: 2)");
+  });
+
+  it.effect("is a failure that is caught by its tag", () =>
+    Effect.gen(function* () {
+      const failing: Effect.Effect<never, InsufficientBalance | ExceededMaxDeposit> = Effect.fail(
+        new InsufficientBalance({ sender: alice, balance: 0n, needed: 1n }),
+      );
+      const needed = yield* failing.pipe(
+        Effect.catchTag("ERC20InsufficientBalance", (error) => Effect.succeed(error.needed)),
+        Effect.catchTag("ERC4626ExceededMaxDeposit", () => Effect.succeed(0n)),
+      );
+      assert.strictEqual(needed, 1n);
+      // an instance is itself the effect of failing with it
+      const yielded = yield* Effect.flip(
+        Effect.gen(function* () {
+          return yield* new NonexistentToken({ tokenId: 42n });
+        }),
+      );
+      assert.strictEqual(yielded.tokenId, 42n);
+    }),
+  );
+});
+
+describe("Err.decode", () => {
+  it("revert data that starts with the selector of a given error is an instance of it", () => {
+    const error = Err.decode([InsufficientAllowance, InsufficientBalance], insufficient);
+    assert.instanceOf(error, InsufficientBalance);
+    assert.deepStrictEqual(fieldsOf(error), {
+      _tag: "ERC20InsufficientBalance",
+      sender: alice,
+      balance: 0n,
+      needed: 1n,
+    });
+  });
+
+  it("reads what viem reads, for every error of the fixtures", () => {
+    const cases = [
+      [CompiledToken.abi, Token, "ERC20InsufficientAllowance", [alice, 3n, 4n]],
+      [CompiledToken.abi, Token, "ERC20InvalidReceiver", [alice]],
+      [CompiledVault.abi, Vault, "ERC4626ExceededMaxDeposit", [alice, 500n, 100n]],
+      [CompiledNft.abi, { err: { NonexistentToken } }, "ERC721NonexistentToken", [42n]],
+    ] as const;
+    for (const [abi, contract, errorName, args] of cases) {
+      const data = encodeErrorResult({ abi, errorName, args } as never);
+      const decoded = Err.decode(Object.values(contract.err), data) as { readonly _tag: string };
+      const expected = decodeErrorResult({ abi, data });
+      assert.strictEqual(decoded._tag, expected.errorName);
+      const { _tag, ...fields } = fieldsOf(decoded);
+      assert.deepStrictEqual(
+        Object.values(fields),
+        (expected.args as ReadonlyArray<unknown>).map((value) =>
+          typeof value === "string" ? value.toLowerCase() : value,
+        ),
+      );
+    }
+  });
+
+  it("`Error(string)` is a Revert.Reason, with the message", () => {
+    const data = encodeErrorResult({
+      abi: [{ type: "error", name: "Error", inputs: [{ type: "string" }] }],
+      args: ["ERC20: insufficient balance"],
+    });
+    assert.isTrue(data.startsWith("0x08c379a0"));
+    const error = Err.decode([InsufficientBalance], data);
+    assert.instanceOf(error, Revert.Reason);
+    assert.strictEqual(error._tag, "Revert");
+    assert.strictEqual(error.message, "ERC20: insufficient balance");
+  });
+
+  it("`Panic(uint256)` is a Revert.Panic, with the code", () => {
+    const error = Err.decode([], `0x4e487b71${word(0x11)}`);
+    assert.instanceOf(error, Revert.Panic);
+    assert.strictEqual(error.code, 0x11);
+    assert.strictEqual(
+      error.message,
+      "Panic 0x11: an arithmetic operation overflowed or underflowed",
+    );
+  });
+
+  it("anything else is a Revert.Unknown, with the selector and the data", () => {
+    const error = Err.decode([InsufficientAllowance], insufficient);
+    assert.instanceOf(error, Revert.Unknown);
+    assert.strictEqual(error.selector, "0xe450d38c");
+    assert.strictEqual(error.data, insufficient);
+  });
+
+  it("nothing is a Revert.Unknown, and so is data shorter than a selector", () => {
+    for (const data of ["0x", "0x08c379"] as const) {
+      const error = Err.decode([InsufficientBalance], data);
+      assert.instanceOf(error, Revert.Unknown);
+      assert.strictEqual(error.selector, "0x");
+      assert.strictEqual(error.data, data);
+    }
+    assert.strictEqual(Err.decode([], "0x").message, "Reverted without data");
+  });
+
+  it("data that starts with a selector and does not decode is a Revert.Unknown", () => {
+    const cut = insufficient.slice(0, 80) as Hex.Hex;
+    const cases: ReadonlyArray<Hex.Hex> = [
+      cut, // a custom error with a word missing
+      "0x08c379a0", // Error(string) with no string
+      `0x08c379a0${word(64)}`, // Error(string) whose string is past the end
+      `0x4e487b71`, // Panic(uint256) with no code
+      `0x4e487b71${word(2n ** 200n)}`, // a code no number holds
+    ];
+    for (const data of cases) {
+      const error = Err.decode([InsufficientBalance], data);
+      assert.instanceOf(error, Revert.Unknown, data);
+      assert.strictEqual(error.selector, data.slice(0, 10));
+      assert.strictEqual(error.data, data);
+    }
+  });
+
+  it("never throws: on what is not hex, on a class that is no error, on an error that is none", () => {
+    const notHex = Err.decode([InsufficientBalance], "0xnot hex" as Hex.Hex);
+    assert.instanceOf(notHex, Revert.Unknown);
+    assert.strictEqual(notHex.selector, "0x");
+    class Plain {}
+    assert.instanceOf(
+      Err.decode([Plain, Date, InsufficientBalance], insufficient),
+      InsufficientBalance,
+    );
+    // an error whose field is no Solidity type has a selector, and decodes nothing
+    class Broken extends Err.make("Broken", { text: Schema.String as never as Abi.Type<string> }) {}
+    const broken = Err.decode([Broken], "0x12345678");
+    assert.instanceOf(broken, Revert.Unknown);
+    // an uppercase selector is the same selector
+    const upper = `0x${insufficient.slice(2).toUpperCase()}` as Hex.Hex;
+    assert.instanceOf(Err.decode([InsufficientBalance], upper), InsufficientBalance);
+  });
+
+  it("gives the first of two errors that have the selector", () => {
+    class Twin extends Err.make("ERC20InsufficientBalance", {
+      account: Abi.address,
+      has: Abi.uint256,
+      wants: Abi.uint256,
+    }) {}
+    assert.instanceOf(Err.decode([Twin, InsufficientBalance], insufficient), Twin);
+    assert.instanceOf(Err.decode([InsufficientBalance, Twin], insufficient), InsufficientBalance);
+  });
+});
+
+describe("Err.of", () => {
+  it("gives the errors the functions of the calls declare, each once", () => {
+    const token = Token.at(VAULT);
+    const vault = Vault.at(VAULT);
+    const calls = [token.approve(VAULT, 1n), vault.deposit(1n, alice), token.transfer(alice, 1n)];
+    const errors = Err.of(calls);
+    // those of the token, then those the vault adds to them
+    assert.deepStrictEqual(
+      errors,
+      [...Object.values(Token.err), ...Object.values(Vault.err)].filter(
+        (error, index, all) => all.indexOf(error) === index,
+      ),
+    );
+    assert.strictEqual(new Set(errors).size, errors.length);
+  });
+
+  it("gives none for a raw call, and for a function that declares none", () => {
+    assert.deepStrictEqual(Err.of([Call.make({ to: VAULT, value: 1n })]), []);
+    assert.deepStrictEqual(Err.of([Probe.fn.set.at(VAULT)(1n)]), [Probe.err.Failed]);
+    assert.deepStrictEqual(Err.of([]), []);
+  });
+
+  it("gives what Err.decode takes, to read a revert of one of the calls", () => {
+    const errors = Err.of([Vault.at(VAULT).deposit(1n, alice)]);
+    const data = encodeErrorResult({
+      abi: CompiledVault.abi,
+      errorName: "ERC4626ExceededMaxDeposit",
+      args: [alice, 500n, 100n],
+    });
+    const error = Err.decode(errors, data);
+    assert.instanceOf(error, ExceededMaxDeposit);
+    assert.strictEqual(error._tag === "ERC4626ExceededMaxDeposit" && error.max, 100n);
+  });
+});
