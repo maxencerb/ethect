@@ -72,17 +72,32 @@ export const sidebar = [
   {
     label: "Fn",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/fn" }],
+    items: [
+      { label: "Overview", slug: "reference/fn" },
+      { label: "view, pure, nonpayable, payable", slug: "reference/fn/view" },
+      { label: "at", slug: "reference/fn/at" },
+      { label: "encodeInput", slug: "reference/fn/encode-input" },
+      { label: "decodeOutput", slug: "reference/fn/decode-output" },
+    ],
   },
   {
     label: "Err",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/err" }],
+    items: [
+      { label: "Overview", slug: "reference/err" },
+      { label: "make", slug: "reference/err/make" },
+      { label: "decode", slug: "reference/err/decode" },
+      { label: "of", slug: "reference/err/of" },
+    ],
   },
   {
     label: "Ev",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/ev" }],
+    items: [
+      { label: "Overview", slug: "reference/ev" },
+      { label: "make", slug: "reference/ev/make" },
+      { label: "decode", slug: "reference/ev/decode" },
+    ],
   },
   {
     label: "Revert",
@@ -97,20 +112,40 @@ export const sidebar = [
   {
     label: "Call",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/call" }],
+    items: [
+      { label: "Overview", slug: "reference/call" },
+      { label: "read", slug: "reference/call/read" },
+      { label: "make", slug: "reference/call/make" },
+      { label: "encode", slug: "reference/call/encode" },
+      { label: "key", slug: "reference/call/key" },
+      { label: "withBlock", slug: "reference/call/with-block" },
+      { label: "Reader", slug: "reference/call/reader" },
+    ],
   },
   {
     label: "Tx",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/tx" }],
+    items: [
+      { label: "Overview", slug: "reference/tx" },
+      { label: "Broadcast", slug: "reference/tx/broadcast" },
+    ],
   },
   {
     label: "Signer",
     collapsed: true,
     items: [
       { label: "Overview", slug: "reference/signer" },
+      { label: "privateKey", slug: "reference/signer/private-key" },
+      { label: "fromSign", slug: "reference/signer/from-sign" },
+      { label: "make", slug: "reference/signer/make" },
+      { label: "all", slug: "reference/signer/all" },
       { label: "wallet", slug: "reference/signer/wallet" },
       { label: "connected", slug: "reference/signer/connected" },
+      { label: "Nonces", slug: "reference/signer/nonces" },
+      { label: "accounts", slug: "reference/signer/accounts" },
+      { label: "signMessage", slug: "reference/signer/sign-message" },
+      { label: "signTypedData", slug: "reference/signer/sign-typed-data" },
+      { label: "signTransaction", slug: "reference/signer/sign-transaction" },
     ],
   },
   {

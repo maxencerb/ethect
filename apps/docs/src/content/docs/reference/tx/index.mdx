@@ -19,7 +19,7 @@ import { Tx } from "@ethect/core";
 | `Tx.submit(step, options?)` | function | One signature: a step, or calls to sign as one. Hands them to the network and does not wait. |
 | `Tx.wait(pending, options?)` | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
 | `Tx.simulate(calls, options?)` | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
-| `Tx.Broadcast` | reference | How signed bytes reach the network. |
+| [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | `Tx.Reverted` | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. |
 | `Tx.Dropped` | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
 | `Tx.Unsupported` | error | The signer cannot do what was asked. `reason` says what. |

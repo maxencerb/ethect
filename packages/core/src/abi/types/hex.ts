@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { laidOut, word } from "../codec/layout.ts";
-import type { Layout, Type } from "../Type.ts";
+import { type Layout, type Reference, reference, type Type } from "../Type.ts";
 
 /** Hex whose digits match `digits`, a pattern written for lowercase. */
 const matching = (layout: Layout, digits: string, expected: string, flags: "" | "i") =>
@@ -27,11 +27,13 @@ export const address: Type<Address.Address> = matching(
 ).pipe(Schema.brand("Address"));
 
 /** `bytes`: any number of whole bytes. */
-export const bytes: Type<Hex.Hex> = matching(
-  { kind: "bytes", signature: "bytes", dynamic: true, headSize: 32 },
-  "(?:[0-9a-f]{2})*",
-  "hex of whole bytes",
-  "i",
+export const bytes: Reference<Hex.Hex> = reference(
+  matching(
+    { kind: "bytes", signature: "bytes", dynamic: true, headSize: 32 },
+    "(?:[0-9a-f]{2})*",
+    "hex of whole bytes",
+    "i",
+  ),
 );
 
 /** `bytesN`: exactly `size` bytes. */

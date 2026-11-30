@@ -45,12 +45,13 @@ const program = Effect.gen(function* () {
 | [`Abi.tuple(items)`](/reference/abi/tuple/) | function | Unnamed components, as a readonly tuple. |
 | [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
 | [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
-| [`Abi.indexed(type)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. |
+| [`Abi.indexed(type, stored?)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. A reference type is stored as its hash. |
 | [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | `Abi.parse(signatures)` | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | `Abi.fromJson(abi)` | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
 | `Abi.Type<T>` | type | A Solidity type whose values are a `T` in TypeScript. |
+| [`Abi.Reference<T>`](#reference-types) | type | A type that says it is a reference type: a `string`, `bytes`, an array, a tuple or a struct. |
 | `Abi.Indexed<T>` | type | A type marked with `Abi.indexed`. |
 | `Abi.Fields` | type | Types by name: the fields of a struct, an event or an error. |
 
@@ -78,6 +79,25 @@ import { Abi } from "@ethect/core";
 const isFee = Schema.is(Abi.uint24); // a whole number from 0 to 16777215
 const Pool = Schema.Struct({ name: Schema.String, fee: Abi.uint24 });
 ```
+
+## Reference types
+
+A `string`, `bytes`, an array, a tuple and a struct are what Solidity calls reference types.
+`Abi` gives its own as an `Abi.Reference<T>`: an `Abi.Type<T>` that also has `reference: true`.
+It goes wherever a type goes.
+
+| `Abi` gives | As |
+| --- | --- |
+| `address`, `bool`, `uintN`, `intN`, `bytesN` | `Abi.Type<T>` |
+| `string`, `bytes`, `array(…)`, `tuple(…)`, `struct(…)`, `Class(…)(…)` | `Abi.Reference<T>` |
+
+It matters in one place. A topic of a log is one word, which holds no such value: an
+[indexed field](/reference/abi/indexed/) of a reference type is the hash of its value, and
+its type says so.
+
+A transformation of a type is a new type. It is laid out as the type it is built on, and it
+does not have the mark: `Abi.string.pipe(Schema.brand("Label"))` is an `Abi.Type` and no
+longer an `Abi.Reference`.
 
 ## Custom types
 

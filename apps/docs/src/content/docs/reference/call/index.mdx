@@ -4,34 +4,74 @@ description: A call is a message to a contract, as a plain value. A call of a vi
 ---
 
 A call is a message to a contract, as a plain value: building one does nothing. A call of a
-view function is also the effect of reading it. Reads made together share one request, and any
-call can be sent as a transaction with [`Tx`](/reference/tx/).
+view function is also the effect of reading it, and any call can be sent as a transaction with
+[`Tx`](/reference/tx/).
 
-```ts
-import { Call } from "@ethect/core";
+```ts {13,15,17}
+import { Effect } from "effect";
+import { Abi, Address, Call, Fn, type _ } from "@ethect/core";
+
+const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
+  inputs: [Abi.address],
+  output: Abi.uint256,
+});
+
+const program = Effect.gen(function* () {
+  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  // a call: the function, the address, the arguments. Nothing is encoded or sent
+  const call = balanceOf.at(usdc)(user);
+  // a call of a view is the effect of reading it
+  const balance = yield* call;
+  // the same, with options
+  const before = yield* Call.read(call, { block: 19_000_000n });
+  return balance - before;
+});
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `Call.read(call, options?)` | function | Reads a call: what its function returns, or the error it reverts with. |
+| [`Call.read(call, options?)`](/reference/call/read/) | function | Reads a call: what its function returns, or the error it reverts with. |
 | `Call.all(calls, options?)` | function | Reads several calls together, at one block: a tuple or a record of them. |
-| `Call.make(call)` | function | A raw call: no ABI, the bytes as they are. Without `to`, a deployment. |
-| `Call.encode(call)` | function | The call as a transaction carries it. The only place a call is encoded. |
-| `Call.key(call)` | function | A stable name for a call: a cache key. It cannot fail. |
-| `Call.withBlock(block)` | function | Makes every read inside an effect at one block. |
+| [`Call.make(call)`](/reference/call/make/) | function | A raw call: no ABI, the bytes as they are. Without `to`, a deployment. |
+| [`Call.encode(call)`](/reference/call/encode/) | function | The call as a transaction carries it. The only place a call is encoded. |
+| [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call: a cache key. It cannot fail. |
+| [`Call.withBlock(block)`](/reference/call/with-block/) | function | Makes every read inside an effect at one block. |
 | `Call.batching(options)` | function | A layer that tunes how reads are merged into multicalls, or turns it off with `false`. |
 | `Call.blockNumber`, `Call.timestamp`, `Call.chainId`, `Call.baseFee`, `Call.gasLimit` | call | The state of the chain, as calls to read beside others. |
 | `Call.balance(account)`, `Call.blockHash(block)` | function | The same, for an account and for a block. |
-| `Call.Reader` | reference | What runs `eth_call`s. Replace it to change how reads reach the node. |
-| `Call.direct` | reader | One `eth_call` per read. |
+| [`Call.Reader`](/reference/call/reader/) | reference | What runs `eth_call`s. Replace it to change how reads reach the node. |
+| [`Call.direct`](/reference/call/reader/#direct) | reader | One `eth_call` per read. |
 | `Call.TypeId` | constant | The key under which a call holds what reading it gives and fails with. |
-| `Call.Call<A, E>` | type | A call: `fn`, `to`, `args`, `value`, and `data` for a raw call. |
+| [`Call.Call<A, E>`](#what-a-call-holds) | type | A call: `fn`, `to`, `args`, `value`, and `data` for a raw call. |
 | `Call.View<A, E>` | type | A call of a view or pure function: also an `Effect`. |
 | `Call.Encoded` | type | A call as a transaction carries it: `to`, `data`, `value`. |
 | `Call.ReadOptions` | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`. |
 | `Call.Error` | type | What any read can fail with, beyond the errors its function declares. |
-| `Call.Request` | type | One read as a reader gets it: encoded, with its block decided. |
+| [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
 | `Call.Batching` | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
+
+## What a call holds
+
+A call is built by [`fn.at(address)(...args)`](/reference/fn/at/), or by
+[`Call.make`](/reference/call/make/) for raw bytes. It is plain data.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `fn` | `Fn.Any \| undefined` | the function called. Absent for a raw call |
+| `to` | `Address.Address \| undefined` | the address called. Absent for a deployment |
+| `args` | `ReadonlyArray<unknown>` | the arguments, as they were given. Not encoded |
+| `value` | `bigint` | the ether the call carries, in wei |
+| `data` | `Hex.Hex`, optional | the bytes of a raw call |
+
+| Built from | The call is | You can |
+| --- | --- | --- |
+| a `view` or a `pure` function | a `Call.View<A, E>`: also an `Effect` | read it, by running it or with `Call.read` |
+| a `nonpayable` or a `payable` function | a `Call.Call<A, E>` | send it with [`Tx`](/reference/tx/) |
+| [`Call.make`](/reference/call/make/) | a `Call.Call<Hex, never>` | send it with `Tx` |
+
+`A` is what the function returns, and `E` the errors it declares. Any call can be
+[encoded](/reference/call/encode/) and [named](/reference/call/key/).
 
 ## What a read fails with
 

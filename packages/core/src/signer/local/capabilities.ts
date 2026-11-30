@@ -1,11 +1,41 @@
-import type { Effect } from "effect";
-import { todo } from "../../internal/todo.ts";
+import { Effect } from "effect";
+import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
-import type { SignerError } from "../errors.ts";
-import type { Capabilities, Signer } from "../service.ts";
+import type { Error, Transport } from "../../transport/service.ts";
+import { SignerError } from "../errors.ts";
+import { type Capabilities, Signer } from "../service.ts";
+import { sender } from "./sender.ts";
 
-/** What the signer can do for an account on a chain. Default: its first account. */
-export const capabilities: (options?: {
-  readonly from?: Address.Address;
-  readonly chainId?: number;
-}) => Effect.Effect<Capabilities, SignerError, Signer> = () => todo("Signer.capabilities");
+/** A node that could not say its chain, as the failure of what was asked of the signer. */
+const unreachable = (error: Error) =>
+  error._tag === "RpcError"
+    ? new SignerError({ reason: "Unknown", message: error.message, cause: error })
+    : new SignerError({ reason: "Disconnected", message: error.message });
+
+/** The chain of the transport in context. */
+const chain = Effect.mapError(transportChainId, unreachable);
+
+/**
+ * What the signer can do for an account on a chain. Default: its first account.
+ *
+ * With a `chainId` it needs a signer and nothing else. Without one, the chain
+ * is the one of the transport in context, which it then needs.
+ */
+export const capabilities: {
+  (options: {
+    readonly chainId: number;
+    readonly from?: Address.Address;
+  }): Effect.Effect<Capabilities, SignerError, Signer>;
+  (options?: {
+    readonly from?: Address.Address;
+  }): Effect.Effect<Capabilities, SignerError, Signer | Transport>;
+} = (
+  options?: { readonly chainId?: number; readonly from?: Address.Address },
+  // the transport is needed by the second form alone, which its signature says
+): Effect.Effect<Capabilities, SignerError, any> =>
+  Signer.use((signer) =>
+    Effect.gen(function* () {
+      const from = yield* sender(signer, options?.from);
+      return yield* signer.capabilities(from, options?.chainId ?? (yield* chain));
+    }),
+  );

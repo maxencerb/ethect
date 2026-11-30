@@ -2,11 +2,12 @@
  * A contract: its functions, events and errors under one name, and its
  * functions bound to an address.
  */
-import { todoSync } from "../internal/todo.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Err from "./Err.ts";
 import type * as Ev from "./Ev.ts";
 import type * as Fn from "./Fn.ts";
+import { withErrors } from "./internal/define.ts";
+import { definitionOf as eventOf } from "./internal/event.ts";
 
 /** The functions at an address: each one builds calls. */
 export type Bound<Fns> = {
@@ -24,6 +25,19 @@ export type Errors<D> = {
   readonly [K in keyof D as D[K] extends Fn.Any | Ev.Any ? never : K]: D[K];
 };
 
+/** Functions whose calls can also fail with `E`: the errors of the contract they are reached through. */
+type Failing<Fns, E> = {
+  readonly [K in keyof Fns]: Fns[K] extends Fn.Fn<
+    infer Name,
+    infer Args,
+    infer A,
+    infer Own,
+    infer M
+  >
+    ? Fn.Fn<Name, Args, A, Own | E, M>
+    : Fns[K];
+};
+
 /** A contract's definitions, sorted by what they are. */
 export interface Contract<Fns, Evs = {}, Errs = {}> {
   /** The functions, unbound. An overloaded name takes each of its argument lists. */
@@ -35,7 +49,48 @@ export interface Contract<Fns, Evs = {}, Errs = {}> {
   readonly at: (to: Address.Address) => Bound<Fns>;
 }
 
-/** Functions, events and errors, in one record. */
-export const make: <const D extends Readonly<Record<string, Fn.Any | Ev.Any | Err.Any>>>(
+type Definitions = Readonly<Record<string, Fn.Any | Ev.Any | Err.Any>>;
+
+/** The definitions of one kind, under their names. */
+const only = <Kind extends Fn.Any | Ev.Any | Err.Any>(
+  definitions: Definitions,
+  is: (definition: Definitions[string]) => definition is Kind,
+): Readonly<Record<string, Kind>> =>
+  Object.fromEntries(Object.entries(definitions).filter((entry) => is(entry[1]))) as never;
+
+// A function is an object. An event and an error are classes: an event is the one `Ev.make` built.
+const isFunction = (definition: Definitions[string]): definition is Fn.Any =>
+  typeof definition !== "function";
+const isEvent = (definition: Definitions[string]): definition is Ev.Any =>
+  eventOf(definition) !== undefined;
+const isError = (definition: Definitions[string]): definition is Err.Any =>
+  !isFunction(definition) && !isEvent(definition);
+
+/**
+ * Functions, events and errors, in one record. Each entry is sorted by what it
+ * is, and the errors of the contract are failures of every function reached
+ * through it.
+ */
+export const make = <const D extends Definitions>(
   definitions: D,
-) => Contract<Functions<D>, Events<D>, Errors<D>> = () => todoSync("Contract.make");
+): Contract<
+  Failing<Functions<D>, InstanceType<Extract<Errors<D>[keyof Errors<D>], Err.Any>>>,
+  Events<D>,
+  Errors<D>
+> => {
+  const err = only(definitions, isError);
+  const errors = Object.values(err);
+  const fn = Object.fromEntries(
+    Object.entries(only(definitions, isFunction)).map(([name, one]) => [
+      name,
+      withErrors(one, errors),
+    ]),
+  );
+  return {
+    fn,
+    ev: only(definitions, isEvent),
+    err,
+    at: (to: Address.Address) =>
+      Object.fromEntries(Object.entries(fn).map(([name, one]) => [name, one.at(to)])),
+  } as never;
+};
