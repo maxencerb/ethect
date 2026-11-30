@@ -1,0 +1,286 @@
+/**
+ * The connection of an app: one state, and the wallet behind it.
+ *
+ * ```text
+ * connect(wallet)         state → connecting
+ *                         the wallet's provider, eth_requestAccounts, eth_chainId
+ *                           accounts → connected. Its events are listened to, the wallet before is let go
+ *                           a refusal, a failure, no account → the state it had
+ *                         a second connect while one runs: the first is interrupted
+ *
+ * accountsChanged(list)   the accounts. An empty list → disconnected
+ * chainChanged(id)        the chain
+ * disconnect              → disconnected
+ *
+ * reconnect               only while `reconnecting`
+ *                         waits for the remembered wallet among `Wallets`, then eth_accounts, eth_chainId
+ *                           accounts → connected. None, or no such wallet in time → disconnected
+ *
+ * disconnect              the wallet is let go, state → disconnected
+ * ```
+ */
+import {
+  Array as Arr,
+  Deferred,
+  type Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FiberHandle,
+  Layer,
+  Option,
+  Schema,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import type * as Chain from "../../chain/Chain.ts";
+import * as Wallet from "../../rpc/namespaces/Wallet.ts";
+import { type Rejected, SignerError } from "../../signer/errors.ts";
+import { listen } from "../../signer/wallet/link.ts";
+import type * as Eip1193 from "../../transport/Eip1193.ts";
+import { type Wallet as Listed, Wallets } from "../service.ts";
+import { Connection, type Session } from "./service.ts";
+import {
+  type Connected,
+  type Connecting,
+  type Disconnected,
+  disconnected,
+  type Reconnecting,
+  remembered,
+  type State,
+} from "./state.ts";
+import { connection, over, switchTo } from "./wallet.ts";
+
+/** A session as the layer that opened it holds it: it is the one to close its scope. */
+interface Open extends Session {
+  readonly scope: Scope.Closeable;
+}
+
+/** What the layer keeps. The state an app sees is `asking`, or else `settled`. */
+interface Kept {
+  /** What the wallet last said, or what storage held. */
+  readonly settled: Disconnected | Reconnecting | Connected;
+  /** The wallet being asked to connect, shown until it answers. */
+  readonly asking?: Connecting | undefined;
+  /** The wallet `settled` is connected to. */
+  readonly session?: Open | undefined;
+}
+
+const shown = (kept: Kept): State => kept.asking ?? kept.settled;
+
+// An event carries what the request of the same name answers.
+const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
+const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
+
+/** `initial` is what storage held: a cookie on a server, the same cookie on the client. */
+export const layer = (
+  options: {
+    readonly initial?: State;
+    /** How long `reconnect` waits for the remembered wallet to show up. Default 2 seconds. */
+    readonly reconnectTimeout?: Duration.Input;
+  } = {},
+): Layer.Layer<Connection, never, Wallets> =>
+  Layer.effect(Connection)(
+    Effect.gen(function* () {
+      const wallets = yield* Wallets;
+      const scope = yield* Effect.scope;
+      const kept = yield* SubscriptionRef.make<Kept>({
+        settled: remembered(options.initial ?? disconnected),
+      });
+      const change = (to: (now: Kept) => Kept) => SubscriptionRef.update(kept, to);
+      const get = Effect.map(SubscriptionRef.get(kept), shown);
+
+      // --- the connected wallet -------------------------------------------------
+
+      /** The wallet of a session says something of itself. It is heard while it is the connected one. */
+      const says = (session: Open, to: (connected: Connected) => Connected) =>
+        change((now) =>
+          now.session === session && now.settled.status === "connected"
+            ? { ...now, settled: to(now.settled) }
+            : now,
+        );
+
+      /** The wallet of a session is gone: nothing listens to it any more. */
+      const leave = (session: Open) =>
+        Effect.andThen(
+          change((now) =>
+            now.session === session ? { settled: disconnected, asking: now.asking } : now,
+          ),
+          Scope.close(session.scope, Exit.void),
+        );
+
+      // Called by the wallet, outside of any fiber: the state has changed when a listener
+      // returns. A payload that does not read says nothing.
+      const hear = (session: Open) =>
+        listen(session.provider, {
+          accountsChanged: (payload) =>
+            void Effect.runFork(
+              Option.match(accountsOf(payload), {
+                onNone: () => Effect.void,
+                onSome: (accounts) =>
+                  Arr.isReadonlyArrayNonEmpty(accounts)
+                    ? says(session, (connected) => ({ ...connected, accounts }))
+                    : leave(session),
+              }),
+            ),
+          chainChanged: (payload) =>
+            void Effect.runFork(
+              Option.match(chainOf(payload), {
+                onNone: () => Effect.void,
+                onSome: (chainId) => says(session, (connected) => ({ ...connected, chainId })),
+              }),
+            ),
+          disconnect: () => void Effect.runFork(leave(session)),
+        });
+
+      /**
+       * Connects a wallet that gave its accounts, in place of the one before, and says whether
+       * it did: not when `still` no longer holds, since what asked for it was overtaken.
+       */
+      const open = (
+        provider: Eip1193.Provider,
+        connected: Connected,
+        still: (now: Kept) => boolean,
+      ) =>
+        Effect.gen(function* () {
+          const session: Open = { provider, scope: yield* Scope.fork(scope) };
+          yield* Scope.provide(hear(session), session.scope);
+          const replaced = yield* SubscriptionRef.modify(kept, (now) =>
+            still(now) ? [now.session, { ...now, settled: connected, session }] : [session, now],
+          );
+          if (replaced !== undefined) yield* Scope.close(replaced.scope, Exit.void);
+          return replaced !== session;
+        }).pipe(Effect.uninterruptible);
+
+      // --- connect ----------------------------------------------------------------
+
+      /** The wallet being asked. A new one takes its place: one prompt is waited for at a time. */
+      const attempts = yield* FiberHandle.make<Connected, Rejected | SignerError>();
+
+      const attempt = (wallet: Listed) => {
+        const asking: Connecting = { status: "connecting", wallet: wallet.id };
+        return Effect.acquireUseRelease(
+          change((now) => ({ ...now, asking })),
+          () =>
+            Effect.gen(function* () {
+              const provider = yield* wallet.provider;
+              const connected = yield* over(provider)(
+                connection(wallet.id, Wallet.requestAccounts()),
+              );
+              const opened = yield* open(provider, connected, (now) => now.asking === asking);
+              // Overtaken by another wallet: as interrupted, which it is about to be.
+              return opened ? connected : yield* Effect.interrupt;
+            }),
+          // It answered, or was given up: the state it had, unless another wallet is asked by now.
+          () => change((now) => (now.asking === asking ? { ...now, asking: undefined } : now)),
+        );
+      };
+
+      const connect = (wallet: Listed) =>
+        Effect.flatMap(FiberHandle.run(attempts, attempt(wallet)), (asked) =>
+          Effect.onInterrupt(Fiber.join(asked), () => Fiber.interrupt(asked)),
+        );
+
+      // --- reconnect --------------------------------------------------------------
+
+      /** The remembered wallet, once the page has it: wallets announce themselves one by one. */
+      const awaited = (id: string) =>
+        wallets.changes.pipe(
+          Stream.flattenIterable,
+          Stream.filter((wallet) => wallet.id === id),
+          Stream.runHead,
+          Effect.timeoutOption(options.reconnectTimeout ?? "2 seconds"),
+          Effect.map(Option.flatten),
+        );
+
+      const confirm = (from: Reconnecting) =>
+        Effect.gen(function* () {
+          const wallet = yield* Effect.flatMap(awaited(from.wallet), Effect.fromOption);
+          const provider = yield* wallet.provider;
+          const connected = yield* over(provider)(connection(wallet.id, Wallet.accounts()));
+          yield* open(provider, connected, (now) => now.settled === from);
+        }).pipe(
+          // No such wallet in time, or one that gives no account: there is nothing to confirm.
+          Effect.catch(() =>
+            change((now) => (now.settled === from ? { ...now, settled: disconnected } : now)),
+          ),
+          Effect.andThen(get),
+        );
+
+      /** The reconnection that runs, for whoever waits for it. */
+      let running: Effect.Effect<State> | undefined;
+
+      const reconnect = Effect.suspend(() => {
+        const from = shown(SubscriptionRef.getUnsafe(kept));
+        if (from.status !== "reconnecting") return Effect.succeed(from);
+        if (running !== undefined) return running;
+        const ended = Deferred.makeUnsafe<State>();
+        running = Deferred.await(ended);
+        // It is no caller's own: one who gives up takes it from nobody who waits for it.
+        return confirm(from).pipe(
+          Effect.onExit((exit) => {
+            running = undefined;
+            return Deferred.done(ended, exit);
+          }),
+          Effect.forkIn(scope),
+          Effect.andThen(Deferred.await(ended)),
+        );
+      });
+
+      // --- the rest -----------------------------------------------------------------
+
+      const disconnect = Effect.gen(function* () {
+        yield* FiberHandle.clear(attempts);
+        const before = yield* SubscriptionRef.getAndSet(kept, { settled: disconnected });
+        if (before.session !== undefined) yield* Scope.close(before.session.scope, Exit.void);
+      }).pipe(Effect.uninterruptible);
+
+      /** The wallet to sign with: the connected one, once a reconnection that runs has ended. */
+      const current: Effect.Effect<Open, SignerError> = Effect.suspend(() => {
+        const now = SubscriptionRef.getUnsafe(kept);
+        const state = shown(now);
+        if (state.status === "connected" && now.session !== undefined) {
+          return Effect.succeed(now.session);
+        }
+        // Then as the reconnection ended.
+        if (state.status === "reconnecting" && running !== undefined) {
+          return Effect.andThen(running, current);
+        }
+        return Effect.fail(
+          new SignerError({
+            reason: "Disconnected",
+            message:
+              state.status === "reconnecting"
+                ? `No wallet is connected: the connection to ${state.wallet} is not confirmed, which Connection.reconnect does`
+                : "No wallet is connected",
+          }),
+        );
+      });
+
+      const switchChain = (chain: number | Chain.Chain) =>
+        Effect.gen(function* () {
+          const wallet = yield* current;
+          const asked = typeof chain === "number" ? chain : chain.id;
+          const chainId = yield* over(wallet.provider)(switchTo(chain));
+          // Not every wallet says `chainChanged`: the state has what the wallet answered.
+          yield* says(wallet, (connected) => ({ ...connected, chainId }));
+          if (chainId !== asked) {
+            return yield* new SignerError({
+              reason: "ChainMismatch",
+              message: `The wallet said it switched to chain ${asked}, and it is on chain ${chainId}`,
+            });
+          }
+        });
+
+      return {
+        get,
+        changes: SubscriptionRef.changes(kept).pipe(Stream.map(shown), Stream.changes),
+        connect,
+        reconnect,
+        disconnect,
+        switchChain,
+        session: current,
+      };
+    }),
+  );
