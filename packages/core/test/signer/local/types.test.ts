@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Context, Effect, type Layer, Redacted } from "effect";
+import { type Context, Effect, Layer, Redacted } from "effect";
 import type * as Transaction from "../../../src/crypto/Transaction.ts";
 import {
   type AbiError,
@@ -12,12 +12,19 @@ import {
   Tx,
 } from "../../../src/index.ts";
 
-declare const key: Redacted.Redacted<string>;
-declare const call: Call.Call<unknown, never>;
-declare const account: Signer.Account;
-declare const remote: Layer.Layer<Signer.Signer, "down", Transport.Transport>;
+// Values that are never read: the layers and the effects built from them are never run.
+const key = Redacted.make("never read");
+const never = () => Effect.die("never asked");
+const account: Signer.Account = {
+  address: Address.zero,
+  signTransaction: never,
+  signMessage: never,
+  signTypedData: never,
+};
+const call = {} as Call.Call<unknown, never>;
+const remote = Layer.empty as unknown as Layer.Layer<Signer.Signer, "down", Transport.Transport>;
 
-// The assertions are checked by `vp check`: nothing built here is ever run.
+// The assertions are checked by `vp check`.
 describe("types of the local signers", () => {
   it("a key is a secret, and its layer can fail to be built", () => {
     expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<Layer.Layer<Signer.Signer, Signer.Error>>();

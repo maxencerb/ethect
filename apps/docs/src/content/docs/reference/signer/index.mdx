@@ -14,29 +14,29 @@ import { Signer } from "@ethect/core";
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `Signer.privateKey(key, options?)` | layer | A local key. Always a `Redacted`: a plain string does not compile. |
-| `Signer.fromSign(account, options?)` | layer | Anything that signs a digest: a KMS, an HSM. |
-| `Signer.make(account, options?)` | layer | An account that signs transactions, messages and typed data itself. |
-| `Signer.all(...signers)` | layer | Several signers as one: `from` picks the account. |
+| [`Signer.privateKey(key, options?)`](/reference/signer/private-key/) | layer | A local key. Always a `Redacted`: a plain string does not compile. |
+| [`Signer.fromSign(account, options?)`](/reference/signer/from-sign/) | layer | Anything that signs a digest: a KMS, an HSM. |
+| [`Signer.make(account, options?)`](/reference/signer/make/) | layer | An account that signs transactions, messages and typed data itself. |
+| [`Signer.all(...signers)`](/reference/signer/all/) | layer | Several signers as one: `from` picks the account. |
 | `Signer.wallet(provider, options?)` | layer | An EIP-1193 wallet. |
 | `Signer.connected(options?)` | layer | The wallet the app is connected to, whichever it is at the time. |
-| `Signer.accounts` | effect | The accounts the signer holds. |
-| `Signer.address` | effect | The first of them: the sender when no `from` is given. |
-| `Signer.capabilities(options?)` | function | What the signer can do for an account on a chain. |
-| `Signer.signMessage(message, options?)` | function | Signs a message, and sends nothing. |
-| `Signer.signTypedData(data, options?)` | function | Signs EIP-712 typed data. |
-| `Signer.signTransaction(call, options?)` | function | Signs a call as a transaction, and sends nothing. |
-| `Signer.Nonces` | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
+| [`Signer.accounts`](/reference/signer/accounts/) | effect | The accounts the signer holds. |
+| [`Signer.address`](/reference/signer/accounts/#address) | effect | The first of them: the sender when no `from` is given. |
+| [`Signer.capabilities(options?)`](/reference/signer/accounts/#capabilities) | function | What the signer can do for an account on a chain. |
+| [`Signer.signMessage(message, options?)`](/reference/signer/sign-message/) | function | Signs a message, and sends nothing. |
+| [`Signer.signTypedData(data, options?)`](/reference/signer/sign-typed-data/) | function | Signs EIP-712 typed data. |
+| [`Signer.signTransaction(call, options?)`](/reference/signer/sign-transaction/) | function | Signs a call as a transaction, and sends nothing. |
+| [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
 | `Signer.Signer` | service | What every signer provides. |
 | `Signer.Error` | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
 | `Signer.Rejected` | error | The user refused what the wallet asked: to connect, to sign, to switch chain. |
 | `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
 | `Signer.Capabilities` | type | `atomic`, `unattended`, and `all` that a wallet reports. |
 | `Signer.TypedData` | type | EIP-712 typed data: `domain`, `types`, `primaryType`, `message`. |
-| `Signer.Signed` | type | A transaction that is signed and not sent: `raw`, `hash`, `nonce`, `from`, `chainId`. |
-| `Signer.Account` | type | What `Signer.make` takes: an `address` and the three functions that sign. |
-| `Signer.Unsigned` | type | A transaction with every field decided, as an `Account` signs it. |
-| `Signer.LocalOptions` | type | The options of a signer that signs here: `nonces`. |
+| [`Signer.Signed`](/reference/signer/sign-transaction/#signed) | type | A transaction that is signed and not sent: `raw`, `hash`, `nonce`, `from`, `chainId`. |
+| [`Signer.Account`](/reference/signer/make/#account) | type | What `Signer.make` takes: an `address` and the three functions that sign. |
+| [`Signer.Unsigned`](/reference/signer/make/#unsigned) | type | A transaction with every field decided, as an `Account` signs it. |
+| [`Signer.LocalOptions`](/reference/signer/nonces/#localoptions) | type | The options of a signer that signs here: `nonces`. |
 
 ## The service
 

@@ -221,6 +221,32 @@ anvil("the nonces of a local signer", (it) => {
   );
 });
 
+anvil("Tx.Broadcast", (it) => {
+  it.effect("given as a layer: the bytes go where it says, and the rest to the node", () =>
+    Effect.gen(function* () {
+      const other = yield* AnvilNode.make();
+      const relay = Transport.http(other.httpUrl).pipe(Layer.provide(FetchHttpClient.layer));
+      const ViaRelay = Layer.effect(Tx.Broadcast)(
+        Effect.map(Layer.build(relay), (context) => ({
+          send: (raw: Hex.Hex) => Effect.provide(toNode(raw), context),
+        })),
+      );
+      const counter = Counting.make();
+      const pending = yield* sent(alice.address, [pay(bob.address)]).pipe(
+        Effect.provide(ViaRelay),
+        counter.provide,
+      );
+      // the node of the program was asked everything but to take the transaction
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 1);
+      assert.strictEqual(yield* mined(alice.address), 0);
+      const there = Effect.provide(relay);
+      assert.strictEqual(yield* mined(alice.address).pipe(there), 1);
+      assert.isNotNull(yield* Eth.getTransactionReceipt(pending.hashes[0]!).pipe(there));
+    }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
+  );
+});
+
 anvil("one key on several chains", (it) => {
   it.effect("signs for the chain of each transport, with a counter each", () =>
     Effect.gen(function* () {
