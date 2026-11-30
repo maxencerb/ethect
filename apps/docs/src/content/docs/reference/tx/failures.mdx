@@ -33,11 +33,13 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Signer.Rejected`](/reference/signer/) | `"Rejected"` | `submit`, `send` | nothing: the user refused |
 | [`Signer.Error`](/reference/signer/) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | nothing: a call did not encode |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"UnknownChain"` | `wait` | not this wait's to say: what was submitted is on another chain |
 | [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | see below |
 | [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | see below |
 
-`Tx.Failure<E>` is the union of them all: what [`Tx.send`](/reference/tx/send/) fails with.
-`E` is the errors the calls declare.
+`Tx.Failure<E>` is what [`Tx.send`](/reference/tx/send/) fails with: all of them but
+`UnknownChain`, since a send waits on the transport it has just submitted on. `E` is the errors
+the calls declare.
 
 A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
 signer has then given its nonce back, or sent the same bytes again for two minutes: see
@@ -92,7 +94,7 @@ A transaction left the mempool, another one took its nonce, or a wallet gave up 
 | --- | --- | --- |
 | another call took its nonce: a cancellation | its hash | the hash that took it |
 | its nonce was taken before the wait began | its hash | absent |
-| the node never heard of the hash, for three heads | its hash | absent |
+| the node never heard of the hash: three heads in a row, and two minutes | its hash | absent |
 | a signer says its handle was dropped | absent | absent |
 
 A fee bump is not a failure: the same call under another hash is

@@ -290,6 +290,9 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   fields set on a wallet batch, which has no place for them.
 - **Each signature waits for the one before it.** A step is submitted once the step before it
   is in a block, as deep as `confirmations` asks.
+- **A send does not fail with `UnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
+  refuses what was submitted on another chain than the transport's. A send waits on the
+  transport it has just submitted on, so it does not compare them again.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
   call, whichever signature it was in. Its `receipts`, and those of a `TxDropped`, start with
   the receipts of the signatures before.

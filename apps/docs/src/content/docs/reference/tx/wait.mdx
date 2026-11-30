@@ -56,6 +56,28 @@ signer knows its id.
 | [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
 | [`Tx.Handle`](#txhandle) | the signer, then the node | `Signer` and `Transport` | the receipts of the transactions the signer names |
 
+### On the chain it was submitted on
+
+What a signer answered says its chain, and is waited for on a transport of that chain. On
+another one, the wait fails with `UnknownChain` and asks nothing: a node of another chain
+would say the transaction does not exist. A hash alone says no chain, and is waited for where
+the program is.
+
+```ts {6,10}
+import { Effect } from "effect";
+import { Transport, Tx } from "@ethect/core";
+
+// With several chains: the pending says which one it is on.
+const resume = (stored: string) => {
+  const pending = JSON.parse(stored) as Tx.Pending;
+  return Tx.wait(pending).pipe(Transport.on(pending.chainId));
+};
+
+// With one transport: a pending of another chain is a failure to show, not a wait.
+const onThisChain = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(Effect.catchTag("UnknownChain", (error) => Effect.succeed(error.message)));
+```
+
 ### How deep
 
 `confirmations` is a number of blocks, the one of the transaction included, or a tag of the
@@ -132,10 +154,10 @@ instead.
 
 `Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Transport.Error, Transport>` for a hash.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.Error, Transport>` for
-a `Tx.Transactions`.
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Transport.Error, Transport>`
+for a `Tx.Transactions`.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Signer.Error | Transport.Error, Signer | Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Transport.Error, Signer | Transport>`
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
@@ -206,7 +228,7 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | Status | The wait |
 | --- | --- |
 | `{ _tag: "pending" }` | goes on, and asks again at the next head |
-| `{ _tag: "included", hashes }` | follows the hashes on the node, for the receipts and the depth |
+| `{ _tag: "included", hashes }` | follows the hashes on the node, for the receipts and the depth. With no hash, it asks again at the next head |
 | `{ _tag: "reverted", hashes }` | reads the receipts, and fails with `TxReverted` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` |
 
@@ -224,8 +246,16 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 - **A transaction with no receipt is still looked after.** The nonce of its sender is read at
   each head. Taken at two heads in a row, with no receipt, it went to another transaction,
   which is looked for in the blocks since the nonce was last free.
-- **A hash the node has never heard of is given three heads**, then fails with `TxDropped`.
-  A transaction whose nonce is known is waited for until that nonce is used.
+- **A hash the node has never heard of is given three heads in a row and two minutes.** A
+  wallet sends through a node of its own, and yours may not know the transaction until it is
+  in a block: on a chain whose blocks come four a second, three heads are under a second. Past
+  both, the wait fails with `TxDropped`. To give up sooner, use `Effect.timeout`.
+- **A transaction whose nonce is known is waited for until that nonce is used.**
+- **What a signer answered is waited for on its chain.** A `Tx.Transactions` or a `Tx.Handle`
+  whose `chainId` is not the transport's fails with `UnknownChain`, before anything is asked.
+- **A handle that is included and names no transaction is asked again.** A wallet may list the
+  receipts of a batch a moment after it says the batch is in. With none named at three heads
+  in a row, the wait fails with `SignerError` `"Unknown"`: there is no receipt to give.
 - **Every transaction is waited for before the wait judges.** When all are as deep as asked,
   one that reverted fails the wait, with all the receipts.
 - **The reason of a revert is found by running the transaction again**, with `eth_call` on the
@@ -245,7 +275,8 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it, or the signer gave up on the batch |
-| [`Signer.Error`](/reference/signer/) | a handle, and the signer could not say where it stands. Or it says included and names no transaction |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
+| [`Signer.Error`](/reference/signer/) | a handle, and the signer could not say where it stands. Or it says included and names no transaction, three heads in a row |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
 
 ## Under the hood
@@ -255,13 +286,16 @@ For transaction hashes, only the `Transport` is asked.
 ```text
 Tx.wait(pending, { confirmations, errors })
 
+what a signer answered                    eth_chainId, once per transport. Not asked under
+                                          Transport.on. Another chain → UnknownChain
 Block.watch                               one stream of heads per transport, shared
 at each head, for a transaction with no receipt
   eth_getTransactionReceipt(hash)         or eth_getBlockReceipts(head), once for every wait,
                                           when more than eight transactions are waited for
   none, and nobody said who sent it
     eth_getTransactionByHash(hash)        once: its sender, its nonce, what it carries
-    unknown to the node at three heads in a row                      → TxDropped
+    unknown to the node at three heads in a row,
+    two minutes into the wait                                        → TxDropped
   none, and its sender is known
     eth_getTransactionCount(sender, "latest")       once per sender and head
     past its nonce at two heads in a row
@@ -288,6 +322,7 @@ For a handle, the `Signer` is asked first.
 at each head     Signer.status(handle)    a wallet: wallet_getCallsStatus(id)
   pending        the wait goes on
   included       the hashes are followed on the node, as above
+                 none named: asked again. At three heads in a row → SignerError
   reverted       the same, then TxReverted
   dropped        → TxDropped
 ```

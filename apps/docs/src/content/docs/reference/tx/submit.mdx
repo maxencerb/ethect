@@ -76,7 +76,8 @@ const both = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ### Sign now, wait later
 
-A pending is JSON: it survives a reload.
+A pending is JSON: it survives a reload. It says its chain, and is
+[waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
 ```ts {7,13}
 import { Effect } from "effect";
