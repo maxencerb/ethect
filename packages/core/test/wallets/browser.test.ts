@@ -176,11 +176,13 @@ describe("Wallets.browser", () => {
         window.dispatchEvent(new Event(ANNOUNCE));
         yield* turn;
         assert.deepStrictEqual(lists, [[]]);
-        // an icon that is no text is no icon: the wallet is still one
+        // an icon that is no text, or no icon at all, is no icon: the wallet is still one
         window.announce({ info: { ...rabby.info, icon: 1 }, provider: rabby.provider });
-        const [wallet] = yield* Wallets.get;
-        assert.strictEqual(wallet?.id, "io.rabby");
-        assert.isFalse("icon" in wallet!);
+        const { icon: _icon, ...iconless } = metamask.info;
+        window.announce({ info: iconless, provider: metamask.provider });
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.rabby", "io.metamask"]);
+        assert.isFalse(wallets.some((wallet) => "icon" in wallet));
       }).pipe(browser);
     }),
   );

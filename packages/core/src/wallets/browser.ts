@@ -47,7 +47,11 @@ const isProvider = (value: unknown): value is Eip1193.Provider =>
 // Anything on the page can dispatch the event: what is not an announcement is left out.
 const isAnnouncement = Schema.is(
   Schema.Struct({
-    info: Schema.Struct({ rdns: Schema.String, name: Schema.String, icon: Schema.Unknown }),
+    info: Schema.Struct({
+      rdns: Schema.String,
+      name: Schema.String,
+      icon: Schema.optional(Schema.Unknown),
+    }),
     provider: Schema.declare(isProvider),
   }),
 );
