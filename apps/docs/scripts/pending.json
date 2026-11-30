@@ -42,7 +42,6 @@
   "Tx.wait",
   "Tx.send",
   "Tx.simulate",
-  "Signer.wallet",
   "Signer.connected",
   "Wallets.browser",
   "Wallets.of",

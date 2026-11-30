@@ -116,6 +116,7 @@ export const sidebar = [
       { label: "fromSign", slug: "reference/signer/from-sign" },
       { label: "make", slug: "reference/signer/make" },
       { label: "all", slug: "reference/signer/all" },
+      { label: "wallet", slug: "reference/signer/wallet" },
       { label: "Nonces", slug: "reference/signer/nonces" },
       { label: "accounts", slug: "reference/signer/accounts" },
       { label: "signMessage", slug: "reference/signer/sign-message" },

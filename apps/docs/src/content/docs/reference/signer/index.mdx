@@ -18,7 +18,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.fromSign(account, options?)`](/reference/signer/from-sign/) | layer | Anything that signs a digest: a KMS, an HSM. |
 | [`Signer.make(account, options?)`](/reference/signer/make/) | layer | An account that signs transactions, messages and typed data itself. |
 | [`Signer.all(...signers)`](/reference/signer/all/) | layer | Several signers as one: `from` picks the account. |
-| `Signer.wallet(provider, options?)` | layer | An EIP-1193 wallet. |
+| [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | layer | An EIP-1193 wallet. |
 | `Signer.connected(options?)` | layer | The wallet the app is connected to, whichever it is at the time. |
 | [`Signer.accounts`](/reference/signer/accounts/) | effect | The accounts the signer holds. |
 | [`Signer.address`](/reference/signer/accounts/#address) | effect | The first of them: the sender when no `from` is given. |
