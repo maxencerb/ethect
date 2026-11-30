@@ -45,7 +45,8 @@ const bundled = async (program: string): Promise<string> => {
     .join("");
 };
 
-describe("bundle", () => {
+// A bundler runs in each test: it is given time, since the whole suite runs beside it.
+describe("bundle", { timeout: 60_000 }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
     const forEffects = entries.map((from) => `import ${from};`).join("\n");
     const unused = entries.map((from, index) => `import * as Entry${index} from ${from};`);

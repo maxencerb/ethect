@@ -66,7 +66,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
-| `scripts/pending.json`      | the exports that are still stubs, which the coverage gate does not ask a page for yet        |
+| `scripts/pending.json`      | the stubs: the coverage gate skips them, and the package is not published with one           |
 | `wrangler.jsonc`            | the Cloudflare Workers static-assets deployment (`bun run deploy`); no route is declared yet |
 
 The hero carries no artwork and the wordmark is text: the project has no logo yet.
