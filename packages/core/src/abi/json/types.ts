@@ -138,7 +138,7 @@ type Fields<Inputs> = {
   readonly [Index in keyof Inputs & `${number}` as FieldName<Inputs[Index], Index>]: Type<
     ValueOf<Inputs[Index]>
   >;
-};
+} & {};
 
 /** The fields of an event, as `Ev.make` takes them: an indexed one is stored in a topic. */
 type Topics<Inputs> = {
@@ -147,7 +147,7 @@ type Topics<Inputs> = {
   ]: Inputs[Index] extends { readonly indexed: true }
     ? Indexed<Inputs[Index] extends { readonly type: Hashed } ? Hex.Hex : ValueOf<Inputs[Index]>>
     : Type<ValueOf<Inputs[Index]>>;
-};
+} & {};
 
 /** The error class an item declares: the one `Err.make` gives for its fields. */
 type ErrorOf<Item> = Item extends {
