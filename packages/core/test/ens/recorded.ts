@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { Effect, Layer } from "effect";
-import { Transport } from "../../src/index.ts";
+import { Call, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as FakeHttp from "./fakeHttp.ts";
@@ -97,6 +97,12 @@ export const table = <E extends Call | Fetch>(exchanges: ReadonlyArray<E>) => {
 };
 
 /**
+ * One `eth_call` per read, as they were recorded and as viem sends them: what a
+ * reader that batches merges is no longer the request of one lookup.
+ */
+export const unbatched = Layer.succeed(Call.Reader)(Call.direct);
+
+/**
  * The names, answered from a recording: the node and the servers are both
  * scripted, and a request that was not recorded fails the test.
  */
@@ -121,6 +127,7 @@ export const replay = ({ calls, fetches }: Recording) => {
     layer: Ens.layer().pipe(
       Layer.provide(Transport.http("https://node.test").pipe(Layer.provide(rpc.layer))),
       Layer.provide(http.layer),
+      Layer.provide(unbatched),
     ),
     /** What was recorded and not asked for: nothing, when the same requests were made. */
     unasked: () => [...node.unasked(), ...servers.unasked()],
