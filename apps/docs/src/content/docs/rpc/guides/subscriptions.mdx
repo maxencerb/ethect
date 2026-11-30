@@ -138,12 +138,31 @@ calls of the program.
 
 On WebSocket and IPC, a subscription outlives the connection it was opened on. After a
 reconnection it is issued again and the stream carries on. What the node emitted in between
-is not replayed, and the stream does not say that there was a gap.
+is not replayed, and the stream itself does not say that there was a gap.
+
+The transport does: `connections`, on the `Subscriptions` service, emits each time a
+connection is established. Read what you missed when it does.
+
+```ts {6-11}
+import { Effect, Stream } from "effect";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** The head of the chain, read again each time the connection is replaced. */
+const headAfterReconnection = Stream.unwrap(
+  Effect.map(Transport.Subscriptions, ({ connections }) =>
+    // the first one is the connection that is open
+    connections.pipe(Stream.drop(1), Stream.mapEffect(() => Eth.blockNumber())),
+  ),
+);
+// Stream<bigint, Method.Error, Subscriptions | Transport>
+```
 
 A subscription opened while the node is away waits for the connection, then is issued once.
 
-[Connection lifecycle](/concepts/connection-lifecycle/) describes exactly what happens, and
-how to make a stream fail on a lost connection when you cannot afford to miss an item.
+For new blocks, [`Block.watch`](/reference/block/) does this for you: it gives the blocks
+mined while there was no connection, in order, up to 256 of them. [Connection lifecycle](/concepts/connection-lifecycle/)
+describes exactly what happens, and how to fill a gap in logs.
 
 ## When it fails
 
@@ -169,7 +188,9 @@ const pending = Eth.subscribe.newPendingTransactions(true).pipe(
 
 ## Polling over HTTP
 
-With an HTTP endpoint, repeat a call on a schedule and keep the changes. It is a stream too.
+For new blocks, [`Block.watch`](/reference/block/) needs only a `Transport`: it polls an HTTP
+endpoint, and subscribes where the transport can push. For anything else, repeat a call on a
+schedule and keep the changes. It is a stream too.
 
 ```ts {5-8}
 import { Effect, Schedule, Stream } from "effect";
@@ -202,5 +223,6 @@ For logs, the [filter methods](/rpc/eth/filters/) keep the cursor on the node.
 - [`Eth.subscribe`](/rpc/eth/subscribe/): each kind, its params and its item.
 - [Connection lifecycle](/concepts/connection-lifecycle/): reconnection, the gap, and how to
   give up.
+- [`Block.watch`](/reference/block/): new blocks over any transport, pushed or polled.
 - [`Subscription.make`](/rpc/subscription/make/): a kind of your own.
 - [Transports](/guides/transports/): which transports can push.

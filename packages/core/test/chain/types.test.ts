@@ -1,0 +1,78 @@
+import { describe, expectTypeOf, it } from "@effect/vitest";
+import { type Context, type Duration, Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Block, type Chain, type CodecError, Transport } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+
+declare const failing: Layer.Layer<Transport.Transport, "no node">;
+
+// The assertions are checked by `vp check`: the effects built here are never run.
+describe("types of blocks and chains", () => {
+  it("the blocks of a transport are a stream that needs nothing but the transport", () => {
+    expectTypeOf(Block.watch).toEqualTypeOf<
+      Stream.Stream<Block.Head, Transport.Error, Transport.Transport>
+    >();
+    expectTypeOf<Block.Head>().toEqualTypeOf<{
+      readonly number: bigint;
+      readonly hash: `0x${string}`;
+      readonly parentHash: `0x${string}`;
+      readonly timestamp: bigint;
+    }>();
+    expectTypeOf(Block.Interval).toEqualTypeOf<Context.Reference<Duration.Input | "auto">>();
+  });
+
+  it("a program that reads does not compile against several chains unless it says its chain", () => {
+    const Chains = Transport.chains({
+      1: Transport.http("https://mainnet.example"),
+      8453: Transport.http("https://base.example"),
+    }).pipe(Layer.provide(FetchHttpClient.layer));
+    expectTypeOf(Chains).toEqualTypeOf<Layer.Layer<Transport.Chains>>();
+
+    const read = Eth.chainId();
+    // never called: a program is only run to say that it cannot be
+    const unsaid = () => {
+      // @ts-expect-error the chains are no transport: nothing says which node is asked
+      void Effect.runPromise(Effect.provide(read, Chains));
+      // @ts-expect-error nor for a stream
+      void Effect.runPromise(Effect.provide(Stream.runDrain(Block.watch), Chains));
+    };
+    expectTypeOf(unsaid).toBeFunction();
+
+    const onBase = read.pipe(Transport.on(8453), Effect.provide(Chains));
+    expectTypeOf(onBase).toEqualTypeOf<
+      Effect.Effect<number, Transport.Error | CodecError.CodecError | Transport.UnknownChain>
+    >();
+    const watched = Block.watch.pipe(Transport.on(8453));
+    expectTypeOf(watched).toEqualTypeOf<
+      Stream.Stream<Block.Head, Transport.Error | Transport.UnknownChain, Transport.Chains>
+    >();
+  });
+
+  it("a transport that can fail to be built is not one of the chains", () => {
+    // never called: the layer is a type and nothing else
+    const refused = () =>
+      // @ts-expect-error `Transport.on` fails with `UnknownChain` and nothing else
+      Transport.chains({ 1: failing });
+    expectTypeOf(refused).toBeFunction();
+  });
+
+  it("a transport that pushes says when a connection is established", () => {
+    expectTypeOf<Transport.Subscriptions["Service"]["connections"]>().toEqualTypeOf<
+      Stream.Stream<number, Transport.Error>
+    >();
+  });
+
+  it("a chain is plain data", () => {
+    expectTypeOf<Chain.Chain>().toEqualTypeOf<{
+      readonly id: number;
+      readonly name: string;
+      readonly nativeCurrency: {
+        readonly name: string;
+        readonly symbol: string;
+        readonly decimals: number;
+      };
+      readonly rpcUrls: ReadonlyArray<string>;
+      readonly explorer?: string;
+    }>();
+  });
+});

@@ -1,0 +1,451 @@
+import { assert, describe, it } from "@effect/vitest";
+import { type Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from "effect";
+import { TestClock } from "effect/testing";
+import { Block, Transport, TransportError } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import * as MockChain from "../harness/mockChain.ts";
+import * as MockSocket from "../harness/mockSocket.ts";
+
+/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
+const until = (condition: () => boolean) =>
+  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+
+/** Watches the blocks in a fiber of its own, and notes each one. */
+const watching = Effect.gen(function* () {
+  const heads: Array<Block.Head> = [];
+  const fiber = yield* Block.watch.pipe(
+    Stream.runForEach((head) => Effect.sync(() => heads.push(head))),
+    Effect.forkChild,
+  );
+  return { heads, stop: Fiber.interrupt(fiber), fiber };
+});
+
+const numbers = (heads: ReadonlyArray<Block.Head>) => heads.map((head) => Number(head.number));
+
+/** Runs over a node that cannot push, asked every second unless told otherwise. */
+const polling = (node: MockChain.MockChain, every: Duration.Input | "auto" = "1 second") =>
+  Effect.provide(
+    Layer.merge(
+      Layer.succeed(Transport.Transport)(node.transport),
+      Layer.succeed(Block.Interval)(every),
+    ),
+  );
+
+const latestAsked = (node: MockChain.MockChain) => node.count("eth_getBlockByNumber", "latest");
+
+describe("Block.watch, over a transport that cannot push", () => {
+  it.effect("gives the latest block at once, then the new ones at every interval", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        assert.deepStrictEqual(heads, [node.at(4)]);
+        assert.deepStrictEqual(node.calls, [["eth_getBlockByNumber", "latest", false]]);
+
+        node.mine();
+        yield* TestClock.adjust("999 millis");
+        assert.strictEqual(heads.length, 1);
+        yield* TestClock.adjust("1 millis");
+        yield* until(() => heads.length === 2);
+        assert.deepStrictEqual(heads[1], node.at(5));
+        // a head that did not move is asked for and gives nothing
+        yield* TestClock.adjust("3 seconds");
+        assert.strictEqual(heads.length, 2);
+        assert.strictEqual(latestAsked(node), 5);
+      }).pipe(polling(node));
+    }),
+  );
+
+  it.effect("skips no block: three mined between two polls are three heads, in order", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        node.mine(3);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 4);
+        assert.deepStrictEqual(heads, [node.at(4), node.at(5), node.at(6), node.at(7)]);
+        // the two in between were read by number, together
+        assert.strictEqual(node.count("eth_getBlockByNumber", "0x5"), 1);
+        assert.strictEqual(node.count("eth_getBlockByNumber", "0x6"), 1);
+      }).pipe(polling(node));
+    }),
+  );
+
+  it.effect("shows a reorg: the new blocks from the fork, the first on the common ancestor", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        node.mine(2);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 3);
+        const ancestor = node.at(4);
+        node.reorg(2, 3);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 6);
+        // 5 and 6 came twice: a watcher tells by the parent
+        assert.deepStrictEqual(numbers(heads), [4, 5, 6, 5, 6, 7]);
+        assert.deepStrictEqual(heads.slice(3), [node.at(5), node.at(6), node.at(7)]);
+        assert.strictEqual(heads[3]!.parentHash, ancestor.hash);
+        assert.notStrictEqual(heads[3]!.hash, heads[1]!.hash);
+      }).pipe(polling(node));
+    }),
+  );
+
+  it.effect("starts over from a head more than 256 blocks ahead, and reads none in between", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        // as a process that slept: the chain went on without it
+        node.mine(257);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 2);
+        assert.deepStrictEqual(heads, [node.at(4), node.at(261)]);
+        // the head follows a block that was never given: what was derived is to be read again
+        assert.notStrictEqual(heads[1]!.parentHash, heads[0]!.hash);
+        assert.deepStrictEqual(
+          node.calls.filter(([, block]) => block !== "latest"),
+          [],
+        );
+        // and the stream goes on from there
+        node.mine(2);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 4);
+        assert.deepStrictEqual(heads.slice(2), [node.at(262), node.at(263)]);
+      }).pipe(polling(node));
+    }),
+  );
+
+  it.effect.each([
+    { blockTime: 12, pace: "4 seconds", why: "half the block time is more than 4 s" },
+    { blockTime: 2, pace: "1 second", why: "half the block time" },
+    { blockTime: 0, pace: "250 millis", why: "half the block time is less than 250 ms" },
+  ] as const)("asks every $pace when blocks are $blockTime s apart: $why", ({ blockTime, pace }) =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5, blockTime });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        // one block says nothing of the pace: the next one is asked for after 4 s
+        node.mine();
+        yield* TestClock.adjust("3999 millis");
+        assert.strictEqual(latestAsked(node), 1);
+        yield* TestClock.adjust("1 millis");
+        yield* until(() => heads.length === 2);
+        assert.strictEqual(latestAsked(node), 2);
+        // from two blocks on, half the time between the last two
+        yield* TestClock.adjust(pace);
+        assert.strictEqual(latestAsked(node), 3);
+      }).pipe(polling(node, "auto"));
+    }),
+  );
+
+  it.effect("is one poller for all who watch, started by the first and stopped by the last", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const [first, second] = yield* Effect.all([watching, watching]);
+        yield* until(() => first.heads.length === 1 && second.heads.length === 1);
+        assert.strictEqual(latestAsked(node), 1);
+
+        node.mine();
+        yield* TestClock.adjust("1 second");
+        yield* until(() => first.heads.length === 2 && second.heads.length === 2);
+        assert.deepStrictEqual(first.heads, second.heads);
+        assert.strictEqual(latestAsked(node), 2);
+
+        // one who comes later has the latest block at once, and the node is not asked for it
+        const third = yield* watching;
+        yield* until(() => third.heads.length === 1);
+        assert.deepStrictEqual(third.heads, [node.at(5)]);
+        assert.strictEqual(latestAsked(node), 2);
+
+        // the poller goes on while one watches
+        yield* first.stop;
+        yield* second.stop;
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(latestAsked(node), 3);
+        // and stops with the last
+        yield* third.stop;
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual(latestAsked(node), 3);
+
+        // the next watcher starts it again, from the latest block
+        node.mine(4);
+        const fourth = yield* watching;
+        yield* until(() => fourth.heads.length === 1);
+        assert.deepStrictEqual(fourth.heads, [node.at(9)]);
+      }).pipe(polling(node));
+    }),
+  );
+
+  it.effect("is paced by the watcher that starts it, each time it starts", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const run = Effect.provideService(Transport.Transport, node.transport);
+      const every = (interval: Duration.Input) => Effect.provideService(Block.Interval, interval);
+      yield* Effect.gen(function* () {
+        const first = yield* watching.pipe(every("1 second"));
+        // one who joins does not change the pace of the poller that runs
+        const second = yield* watching.pipe(every("10 seconds"));
+        yield* until(() => first.heads.length === 1 && second.heads.length === 1);
+        yield* TestClock.adjust("2 seconds");
+        assert.strictEqual(latestAsked(node), 3);
+        yield* first.stop;
+        yield* second.stop;
+
+        const third = yield* watching.pipe(every("10 seconds"));
+        yield* until(() => third.heads.length === 1);
+        assert.strictEqual(latestAsked(node), 4);
+        yield* TestClock.adjust("9 seconds");
+        assert.strictEqual(latestAsked(node), 4);
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(latestAsked(node), 5);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("asks under no span: its requests are not those of the watcher that started it", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const spans: Array<Tracer.Span> = [];
+      const native = yield* Tracer.Tracer;
+      const recording = Tracer.make({
+        span: (options) => {
+          const span = native.span(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const named = (name: string) => spans.filter((span) => span.name === name);
+      const parentOf = (span: Tracer.Span) =>
+        Option.map(span.parent, (parent) => (parent._tag === "Span" ? parent.name : parent.spanId));
+
+      yield* Effect.gen(function* () {
+        // the first watcher starts the poller from inside a span, and leaves
+        const first = yield* watching.pipe(Effect.withSpan("a request of the app"));
+        yield* until(() => first.heads.length === 1);
+        // a call made there is under that span: the tracer does see parents
+        yield* Eth.chainId().pipe(Effect.withSpan("a request of the app"));
+        assert.deepStrictEqual(named("eth_chainId").map(parentOf), [
+          Option.some("a request of the app"),
+        ]);
+
+        // the first block, the next ones, and the blocks read in between: none has a parent
+        node.mine(3);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => first.heads.length === 4);
+        const asked = named("eth_getBlockByNumber");
+        assert.strictEqual(asked.length, 4);
+        assert.deepStrictEqual(asked.map(parentOf), Array(4).fill(Option.none()));
+      }).pipe(polling(node), Effect.provideService(Tracer.Tracer, recording));
+    }),
+  );
+
+  it.effect("fails with the transport's failure, which the next watcher does not inherit", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const down = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The node is down",
+      });
+      let up = false;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => (up ? node.transport.request(method, params) : Effect.fail(down))),
+      });
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Effect.flip(Stream.runHead(Block.watch)), down);
+        up = true;
+        assert.deepStrictEqual(yield* Stream.runHead(Block.watch), Option.some(node.at(4)));
+      }).pipe(Effect.provideService(Transport.Transport, transport));
+    }),
+  );
+
+  it.effect("is each transport's own", () =>
+    Effect.gen(function* () {
+      const mainnet = MockChain.make({ length: 5 });
+      const base = MockChain.make({ length: 9 });
+      const [onMainnet, onBase] = yield* Effect.all([
+        Stream.runHead(Block.watch).pipe(polling(mainnet)),
+        Stream.runHead(Block.watch).pipe(polling(base)),
+      ]);
+      assert.deepStrictEqual(
+        [onMainnet, onBase],
+        [Option.some(mainnet.at(4)), Option.some(base.at(8))],
+      );
+    }),
+  );
+});
+
+/** A node that pushes its new heads over a socket, when a test says so. */
+const pushing = (
+  node: MockChain.MockChain,
+  options: { readonly refuses?: boolean; readonly socket?: Transport.SocketOptions } = {},
+) => {
+  let subscriptions = 0;
+  const socket = MockSocket.make((message) => {
+    const answer = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method === "eth_unsubscribe") return answer(true);
+    if (message.method !== "eth_subscribe")
+      return answer(node.answer(message.method, message.params));
+    return options.refuses === true
+      ? { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }
+      : answer(`0xsub${++subscriptions}`);
+  });
+  return {
+    socket,
+    /** Pushes the head of the chain, or the block at a height, to the subscription of the moment. */
+    push: (number?: number) =>
+      socket.push({
+        jsonrpc: "2.0",
+        method: "eth_subscription",
+        params: { subscription: `0xsub${subscriptions}`, result: node.wireAt(number) },
+      }),
+    sent: (method: string) => socket.sent.filter((message) => message.method === method).length,
+    run: Effect.provide(Transport.ipc(options.socket).pipe(Layer.provide(socket.layer))),
+  };
+};
+
+describe("Block.watch, over a transport that pushes", () => {
+  it.effect("gives the latest block at once, then each head the node pushes", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { push, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        assert.deepStrictEqual(heads, [node.at(4)]);
+        for (const _ of [1, 2, 3]) {
+          node.mine();
+          push();
+        }
+        yield* until(() => heads.length === 4);
+        assert.deepStrictEqual(heads, [node.at(4), node.at(5), node.at(6), node.at(7)]);
+        // nothing is polled: the one block asked for is the first
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(latestAsked(node), 1);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("is one subscription for all who watch, ended when the last one stops", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { push, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const [first, second] = yield* Effect.all([watching, watching]);
+        yield* until(() => first.heads.length === 1 && second.heads.length === 1);
+        yield* until(() => sent("eth_subscribe") === 1);
+        node.mine();
+        push();
+        yield* until(() => first.heads.length === 2 && second.heads.length === 2);
+        assert.deepStrictEqual(first.heads, second.heads);
+        assert.strictEqual(sent("eth_subscribe"), 1);
+        assert.strictEqual(latestAsked(node), 1);
+
+        yield* first.stop;
+        node.mine();
+        push();
+        yield* until(() => second.heads.length === 3);
+        assert.strictEqual(sent("eth_unsubscribe"), 0);
+        yield* second.stop;
+        yield* until(() => sent("eth_unsubscribe") === 1);
+        assert.strictEqual(sent("eth_subscribe"), 1);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("reads the blocks before a head pushed further ahead", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { push, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        // the node pushes only the last of three
+        node.mine(3);
+        push();
+        yield* until(() => heads.length === 4);
+        assert.deepStrictEqual(numbers(heads), [4, 5, 6, 7]);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("after a reorg pushed as one head, gives the new blocks from the fork", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { push, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        node.mine(2);
+        push(5);
+        push(6);
+        yield* until(() => heads.length === 3);
+        node.reorg(2);
+        push();
+        yield* until(() => heads.length === 5);
+        assert.deepStrictEqual(numbers(heads), [4, 5, 6, 5, 6]);
+        assert.strictEqual(heads[3]!.parentHash, heads[0]!.hash);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("after a dropped connection, reads what was missed before going on", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { socket, push, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        // a connection that lasted is replaced at once
+        yield* TestClock.adjust("5 seconds");
+        socket.drop();
+        // mined while there was no connection: the node pushes none of them
+        node.mine(3);
+        yield* until(() => heads.length === 4 && sent("eth_subscribe") === 2);
+        assert.deepStrictEqual(heads, [node.at(4), node.at(5), node.at(6), node.at(7)]);
+        assert.strictEqual(socket.connections(), 2);
+        // and the subscription of the new connection carries on
+        node.mine();
+        push();
+        yield* until(() => heads.length === 5);
+        assert.deepStrictEqual(heads[4], node.at(8));
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("polls a node that refuses the subscription", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { sent, run } = pushing(node, { refuses: true });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        node.mine(2);
+        yield* TestClock.adjust("1 second");
+        yield* until(() => heads.length === 3);
+        assert.deepStrictEqual(heads, [node.at(4), node.at(5), node.at(6)]);
+        assert.strictEqual(sent("eth_subscribe"), 1);
+      }).pipe(run, Effect.provideService(Block.Interval, "1 second"));
+    }),
+  );
+
+  it.effect("fails when the transport gives up on its connection", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      // no second attempt: the first one that fails is the last
+      const { socket, run } = pushing(node, { socket: { reconnect: Schedule.recurs(0) } });
+      socket.reachable = false;
+      const error = yield* Effect.flip(Stream.runDrain(Block.watch)).pipe(run);
+      assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+    }),
+  );
+});

@@ -34,7 +34,8 @@ export interface Connection {
  *
  * A subscription lives on one connection, under an id the node assigns. When a
  * new connection replaces it, the subscription is issued again and the stream
- * carries on; what the node emitted in between is not replayed.
+ * carries on; what the node emitted in between is not replayed. `connections`
+ * says when that happened, to whoever has to read what was missed.
  */
 export const make = (connection: Connection): Subscriptions["Service"] => {
   const { request, items, scope } = connection;
@@ -85,5 +86,6 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
 
   return {
     subscribe: (params) => connections.pipe(Stream.switchMap((live) => subscribeOn(live, params))),
+    connections,
   };
 };

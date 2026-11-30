@@ -120,7 +120,8 @@ None.
 - **Unsubscribes when the stream ends.** When the stream ends or is interrupted, the transport
   sends `eth_unsubscribe`.
 - **Carries on over a reconnection.** The subscription is issued again on the new connection.
-  The headers of the blocks added in between are not replayed.
+  The headers of the blocks added in between are not replayed:
+  [`Block.watch`](/reference/block/) reads them.
 - **`bigint` quantities.** `number`, `timestamp`, `gasUsed` and the other quantities of a
   header are `bigint`. See [values on the wire](/rpc/guides/values/).
 

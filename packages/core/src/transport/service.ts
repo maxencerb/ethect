@@ -28,5 +28,14 @@ export class Subscriptions extends Context.Service<
      * the node pushes. The subscription is cancelled when the stream ends.
      */
     readonly subscribe: (params: ReadonlyArray<unknown>) => Stream.Stream<unknown, Error>;
+    /**
+     * An identifier each time a connection is established: the one that is
+     * open now, at once, then each one that replaces it. A subscription is
+     * issued again on each, and what the node emitted in between is not
+     * replayed: this is when to read what was missed. A transport with a
+     * single connection emits once. It fails when no connection will be made
+     * again.
+     */
+    readonly connections: Stream.Stream<number, Error>;
   }
 >()("@ethect/core/Subscriptions") {}

@@ -47,6 +47,25 @@ const [chainId, block, gasPrice] = await Effect.all(
 One HTTP request carries the three calls. See [Batching](/rpc/guides/batching/) for what counts as
 "made together".
 
+### A URL with a key in it
+
+A provider's URL often has an API key in it. Read it from the environment as a secret, and
+give it as it is: the transport never writes it.
+
+```ts {6-7}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+
+const Http = Layer.unwrap(
+  // a Redacted<string>: printing it gives "<redacted>"
+  Effect.map(Config.Redacted("RPC_URL"), (url) => Transport.http(url)),
+).pipe(Layer.provide(FetchHttpClient.layer));
+// Layer<Transport, ConfigError>
+```
+
+A failure then names the URL `<redacted>`. See [`url`](#url) for all that changes.
+
 ### Headers and authentication
 
 Change the requests on the client, then give that client to the transport.
@@ -114,7 +133,7 @@ A layer that provides [`Transport`](/reference/transport/#transport) and needs a
 - **Type:** `Transport.Url | URL`
 
 Where the calls are POSTed. A `Transport.Url` is a `string`, or a `Redacted<string>` for a URL
-with a key in it: a failure names such a URL `<redacted>` in its `message`.
+that is a secret.
 
 ```ts {5}
 import { Layer } from "effect";
@@ -125,6 +144,39 @@ const Http = Transport.http(new URL("https://rpc.example.com/v1")).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 ```
+
+A plain string or a `URL` says the URL is not a secret. A `Redacted` one is unwrapped only
+where the request is made, and nothing of it is written anywhere else.
+
+| | A `string` or a `URL` | A `Redacted<string>` |
+| --- | --- | --- |
+| the `message` of a failure | names the URL | names it `<redacted>`, or `<redacted:label>` when it has a label |
+| the `cause` of a failure | the HTTP client's error, which holds the request | a plain error: the tag of the client's error, and its message without the URL |
+| a body the server answered with (`reason.body`) | as it was sent | without the URL, where the server repeats it |
+| the message of the node's own error | as it was sent | without the URL, where the node repeats it |
+| the HTTP client's span | recorded, with the URL as an attribute | not recorded |
+
+```ts {6-8}
+import { Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+
+declare const url: string; // from a secret store, never written in the code
+
+const Http = Transport.http(Redacted.make(url, { label: "mainnet" })).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+// a failure says: The HTTP request to <redacted:mainnet> failed
+```
+
+The URL is looked for as it was given, as a URL parser writes it, and by its parts: the host,
+the path, the query, and each long piece of the path and of the query, which is where a key
+is.
+
+- **The `data` of a node's error is passed on as it is.** It holds the bytes of a revert,
+  which no text is taken out of.
+- **What you add to the `HttpClient` yourself still sees the request.** A client that logs
+  its requests logs their URL.
 
 ### options (optional)
 
@@ -170,6 +222,8 @@ Pass `batch: {}` for the defaults. Without `batch`, every call is a request of i
 - **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
 - **No timeout.** Interrupting the call, for example with `Effect.timeout`, aborts the HTTP
   request.
+- **A secret URL is never written.** With a `Redacted` URL, no failure, log or span of the
+  transport holds it: see [`url`](#url).
 
 ## Errors
 

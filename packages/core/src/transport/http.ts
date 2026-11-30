@@ -1,10 +1,19 @@
-import { type Duration, Effect, Exit, Layer, Request, RequestResolver } from "effect";
+import {
+  type Duration,
+  Effect,
+  Exit,
+  flow,
+  Layer,
+  Redacted,
+  Request,
+  RequestResolver,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Error, Transport } from "./service.ts";
-import { named, reveal, type Url } from "./url.ts";
+import { named, reveal, sealing, type Url } from "./url.ts";
 
 /** How the HTTP transport sends calls. */
 export interface Options {
@@ -31,6 +40,9 @@ const Call = Request.of<Call>();
  *
  * It uses the `HttpClient` in context, so the runtime's client (fetch, undici)
  * and everything set on it (headers, retries, a proxy) apply.
+ *
+ * A `url` given as a `Redacted` is a secret: no failure holds it, and the
+ * client records no span for its requests, since a span is named by its URL.
  */
 export const http = (
   url: Url | URL,
@@ -39,6 +51,14 @@ export const http = (
   Layer.effect(Transport)(
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
+      const seal = sealing(url);
+      // The client names a span by the URL it asks: for a secret one it records none.
+      const execute = Redacted.isRedacted(url)
+        ? flow(
+            client.execute,
+            Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+          )
+        : client.execute;
       let nextId = 0;
 
       // POSTs a body and returns what came back as JSON, with the failure of
@@ -47,7 +67,7 @@ export const http = (
       const exchange = Effect.fnUntraced(function* (body: string) {
         const [status, text] = yield* HttpClientRequest.post(reveal(url)).pipe(
           HttpClientRequest.bodyText(body, "application/json"),
-          client.execute,
+          execute,
           Effect.flatMap((response) =>
             Effect.all([Effect.succeed(response.status), response.text]),
           ),
@@ -79,7 +99,12 @@ export const http = (
             return message._tag === "Answer" ? message.outcome : Effect.fail(unanswered);
           }),
         );
-      if (options.batch === undefined) return Transport.of({ request: single });
+      // Every failure leaves through here: for a secret URL, without it.
+      const sealed = (request: Transport["Service"]["request"]) =>
+        Transport.of({
+          request: (method, params) => Effect.mapError(request(method, params), seal),
+        });
+      if (options.batch === undefined) return sealed(single);
 
       // The outcome of each call of a batch, by its id as text.
       const outcomes = ({ json, unanswered }: Effect.Success<ReturnType<typeof exchange>>) => {
@@ -131,8 +156,6 @@ export const http = (
           }
         }),
       });
-      return Transport.of({
-        request: (method, params) => Effect.request(Call({ method, params }), resolver),
-      });
+      return sealed((method, params) => Effect.request(Call({ method, params }), resolver));
     }),
   );
