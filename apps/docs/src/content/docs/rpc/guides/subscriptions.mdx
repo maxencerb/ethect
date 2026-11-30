@@ -161,7 +161,7 @@ const headAfterReconnection = Stream.unwrap(
 A subscription opened while the node is away waits for the connection, then is issued once.
 
 For new blocks, [`Block.watch`](/reference/block/) does this for you: it gives the blocks
-mined while there was no connection, in order. [Connection lifecycle](/concepts/connection-lifecycle/)
+mined while there was no connection, in order, up to 256 of them. [Connection lifecycle](/concepts/connection-lifecycle/)
 describes exactly what happens, and how to fill a gap in logs.
 
 ## When it fails
@@ -223,6 +223,6 @@ For logs, the [filter methods](/rpc/eth/filters/) keep the cursor on the node.
 - [`Eth.subscribe`](/rpc/eth/subscribe/): each kind, its params and its item.
 - [Connection lifecycle](/concepts/connection-lifecycle/): reconnection, the gap, and how to
   give up.
-- [`Block.watch`](/reference/block/): new blocks over any transport, with no block skipped.
+- [`Block.watch`](/reference/block/): new blocks over any transport, pushed or polled.
 - [`Subscription.make`](/rpc/subscription/make/): a kind of your own.
 - [Transports](/guides/transports/): which transports can push.

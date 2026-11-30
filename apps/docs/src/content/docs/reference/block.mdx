@@ -101,16 +101,25 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **One per transport.** However many watch, there is one subscription or one poller. It
   starts with the first watcher and stops with the last. A watcher that joins gets the latest
   block from the stream, and the node is not asked for it.
-- **No block is skipped.** When the head moved by more than one block, the blocks in between
-  are read and given in order.
+- **No block is skipped, up to 256.** When the head moved by more than one block, the blocks
+  in between are read and given in order. A head more than 256 blocks ahead of the last block
+  given is given alone, and nothing in between is asked for: a process that slept a night does
+  not read every block of that night.
 - **A reorg is shown.** The new blocks are given from the common ancestor, so a number can
   come twice. See [What a reorg looks like](#what-a-reorg-looks-like).
 - **After a reconnection, what was missed is read.** A socket transport that reconnects asks
   for the latest block of the new connection, and gives the blocks mined while there was none.
+- **After a connection is made, a block can come with the next one.** The latest block and
+  the subscription are two requests. A block mined after the node read the first and before
+  it took the second is not lost: it is given with the block after it, not at once.
 - **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and
   answer it with an error. The stream then asks at every interval, as over HTTP.
-- **The last 256 blocks are remembered.** A reorg is walked back that far. A deeper one starts
-  over from its head: that block follows one the stream never gave.
+- **The last 256 blocks are remembered, and that is as far as the stream goes.** A reorg is
+  walked back that far, and a head is walked up to when it is that far ahead. Past that,
+  either way, the stream starts over: it gives a block whose parent it never gave. See
+  [What a reorg looks like](#what-a-reorg-looks-like).
+- **Its requests are spans with no parent.** The stream outlives the watcher that started it,
+  so its `eth_getBlockByNumber` are traced on their own, under no span of your program.
 - **A failure ends the stream for all who watch.** The next watcher starts it again, from the
   latest block.
 - **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow.
@@ -139,11 +148,15 @@ The transport pushes: WebSocket, IPC, a provider that serves eth_subscribe
 It does not, or the node refuses eth_subscribe
   eth_getBlockByNumber("latest", false)     at once, then at every interval
 
-The head is more than one block ahead
+The head is more than one block ahead, and 256 at most
   eth_getBlockByNumber(n, false)            the blocks in between, 16 at a time, together
 
+The head is more than 256 blocks ahead
+  nothing                                   the head is given alone: the stream starts over
+
 The head does not follow the last block given: a reorg
-  eth_getBlockByHash(parentHash, false)     its parents, back to a block that was given
+  eth_getBlockByHash(parentHash, false)     its parents, back to a block that was given,
+                                            and no further back than 256 blocks
 
 The last watcher stops
   eth_unsubscribe(id)
@@ -217,31 +230,49 @@ then gives        101', 102', 103'
                   ^ its parentHash is the hash of 100, not of 102
 ```
 
-- A number comes twice: `101` and `102` are given again, as other blocks.
-- A block that does not follow the one before it is the first block of a reorg. Its
-  `parentHash` is the hash of the common ancestor.
-- What you derived from the blocks after the ancestor is to be done again.
+A number comes twice: `101` and `102` are given again, as other blocks. One rule says what a
+block is: look at its `parentHash`.
 
-```ts {7-13}
+| The `parentHash` of a block is the hash of | The block | What to do |
+| --- | --- | --- |
+| the block given before it | is the next block | go on |
+| an earlier block that was given | starts a reorg: the blocks given after that one are replaced | do again what you derived from the blocks replaced |
+| no block that was given | starts the stream over | read again what you derived from the blocks seen |
+
+The stream starts over when it cannot say what happened in between: after a reorg deeper
+than 256 blocks, or with a head more than 256 blocks ahead of the last block given, as when a
+process slept. The first block a watcher gets is of that kind too: nothing was given before
+it.
+
+```ts {8-15}
 import { Stream } from "effect";
 import { Block } from "@ethect/core";
 
-/** Each block, with whether it replaces blocks given before it. */
-const withReorgs = Block.watch.pipe(
+/** Each block, with what it is to the blocks given before it. */
+const told = Block.watch.pipe(
   Stream.mapAccum(
-    () => undefined as Block.Head | undefined,
-    (before, head) => {
-      const reorg = before !== undefined && head.parentHash !== before.hash;
-      return [head, [{ head, reorg }]] as const;
+    () => [] as ReadonlyArray<Block.Head>,
+    (given, head) => {
+      const parent = given.findLastIndex((block) => block.hash === head.parentHash);
+      const is =
+        parent === -1
+          ? ("start" as const) // its parent was never given: the first block, or a start over
+          : parent === given.length - 1
+            ? ("next" as const) // it follows the block before it
+            : ("reorg" as const); // it replaces the blocks given after its parent
+      // the blocks still on the chain: those up to its parent, then this one
+      return [[...given.slice(0, parent + 1), head].slice(-256), [{ head, is }]] as const;
     },
   ),
 );
-// Stream<{ head: Block.Head, reorg: boolean }, Transport.Error, Transport>
+// Stream<{ head: Block.Head, is: "start" | "next" | "reorg" }, Transport.Error, Transport>
 ```
 
 | The head of the node | The stream gives |
 | --- | --- |
 | follows the last block given | that block |
-| is further ahead | the blocks in between, then the head |
+| is up to 256 blocks ahead | the blocks in between, then the head |
+| is more than 256 blocks ahead | the head alone: the stream starts over |
 | is a block already given | nothing |
 | follows another block than the last one given | its ancestors that were not given, then the head |
+| is on a chain that left the blocks given more than 256 blocks back | the last blocks of that chain: the stream starts over |

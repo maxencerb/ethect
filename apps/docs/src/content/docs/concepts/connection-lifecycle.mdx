@@ -116,7 +116,7 @@ that is open, at once, then each one that replaces it.
 
 | You watch | To miss nothing |
 | --- | --- |
-| new blocks | use [`Block.watch`](/reference/block/): after a reconnection it reads the latest block and gives every block mined in between, in order |
+| new blocks | use [`Block.watch`](/reference/block/): after a reconnection it reads the latest block and gives the blocks mined in between, in order, up to 256 of them |
 | anything else | read what you missed each time `connections` emits again, as below for logs |
 
 ```ts {7-11}
