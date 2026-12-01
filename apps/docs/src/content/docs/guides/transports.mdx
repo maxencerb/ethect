@@ -3,10 +3,13 @@ title: Transports
 description: A transport carries the calls of a program to a node or a wallet. Choose HTTP, WebSocket, IPC or EIP-1193, provide it once, and the program stays the same.
 ---
 
+import { Files } from '~/components/docs';
+
 A transport carries the calls of a program to a node or a wallet. There are four, each a
 `Layer`, and a program does not change when you swap one for another. The example reads a
 contract over HTTP.
 
+<Files>
 ```ts title="supply.ts" {7}
 import { Abi, Address } from "@ethect/core";
 
@@ -16,7 +19,6 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 /** A read of a contract. It names no node: it runs over any transport. */
 export const supply = Erc20.at(USDC).totalSupply();
 ```
-
 ```ts title="main.ts" {6-8,10}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -29,6 +31,7 @@ const Http = Transport.http("https://ethereum-rpc.publicnode.com").pipe(
 
 const total = await supply.pipe(Effect.provide(Http), Effect.runPromise);
 ```
+</Files>
 
 ## Choosing one
 

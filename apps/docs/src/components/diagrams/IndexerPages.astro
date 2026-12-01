@@ -1,0 +1,93 @@
+---
+// The pages of an indexer, and a block that is replaced. One grid for both rows, so that the
+// new blocks sit under the ones they replace. Past pages cover a range, a page at the head is
+// one block.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="IndexerPages">
+  <div class="ethect-ip">
+    <p class="ethect-dg-said ethect-dg-title ethect-ip-label">the pages you saved</p>
+    <span class="ethect-ip-page is-range">100 to 149</span>
+    <span class="ethect-ip-page is-range">150 to 199</span>
+    <span class="ethect-ip-page">200</span>
+    <span class="ethect-ip-page is-gone">201</span>
+    <span class="ethect-ip-page is-gone">202</span>
+    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-past">the past: one page per range</span>
+    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-head">the head: one page per block</span>
+    <p class="ethect-dg-said ethect-dg-title ethect-ip-label">block 201 is replaced</p>
+    <span class="ethect-dg-note ethect-dg-said ethect-ip-kept">kept as they are</span>
+    <span class="ethect-ip-page is-new">201</span>
+    <span class="ethect-ip-page is-new">202</span>
+    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-rule">
+      the next page starts at 201, not at 203: it replaces everything from 201 on
+    </span>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-ip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1.6fr)) repeat(3, minmax(0, 1fr));
+    gap: 6px 4px;
+    align-items: center;
+  }
+
+  .ethect-ip-label {
+    grid-column: 1 / -1;
+  }
+
+  .ethect-ip-label:not(:first-child) {
+    margin-top: 12px;
+  }
+
+  /* A page: the range of blocks it covers. */
+  .ethect-ip-page {
+    overflow: hidden;
+    min-height: 28px;
+    border: 1px solid var(--ethect-dg-stroke);
+    border-radius: var(--ethect-radius-sm);
+    padding: 5px 4px;
+    background-color: var(--ethect-surface-2);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Saved, then replaced by the chain. */
+  .ethect-ip-page.is-gone {
+    border-style: dashed;
+    border-color: var(--ethect-danger);
+    background-color: transparent;
+    color: var(--ethect-text-2);
+    text-decoration: line-through;
+    text-decoration-color: var(--ethect-danger);
+  }
+
+  /* The blocks the chain has now. */
+  .ethect-ip-page.is-new {
+    border-color: var(--ethect-ok);
+    background-color: color-mix(in oklch, var(--ethect-ok) 12%, var(--ethect-surface));
+    color: var(--ethect-heading);
+  }
+
+  .ethect-ip-under.is-past {
+    grid-column: 1 / 3;
+  }
+
+  .ethect-ip-under.is-head {
+    grid-column: 3 / -1;
+  }
+
+  .ethect-ip-kept {
+    grid-column: 1 / 4;
+    justify-self: end;
+    padding-inline-end: 8px;
+  }
+
+  .ethect-ip-under.is-rule {
+    grid-column: 1 / -1;
+    justify-self: end;
+    text-align: end;
+  }
+</style>

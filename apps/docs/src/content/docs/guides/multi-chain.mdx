@@ -3,6 +3,8 @@ title: Several chains
 description: An app on two chains. One node per chain, each part of the program says which chain it is on, and a send is for that chain whatever chain the wallet is on.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
 
@@ -143,8 +145,7 @@ export const send = (call: Call.Call<unknown, unknown>) =>
   );
 ```
 
-- **Reads never depend on the wallet.** They go to your nodes, whatever chain the wallet is
-  on.
+- **Reads never depend on the wallet.** They go to your nodes, whatever chain the wallet is on.
 - **A switch is a prompt.** The user can refuse it: the send fails with `Rejected`. A wallet
   that does not know the chain fails with `SignerError` `"UnknownChain"`.
 - **In an app with a wallet picker**, [`Signer.connected`](/reference/signer/connected/) takes
@@ -177,22 +178,22 @@ Show the chains you support, and offer to switch:
 
 Each chain has its node, and the wallet is asked only to sign.
 
-```text
-Transport.on(8453), the first time anything is on that chain
-  node of 8453   eth_chainId                  0x2105: kept. Anything else: UnknownChain
-Transport.on(8453), every other time
-  nothing is sent
-
-the two balances
-  node of 1      eth_call                     through the reader of that chain
-  node of 8453   eth_call
-
-Tx.send(…).pipe(Transport.on(8453)), with a wallet on mainnet
-  wallet         eth_chainId                  0x1: not the chain of the send
-  wallet         wallet_switchEthereumChain   a prompt. With "fail": ChainMismatch, no prompt
-  wallet         eth_sendTransaction          the prompt to sign
-  node of 8453   eth_getTransactionReceipt    at each block of Base, until it is in one
-```
+<Requests>
+  <Phase when="`Transport.on(8453)`">
+    <Request to="node" label="node of 8453" method="eth_chainId">the first time anything is on that chain. 0x2105: kept. Anything else: `UnknownChain`</Request>
+    <Request to="program">every other time: nothing is sent</Request>
+  </Phase>
+  <Phase when="the two balances">
+    <Request to="node" label="node of 1" method="eth_call">through the reader of that chain</Request>
+    <Request to="node" label="node of 8453" method="eth_call" />
+  </Phase>
+  <Phase when="`Tx.send(…).pipe(Transport.on(8453))`, with a wallet on mainnet">
+    <Request to="wallet" method="eth_chainId">0x1: not the chain of the send</Request>
+    <Request to="wallet" method="wallet_switchEthereumChain">a prompt. With `"fail"`: `ChainMismatch`, no prompt</Request>
+    <Request to="wallet" method="eth_sendTransaction">the prompt to sign</Request>
+    <Request to="node" label="node of 8453" method="eth_getTransactionReceipt" repeat="at each block of Base, until it is in one" />
+  </Phase>
+</Requests>
 
 The transports and their failures are on
 [`Transport.chains`](/reference/transport/chains/), and what a wallet answers to a switch on

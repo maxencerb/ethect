@@ -1,0 +1,165 @@
+---
+// The frame every diagram of the docs is drawn in: the `<figure>`, its stage and its caption,
+// and the few shapes all of them share (a node, a region, a wire, a note).
+//
+// How it holds with the rest of the site:
+//   - `.ethect-diagram` (border, radius, surface) and its caption are styled by the theme.
+//     What is inside the stage is styled here and in each diagram.
+//   - The stage is `aria-hidden`, and the Markdown outputs drop it: the caption, from
+//     `captions.ts`, is the text alternative.
+//   - Colours, fonts and radii come from `src/styles/tokens.css` and from nowhere else, so
+//     both themes are drawn by the same rules.
+//   - CSS only. No script is loaded for a diagram, and nothing moves: a drawing is complete
+//     as it is, on screen, in print and with motion turned off.
+//
+// Styles are global: class names are `ethect-dg-…` here and `ethect-<diagram>-…` in each
+// diagram, so what a diagram writes is what the browser gets. The inner `.ethect-dg` opts out
+// of the prose rules of the article and is the size container the diagrams query to reflow.
+//
+// Who is asked has one colour everywhere, here and in `<Requests>`: your node, the wallet.
+import { captions, type DiagramName } from './captions.ts';
+
+interface Props {
+  name: DiagramName;
+}
+
+const { name } = Astro.props;
+---
+
+<figure class="ethect-diagram" data-diagram={name}>
+  <div class="ethect-diagram__stage" aria-hidden="true">
+    <div class="ethect-dg not-content"><slot /></div>
+  </div>
+  <figcaption class="ethect-diagram__caption">{captions[name]}</figcaption>
+</figure>
+
+<style is:global>
+  .ethect-dg {
+    container: ethect-dg / inline-size;
+    width: 100%;
+    min-width: 0;
+    color: var(--ethect-text);
+    font-family: var(--ethect-font-mono);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+    letter-spacing: 0;
+    font-variant-ligatures: none;
+    text-align: start;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+
+    /* The one stroke of the line work: borders of nodes, wires, arrowheads. A notch stronger
+       than the hairlines of the page, which wash out on the light frame. */
+    --ethect-dg-stroke: color-mix(in oklch, var(--ethect-border-strong) 65%, var(--ethect-text-3));
+    --ethect-dg-node: var(--ethect-info);
+    --ethect-dg-wallet: var(--ethect-accent);
+  }
+
+  .ethect-dg *,
+  .ethect-dg *::before,
+  .ethect-dg *::after {
+    box-sizing: border-box;
+  }
+
+  :where(.ethect-dg) :where(div, span, i, b, em, p) {
+    margin: 0;
+    padding: 0;
+    font-style: normal;
+    font-weight: inherit;
+  }
+
+  /* Text: a title names a lane or a panel, a note says what something holds or does. */
+  .ethect-dg-title {
+    color: var(--ethect-heading);
+    font-weight: 500;
+  }
+
+  .ethect-dg-note {
+    color: var(--ethect-text-2);
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  /* In words, not in code: the sans of the page. */
+  .ethect-dg-said {
+    font-family: var(--ethect-font-sans);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* Node: a rounded rectangle that holds a name. */
+  .ethect-dg-node {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    border: 1px solid var(--ethect-dg-tone, var(--ethect-dg-stroke));
+    border-radius: var(--ethect-radius-sm);
+    padding: 5px 10px;
+    background-color: var(--ethect-dg-fill, var(--ethect-surface-2));
+    color: var(--ethect-dg-ink, var(--ethect-text));
+    white-space: nowrap;
+  }
+
+  /* Who answers: your node, the wallet. The same two colours as in an "Under the hood" list. */
+  .ethect-dg-is-node {
+    --ethect-dg-tone: var(--ethect-dg-node);
+    --ethect-dg-fill: color-mix(in oklch, var(--ethect-dg-node) 12%, var(--ethect-surface));
+    --ethect-dg-ink: var(--ethect-heading);
+  }
+
+  .ethect-dg-is-wallet {
+    --ethect-dg-tone: var(--ethect-dg-wallet);
+    --ethect-dg-fill: color-mix(in oklch, var(--ethect-dg-wallet) 12%, var(--ethect-surface));
+    --ethect-dg-ink: var(--ethect-heading);
+  }
+
+  /* Region: a boundary that holds nodes. */
+  .ethect-dg-region {
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius);
+    background-color: var(--ethect-surface);
+  }
+
+  /* Wire: a 1px line with an open arrowhead. Horizontal and pointing right unless told. */
+  .ethect-dg-wire {
+    position: relative;
+    display: block;
+    flex: 1 1 0;
+    min-width: 20px;
+    height: 1px;
+    background-color: var(--ethect-dg-stroke);
+  }
+
+  .ethect-dg-wire::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    width: 6px;
+    height: 6px;
+    border: solid var(--ethect-dg-stroke);
+    border-width: 1px 1px 0 0;
+    transform: translateY(-50%) rotate(45deg);
+  }
+
+  .ethect-dg-wire.is-down {
+    flex: 0 0 auto;
+    width: 1px;
+    min-width: 0;
+    height: var(--ethect-dg-len, 22px);
+  }
+
+  .ethect-dg-wire.is-down::after {
+    top: auto;
+    right: auto;
+    bottom: 1px;
+    left: 50%;
+    transform: translateX(-50%) rotate(135deg);
+  }
+
+  .ethect-dg-wire.is-plain::after {
+    content: none;
+  }
+</style>

@@ -7,6 +7,15 @@
 // spans) is masked first so nothing inside it is ever rewritten, then ESM lines, JSX and asides
 // are resolved on what is left. Any component this file has no rule for is stripped down to its
 // text, so a page using a new component still exports.
+//
+// The components of the docs have rules of their own, so that nothing a page says is lost:
+//   - `<Files>`: the wrapper goes, and every fence stays, with the title that names its file;
+//   - `<Requests>`, `<Phase>`, `<Request>`: a list, one item per request, with who is asked,
+//     the method, what for and how often;
+//   - a diagram: its caption, which states the whole mechanism (`diagrams/captions.ts`).
+
+import { captions } from "../components/diagrams/captions.ts";
+import { ACTORS } from "../components/docs/actors.ts";
 
 /** Path of a page's Markdown rendition: `rpc/eth/get-balance` → `/rpc/eth/get-balance.md`. */
 export function markdownPath(entryId: string): string {
@@ -41,6 +50,21 @@ const ASIDE_LABEL: Record<string, string> = {
   caution: "Caution",
   danger: "Danger",
 };
+
+/** The head of the list item of a `<Request>`: who is asked, then the method if there is one. */
+function requestHead(attrs: Record<string, string>): string {
+  const to = attrs.to ?? "";
+  const who = attrs.label ?? (Object.hasOwn(ACTORS, to) ? ACTORS[to as keyof typeof ACTORS] : to);
+  return `- **${who}**${attrs.method ? ` \`${attrs.method}\`` : ""}`;
+}
+
+/** A `<Request>` as one list item: its head, then what it is for and how often it is sent. */
+function requestItem(attrs: Record<string, string>, text: string): string {
+  const said = [text, attrs.repeat ?? ""].filter((part) => part !== "").join(", ");
+  return `${requestHead(attrs)}${said === "" ? "" : `: ${said}`}`;
+}
+
+const isDiagram = (name: string): name is keyof typeof captions => Object.hasOwn(captions, name);
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const isBlank = (line: string) => line.trim() === "";
@@ -293,8 +317,17 @@ function renderContainer(node: Container, fences: Fence[]): string[] {
     }
     case "Badge":
       return attrs.text ? [pad + attrs.text] : [];
+    case "Requests":
+      return ["", ...body, ""];
+    case "Phase":
+      return ["", `${pad}**${attrs.when ?? ""}**`, "", ...body, ""];
+    case "Request":
+      // Written over several lines, or with nothing between its tags.
+      return [pad + requestItem(attrs, body.join(" ").replace(/\s+/g, " ").trim())];
     default:
-      // Tabs, Steps, CardGrid and anything unknown: the wrapper goes, its content stays.
+      // A diagram is its caption: the drawing has no text of its own.
+      if (isDiagram(name)) return ["", pad + captions[name], ""];
+      // Tabs, Files, Steps, CardGrid and anything unknown: the wrapper goes, its content stays.
       return body;
   }
 }
@@ -304,6 +337,7 @@ function resolveInlineTags(text: string): string {
   let out = "";
   let i = 0;
   const hrefs: string[] = [];
+  const repeats: string[] = [];
   for (;;) {
     const lt = text.indexOf("<", i);
     if (lt === -1) break;
@@ -316,6 +350,16 @@ function resolveInlineTags(text: string): string {
     out += text.slice(i, lt);
     i = tag.end;
     if (tag.name === "Badge") out += tag.attrs.text ?? "";
+    else if (tag.name === "Request") {
+      // A request on one line: its head where it opens, how often it is sent where it closes.
+      if (tag.closing) {
+        const repeat = repeats.pop() ?? "";
+        out += repeat === "" ? "" : `, ${repeat}`;
+      } else {
+        out += `${requestHead(tag.attrs)}: `;
+        repeats.push(tag.attrs.repeat ?? "");
+      }
+    } else if (isDiagram(tag.name)) out += captions[tag.name];
     else if (tag.name === "LinkButton" || tag.name === "LinkCard") {
       if (tag.selfClosing) out += `[${tag.attrs.title ?? ""}](${tag.attrs.href ?? ""})`;
       else if (tag.closing) out += `](${hrefs.pop() ?? ""})`;

@@ -1,0 +1,139 @@
+---
+// The plan of a send: the same two calls, and the steps `Tx.plan` makes of them for each kind
+// of signer. A box drawn around calls is one step, which is one signature.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="SendPlan">
+  <div class="ethect-sp">
+    <div class="ethect-sp-calls">
+      <span class="ethect-dg-note ethect-dg-said">the calls</span>
+      <span class="ethect-dg-node">approve</span>
+      <span class="ethect-dg-node">deposit</span>
+    </div>
+    <div class="ethect-sp-plan">
+      <span class="ethect-dg-wire is-down"></span>
+      <span class="ethect-dg-title">Tx.plan</span>
+      <span class="ethect-dg-note ethect-dg-said">a box is one step: one signature</span>
+    </div>
+    <div class="ethect-sp-signers">
+      <div class="ethect-dg-region ethect-sp-signer">
+        <p class="ethect-dg-said ethect-dg-title">a local key</p>
+        <div class="ethect-sp-steps">
+          <span class="ethect-sp-step">
+            <span class="ethect-dg-node">approve</span>
+            <span class="ethect-dg-node">deposit</span>
+          </span>
+        </div>
+        <p class="ethect-dg-note ethect-dg-said">two transactions, sent together</p>
+      </div>
+      <div class="ethect-dg-region ethect-sp-signer">
+        <p class="ethect-dg-said ethect-dg-title">a wallet that batches</p>
+        <div class="ethect-sp-steps">
+          <span class="ethect-sp-step is-one">
+            <span class="ethect-dg-node ethect-dg-is-wallet">approve</span>
+            <span class="ethect-dg-node ethect-dg-is-wallet">deposit</span>
+          </span>
+        </div>
+        <p class="ethect-dg-note ethect-dg-said">one prompt, all or nothing</p>
+      </div>
+      <div class="ethect-dg-region ethect-sp-signer">
+        <p class="ethect-dg-said ethect-dg-title">a wallet that does not</p>
+        <div class="ethect-sp-steps is-two">
+          <span class="ethect-sp-step"><span class="ethect-dg-node ethect-dg-is-wallet">approve</span></span>
+          <span class="ethect-dg-wire is-down"></span>
+          <span class="ethect-sp-step"><span class="ethect-dg-node ethect-dg-is-wallet">deposit</span></span>
+        </div>
+        <p class="ethect-dg-note ethect-dg-said">two prompts, the second once the first is in a block</p>
+      </div>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-sp-calls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ethect-sp-calls .ethect-dg-note {
+    margin-inline-end: 6px;
+  }
+
+  .ethect-sp-plan {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 4px 0 6px 24px;
+  }
+
+  .ethect-sp-signers {
+    display: grid;
+    gap: 8px;
+  }
+
+  .ethect-sp-signer {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .ethect-sp-steps {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* Two steps, one after the other: the second under the first, at any width. */
+  .ethect-sp-steps.is-two {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ethect-sp-steps.is-two > .ethect-dg-wire {
+    --ethect-dg-len: 16px;
+    margin-inline-start: 24px;
+  }
+
+  /* A step: the box around the calls of one signature. Dashed when its calls only travel
+     together, whole when they succeed or fail as one. */
+  .ethect-sp-step {
+    display: inline-flex;
+    gap: 6px;
+    border: 1px dashed var(--ethect-dg-stroke);
+    border-radius: var(--ethect-radius-md);
+    padding: 6px;
+  }
+
+  /* Three signers side by side leave little room: the calls are drawn a little tighter. */
+  .ethect-sp-step .ethect-dg-node {
+    padding-inline: 8px;
+  }
+
+  .ethect-sp-step.is-one {
+    gap: 0;
+    border-style: solid;
+    border-color: var(--ethect-dg-wallet);
+  }
+
+  .ethect-sp-step.is-one .ethect-dg-node:first-child {
+    border-inline-end: 0;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .ethect-sp-step.is-one .ethect-dg-node:last-child {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+
+  @container ethect-dg (min-width: 540px) {
+    .ethect-sp-signers {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

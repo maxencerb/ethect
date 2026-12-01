@@ -3,6 +3,8 @@ title: Effect essentials
 description: The five things to know about Effect to use ethect. A program is a description, yield* reads a step, a failure is a value in the type, what a program needs is provided, and it runs once at the edge.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 ethect is built on [Effect](https://effect.website). You need five ideas from it, and each has
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
@@ -172,16 +174,18 @@ two runs that each provide it build two connections.
 Effect sends nothing by itself. The requests of `pay.ts` are those of the two lines that reach
 a node.
 
-```text
-pay(1_000_000n)                nothing: a description
-Effect.provide(Script)         nothing: the layers are built when the program runs
-Effect.runPromise              the program starts
-  Signer.address               nothing: the address is computed from the key
-  token.balanceOf(me)          eth_call
-  Tx.send(token.transfer(…))   the fees and eth_estimateGas, eth_sendRawTransaction,
-                               then eth_getTransactionReceipt at each block until it is mined
-  Effect.catchTag              nothing: it runs only when the send has failed
-```
+<Requests>
+  <Request to="program">`pay(1_000_000n)`: nothing, a description</Request>
+  <Request to="program">`Effect.provide(Script)`: nothing, the layers are built when the program runs</Request>
+  <Request to="program">`Effect.runPromise`: the program starts</Request>
+  <Request to="program">`Signer.address`: nothing, the address is computed from the key</Request>
+  <Request to="node" method="eth_call">`token.balanceOf(me)`</Request>
+  <Request to="node">`Tx.send(token.transfer(…))`: the fees</Request>
+  <Request to="node" method="eth_estimateGas" />
+  <Request to="node" method="eth_sendRawTransaction" />
+  <Request to="node" method="eth_getTransactionReceipt" repeat="at each block until it is mined" />
+  <Request to="program">`Effect.catchTag`: nothing, it runs only when the send has failed</Request>
+</Requests>
 
 A transfer the token refuses fails while its gas is estimated: nothing was sent, and the
 program gives its message.

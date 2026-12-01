@@ -1,0 +1,132 @@
+---
+// What merges in a read: the reads of one `Call.all`, gathered into one request, answered by
+// the node at one block. A row when there is room (the reads in a column, a bracket that
+// closes them into one wire), a column when there is not.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="MergedReads">
+  <div class="ethect-mr">
+    <div class="ethect-mr-reads">
+      <span class="ethect-dg-node">balanceOf(USDC)</span>
+      <span class="ethect-dg-node">balanceOf(USDT)</span>
+      <span class="ethect-dg-node">balanceOf(DAI)</span>
+      <span class="ethect-dg-note">… seventeen more</span>
+    </div>
+    <span class="ethect-mr-join"></span>
+    <span class="ethect-dg-wire ethect-mr-wire"></span>
+    <div class="ethect-mr-stop">
+      <span class="ethect-dg-node">eth_call to Multicall3</span>
+      <span class="ethect-dg-note ethect-dg-said">one request</span>
+    </div>
+    <span class="ethect-dg-wire ethect-mr-wire"></span>
+    <div class="ethect-mr-stop">
+      <span class="ethect-dg-node ethect-dg-is-node">your node</span>
+      <span class="ethect-dg-note ethect-dg-said">one block</span>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-mr {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ethect-mr-reads {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ethect-mr-stop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  /* Narrow: the wires point down, from under the first read. */
+  .ethect-mr-join {
+    display: none;
+  }
+
+  .ethect-mr-wire {
+    flex: 0 0 auto;
+    width: 1px;
+    min-width: 0;
+    height: 22px;
+    margin: 4px 0 4px 24px;
+  }
+
+  .ethect-mr-wire::after {
+    top: auto;
+    right: auto;
+    bottom: 1px;
+    left: 50%;
+    transform: translateX(-50%) rotate(135deg);
+  }
+
+  @container ethect-dg (min-width: 520px) {
+    .ethect-mr {
+      flex-direction: row;
+      align-items: center;
+    }
+
+    .ethect-mr-reads {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .ethect-mr-reads .ethect-dg-note {
+      padding-inline-start: 10px;
+    }
+
+    /* The bracket: it takes the height of the reads and closes them into one wire. */
+    .ethect-mr-join {
+      display: block;
+      align-self: stretch;
+      width: 12px;
+      margin-inline-start: 8px;
+      border: 1px solid var(--ethect-dg-stroke);
+      border-inline-start: 0;
+      border-radius: 0 var(--ethect-radius-sm) var(--ethect-radius-sm) 0;
+    }
+
+    .ethect-mr-wire {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 20px;
+      height: 1px;
+      margin: 0;
+    }
+
+    .ethect-mr-wire::after {
+      top: 50%;
+      right: 1px;
+      bottom: auto;
+      left: auto;
+      transform: translateY(-50%) rotate(45deg);
+    }
+
+    /* The note hangs under its node, so that the wires stay on one line. */
+    .ethect-mr-stop {
+      position: relative;
+      flex: none;
+    }
+
+    .ethect-mr-stop .ethect-dg-note {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      white-space: nowrap;
+    }
+
+    .ethect-mr-stop:last-child .ethect-dg-note {
+      right: 0;
+      left: auto;
+    }
+  }
+</style>

@@ -3,9 +3,12 @@ title: Simulate before sending
 description: Show the shares a deposit would give before the user signs anything. Tx.simulate runs calls in order on the state of the chain, each seeing the ones before it, and writes nothing.
 ---
 
+import { Files, Phase, Request, Requests } from '~/components/docs';
+
 Show what a transaction would do before anyone signs it. Here: the shares a deposit would
 give, with the approval it needs run first.
 
+<Files>
 ```ts title="preview.ts" {10-12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -33,7 +36,6 @@ const { shares } = await preview(USDC, VAULT, USER, 100_000_000n).pipe(
   Effect.runPromise,
 );
 ```
-
 ```ts title="vault.ts"
 import { Abi, type Address, Err, Fn, type _ } from "@ethect/core";
 
@@ -58,6 +60,7 @@ export const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 export const depositCalls = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
   [approve.at(usdc)(vault, amount), deposit.at(vault)(amount, user)] as const;
 ```
+</Files>
 
 - **`approve.at(usdc)(vault, amount)` is a call**: a plain value, not sent. The same calls go
   to [`Tx.send`](/reference/tx/send/) when the user agrees.
@@ -148,9 +151,8 @@ Name `"simulateV1"` in three cases:
 
 - **You need gas limits.** A deposit cannot be estimated alone before its approval is mined.
 - **A contract refuses callers that have code.** Under `"override"` the sender has some.
-- **A contract checks a compact signature of the sender**, 64 bytes long. The executor
-  validates the sender's signatures of 65 bytes only: the simulation fails where the
-  transaction would pass.
+- **A contract checks a compact signature of the sender**, 64 bytes long. The executor validates the
+  sender's signatures of 65 bytes only: the simulation fails where the transaction would pass.
 
 ## Then send
 
@@ -180,19 +182,19 @@ export const send = (usdc: Address.Address, vault: Address.Address, user: Addres
 One service is asked: the `Transport`. A simulation is one request, and is never merged with
 other reads.
 
-```text
-one call
-  eth_call({ from, to, data, value }, block)
-
-several calls
-  eth_call({ from, to: from, data: the calls, packed }, block, { [from]: { code: EXECUTOR } })
-    the node refuses state overrides, or ignores them
-  eth_simulateV1({ blockStateCalls: [{ calls }] }, block)
-    the node serves neither                                   → TxUnsupported
-
-method: "simulateV1"
-  eth_simulateV1 alone
-```
+<Requests>
+  <Phase when="one call">
+    <Request to="node" method="eth_call({ from, to, data, value }, block)" />
+  </Phase>
+  <Phase when="several calls">
+    <Request to="node" method="eth_call({ from, to: from, data: the calls, packed }, block, { [from]: { code: EXECUTOR } })" />
+    <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ calls }] }, block)">when the node refuses state overrides, or ignores them</Request>
+    <Request to="program">the node serves neither: `TxUnsupported`</Request>
+  </Phase>
+  <Phase when='`method: "simulateV1"`'>
+    <Request to="node" method="eth_simulateV1">alone</Request>
+  </Phase>
+</Requests>
 
 The executor runs at the sender's address: every contract sees the sender as `msg.sender`.
 What it answers to a contract that calls it back is on [`Tx.simulate`](/reference/tx/simulate/).

@@ -3,6 +3,8 @@ title: Talk to a wallet directly
 description: The low-level way to a wallet. One EIP-1193 provider as a transport, and each wallet method as a typed function, for what Connection and Tx do not cover.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Most apps do not need this page. To list the installed wallets, connect to one and send
 through it, read [Let the user pick a wallet](/guides/wallet-selection/): `Connection` and `Tx`
 do what follows for you, and keep a state. This page is the layer underneath: one provider
@@ -156,13 +158,12 @@ test a refusal without a browser, see [`TestWallet`](/reference/testing/test-wal
 
 One function is one request to the provider, and nothing else.
 
-```text
-Wallet.requestAccounts()        request({ method: "eth_requestAccounts" })
-Wallet.switchEthereumChain(…)   request({ method: "wallet_switchEthereumChain",
-                                          params: [{ chainId: "0xa" }] })
-Wallet.personalSign(…)          request({ method: "personal_sign", params: [bytes, account] })
-a stream of Eip1193             on(event, listener), and removeListener when it ends
-```
+<Requests>
+  <Request to="wallet" method='request({ method: "eth_requestAccounts" })'>`Wallet.requestAccounts()`</Request>
+  <Request to="wallet" method='request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xa" }] })'>`Wallet.switchEthereumChain(…)`</Request>
+  <Request to="wallet" method='request({ method: "personal_sign", params: [bytes, account] })'>`Wallet.personalSign(…)`</Request>
+  <Request to="wallet" method="on(event, listener)">a stream of `Eip1193`, and `removeListener` when it ends</Request>
+</Requests>
 
 Chain ids are numbers in your code and hex on the wire. Your node is never asked: a program
 that also reads from a node gives that transport to its reads, as

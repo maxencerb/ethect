@@ -3,6 +3,8 @@ title: Amounts and decimals
 description: A token amount is a bigint of its smallest units. Effect's BigDecimal shows 1500000 units of USDC as 1.5, and turns the 1.5 a user typed back into units. Two traps to know.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 On chain, an amount is a `bigint` of the token's smallest units: 1.5 USDC is `1500000n`,
 since USDC has 6 decimals. ethect has no unit helpers, because Effect's `BigDecimal` already
 does both conversions. The example shows a balance as text, and sends what a user typed.
@@ -136,10 +138,16 @@ BigDecimal.normalize(typed).scale > 6; // true: not an amount of USDC
 `BigDecimal` is arithmetic on a `bigint`: it sends nothing. The requests of `pay` are those of
 its two lines that reach a node.
 
-```text
-Call.all({ decimals, balance })       one eth_call to Multicall3: both reads, at one block
-Tx.send(usdc.transfer(to, amount))    the fees, the gas, eth_sendRawTransaction, the receipt
-```
+<Requests>
+  <Phase when="`Call.all({ decimals, balance })`">
+    <Request to="node" method="eth_call">one, to Multicall3: both reads, at one block</Request>
+  </Phase>
+  <Phase when="`Tx.send(usdc.transfer(to, amount))`">
+    <Request to="node">the fees, the gas</Request>
+    <Request to="node" method="eth_sendRawTransaction" />
+    <Request to="node">the receipt</Request>
+  </Phase>
+</Requests>
 
 - A `uint256` of a contract is a `bigint` in both directions: an argument, and a result.
 - [`Call.all`](/reference/call/all/) and [`Tx.send`](/reference/tx/send/) have the requests.

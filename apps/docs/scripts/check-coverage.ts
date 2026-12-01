@@ -25,6 +25,9 @@
  * - every param of a method or subscription kind has a name, never `args_0`, and a page titled
  *   with the method documents those names, in order, as the `###` headings of its
  *   `## Parameters` section: `### address`, `### block (optional)`;
+ * - a page is titled with the name of a module when its title is that name, or ends with it
+ *   between parentheses after what the module is in plain words: `Ev`, or `Events (Ev)`. The
+ *   overview of a module has the second form, so that a tab or a search result says what it is;
  * - any other module (`Block`, `Address`, `RpcError`, …) needs a sidebar page titled with its
  *   name, and every export of the module must be named on that page or, when the page is the
  *   overview of a folder, on a page of that folder. Named means written as `Block.Header`, as
@@ -70,6 +73,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
 
 interface Page {
   slug: string;
+  /** What the title names: the title itself, or what it ends with between parentheses. */
   title: string;
   headings: Set<string>;
   text: string;
@@ -93,7 +97,9 @@ async function readPage(slug: string, file: string): Promise<Page> {
     /^title:\s*(.+)$/m
       .exec(source)?.[1]
       ?.trim()
-      .replace(/^(["'])(.*)\1$/, "$2") ?? "";
+      .replace(/^(["'])(.*)\1$/, "$2")
+      // `Events (Ev)` is the page of `Ev`
+      .replace(/^.+ \(([\w.]+)\)$/, "$1") ?? "";
   const headings = new Set<string>();
   let inFence = false;
   for (const line of source.split("\n")) {

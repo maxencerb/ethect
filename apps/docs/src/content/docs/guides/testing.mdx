@@ -3,6 +3,8 @@ title: Testing
 description: Test a send against a real local node, with a wallet whose user is the test. A fresh anvil per test, a contract of your own on it, and a reorg when you want one.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
@@ -170,9 +172,8 @@ block at that height has another hash, and the balance is what it was.
 
 - **Use it to test what follows the chain**: an [indexer](/guides/indexer/), a wait for
   several confirmations, a page that shows a balance per block.
-- **A transaction that was rolled back is not pending either.** To have it mined again in
-  another block, send its bytes again: `Eth.getRawTransactionByHash` gives them before the
-  reorg.
+- **A transaction that was rolled back is not pending either.** To have it mined again in another
+  block, send its bytes again: `Eth.getRawTransactionByHash` gives them before the reorg.
 - **Test a reorg with plain transactions.** A batch of `TestWallet` runs once: mined again in
   another block, it does nothing.
 - **[`Anvil.reorg`](/rpc/anvil/reorg/) is one request**, and puts transactions of your choice
@@ -183,18 +184,17 @@ block at that height has another hash, and the balance is what it was.
 
 What a test sends goes to the anvil of the test, and nowhere else.
 
-```text
-AnvilNode.layer()                     anvil --port 0, in a directory of its own. Stopped with the layer
-TestWallet, eth_sendTransaction       approve(request), then the same request to the node
-TestWallet, a refusal                 error 4001: nothing reaches the node. Your code sees `Rejected`
-TestWallet, wallet_sendCalls          one transaction that runs the calls, all or nothing
-TestSigner                            eth_estimateGas, then eth_sendTransaction: the node signs
-AnvilNode.reorg(depth)                anvil_rollback, anvil_setNextBlockTimestamp, anvil_mine
-AnvilNode.placeMulticall3()           anvil_setCode: Multicall3, where every chain has it
-```
+<Requests>
+  <Request to="program">`AnvilNode.layer()`: `anvil --port 0`, in a directory of its own. Stopped with the layer</Request>
+  <Request to="node" method="eth_sendTransaction">`TestWallet`: `approve(request)`, then the same request to the node</Request>
+  <Request to="program">`TestWallet`, a refusal: error 4001, nothing reaches the node. Your code sees `Rejected`</Request>
+  <Request to="node">`TestWallet`, `wallet_sendCalls`: one transaction that runs the calls, all or nothing</Request>
+  <Request to="node" method="eth_estimateGas">`TestSigner`: then `eth_sendTransaction`, the node signs</Request>
+  <Request to="node" method="anvil_rollback">`AnvilNode.reorg(depth)`: then `anvil_setNextBlockTimestamp`, `anvil_mine`</Request>
+  <Request to="node" method="anvil_setCode">`AnvilNode.placeMulticall3()`: Multicall3, where every chain has it</Request>
+</Requests>
 
 Every option and every answer are on [`AnvilNode`](/reference/testing/anvil-node/),
-[`TestWallet`](/reference/testing/test-wallet/),
-[`TestSigner`](/reference/testing/test-signer/) and
-[`MockProvider`](/reference/testing/mock-provider/). `AnvilNode` needs a POSIX shell: it does
-not run on Windows.
+[`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) and
+[`MockProvider`](/reference/testing/mock-provider/). `AnvilNode` needs a POSIX shell: it does not
+run on Windows.
