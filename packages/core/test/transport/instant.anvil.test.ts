@@ -20,8 +20,12 @@ const runs = 30;
 /** How long the chain goes on after the watcher gave its first item, run after run. */
 const goesOnFor = [0, 0, 1, 1, 2, 3];
 
-/** How long a watcher has to give what the chain holds, once the chain has stopped. */
-const patience = "300 millis";
+/**
+ * How long a watcher has to give what the chain holds, once the chain has stopped. Nothing is
+ * mined after that, so a watcher that waits for a next block never gives it, however long this
+ * is: it only has to be more than a slow machine takes.
+ */
+const patience = "3 seconds";
 
 /** A WebSocket to the node of the test, beside the HTTP transport a test mines over. */
 const webSocket = Effect.flatMap(AnvilNode.AnvilNode, (node) =>

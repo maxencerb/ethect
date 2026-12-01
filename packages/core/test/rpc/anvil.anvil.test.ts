@@ -253,11 +253,12 @@ anvil("anvil: time", (it) => {
       // the clock stands at the latest block: this moves it a thousand seconds on
       assert.isAtLeast(yield* Anvil.setTime(2_000_001_020n), 999);
       yield* Anvil.mine();
-      assert.strictEqual(yield* timestamp, 2_000_001_020n);
+      // the clock goes on from there: a second can end before the block is mined
+      assert.oneOf(yield* timestamp, [2_000_001_020n, 2_000_001_021n]);
       // a timestamp this large is read as milliseconds
       yield* Anvil.setTime(3_000_000_000_000n);
       yield* Anvil.mine();
-      assert.strictEqual(yield* timestamp, 3_000_000_000n);
+      assert.oneOf(yield* timestamp, [3_000_000_000n, 3_000_000_001n]);
     }),
   );
 });

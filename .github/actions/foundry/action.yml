@@ -1,0 +1,40 @@
+name: Foundry, kept in the cache
+description: >
+  anvil and forge at one version. They are kept in the cache of the repository, so a run
+  downloads them only when that version is not there yet: the download is from the releases of
+  GitHub, which now and then refuse a runner.
+
+inputs:
+  version:
+    description: The tag of the Foundry release, such as v1.9.0.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: cached
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.foundry/bin
+          ~/.foundry/versions
+        key: foundry-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+    - if: steps.cached.outputs.cache-hit != 'true'
+      uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+      with:
+        version: ${{ inputs.version }}
+        cache: false # its cache is the one of RPC answers, which the tests do not use
+    # saved at once, and not when the job ends: a job whose tests fail keeps what it downloaded
+    - if: steps.cached.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.foundry/bin
+          ~/.foundry/versions
+        key: ${{ steps.cached.outputs.cache-primary-key }}
+    - name: anvil and forge on the path
+      shell: bash
+      run: |
+        echo "$HOME/.foundry/bin" >> "$GITHUB_PATH"
+        "$HOME/.foundry/bin/anvil" --version
+        "$HOME/.foundry/bin/forge" --version

@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
 import { type Address, Call, Err, RpcError, Signer, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -71,9 +71,16 @@ anvil("Tx.send: one call", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* setup;
       const before = yield* Eth.getBalance(alice, "latest");
+      const sent = yield* Eth.getTransactionCount(bob, "latest");
       const sending = yield* Effect.forkChild(
         Tx.send(Call.make({ to: alice, value: 7n }), { from: bob, confirmations: 2 }),
       );
+      // The transfer is in its block before the look: on a slow machine it would otherwise
+      // reach the node after the block mined below, and wait for one that never comes.
+      yield* Effect.repeat(Eth.getTransactionCount(bob, "latest"), {
+        until: (count) => count > sent,
+        schedule: Schedule.spaced("5 millis"),
+      });
       yield* aLook;
       assert.isUndefined(sending.pollUnsafe());
       yield* Chain.mine();
@@ -277,9 +284,17 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       const requests = Counting.make();
       const { alice, vault, calls } = yield* depositing();
       const nonce = yield* Eth.getTransactionCount(alice, "latest");
-      // Both are signed before a block is mined: the second is not held back for the first.
+      // No block is mined until both are in the pool: the second is not held back for the
+      // first. A block every 30 ms beside the send would hold both only on a machine that
+      // sends them within one.
+      yield* Chain.automine(false);
+      const sending = yield* Effect.forkChild(Tx.send(calls).pipe(requests.provide));
+      yield* Effect.repeat(Txpool.status(), {
+        until: ({ pending }) => pending >= 2,
+        schedule: Schedule.spaced("5 millis"),
+      });
       yield* mining;
-      const receipts = yield* Tx.send(calls).pipe(requests.provide);
+      const receipts = yield* Fiber.join(sending);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.status),
         ["success", "success"],

@@ -111,6 +111,8 @@ anvil("Tx.wait: a reorg", (it) => {
       assert.isFalse(isDone(waiting));
       // the same transaction is mined again, a block later
       yield* Eth.sendRawTransaction(raw!);
+      // in a block of its own first: `anvil_mine` right behind it could take it instead
+      yield* Chain.mined(mined.transactionHash);
       yield* Chain.mine();
       yield* aLook;
       assert.isFalse(isDone(waiting));

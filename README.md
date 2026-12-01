@@ -34,6 +34,28 @@ Two checks are run apart:
   endpoint. An answer that does not decode is a defect: record it under
   `packages/core/test/fixtures/clients/`, so that the tests keep it fixed without the network.
 
+## Continuous integration
+
+[`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs on every pull request and
+on every push to `main`, in three jobs side by side: the tests in two halves, against the anvil
+they are written for, and the check, the build, the type checkers and the docs gates.
+
+## Releasing
+
+Versions and the changelog come from [changesets](https://github.com/changesets/changesets),
+and [`release.yml`](.github/workflows/release.yml) publishes.
+
+1. A pull request that changes what a user of `@ethect/core` gets adds a changeset:
+   `vp run changeset`.
+2. On `main`, the workflow opens or updates the pull request "chore(release): version
+   packages", which holds the new version and the changelog.
+3. Merging that pull request publishes: the checks of CI again, `bun pm pack`, `npm publish`
+   of the tarball, then the tag and the GitHub release.
+
+Publishing uses npm's trusted publishing, so no token is stored anywhere. It needs the trusted
+publisher of `@ethect/core` to be set once on npmjs.com: the repository `maxencerb/ethect` and
+the workflow `release.yml`. Nothing is published while the version is `0.0.0`.
+
 ## License
 
 [MIT](LICENSE)

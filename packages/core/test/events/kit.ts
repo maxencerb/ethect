@@ -99,14 +99,18 @@ export const live = <E, R>(
 ) =>
   Effect.gen(function* () {
     const emitted: Array<bigint> = [];
+    const last = () => arrived(emitted.at(-1)!);
     const once = emit.pipe(
       Effect.map(({ blockNumber }) => emitted.push(blockNumber)),
       Effect.andThen(Effect.sleep("20 millis")),
     );
     // what is emitted before the watcher starts never comes: one that does shows it started
     yield* Effect.repeat(once, { until: () => emitted.some(arrived) });
-    yield* once;
-    yield* Effect.repeat(once, { until: () => arrived(emitted.at(-1)!) });
+    // The last one is waited for before another is emitted. Emitted at the pace the watcher is
+    // asked, on a slow machine each is given one look too late, and the last one never has
+    // arrived: a filter asked every 20 milliseconds answered every 40 on a CI runner.
+    const settled = Effect.andThen(once, Effect.timeoutOption(waitUntil(last), "1 second"));
+    yield* Effect.repeat(settled, { until: last });
   });
 
 /**

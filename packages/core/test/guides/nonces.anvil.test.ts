@@ -50,8 +50,15 @@ anvil("guides/nonces", (it) => {
         yield* noncesOf(hashes.map((transactionHash) => ({ transactionHash }))),
         inARow(0, 20),
       );
-      // Under the hood: the account's count is read once, and each transfer is sent once.
-      assert.strictEqual(requests.count("eth_getTransactionCount"), 1);
+      // Under the hood: the account's count is read once, and each transfer is sent once. The
+      // signer reads it at "pending". A wait whose transaction is in no block yet reads it at
+      // "latest", once per head: that depends on the pace of the node, and is not counted.
+      const counts = requests.requests.filter(
+        ({ method, params }) =>
+          method === "eth_getTransactionCount" &&
+          (params as ReadonlyArray<unknown>)[1] === "pending",
+      );
+      assert.lengthOf(counts, 1);
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 20);
     }).pipe(Effect.provide(Alice), quickly),
   );

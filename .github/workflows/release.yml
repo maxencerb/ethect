@@ -1,0 +1,101 @@
+# Releases, driven by changesets. Every push to main does one of two things:
+#   (a) there are changesets: it opens or updates the "version packages" pull request;
+#   (b) there are none: it publishes @ethect/core when the version in its package.json is not
+#       on npm yet, with npm's trusted publishing (OIDC), then tags and creates the GitHub
+#       release. At version 0.0.0, which was never released, it publishes nothing.
+#
+# The filename has to stay `release.yml`: it is the workflow the trusted publisher of the
+# package names (npmjs.com → @ethect/core → Settings → Trusted publishing).
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# none, then what each job needs: `id-token: write` only where npm publishes
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select-mode:
+    name: Select changesets mode
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.select-mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: select-mode
+        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+
+  version:
+    name: Open or update the "version packages" pull request
+    if: needs.select-mode.outputs.mode == 'version'
+    needs: select-mode
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit the new version (pushed through the GitHub API)
+      pull-requests: write # create or update the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          # `changeset version`, then the lockfile again: bun.lock records the version of each
+          # workspace package, and `--frozen-lockfile` refuses one that is behind
+          script: vp run changeset:version
+          commit-message: "chore(release): version packages"
+          pr-title: "chore(release): version packages"
+
+  publish:
+    name: Publish @ethect/core to npm (OIDC)
+    if: needs.select-mode.outputs.mode == 'publish'
+    needs: select-mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # push the tag of the release and create the GitHub release
+      id-token: write # npm trusted publishing (OIDC)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with the tags: the plan asks whether this version has one
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      # Nothing to do at 0.0.0, and for a version that is on npm and tagged: the rest of the
+      # job is skipped, so a push that releases nothing costs a minute.
+      - id: plan
+        name: Is there a version to publish?
+        run: node packages/core/scripts/publish.ts --plan
+
+      - uses: ./.github/actions/foundry
+        if: steps.plan.outputs.todo == 'true'
+        with:
+          version: v1.9.0 # the same as ci.yml
+
+      - name: Everything CI runs, on what is about to be published
+        if: steps.plan.outputs.todo == 'true'
+        run: vp run ready
+
+      # packages/core/scripts/publish.ts: `bun pm pack` (which writes the ranges that
+      # `catalog:` stands for) → `npm publish <tarball>` (OIDC, no token) → `changeset git-tag`.
+      # The action reads the tag it reports (CHANGESETS_OUTPUT, passed through `vp run`),
+      # pushes it and creates the GitHub release.
+      - id: publish
+        if: steps.plan.outputs.todo == 'true'
+        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          script: vp run changeset:publish
+          create-github-releases: true
+        env:
+          NODE_AUTH_TOKEN: "" # nothing takes the place of OIDC
