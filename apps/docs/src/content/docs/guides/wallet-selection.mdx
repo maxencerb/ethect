@@ -166,7 +166,7 @@ the state changes, and every component that calls `useConnection` renders again.
 - **`connection.accounts[0]` is the account to show.** A `connected` state always has one.
 - **`chainId` is where the wallet is.** Your reads still go to your node. A button brings
   the wallet back: [`Connection.switchChain(1)`](/reference/connection/switch-chain/).
-- **A reload forgets the connection.** [Render on the server](/guides/ssr/) keeps it.
+- **A reload forgets the connection.** [A cookie keeps it](/guides/ssr/#the-setup), server or not.
 - **Signing names no wallet.** `run(Tx.send(call))` goes to the connected one: see
   [A button with steps](/guides/transaction-button/).
 

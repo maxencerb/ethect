@@ -61,6 +61,7 @@ state it gives the state, unchanged.
 | is there, and still gives accounts | `connected`, with the accounts and the chain it has now |
 | announces itself within `reconnectTimeout` | the same, once it has |
 | does not show up in time | `disconnected` |
+| is not in a list that cannot grow, such as `Wallets.of([])` on a server | `disconnected`, at once |
 | is there, and gives no account: the user removed the app | `disconnected` |
 | is there, and does not answer within `reconnectTimeout` | `disconnected` |
 | fails, or its provider cannot be had | `disconnected` |
@@ -68,6 +69,11 @@ state it gives the state, unchanged.
 It never fails: a wallet that cannot be reconnected is a connection that is over. And it
 always ends, after twice
 [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional) at most.
+
+A wallet is waited for only where one may still announce itself: in a browser, with
+[`Wallets.browser`](/reference/wallets/#browser). The list of
+[`Wallets.of`](/reference/wallets/#of) cannot grow, and neither can that of `Wallets.browser`
+where there is no `window`. There, a wallet that is not listed ends the reconnection at once.
 
 ### disconnect
 
@@ -118,6 +124,9 @@ for now: a wallet that loads an SDK does it at this point.
   reconnects once.
 - **`reconnect` always ends.** The wallet is waited for up to `reconnectTimeout`, and its
   answer for as long again. What waits for a reconnection, such as a send, cannot hang.
+- **`reconnect` does not wait for a list that cannot grow.** The stream of such a list ends
+  after its one list, so a wallet that is not in it will never be: the state is `disconnected`
+  at once, whatever `reconnectTimeout` is.
 - **`reconnect` does not undo what the user did meanwhile.** If the user connects another
   wallet, or disconnects, while it runs, it changes nothing.
 - **A wallet without events still connects.** A provider that cannot be listened to is
@@ -157,7 +166,9 @@ connect(wallet)
 
 reconnect
   the state is not `reconnecting`      → the state, unchanged. Nothing is asked
-  waits for a wallet with the remembered id among Wallets, up to reconnectTimeout (2 s)
+  looks for a wallet with the remembered id among Wallets
+    the list may still grow            waits for it, up to reconnectTimeout (2 s)
+    the list cannot grow, and lacks it → disconnected, at once
   then, up to reconnectTimeout again for the three together:
     the wallet's provider
     eth_accounts                       no prompt

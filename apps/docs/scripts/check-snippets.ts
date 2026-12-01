@@ -9,7 +9,8 @@
  *
  * Conventions enforced on doc authors:
  * - every ts or tsx fence must typecheck STANDALONE (own imports included): that keeps examples
- *   copy-pasteable;
+ *   copy-pasteable. The options are those of a strict project, `noUncheckedIndexedAccess`
+ *   included: an example that reads `receipts[1].blockNumber` does not pass here either;
  * - a tsx fence is a `.tsx` module: its JSX is compiled against `@types/react`, with the
  *   automatic runtime, so a component needs no `import React`. Nothing is rendered;
  * - a fence titled with a file name (`title="transport.ts"`, `title="ethect.tsx"`) is written
@@ -223,6 +224,9 @@ await writeFile(
     {
       compilerOptions: {
         strict: true,
+        // What a strict project has on: `const [a, b] = yield* Tx.send([…])` followed by
+        // `b.blockNumber` must not type-check here when it does not there.
+        noUncheckedIndexedAccess: true,
         noEmit: true,
         skipLibCheck: true,
         target: "es2022",

@@ -86,7 +86,7 @@ The package has four entry points, one per part of the library.
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
-| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Address`, `Hex`, `Hash`, `Quantity` | [Reference](/reference/transport/) |
+| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
 | `@ethect/core/ens` | `Ens` | [Ens](/reference/ens/) |
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
@@ -98,8 +98,8 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 ```
 
 - **Each module is a namespace.** `Eth.getBalance`, `Address.make`, `Transport.http`.
-- **The root entry point is for what every program uses.** The low-level calls have their
-  own, `@ethect/core/rpc`, and stay there as the library grows above them.
+- **The root entry point holds the main APIs, and what every program uses.** The low-level
+  calls have their own, `@ethect/core/rpc`.
 
 ### Module paths
 
@@ -150,6 +150,6 @@ esbuild does not shake them: with esbuild 0.28.2 the same two programs are 403.8
 
 ## Next steps
 
-- [Quick start](/getting-started/quick-start/): a first call against a local node.
+- [Quick start](/getting-started/quick-start/): a read and a send against a local node.
 - [Effect essentials](/guides/effect-essentials/): what you need to know about Effect.
 - [Transports](/guides/transports/): choosing a transport, and providing it once.

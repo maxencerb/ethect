@@ -25,16 +25,16 @@ const Script = Layer.unwrap(
 
 const program = Effect.gen(function* () {
   const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const vault = yield* Address.make("0x83F20F44975D03b1b09e64809B757c47f942BEeA");
+  const vault = yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
   const me = yield* Signer.address;
   const amount = 100_000_000n;
 
-  // Signed, sent, and waited for: one receipt per call.
-  const [approved, deposited] = yield* Tx.send([
+  // Signed, sent, and waited for. With a key: one receipt per call.
+  const receipts = yield* Tx.send([
     Token.at(usdc).approve(vault, amount),
     Vault.at(vault).deposit(amount, me),
   ]);
-  return [approved.blockNumber, deposited.blockNumber];
+  return receipts.map((receipt) => receipt.blockNumber);
 });
 
 const blocks = await program.pipe(Effect.provide(Script), Effect.runPromise);
@@ -185,9 +185,10 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 ### Failures
 
 Every failure is a value with a `message`. A revert carries the error of the contract, typed
-by what the calls declare.
+by what the calls declare. `Effect.catchReason` handles one reason of a `TxReverted`, and
+leaves the other reverts in the type.
 
-```ts {7,9-13}
+```ts {7,9-11}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Vault } from "./vault";
@@ -195,12 +196,9 @@ import { Vault } from "./vault";
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
   Tx.send(Vault.at(vault).deposit(amount, me)).pipe(
     Effect.catchTag("Rejected", () => Effect.succeed("You refused the transaction" as const)),
-    Effect.catchTag("TxReverted", (error) =>
-      Effect.succeed(
-        error.reason._tag === "ERC4626ExceededMaxDeposit"
-          ? (`The vault takes ${error.reason.max} more` as const) // the vault's own error
-          : error.message,
-      ),
+    // the vault's own error: its fields are typed
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(`The vault takes ${reason.max} more` as const),
     ),
   );
 ```

@@ -53,28 +53,31 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
   it.effect("a stuck transaction, sent again at its nonce with twice the fees", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
+      /** What a transaction was sent with: enough to send another one in its place. */
+      interface Sent {
+        readonly nonce: number;
+        readonly gas: bigint;
+        readonly maxFeePerGas: bigint;
+        readonly maxPriorityFeePerGas: bigint;
+      }
       /** Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. */
-      const bump = (
-        call: Call.Call<unknown, unknown>,
-        nonce: number,
-        fees: { cap: bigint; tip: bigint },
-      ) =>
+      const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
         Tx.submit(call, {
           transaction: {
-            nonce,
-            // most nodes replace a transaction only when both are at least a tenth higher
-            maxFeePerGas: fees.cap * 2n,
-            maxPriorityFeePerGas: fees.tip * 2n,
+            nonce: sent.nonce,
+            // its gas too: a node may measure the call on top of the transaction it replaces
+            gas: sent.gas,
+            // most nodes replace a transaction only when both fees are at least a tenth higher
+            maxFeePerGas: sent.maxFeePerGas * 2n,
+            maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
           },
         });
       yield* Chain.automine(false);
       const call = Call.make({ to: bob, value: 1n });
       const nonce = yield* Eth.getTransactionCount(alice, "pending");
-      const stuck = yield* Tx.submit(call, { transaction: { nonce, ...fees } });
-      const again = yield* bump(call, nonce, {
-        cap: fees.maxFeePerGas,
-        tip: fees.maxPriorityFeePerGas,
-      });
+      const sent: Sent = { nonce, gas: 21_000n, ...fees };
+      const stuck = yield* Tx.submit(call, { transaction: sent });
+      const again = yield* bump(call, sent);
       const waiting = yield* Effect.forkChild(Tx.wait(stuck));
       yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
       const [receipt] = yield* Tx.wait(again);

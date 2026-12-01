@@ -53,8 +53,8 @@ const isMined = (log: Log.Log): boolean => log.blockNumber !== null;
 
 ## Behavior
 
-- **Hex in, hex out.** ethect has no ABI decoding yet. Reading the arguments of the event out of
-  `topics` and `data` is up to the caller.
+- **Hex in, hex out.** A log is as the node sent it: `topics` and `data` are hex.
+  [`Ev.decode`](/reference/ev/decode/) reads them as the events of a contract.
 - **`null` means pending.** The five position fields are `null` only while the transaction of
   the log is not mined. They are always present, so they are typed `| null`, not optional.
 - **`removed` comes with a reorg.** A [log subscription](/rpc/eth/subscribe/logs/) pushes

@@ -47,7 +47,20 @@ every subscription.
 | an argument is out of range | `CodecError` | `on: "params"` | fix the argument: nothing was sent |
 | the chain answers in another shape | `CodecError` | `on: "result"` | [define the method](/rpc/guides/custom-methods/) with a schema of that shape |
 
-The [Errors guide](/guides/errors/) shows each of these with code.
+Each situation has an example on the page it belongs to.
+
+| Situation | Its example |
+| --- | --- |
+| a revert | [`RpcError`, Reverts](/reference/errors/rpc-error/#reverts) |
+| a refusal | [Talk to a wallet directly](/guides/wallets/) |
+| a method that is not served, a rate limit | [`RpcError`, Reasons](/reference/errors/rpc-error/#reasons) |
+| a node that is down, an error page, a socket that closed | [`TransportError`, Reasons](/reference/errors/transport-error/#reasons), and [when to retry](/reference/errors/transport-error/#retrying) |
+| an argument out of range | [`CodecError`](/reference/errors/codec-error/) |
+| a chain that answers in another shape | [Custom methods](/rpc/guides/custom-methods/) |
+
+The [Errors guide](/guides/errors/) is about the failures of the main APIs: a contract that
+reverts, a user who refuses, and [every failure of the library](/guides/errors/#every-failure)
+in one table.
 
 ## Catching
 
@@ -78,7 +91,9 @@ const result = Effect.gen(function* () {
 
 ## Other tagged errors
 
-Four more errors exist outside the call path. They never come out of a method.
+Other errors exist outside the call path. They never come out of a method of the JSON-RPC
+layer. These four belong to the base. The main APIs have their own, such as `TxReverted` and
+`Rejected`: the [Errors guide](/guides/errors/#every-failure) lists them all.
 
 | Error | Raised by | When |
 | --- | --- | --- |

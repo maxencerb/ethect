@@ -174,8 +174,8 @@ they travel on the one connection at the same time.
 
 ## Calling a contract
 
-ethect has no ABI encoding yet. [`Eth.call`](/rpc/eth/call/) takes calldata as hex and
-returns the return data as hex, so encoding and decoding are yours for now.
+[`Eth.call`](/rpc/eth/call/) takes calldata as hex and returns the return data as hex. Here
+both are written by hand.
 
 ```ts {9-11,13}
 import { Effect } from "effect";
@@ -195,8 +195,12 @@ const balanceOf = (token: Address.Address, owner: Address.Address) =>
   });
 ```
 
-This works for a function with fixed-size arguments and one number as its result. Anything
-with dynamic types needs a real ABI codec, which is not part of the library today.
+This works for a function with fixed-size arguments and one number as its result. For
+anything else, let the library encode: [`Fn.encodeInput`](/reference/fn/encode-input/) builds
+the calldata, and [`Fn.decodeOutput`](/reference/fn/decode-output/) reads the answer.
+
+A read through a contract does both, merges with the reads beside it, and types a revert:
+see [Read and write a contract](/guides/contracts/).
 
 ## A method without a definition
 
@@ -218,6 +222,6 @@ See [Custom methods](/rpc/guides/custom-methods/).
 
 - [`Eth`](/rpc/eth/): every method of the namespace, by group.
 - [Batching](/rpc/guides/batching/): how concurrent calls become one request.
-- [Errors](/guides/errors/): what a call fails with, and how to handle it.
+- [Errors](/reference/errors/): the three errors a method fails with, and how to handle each.
 - [Values on the wire](/rpc/guides/values/): which numbers are `bigint`, and how fields that
   can be missing are typed.

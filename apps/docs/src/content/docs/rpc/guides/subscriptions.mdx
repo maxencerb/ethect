@@ -99,7 +99,9 @@ const watchTransfers = (token: Address.Address) =>
   );
 ```
 
-The topics and the data of a log are hex. ethect has no event decoding yet.
+The topics and the data of a log are hex. [`Ev.decode`](/reference/ev/decode/) reads them as
+the events of a contract. [`Ev.watch`](/reference/ev/watch/) is this subscription with the
+decoding done, and it polls where the transport cannot push.
 
 ## Stopping
 

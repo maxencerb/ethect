@@ -8,21 +8,23 @@ coverage check fails when a public module or method has no page.
 
 The site follows the package, which has one entry point per part of the library.
 
-| Part of the site                       | URL prefix                                    | Documents                                            |
-| -------------------------------------- | --------------------------------------------- | ---------------------------------------------------- |
-| Introduction, Guides, Concepts         | `/getting-started/`, `/guides/`, `/concepts/` | what applies whichever API a program calls           |
-| Transport, Errors, Primitives, Testing | `/reference/`                                 | `@ethect/core` and `@ethect/core/testing`            |
-| JSON-RPC                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it |
+| Part of the site                                         | URL prefix                                    | Documents                                                                 |
+| -------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------- |
+| Introduction, Guides, Concepts                           | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do |
+| Abi, Fn, Err, Ev, Contract, Call, Tx, Signer, Wallets, … | `/reference/<module>/`                        | the main APIs of `@ethect/core`, and `Ens` of `@ethect/core/ens`          |
+| Transport, Errors, Primitives, Testing                   | `/reference/`                                 | the rest of `@ethect/core`, and `@ethect/core/testing`                    |
+| JSON-RPC                                                 | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                      |
 
+- **A main API is one sidebar group per module.** The group starts with the overview of the
+  module, and a page added to a module goes inside its group. Nothing that exists has to move.
 - **The low-level layer is one bounded section.** Its guides (`/rpc/guides/`), its definitions,
   its namespaces and its wire types are all under `/rpc/`, in one sidebar group.
-- **A main API gets a section of its own.** When transactions, contract reads or accounts
-  exist, each is a new sidebar group with its own URL prefix (`/transactions/`, `/contracts/`),
-  placed after Concepts. Nothing that exists has to move.
+- **The guides are in three groups**: Start here, In a browser, Scripts and bots. The header of
+  `sidebar.mjs` says where a new page goes.
 - **A general page may call the low-level layer in its examples**, as long as its subject is
   general: connecting, handling errors, testing.
-- **No placeholder pages.** A section appears when its API does. The landing page, Why ethect
-  and the JSON-RPC overview say what exists today.
+- **No placeholder pages.** A page appears when its export does. The landing page, Why ethect
+  and the JSON-RPC overview say what the library holds, and what it does not have.
 
 ## Commands
 
@@ -37,7 +39,7 @@ From `apps/docs`:
 
 ```bash
 bun run dev                              # the site, with reload
-bun run check:snippets                   # typechecks every ts fence
+bun run check:snippets                   # typechecks every ts and tsx fence
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
@@ -66,7 +68,6 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
-| `scripts/pending.json`      | the stubs: the coverage gate skips them, and the package is not published with one           |
 | `wrangler.jsonc`            | the Cloudflare Workers static-assets deployment (`bun run deploy`); no route is declared yet |
 
 The hero carries no artwork and the wordmark is text: the project has no logo yet.
@@ -92,14 +93,18 @@ what they need. Open the nearest existing page next to yours and match it.
 - **Callouts are rare.** `:::caution` for a trap that gives a wrong result or sends twice.
 - **Only confirmed behaviour and measured numbers.** State what the code, a test or a run
   shows. The bundle sizes on the Installation page say how they were measured.
-- **Nothing that is not built.** An export listed in `scripts/pending.json` is a stub: the
-  overview of its module names it, in one line, and no page documents it further. Its page is
-  written with it, by whoever builds it, and its name leaves the list then.
+- **Nothing that is not built.** Every export of the package is built, and the coverage gate
+  fails when one is named on no page of its module. A page never documents what is planned.
 - **Imports follow the entry points.** The modules of the library, `Address`, `Hex`, `Hash`,
   `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
   `@ethect/core/ens`. The namespaces, the wire types, `Method` and `Subscription` come from
-  `@ethect/core/rpc`. The gates refuse anything else.
-- **Guides and concept pages end with `## Next steps`.**
+  `@ethect/core/rpc`. The test tools come from `@ethect/core/testing`. The gates refuse
+  anything else.
+- **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
+  and so is a URL with a key in it. No example holds one, not even a fake one.
+- **A guide ends with `## Under the hood`**: what is sent, in order, with links to the
+  reference pages. The three older guides (`effect-essentials`, `transports`,
+  `custom-transports`) and the concept pages end with `## Next steps`.
 
 ## Page shapes
 
@@ -108,6 +113,13 @@ what they need. Open the nearest existing page next to yours and match it.
   `## Parameters` (one `###` each: type, a sentence, an example with the line marked), then
   optional `## Behavior` and `## Errors`, and `## JSON-RPC method`. The title is the method as
   called: `Eth.getBalance`.
+- **Function page of a main API** (`reference/tx/send.mdx`): the same, ending with
+  `## Under the hood` in place of `## JSON-RPC method`: which service is asked, and which
+  requests are sent, in order. Functions that are small variations of each other share a page,
+  one heading each.
+- **Module overview** (`reference/tx/index.mdx`): what the module is for, its smallest
+  complete example, a table of every export linked to its page or heading, then one short
+  section per idea a reader needs before the pages.
 - **Family page** (`rpc/eth/fees.mdx`): a summary table, then one `##` per method named
   exactly as the export, each with an example and its JSON-RPC name, parameters and result.
 - **Type page** (`rpc/types/block.mdx`): what the type is, `## Schemas` listing every
@@ -115,21 +127,30 @@ what they need. Open the nearest existing page next to yours and match it.
   module name.
 - **Namespace overview** (`rpc/eth/index.mdx`): one table per group, linking every
   method.
-- **Guide** (`guides/errors.mdx`): one topic in a handful of "one sentence, one example"
-  sections.
+- **Guide** (`guides/contracts.mdx`): one thing a reader wants to do. It opens with the
+  finished code, forty lines at most, then explains it piece by piece. At most five headings
+  and two hundred lines, the last heading being `## Under the hood`. Its main example runs in
+  a test of the package, `packages/core/test/guides/<slug>.anvil.test.ts`.
 
 Frontmatter is `title` and a single-line `description`, the page's first sentence. Quote it
 when it contains `: `.
 
 ## Code fences
 
-Every ` ```ts ` fence must typecheck on its own against the built library.
+Every ` ```ts ` and ` ```tsx ` fence must typecheck on its own against the built library, with
+the options of a strict project: `strict` and `noUncheckedIndexedAccess`.
 
 - `{5}` or `{5-7}` marks focus lines: the rest of the block is dimmed until hovered.
 - `collapse={1-8}` folds boilerplate behind a toggle.
-- Code lines stay within 88 columns.
+- Code lines fit 88 columns where they can, so that a block does not scroll at the width of
+  the site. Nothing checks it: of the 12,600 code lines of the site, 234 are longer, and
+  23 of those are longer than 100 columns, the width the repository formats its code at.
+- A ` ```tsx ` fence is a `.tsx` module, compiled against `@types/react`. Nothing is rendered.
 - A fence titled with a file name (`title="program.ts"`) can be imported by the other fences
   of the same page (`import { program } from "./program"`).
+- A fence can use a titled file that another page shows, by naming it in its meta:
+  `uses="guides/wallet-selection/ethect.tsx"`. The file is shown once, and the guides that
+  follow import it.
 - ` ```ts nocheck ` is only for a fence that imports something this app cannot resolve. To
   show code that must not compile, mark the line with `// @ts-expect-error`.
 - ` ```txt ` holds what a terminal prints, copied from a real run.
@@ -142,5 +163,7 @@ Every ` ```ts ` fence must typecheck on its own against the built library.
   the library itself is checked with.
 - **`satteri`** is a direct dependency on purpose: see the comment in `astro.config.mjs`.
 - **`viem`** is a dev dependency so that the pages comparing the two libraries are typechecked.
+- **`react`** and `@types/react` are dev dependencies so that the `tsx` fences of the browser
+  guides are typechecked. The site itself uses no React.
 - **Lint and format.** The root config ignores this app for linting, and its
   `src/content/**` for formatting.
