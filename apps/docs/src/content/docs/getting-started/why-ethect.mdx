@@ -10,14 +10,9 @@ you get, what the package holds, and what it does not have.
 
 ## What it looks like
 
-```ts {9-10,13-14}
+```ts {4-5,8-9}
 import { Effect } from "effect";
-import { Abi, Address, Signer, Tx } from "@ethect/core";
-
-const Erc20 = Abi.parse([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
+import { Address, Erc20, Signer, Tx } from "@ethect/core";
 
 const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -35,9 +30,13 @@ someone who signs. Which node and which signer is decided where the program runs
 
 ## What you get
 
-- **A contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them as text,
-  [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call is a
-  value: it is built, passed around, and sent or read later.
+- **Tokens and vaults, with no ABI to write.** [`Erc20`](/reference/standards/erc20/),
+  [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
+  [`Erc4626`](/reference/standards/erc4626/) are built in, and `extend` adds what a contract
+  has more.
+- **Any other contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
+  as text, [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call
+  is a value: it is built, passed around, and sent or read later.
 - **Reads merge by themselves.** Reads issued together leave as
   [one multicall](/guides/reading/), at one block. Nothing has to be gathered by hand.
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
@@ -69,7 +68,7 @@ else is installed with it.
 
 | Part | Import from | Holds |
 | --- | --- | --- |
-| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/) |
+| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/), [`Erc4626`](/reference/standards/erc4626/) |
 | Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Block`](/reference/block/) |
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |

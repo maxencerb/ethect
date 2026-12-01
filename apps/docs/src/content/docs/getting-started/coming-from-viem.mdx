@@ -41,14 +41,12 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {6,13,14}
+```ts {6,11,12}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { erc20Abi } from "viem";
-import { Abi, Address, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 
-const Erc20 = Abi.fromJson(erc20Abi); // the ABI you already have works as it is
-
+// `Erc20` is built in, as `erc20Abi` is. An ABI of your own goes through `Abi.fromJson`.
 const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -204,14 +202,12 @@ const describe = (error: unknown) => {
 
 ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
 
-```ts {13-17}
+```ts {11-15}
 import { Effect } from "effect";
-import { Abi, type Address } from "@ethect/core";
+import { Abi, Erc721, type Address } from "@ethect/core";
 
-const Nft = Abi.parse([
-  "function ownerOf(uint256 tokenId) view returns (address)",
-  "error ERC721NonexistentToken(uint256 tokenId)",
-]);
+// The standard declares no error. This adds the one the collection reverts with.
+const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
   Nft.at(nft)
