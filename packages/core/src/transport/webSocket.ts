@@ -26,6 +26,11 @@ const sealed =
         }).pipe(
           Context.add(Subscriptions, {
             subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
+            opened: (params) =>
+              subscriptions.opened(params).pipe(
+                Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
+                Stream.mapError(seal),
+              ),
             connections: Stream.mapError(subscriptions.connections, seal),
           }),
         );

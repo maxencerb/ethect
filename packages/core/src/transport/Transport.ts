@@ -12,7 +12,7 @@ export { eip1193 } from "./provider.ts";
 export { http, type Options as HttpOptions } from "./http.ts";
 export { ipc } from "./ipc.ts";
 export type { Params } from "./jsonRpc.ts";
-export { type Error, Subscriptions, Transport } from "./service.ts";
+export { type Error, type Opened, Subscriptions, Transport } from "./service.ts";
 export type { Options as SocketOptions } from "./socket.ts";
 export {
   type Connection as PushConnection,
