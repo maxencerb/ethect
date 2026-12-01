@@ -18,15 +18,15 @@ import { TestSigner } from "@ethect/core/testing";
 
 ## Usage
 
-A transfer, sent through the [`Signer` service](/reference/signer/#the-service): what
-[`Tx`](/reference/tx/) asks of a signer.
+A transfer, sent with [`Tx.send`](/reference/tx/send/): the signer in context signs it, the
+node mines it, and the test gets its receipt.
 
-```ts title="transfer.test.ts" {16,22-28}
+```ts title="transfer.test.ts" {16,22-23}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Signer, Transport } from "@ethect/core";
+import { Call, Transport, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
 
@@ -43,16 +43,10 @@ layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it)
   it.effect("is sent from the signer's first account", () =>
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();
-      const signer = yield* Signer.Signer;
-      const pending = yield* signer.submit({
-        calls: [{ to: bob!, data: "0x", value: 1n }],
-        atomic: true,
-        from: yield* Signer.address,
-        chainId: yield* Transport.chainId,
-      });
-      // { _tag: "Transactions", hashes: [one hash], from: alice, chainId: 31337 }
-      assert.strictEqual(pending._tag, "Transactions");
-      assert.strictEqual(pending.from, alice);
+      // sent from the signer's first account, and waited for
+      const receipt = yield* Tx.send(Call.make({ to: bob!, value: 1n }));
+      assert.strictEqual(receipt.status, "success");
+      assert.strictEqual(receipt.from, alice);
     }),
   );
 });
@@ -77,25 +71,19 @@ The examples below leave the node out.
 With `atomic: "supported"`, calls submitted as one go out as one transaction. The answer is a
 handle, which only the signer can resolve: its `id` is the hash of that transaction.
 
-```ts {10-15,17}
+```ts {9,11}
 import { Effect } from "effect";
-import { type Call, Signer, Transport } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
 
 const Batching = TestSigner.layer({ atomic: "supported" });
 
-const together = (calls: ReadonlyArray<Call.Encoded>) =>
+const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    const handle = yield* signer.submit({
-      calls,
-      atomic: true,
-      from: yield* Signer.address,
-      chainId: yield* Transport.chainId,
-    });
+    const pending = yield* Tx.submit(calls);
     // { _tag: "Handle", kind: "batch", id: the hash, from, chainId }
-    return handle._tag === "Handle" ? yield* signer.status(handle) : undefined;
-    // { _tag: "pending" }, then { _tag: "included", hashes: [the hash] }
+    return yield* Tx.wait(pending); // asks the signer its `status`, at each block
+    // one receipt: the calls ran as one transaction
   }).pipe(Effect.provide(Batching));
 ```
 
@@ -111,21 +99,16 @@ const together = (calls: ReadonlyArray<Call.Encoded>) =>
 The signer asks the node for the gas of each transaction first. A revert found there fails
 with `Signer.Estimate.Reverted`, which holds the revert data, and nothing is sent.
 
-```ts {12-15}
+```ts {7-10}
 import { Effect } from "effect";
-import { type Call, Signer, Transport } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
-const careful = (call: Call.Encoded) =>
-  Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
-    const from = yield* Signer.address;
-    const chainId = yield* Transport.chainId;
-    return yield* signer.submit({ calls: [call], atomic: true, from, chainId });
-  }).pipe(
+const careful = (call: Call.Call<unknown, unknown>) =>
+  Tx.submit(call).pipe(
     Effect.map((pending) => `sent: ${pending._tag}`),
-    Effect.catchTag("EstimateReverted", (reverted) =>
-      // which call, and what it reverted with, to decode against its errors
-      Effect.succeed(`call ${reverted.call} would revert with ${reverted.data}`),
+    // `Tx.submit` reads the revert with the errors of the call: nothing was sent
+    Effect.catchTag("TxReverted", (reverted) =>
+      Effect.succeed(`call ${reverted.call} would revert: ${reverted.message}`),
     ),
   );
 ```

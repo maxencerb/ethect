@@ -1,14 +1,1 @@
-[
-  "Ev.logs",
-  "Ev.watch",
-  "Ev.pages",
-  "Ev.Source",
-  "Ev.subscription",
-  "Ev.filter",
-  "Ev.polling",
-  "Tx.plan",
-  "Tx.submit",
-  "Tx.wait",
-  "Tx.send",
-  "Tx.simulate"
-]
+["Ev.logs", "Ev.watch", "Ev.pages", "Ev.Source", "Ev.subscription", "Ev.filter", "Ev.polling"]

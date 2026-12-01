@@ -1,0 +1,114 @@
+/** `Tx.simulate`, as an application uses it before it asks for a signature. */
+import {
+  Abi,
+  type AbiError,
+  type Address,
+  Call,
+  Err,
+  Fn,
+  type Hex,
+  type Revert,
+  type Transport,
+  Tx,
+  type _,
+} from "@ethect/core";
+import { Effect } from "effect";
+import { expectType, type Same } from "./assert.js";
+
+declare const USDC: Address.Address;
+declare const VAULT: Address.Address;
+declare const user: Address.Address;
+declare const typed: Hex.Hex;
+
+class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
+  receiver: Abi.address,
+  assets: Abi.uint256,
+  max: Abi.uint256,
+}) {}
+class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
+  spender: Abi.address,
+  allowance: Abi.uint256,
+  needed: Abi.uint256,
+}) {}
+
+const approve = Fn.nonpayable<[spender: _, value: _]>()("approve", {
+  inputs: [Abi.address, Abi.uint256],
+  output: Abi.bool,
+  errors: [InsufficientAllowance],
+});
+const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
+  inputs: [Abi.uint256, Abi.address],
+  output: Abi.uint256,
+  errors: [ExceededMaxDeposit],
+});
+const burn = Fn.nonpayable<[value: _]>()("burn", { inputs: [Abi.uint256] });
+
+/** What any simulation can fail with, beyond a call that reverts. */
+type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
+type Declared = InsufficientAllowance | ExceededMaxDeposit;
+
+// --- several calls --------------------------------------------------------------
+const calls = [approve.at(USDC)(VAULT, 100n), deposit.at(VAULT)(100n, user)] as const;
+const simulation = Tx.simulate(calls, { from: user });
+// the results are a tuple of what each call returns, and no signer is needed
+expectType<Same<Effect.Success<typeof simulation>["results"], readonly [boolean, bigint]>>();
+expectType<Same<Effect.Error<typeof simulation>, Tx.Reverted<Declared> | Failure>>();
+expectType<Same<Effect.Services<typeof simulation>, Transport.Transport>>();
+// the gas limits may not be there: only one method measures them
+expectType<Same<Effect.Success<typeof simulation>["gas"], ReadonlyArray<bigint> | undefined>>();
+
+export const shares = Effect.gen(function* () {
+  const {
+    results: [approved, minted],
+  } = yield* Tx.simulate([approve.at(USDC)(VAULT, 100n), deposit.at(VAULT)(100n, user)], {
+    from: user,
+  });
+  expectType<Same<typeof approved, boolean>>();
+  expectType<Same<typeof minted, bigint>>();
+  return minted;
+});
+
+// the gas of each call, for signing one before the call it depends on is mined
+export const limits = Effect.gen(function* () {
+  const { gas } = yield* Tx.simulate(calls, { from: user, method: "simulateV1" });
+  return calls.map((_, index) => gas?.[index]);
+});
+
+// --- one call, a raw call, a function that returns nothing ------------------------
+const one = Tx.simulate(deposit.at(VAULT)(100n, user));
+expectType<Same<Effect.Success<typeof one>["results"], readonly [bigint]>>();
+const mixed = Tx.simulate([burn.at(USDC)(1n), Call.make({ to: user, value: 1n })]);
+expectType<Same<Effect.Success<typeof mixed>["results"], readonly [void, Hex.Hex]>>();
+expectType<Same<Effect.Error<typeof mixed>, Tx.Reverted<never> | Failure>>();
+// calls whose number is not known
+const many = Tx.simulate([user, user].map((to) => approve.at(USDC)(to, 1n)));
+expectType<Same<Effect.Success<typeof many>["results"], ReadonlyArray<boolean>>>();
+
+// --- a revert -----------------------------------------------------------------------
+export const max = Tx.simulate(calls, { from: user }).pipe(
+  Effect.map(({ results }) => results[1]),
+  Effect.catchTag("TxReverted", (error) => {
+    expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
+    expectType<Same<typeof error.call, number | undefined>>();
+    // the vault takes less: deposit what it takes
+    return error.reason._tag === "ERC4626ExceededMaxDeposit"
+      ? Effect.succeed(error.reason.max)
+      : Effect.fail(error);
+  }),
+);
+expectType<Same<Effect.Success<typeof max>, bigint>>();
+
+// --- options ------------------------------------------------------------------------
+export const withOptions = Tx.simulate(calls, {
+  from: user,
+  block: "finalized",
+  stateOverride: { [user]: { balance: 10n ** 18n } },
+  method: "override",
+});
+expectType<Same<NonNullable<Tx.SimulateOptions["method"]>, "override" | "simulateV1">>();
+// @ts-expect-error there are two methods
+export const unknownMethod = () => Tx.simulate(calls, { method: "trace" });
+// @ts-expect-error a sender is a validated address, not any hex
+export const notAnAddress = () => Tx.simulate(calls, { from: typed });
+// @ts-expect-error what is simulated is calls, not functions
+export const notCalls = () => Tx.simulate([approve]);

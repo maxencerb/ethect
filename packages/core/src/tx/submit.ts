@@ -1,14 +1,76 @@
-import type { Effect } from "effect";
+/**
+ * One signature.
+ *
+ * ```text
+ * given calls instead of a step    the step they make together: Tx.plan, which must give one
+ * capabilities asked as optional   Signer.capabilities: one the signer does not have is left out
+ * every call is encoded            → AbiError: nothing was asked of the signer
+ * Signer.submit({ calls, atomic, from, chainId, id, capabilities, transaction })
+ *   a call would revert            → TxReverted, read with the errors of that call first, then
+ *                                    with those of the other calls. Nothing was sent
+ * ```
+ */
+import { Effect } from "effect";
+import * as Call from "../call/Call.ts";
+import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { AsCalls, Env, ErrorsOf, Input } from "../internal/calls.ts";
-import { todo } from "../internal/todo.ts";
+import type { Input } from "../internal/calls.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { Rejected, SignerError } from "../signer/errors.ts";
+import { type Capabilities, Signer } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 
+const isStep = (input: Input | Step): input is Step => "_tag" in input && input._tag === "Calls";
+
+const notAsOne = () =>
+  new TxUnsupported({
+    reason: "atomic",
+    message:
+      "The signer takes these calls one signature at a time: submit each step of Tx.plan, or send them with Tx.send",
+  });
+
+/** The one step the calls make together. A signer that would take several signatures cannot. */
+const together = (input: Input, from: Address.Address | undefined) =>
+  Effect.gen(function* () {
+    const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
+    if (more.length > 0) return yield* notAsOne();
+    // no call: a step of nothing, which asks no signature
+    return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
+  });
+
+/** Whether a signer reports a capability, and not as one it lacks. */
+const has = (reported: unknown): boolean =>
+  typeof reported === "object" &&
+  reported !== null &&
+  !("supported" in reported && reported.supported === false) &&
+  !("status" in reported && reported.status === "unsupported");
+
+/**
+ * The capabilities to ask of the signer. One asked as `optional` that the
+ * signer does not have is left out: a signer does what it is asked or refuses.
+ * The signer is asked what it has only when something is optional.
+ */
+const offered = (
+  asked: WalletCapabilities.Request = {},
+  capabilities: () => Effect.Effect<Capabilities, SignerError>,
+) =>
+  Effect.gen(function* () {
+    const entries = Object.entries(asked);
+    if (!entries.some(([, capability]) => capability.optional === true)) return asked;
+    const { all } = yield* capabilities();
+    return Object.fromEntries(
+      entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),
+    );
+  });
+
 /** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
-export const submit: <const I extends Input | Step<any>>(
+export const submit: <
+  const I extends Step<any> | Call.Call<any, any> | ReadonlyArray<Call.Call<any, any>>,
+>(
   step: I,
   options?: SubmitOptions,
 ) => Effect.Effect<
@@ -16,9 +78,47 @@ export const submit: <const I extends Input | Step<any>>(
   | Rejected
   | TxUnsupported
   | TxPartial
-  | TxReverted<I extends Step<infer E> ? E : ErrorsOf<AsCalls<I>>>
+  // the errors a step holds, or those the calls declare
+  | TxReverted<
+      I extends Step<infer E>
+        ? E
+        : I extends ReadonlyArray<Call.Call<any, infer E>>
+          ? E
+          : I extends Call.Call<any, infer E>
+            ? E
+            : never
+    >
   | AbiError
   | SignerError
   | Transport.Error,
-  Env
-> = () => todo("Tx.submit");
+  Signer | Transport.Transport
+> = (input: Input | Step, options: SubmitOptions = {}) =>
+  Effect.gen(function* () {
+    const step = isStep(input) ? input : yield* together(input, options.from);
+    const { calls, atomic, from, chainId } = step;
+    if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
+    const signer = yield* Signer;
+    const capabilities = yield* offered(options.capabilities, () =>
+      signer.capabilities(from, chainId),
+    );
+    const { id, transaction } = options;
+    return yield* signer
+      .submit({
+        calls: yield* Effect.forEach(calls, Call.encode),
+        atomic,
+        from,
+        chainId,
+        ...(id !== undefined && { id }),
+        ...(Object.keys(capabilities).length > 0 && { capabilities }),
+        ...(transaction !== undefined && { transaction }),
+      })
+      .pipe(
+        Effect.catchTag("EstimateReverted", ({ call, data }) => {
+          // Read with the errors of the call that failed, then with those of the others: a
+          // call may revert with an error of a contract it calls, which another call declares.
+          const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
+          const reason = Err.decode(errors, data ?? "0x");
+          return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
+        }),
+      );
+  }) as never;

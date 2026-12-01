@@ -133,7 +133,13 @@ export const sidebar = [
     collapsed: true,
     items: [
       { label: "Overview", slug: "reference/tx" },
+      { label: "send", slug: "reference/tx/send" },
+      { label: "plan", slug: "reference/tx/plan" },
+      { label: "submit", slug: "reference/tx/submit" },
+      { label: "wait", slug: "reference/tx/wait" },
+      { label: "Failures", slug: "reference/tx/failures" },
       { label: "Broadcast", slug: "reference/tx/broadcast" },
+      { label: "simulate", slug: "reference/tx/simulate" },
     ],
   },
   {

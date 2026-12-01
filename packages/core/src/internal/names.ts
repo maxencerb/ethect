@@ -9,8 +9,13 @@
 /** Stands for the type of a param where only its name is said: its schema gives the type. */
 export type _ = unknown;
 
-/** The names of a definition that is given none. */
-export type Unnamed = ReadonlyArray<unknown>;
+/**
+ * The names of a definition that is given none.
+ *
+ * It ends with `& {}` so that it is shown, and written in the declarations a program emits, as
+ * the array it is and not under its name, which no program can import.
+ */
+export type Unnamed = ReadonlyArray<unknown> & {};
 
 /** A tuple reduced to how many elements it has and which are optional. */
 type Shape<Tuple> = { readonly [Index in keyof Tuple]: _ };

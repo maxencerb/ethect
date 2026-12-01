@@ -53,6 +53,7 @@ const program = Effect.gen(function* () {
 | `Abi.Type<T>` | type | A Solidity type whose values are a `T` in TypeScript. |
 | [`Abi.Reference<T>`](#reference-types) | type | A type that says it is a reference type: a `string`, `bytes`, an array, a tuple or a struct. |
 | `Abi.Indexed<T>` | type | A type marked with `Abi.indexed`. |
+| [`Abi.Value`](#a-type-is-a-schema) | type | The plain value the ABI stores, which every type encodes to: a `bigint`, a `boolean`, a `string`, or a list or an object of them. |
 | `Abi.Fields` | type | Types by name: the fields of a struct, an event or an error. |
 
 Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value.
@@ -61,8 +62,9 @@ Nothing here throws, and nothing here asks a node.
 ## A type is a schema
 
 An `Abi.Type<T>` is an Effect `Schema`. Its type side is the `T` you use in code. Its encoded
-side is the plain value the ABI stores: a `bigint` for an integer, hex for bytes and addresses.
-On top of that it knows how the plain value is laid out in bytes.
+side is the plain value the ABI stores, an `Abi.Value`: a `bigint` for an integer, hex for bytes
+and addresses. On top of that it knows how the plain value is laid out in bytes. So an
+`Abi.Type<T>` is a `Schema.Codec<T, Abi.Value>`, which is what a type of your own shows as.
 
 ```text
 encode   value ── schema ──▶ plain value ── layout ──▶ bytes

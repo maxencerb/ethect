@@ -173,6 +173,47 @@ expectType<Same<Parameters<typeof vault.wrap>, [options?: Fn.Payment]>>();
 // @ts-expect-error a contract has the functions it was given
 export const missing = () => vault.withdraw(1n);
 
+// A function that returns nothing returns `void`, also when it is written in the contract. An
+// entry is where a type is expected, and what a function returns is never read from that type:
+// it would be `any`, and so would what is typed from its calls.
+const Token = Contract.make({
+  mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
+  wrap: Fn.payable()("deposit", { inputs: [] }),
+  sync: Fn.view()("sync", { inputs: [] }),
+  pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool }),
+  getReserves: Fn.view()("getReserves", {
+    inputs: [],
+    outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
+  }),
+  supply: Fn.nonpayable<[assets: _]>()("supply", {
+    inputs: [Abi.uint256],
+    outputs: { assets: Abi.uint256, shares: Abi.uint256 },
+  }),
+  ExceededMaxDeposit,
+});
+/** What a call returns. `Same` refuses `any`, where two calls that differ by it are assignable. */
+type Returned<C> = C extends Call.Call<infer A, any> ? A : never;
+const token = Token.at(VAULT);
+const minted = token.mint(user, 1n);
+expectType<Same<Returned<typeof minted>, void>>();
+expectType<Same<typeof minted, Call.Call<void, ExceededMaxDeposit>>>();
+const wrapped = token.wrap({ value: 1n });
+expectType<Same<Returned<typeof wrapped>, void>>();
+const synced = token.sync();
+expectType<Same<Effect.Success<typeof synced>, void>>();
+const payment = token.pay(user, { value: 1n });
+expectType<Same<Returned<typeof payment>, boolean>>();
+const pooled = token.getReserves();
+expectType<
+  Same<Effect.Success<typeof pooled>, { readonly reserve0: bigint; readonly reserve1: bigint }>
+>();
+const supplied = token.supply(1n);
+expectType<Same<Returned<typeof supplied>, { readonly assets: bigint; readonly shares: bigint }>>();
+expectType<Same<Returned<ReturnType<ReturnType<typeof Token.fn.mint.at>>>, void>>();
+// defined first and given by name, a payable function that returns nothing is the same
+const unpaidThrough = vault.wrap();
+expectType<Same<Returned<typeof unpaidThrough>, void>>();
+
 // --- errors -------------------------------------------------------------------
 const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
 expectType<Same<typeof error._tag, "ERC4626ExceededMaxDeposit">>();
