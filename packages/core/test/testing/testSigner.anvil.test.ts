@@ -216,7 +216,8 @@ anvil("TestSigner: one transaction per call", (it) => {
         "capability",
       );
       const optional = { paymasterService: { optional: true } };
-      yield* submit(alice, [calls[0]!], { capabilities: optional });
+      const pending = yield* submit(alice, [calls[0]!], { capabilities: optional });
+      yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
       assert.strictEqual(yield* valueOf(probe), 1n);
     }).pipe(Effect.provide(Plain)),
   );
