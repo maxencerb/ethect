@@ -41,7 +41,8 @@ const fields = {
 
 /**
  * The bot of the page: at every block, one transaction, and no wait for its receipt. The page
- * runs it for ever with `Stream.runForEach`: here each send is given, to look at it.
+ * runs it for ever with `Stream.runForEach`: here each send is given, to look at it. The page
+ * writes the oracle as a constant, `ORACLE`: here it is the one the test deployed.
  */
 const bot = (oracle: Address.Address) =>
   Block.watch.pipe(

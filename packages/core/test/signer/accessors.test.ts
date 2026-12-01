@@ -1,7 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Address, Signer } from "../../src/index.ts";
-import { todo } from "../../src/internal/todo.ts";
+
+/** What this test never calls: reaching it is a defect. */
+const unused = (name: string): Effect.Effect<never> =>
+  Effect.die(new Error(`${name} is not called by this test`));
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
@@ -12,12 +15,12 @@ const holding = (accounts: ReadonlyArray<Address.Address>) =>
     Signer.Signer,
     Signer.Signer.of({
       accounts: Effect.succeed(accounts),
-      capabilities: () => todo("capabilities"),
-      submit: () => todo("submit"),
-      status: () => todo("status"),
-      signMessage: () => todo("signMessage"),
-      signTypedData: () => todo("signTypedData"),
-      signTransaction: () => todo("signTransaction"),
+      capabilities: () => unused("capabilities"),
+      submit: () => unused("submit"),
+      status: () => unused("status"),
+      signMessage: () => unused("signMessage"),
+      signTypedData: () => unused("signTypedData"),
+      signTransaction: () => unused("signTransaction"),
     }),
   );
 

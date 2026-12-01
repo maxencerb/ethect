@@ -218,7 +218,11 @@ receipt has the same shape whatever sent the transaction.
 | 200 to 299 | `{ _tag: "included", hashes }`, the transaction hashes of its receipts |
 | 400 to 499 | `{ _tag: "dropped" }` |
 | 500 to 699 | `{ _tag: "reverted", hashes }` |
-| the error 5730: it does not know the id | `{ _tag: "dropped" }` |
+| the error 5730: it does not know the id | none: it fails with `SignerError` `"UnknownBatch"` |
+
+A wallet that does not know the batch says nothing of it: it is not the wallet that took it,
+or it has forgotten it, and the batch may still be mined. See
+[After a failure](/reference/tx/failures/#after-a-failure).
 
 ## Behavior
 
@@ -271,6 +275,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
+| `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |

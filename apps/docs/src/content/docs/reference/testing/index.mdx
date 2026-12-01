@@ -31,6 +31,8 @@ const refused = Effect.gen(function* () {
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`AnvilNode`](/reference/testing/anvil-node/) | module | A scoped anvil process with its own port, IPC socket and chain. |
+| [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | function | Replaces the last blocks of the chain by empty ones. |
+| [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | function | Puts Multicall3 where every chain has it. |
 | [`MockProvider`](/reference/testing/mock-provider/) | module | An EIP-1193 provider that answers from handlers. |
 | [`TestWallet`](/reference/testing/test-wallet/) | module | A wallet over a node, whose user is the test. |
 | [`TestSigner`](/reference/testing/test-signer/) | module | A `Signer` over the accounts a node has unlocked. |
@@ -40,6 +42,8 @@ const refused = Effect.gen(function* () {
 | You want to test | Use |
 | --- | --- |
 | reads, transactions, logs, subscriptions, state set up with [`Anvil`](/rpc/anvil/) methods | `AnvilNode` |
+| what your code does when the last blocks are replaced | `AnvilNode.reorg`, on that node |
+| that reads issued together are one `eth_call` | `AnvilNode.placeMulticall3`, first: a fresh anvil has no Multicall3 |
 | what an app does when a user approves, refuses, or changes account or chain | `TestWallet`, over an `AnvilNode` |
 | a wallet that batches calls, one that asks to upgrade first, one that cannot | `TestWallet`, with its `atomic` option |
 | sending, without a wallet and without a key | `TestSigner`, over an `AnvilNode` |
