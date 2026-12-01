@@ -64,6 +64,54 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.isBelow(code.length, 300);
   });
 
+  it("a program ships the standard contracts it imports, and no other", async () => {
+    // a function that only one of them declares, as its definition names it
+    const only = {
+      Erc20: `"allowance"`,
+      Erc721: `"tokenOfOwnerByIndex"`,
+      Erc1155: `"safeBatchTransferFrom"`,
+      Erc4626: `"previewRedeem"`,
+    };
+    const using = (name: string) =>
+      bundled(`import { ${name} } from ${entry("index")}; console.log(${name}.at);`);
+    const holds = (code: string) =>
+      Object.entries(only).flatMap(([name, definition]) =>
+        code.includes(definition) ? [name] : [],
+      );
+    // a contract made by hand, and one parsed: none of the four
+    const none = await bundled(
+      `import { Abi, Contract, Fn } from ${entry("index")};
+       const balanceOf = Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
+       console.log(Contract.make({ balanceOf }).extend(Abi.parse(["error Paused()"])));`,
+    );
+    assert.deepStrictEqual(holds(none), []);
+    assert.deepStrictEqual(holds(await using("Erc20")), ["Erc20"]);
+    assert.deepStrictEqual(holds(await using("Erc721")), ["Erc721"]);
+    assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
+    // a vault is its share token: ERC-4626 holds the functions of ERC-20
+    assert.deepStrictEqual(holds(await using("Erc4626")), ["Erc20", "Erc4626"]);
+  });
+
+  it("a program ships the reader of signatures when it writes signatures, and only then", async () => {
+    // a message of the reader of signatures
+    const reader = "A struct has one member or more";
+    const made = `Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) })`;
+    const without = [
+      // the calls of a token and of a vault
+      `import { Erc20, Erc4626 } from ${entry("index")}; console.log(Erc20.at, Erc4626.at);`,
+      // a standard extended with a contract made by hand
+      `import { Contract, Erc20, Fn } from ${entry("index")}; console.log(Erc20.extend(${made}));`,
+      // a contract extended with a standard: its module is passed whole
+      `import { Contract, Erc721, Fn } from ${entry("index")}; console.log(${made}.extend(Erc721));`,
+    ];
+    for (const program of without) assert.notInclude(await bundled(program), reader);
+    const parsing = await bundled(
+      `import { Abi, Erc20 } from ${entry("index")};
+       console.log(Erc20.extend(Abi.parse(["error Paused()"])));`,
+    );
+    assert.include(parsing, reader);
+  });
+
   it("a program that asks who signed ships no validator, and none of the reads", async () => {
     // the bytes ERC-6492 ends a wrapped signature with, which the validator's code holds
     const validator = "6492649264926492";

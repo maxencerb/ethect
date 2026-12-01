@@ -22,3 +22,8 @@ export const total = (token: Address, owners: ReadonlyArray<Address>) =>
 // a function of one's own over any contract
 export const bind = <Fns, Evs, Errs>(contract: Contract.Contract<Fns, Evs, Errs>, to: Address) =>
   contract.at(to);
+// and one that extends any contract
+const Paused = Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) });
+export const Pausable = Token.extend(Paused);
+export const pausable = <Fns, Evs, Errs>(contract: Contract.Contract<Fns, Evs, Errs>) =>
+  contract.extend(Paused);
