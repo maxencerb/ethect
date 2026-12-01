@@ -63,4 +63,19 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(code, "effect");
     assert.isBelow(code.length, 300);
   });
+
+  it("a program that asks who signed ships no validator, and none of the reads", async () => {
+    // the bytes ERC-6492 ends a wrapped signature with, which the validator's code holds
+    const validator = "6492649264926492";
+    const recovering = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.recoverMessage);`,
+    );
+    assert.notInclude(recovering, validator);
+    assert.notInclude(recovering, "eth_call");
+    const verifying = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.verifyMessage);`,
+    );
+    assert.include(verifying, validator);
+    assert.include(verifying, "eth_call");
+  });
 });

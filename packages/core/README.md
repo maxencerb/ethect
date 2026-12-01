@@ -5,8 +5,7 @@ calls, transactions, events and wallets, on typed Ethereum JSON-RPC over HTTP, W
 and EIP-1193.
 
 > **Status: early.** The API can still change. There is no React package, no WalletConnect
-> connector, nothing public that checks a signature, and no unit helpers: Effect's `BigDecimal`
-> does that.
+> connector, and no unit helpers: Effect's `BigDecimal` does that.
 
 - **A contract from its signatures.** `Abi.parse([…])` gives typed functions, events and errors.
   A call is a value: `token.balanceOf(owner)` is read, `token.transfer(to, amount)` is sent.

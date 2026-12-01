@@ -8,6 +8,7 @@ import { Result, Schema } from "effect";
 import * as Message from "../../src/crypto/Message.ts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
+import { recoverable } from "../../src/crypto/signature/recoverable.ts";
 import * as Transaction from "../../src/crypto/Transaction.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { Hex } from "../../src/index.ts";
@@ -76,13 +77,13 @@ describe("nothing throws", () => {
     [Text, Text, Hex.sized(64), Hex.sized(65), Digest, Schema.BigInt, Schema.BigInt, Parity],
     ([text, other, short, long, generated, r, s, yParity]) => {
       areResults([
-        Signature.fromHex(text),
-        Signature.fromHex(short),
-        Signature.fromHex(long),
-        Signature.recoverable(text, other, address),
-        Signature.recoverable(short, generated, address),
-        Signature.recoverable(long, generated, address),
-        Signature.recoverable(short, other, text as never),
+        Signature.fromHexResult(text),
+        Signature.fromHexResult(short),
+        Signature.fromHexResult(long),
+        recoverable(text, other, address),
+        recoverable(short, generated, address),
+        recoverable(long, generated, address),
+        recoverable(short, other, text as never),
       ]);
       assert.isString(Signature.toHex({ r, s, yParity }));
     },

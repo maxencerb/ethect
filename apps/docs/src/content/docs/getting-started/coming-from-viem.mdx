@@ -116,6 +116,11 @@ See [Read and write a contract](/guides/contracts/).
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |
 | `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | |
 | `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | |
+| `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/) | A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false` |
+| `recoverMessageAddress`, `recoverTypedDataAddress`, `recoverAddress` | [`Signature.recoverMessage`](/reference/signature/recover-message/), [`Signature.recoverTypedData`](/reference/signature/recover-typed-data/), [`Signature.recover`](/reference/signature/recover/) | The address is lowercase. A failure is a `Signature.Error`, not a throw |
+| `verifyMessage`, `verifyTypedData`, `verifyHash` imported from `viem`, with no client | `Signature.recover*`, then [`Address.equals`](/reference/primitives/address/#equals) | Right for a key only, as in viem |
+| `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint`. No compact form (EIP-2098) |
+| `hashMessage`, `hashTypedData` | nothing to call | `Signature` hashes what it is given. A digest of your own goes to `Signature.verify` |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
@@ -268,7 +273,7 @@ that request.
 | `viem/chains` | none: a [`Chain`](/reference/chain/) is data you write, and you give the URL |
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | none: `TxUnsupported`, with the reason `"signing"` |
-| `verifyMessage`, `recoverMessageAddress`, SIWE | none |
+| SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | account abstraction, OP Stack and ZKsync extensions | none |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 

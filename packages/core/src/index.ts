@@ -19,6 +19,7 @@ export * as Contract from "./contract/Contract.ts";
 export * as Call from "./call/Call.ts";
 export * as Tx from "./tx/Tx.ts";
 export * as Signer from "./signer/Signer.ts";
+export * as Signature from "./crypto/Signature.ts";
 export * as Wallets from "./wallets/Wallets.ts";
 export * as Connection from "./wallets/Connection.ts";
 export * as Block from "./chain/Block.ts";

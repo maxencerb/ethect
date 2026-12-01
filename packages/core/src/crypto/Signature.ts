@@ -1,17 +1,33 @@
 /**
- * A signature as Ethereum holds it: `r`, `s`, and which of the two points of
- * the curve at `r` signed. As bytes it is `r ‖ s ‖ v`, 65 of them.
+ * Signatures, checked: who signed a message, typed data or a digest, and
+ * whether an account did.
+ *
+ * - `recover*` gives the address whose key signed. It is arithmetic: no node
+ *   and no service.
+ * - `verify*` says whether an account signed. An account can be a contract,
+ *   which has no key and says itself what it signed: that takes a node.
+ *
+ * A signature is what a signer gives, 65 bytes of hex, or the `r`, `s` and
+ * `yParity` it is made of.
  */
-import { Result } from "effect";
-import type * as Address from "../primitives/Address.ts";
+import { Effect, Predicate, Result } from "effect";
+import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import type * as Hex from "../primitives/Hex.ts";
+import * as Hex from "../primitives/Hex.ts";
+import type * as Signer from "../signer/Signer.ts";
+import type * as Transport from "../transport/Transport.ts";
+import * as Bytes from "./bytes.ts";
 import { SignatureError } from "./errors.ts";
+import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
+import * as Written from "./signature/hex.ts";
+import { recoverable } from "./signature/recoverable.ts";
+import * as Validator from "./signature/validator.ts";
+import * as TypedData from "./TypedData.ts";
 
 export { SignatureError as Error } from "./errors.ts";
 
-/** A signature a signer can be recovered from. */
+/** A signature: two numbers, and which of the two keys that fit them signed. */
 export interface Signature {
   readonly r: bigint;
   readonly s: bigint;
@@ -19,98 +35,138 @@ export interface Signature {
   readonly yParity: 0 | 1;
 }
 
-/** `r` and `s`, and the last byte of the signature when it has 65. */
-interface Parsed {
-  readonly r: bigint;
-  readonly s: bigint;
-  readonly v: string | undefined;
-}
+/** What cannot be hashed, or is no digest, as the failure of the recovery that needed it. */
+const unrecovered = (error: { readonly message: string }) =>
+  new SignatureError({ message: error.message });
 
-const SIGNATURE_REGEXP = /^0x([0-9a-fA-F]{64})([0-9a-fA-F]{64})([0-9a-fA-F]{2})?$/;
+/** The 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 27 or 28: what a signer gives. */
+export const toHex = (signature: Signature): Hex.Hex => Written.toHex(signature);
 
-/** What `v` says of the parity: 0 and 1 are the parity itself, 27 and 28 are the parity plus 27. */
-const parities: Readonly<Record<string, 0 | 1>> = { "00": 0, "01": 1, "1b": 0, "1c": 1 };
-
-const fail = (message: string) => Result.fail(new SignatureError({ message }));
-
-/** 32 bytes as hex digits. */
-const digits = (scalar: bigint) => scalar.toString(16).padStart(64, "0");
-
-/**
- * The same signature with `s` in the lower half of the order, the only half a
- * node takes (EIP-2). The other half is the same signature mirrored: its point
- * has the other parity.
- */
-const canonical = (signature: Signature): Signature =>
-  signature.s > Secp256k1.order / 2n
-    ? {
-        r: signature.r,
-        s: Secp256k1.order - signature.s,
-        yParity: signature.yParity === 0 ? 1 : 0,
-      }
-    : signature;
-
-/** Reads 64 or 65 bytes. `r` and `s` have to be in the curve's range. */
-const parse = (signature: string): Result.Result<Parsed, SignatureError> => {
-  const [, r, s, v] = SIGNATURE_REGEXP.exec(signature) ?? [];
-  if (r === undefined || s === undefined) {
-    return fail("Expected a signature: 65 bytes of 0x-prefixed hex, r ‖ s ‖ v, or 64 without v");
-  }
-  const parsed = { r: BigInt(`0x${r}`), s: BigInt(`0x${s}`), v: v?.toLowerCase() };
-  return [parsed.r, parsed.s].every((scalar) => scalar > 0n && scalar < Secp256k1.order)
-    ? Result.succeed(parsed)
-    : fail("The r and the s of a signature are above zero and below the order of the curve");
-};
-
-/** The signature of 65 bytes, with the parity its `v` says. */
-const withParity = ({ r, s, v }: Parsed): Result.Result<Signature, SignatureError> => {
-  const yParity = v === undefined ? undefined : parities[v];
-  return yParity === undefined
-    ? fail("Expected a signature of 65 bytes whose last one, v, is 0, 1, 27 or 28")
-    : Result.succeed(canonical({ r, s, yParity }));
-};
-
-/** The 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 27 or 28: what signing a message gives. */
-export const toHex = ({ r, s, yParity }: Signature): Hex.Hex =>
-  `0x${digits(r)}${digits(s)}${yParity === 0 ? "1b" : "1c"}`;
+/** {@link fromHex} as a `Result`, for code that is not inside an `Effect`. */
+export const fromHexResult = (signature: Hex.Hex): Result.Result<Signature, SignatureError> =>
+  Written.fromHex(signature);
 
 /**
  * Reads the 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 0, 1, 27 or 28.
- * A high `s` is flipped, with its parity.
+ * An `s` in the upper half of the order is flipped with its parity: it is the
+ * same signature, written the way a node takes it.
  */
-export const fromHex = (signature: Hex.Hex): Result.Result<Signature, SignatureError> =>
-  Result.flatMap(parse(signature), withParity);
+export const fromHex = (signature: Hex.Hex): Effect.Effect<Signature, SignatureError> =>
+  Effect.fromResult(fromHexResult(signature));
 
-/** The signatures the bytes can be: the one their `v` says, or one of each parity when they have none. */
-const candidates = (parsed: Parsed): Result.Result<ReadonlyArray<Signature>, SignatureError> =>
-  parsed.v === undefined
-    ? Result.succeed(
-        ([0, 1] as const).map((yParity) => canonical({ r: parsed.r, s: parsed.s, yParity })),
-      )
-    : Result.map(withParity(parsed), (signature) => [signature]);
+/** {@link recover} as a `Result`. */
+export const recoverResult = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Result.Result<Address.Address, SignatureError> =>
+  Result.flatMap(
+    Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature),
+    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unrecovered),
+  );
 
 /**
- * A signature made elsewhere, by a KMS or an HSM, as one a transaction can
- * carry: the signature of `address` for `digest`.
- *
- * - 65 bytes, `r ‖ s ‖ v`: read as {@link fromHex} reads them, then checked to
- *   recover `address`.
- * - 64 bytes, `r ‖ s`: the parity is the one that recovers `address`.
- *
- * A signature that does not recover `address` is of another key or of another
- * digest: it fails here, before a node is given a transaction from a stranger.
- * A high `s` is flipped either way.
+ * The address whose key signed a digest: any 32 bytes, hashed the way the
+ * signer hashed them. No node is asked.
  */
-export const recoverable = (
-  signature: Hex.Hex,
+export const recover = (
   digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Effect.Effect<Address.Address, SignatureError> =>
+  Effect.fromResult(recoverResult(digest, signature));
+
+/** {@link recoverMessage} as a `Result`. */
+export const recoverMessageResult = (
+  message: string | { readonly raw: Hex.Hex },
+  signature: Hex.Hex | Signature,
+): Result.Result<Address.Address, SignatureError> =>
+  Result.flatMap(Result.mapError(Message.digest(message), unrecovered), (digest) =>
+    recoverResult(digest, signature),
+  );
+
+/**
+ * The address whose key signed a message, as `Signer.signMessage` and
+ * `personal_sign` sign it (EIP-191): a text as its UTF-8 bytes, `raw` as those
+ * bytes. No node is asked.
+ */
+export const recoverMessage = (
+  message: string | { readonly raw: Hex.Hex },
+  signature: Hex.Hex | Signature,
+): Effect.Effect<Address.Address, SignatureError> =>
+  Effect.fromResult(recoverMessageResult(message, signature));
+
+/** {@link recoverTypedData} as a `Result`. */
+export const recoverTypedDataResult = (
+  data: Signer.TypedData,
+  signature: Hex.Hex | Signature,
+): Result.Result<Address.Address, SignatureError> =>
+  Result.flatMap(Result.mapError(TypedData.digest(data), unrecovered), (digest) =>
+    recoverResult(digest, signature),
+  );
+
+/**
+ * The address whose key signed typed data, as `Signer.signTypedData` and
+ * `eth_signTypedData_v4` sign it (EIP-712). No node is asked.
+ */
+export const recoverTypedData = (
+  data: Signer.TypedData,
+  signature: Hex.Hex | Signature,
+): Effect.Effect<Address.Address, SignatureError> =>
+  Effect.fromResult(recoverTypedDataResult(data, signature));
+
+/**
+ * Whether `address` signed the digest, when there is one.
+ *
+ * A signature that recovers to the address is its own, and nothing is asked.
+ * Any other may be that of a contract, which the node is asked. What cannot be
+ * asked is signed by nobody: no digest, no account, bytes that are not bytes.
+ */
+const signedBy = (
   address: Address.Address,
-): Result.Result<Signature, SignatureError> =>
-  Result.flatMap(Result.flatMap(parse(signature), candidates), (signatures) => {
-    const found = signatures.find(
-      (candidate) => Result.getOrUndefined(Secp256k1.recover(digest, candidate)) === address,
-    );
-    return found === undefined
-      ? fail(`The signature does not recover ${address} from the digest ${digest}`)
-      : Result.succeed(found);
-  });
+  digest: Result.Result<Hash.Hash, unknown>,
+  signature: Hex.Hex | Signature,
+): Effect.Effect<boolean, Transport.Error, Transport.Transport> => {
+  // No key and no contract is the zero address, which is what a failed recovery gives on chain.
+  if (Result.isFailure(digest) || !Address.isAddress(address) || address === Address.zero) {
+    return Effect.succeed(false);
+  }
+  const account = address.toLowerCase() as Address.Address;
+  const bytes = Predicate.isString(signature) ? signature : Written.toHex(signature);
+  if (Result.isSuccess(recoverable(bytes, digest.success, account))) return Effect.succeed(true);
+  const askable =
+    Hex.isHex(bytes) && bytes.length % 2 === 0 && Bytes.sized(digest.success, 32) !== undefined;
+  return askable ? Validator.ask(account, digest.success, bytes) : Effect.succeed(false);
+};
+
+/**
+ * Whether an account signed a digest. The account can be a key or a contract,
+ * deployed or not yet.
+ *
+ * - The signature recovers to the address: `true`, and no request.
+ * - Otherwise one `eth_call` with no `to`, which runs the validator of
+ *   ERC-6492 on the account, the digest and the signature.
+ *
+ * A signature that is malformed, or that the account refuses, is `false`: it
+ * is the answer. Only a node that does not answer is a failure.
+ */
+export const verify = (claim: {
+  readonly address: Address.Address;
+  readonly digest: Hash.Hash;
+  readonly signature: Hex.Hex | Signature;
+}): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
+  signedBy(claim.address, Result.succeed(claim.digest), claim.signature);
+
+/** Whether an account signed a message, as `Signer.signMessage` signs it. See {@link verify}. */
+export const verifyMessage = (claim: {
+  readonly address: Address.Address;
+  readonly message: string | { readonly raw: Hex.Hex };
+  readonly signature: Hex.Hex | Signature;
+}): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
+  signedBy(claim.address, Message.digest(claim.message), claim.signature);
+
+/** Whether an account signed typed data, as `Signer.signTypedData` signs it. See {@link verify}. */
+export const verifyTypedData = (claim: {
+  readonly address: Address.Address;
+  readonly data: Signer.TypedData;
+  readonly signature: Hex.Hex | Signature;
+}): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
+  signedBy(claim.address, TypedData.digest(claim.data), claim.signature);

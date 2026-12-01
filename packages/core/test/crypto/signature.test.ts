@@ -3,6 +3,7 @@ import { Result } from "effect";
 import { parseSignature, serializeSignature } from "viem";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
+import { recoverable } from "../../src/crypto/signature/recoverable.ts";
 import type { Hash, Hex } from "../../src/index.ts";
 import { Account, accounts, compact, Digest, mirrored, ok } from "./keys.ts";
 
@@ -27,7 +28,7 @@ describe("Signature", () => {
       s: BigInt(viem.s),
       yParity: viem.yParity,
     });
-    assert.deepStrictEqual(ok(Signature.fromHex(hex)), signature);
+    assert.deepStrictEqual(ok(Signature.fromHexResult(hex)), signature);
   });
 
   it("reads v as 0, 1, 27 or 28", () => {
@@ -40,10 +41,16 @@ describe("Signature", () => {
       ["1B", 0],
       ["1C", 1],
     ] as const) {
-      assert.deepStrictEqual(ok(Signature.fromHex(withV(signature, v))), { ...signature, yParity });
+      assert.deepStrictEqual(ok(Signature.fromHexResult(withV(signature, v))), {
+        ...signature,
+        yParity,
+      });
     }
     for (const v of ["02", "1a", "1d", "25", "26", "ff"]) {
-      assert.include(failure(Signature.fromHex(withV(signature, v))).message, "0, 1, 27 or 28");
+      assert.include(
+        failure(Signature.fromHexResult(withV(signature, v))).message,
+        "0, 1, 27 or 28",
+      );
     }
   });
 
@@ -51,7 +58,7 @@ describe("Signature", () => {
     const signature = { r: 1n, s: 2n, yParity: 1 } as const;
     const hex = Signature.toHex(signature);
     assert.strictEqual(hex, `0x${"0".repeat(63)}1${"0".repeat(63)}21c`);
-    assert.deepStrictEqual(ok(Signature.fromHex(hex)), signature);
+    assert.deepStrictEqual(ok(Signature.fromHexResult(hex)), signature);
   });
 
   it.prop("flips a high s, with its parity", [Account, Digest], ([index, digest]) => {
@@ -59,26 +66,23 @@ describe("Signature", () => {
     const signature = ok(Secp256k1.sign(digest, key));
     const high = mirrored(signature);
     assert.isTrue(high.s > Secp256k1.order / 2n);
-    assert.deepStrictEqual(ok(Signature.fromHex(Signature.toHex(high))), signature);
+    assert.deepStrictEqual(ok(Signature.fromHexResult(Signature.toHex(high))), signature);
     for (const bytes of [compact(high), Signature.toHex(high)]) {
-      assert.deepStrictEqual(ok(Signature.recoverable(bytes, digest, address)), signature);
+      assert.deepStrictEqual(ok(recoverable(bytes, digest, address)), signature);
     }
   });
 
   it.prop("finds the parity of a 64-byte signature", [Account, Digest], ([index, digest]) => {
     const { address, key } = accounts[index]!;
     const signature = ok(Secp256k1.sign(digest, key));
-    assert.deepStrictEqual(
-      ok(Signature.recoverable(compact(signature), digest, address)),
-      signature,
-    );
+    assert.deepStrictEqual(ok(recoverable(compact(signature), digest, address)), signature);
   });
 
   it("finds both parities", () => {
     const found = accounts.flatMap(({ address, key }) =>
       digests.map((digest) => {
         const signature = ok(Secp256k1.sign(digest, key));
-        return ok(Signature.recoverable(compact(signature), digest, address)).yParity;
+        return ok(recoverable(compact(signature), digest, address)).yParity;
       }),
     );
     assert.sameMembers([...new Set(found)], [0, 1]);
@@ -87,10 +91,7 @@ describe("Signature", () => {
   it.prop("takes a 65-byte signature of the account", [Account, Digest], ([index, digest]) => {
     const { address, key } = accounts[index]!;
     const signature = ok(Secp256k1.sign(digest, key));
-    assert.deepStrictEqual(
-      ok(Signature.recoverable(Signature.toHex(signature), digest, address)),
-      signature,
-    );
+    assert.deepStrictEqual(ok(recoverable(Signature.toHex(signature), digest, address)), signature);
   });
 
   it("refuses a 65-byte signature that does not recover the account", () => {
@@ -99,37 +100,31 @@ describe("Signature", () => {
     const signature = ok(Secp256k1.sign(digest!, signer!.key));
     const bytes = Signature.toHex(signature);
     // of another key
-    const wrongKey = failure(Signature.recoverable(bytes, digest!, other!.address));
+    const wrongKey = failure(recoverable(bytes, digest!, other!.address));
     assert.strictEqual(wrongKey._tag, "SignatureError");
     assert.include(wrongKey.message, other!.address);
     // of another digest
-    assert.include(
-      failure(Signature.recoverable(bytes, another!, signer!.address)).message,
-      another!,
-    );
+    assert.include(failure(recoverable(bytes, another!, signer!.address)).message, another!);
     // with the parity that is not its own: the `v` is the signer's word, and it is checked
     for (const v of signature.yParity === 0 ? ["01", "1c"] : ["00", "1b"]) {
-      const flipped = failure(Signature.recoverable(withV(signature, v), digest!, signer!.address));
+      const flipped = failure(recoverable(withV(signature, v), digest!, signer!.address));
       assert.include(flipped.message, signer!.address);
     }
     // read alone, the same bytes are a signature: only the account tells
-    assert.deepStrictEqual(ok(Signature.fromHex(bytes)), signature);
+    assert.deepStrictEqual(ok(Signature.fromHexResult(bytes)), signature);
   });
 
   it("refuses a 64-byte signature of another key, or of another digest", () => {
     const [signer, other] = accounts;
     const [digest, another] = digests;
     const signature = compact(ok(Secp256k1.sign(digest!, signer!.key)));
-    const wrongKey = failure(Signature.recoverable(signature, digest!, other!.address));
+    const wrongKey = failure(recoverable(signature, digest!, other!.address));
     assert.strictEqual(wrongKey._tag, "SignatureError");
     assert.include(wrongKey.message, other!.address);
-    assert.include(
-      failure(Signature.recoverable(signature, another!, signer!.address)).message,
-      another!,
-    );
+    assert.include(failure(recoverable(signature, another!, signer!.address)).message, another!);
     // a digest that is not one recovers nobody
     assert.strictEqual(
-      failure(Signature.recoverable(signature, "0x1234", signer!.address))._tag,
+      failure(recoverable(signature, "0x1234", signer!.address))._tag,
       "SignatureError",
     );
   });
@@ -147,8 +142,8 @@ describe("Signature", () => {
   ] as const)("refuses %s", (_, signature) => {
     const { address } = accounts[0]!;
     for (const result of [
-      Signature.fromHex(signature as Hex.Hex),
-      Signature.recoverable(signature as Hex.Hex, digests[0]!, address),
+      Signature.fromHexResult(signature as Hex.Hex),
+      recoverable(signature as Hex.Hex, digests[0]!, address),
     ]) {
       assert.strictEqual(failure(result)._tag, "SignatureError");
     }
