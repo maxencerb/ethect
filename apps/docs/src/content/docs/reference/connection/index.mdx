@@ -37,11 +37,12 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Asks the remembered wallet for its accounts, without a prompt. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
+| [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
 | [`Connection.toJson(state)`](/reference/connection/json/) | function | The state as text, for a cookie or local storage. |
 | [`Connection.fromJson(text)`](/reference/connection/json/#fromjson) | function | Reads it back. It never fails. |
 | [`Connection.Connection`](#the-service) | service | The connection: what the functions above go to. |
 | [`Connection.State`](/reference/connection/state/) | type | Any of the four states below. |
-| [`Connection.Session`](#the-service) | type | The connected wallet, for as long as it is: its `provider` and a `scope`. |
+| [`Connection.Session`](#session) | type | The connected wallet, for as long as it is: its `provider` and a `scope`. |
 
 ## The three pieces
 
@@ -94,7 +95,31 @@ provides. Each function of the module is one of its members.
 | `connect(wallet)`, `reconnect`, `disconnect`, `switchChain(chain)` | the functions of the same name |
 | `session` | the wallet to sign with: an `Effect<Connection.Session, Signer.Error>` |
 
-`session` is what a signer that follows the connection uses. It gives the connected wallet's
-`provider` and a `scope` that closes when that wallet is no longer the connected one. While
-the state is `reconnecting` it waits for a running `reconnect`. With no wallet connected it
-fails with `SignerError` `"Disconnected"`.
+## session
+
+- **Type:** `Effect<Connection.Session, Signer.Error, Connection.Connection>`
+
+The wallet to sign with. It is what a signer that follows the connection uses, and what a
+program uses for a request that is the wallet's alone, such as
+[`wallet_watchAsset`](/rpc/wallet/watch-asset/).
+
+```ts {7,9}
+import { Effect } from "effect";
+import { type Address, Connection, Transport } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+const watch = (address: Address.Address) =>
+  Effect.gen(function* () {
+    const { provider } = yield* Connection.session;
+    const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
+    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Transport.eip1193(provider)));
+  });
+```
+
+| Field of `Connection.Session` | Type | Is |
+| --- | --- | --- |
+| `provider` | [`Eip1193.Provider`](/reference/eip1193/#provider) | the provider of the connected wallet |
+| `scope` | `Scope` | closed when that wallet is no longer the connected one: what listens to it listens in there |
+
+- **While the state is `reconnecting`, it waits** for a running `reconnect` to end.
+- **With no wallet connected, it fails** with `SignerError` `"Disconnected"`.

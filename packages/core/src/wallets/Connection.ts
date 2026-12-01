@@ -85,3 +85,13 @@ export const switchChain = (
   chain: number | Chain.Chain,
 ): Effect.Effect<void, Signer.Rejected | Signer.Error, Connection> =>
   Connection.use((connection) => connection.switchChain(chain));
+
+/**
+ * The wallet to sign with: its provider, and a scope that closes when it is no
+ * longer the connected one. While the state is `reconnecting`, it waits for a
+ * running `reconnect` to end. With no wallet connected, it fails with
+ * `SignerError` `"Disconnected"`.
+ */
+export const session: Effect.Effect<Session, Signer.Error, Connection> = Connection.use(
+  (connection) => connection.session,
+);

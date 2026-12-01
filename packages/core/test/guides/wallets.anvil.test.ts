@@ -61,7 +61,7 @@ const followWallet = (
 
 const watch = (address: Address.Address) =>
   Effect.gen(function* () {
-    const { provider } = yield* Connection.Connection.use((connection) => connection.session);
+    const { provider } = yield* Connection.session;
     return yield* Wallet.watchAsset({
       type: "ERC20",
       options: { address, symbol: "USDC", decimals: 6 },
