@@ -113,8 +113,9 @@
     background-color: var(--ethect-code-bg);
   }
 
-  /* The rail: from each mark down to the next row of the same sequence. */
-  .ethect-rq-row:not(:last-child) > .ethect-rq-who::after {
+  /* The rail: from each mark down to the next row of the same sequence. A row followed by a
+     phase ends its sequence, and has none. */
+  .ethect-rq-row:has(+ .ethect-rq-row) > .ethect-rq-who::after {
     content: '';
     position: absolute;
     top: 1rem;
@@ -202,7 +203,7 @@
       padding-inline-start: 1.25rem;
     }
 
-    .ethect-rq-row:not(:last-child) > .ethect-rq-who::after {
+    .ethect-rq-row:has(+ .ethect-rq-row) > .ethect-rq-who::after {
       bottom: auto;
       height: calc(100% + 3.5rem);
     }
