@@ -41,7 +41,15 @@ export const sidebar = [
       { label: "Effect essentials", slug: "guides/effect-essentials" },
       { label: "Transports", slug: "guides/transports" },
       { label: "Errors", slug: "guides/errors" },
-      { label: "Wallets", slug: "guides/wallets" },
+      {
+        label: "In a browser",
+        items: [
+          { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
+          { label: "A button with steps", slug: "guides/transaction-button" },
+          { label: "Render on the server", slug: "guides/ssr" },
+          { label: "Talk to a wallet directly", slug: "guides/wallets" },
+        ],
+      },
       { label: "Testing", slug: "guides/testing" },
       { label: "Custom transports", slug: "guides/custom-transports" },
     ],
