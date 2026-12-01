@@ -87,6 +87,8 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 
 ## Behavior
 
+- **Check a digest your program hashed, never one it was sent.** For any account, anyone can
+  make a signature that fits some digest. Only the hash of a message you know proves a thing.
 - **A key's signature costs no request.** When the signature recovers to the address, the
   answer is `true` and the node is not asked. Only a key can make such a signature, so it is
   right whatever is deployed at the address.
@@ -105,6 +107,9 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **The latest block is asked**, or the one of `Call.withBlock`.
 - **64 bytes are `r ‖ s`.** The signature is the account's when either parity recovers it.
   See [64 bytes](/reference/signature/#64-bytes).
+- **One signature has several writings.** `v` as 0 or as 27, `s` in either half of the order:
+  each is the same signature, and each is accepted. Do not remember a signature by its bytes
+  to refuse it a second time. Remember what was signed: a nonce in the message.
 
 ## Errors
 

@@ -76,6 +76,8 @@ const signerOf = (digest: Hash.Hash, signature: Hex.Hex) =>
 
 ## Behavior
 
+- **Recover from a digest your program hashed, never from one it was sent.** For any address,
+  anyone can make a signature that fits some digest.
 - **It answers "which key", not "which account".** A contract account has no key: to check
   that an account signed, use [`verify`](/reference/signature/verify/).
 - **`v` is read as 0, 1, 27 or 28**, and an `s` in the upper half of the order as the same
