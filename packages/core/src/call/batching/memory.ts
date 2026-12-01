@@ -1,0 +1,38 @@
+/**
+ * What was found of a node, kept for as long as its transport lives, so that
+ * the next group does not ask again.
+ */
+import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+
+export interface Memory {
+  /** The highest block Multicall3 did not answer at. It is placed at every block up to that one. */
+  absentUntil: bigint | undefined;
+  /** Whether the node takes a state override. Not known until one was sent. */
+  overrides: boolean | undefined;
+}
+
+/** A block above every numbered one: the head of the chain, whatever its number. */
+const HEAD = 2n ** 256n;
+
+/** What is known of a node nobody asked yet. `deployed: false` says Multicall3 is nowhere on its chain. */
+export const make = (deployed: boolean): Memory => ({
+  absentUntil: deployed ? undefined : HEAD,
+  overrides: undefined,
+});
+
+/** How high a block is, where its name says it. A tag is the head, and a hash says nothing. */
+const heightOf = (block: BlockId.BlockId): bigint | undefined => {
+  if (typeof block === "bigint") return block;
+  if (typeof block === "string") return block === "earliest" ? 0n : HEAD;
+  return "blockNumber" in block ? block.blockNumber : undefined;
+};
+
+/** Whether Multicall3 is asked where it is deployed: at any block above those it did not answer at. */
+export const deployedAt = (memory: Memory, block: BlockId.BlockId): boolean =>
+  memory.absentUntil === undefined || (heightOf(block) ?? HEAD) > memory.absentUntil;
+
+/** Multicall3 did not answer at `block`: neither will it at a lower one. */
+export const missed = (memory: Memory, block: BlockId.BlockId): void => {
+  const height = heightOf(block);
+  if (height !== undefined && height > (memory.absentUntil ?? -1n)) memory.absentUntil = height;
+};
