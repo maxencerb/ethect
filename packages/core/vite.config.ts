@@ -89,6 +89,11 @@ export default defineConfig({
     // load the default 5 seconds is too short for a test, and for a hook, that is not slow alone.
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // The modules are loaded once per worker, and not once per test file: loading the library
+    // and Effect again for each of two hundred files was a third of a run. So a test that
+    // changes a global puts it back (`vi.unstubAllGlobals`): the next file is in the same
+    // worker.
+    isolate: false,
   },
   run: {
     tasks: {

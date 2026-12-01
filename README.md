@@ -36,8 +36,9 @@ Two checks are run apart:
 
 ## Continuous integration
 
-[`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs, one step each, on every
-pull request and on every push to `main`, against the anvil the tests are written for.
+[`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs on every pull request and
+on every push to `main`, in three jobs side by side: the tests in two halves, against the anvil
+they are written for, and the check, the build, the type checkers and the docs gates.
 
 ## Releasing
 
