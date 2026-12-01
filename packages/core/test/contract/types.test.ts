@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import type { Cause, Effect } from "effect";
+import { type Cause, type Effect, Schema } from "effect";
 import {
   Abi,
   type AbiError,
@@ -310,21 +310,37 @@ describe("the types of Ev", () => {
   });
 
   it("an indexed field that is stored as its hash is the hash, and its type says so", () => {
-    expectTypeOf(Abi.indexed(Abi.string, "hash")).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
-    expectTypeOf(Abi.indexed(Abi.array(Abi.uint256), "hash")).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
-    expectTypeOf(Abi.indexed(Abi.address)).toEqualTypeOf<Abi.Indexed<Address.Address>>();
     class Named extends Ev.make("Named", {
       id: Abi.indexed(Abi.uint256),
-      name: Abi.indexed(Abi.string, "hash"),
+      name: Abi.indexed(Abi.string),
+      path: Abi.indexed(Abi.array(Abi.uint8)),
+      // a type of one's own built on a string says it with the word
+      alias: Abi.indexed(Abi.string.pipe(Schema.brand("Alias")), "hash"),
       label: Abi.string,
     }) {}
     expectTypeOf(Ev.decode(Named, logs)).toEqualTypeOf<ReadonlyArray<Named>>();
+    expectTypeOf<Named["id"]>().toEqualTypeOf<bigint>();
     expectTypeOf<Named["name"]>().toEqualTypeOf<Hex.Hex>();
+    expectTypeOf<Named["path"]>().toEqualTypeOf<Hex.Hex>();
+    expectTypeOf<Named["alias"]>().toEqualTypeOf<Hex.Hex>();
     expectTypeOf<Named["label"]>().toEqualTypeOf<string>();
+    // a filter takes what the topic holds: the hash
     expectTypeOf<typeof Named.indexed>().toEqualTypeOf<{
       readonly id: bigint;
       readonly name: Hex.Hex;
+      readonly path: Hex.Hex;
+      readonly alias: Hex.Hex;
     }>();
+  });
+
+  it("an event and an error say what a node knows them by", () => {
+    expectTypeOf(Transfer.signature).toEqualTypeOf<string>();
+    expectTypeOf(Transfer.topic).toEqualTypeOf<Hex.Hex>();
+    expectTypeOf(ExceededMaxDeposit.signature).toEqualTypeOf<string>();
+    expectTypeOf(ExceededMaxDeposit.selector).toEqualTypeOf<Hex.Hex>();
+    // and are still what any event and any error is
+    expectTypeOf(Transfer).toExtend<Ev.Any>();
+    expectTypeOf(ExceededMaxDeposit).toExtend<Err.Any>();
   });
 });
 

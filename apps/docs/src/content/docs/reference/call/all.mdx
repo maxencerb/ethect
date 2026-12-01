@@ -1,0 +1,256 @@
+---
+title: Call.all
+description: Reads several calls together, in one request and at one block. A tuple of calls gives a tuple, a record a record, an array an array.
+---
+
+Reads several calls together, in one request and at one block. A tuple of calls gives a tuple,
+a record a record, an array an array.
+
+## Usage
+
+```ts {15-18}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
+
+const symbol = Fn.view()("symbol", { inputs: [], output: Abi.string });
+const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
+  inputs: [Abi.address],
+  output: Abi.uint256,
+});
+
+const program = Effect.gen(function* () {
+  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  // one eth_call: both are read at the same block
+  return yield* Call.all({
+    symbol: symbol.at(usdc)(),
+    balance: balanceOf.at(usdc)(user),
+  });
+});
+
+const token = await program.pipe(
+  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+); // { symbol: "USDC", balance: 0n }
+```
+
+The examples below leave the transport out, and share these definitions.
+
+```ts title="erc20.ts"
+import { Abi, Err, Fn, type _ } from "@ethect/core";
+
+export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
+  tokenId: Abi.uint256,
+}) {}
+
+export const symbol = Fn.view()("symbol", { inputs: [], output: Abi.string });
+
+export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
+  inputs: [Abi.address],
+  output: Abi.uint256,
+});
+
+export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
+  inputs: [Abi.uint256],
+  output: Abi.address,
+  errors: [NonexistentToken],
+});
+```
+
+### A tuple
+
+A tuple of calls gives the tuple of what they return, each with its own type.
+
+```ts {6}
+import { Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { balanceOf, symbol } from "./erc20";
+
+const read = (token: Address.Address, user: Address.Address) =>
+  Call.all([symbol.at(token)(), balanceOf.at(token)(user)]);
+// Effect<readonly [string, bigint], …>
+
+const shown = (token: Address.Address, user: Address.Address) =>
+  Effect.map(read(token, user), ([name, balance]) => `${balance} ${name}`);
+```
+
+### An array
+
+Any number of calls built at run time: a portfolio, the positions of a list of markets.
+
+```ts {5}
+import { Call, type Address } from "@ethect/core";
+import { balanceOf } from "./erc20";
+
+const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
+  Call.all(tokens.map((token) => balanceOf.at(token)(user)));
+// Effect<ReadonlyArray<bigint>, …>
+```
+
+### Each call with its own outcome
+
+By default the first call that fails fails the whole. With `mode: "result"` each call has a
+`Result` of its own, and a call that reverts fails nothing.
+
+```ts {8,11}
+import { Effect, Result } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { ownerOf } from "./erc20";
+
+const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
+  Call.all(
+    ids.map((id) => ownerOf.at(nft)(id)),
+    { mode: "result" },
+  ).pipe(
+    // a token that does not exist has no owner: its call reverted, the others did not
+    Effect.map((outcomes) => outcomes.map((outcome) => Result.getOrUndefined(outcome))),
+  );
+```
+
+### With the state of the chain
+
+The [state of the chain](/reference/call/state/) is a call like any other. Read here, the
+block number is the number of the block the balances are read at.
+
+```ts {6}
+import { Call, type Address } from "@ethect/core";
+import { balanceOf } from "./erc20";
+
+const position = (token: Address.Address, user: Address.Address) =>
+  Call.all({
+    block: Call.blockNumber,
+    ether: Call.balance(user),
+    tokens: balanceOf.at(token)(user),
+  });
+```
+
+### At a block
+
+The options are those of [`Call.read`](/reference/call/read/), applied to every call.
+
+```ts {5}
+import { Call, type Address } from "@ethect/core";
+import { balanceOf, symbol } from "./erc20";
+
+const settled = (token: Address.Address, user: Address.Address) =>
+  Call.all([symbol.at(token)(), balanceOf.at(token)(user)], { block: "finalized" });
+```
+
+## Returns
+
+`Effect<Results, Errors | Call.Error, Transport>`
+
+| `calls` | Gives |
+| --- | --- |
+| a tuple `[a, b]` | `readonly [A, B]` |
+| a record `{ a, b }` | `{ readonly a: A; readonly b: B }` |
+| an array | `ReadonlyArray<A>` |
+
+It fails with the errors every call declares, and with [`Call.Error`](/reference/call/#what-a-read-fails-with).
+
+With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each value is a
+`Result<A, E | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
+
+## Parameters
+
+### calls
+
+- **Type:** a tuple, an array or a record of `Call.View<A, E>`
+
+Calls of `view` or `pure` functions, as [`fn.at(address)(...args)`](/reference/fn/at/) builds
+them, and the [state of the chain](/reference/call/state/). A call of a function that writes
+is not read: it does not compile.
+
+### options.mode (optional)
+
+- **Type:** `"result"`
+
+Gives each call its own outcome. Only a failure of the node fails the whole. It takes a tuple
+or an array of calls.
+
+### options.block (optional)
+
+- **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
+- **Default:** the block of [`Call.withBlock`](/reference/call/with-block/), else `"latest"`
+
+The block every call is read at.
+
+### options.from, options.gas, options.stateOverride, options.blockOverride (optional)
+
+As for [`Call.read`](/reference/call/read/#optionsfrom-optional). Each of them makes every
+call a request of its own: a multicall is one call, from one sender, over one state.
+
+```ts {6}
+import { Call, type Address } from "@ethect/core";
+import { balanceOf, symbol } from "./erc20";
+
+// two eth_calls, each from `user`
+const asUser = (token: Address.Address, user: Address.Address) =>
+  Call.all([symbol.at(token)(), balanceOf.at(token)(user)], { from: user });
+```
+
+### options.batch (optional)
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+`false` sends every call as a request of its own.
+
+## Behavior
+
+- **It does not wait.** Reads issued separately wait a few milliseconds for each other.
+  `Call.all` is complete when it is called, so its request leaves at once.
+- **One block.** Every call is answered from the same block, also when the calls take several
+  requests: see [the limits](/reference/call/batching/#the-limits).
+- **The same call twice is asked once.** Both places get the answer.
+- **The first failure fails the whole**, in the order of the calls. A revert is decoded with
+  the errors of the call that reverted.
+- **In `mode: "result"`, a call that cannot be encoded fails alone too**, with an `AbiError`,
+  and the others are read.
+- **A failure of the node is not an outcome of a call.** It fails the whole in both modes.
+- **Nothing is asked for no call.** `Call.all([])` gives `[]`.
+- **A reader that does not batch gets the calls concurrently.** With
+  [`Call.batching(false)`](/reference/call/batching/#turning-it-off), or a
+  [reader](/reference/call/reader/) of your own that has no `callMany`, there is one request
+  per call, and no common block unless you give one.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| an error a call declares | that call reverted with it |
+| [`Revert.Revert`](/reference/revert/) | a call reverted with something else |
+| [`AbiError`](/reference/errors/abi-error/) | an argument of a call does not encode, or an answer does not decode |
+| [`RpcError`](/reference/errors/rpc-error/) | the node answered with an error that is not a revert |
+| [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer |
+
+In `mode: "result"` the first three are in the `Result` of their call, and the effect fails
+with the last two only.
+
+## Under the hood
+
+One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
+With the reader of this package, on a chain that has Multicall3:
+
+```text
+Call.all([a, b, c])
+
+1. encode          each call: selector + arguments                     no request
+2. Call.Reader     callMany([a, b, c]): all of them, at once
+                   → eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)
+3. decode          each answer as what its function returns,
+                   each revert with the errors of its function         no request
+```
+
+| Calls | Requests |
+| --- | --- |
+| two or more, same options | one `eth_call` of `aggregate3` |
+| one | the `eth_call` of that call |
+| with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
+| with `Call.blockNumber` or `Call.baseFee`, at a tag | `eth_blockNumber` first, then the rest at that number |
+| more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
+
+[`Call.batching`](/reference/call/batching/#under-the-hood) has the requests of a chain
+without Multicall3, and of a node that refuses state overrides.

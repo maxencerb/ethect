@@ -100,8 +100,16 @@ const execute = ({ to, data, block, from, gas, stateOverride, blockOverride }: R
     ),
   );
 
-/** One `eth_call` per read. The state of the chain is read with the plain method that gives it. */
+/**
+ * One `eth_call` per read. The state of the chain is read with the plain method
+ * that gives it, unless the read has an override: only a contract sees one, so
+ * that read is the `eth_call` to its getter.
+ */
 export const direct: Reader = {
   call: (request) =>
-    request.state === undefined ? execute(request) : state(request, request.state),
+    request.state === undefined ||
+    request.stateOverride !== undefined ||
+    request.blockOverride !== undefined
+      ? execute(request)
+      : state(request, request.state),
 };

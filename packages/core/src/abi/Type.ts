@@ -18,6 +18,22 @@ export type Value =
 export interface Type<out T> extends Schema.Codec<T, Value> {}
 
 /**
+ * A type whose values a topic cannot hold: a `string`, `bytes`, an array, a
+ * tuple or a struct, which Solidity calls reference types. As an indexed field
+ * of an event, a topic holds the hash of its value.
+ *
+ * `Abi` gives its own with the mark. A transformation of one is a new type,
+ * which does not have it.
+ */
+export interface Reference<out T> extends Type<T> {
+  readonly reference: true;
+}
+
+/** Marks one of `Abi`'s own types as a reference type, for the type checker and when a program runs. */
+export const reference = <T>(type: Type<T>): Reference<T> =>
+  Object.assign(type, { reference: true as const });
+
+/**
  * An event field stored in a topic: it can be filtered on. `T` is what the
  * topic gives: the value of the field, or its hash where Solidity stores no more.
  */

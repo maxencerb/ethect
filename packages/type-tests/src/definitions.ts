@@ -14,7 +14,7 @@ import {
   type _,
 } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
-import { type Cause, Effect } from "effect";
+import { type Cause, Effect, Schema } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 declare const VAULT: Address.Address;
@@ -217,14 +217,53 @@ expectType<
 >();
 
 // an indexed field that Solidity stores as its hash is the hash, and its type says so
+const Alias = Abi.string.pipe(Schema.brand("Alias"));
 export class Named extends Ev.make("Named", {
   id: Abi.indexed(Abi.uint256),
-  name: Abi.indexed(Abi.string, "hash"),
+  name: Abi.indexed(Abi.string),
+  path: Abi.indexed(Abi.array(Abi.uint8)),
+  // a type of one's own built on a string says it with the word
+  alias: Abi.indexed(Alias, "hash"),
   label: Abi.string,
 }) {}
 expectType<Same<Named["name"], Hex.Hex>>();
+expectType<Same<Named["path"], Hex.Hex>>();
+expectType<Same<Named["alias"], Hex.Hex>>();
 expectType<Same<Named["label"], string>>();
-expectType<Same<typeof Named.indexed, { readonly id: bigint; readonly name: Hex.Hex }>>();
+expectType<
+  Same<
+    typeof Named.indexed,
+    {
+      readonly id: bigint;
+      readonly name: Hex.Hex;
+      readonly path: Hex.Hex;
+      readonly alias: Hex.Hex;
+    }
+  >
+>();
+
+// a type a topic cannot hold says so in its type, and indexed it is the hash
+const text = Abi.string;
+expectType<Same<typeof text, Abi.Reference<string>>>();
+const hashedText = Abi.indexed(Abi.string);
+expectType<Same<typeof hashedText, Abi.Indexed<Hex.Hex>>>();
+const hashedPosition = Abi.indexed(Position);
+expectType<Same<typeof hashedPosition, Abi.Indexed<Hex.Hex>>>();
+const hashedList = Abi.indexed(Abi.array(Abi.address));
+expectType<Same<typeof hashedList, Abi.Indexed<Hex.Hex>>>();
+const kept = Abi.indexed(Abi.bytes32);
+expectType<Same<typeof kept, Abi.Indexed<Hex.Hex>>>();
+const keptAddress = Abi.indexed(Abi.address);
+expectType<Same<typeof keptAddress, Abi.Indexed<Address.Address>>>();
+// a type of one's own, without the word, is typed as its values: it fails where it is used
+const unmarked = Abi.indexed(Alias);
+expectType<Same<typeof unmarked.Type, typeof Alias.Type>>();
+
+// an event and an error say what a node knows them by
+expectType<Same<typeof Transfer.signature, string>>();
+expectType<Same<typeof Transfer.topic, Hex.Hex>>();
+expectType<Same<typeof ExceededMaxDeposit.signature, string>>();
+expectType<Same<typeof ExceededMaxDeposit.selector, Hex.Hex>>();
 
 // --- calls --------------------------------------------------------------------
 const raw = Call.make({ to: VAULT, data, value: 1n });
