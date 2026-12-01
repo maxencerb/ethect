@@ -10,29 +10,12 @@ it accepts.
 
 ## Usage
 
-```ts title="events.ts"
-import { Abi, Ev } from "@ethect/core";
-
-// event Transfer(address indexed from, address indexed to, uint256 value)
-export class Transfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address),
-  to: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
-
-// event Approval(address indexed owner, address indexed spender, uint256 value)
-export class Approval extends Ev.make("Approval", {
-  owner: Abi.indexed(Abi.address),
-  spender: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
-```
-
-```ts {10-14}
+```ts {11-15}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Ev, Transport } from "@ethect/core";
-import { Transfer } from "./events";
+import { Address, Erc20, Ev, Transport } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
@@ -61,9 +44,10 @@ it comes from. The examples below leave the transport out.
 `args` takes the fields the event declares `indexed`, and no other: a node can only be asked
 to match what is in a topic. Give one value, or several as alternatives.
 
-```ts {6,12}
-import { Ev, type Address } from "@ethect/core";
-import { Transfer } from "./events";
+```ts {7,13}
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 // what one account received
 const received = (token: Address.Address, user: Address.Address) =>
@@ -80,9 +64,10 @@ const sent = (token: Address.Address, senders: ReadonlyArray<Address.Address>, t
 
 A field that is not indexed does not compile.
 
-```ts {6}
-import { Ev } from "@ethect/core";
-import { Transfer } from "./events";
+```ts {7}
+import { Erc20, Ev } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 const large = Ev.logs(Transfer, {
   // @ts-expect-error `value` is in the data of a log, not in a topic
@@ -95,10 +80,11 @@ const large = Ev.logs(Transfer, {
 Give an array. The logs of all of them are asked for in one request, and come in the order of
 the chain. `_tag` tells them apart.
 
-```ts {5,6}
+```ts {6-7}
 import { Effect } from "effect";
-import { Ev, type Address } from "@ethect/core";
-import { Approval, Transfer } from "./events";
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Approval, Transfer } = Erc20.ev;
 
 const activity = (token: Address.Address) =>
   Effect.map(Ev.logs([Transfer, Approval], { address: token, fromBlock: 19_000_000n }), (events) =>
@@ -113,9 +99,10 @@ const activity = (token: Address.Address) =>
 Most nodes refuse a range that is too wide. You write the range you want, and it is read in
 pieces.
 
-```ts {6}
-import { Ev, type Address } from "@ethect/core";
-import { Transfer } from "./events";
+```ts {7}
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 // every transfer since the first block, however many requests that takes
 const history = (token: Address.Address) =>

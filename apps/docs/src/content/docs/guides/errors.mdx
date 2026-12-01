@@ -9,15 +9,12 @@ No effect throws. A failure is a value: it has a `_tag` to match on and a `messa
 the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
 
-```ts title="nft.ts" {5,14,24-26}
+```ts title="nft.ts" {5,11,21-23}
 import { Effect } from "effect";
-import { Abi, Signer, Tx, type Address } from "@ethect/core";
+import { Abi, Erc721, Signer, Tx, type Address } from "@ethect/core";
 
-const Nft = Abi.parse([
-  "error ERC721NonexistentToken(uint256 tokenId)",
-  "function ownerOf(uint256 tokenId) view returns (address)",
-  "function transferFrom(address from, address to, uint256 tokenId)",
-]);
+// ERC-721 declares no error. This adds the one the collection reverts with.
+const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 // In a read, the error of the contract is the failure itself.
 export const ownerOf = (nft: Address.Address, tokenId: bigint) =>

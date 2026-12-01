@@ -11,13 +11,8 @@ library asks one of them or both, and its type says which.
 
 <TwoServices />
 
-```ts {10,12}
-import { Abi, Tx, type Address } from "@ethect/core";
-
-const Erc20 = Abi.parse([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
+```ts {5,7}
+import { Erc20, Tx, type Address } from "@ethect/core";
 
 const both = (token: Address.Address, user: Address.Address) => ({
   // Effect<bigint, …, Transport>: a read asks the node

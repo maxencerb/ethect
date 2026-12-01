@@ -66,21 +66,12 @@ const paid = (usdc: Address.Address, to: Address.Address, hash: Hash.Hash) => {
 ```
 
 ```ts title="token.ts"
-import { Abi, Contract, Err, Fn, type _ } from "@ethect/core";
+import { Abi, Erc20 } from "@ethect/core";
 
-export class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
-  sender: Abi.address,
-  balance: Abi.uint256,
-  needed: Abi.uint256,
-}) {}
-
-export const Token = Contract.make({
-  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-  InsufficientBalance,
-});
+// ERC-20 is built in, and declares no error. This adds the one the token reverts with.
+export const Token = Erc20.extend(
+  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+);
 ```
 
 Without `errors`, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or

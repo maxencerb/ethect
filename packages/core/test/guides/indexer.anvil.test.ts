@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
-import { Abi, type Address, Block, Ev, type Hash } from "../../src/index.ts";
+import { type Address, Block, Erc4626, Ev, type Hash } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token, Vault } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -13,13 +13,9 @@ import { eventually, sendNow } from "../tx/kit.ts";
 // The indexer of `guides/indexer`, run as the page has it. Only the node, the vault and the
 // first block differ: the vault is the fixture one, deployed on the anvil of the test.
 
-// event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)
-class Deposit extends Ev.make("Deposit", {
-  sender: Abi.indexed(Abi.address),
-  owner: Abi.indexed(Abi.address),
-  assets: Abi.uint256,
-  shares: Abi.uint256,
-}) {}
+// The event of the standard, built in, and what one deposit is once decoded.
+const { Deposit } = Erc4626.ev;
+type Deposit = Ev.Of<typeof Deposit>;
 
 /** The store of the page: in memory, with a cursor. */
 const simple = (first: bigint) => ({

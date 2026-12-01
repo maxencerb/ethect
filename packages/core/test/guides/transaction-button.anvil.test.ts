@@ -6,6 +6,8 @@ import {
   type Call,
   Connection,
   type Eip1193,
+  Erc20,
+  Erc4626,
   Err,
   Tx,
   Wallets,
@@ -22,13 +24,12 @@ import { asked, type Ethect, ethect, eventually, last, reasonOf, user } from "./
 // is a `TestWallet` over the anvil of the harness, and the contracts are the fixtures. One
 // more thing differs: a wait that nobody could answer is asked again after 50 ms, and not 5 s.
 
-// --- `DepositButton.tsx`: the two contracts, and the calls of a deposit ---------------------
+// --- `DepositButton.tsx`: the vault, and the calls of a deposit -----------------------------
 
-const Token = Abi.parse(["function approve(address spender, uint256 amount) returns (bool)"]);
-const Vault = Abi.parse([
-  "function deposit(uint256 assets, address receiver) returns (uint256)",
-  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-]);
+// The standard, and the error this vault reverts with.
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
 /** The `calls` of the component: what its `useMemo` gives for an account, or for none. */
 const callsOf = (
@@ -38,7 +39,7 @@ const callsOf = (
   account: Address.Address | undefined,
 ): Calls => {
   if (!account) return [];
-  return [Token.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
+  return [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
 };
 
 // --- `flow.tsx` and `settled.ts`, over the storage of one page ------------------------------

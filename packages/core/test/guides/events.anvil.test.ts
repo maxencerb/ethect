@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Logger, Stream } from "effect";
-import { Abi, type Address, Call, Ev, Tx } from "../../src/index.ts";
+import { type Address, Call, Erc4626, Ev, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token, Vault as VaultFixture } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -19,11 +19,8 @@ import { eventually, quickly, sendNow } from "../tx/kit.ts";
 
 // --- the page ---------------------------------------------------------------------------------
 
-const Vault = Abi.parse([
-  "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
-]);
-const { Deposit, Transfer } = Vault.ev;
+// The events of a vault are built in: its own, and those of the token of its shares.
+const { Deposit, Transfer } = Erc4626.ev;
 
 const program = (vault: Address.Address) =>
   Effect.gen(function* () {
@@ -54,15 +51,10 @@ const theirs = (vault: Address.Address, owners: ReadonlyArray<Address.Address>, 
   Ev.logs(Deposit, { address: vault, args: { owner: owners }, fromBlock: since });
 
 // "From a receipt"
-const Depositing = Abi.parse([
-  "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
-  "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
-]);
-
 const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Depositing.at(vault).deposit(assets, me));
-    const [deposit] = Ev.decode(Depositing.ev.Deposit, receipt.logs);
+    const receipt = yield* Tx.send(Erc4626.at(vault).deposit(assets, me));
+    const [deposit] = Ev.decode(Erc4626.ev.Deposit, receipt.logs);
     return deposit?.shares; // what the vault gave for the assets
   });
 

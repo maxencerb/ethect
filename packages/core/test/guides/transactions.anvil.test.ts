@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Logger, Schedule } from "effect";
-import { Abi, type Address, type Call, Signer, Tx } from "../../src/index.ts";
+import { Abi, type Address, type Call, Erc20, Erc4626, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -15,11 +15,10 @@ import { CAP, quickly, setup } from "../tx/kit.ts";
 
 // --- the page ---------------------------------------------------------------------------------
 
-const Erc20 = Abi.parse(["function approve(address spender, uint256 amount) returns (bool)"]);
-const Vault = Abi.parse([
-  "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
-  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-]);
+// The standard, and the error this vault reverts with.
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
 // `deposit.ts`
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
@@ -133,7 +132,7 @@ anvil("guides/transactions", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("the error of another contract is unknown until the signatures declare it", () =>
+  it.effect("the error of another contract is unknown until it is given to extend", () =>
     Effect.gen(function* () {
       const { alice, vault } = yield* addresses;
       // No approval: the vault fails with the token's ERC20InsufficientAllowance.
@@ -142,10 +141,11 @@ anvil("guides/transactions", (it) => {
         undeclared._tag === "TxReverted" && undeclared.reason._tag,
         "UnknownRevert",
       );
-      const Declared = Abi.parse([
-        "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
-        "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
-      ]);
+      const Declared = Vault.extend(
+        Abi.parse([
+          "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
+        ]),
+      );
       const declared = yield* Effect.flip(Tx.send(Declared.at(vault).deposit(40n, alice)));
       assert.strictEqual(
         declared._tag === "TxReverted" &&

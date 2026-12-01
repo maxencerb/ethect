@@ -8,21 +8,17 @@ import { Phase, Request, Requests } from '~/components/docs';
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
 
-```ts title="app.ts" {13-14,20-23,30,34}
+```ts title="app.ts" {9-10,16-19,26,30}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
+import { Address, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
 
 // The wallet: `window.ethereum`, or the provider a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const Usdc = Abi.parse([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
 // A token has one address per chain.
-const onMainnet = Usdc.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-const onBase = Usdc.at(Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"));
+const onMainnet = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const onBase = Erc20.at(Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"));
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 // One node per chain the app is on. The key is the chain id. The wallet signs.
@@ -52,7 +48,7 @@ const result = await program.pipe(Effect.provide(App), Effect.runPromise);
 - **`Effect.all` with `concurrency: "unbounded"`** is `Promise.all`. `.pipe(f)` applies `f` to
   the value on its left.
 - **`App`** is what the program runs with: the nodes it reads, and the wallet that signs.
-- **`Usdc.at(address)` is an address, and no chain.** The definition is the same on both
+- **`Erc20.at(address)` is an address, and no chain.** The definition is the same on both
   chains. What puts a read on a chain is `Transport.on`.
 
 With viem you make one client per chain and pass the right one around. Here the chain is

@@ -11,7 +11,7 @@ does both conversions. The example shows a balance as text, and sends what a use
 
 ```ts title="pay.ts" {5-8,11-17}
 import { BigDecimal, Effect, Option } from "effect";
-import { Abi, Call, Signer, Tx, type Address } from "@ethect/core";
+import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 
 // Units to text: 1500000n at 6 decimals is "1.5". Four digits at most, never rounded up.
 export const show = (units: bigint, decimals: number) =>
@@ -27,12 +27,6 @@ export const parse = (text: string, decimals: number) => {
   if (BigDecimal.normalize(amount).scale > decimals) return undefined; // too many decimals
   return BigDecimal.scale(amount, decimals).value;
 };
-
-const Erc20 = Abi.parse([
-  "function decimals() view returns (uint8)",
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
 
 export const pay = (token: Address.Address, to: Address.Address, typed: string) =>
   Effect.gen(function* () {

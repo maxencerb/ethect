@@ -10,40 +10,17 @@ not wait.
 
 ## Usage
 
-```ts title="pay.ts" {7,9}
+```ts title="pay.ts" {6,8}
 import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./token";
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit(Token.at(usdc).transfer(to, 1_000_000n));
+    const pending = yield* Tx.submit(Erc20.at(usdc).transfer(to, 1_000_000n));
     // Signed and sent. Whether it is in a block is another question:
     const [receipt] = yield* Tx.wait(pending, { confirmations: 5 });
     return receipt;
   });
-```
-
-```ts title="token.ts"
-import { Abi, Contract, Err, Fn, type _ } from "@ethect/core";
-
-export class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
-  sender: Abi.address,
-  balance: Abi.uint256,
-  needed: Abi.uint256,
-}) {}
-
-export const Token = Contract.make({
-  approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-  InsufficientBalance,
-});
 ```
 
 `Tx.submit` is the one place where a [`Signer`](/reference/signer/) is asked to sign. What it
@@ -82,13 +59,12 @@ A pending is plain data: [written as text](/reference/tx/wait/#storing-a-pending
 a reload. It says its chain, and is
 [waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
-```ts {7,12}
+```ts {6,11}
 import { Effect, Option } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./token";
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const start = (usdc: Address.Address, to: Address.Address) =>
-  Tx.submit(Token.at(usdc).transfer(to, 1n)).pipe(
+  Tx.submit(Erc20.at(usdc).transfer(to, 1n)).pipe(
     Effect.map((pending) => localStorage.setItem("transfer", Tx.toJson(pending))),
   );
 
@@ -118,12 +94,11 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id: string)
 What `transaction` sets is not estimated. With the gas and the fees set, a local signer asks
 the node nothing before it sends.
 
-```ts {6}
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./token";
+```ts {5}
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigint) =>
-  Tx.submit(Token.at(usdc).transfer(to, 1n), {
+  Tx.submit(Erc20.at(usdc).transfer(to, 1n), {
     transaction: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
 ```
@@ -134,10 +109,9 @@ The same nonce, the same gas and twice the fees replace a transaction that is st
 it: nothing, sent to yourself, at that nonce. What the transaction went out with is in what
 `Tx.submit` gave, as [`fields`](/reference/tx/wait/#txtransactions): nothing is kept aside.
 
-```ts title="stuck.ts" {17,21-23,30,32}
+```ts title="stuck.ts" {16,20-22,29,31}
 import { Effect } from "effect";
-import { type Address, Call, Tx } from "@ethect/core";
-import { Token } from "./token";
+import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
 const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
@@ -161,7 +135,7 @@ const cancel = (me: Address.Address, sent: Tx.Fields) =>
 
 const transfer = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const call = Token.at(usdc).transfer(to, 1n);
+    const call = Erc20.at(usdc).transfer(to, 1n);
     const pending = yield* Tx.submit(call);
     // … and it is stuck. What it went out with is in what `Tx.submit` gave.
     const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
@@ -215,12 +189,11 @@ uses it. The same id twice is the same batch: nothing is sent again.
 EIP-5792 capabilities to ask of the wallet, by name. Each is an object the wallet reads, with
 one field read here: `optional`.
 
-```ts {6-9}
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./token";
+```ts {5-8}
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.submit(Token.at(usdc).transfer(to, 1n), {
+  Tx.submit(Erc20.at(usdc).transfer(to, 1n), {
     capabilities: {
       // left out for a signer that cannot sponsor: the call is then a plain transaction
       paymasterService: { url, optional: true },

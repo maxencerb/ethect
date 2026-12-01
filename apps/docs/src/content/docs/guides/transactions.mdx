@@ -9,16 +9,15 @@ Send one transaction or several, and wait for them. The example is a script that
 token, then deposits it in a vault.
 
 <Files>
-```ts title="deposit.ts" {15-18}
+```ts title="deposit.ts" {6-8,14-17}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Signer, Transport, Tx, type Address } from "@ethect/core";
+import { Abi, Erc20, Erc4626, Signer, Transport, Tx, type Address } from "@ethect/core";
 
-const Erc20 = Abi.parse(["function approve(address spender, uint256 amount) returns (bool)"]);
-const Vault = Abi.parse([
-  "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
-  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-]);
+// The standard, and the error this vault reverts with.
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
 export const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -118,8 +117,8 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | `RpcError`, `TransportError` | The node refused, or did not answer | The transaction may be out: wait for it again before you send it again |
 
 A call often reverts with the error of another contract: a vault fails with the token's
-`ERC20InsufficientAllowance`. Declare it in the signatures of the vault too, or the reason is
-an `UnknownRevert` that holds raw data. [Failures](/reference/tx/failures/) has every field.
+`ERC20InsufficientAllowance`. Give it to `extend` with the vault's own, or the reason is an
+`UnknownRevert` that holds raw data. [Failures](/reference/tx/failures/) has every field.
 
 ## One step at a time
 

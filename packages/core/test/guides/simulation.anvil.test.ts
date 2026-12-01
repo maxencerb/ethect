@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, type Address, Call, Err, Ev, Fn, Tx, type _ } from "../../src/index.ts";
+import { Abi, type Address, Call, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -11,22 +11,10 @@ import { CAP, quickly, setup } from "../tx/kit.ts";
 // contracts differ: the token and the vault are the fixture ones, on the anvil of the test.
 // The vault gives one share per asset, and takes `CAP` at most.
 
-class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
-  receiver: Abi.address,
-  assets: Abi.uint256,
-  max: Abi.uint256,
-}) {}
-
-const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
-  inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
-});
-
-const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
-  inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256, // the shares
-  errors: [ExceededMaxDeposit],
-});
+// `vault.ts`. ERC-4626 declares no error. This adds the one the vault reverts with.
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
 /** The two calls of a deposit: the approval, then the deposit that needs it. */
 const depositCalls = (
@@ -34,7 +22,7 @@ const depositCalls = (
   vault: Address.Address,
   user: Address.Address,
   amount: bigint,
-) => [approve.at(usdc)(vault, amount), deposit.at(vault)(amount, user)] as const;
+) => [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, user)] as const;
 
 /** The shares a deposit would give, approval included. Nothing is signed, nothing is sent. */
 const preview = (
@@ -95,12 +83,7 @@ const send = (
     });
   });
 
-class Deposit extends Ev.make("Deposit", {
-  sender: Abi.indexed(Abi.address),
-  owner: Abi.indexed(Abi.address),
-  assets: Abi.uint256,
-  shares: Abi.uint256,
-}) {}
+const { Deposit } = Erc4626.ev;
 
 anvil("guides/simulation", (it) => {
   it.effect("the shares a deposit would give, before any signature: nothing is written", () =>

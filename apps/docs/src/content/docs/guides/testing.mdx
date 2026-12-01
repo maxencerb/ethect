@@ -116,19 +116,19 @@ asked. For what a wallet over a node does not cover:
 A call with no `to` is a deployment. Send the creation code your compiler gives, and the
 receipt has the address.
 
-```ts title="token.ts" {7-8,17-19}
+```ts title="token.ts" {6-7,10-12,17-19}
 import { Effect } from "effect";
-import { Abi, type Address, Call, Contract, Fn, type Hex, Tx, type _ } from "@ethect/core";
+import { Abi, type Address, Call, Erc20, type Hex, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
 
 /** Deploys a contract from its creation code, and gives its address. */
 export const deploy = (creation: Hex.Hex) =>
   Effect.map(Tx.send(Call.make({ data: creation })), (receipt) => receipt.contractAddress!);
 
-export const Token = Contract.make({
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-  mint: Fn.nonpayable<[to: _, amount: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
-});
+// ERC-20 is built in. This adds what the token of the test has more: anyone mints.
+export const Token = Erc20.extend(
+  Abi.parse(["function mint(address to, uint256 value)"]),
+);
 
 /** In a test: a token of its own on the test's chain, with five units for `owner`. */
 export const staged = (creation: Hex.Hex, owner: Address.Address) =>

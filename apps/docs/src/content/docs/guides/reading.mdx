@@ -8,12 +8,10 @@ import { MergedReads, Phase, Request, Requests } from '~/components/docs';
 Read many values in one request, all at the same block. The example is a portfolio: the
 balances of twenty tokens, with the number of the block they are read at.
 
-```ts title="portfolio.ts" {9-12}
+```ts title="portfolio.ts" {7-10}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Transport } from "@ethect/core";
-
-const Erc20 = Abi.parse(["function balanceOf(address owner) view returns (uint256)"]);
+import { Address, Call, Erc20, Transport } from "@ethect/core";
 
 const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   Effect.gen(function* () {
@@ -62,13 +60,8 @@ from the same block, so the balances are consistent with each other.
 `Call.chainId`. Read beside the balances, the number is that of the block the balances are
 read at.
 
-```ts {9-14}
-import { Abi, Call, type Address } from "@ethect/core";
-
-const Erc20 = Abi.parse([
-  "function symbol() view returns (string)",
-  "function balanceOf(address owner) view returns (uint256)",
-]);
+```ts {4-9}
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
@@ -85,11 +78,9 @@ You do not have to gather the calls yourself. Reads issued at the same moment wa
 for each other, then leave as one request. A component, a loader or a function that knows no
 other can each read alone.
 
-```ts {8,9,15,16}
+```ts {6,7,13,14}
 import { Effect } from "effect";
-import { Abi, type Address } from "@ethect/core";
-
-const Erc20 = Abi.parse(["function balanceOf(address owner) view returns (uint256)"]);
+import { Erc20, type Address } from "@ethect/core";
 
 // One request: the twenty reads are issued together.
 const together = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
@@ -125,15 +116,14 @@ Without `concurrency`, `Effect.forEach` and `Effect.all` run one step after the 
 The merged request is one `eth_call` to Multicall3. So inside it, the contract you read sees
 Multicall3 as `msg.sender`, and not you. A view that depends on who asks takes `from`:
 
-```ts {10}
-import { Abi, Call, type Address } from "@ethect/core";
+```ts {9}
+import { Abi, Call, Erc4626, type Address } from "@ethect/core";
 
-const Vault = Abi.parse(["function maxWithdraw(address owner) view returns (uint256)"]);
 const Gated = Abi.parse(["function myLimit() view returns (uint256)"]);
 
 const limits = (vault: Address.Address, gated: Address.Address, user: Address.Address) => [
   // takes the account as an argument: it merges
-  Vault.at(vault).maxWithdraw(user),
+  Erc4626.at(vault).maxWithdraw(user),
   // reads `msg.sender`: sent alone, as `user`
   Call.read(Gated.at(gated).myLimit(), { from: user }),
 ];
@@ -147,11 +137,9 @@ turn merging off.
 By default the first read that fails fails the whole `Call.all`. With `mode: "result"`, each
 read has its own outcome, and one that reverts fails nothing else.
 
-```ts {10,13}
+```ts {8,11}
 import { Effect, Result } from "effect";
-import { Abi, Call, type Address } from "@ethect/core";
-
-const Erc20 = Abi.parse(["function balanceOf(address owner) view returns (uint256)"]);
+import { Call, Erc20, type Address } from "@ethect/core";
 
 // A list anyone can add to: one address may be no token at all.
 const listed = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>

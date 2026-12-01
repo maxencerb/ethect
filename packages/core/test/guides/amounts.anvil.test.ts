@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { BigDecimal, Effect, Option } from "effect";
-import { Abi, type Address, Call, Signer, Tx } from "../../src/index.ts";
+import { type Address, Call, Erc20, Signer, Tx } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -14,12 +14,6 @@ import { quickly, sendNow, setup } from "../tx/kit.ts";
 // helpers are also run alone, at 6 decimals.
 
 // --- the page ---------------------------------------------------------------------------------
-
-const Erc20 = Abi.parse([
-  "function decimals() view returns (uint8)",
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
 
 // Units to text: 1500000n at 6 decimals is "1.5". Four digits at most, never rounded up.
 const show = (units: bigint, decimals: number) =>

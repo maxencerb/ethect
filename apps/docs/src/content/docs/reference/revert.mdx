@@ -7,17 +7,12 @@ What a call reverts with when it is none of the errors its function declares: a 
 panic, or data that nothing reads. Each is a tagged error with a `message`. A read fails with
 one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference/tx/failures/#txreverted).
 
-```ts {11,12,13}
+```ts {6-8}
 import { Effect } from "effect";
-import { Abi, Fn, type Address, type _ } from "@ethect/core";
-
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+import { Erc20, type Address } from "@ethect/core";
 
 const balance = (token: Address.Address, owner: Address.Address) =>
-  balanceOf.at(token)(owner).pipe(
+  Erc20.at(token).balanceOf(owner).pipe(
     Effect.catchTag("Revert", (revert) => Effect.succeed(revert.message)), // require(…, "paused")
     Effect.catchTag("Panic", (panic) => Effect.succeed(panic.code)), // 0x11: an overflow
     Effect.catchTag("UnknownRevert", (unknown) => Effect.succeed(unknown.data)),

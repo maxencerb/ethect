@@ -3,11 +3,11 @@ import { assert, it } from "@effect/vitest";
 import { Data, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
-  Abi,
   type Address,
   Block,
   Call,
   type Eip1193,
+  Erc20,
   Signer,
   Transport,
   Tx,
@@ -24,11 +24,6 @@ import { sendNow } from "../tx/kit.ts";
 // the wallet differ: two anvils stand for mainnet and Base, each with the fixture token, and
 // the wallet is a `TestWallet` over the anvil that stands for Base.
 
-const Usdc = Abi.parse([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
-
 /** Where the token is on each chain. */
 interface Tokens {
   readonly mainnet: Address.Address;
@@ -41,8 +36,8 @@ interface Tokens {
  */
 const program = (usdc: Tokens, TO: Address.Address) => {
   // A token has one address per chain.
-  const onMainnet = Usdc.at(usdc.mainnet);
-  const onBase = Usdc.at(usdc.base);
+  const onMainnet = Erc20.at(usdc.mainnet);
+  const onBase = Erc20.at(usdc.base);
   return Effect.gen(function* () {
     const me = yield* Signer.address;
     // A balance on each chain: each read says which chain it is on.
@@ -154,7 +149,7 @@ live(
     assert.deepStrictEqual([mainnet, base], [5_000_000n, 7_000_000n]);
     assert.strictEqual(receipt.status, "success");
     // the transfer is on Base, and nothing was sent on mainnet
-    const balanceOf = (token: Address.Address) => Usdc.at(token).balanceOf(bob);
+    const balanceOf = (token: Address.Address) => Erc20.at(token).balanceOf(bob);
     assert.strictEqual(
       yield* balanceOf(usdc.base).pipe(Effect.provide(transports.base)),
       1_000_000n,
@@ -204,7 +199,7 @@ live(
         Effect.provide(Strict),
       );
     assert.strictEqual(
-      yield* send(Usdc.at(usdc.base).transfer(bob, 1n)).pipe(
+      yield* send(Erc20.at(usdc.base).transfer(bob, 1n)).pipe(
         Effect.provide(App(urls, wallet.provider)),
       ),
       "Switch your wallet to Base",
@@ -243,7 +238,7 @@ live(
 
     // In a script: one key signs for the chain of each part of the program.
     const Script = Layer.merge(Chains, Alice);
-    const pay = (token: Address.Address) => Tx.send(Usdc.at(token).transfer(bob, 1n));
+    const pay = (token: Address.Address) => Tx.send(Erc20.at(token).transfer(bob, 1n));
     const [onMainnet, onBase] = yield* Effect.all(
       [pay(usdc.mainnet).pipe(Transport.on(1)), pay(usdc.base).pipe(Transport.on(8453))],
       { concurrency: "unbounded" },
@@ -266,7 +261,7 @@ live(
   "guides/multi-chain: a contract carries no chain, and a program checks the one it is on",
   Effect.gen(function* () {
     const { urls, usdc, alice } = yield* setup;
-    const balance = Usdc.at(usdc.base).balanceOf(alice);
+    const balance = Erc20.at(usdc.base).balanceOf(alice);
 
     // One node and no `Transport.on`: nothing says which chain the address is read on.
     const sent: Array<string> = [];

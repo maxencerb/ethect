@@ -10,11 +10,11 @@ sent, and no signer is needed.
 
 ## Usage
 
-```ts {12-17}
+```ts {12-18}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Transport, Tx } from "@ethect/core";
-import { approve, deposit } from "./vault";
+import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { Vault } from "./vault";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
@@ -25,9 +25,10 @@ const program = Effect.gen(function* () {
   // The deposit sees the approval, which no block holds.
   const {
     results: [approved, shares],
-  } = yield* Tx.simulate([approve.at(USDC)(VAULT, amount), deposit.at(VAULT)(amount, USER)], {
-    from: USER,
-  });
+  } = yield* Tx.simulate(
+    [Erc20.at(USDC).approve(VAULT, amount), Vault.at(VAULT).deposit(amount, USER)],
+    { from: USER },
+  );
   return shares; // what `deposit` returns: a bigint
 });
 
@@ -39,25 +40,14 @@ const shares = await program.pipe(
 ```
 
 ```ts title="vault.ts"
-import { Abi, Err, Fn, type _ } from "@ethect/core";
+import { Abi, Erc4626, Fn } from "@ethect/core";
 
-export class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
-  receiver: Abi.address,
-  assets: Abi.uint256,
-  max: Abi.uint256,
-}) {}
+// ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
+export const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
-export const approve = Fn.nonpayable<[spender: _, value: _]>()("approve", {
-  inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
-});
-
-export const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
-  inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
-  errors: [ExceededMaxDeposit],
-});
-
+// Not a standard: WETH takes ether with `deposit()`.
 export const wrap = Fn.payable()("deposit", { inputs: [] });
 ```
 
@@ -73,13 +63,15 @@ The simulation fails with [`Tx.Reverted`](/reference/tx/failures/#txreverted). `
 and `reason` is one of the errors the calls declare, or a
 [plain revert](/reference/revert/).
 
-```ts {8-11}
+```ts {10-13}
 import { Effect } from "effect";
-import { Tx, type Address } from "@ethect/core";
-import { approve, deposit } from "./vault";
+import { type Address, Erc20, Tx } from "@ethect/core";
+import { Vault } from "./vault";
 
 const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
-  Tx.simulate([approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, user)], { from: user }).pipe(
+  Tx.simulate([Erc20.at(usdc).approve(vault, 100n), Vault.at(vault).deposit(100n, user)], {
+    from: user,
+  }).pipe(
     Effect.map(({ results }) => results[1]),
     // One reason of a `TxReverted`: the vault takes less, and this is how much. Any other
     // revert, and any other failure, goes on as it is.
@@ -97,11 +89,11 @@ measures each call as its own transaction, after the ones before it. With that m
 
 ```ts {6-9}
 import { Effect } from "effect";
-import { Tx, type Address } from "@ethect/core";
-import { approve, deposit } from "./vault";
+import { type Address, Erc20, Tx } from "@ethect/core";
+import { Vault } from "./vault";
 
 const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
-  Tx.simulate([approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, user)], {
+  Tx.simulate([Erc20.at(usdc).approve(vault, 100n), Vault.at(vault).deposit(100n, user)], {
     from: user,
     method: "simulateV1",
   }).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
@@ -114,10 +106,10 @@ One call is a tuple of one result. It is a plain `eth_call` from the sender.
 ```ts {6}
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
-import { deposit } from "./vault";
+import { Vault } from "./vault";
 
 const preview = (vault: Address.Address, user: Address.Address) =>
-  Tx.simulate(deposit.at(vault)(100n, user), { from: user }).pipe(
+  Tx.simulate(Vault.at(vault).deposit(100n, user), { from: user }).pipe(
     Effect.map(({ results: [shares] }) => shares),
   );
 ```
@@ -200,11 +192,11 @@ else given for it is kept.
 How several calls are run. A method you name is the only one tried, also for one call.
 
 ```ts {6}
-import { Tx, type Address } from "@ethect/core";
-import { approve, deposit } from "./vault";
+import { type Address, Erc20, Tx } from "@ethect/core";
+import { Vault } from "./vault";
 
 const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
-  Tx.simulate([approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, user)], {
+  Tx.simulate([Erc20.at(usdc).approve(vault, 100n), Vault.at(vault).deposit(100n, user)], {
     method: "simulateV1",
     from: user,
   });

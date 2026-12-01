@@ -9,30 +9,12 @@ Events as they happen, as a stream. With a block to start from, the past ones fi
 
 ## Usage
 
-```ts title="events.ts"
-import { Abi, Ev } from "@ethect/core";
-
-// event Transfer(address indexed from, address indexed to, uint256 value)
-export class Transfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address),
-  to: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
-
-// event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)
-export class Deposit extends Ev.make("Deposit", {
-  sender: Abi.indexed(Abi.address),
-  owner: Abi.indexed(Abi.address),
-  assets: Abi.uint256,
-  shares: Abi.uint256,
-}) {}
-```
-
-```ts {10-14}
+```ts {11-15}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Ev, Transport } from "@ethect/core";
-import { Transfer } from "./events";
+import { Address, Erc20, Ev, Transport } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
@@ -61,9 +43,10 @@ examples below leave the transport out.
 With `fromBlock`, the events since that block come first, then the stream goes on with what
 happens. No event comes twice.
 
-```ts {6}
-import { Ev, type Address } from "@ethect/core";
-import { Deposit } from "./events";
+```ts {7}
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const { Deposit } = Erc4626.ev;
 
 // every deposit of a user since a block, then each new one
 const deposits = (vault: Address.Address, user: Address.Address) =>
@@ -75,9 +58,10 @@ const deposits = (vault: Address.Address, user: Address.Address) =>
 With `confirmations`, an event is given once that many blocks follow its own. A reorg
 shallower than that is never seen.
 
-```ts {6}
-import { Ev, type Address } from "@ethect/core";
-import { Deposit } from "./events";
+```ts {7}
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const { Deposit } = Erc4626.ev;
 
 // each deposit, five blocks after it happened
 const settled = (vault: Address.Address) =>
@@ -89,10 +73,11 @@ const settled = (vault: Address.Address) =>
 Without `confirmations`, an event is given at once, and the chain may still replace its block.
 The event then comes again, with `log.removed` set.
 
-```ts {8-11}
+```ts {9-12}
 import { Stream } from "effect";
-import { Ev, type Address } from "@ethect/core";
-import { Deposit } from "./events";
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const { Deposit } = Erc4626.ev;
 
 // the deposits that stand, as a running total
 const total = (vault: Address.Address) =>
@@ -108,10 +93,11 @@ const total = (vault: Address.Address) =>
 
 Give an array. `_tag` tells the events apart.
 
-```ts {7,8}
+```ts {8-9}
 import { Effect, Stream } from "effect";
-import { Ev, type Address } from "@ethect/core";
-import { Deposit, Transfer } from "./events";
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const { Deposit, Transfer } = Erc4626.ev;
 
 const activity = (vault: Address.Address) =>
   Ev.watch([Transfer, Deposit], { address: vault }).pipe(
