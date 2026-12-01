@@ -669,6 +669,17 @@ starlight-tabs .tab > [role="tab"][aria-selected="true"] {
   color: var(--ethect-heading);
 }
 
+/* The open tab is underlined: with file names as tabs, the colour of the text is not enough. */
+starlight-tabs .tab > [role="tab"][aria-selected="true"] {
+  box-shadow: inset 0 -2px 0 var(--ethect-accent);
+}
+
+/* The ring of a focused tab is drawn inside it: the tab bar scrolls sideways, and would cut a
+   ring drawn outside. */
+starlight-tabs .tab > [role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+
 starlight-tabs > [role="tabpanel"] {
   margin-top: 0;
   padding: 1rem 1.25rem;
