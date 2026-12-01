@@ -88,6 +88,11 @@ export const Vault = Contract.make({
   ExceededMaxDeposit,
   NonexistentToken,
 });
+// a function of one's own over any definitions: the errors among them are those of every function
+export const contractOf = <const D extends Readonly<Record<string, Fn.Any | Ev.Any | Err.Any>>>(
+  definitions: D,
+) => Contract.make(definitions);
+export const made = contractOf({ totalAssets, Transfer, ExceededMaxDeposit });
 export const vaultFn = Vault.fn.deposit;
 export const vaultEvent = Vault.ev.Transfer;
 export const vaultError = Vault.err.ExceededMaxDeposit;

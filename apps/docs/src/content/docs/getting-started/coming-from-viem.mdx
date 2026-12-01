@@ -87,6 +87,10 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | --- | --- | --- |
 | `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract: `fn`, `ev`, `err` and `at(address)` |
 | a JSON ABI `as const` | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | The same object works |
+| `erc20Abi` | [`Erc20`](/reference/standards/erc20/) | A contract, not an ABI: `Erc20.at(token).balanceOf(owner)`. The same items |
+| `erc721Abi` | [`Erc721`](/reference/standards/erc721/) | `safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
+| `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`extend`](/reference/standards/erc1155/#extend) adds those of a token. `ApprovalForAll` has `owner` |
+| `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/) | The same items. `Deposit` has `owner`, as the EIP names it |
 | `getContract` | [`contract.at(address)`](/reference/contract/#at) | It holds no client: it builds calls |
 | `readContract` | `yield* token.balanceOf(owner)` | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`Call.read(call, { block, from, stateOverride })`](/reference/call/read/) | |

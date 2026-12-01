@@ -115,6 +115,10 @@ export const parts = [
         label: "Contracts",
         items: [
           { label: "Contracts", badge: "Contract", slug: "reference/contract" },
+          { label: "ERC-20 token", badge: "Erc20", slug: "reference/standards/erc20" },
+          { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
+          { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },
+          { label: "ERC-4626 vault", badge: "Erc4626", slug: "reference/standards/erc4626" },
           {
             label: "Functions",
             badge: "Fn",

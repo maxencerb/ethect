@@ -32,11 +32,23 @@ export const define = <M extends Fn.Mutability>(
   return fn;
 };
 
-/** The same function, whose calls can also revert with `errors`: those of the contract it is reached through. */
-export const withErrors = <F extends Fn.Any>(fn: F, errors: ReadonlyArray<Err.Any>): F => {
+/**
+ * The same function, whose calls can also revert with `errors`: those of the
+ * contract it is reached through. It no longer reverts with those of
+ * `replaced`: the errors another of the same name took the place of.
+ */
+export const withErrors = <F extends Fn.Any>(
+  fn: F,
+  errors: ReadonlyArray<Err.Any>,
+  replaced: ReadonlyArray<Err.Any> = [],
+): F => {
   // what no definer built, such as several functions under one name, is left as it is
   if (!(TypeId in fn)) return fn;
   const definition = fn[TypeId];
-  const all = [...new Set([...definition.errors, ...errors])];
+  const kept = definition.errors.filter((error) => !replaced.includes(error));
+  // a function that declares them all already is that function
+  const same = kept.length === definition.errors.length;
+  if (same && errors.every((error) => kept.includes(error))) return fn;
+  const all = [...new Set([...kept, ...errors])];
   return define(fn.mutability, fn.name, { ...definition, errors: all }) as F;
 };
