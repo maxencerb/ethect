@@ -74,7 +74,8 @@ anvil("evm: time", (it) => {
       // the clock stands at the latest block: this moves it a thousand seconds on
       assert.isAtLeast(yield* Evm.setTime(2_000_001_000n), 999);
       yield* Evm.mine();
-      assert.strictEqual(yield* timestamp, 2_000_001_000n);
+      // the clock goes on from there: a second can end before the block is mined
+      assert.oneOf(yield* timestamp, [2_000_001_000n, 2_000_001_001n]);
     }),
   );
 });

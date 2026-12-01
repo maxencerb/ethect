@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
-import { type Address, Eip1193, Hex, Transport } from "../../src/index.ts";
+import { type Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
 import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
@@ -324,6 +324,11 @@ anvil("TestWallet: batches", (it) => {
         { to: probe, data: fail },
       ];
       const { id } = yield* batch(alice, calls).pipe(through(wallet));
+      // The id of a batch is the hash of its transaction. It is in its block before its status
+      // is asked: the wallet puts the code of the account back when it is asked about a batch
+      // that is over, and a block that lands while it answers would leave the code for the
+      // next request.
+      yield* Chain.mined(id as Hash.Hash);
       const status = yield* settled(id).pipe(through(wallet));
       assert.strictEqual(status.status, 500);
       assert.strictEqual(status.receipts![0]!.status, "reverted");

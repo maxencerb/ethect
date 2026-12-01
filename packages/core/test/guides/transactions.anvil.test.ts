@@ -95,9 +95,10 @@ anvil("guides/transactions", (it) => {
           "eth_sendRawTransaction",
         ]);
         // Then the wait, which asks for the receipts first. The node of the test mines a
-        // transaction as it takes it: both are in a block, and the send is over. Nine requests,
-        // and no block was watched.
-        const waiting = counting.requests.slice(7);
+        // transaction as it takes it: when both are in a block by then, the send is over at nine
+        // requests, and no block was watched. A node that has not mined the second one yet is
+        // asked more, at the next head: only the two receipts are held here, whatever its pace.
+        const waiting = counting.requests.slice(7, 9);
         assert.deepStrictEqual(
           waiting.map((request) => request.method),
           ["eth_getTransactionReceipt", "eth_getTransactionReceipt"],
