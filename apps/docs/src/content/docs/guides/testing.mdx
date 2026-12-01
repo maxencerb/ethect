@@ -173,6 +173,9 @@ that height has another hash, and the balance is what it was.
   reorg.
 - **Test a reorg with plain transactions.** A batch of `TestWallet` runs once: mined again in
   another block, it does nothing.
+- **[`Anvil.reorg`](/rpc/anvil/reorg/) is one request**, and puts transactions of your choice
+  in the new blocks. Empty blocks replaced by empty ones come back the same: `reorg` above
+  moves the clock for that.
 
 ## Under the hood
 
