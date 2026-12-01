@@ -15,10 +15,9 @@ import { Wallet } from "@ethect/core/rpc";
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const program = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Wallet.getAssets({ account });
-});
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const program = Wallet.getAssets({ account: ACCOUNT });
 
 const assets = await program.pipe(
   Effect.provide(Transport.eip1193(provider)),
@@ -33,14 +32,15 @@ below leave the transport out.
 
 The result is keyed by chain id, and each asset carries its balance as a `bigint`.
 
-```ts {8-9}
+```ts {9-10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const ether = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const assets = yield* Wallet.getAssets({ account });
+  const assets = yield* Wallet.getAssets({ account: ACCOUNT });
   const onMainnet = assets[1] ?? [];
   return onMainnet.find((asset) => asset.address === "native")?.balance;
 });
@@ -66,15 +66,16 @@ With the example answer of the ERC below, `ether` is `14604790206809659138n`.
 
 `chainFilter` keeps the chains you name, and `assetTypeFilter` the asset types.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const tokens = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   const assets = yield* Wallet.getAssets({
-    account,
+    account: ACCOUNT,
     chainFilter: [10, 8453],
     assetTypeFilter: ["native", "erc20"],
   });
@@ -87,23 +88,21 @@ const tokens = Effect.gen(function* () {
 `assetFilter` names the very assets to report, per chain. By the ERC, a wallet that gets one
 ignores the two other filters.
 
-```ts {10-15}
-import { Effect } from "effect";
+```ts {9-14}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const balances = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  return yield* Wallet.getAssets({
-    account,
-    assetFilter: {
-      1: [
-        { address: "native", type: "native" },
-        { address: usdc, type: "erc20" },
-      ],
-    },
-  });
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const balances = Wallet.getAssets({
+  account: ACCOUNT,
+  assetFilter: {
+    1: [
+      { address: "native", type: "native" },
+      { address: USDC, type: "erc20" },
+    ],
+  },
 });
 ```
 
@@ -129,15 +128,13 @@ The account, and which of its assets to report.
 | `assetTypeFilter` | `ReadonlyArray<string>` (optional) | the asset types to keep, such as `"native"` or `"erc20"` |
 | `chainFilter` | `ReadonlyArray<number>` (optional) | the chains to keep |
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const onBase = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Wallet.getAssets({ account, chainFilter: [8453] });
-});
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const onBase = Wallet.getAssets({ account: ACCOUNT, chainFilter: [8453] });
 ```
 
 ## Behavior

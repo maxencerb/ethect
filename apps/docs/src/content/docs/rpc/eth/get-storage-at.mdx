@@ -7,16 +7,17 @@ Returns the value of one storage slot of a contract, as a 32-byte word.
 
 ## Usage
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const program = Effect.gen(function* () {
   // a contract deployed on the local node, with 7 stored in slot 0
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getStorageAt(address, "0x0", "latest");
+  return yield* Eth.getStorageAt(ADDRESS, "0x0", "latest");
 });
 
 const word = await program.pipe(
@@ -34,14 +35,15 @@ transport out.
 
 The result is hex. `BigInt` reads a word that holds an unsigned integer.
 
-```ts {7-8}
+```ts {8-9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const stored = Effect.gen(function* () {
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  const word = yield* Eth.getStorageAt(address, "0x0", "latest");
+  const word = yield* Eth.getStorageAt(ADDRESS, "0x0", "latest");
   return BigInt(word); // 7n
 });
 ```
@@ -50,15 +52,13 @@ const stored = Effect.gen(function* () {
 
 Pass a block number to read the value the slot had at that block.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const before = Effect.gen(function* () {
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getStorageAt(address, "0x0", 1n);
-});
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const before = Eth.getStorageAt(ADDRESS, "0x0", 1n);
 // "0x0000000000000000000000000000000000000000000000000000000000000000"
 ```
 
@@ -77,18 +77,17 @@ zeros.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The contract. A plain string is not accepted: validate it with
-[`Address.make`](/reference/primitives/address/#make) first.
+The contract. A plain string is not accepted: build it with
+[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
+comes from outside.
 
-```ts {6,7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const word = Effect.gen(function* () {
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getStorageAt(address, "0x0", "latest");
-});
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const word = Eth.getStorageAt(ADDRESS, "0x0", "latest");
 ```
 
 ### slot
@@ -103,17 +102,16 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const words = Effect.gen(function* () {
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Effect.all([
-    Eth.getStorageAt(address, "0x0", "latest"),
-    Eth.getStorageAt(
-      address,
-      "0x0000000000000000000000000000000000000000000000000000000000000000",
-      "latest",
-    ),
-  ]);
-});
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const words = Effect.all([
+  Eth.getStorageAt(ADDRESS, "0x0", "latest"),
+  Eth.getStorageAt(
+    ADDRESS,
+    "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "latest",
+  ),
+]);
 ```
 
 ### block (optional)
@@ -128,14 +126,13 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const words = Effect.gen(function* () {
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Effect.all([
-    Eth.getStorageAt(address, "0x0", "finalized"),
-    Eth.getStorageAt(address, "0x0", 19_000_000n),
-    Eth.getStorageAt(address, "0x0", { blockHash: `0x${"ab".repeat(32)}` }),
-  ]);
-});
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const words = Effect.all([
+  Eth.getStorageAt(ADDRESS, "0x0", "finalized"),
+  Eth.getStorageAt(ADDRESS, "0x0", 19_000_000n),
+  Eth.getStorageAt(ADDRESS, "0x0", { blockHash: `0x${"ab".repeat(32)}` }),
+]);
 ```
 
 ## Behavior

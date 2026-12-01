@@ -58,21 +58,19 @@ Not every node serves the full form. anvil does.
 A stream filters like an array. Here, the pending transactions sent to one address.
 
 ```ts {8-9}
-import { Effect, Stream } from "effect";
+import { Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const incoming = Effect.gen(function* () {
-  const address = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return Eth.subscribe.newPendingTransactions(true).pipe(
-    Stream.filter((transaction) => transaction.to === address),
-    Stream.map((transaction) => transaction.hash),
-  );
-}).pipe(Stream.unwrap);
+const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const incoming = Eth.subscribe.newPendingTransactions(true).pipe(
+  Stream.filter((transaction) => transaction.to === ADDRESS),
+  Stream.map((transaction) => transaction.hash),
+);
 ```
 
-Addresses in results are lowercase, and so is an address from `Address.make`: `===` compares
-them.
+Addresses in results are lowercase, and so is an address you built: `===` compares them.
 
 ## Returns
 

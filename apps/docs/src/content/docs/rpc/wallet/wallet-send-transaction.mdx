@@ -16,11 +16,10 @@ import { Wallet } from "@ethect/core/rpc";
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const program = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Wallet.walletSendTransaction({ from, to, value: 10n ** 18n });
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const program = Wallet.walletSendTransaction({ from: FROM, to: TO, value: 10n ** 18n });
 
 const hash = await program.pipe(
   Effect.provide(Transport.eip1193(provider)),
@@ -58,15 +57,14 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const hash = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Wallet.walletSendTransaction({ from, to, value: 1n }).pipe(
-    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
-      Effect.succeed(undefined),
-    ),
-  );
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const hash = Wallet.walletSendTransaction({ from: FROM, to: TO, value: 1n }).pipe(
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(undefined),
+  ),
+);
 ```
 
 ## Returns
@@ -83,21 +81,19 @@ The [hash](/reference/primitives/hash/) of the transaction.
 
 The transaction to send. Every field is optional: the wallet fills in what is missing.
 
-```ts {9-14}
-import { Effect } from "effect";
+```ts {8-13}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const hash = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  return yield* Wallet.walletSendTransaction({
-    from,
-    to,
-    value: 10n ** 18n,
-    // deposit() on the WETH contract
-    data: "0xd0e30db0",
-  });
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
+const hash = Wallet.walletSendTransaction({
+  from: FROM,
+  to: TO,
+  value: 10n ** 18n,
+  // deposit() on the WETH contract
+  data: "0xd0e30db0",
 });
 ```
 

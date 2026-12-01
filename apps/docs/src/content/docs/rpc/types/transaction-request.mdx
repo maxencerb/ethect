@@ -6,15 +6,16 @@ description: A transaction as a caller describes it, for the methods that run, e
 A transaction as a caller describes it, for the methods that run, estimate, fill, sign or send
 one. Every field is optional: the node or wallet fills in what is missing.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type TransactionRequest } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const sent = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const request: TransactionRequest.TransactionRequest = { from, to, value: 1n };
+  const request: TransactionRequest.TransactionRequest = { from: FROM, to: TO, value: 1n };
   const gas = yield* Eth.estimateGas(request);
   return yield* Eth.sendTransaction({ ...request, gas });
 });
@@ -73,22 +74,20 @@ Every field is optional.
 The schema encodes the request: quantities become hex, the type becomes its byte, and
 addresses go out in lowercase.
 
-```ts {8-15}
-import { Effect } from "effect";
+```ts {7-14}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const result = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.call({
-    type: "eip1559",
-    from,
-    to,
-    value: 10n ** 18n,
-    nonce: 7,
-    maxFeePerGas: 30n * 10n ** 9n,
-  });
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const result = Eth.call({
+  type: "eip1559",
+  from: FROM,
+  to: TO,
+  value: 10n ** 18n,
+  nonce: 7,
+  maxFeePerGas: 30n * 10n ** 9n,
 });
 ```
 

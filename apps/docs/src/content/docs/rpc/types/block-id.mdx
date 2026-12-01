@@ -11,14 +11,13 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const balances = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Effect.all([
-    Eth.getBalance(address, 19_000_000n),
-    Eth.getBalance(address, "finalized"),
-    Eth.getBalance(address, { blockHash: `0x${"ab".repeat(32)}` }),
-  ]);
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const balances = Effect.all([
+  Eth.getBalance(ADDRESS, 19_000_000n),
+  Eth.getBalance(ADDRESS, "finalized"),
+  Eth.getBalance(ADDRESS, { blockHash: `0x${"ab".repeat(32)}` }),
+]);
 ```
 
 ## Schemas

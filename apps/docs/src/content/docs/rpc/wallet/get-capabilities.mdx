@@ -16,10 +16,9 @@ import { Wallet } from "@ethect/core/rpc";
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Wallet.getCapabilities(address);
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Wallet.getCapabilities(ADDRESS);
 
 const capabilities = await program.pipe(
   Effect.provide(Transport.eip1193(provider)),
@@ -34,14 +33,15 @@ below leave the transport out.
 
 Pass chain ids to ask about those chains only.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const onBase = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const capabilities = yield* Wallet.getCapabilities(address, [8453, 84532]);
+  const capabilities = yield* Wallet.getCapabilities(ADDRESS, [8453, 84532]);
   return capabilities[8453];
 });
 ```
@@ -52,14 +52,15 @@ The `atomic` capability of EIP-5792 says whether the wallet runs a batch atomica
 Read it before you set `atomicRequired` in
 [`Wallet.sendCalls`](/rpc/wallet/send-calls/).
 
-```ts {7-8}
+```ts {8-9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const atomic = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const capabilities = yield* Wallet.getCapabilities(address, [8453]);
+  const capabilities = yield* Wallet.getCapabilities(ADDRESS, [8453]);
   return capabilities[8453]?.atomic?.status === "supported";
 });
 ```
@@ -71,14 +72,15 @@ approval) or `"unsupported"`.
 
 Capabilities listed under chain `0` hold on every chain the wallet supports.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const everywhere = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const capabilities = yield* Wallet.getCapabilities(address);
+  const capabilities = yield* Wallet.getCapabilities(ADDRESS);
   return Object.keys(capabilities[0] ?? {});
 });
 ```
@@ -111,18 +113,17 @@ It decodes to an object with the keys `0`, `8453` and `84532`.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The account to ask about. A plain string is not accepted: validate it with
-[`Address.make`](/reference/primitives/address/#make) first.
+The account to ask about. A plain string is not accepted: build it with
+[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
+comes from outside.
 
-```ts {6,7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const capabilities = Effect.gen(function* () {
-  const address = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Wallet.getCapabilities(address);
-});
+const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const capabilities = Wallet.getCapabilities(ADDRESS);
 ```
 
 ### chainIds (optional)
@@ -132,15 +133,13 @@ const capabilities = Effect.gen(function* () {
 The chains to ask about. Left out, the param is not sent and the wallet answers for all the
 chains it supports.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const capabilities = Effect.gen(function* () {
-  const address = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Wallet.getCapabilities(address, [1, 10]);
-});
+const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const capabilities = Wallet.getCapabilities(ADDRESS, [1, 10]);
 ```
 
 ## Behavior

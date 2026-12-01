@@ -14,11 +14,10 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.estimateGas({ from, to, value: 10n ** 18n });
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const program = Eth.estimateGas({ from: FROM, to: TO, value: 10n ** 18n });
 
 const gas = await program.pipe(
   Effect.provide(Transport.http("http://127.0.0.1:8545")),
@@ -36,23 +35,24 @@ transport out.
 Put the calldata in `data`, as hex. [`Call.encode`](/reference/call/encode/) builds it from
 a call of a contract.
 
-```ts {15-16}
+```ts {16-17}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const word = (hex: string) => hex.padStart(64, "0");
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const RECIPIENT = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const gas = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const recipient = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const amount = 10n ** 18n;
   return yield* Eth.estimateGas({
-    from,
-    to: token,
+    from: FROM,
+    to: TOKEN,
     // transfer(address,uint256): the selector, then one 32-byte word per argument
-    data: `0xa9059cbb${word(recipient.slice(2))}${word(amount.toString(16))}`,
+    data: `0xa9059cbb${word(RECIPIENT.slice(2))}${word(amount.toString(16))}`,
   });
 });
 ```
@@ -61,15 +61,16 @@ const gas = Effect.gen(function* () {
 
 Estimate, then send the same request with the result as its `gas`.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const sent = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const request = { from, to, value: 10n ** 18n };
+  const request = { from: FROM, to: TO, value: 10n ** 18n };
   const gas = yield* Eth.estimateGas(request);
   return yield* Eth.sendTransaction({ ...request, gas });
 });
@@ -100,16 +101,14 @@ The transaction to estimate. Every field is optional, and an estimate uses these
 | `data` | `Hex` | the calldata, or the creation code of a contract |
 | `gas` | `bigint` | a ceiling for the estimate |
 
-```ts {8}
-import { Effect } from "effect";
+```ts {7}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const gas = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.estimateGas({ from, to, value: 1n });
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const gas = Eth.estimateGas({ from: FROM, to: TO, value: 1n });
 ```
 
 ### block (optional)
@@ -119,16 +118,14 @@ const gas = Effect.gen(function* () {
 The block whose state the estimate runs on: a number, a tag, or an object that names the block
 by hash.
 
-```ts {8}
-import { Effect } from "effect";
+```ts {7}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const gas = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.estimateGas({ from, to, value: 1n }, "pending");
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const gas = Eth.estimateGas({ from: FROM, to: TO, value: 1n }, "pending");
 ```
 
 ### stateOverride (optional)
@@ -137,20 +134,18 @@ const gas = Effect.gen(function* () {
 
 State the estimate pretends is on chain, per account.
 
-```ts {11}
-import { Effect } from "effect";
+```ts {10}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const gas = Effect.gen(function* () {
-  const from = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.estimateGas(
-    { from, to, value: 10n ** 18n },
-    "latest",
-    { [from]: { balance: 10n ** 19n } },
-  );
-});
+const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const gas = Eth.estimateGas(
+  { from: FROM, to: TO, value: 10n ** 18n },
+  "latest",
+  { [FROM]: { balance: 10n ** 19n } },
+);
 // 21000n
 ```
 
@@ -163,21 +158,19 @@ without it the node rejects the request.
 
 Header fields the estimate pretends its block has.
 
-```ts {12}
-import { Effect } from "effect";
+```ts {11}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const gas = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.estimateGas(
-    { from, to, value: 1n },
-    "latest",
-    {},
-    { time: 2_000_000_000n },
-  );
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const gas = Eth.estimateGas(
+  { from: FROM, to: TO, value: 1n },
+  "latest",
+  {},
+  { time: 2_000_000_000n },
+);
 ```
 
 ## Behavior

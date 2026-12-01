@@ -6,19 +6,20 @@ description: The types of Eth.simulateV1. A payload says which calls to run in w
 The types of [`Eth.simulateV1`](/rpc/eth/simulate-v1/): a payload says which calls to run
 in which made-up blocks, and the result is those blocks with the outcome of each call.
 
-```ts {8-15}
+```ts {9-16}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type Simulate } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const outcome = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const payload: Simulate.Payload = {
     blockStateCalls: [
       {
         blockOverrides: { time: 2_000_000_000n },
-        calls: [{ from, to, value: 1n }],
+        calls: [{ from: FROM, to: TO, value: 1n }],
       },
     ],
   };

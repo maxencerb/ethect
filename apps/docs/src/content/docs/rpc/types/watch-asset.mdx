@@ -5,17 +5,18 @@ description: A token an app suggests a wallet track, for wallet_watchAsset (EIP-
 
 A token an app suggests a wallet track, for `wallet_watchAsset` (EIP-747).
 
-```ts {6-11}
+```ts {8-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet, type WatchAsset } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
 const watch = Effect.gen(function* () {
   // USDC on Ethereum mainnet
-  const address = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
   const asset: WatchAsset.WatchAsset = {
     type: "ERC20",
-    options: { address, symbol: "USDC", decimals: 6 },
+    options: { address: ADDRESS, symbol: "USDC", decimals: 6 },
   };
   return yield* Wallet.watchAsset(asset);
 });
@@ -56,16 +57,17 @@ const watch = Effect.gen(function* () {
 
 Encode one with the schema to see what is sent.
 
-```ts {8-11}
+```ts {9-12}
 import { Effect, Schema } from "effect";
 import { Address } from "@ethect/core";
 import { WatchAsset } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
+
 const wire = Effect.gen(function* () {
-  const address = yield* Address.make("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
   return yield* Schema.encodeEffect(WatchAsset.schema)({
     type: "ERC20",
-    options: { address, chainId: 1 },
+    options: { address: ADDRESS, chainId: 1 },
   });
   // options.address is "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 });

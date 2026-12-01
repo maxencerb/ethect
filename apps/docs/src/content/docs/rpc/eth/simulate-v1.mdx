@@ -8,23 +8,24 @@ overrides, and returns the blocks with the outcome of every call.
 
 ## Usage
 
-```ts {10-22}
+```ts {11-23}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FUNDED = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const EMPTY = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const program = Effect.gen(function* () {
-  const funded = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // an account that holds nothing on a local anvil
-  const empty = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   const [block] = yield* Eth.simulateV1(
     {
       blockStateCalls: [
         {
           calls: [
-            { from: funded, to: empty, value: 10n ** 18n },
-            { from: empty, to: funded, value: 10n ** 17n },
+            { from: FUNDED, to: EMPTY, value: 10n ** 18n },
+            { from: EMPTY, to: FUNDED, value: 10n ** 17n },
           ],
         },
       ],
@@ -52,17 +53,18 @@ The examples below leave the transport out.
 Each simulated block has a `calls` array, one entry per call, in order. A call that reverts
 does not fail the simulation: its entry has the status `"failure"` and an `error`.
 
-```ts {13-16}
+```ts {14-17}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const outcomes = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // a contract that reverts with the custom error 0xdeadbeef when it gets no calldata
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
   const [block] = yield* Eth.simulateV1(
-    { blockStateCalls: [{ calls: [{ from, to: contract }] }] },
+    { blockStateCalls: [{ calls: [{ from: FROM, to: CONTRACT }] }] },
     "latest",
   );
   return block?.calls.map((call) =>
@@ -78,21 +80,22 @@ const outcomes = Effect.gen(function* () {
 
 A block takes `stateOverrides` and `blockOverrides`, applied before its calls run.
 
-```ts {12-13}
+```ts {13-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const later = Effect.gen(function* () {
-  const from = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const [block] = yield* Eth.simulateV1(
     {
       blockStateCalls: [
         {
-          stateOverrides: { [from]: { balance: 10n ** 18n } },
+          stateOverrides: { [FROM]: { balance: 10n ** 18n } },
           blockOverrides: { time: 2_000_000_000n },
-          calls: [{ from, to, value: 1n }],
+          calls: [{ from: FROM, to: TO, value: 1n }],
         },
       ],
     },
@@ -107,17 +110,18 @@ const later = Effect.gen(function* () {
 With `returnFullTransactions: true`, each block carries its transactions as objects, not as
 hashes.
 
-```ts {11,15}
+```ts {12,16}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const senders = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const [block] = yield* Eth.simulateV1(
     {
-      blockStateCalls: [{ calls: [{ from, to, value: 1n }] }],
+      blockStateCalls: [{ calls: [{ from: FROM, to: TO, value: 1n }] }],
       returnFullTransactions: true,
     },
     "latest",
@@ -131,17 +135,18 @@ const senders = Effect.gen(function* () {
 With `traceTransfers: true`, a transfer of ether shows up in the `logs` of its call as an
 ERC-20 `Transfer` event.
 
-```ts {11}
+```ts {12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const transfers = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const [block] = yield* Eth.simulateV1(
     {
-      blockStateCalls: [{ calls: [{ from, to, value: 1n }] }],
+      blockStateCalls: [{ calls: [{ from: FROM, to: TO, value: 1n }] }],
       traceTransfers: true,
     },
     "latest",
@@ -180,24 +185,22 @@ What to simulate.
 A call is a [`TransactionRequest`](/rpc/types/transaction-request/), as for
 [`Eth.call`](/rpc/eth/call/).
 
-```ts {10-13}
-import { Effect } from "effect";
+```ts {9-12}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const blocks = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.simulateV1(
-    {
-      blockStateCalls: [
-        { calls: [{ from, to, value: 1n }] },
-        { calls: [{ from, to, value: 2n }] },
-      ],
-    },
-    "latest",
-  );
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const blocks = Eth.simulateV1(
+  {
+    blockStateCalls: [
+      { calls: [{ from: FROM, to: TO, value: 1n }] },
+      { calls: [{ from: FROM, to: TO, value: 2n }] },
+    ],
+  },
+  "latest",
+);
 ```
 
 Two entries give two blocks, the second built on the first.
@@ -209,19 +212,17 @@ Two entries give two blocks, the second built on the first.
 The block the simulated blocks are built on: a number, a tag, or an object that names the block
 by hash.
 
-```ts {10}
-import { Effect } from "effect";
+```ts {9}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const blocks = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.simulateV1(
-    { blockStateCalls: [{ calls: [{ from, to, value: 1n }] }] },
-    "finalized",
-  );
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const blocks = Eth.simulateV1(
+  { blockStateCalls: [{ calls: [{ from: FROM, to: TO, value: 1n }] }] },
+  "finalized",
+);
 ```
 
 ## Behavior

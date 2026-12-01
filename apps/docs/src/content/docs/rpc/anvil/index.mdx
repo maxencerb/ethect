@@ -6,18 +6,19 @@ description: The anvil namespace. What a local test node offers to stage a chain
 The `anvil_` namespace: what a local test node offers to stage a chain, by setting accounts and
 state, mining, moving the clock and rewriting history.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const program = Effect.gen(function* () {
   // an account anvil holds no key for and does not fund
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setBalance(address, 10n ** 18n);
+  yield* Anvil.setBalance(ADDRESS, 10n ** 18n);
   yield* Anvil.mine(3);
-  const balance = yield* Eth.getBalance(address, "latest");
+  const balance = yield* Eth.getBalance(ADDRESS, "latest");
   const block = yield* Eth.blockNumber();
   return { balance, block };
 });

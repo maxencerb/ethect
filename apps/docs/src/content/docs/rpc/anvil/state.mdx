@@ -25,15 +25,16 @@ change is made at once: no transaction is sent and no block is mined.
 
 Sets the balance of an account, in wei.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const funded = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setBalance(address, 5n * 10n ** 18n);
-  return yield* Eth.getBalance(address, "latest"); // 5000000000000000000n
+  yield* Anvil.setBalance(ADDRESS, 5n * 10n ** 18n);
+  return yield* Eth.getBalance(ADDRESS, "latest"); // 5000000000000000000n
 });
 ```
 
@@ -46,16 +47,17 @@ const funded = Effect.gen(function* () {
 
 Adds an amount to the balance of an account, in wei.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const topped = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setBalance(address, 5n * 10n ** 18n);
-  yield* Anvil.addBalance(address, 1n);
-  return yield* Eth.getBalance(address, "latest"); // 5000000000000000001n
+  yield* Anvil.setBalance(ADDRESS, 5n * 10n ** 18n);
+  yield* Anvil.addBalance(ADDRESS, 1n);
+  return yield* Eth.getBalance(ADDRESS, "latest"); // 5000000000000000001n
 });
 ```
 
@@ -68,19 +70,20 @@ const topped = Effect.gen(function* () {
 
 Sets an account's balance of an ERC-20 token, by writing the storage of the token.
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TOKEN = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const dealt = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // an ERC-20 token deployed on the node
-  const token = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  yield* Anvil.dealERC20(address, token, 5n);
+  yield* Anvil.dealERC20(ADDRESS, TOKEN, 5n);
   // balanceOf(address): the selector, then the address as a 32-byte word
-  const data = Hex.concat("0x70a08231", `0x${address.slice(2).padStart(64, "0")}`);
-  return yield* Eth.call({ to: token, data }, "latest");
+  const data = Hex.concat("0x70a08231", `0x${ADDRESS.slice(2).padStart(64, "0")}`);
+  return yield* Eth.call({ to: TOKEN, data }, "latest");
   // "0x0000000000000000000000000000000000000000000000000000000000000005"
 });
 ```
@@ -101,15 +104,16 @@ const dealt = Effect.gen(function* () {
 
 The same method as [`dealERC20`](#dealerc20), under its other name.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TOKEN = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const dealt = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const token = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  yield* Anvil.setERC20Balance(address, token, 6n);
+  yield* Anvil.setERC20Balance(ADDRESS, TOKEN, 6n);
 });
 ```
 
@@ -121,21 +125,22 @@ const dealt = Effect.gen(function* () {
 
 Sets how much of an owner's tokens a spender may move.
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const OWNER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const SPENDER = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TOKEN = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const allowed = Effect.gen(function* () {
-  const owner = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const spender = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const token = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  yield* Anvil.setERC20Allowance(owner, spender, token, 7n);
+  yield* Anvil.setERC20Allowance(OWNER, SPENDER, TOKEN, 7n);
   // allowance(owner, spender): the selector, then both addresses as 32-byte words
   const word = (address: Address.Address): Hex.Hex =>
     `0x${address.slice(2).padStart(64, "0")}`;
-  const data = Hex.concat("0xdd62ed3e", word(owner), word(spender));
-  return yield* Eth.call({ to: token, data }, "latest");
+  const data = Hex.concat("0xdd62ed3e", word(OWNER), word(SPENDER));
+  return yield* Eth.call({ to: TOKEN, data }, "latest");
   // "0x0000000000000000000000000000000000000000000000000000000000000007"
 });
 ```
@@ -156,16 +161,17 @@ const allowed = Effect.gen(function* () {
 
 Sets the code of an account.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const coded = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   // runtime code: PUSH1 1
-  yield* Anvil.setCode(address, "0x6001");
-  return yield* Eth.getCode(address, "latest"); // "0x6001"
+  yield* Anvil.setCode(ADDRESS, "0x6001");
+  return yield* Eth.getCode(ADDRESS, "latest"); // "0x6001"
 });
 ```
 
@@ -179,15 +185,16 @@ const coded = Effect.gen(function* () {
 
 Sets the nonce of an account.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const next = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setNonce(address, 7);
-  return yield* Eth.getTransactionCount(address, "latest"); // 7
+  yield* Anvil.setNonce(ADDRESS, 7);
+  return yield* Eth.getTransactionCount(ADDRESS, "latest"); // 7
 });
 ```
 
@@ -201,15 +208,16 @@ const next = Effect.gen(function* () {
 
 Writes one storage slot of an account.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const written = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setStorageAt(address, "0x1", "0x7");
-  return yield* Eth.getStorageAt(address, "0x1", "latest");
+  yield* Anvil.setStorageAt(ADDRESS, "0x1", "0x7");
+  return yield* Eth.getStorageAt(ADDRESS, "0x1", "latest");
   // "0x0000000000000000000000000000000000000000000000000000000000000007"
 });
 ```

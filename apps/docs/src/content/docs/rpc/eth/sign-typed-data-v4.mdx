@@ -30,10 +30,9 @@ const typedData = {
   message: { to: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", contents: "hello" },
 };
 
-const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.signTypedDataV4(address, JSON.stringify(typedData));
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 
 const signature = await program.pipe(
   Effect.provide(Transport.http("http://127.0.0.1:8545")),
@@ -55,13 +54,14 @@ The examples below leave the transport out.
 
 `JSON.stringify` throws on a `bigint`. Write a `uint256` as a decimal string.
 
-```ts {15}
+```ts {16}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   const amount = 10n ** 18n;
   const typedData = {
     types: {
@@ -72,7 +72,7 @@ const signature = Effect.gen(function* () {
     domain: { name: "ethect" },
     message: { amount: amount.toString() },
   };
-  return yield* Eth.signTypedDataV4(address, JSON.stringify(typedData));
+  return yield* Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 });
 ```
 
@@ -91,16 +91,14 @@ The signature as [`Hex`](/reference/primitives/hex/): 65 bytes, `r` then `s` the
 The account whose key signs. The node or wallet must hold that key.
 
 ```ts {8}
-import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 declare const typedData: string;
 
-const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.signTypedDataV4(address, typedData);
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const signature = Eth.signTypedDataV4(ADDRESS, typedData);
 ```
 
 ### typedData
@@ -116,16 +114,13 @@ The typed data, as JSON text. The object has four keys, defined by EIP-712:
 | `domain` | what the signature is bound to: a name, a version, a chain id, a contract |
 | `message` | the data to sign |
 
-```ts {8}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const sign = (typedData: object) =>
-  Effect.gen(function* () {
-    const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-    return yield* Eth.signTypedDataV4(address, JSON.stringify(typedData));
-  });
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const sign = (typedData: object) => Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 ```
 
 ## Behavior

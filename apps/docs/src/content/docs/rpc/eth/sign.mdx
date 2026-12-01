@@ -14,10 +14,9 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Hex, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.sign(address, Hex.fromUtf8("hello"));
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Eth.sign(ADDRESS, Hex.fromUtf8("hello"));
 
 const signature = await program.pipe(
   Effect.provide(Transport.http("http://127.0.0.1:8545")),
@@ -42,29 +41,28 @@ The examples below leave the transport out.
 
 Any hex is a message: a hash, an encoded struct, raw bytes.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.sign(address, "0xdeadbeef");
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const signature = Eth.sign(ADDRESS, "0xdeadbeef");
 ```
 
 ### Reading r, s and v
 
 The signature is `r`, then `s`, 32 bytes each, then one byte of `v`.
 
-```ts {8-10}
+```ts {9-11}
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const parts = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const signature = yield* Eth.sign(address, Hex.fromUtf8("hello"));
+  const signature = yield* Eth.sign(ADDRESS, Hex.fromUtf8("hello"));
   const r = signature.slice(0, 66);
   const s = `0x${signature.slice(66, 130)}`;
   const v = Number(`0x${signature.slice(130)}`); // 28
@@ -86,15 +84,13 @@ The signature as [`Hex`](/reference/primitives/hex/): 65 bytes.
 
 The account whose key signs. The node or wallet must hold that key.
 
-```ts {6,7}
-import { Effect } from "effect";
+```ts {6}
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.sign(address, Hex.fromUtf8("hello"));
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const signature = Eth.sign(ADDRESS, Hex.fromUtf8("hello"));
 ```
 
 ### message
@@ -103,15 +99,13 @@ const signature = Effect.gen(function* () {
 
 The bytes to sign. A text is not accepted as is: encode it with `Hex.fromUtf8`.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.sign(address, Hex.fromUtf8("I agree to the terms."));
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const signature = Eth.sign(ADDRESS, Hex.fromUtf8("I agree to the terms."));
 ```
 
 ## Behavior

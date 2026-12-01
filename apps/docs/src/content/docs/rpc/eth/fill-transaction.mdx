@@ -14,11 +14,10 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.fillTransaction({ from, to, value: 1n });
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const program = Eth.fillTransaction({ from: FROM, to: TO, value: 1n });
 
 const { raw, tx } = await program.pipe(
   Effect.provide(Transport.http("http://127.0.0.1:8545")),
@@ -49,15 +48,16 @@ The examples below leave the transport out.
 
 The node fills in the fields a request leaves out. It does not touch the others.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const filled = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const request = { from, to, value: 1n, nonce: 99, gas: 50_000n };
+  const request = { from: FROM, to: TO, value: 1n, nonce: 99, gas: 50_000n };
   const { tx } = yield* Eth.fillTransaction(request);
   return [tx.nonce, tx.gas]; // [99, 50000n]
 });
@@ -67,15 +67,16 @@ const filled = Effect.gen(function* () {
 
 A request with a `gasPrice` is filled as a legacy transaction.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const filled = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const request = { from, to, value: 1n, gasPrice: 3n * 10n ** 9n };
+  const request = { from: FROM, to: TO, value: 1n, gasPrice: 3n * 10n ** 9n };
   const { tx } = yield* Eth.fillTransaction(request);
   return tx.type; // "legacy"
 });
@@ -85,15 +86,16 @@ const filled = Effect.gen(function* () {
 
 Fill once, then sign the request with the values the node chose.
 
-```ts {9-14}
+```ts {10-15}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const signed = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const request = { from, to, value: 1n };
+  const request = { from: FROM, to: TO, value: 1n };
   const { tx } = yield* Eth.fillTransaction(request);
   return yield* Eth.signTransaction({
     ...request,
@@ -124,16 +126,14 @@ no `hash`, no `from`, no signature, no place in a block.
 The transaction to fill. The fields are those of
 [`Eth.sendTransaction`](/rpc/eth/send-transaction/#request).
 
-```ts {8}
-import { Effect } from "effect";
+```ts {7}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const filled = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.fillTransaction({ from, to, value: 1n });
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const filled = Eth.fillTransaction({ from: FROM, to: TO, value: 1n });
 ```
 
 ## Behavior

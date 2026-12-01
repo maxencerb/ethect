@@ -8,7 +8,7 @@ by name, as an object and not as an array.
 
 ## Usage
 
-```ts {11-14}
+```ts {12-15}
 import { Effect } from "effect";
 import { Address, type Eip1193, Transport } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -16,12 +16,13 @@ import { Wallet } from "@ethect/core/rpc";
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
+const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
 const program = Effect.gen(function* () {
   // USDC on Ethereum mainnet
-  const address = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
   return yield* Wallet.watchAsset({
     type: "ERC20",
-    options: { address, symbol: "USDC", decimals: 6 },
+    options: { address: ADDRESS, symbol: "USDC", decimals: 6 },
   });
 });
 
@@ -39,22 +40,20 @@ below leave the transport out.
 
 `image` is the URL of the token's logo, for the wallet to show.
 
-```ts {12}
-import { Effect } from "effect";
+```ts {11}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const watch = Effect.gen(function* () {
-  const address = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  return yield* Wallet.watchAsset({
-    type: "ERC20",
-    options: {
-      address,
-      symbol: "USDC",
-      decimals: 6,
-      image: "https://app.example/usdc.svg",
-    },
-  });
+const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const watch = Wallet.watchAsset({
+  type: "ERC20",
+  options: {
+    address: ADDRESS,
+    symbol: "USDC",
+    decimals: 6,
+    image: "https://app.example/usdc.svg",
+  },
 });
 ```
 
@@ -63,17 +62,18 @@ const watch = Effect.gen(function* () {
 `type` names the standard the token implements, and decides which options the wallet reads. An
 NFT is named by its `tokenId`.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
+
 const watch = Effect.gen(function* () {
   // the Bored Ape Yacht Club collection
-  const address = yield* Address.make("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
   return yield* Wallet.watchAsset({
     type: "ERC721",
-    options: { address, tokenId: "1234" },
+    options: { address: ADDRESS, tokenId: "1234" },
   });
 });
 ```
@@ -82,17 +82,15 @@ const watch = Effect.gen(function* () {
 
 `chainId` names the chain of the token. Left out, the wallet uses its current chain.
 
-```ts {9}
-import { Effect } from "effect";
+```ts {8}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const watch = Effect.gen(function* () {
-  const address = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  return yield* Wallet.watchAsset({
-    type: "ERC20",
-    options: { address, chainId: 1, symbol: "USDC", decimals: 6 },
-  });
+const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const watch = Wallet.watchAsset({
+  type: "ERC20",
+  options: { address: ADDRESS, chainId: 1, symbol: "USDC", decimals: 6 },
 });
 ```
 
@@ -120,18 +118,16 @@ The token to watch, as one object.
 | `options.image` | `string` (optional) | the URL of the token's logo |
 | `options.tokenId` | `string` (optional) | the id of an NFT |
 
-```ts {8-11}
-import { Effect } from "effect";
+```ts {7-10}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const watch = Effect.gen(function* () {
-  const address = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  return yield* Wallet.watchAsset({
-    // the standard, then what the wallet needs to show the token
-    type: "ERC20",
-    options: { address, symbol: "USDC", decimals: 6 },
-  });
+const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const watch = Wallet.watchAsset({
+  // the standard, then what the wallet needs to show the token
+  type: "ERC20",
+  options: { address: ADDRESS, symbol: "USDC", decimals: 6 },
 });
 ```
 

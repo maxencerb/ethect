@@ -160,15 +160,16 @@ const numbers = Effect.gen(function* () {
 
 Sets the nonce of an account.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, Evm } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const next = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Evm.setAccountNonce(address, 7);
-  return yield* Eth.getTransactionCount(address, "latest"); // 7
+  yield* Evm.setAccountNonce(ADDRESS, 7);
+  return yield* Eth.getTransactionCount(ADDRESS, "latest"); // 7
 });
 ```
 
@@ -288,17 +289,18 @@ const saved = Effect.gen(function* () {
 
 Brings the chain back to a snapshot.
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth, Evm } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const undone = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   const id = yield* Evm.snapshot();
-  yield* Anvil.setBalance(address, 1n);
+  yield* Anvil.setBalance(ADDRESS, 1n);
   const reverted = yield* Evm.revert(id); // true
-  const balance = yield* Eth.getBalance(address, "latest"); // 0n
+  const balance = yield* Eth.getBalance(ADDRESS, "latest"); // 0n
   return { reverted, balance };
 });
 ```
