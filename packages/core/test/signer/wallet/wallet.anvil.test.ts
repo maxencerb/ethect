@@ -238,8 +238,9 @@ anvil("Signer.wallet: several calls", (it) => {
       const queued = yield* Eth.getBlockByNumber("pending", false);
       yield* Chain.drop(queued!.transactions[0]!);
       assert.deepStrictEqual(yield* signer.status(pending), { _tag: "dropped" });
-      // and a batch the wallet never had is dropped as well
-      assert.deepStrictEqual(yield* signer.status({ ...pending, id: "0x00" }), { _tag: "dropped" });
+      // a batch the wallet never had is not one it dropped: it cannot say where that one stands
+      const unknown = yield* Effect.flip(signer.status({ ...pending, id: "0x00" }));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownBatch");
     }),
   );
 

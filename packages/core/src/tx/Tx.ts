@@ -6,6 +6,7 @@
 import type { Context, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
+import type { CodecError } from "../errors/CodecError.ts";
 import type { Constructors } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -141,9 +142,16 @@ export type Failure<E> =
   | SignerError
   | Transport.Error;
 
-/** How signed bytes reach the network. The default is `eth_sendRawTransaction` on the transport. */
+/**
+ * How signed bytes reach the network. The default is `eth_sendRawTransaction`
+ * on the transport. `send` fails as a method of the JSON-RPC layer does, so
+ * one written with such a method needs nothing more: the signer reads a
+ * `CodecError` as it reads the two others.
+ */
 export interface Broadcast {
-  readonly send: (raw: Hex.Hex) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport>;
+  readonly send: (
+    raw: Hex.Hex,
+  ) => Effect.Effect<Hash.Hash, Transport.Error | CodecError, Transport.Transport>;
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.

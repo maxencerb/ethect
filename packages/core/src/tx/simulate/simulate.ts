@@ -97,34 +97,54 @@ const settle = <E>(calls: ReadonlyArray<Call<unknown, E>>, outcomes: ReadonlyArr
     },
   );
 
-// Its type is written with public names alone, helpers of `src/internal/` left out: a program
+// Its types are written with public names alone, helpers of `src/internal/` left out: a program
 // that exports what it gives, with `declaration: true`, has to be able to name every part of it.
+// In each, one call is simulated as the tuple of itself, and the errors are those the calls
+// declare: those of a list, or of the one call given.
 
 /** Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer. */
-export const simulate: <const I extends Call<any, any> | ReadonlyArray<Call<any, any>>>(
-  calls: I,
+export const simulate: {
+  /** With `"simulateV1"` named, the node measures every call: `gas` is always there. */
+  <const I extends Call<any, any> | ReadonlyArray<Call<any, any>>>(
+    calls: I,
+    options: SimulateOptions & { readonly method: "simulateV1" },
+  ): Effect.Effect<
+    Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]> & {
+      readonly gas: ReadonlyArray<bigint>;
+    },
+    | TxReverted<
+        I extends ReadonlyArray<Call<any, infer E>> ? E : I extends Call<any, infer E> ? E : never
+      >
+    | TxUnsupported
+    | AbiError
+    | Transport.Error,
+    Transport.Transport
+  >;
+  <const I extends Call<any, any> | ReadonlyArray<Call<any, any>>>(
+    calls: I,
+    options?: SimulateOptions,
+  ): Effect.Effect<
+    Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]>,
+    | TxReverted<
+        I extends ReadonlyArray<Call<any, infer E>> ? E : I extends Call<any, infer E> ? E : never
+      >
+    | TxUnsupported
+    | AbiError
+    | Transport.Error,
+    Transport.Transport
+  >;
+} = (
+  calls: Input,
   options?: SimulateOptions,
-) => Effect.Effect<
-  // one call is simulated as the tuple of itself
-  Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]>,
-  // the errors the calls declare: those of a list, or of the one call given
-  | TxReverted<
-      I extends ReadonlyArray<Call<any, infer E>> ? E : I extends Call<any, infer E> ? E : never
-    >
-  | TxUnsupported
-  | AbiError
-  | Transport.Error,
-  Transport.Transport
-> = (calls: Input, options: SimulateOptions = {}) =>
+  // what each call returns and declares, and whether `gas` is there, is said by the signatures
+): Effect.Effect<any, TxReverted<any> | TxUnsupported | AbiError | Transport.Error, any> =>
   Effect.gen(function* () {
-    // what each call returns and declares is said by the signature, which this body does not follow
     const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-    const answer = yield* answerOf(options.method, {
-      from: options.from ?? Address.zero,
+    const answer = yield* answerOf(options?.method, {
+      from: options?.from ?? Address.zero,
       calls: yield* Effect.forEach(list, encode),
-      block: options.block ?? (yield* Block) ?? "latest",
-      stateOverride: options.stateOverride,
+      block: options?.block ?? (yield* Block) ?? "latest",
+      stateOverride: options?.stateOverride,
     });
-    const results = yield* settle(list, answer.outcomes);
-    return { results: results as never, gas: answer.gas };
+    return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
   });

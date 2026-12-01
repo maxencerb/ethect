@@ -48,6 +48,11 @@ type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 // One pending per account: a batch is only known to the wallet of the account that sent it.
 const key = (account: Address.Address) => `pending:${account}`;
 
+// Over: reverted in a block, or never to be in one. Nothing of it is still on its way.
+const over = ({ _tag }: { _tag: string }) => _tag === "TxReverted" || _tag === "TxDropped";
+// A wallet that does not know the batch never will, and the batch may still be mined.
+const unknown = (error: { _tag: string; reason?: unknown }) => error.reason === "UnknownBatch";
+
 // What the page shows for one signature.
 interface Row {
   readonly step: Tx.Step; // the calls, whether they are atomic, the account, the chain
@@ -69,31 +74,32 @@ const storage = () => {
 };
 
 const page = (localStorage: ReturnType<typeof storage>) => {
-  // In a block, or failed for good. Anything else means nobody could say: it is asked again.
+  // In a block, over, or unknown. Anything else means nobody could say: it is asked again.
   const settled = (pending: Tx.Pending, calls: Calls = []) => {
     const forget = () => Effect.sync(() => localStorage.removeItem(key(pending.from)));
     return Tx.wait(pending, { errors: Err.of(calls) }).pipe(
       Effect.retry({
-        while: (error) => error._tag !== "TxReverted" && error._tag !== "TxDropped",
+        while: (error) => !over(error) && !unknown(error),
         schedule: Schedule.spaced("50 millis"),
       }),
       Effect.tap(forget),
-      Effect.tapError(forget),
+      Effect.tapError((error) => (over(error) ? forget() : Effect.void)), // an unknown one is kept
     );
   };
 
-  // What this account left pending is waited for, whatever becomes of it.
+  // What this account left pending is waited for. It fails while its wallet does not know it.
   const resume = (account: Address.Address | undefined) =>
     Effect.suspend(() => {
       const stored = account && localStorage.getItem(key(account));
       if (!stored) return Effect.void;
-      return Effect.ignore(settled(JSON.parse(stored) as Tx.Pending));
+      return Effect.catchIf(settled(JSON.parse(stored) as Tx.Pending), over, () => Effect.void);
     });
 
   // One click: one signature, then its block. `update` is the `setState` of that row.
   const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
     Effect.gen(function* () {
       update({ status: "signing" });
+      yield* resume(step.from); // no signature while an earlier batch may still be mined
       const pending = yield* Tx.submit(step); // the wallet prompts
       localStorage.setItem(key(step.from), JSON.stringify(pending)); // plain data, for a reload
       update({ status: "pending" });
@@ -128,7 +134,10 @@ const page = (localStorage: ReturnType<typeof storage>) => {
     const effect = () => {
       cleanup();
       setRows(() => undefined);
-      const planned = Effect.andThen(resume(account), Tx.plan(calls, { batch })).pipe(
+      const planned = Effect.andThen(
+        Effect.ignore(resume(account)),
+        Tx.plan(calls, { batch }),
+      ).pipe(
         Effect.map((steps) => setRows(() => steps.map((step) => ({ step, status: "todo" })))),
         Effect.ignore, // no wallet is connected: no row
       );
@@ -588,12 +597,61 @@ anvil("guide: a button with steps", (it) => {
       assert.deepStrictEqual(stored(alice), pending);
 
       // Why the page keeps one pending per account. A wallet that is asked about a batch of
-      // another wallet answers that it does not know it, which reads as a batch that was
-      // dropped: the wait fails for good, while the batch is still on its way.
+      // another wallet answers that it does not know it. That is no word on the batch, which
+      // is still on its way: the wait says so, and does not say the batch was dropped.
       const asking = yield* reloaded.click(reasonOf(Tx.wait(pending)));
-      assert.deepStrictEqual(asking, Exit.succeed("TxDropped"));
+      assert.deepStrictEqual(asking, Exit.succeed("UnknownBatch"));
       yield* Chain.mine();
       assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+    }),
+  );
+
+  it.effect("a wallet that does not know the batch: nothing is signed, and it is kept", () =>
+    Effect.gen(function* () {
+      const { alice, vault, wallet, app, localStorage, stored, calls, flow } = yield* depositing({
+        atomic: "supported",
+      });
+      yield* Chain.automine(false);
+      void flow.next();
+      yield* eventually(() => flow.rows?.[0]?.status === "pending");
+      const pending = stored(alice)!;
+      yield* closed(app);
+
+      // The user comes back with the same account in another wallet, which never knew the batch.
+      const other = yield* TestWallet.make({ accounts: [alice], atomic: "supported" });
+      const second = { ...other.wallet, id: "other.wallet" };
+      const reloaded = yield* ethect(Wallets.of([second, wallet.wallet]));
+      yield* reloaded.click(Connection.connect(second));
+      const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
+      // The plan is made at once: this wallet will not know the batch later either.
+      yield* eventually(() => again.rows !== undefined);
+      assert.deepStrictEqual(again.shown, ["approve + deposit: todo"]);
+      assert.deepStrictEqual(stored(alice), pending);
+
+      // A click asks for no signature: the row says what the wallet said, and the batch that
+      // may still be mined stays stored.
+      yield* again.click;
+      assert.deepStrictEqual(again.shown, ["approve + deposit: failed"]);
+      const error = again.rows![0]!.error!;
+      assert.strictEqual(error._tag, "SignerError");
+      assert.include(error.message, "may still be mined");
+      assert.notInclude(yield* asked(other), "wallet_sendCalls");
+      assert.deepStrictEqual(stored(alice), pending);
+      assert.strictEqual(again.button, "approve + deposit");
+
+      // It was still on its way: mined once, and not sent a second time.
+      yield* Chain.mine();
+      yield* Chain.automine(true);
+      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      yield* again.click;
+      assert.notInclude(yield* asked(other), "wallet_sendCalls");
+
+      // With the wallet that took it, the same click settles it first. Then it signs.
+      yield* reloaded.click(Connection.connect(wallet.wallet));
+      yield* again.click;
+      assert.deepStrictEqual(again.shown, ["approve + deposit: done"]);
+      assert.isUndefined(stored(alice));
+      assert.strictEqual(yield* vault.balanceOf(alice), 80n);
     }),
   );
 

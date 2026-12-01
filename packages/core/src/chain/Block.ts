@@ -8,12 +8,14 @@ import { inContext } from "../transport/streamContext.ts";
 import { advance, type Chain } from "./follow.ts";
 import { fromBlock, latest } from "./heads.ts";
 
-/** What a watcher needs of a block: where it is, and what it follows. */
+/** What a watcher needs of a block: where it is, what it follows, and what its gas costs. */
 export interface Head {
   readonly number: bigint;
   readonly hash: Hash.Hash;
   readonly parentHash: Hash.Hash;
   readonly timestamp: bigint;
+  /** The base fee of the block, in wei per gas. Absent where a header has none: a chain before London. */
+  readonly baseFeePerGas?: bigint;
 }
 
 /** How often to ask a transport that cannot push. `"auto"`, the default, follows the block time. */

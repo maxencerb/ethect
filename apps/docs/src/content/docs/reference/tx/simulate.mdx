@@ -66,11 +66,11 @@ nothing. The examples below leave the transport out.
 
 ### A call that reverts
 
-The simulation fails with [`Tx.Reverted`](/reference/tx/#failures). `call` says which call,
+The simulation fails with [`Tx.Reverted`](/reference/tx/failures/#txreverted). `call` says which call,
 and `reason` is one of the errors the calls declare, or a
 [plain revert](/reference/revert/).
 
-```ts {7-12}
+```ts {8-11}
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
 import { approve, deposit } from "./vault";
@@ -78,11 +78,10 @@ import { approve, deposit } from "./vault";
 const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate([approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, user)], { from: user }).pipe(
     Effect.map(({ results }) => results[1]),
-    Effect.catchTag("TxReverted", (error) =>
-      // error.call is 1: the deposit. The vault takes less: this is how much.
-      error.reason._tag === "ERC4626ExceededMaxDeposit"
-        ? Effect.succeed(error.reason.max)
-        : Effect.fail(error),
+    // One reason of a `TxReverted`: the vault takes less, and this is how much. Any other
+    // revert, and any other failure, goes on as it is.
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(reason.max),
     ),
   );
 ```
@@ -90,7 +89,8 @@ const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Addres
 ### A gas limit for each call
 
 A call that depends on one that is not mined cannot be estimated on its own. `"simulateV1"`
-measures each call as its own transaction, after the ones before it.
+measures each call as its own transaction, after the ones before it. With that method named,
+`gas` is a list and never `undefined`: there is nothing to check before reading it.
 
 ```ts {6-9}
 import { Effect } from "effect";
@@ -101,7 +101,7 @@ const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Add
   Tx.simulate([approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, user)], {
     from: user,
     method: "simulateV1",
-  }).pipe(Effect.map(({ gas }) => gas)); // two limits, one for each call
+  }).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
 ```
 
 ### One call
@@ -148,6 +148,11 @@ A `Tx.Simulation`:
 | `gas` | `ReadonlyArray<bigint> \| undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
 
 `E` is the errors the calls declare, all of them.
+
+| Called with | `gas` is |
+| --- | --- |
+| `method: "simulateV1"`, written in the call | `ReadonlyArray<bigint>`: the success is a `Tx.Simulation<Calls> & { gas: ReadonlyArray<bigint> }` |
+| `method: "override"`, no method, or one known only when the program runs | `ReadonlyArray<bigint> \| undefined` |
 
 ## Parameters
 
@@ -289,10 +294,10 @@ contracts take one from an account.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| [`Tx.Reverted`](/reference/tx/#failures) | an error the calls declare | a call reverted with it. `call` is its index, `receipts` is empty |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | an error the calls declare | a call reverted with it. `call` is its index, `receipts` is empty |
 | `Tx.Reverted` | [`Revert.Reason`](/reference/revert/), [`Revert.Panic`](/reference/revert/#panic-codes), [`Revert.Unknown`](/reference/revert/#what-is-unknown) | a call reverted with a message, a panic, or data no call declares |
 | `Tx.Reverted` | `Revert.Unknown`, with no data | a call failed without reverting: out of gas, an invalid opcode. With `"simulateV1"`, `cause` is what the node said |
-| [`Tx.Unsupported`](/reference/tx/#failures) | `"simulation"` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"simulation"` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
 | `Tx.Unsupported` | `"simulation"` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call returned what its function does not: there may be no contract at that address |

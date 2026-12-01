@@ -232,6 +232,11 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | `{ _tag: "reverted", hashes }` | reads the receipts, and fails with `TxReverted` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` |
 
+A signer that does not know the handle gives no status: it fails, and the wait with it. A
+wallet answers so, with the error 5730, when it is not the wallet that took the batch or when
+it has forgotten it. The wait fails with `SignerError` `"UnknownBatch"`, and the batch may
+still be mined.
+
 ## Behavior
 
 - **It looks once per block.** Every wait follows [`Block.watch`](/reference/block/): pushed
@@ -263,6 +268,15 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
   state, leaves a `Revert.Unknown` with no data.
 - **A handle names no call.** The transactions of a wallet batch are not one per call: its
   `TxReverted` has no `call`. A hash from anywhere has none either.
+- **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
+  transaction among its hashes: among the calls of one step, not of a whole plan.
+- **The reason of a batch is what the wallet's code reverted with.** A wallet runs a batch with
+  code of its own, so the reason may be a `Revert.Unknown` even when the error of the contract
+  is in `errors`. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of
+  the call that failed, as 32 bytes, followed by what that call reverted with.
+- **A wallet that does not know a batch has not dropped it.** `TxDropped` is for a wallet that
+  says so, with a status from 400 to 499. One that answers 5730 fails the wait with
+  `SignerError` `"UnknownBatch"`: wait again with the wallet that took the batch.
 - **Many waits share their requests.** Waits on one transport follow the same heads. What one
   asks at a head, the others do not ask again: the nonce of a sender, the block of a tag. With
   more than eight transactions waited for, the receipts of each new block are asked for in one
@@ -276,8 +290,12 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it, or the signer gave up on the batch |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
-| [`Signer.Error`](/reference/signer/) | a handle, and the signer could not say where it stands. Or it says included and names no transaction, three heads in a row |
+| [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands. `"UnknownBatch"`: the wallet does not know the id. Or it says included and names no transaction, three heads in a row |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
+
+`TxReverted` and `TxDropped` are over. The others mean that nobody could say, and what was
+submitted may still be mined: wait again, and do not sign again. See
+[after a failure](/reference/tx/failures/#after-a-failure).
 
 ## Under the hood
 
@@ -325,4 +343,6 @@ at each head     Signer.status(handle)    a wallet: wallet_getCallsStatus(id)
                  none named: asked again. At three heads in a row → SignerError
   reverted       the same, then TxReverted
   dropped        → TxDropped
+  the signer does not know the handle, as a wallet that answers 5730
+                 → SignerError "UnknownBatch": not dropped, it may still be mined
 ```

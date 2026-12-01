@@ -87,11 +87,19 @@ describe("Signer.wallet: where a batch stands", () => {
     );
   }
 
-  it.effect("5730, an id the wallet does not know, is dropped", () =>
-    Effect.gen(function* () {
-      const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(5730) }));
-      assert.deepStrictEqual(yield* signer.status(handle), { _tag: "dropped" });
-    }).pipe(node()),
+  it.effect(
+    "5730, an id the wallet does not know, is no status: the batch may still be mined",
+    () =>
+      Effect.gen(function* () {
+        const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(5730) }));
+        const error = yield* Effect.flip(signer.status(handle));
+        assert.strictEqual(error._tag, "SignerError");
+        assert.strictEqual(error.reason, "UnknownBatch");
+        // what the wallet answered, and a sentence that does not say the batch is over
+        assert.strictEqual(error.cause?.reason._tag, "UnknownBundleId");
+        assert.include(error.message, "The wallet does not know the batch 0xfeed");
+        assert.include(error.message, "may still be mined");
+      }).pipe(node()),
   );
 
   it.effect("reads a status that has neither `version` nor `atomic`", () =>

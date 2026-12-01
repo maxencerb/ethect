@@ -107,7 +107,7 @@ type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigi
 
 /** Ahead of time: a gas limit for each call, the second measured after the first. */
 export const measure = (calls: Calls, me: Address.Address) =>
-  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas ?? []);
+  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas);
 
 /** When it matters: all are signed and sent, with nonces in a row. One request per call. */
 export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
@@ -125,7 +125,7 @@ reverted.
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is
 `eth_sendRawTransaction` on your node. Replace it to send through a private relay.
 
-```ts title="relay.ts" {9-15}
+```ts title="relay.ts" {9-13}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Transport, Tx } from "@ethect/core";
@@ -136,9 +136,7 @@ const Relay = Transport.http("https://relay.example").pipe(Layer.provide(FetchHt
 /** Signed bytes go to the relay, which is built once. Provide it beside your signer. */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Relay), (relay) => ({
-    send: (raw: Hex.Hex) =>
-      // an answer that is no hash is no answer of a node
-      Eth.sendRawTransaction(raw).pipe(Effect.catchTag("CodecError", Effect.die), Effect.provide(relay)),
+    send: (raw: Hex.Hex) => Eth.sendRawTransaction(raw).pipe(Effect.provide(relay)),
   })),
 );
 ```
@@ -175,8 +173,8 @@ and takes the bytes unless `Tx.Broadcast` says otherwise.
 
 ```text
 Block.watch, over a WebSocket
-  eth_getBlockByNumber("latest", false)      at once
   eth_subscribe("newHeads")                  once: then each block is pushed
+  eth_getBlockByNumber("latest", false)      once the node has the subscription: no block is lost
 
 Tx.submit(call, { transaction: { gas, maxFeePerGas, maxPriorityFeePerGas } })
   eth_chainId                                the first time only

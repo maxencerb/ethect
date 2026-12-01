@@ -1,6 +1,7 @@
 import { Data, Effect, Stream } from "effect";
 import * as Block from "../../chain/Block.ts";
 import { ask } from "../../internal/ask.ts";
+import { unserved } from "../../internal/unserved.ts";
 import { getFilterChanges, newFilter, uninstallFilter } from "../../rpc/namespaces/eth/filters.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
@@ -28,13 +29,6 @@ const ticks = Stream.unwrap(
 const logsOf = (changes: ReadonlyArray<Hash.Hash | Log.Log>) =>
   changes.filter((change): change is Log.Log => typeof change === "object");
 
-// What a node, or a wallet in front of one, answers when it has no such method.
-const hasNoFilters = (error: Error) =>
-  error._tag === "RpcError" &&
-  (error.reason._tag === "MethodNotFound" ||
-    error.reason._tag === "MethodNotSupported" ||
-    error.reason._tag === "UnsupportedMethod");
-
 /**
  * The logs a filter of the node collects, asked for at every tick.
  *
@@ -56,7 +50,8 @@ export const installed = (
   const one = Stream.unwrap(
     Effect.gen(function* () {
       const install = ask(newFilter(criteria)).pipe(
-        Effect.catchIf(hasNoFilters, () => Effect.fail(new Lost({ kept: false }))),
+        // a node, or a wallet in front of one, that has no such method has no filters
+        Effect.catchIf(unserved, () => Effect.fail(new Lost({ kept: false }))),
       );
       const id = yield* Effect.acquireRelease(install, (id) =>
         // asked and not waited for: a stream ends at once, also when the node is away

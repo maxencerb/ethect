@@ -83,6 +83,7 @@ export const label = ({ step }: Row) =>
 const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
   Effect.gen(function* () {
     update({ status: "signing" });
+    yield* resume(step.from); // no signature while an earlier batch may still be mined
     const pending = yield* Tx.submit(step); // the wallet prompts
     localStorage.setItem(key(step.from), JSON.stringify(pending)); // plain data, for a reload
     update({ status: "pending" });
@@ -97,7 +98,7 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
   // One row on a wallet that batches, one per call otherwise. Planned again for another account.
   useEffect(() => {
     setRows(undefined);
-    const planned = Effect.andThen(resume(account), Tx.plan(calls, { batch })).pipe(
+    const planned = Effect.andThen(Effect.ignore(resume(account)), Tx.plan(calls, { batch })).pipe(
       Effect.map((steps) => setRows(steps.map((step) => ({ step, status: "todo" })))),
       Effect.ignore, // no wallet is connected: no row
     );
@@ -128,16 +129,14 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
 | has a wallet that batches | one, `approve + deposit`: all or nothing | one click |
 | has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
 | refuses a signature | that row is `failed`, with `Rejected` | asks again for the same row |
-| declines the upgrade a batch needs | planned again: two rows | one click each |
+| declines the upgrade a batch needs, or has a wallet that refuses the batch | planned again: two rows, and no error shown | one click each |
 | sees a call revert | that row is `failed`, with the reason | asks again for the same row |
 | changes account in the wallet | planned again, for that account | starts over |
+| comes back with a wallet that does not know their batch | `failed`, with what the wallet said | asks that wallet again, and signs nothing |
 
-- **A declined upgrade is not shown as an error.** A wallet that is `ready` to batch first asks
-  its user to upgrade the account. A no fails the submit with `TxUnsupported`, and the hook
-  plans again with `batch: "never"`. A wallet that refuses the batch itself goes the same way.
-- **A revert reads as a sentence when its error is declared**:
-  `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
-  what the wallet's own code reverted with, which may be raw data.
+A revert reads as a sentence when its error is declared:
+`ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
+what the wallet's own code reverted with, which may be raw data.
 
 ## A reload
 
@@ -153,37 +152,39 @@ export type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 // One pending per account: a batch is only known to the wallet of the account that sent it.
 export const key = (account: Address.Address) => `pending:${account}`;
 
-// In a block, or failed for good. Anything else means nobody could say: it is asked again.
+// Over: reverted in a block, or never to be in one. Nothing of it is still on its way.
+const over = ({ _tag }: { _tag: string }) => _tag === "TxReverted" || _tag === "TxDropped";
+// A wallet that does not know the batch never will, and the batch may still be mined.
+const unknown = (error: { _tag: string; reason?: unknown }) => error.reason === "UnknownBatch";
+
+// In a block, over, or unknown. Anything else means nobody could say: it is asked again.
 export const settled = (pending: Tx.Pending, calls: Calls = []) => {
   const forget = () => Effect.sync(() => localStorage.removeItem(key(pending.from)));
   return Tx.wait(pending, { errors: Err.of(calls) }).pipe(
     Effect.retry({
-      while: (error) => error._tag !== "TxReverted" && error._tag !== "TxDropped",
+      while: (error) => !over(error) && !unknown(error),
       schedule: Schedule.spaced("5 seconds"),
     }),
     Effect.tap(forget),
-    Effect.tapError(forget),
+    Effect.tapError((error) => (over(error) ? forget() : Effect.void)), // an unknown one is kept
   );
 };
 
-// What this account left pending is waited for, whatever becomes of it.
+// What this account left pending is waited for. It fails while its wallet does not know it.
 export const resume = (account: Address.Address | undefined) =>
   Effect.suspend(() => {
     const stored = account && localStorage.getItem(key(account));
     if (!stored) return Effect.void;
-    return Effect.ignore(settled(JSON.parse(stored) as Tx.Pending));
+    return Effect.catchIf(settled(JSON.parse(stored) as Tx.Pending), over, () => Effect.void);
   });
 ```
 
-| What was stored | Who says where it stands |
-| --- | --- |
-| transaction hashes, for a row of one call | your node |
-| the id of a batch, for a row of several calls | the wallet that took it. Another wallet does not know the id, and says the batch was dropped |
-
-A wait ends in three ways: receipts, `TxReverted` or `TxDropped`. Anything else means that
-nobody could say where the transaction stands: `settled` asks again and the button stays
-disabled, so a deposit that may still be mined is not offered again. A `failed` row can be
-signed again: nothing of it is still on its way.
+Hashes are followed on your node, and the id of a batch by the wallet that took it. Receipts,
+`TxReverted` and `TxDropped` end a wait for good, and a `failed` row can be signed again. Any
+other wallet does not know the batch: `SignerError` `"UnknownBatch"`, which says nothing of it.
+It may still be mined, so the pending is kept, and a click signs nothing until the wallet that
+took it answers. To give up on it is the user's call: `localStorage.removeItem(key(account))`.
+Anything else means nobody could say yet: `settled` asks again, and the button stays disabled.
 
 ## Under the hood
 
@@ -195,6 +196,5 @@ then       Tx.wait     eth_getTransactionReceipt on your node, at each new block
                        for a batch, wallet_getCallsStatus on the wallet first
 ```
 
-The wallet signs, and your node says what is in a block. See
-[`Tx.plan`](/reference/tx/plan/#under-the-hood), [`Tx.submit`](/reference/tx/submit/#under-the-hood)
-and [`Tx.wait`](/reference/tx/wait/#under-the-hood).
+See [`Tx.plan`](/reference/tx/plan/#under-the-hood),
+[`Tx.submit`](/reference/tx/submit/#under-the-hood) and [`Tx.wait`](/reference/tx/wait/#under-the-hood).

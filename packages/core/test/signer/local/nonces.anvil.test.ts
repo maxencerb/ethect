@@ -33,8 +33,7 @@ import {
 } from "./kit.ts";
 
 /** The broadcast a signer uses when nothing replaces it: `eth_sendRawTransaction`. */
-const toNode = (raw: Hex.Hex) =>
-  Eth.sendRawTransaction(raw).pipe(Effect.catchTag("CodecError", Effect.die));
+const toNode = (raw: Hex.Hex) => Eth.sendRawTransaction(raw);
 
 /** The nonce a signed transaction carries. */
 const nonceOf = (raw: Hex.Hex) => parseTransaction(raw).nonce!;

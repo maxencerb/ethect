@@ -18,6 +18,7 @@ export const fromBlock = (block: Block.Header | null): Head | undefined =>
         hash: block.hash,
         parentHash: block.parentHash,
         timestamp: block.timestamp,
+        ...(block.baseFeePerGas !== undefined && { baseFeePerGas: block.baseFeePerGas }),
       };
 
 /** The block at the head of the chain: `eth_getBlockByNumber("latest")`. */

@@ -36,6 +36,8 @@ const chainId = await Eth.chainId().pipe(
 | --- | --- | --- |
 | [`AnvilNode.layer(options?)`](#layer) | `Layer<AnvilNode, AnvilError, …>` | A layer that provides a fresh node. |
 | [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilError, … \| Scope>` | Starts a node in the current scope. |
+| [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | `Effect<void, Transport.Error, Transport>` | Replaces the last blocks of the chain by empty ones. |
+| [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | `Effect<void, Transport.Error, Transport>` | Puts Multicall3 where every chain has it. |
 
 ## layer
 

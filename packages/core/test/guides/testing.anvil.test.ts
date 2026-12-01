@@ -79,14 +79,12 @@ const staged = (creation: Hex.Hex, owner: Address.Address) =>
     return token; // `yield* token.balanceOf(owner)` is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 
-/** Replaces the last `depth` blocks by empty ones: what they held is gone. */
-const reorg = (depth: number) =>
+/** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
+const takenBack = (to: Address.Address) =>
   Effect.gen(function* () {
-    const head = yield* Eth.getBlockByNumber("latest", false);
-    yield* Anvil.rollback(depth);
-    // The same parent, time and transactions give the same block again: move the clock.
-    yield* Anvil.setNextBlockTimestamp(head!.timestamp + 1n);
-    yield* Anvil.mine(depth);
+    const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+    yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
+    return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
   });
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(
@@ -124,11 +122,18 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         );
         assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n + 1n);
 
-        yield* reorg(1);
+        yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
 
         const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
         assert.notStrictEqual(block?.hash, receipt.blockHash);
         assert.isNull(yield* Eth.getTransactionReceipt(receipt.transactionHash));
+        assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n);
+
+        // `reorg.ts`, as the page has it: the payment, the reorg, and what the node says after
+        const after = yield* takenBack(bob!).pipe(
+          Effect.provide(TestSigner.layer({ unattended: true })),
+        );
+        assert.isNull(after);
         assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n);
       }),
     );

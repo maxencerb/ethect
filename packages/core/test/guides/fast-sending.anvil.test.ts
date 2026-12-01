@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer, Schedule, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   Abi,
@@ -18,7 +18,6 @@ import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { anvil, everyPushTransport } from "../harness/anvil.ts";
-import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice, alice } from "../signer/local/kit.ts";
@@ -60,7 +59,7 @@ type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigi
 
 /** Ahead of time: a gas limit for each call, the second measured after the first. */
 const measure = (calls: Calls, me: Address.Address) =>
-  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas ?? []);
+  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas);
 
 /** When it matters: all are signed and sent, with nonces in a row. One request per call. */
 const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
@@ -91,17 +90,19 @@ const sending = (requests: ReadonlyArray<Counting.Request>) =>
     .filter((method) => /chainId|TransactionCount|estimate|Priority|Raw|gasPrice/.test(method));
 
 everyPushTransport("guides/fast-sending: the bot, with blocks that are pushed", (it) => {
-  it.effect("sends one transaction per head, each with one request", () =>
+  it.effect("sends one transaction per head, in the next block, each with one request", () =>
     Effect.gen(function* () {
       const oracle = yield* deploy(ProbeCode);
-      // A chain that goes on by itself, as a real one does: a head that comes late comes with
-      // the next one, and no test may wait for a block that only its own transaction would mine.
-      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("50 millis")));
       const requests = Counting.make();
+      // anvil mines a block per transaction, and nothing else mines here: each send brings the
+      // head that triggers the next. A head that came between the subscription and the first
+      // read would be lost for good, and the bot would wait for ever: none is.
       const sent = yield* bot(oracle).pipe(Stream.take(3), Stream.runCollect, requests.provide);
+      assert.strictEqual(sent.length, 3);
       for (const { head, pending } of sent) {
         const [receipt] = yield* Tx.wait(pending);
-        assert.isAbove(Number(receipt!.blockNumber), Number(head.number));
+        // in the block after the one that triggered it, with the number of that one
+        assert.strictEqual(receipt!.blockNumber, head.number + 1n);
         assert.deepStrictEqual(
           Ev.decode(Set, receipt!.logs).map((event) => event.value),
           [head.number],
@@ -243,7 +244,6 @@ anvil("guides/fast-sending", (it) => {
           send: (raw: Hex.Hex) =>
             Eth.sendRawTransaction(raw).pipe(
               Effect.tap(() => Effect.sync(() => taken.push(raw))),
-              Effect.catchTag("CodecError", Effect.die),
               Effect.provide(relay),
             ),
         })),

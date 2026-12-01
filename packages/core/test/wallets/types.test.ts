@@ -174,6 +174,10 @@ describe("types of Connection", () => {
     expectTypeOf<Connection.Connection["Service"]["session"]>().toEqualTypeOf<
       Effect.Effect<Connection.Session, Signer.Error>
     >();
+    // and as a function of the module, like the other members of the service
+    expectTypeOf(Connection.session).toEqualTypeOf<
+      Effect.Effect<Connection.Session, Signer.Error, Connection.Connection>
+    >();
     expectTypeOf<Connection.Session>().toEqualTypeOf<{
       readonly provider: Eip1193.Provider;
       readonly scope: Scope.Scope;

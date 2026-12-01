@@ -166,9 +166,16 @@ anvil("TestSigner: one transaction per call", (it) => {
       const pending = yield* submit(alice, calls, { atomic: false, transaction });
       const { hashes } = pending as Tx.Transactions;
       assert.strictEqual(hashes.length, 2);
-      const receipts = yield* Effect.forEach(hashes, Chain.mined);
-      assert.isBelow(Number(receipts[0]!.blockNumber), Number(receipts[1]!.blockNumber));
+      const [first, second] = yield* Effect.forEach(hashes, Chain.mined);
+      // In order on the chain. A node may mine two transactions that reach it together in
+      // one block: the second is then later in that block, and not in a later one.
+      const later =
+        second!.blockNumber > first!.blockNumber ||
+        (second!.blockNumber === first!.blockNumber &&
+          second!.transactionIndex > first!.transactionIndex);
+      assert.isTrue(later, "the second call is after the first");
       const sent = yield* Effect.forEach(hashes, (hash) => Eth.getTransactionByHash(hash));
+      assert.strictEqual(sent[1]!.nonce, sent[0]!.nonce + 1);
       assert.deepStrictEqual(
         sent.map((transaction) => transaction!.gas),
         [90_000n, 80_000n],

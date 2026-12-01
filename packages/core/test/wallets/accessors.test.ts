@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
+import { Effect, Scope, Stream } from "effect";
 import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
 import { todo } from "../../src/internal/todo.ts";
 
@@ -16,6 +16,15 @@ const connected: Connection.Connected = {
   chainId: 1,
 };
 const refused = new Signer.Rejected({ message: "The user refused to switch to chain 10" });
+/** The connected wallet of a service a test writes: never asked, only told apart. */
+const signing: Connection.Session = {
+  provider: {
+    request: () => Promise.reject(new Error("never asked")),
+    on: () => undefined,
+    removeListener: () => undefined,
+  },
+  scope: Scope.makeUnsafe(),
+};
 
 describe("Wallets", () => {
   const known = Effect.provideService(
@@ -56,7 +65,7 @@ describe("Connection", () => {
       reconnect: Effect.succeed(connected),
       disconnect: Effect.sync(() => void calls.push("disconnect")),
       switchChain: (chain) => (chain === 10 ? Effect.fail(refused) : Effect.void),
-      session: todo("session"),
+      session: Effect.succeed(signing),
     }),
   );
 
@@ -81,6 +90,18 @@ describe("Connection", () => {
       assert.deepStrictEqual(calls, [rabby, "disconnect"]);
       yield* state(Connection.switchChain(1));
       assert.strictEqual(yield* Effect.flip(state(Connection.switchChain(10))), refused);
+    }),
+  );
+
+  it.effect("session is its own too: the wallet to sign with, or why there is none", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* state(Connection.session), signing);
+      const none = new Signer.Error({ reason: "Disconnected", message: "No wallet is connected" });
+      const disconnected = Effect.updateService(Connection.Connection, (connection) => ({
+        ...connection,
+        session: Effect.fail(none),
+      }));
+      assert.strictEqual(yield* Effect.flip(Connection.session).pipe(disconnected, state), none);
     }),
   );
 });
