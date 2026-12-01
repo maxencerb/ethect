@@ -23,12 +23,14 @@ const program = Effect.gen(function* () {
 
 Every method that takes an account takes an `Address.Address`, and every address in a result is
 one. A plain string is a type error: validate it once with [`make`](#make), where it enters
-your program.
+your program. An address written in your source, such as the address of a token, is a constant:
+build it with [`makeUnsafe`](#makeunsafe).
 
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`make`](#make) | function | Validates a string and returns an `Address`, as an `Effect`. |
 | [`makeResult`](#makeresult) | function | The same, as a `Result`. |
+| [`makeUnsafe`](#makeunsafe) | function | The same for a constant written in the source. It throws on what is no address. |
 | [`isAddress`](#isaddress) | function | Whether a value is a valid address string. |
 | [`checksum`](#checksum) | function | The EIP-55 form of an address, for display. |
 | [`equals`](#equals) | function | Whether two addresses are the same account. |
@@ -42,7 +44,8 @@ your program.
 
 ## Validation
 
-`make`, `makeResult`, `isAddress`, `schema` and `checksumSchema` apply the same rule: 20 bytes
+`make`, `makeResult`, `makeUnsafe`, `isAddress`, `schema` and `checksumSchema` apply the same
+rule: 20 bytes
 of hex after `0x`, and a valid EIP-55 checksum when the letters are in mixed case.
 
 | Input | Accepted |
@@ -109,6 +112,55 @@ const address = Result.isSuccess(result) ? result.success : Address.zero;
 - **Parameters:** `value` (`string`).
 - **Returns:** `Result<Address.Address, Address.InvalidAddressError>`. `make` is this function
   lifted into an `Effect`.
+
+## makeUnsafe
+
+The address of a constant written in the source, with no effect to run. It validates as
+[`make`](#make) does and returns the address in lowercase. **It throws** when the text is no
+address: a typo stops the program when the file loads, before anything is sent to it.
+
+```ts {5}
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+// At the top of a file. The literal is checked when the module loads, checksum included.
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+// "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", an `Address.Address`
+
+const code = Eth.getCode(USDC, "latest");
+```
+
+It is for that one case, and for no other. It is the only function of ethect that throws.
+
+| The address is | Use | What is no address is |
+| --- | --- | --- |
+| written in your source: a token, a contract of yours | `Address.makeUnsafe` | an `InvalidAddressError` thrown when the file loads: a bug to fix |
+| typed by a user, sent by a server, read from a file | [`Address.make`](#make) | a failure in the error channel: an answer to give |
+
+```ts {5,9-11}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+
+// Yours: a wrong character is a mistake in the code, and the program should not start.
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+
+// Theirs: a wrong character is something to tell them.
+const recipient = (typed: string) =>
+  Address.make(typed).pipe(
+    Effect.catchTag("InvalidAddressError", (error) => Effect.succeed(error.message)),
+  );
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Address.Address`.
+- **Throws:** [`Address.InvalidAddressError`](#invalidaddresserror), the error `make` fails
+  with, with the same `value` and `message`.
+
+Copy an address as an explorer shows it, in mixed case: the case is its checksum, so a
+character that is wrong is caught. In lowercase there is nothing to check it against.
+
+The name ends in `Unsafe` as Effect's own functions that throw do: `DateTime.makeUnsafe`,
+`BigDecimal.fromStringUnsafe`.
 
 ## isAddress
 

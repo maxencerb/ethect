@@ -32,7 +32,7 @@ const header = (render: (text: string) => void) =>
 ```
 
 The state is plain data: it has no method and holds no provider. That is what lets it be
-[stored in a cookie](/reference/connection/json/) and rendered on a server.
+[stored in a cookie](/reference/connection/cookie/) and rendered on a server.
 
 ## The four states
 
@@ -76,16 +76,15 @@ const account = Effect.gen(function* () {
 The state now, then each new one. Whoever subscribes late still gets the state as it is, so a
 component that mounts after the connection was made has something to show.
 
-```ts {6}
+```ts {8}
 import { Effect, Stream } from "effect";
 import { Connection } from "@ethect/core";
 
 // Whatever changes, the cookie follows.
 const persist = Connection.changes.pipe(
-  Stream.map(Connection.toJson),
-  Stream.runForEach((text) =>
+  Stream.runForEach((state) =>
     Effect.sync(() => {
-      document.cookie = `connection=${encodeURIComponent(text)}; path=/; max-age=31536000`;
+      document.cookie = Connection.toCookie(state);
     }),
   ),
 );

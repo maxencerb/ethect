@@ -109,8 +109,8 @@ import { Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
 // On a server there is no wallet: the page is rendered from what the cookie held.
-const Server = (cookie: string | undefined) =>
-  Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(Layer.provide(Wallets.of([])));
+const Server = (cookies: string | null) =>
+  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(Layer.provide(Wallets.of([])));
 ```
 
 In a test, the list is the wallet the test controls:

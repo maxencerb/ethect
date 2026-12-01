@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, Layer, type Scope, type Stream } from "effect";
+import { Duration, Effect, Layer, type Scope, type Stream } from "effect";
 import type { HttpClient } from "effect/http";
 import {
   type Address,
@@ -133,6 +133,41 @@ describe("types of Connection", () => {
       (text: string | undefined) => Connection.Disconnected | Connection.Reconnecting
     >();
     expectTypeOf(Connection.fromJson("")).toExtend<Connection.State>();
+  });
+
+  it("writes the state as a cookie, and reads it from the text of cookies or from none", () => {
+    expectTypeOf(Connection.toCookie(state)).toEqualTypeOf<string>();
+    expectTypeOf(Connection.fromCookie("")).toEqualTypeOf<
+      Connection.Disconnected | Connection.Reconnecting
+    >();
+    // a header that is absent, as `Headers.get` and a framework give it
+    expectTypeOf(Connection.fromCookie).toBeCallableWith(null);
+    expectTypeOf(Connection.fromCookie).toBeCallableWith(undefined);
+    expectTypeOf(Connection.fromCookie).toBeCallableWith(new Headers().get("cookie"));
+    expectTypeOf(Connection.fromCookie).toBeCallableWith("", { name: "wallet" });
+    expectTypeOf(Connection.layer).toBeCallableWith({ initial: Connection.fromCookie(null) });
+    expectTypeOf(Connection.toCookie).toBeCallableWith(state, {});
+    expectTypeOf(Connection.toCookie).toBeCallableWith(state, {
+      name: "wallet",
+      maxAge: "30 days",
+      path: "/app",
+      domain: "example.com",
+      secure: true,
+      sameSite: "strict",
+    });
+    expectTypeOf(Connection.toCookie).toBeCallableWith(state, { maxAge: Duration.weeks(2) });
+    expectTypeOf(Connection.toCookie).toBeCallableWith(state, { maxAge: 86_400_000 });
+    // one name for both: what is written under it is read under it
+    const cookie = { name: "wallet", secure: true };
+    void Connection.fromCookie(Connection.toCookie(state, cookie), cookie);
+    // @ts-expect-error the page has to read the cookie: it is never HttpOnly
+    void Connection.toCookie(state, { httpOnly: true });
+    // @ts-expect-error the three values are in lowercase
+    void Connection.toCookie(state, { sameSite: "None" });
+    // @ts-expect-error a lifetime is a duration, as Effect writes one
+    void Connection.toCookie(state, { maxAge: "a month" });
+    // @ts-expect-error the cookies are text: the headers themselves are not
+    void Connection.fromCookie(new Headers());
   });
 
   it("says which wallet to sign with, for as long as it is connected", () => {

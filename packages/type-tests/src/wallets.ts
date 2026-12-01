@@ -139,6 +139,25 @@ export const persisted = (store: (text: string) => void) =>
   Connection.changes.pipe(
     Stream.runForEach((state) => Effect.sync(() => store(Connection.toJson(state)))),
   );
+// In a cookie: written with every state, read from `document.cookie` or from a header.
+export const kept = Connection.changes.pipe(
+  Stream.runForEach((state) =>
+    Effect.sync(() => {
+      document.cookie = Connection.toCookie(state, { maxAge: "30 days", secure: true });
+    }),
+  ),
+);
+export const onServer = (request: Request) =>
+  Connection.layer({ initial: Connection.fromCookie(request.headers.get("cookie")) });
+expectType<Same<ReturnType<typeof Connection.toCookie>, string>>();
+expectType<
+  Same<ReturnType<typeof Connection.fromCookie>, Connection.Disconnected | Connection.Reconnecting>
+>();
+// @ts-expect-error the page has to read the cookie: it is never HttpOnly
+Connection.toCookie({ status: "disconnected" }, { httpOnly: true });
+// @ts-expect-error the three values are in lowercase
+Connection.toCookie({ status: "disconnected" }, { sameSite: "Strict" });
+
 expectType<Same<ReturnType<typeof Connection.toJson>, string>>();
 expectType<
   Same<ReturnType<typeof Connection.fromJson>, Connection.Disconnected | Connection.Reconnecting>
