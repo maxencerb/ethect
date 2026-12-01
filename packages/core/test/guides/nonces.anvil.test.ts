@@ -163,7 +163,6 @@ anvil("guides/nonces", (it) => {
           Effect.sync(() => ++held === 2 && Deferred.doneUnsafe(signed, Exit.void)).pipe(
             Effect.andThen(Deferred.await(signed)),
             Effect.andThen(Eth.sendRawTransaction(raw)),
-            Effect.catchTag("CodecError", Effect.die),
           ),
       });
       const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
