@@ -20,8 +20,9 @@ const blockAt = (number: bigint | "latest") =>
   }));
 
 /**
- * Watches the blocks in a fiber of its own, and returns once the watcher is live: it has the
- * latest block, and a block mined from then on reaches it.
+ * Watches the blocks in a fiber of its own, and returns once the watcher has the latest block.
+ * A block mined from then on reaches it: over a transport that pushes, the block was read once
+ * the node had the subscription.
  */
 const watching = Effect.gen(function* () {
   const heads: Array<Block.Head> = [];
@@ -34,11 +35,7 @@ const watching = Effect.gen(function* () {
     const { hash } = yield* blockAt("latest");
     yield* waitUntil(() => heads.at(-1)?.hash === hash);
   });
-  // A node pushes from when it took the subscription, which nothing says: blocks are mined
-  // until one comes.
   yield* waitUntil(() => heads.length === 1);
-  yield* Effect.repeat(Anvil.mine(), { until: () => heads.length > 1 });
-  yield* caughtUp;
   return { heads, caughtUp };
 });
 

@@ -1,9 +1,9 @@
 ---
 title: Quick start
-description: Read the chain id, the latest block number and a balance from a local node, in one typed program.
+description: Read three values from a local node in one typed program, then sign and send a transaction to it.
 ---
 
-Read the chain id, the latest block number and a balance from a local node. You need
+Read from a local node, then send it a transaction. You need
 [`@ethect/core` and `effect`](/getting-started/installation/), and
 [Foundry](https://getfoundry.sh) for the node.
 
@@ -13,47 +13,41 @@ Read the chain id, the latest block number and a balance from a local node. You 
 anvil
 ```
 
-anvil listens on `http://127.0.0.1:8545` and funds ten development accounts. Any JSON-RPC
-endpoint works the same way: only the URL changes.
+anvil listens on `http://127.0.0.1:8545`. It prints ten accounts, each with its private key
+and 10,000 ether. Any node works the same way: only the URL changes.
 
-## 2. Describe the calls
+## 2. Describe what to read
 
-Each method is a function that returns an `Effect`: a description of the call that has not run
-yet. `Eth` is a namespace of the [JSON-RPC layer](/rpc/), the low-level part of the library,
-and today it is how a program talks to a node.
-
-```ts title="program.ts" {8-12}
+```ts title="read.ts" {8-12}
 import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Address, Call } from "@ethect/core";
 
-export const program = Effect.gen(function* () {
-  // anvil's first development account
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const [chainId, block, balance] = yield* Effect.all([
-    Eth.chainId(),
-    Eth.blockNumber(),
-    Eth.getBalance(address, "latest"),
-  ]);
-  return { chainId, block, balance };
+export const read = Effect.gen(function* () {
+  // anvil's first account
+  const account = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+  // Three values, read together at one block.
+  return yield* Call.all({
+    chainId: Call.chainId,
+    block: Call.blockNumber,
+    balance: Call.balance(account),
+  });
 });
 ```
 
-[`Address.make`](/reference/primitives/address/#make) validates the string, and `yield*` reads
-the result of a step. The program does not say where the node is.
+`Effect.gen` is an `async` function, and `yield*` is its `await`.
+[`Address.make`](/reference/primitives/address/#make) checks the text, and
+[`Call.all`](/reference/call/all/) reads several things in one request. Nothing has run yet:
+`read` is a description, and it does not say where the node is.
 
-## 3. Provide a transport and run
+## 3. Give it a node and run
 
-A [transport](/guides/transports/) is a `Layer`. HTTP needs an `HttpClient`, and
-`FetchHttpClient.layer` is the one built on `fetch`.
-
-```ts title="main.ts" {6-7}
+```ts title="main.ts" {6-8}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
-import { program } from "./program";
+import { read } from "./read";
 
-const result = await program.pipe(
+const result = await read.pipe(
   Effect.provide(Transport.http("http://127.0.0.1:8545")),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -62,56 +56,82 @@ const result = await program.pipe(
 console.log(result);
 ```
 
-`Effect.runPromise` runs the program and returns a `Promise` of its result.
-
-## Result
-
 ```txt
 { chainId: 31337, block: 0n, balance: 10000000000000000000000n }
 ```
 
-The types follow the [conventions](/rpc/guides/values/): a chain id is a `number`, a block number
-and a balance in wei are `bigint`.
+[`Transport.http`](/reference/transport/http/) is the node, and `FetchHttpClient.layer` is how
+HTTP requests are made: the one built on `fetch`. `Effect.runPromise` runs the program and
+gives a `Promise` of its result. A chain id is a `number`, a block number and a balance in wei
+are `bigint`.
 
-```ts
-type Result = {
-  chainId: number;
-  block: bigint;
-  balance: bigint;
-};
+## 4. Send a transaction
+
+A transaction needs someone to sign it. Put the first private key anvil printed in the
+environment, so it is never written in your code:
+
+```sh
+export PRIVATE_KEY=<the first private key anvil printed>
 ```
+
+```ts title="send.ts" {9,14-18}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
+
+const send = Effect.gen(function* () {
+  // anvil's second account
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  // One ether: signed with the key, sent, and waited for until it is in a block.
+  const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
+  return { block: receipt.blockNumber, balance: yield* Call.balance(to) };
+});
+
+// A signer and a node. The key is read as a secret: it cannot end up in a log.
+const Local = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Layer.merge(Signer.privateKey(key), Transport.http("http://127.0.0.1:8545")),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+console.log(await send.pipe(Effect.provide(Local), Effect.runPromise));
+```
+
+```txt
+{ block: 1n, balance: 10001000000000000000000n }
+```
+
+[`Tx.send`](/reference/tx/send/) needs a [`Signer`](/reference/signer/) beside the node. The
+type of `send` says so: provide the node alone, and it does not compile. `Local` is a
+`Layer`, which is what gives a program the services it needs.
 
 ## When it fails
 
-Nothing in the program throws. A failure is a value in the error channel, and TypeScript knows
-which ones are possible.
+Nothing throws. A failure is a value with a tag, and TypeScript knows which ones are possible.
 
-```ts {9-11}
+```ts {7-9}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { read } from "./read";
 
-const block = await Eth.blockNumber().pipe(
-  Effect.map((number) => `block ${number}`),
+const careful = read.pipe(
+  Effect.map(({ block }) => `block ${block}`),
   // the node is not running, or the URL is wrong
   Effect.catchReason("TransportError", "Unreachable", () =>
     Effect.succeed("no node at this URL"),
   ),
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
 );
 ```
 
-Stop anvil and run it again: the result is `"no node at this URL"` instead of a rejected
-promise.
+Stop anvil and run `careful` in place of `read`: the result is `"no node at this URL"`, and
+not a rejected promise.
 
 ## Next steps
 
-- [Effect essentials](/guides/effect-essentials/): the five things to know about Effect to use
-  ethect.
-- [Transports](/guides/transports/): HTTP, WebSocket, IPC and a wallet, and how to choose.
-- [Errors](/guides/errors/): the three kinds of failure and how to handle each.
-- [The JSON-RPC layer](/rpc/): what `Eth` and the other namespaces hold, and
-  [calling methods](/rpc/guides/calling-methods/): params, results and block identifiers.
+- [Read and write a contract](/guides/contracts/): the same two steps with an ERC-20.
+- [Read many things at once](/guides/reading/) and
+  [Send transactions](/guides/transactions/): what each does, and what it sends.
+- [Effect essentials](/guides/effect-essentials/): the five things to know about Effect.
+- [Coming from viem](/getting-started/coming-from-viem/): each function you know, and its
+  counterpart.
+- [The JSON-RPC layer](/rpc/): every method a node serves as a typed function, for when you
+  want one request and nothing around it. Everything on this page is built on it.

@@ -4,7 +4,7 @@ import { type Call, encode } from "../../call/Call.ts";
 import { Block, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
-import type { AsCalls, Calls, ErrorsOf, Input, Results } from "../../internal/calls.ts";
+import type { Input } from "../../internal/calls.ts";
 import * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
@@ -31,9 +31,9 @@ export interface SimulateOptions {
 }
 
 /** What simulated calls did. */
-export interface Simulation<C extends Calls> {
+export interface Simulation<C extends ReadonlyArray<Call<any, any>>> {
   /** What each call returned, typed by its function. */
-  readonly results: Results<C>;
+  readonly results: { readonly [I in keyof C]: C[I] extends Call<infer A, any> ? A : never };
   /** A gas limit for each call as its own transaction. Only from `eth_simulateV1`. */
   readonly gas: ReadonlyArray<bigint> | undefined;
 }
@@ -108,27 +108,38 @@ const answerOf = (
 const settle = <E>(calls: ReadonlyArray<Call<unknown, E>>, outcomes: ReadonlyArray<Outcome>) =>
   Effect.forEach(
     outcomes,
-    ({ success, data }, index): Effect.Effect<unknown, TxReverted<E> | AbiError> => {
+    ({ success, data, cause }, index): Effect.Effect<unknown, TxReverted<E> | AbiError> => {
       const call = calls[index]!;
       if (success) return Effect.fromResult(resultOf(call, data));
       const reason = Err.decode(Err.of([call, ...calls]), data);
-      return Effect.fail(new TxReverted({ call: index, reason, receipts: [] }));
+      return Effect.fail(
+        new TxReverted({ call: index, reason, receipts: [], ...(cause && { cause }) }),
+      );
     },
   );
 
+// Its type is written with public names alone, helpers of `src/internal/` left out: a program
+// that exports what it gives, with `declaration: true`, has to be able to name every part of it.
+
 /** Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer. */
-export const simulate = <const I extends Input>(
+export const simulate: <const I extends Call<any, any> | ReadonlyArray<Call<any, any>>>(
   calls: I,
-  options: SimulateOptions = {},
-): Effect.Effect<
-  Simulation<AsCalls<I>>,
-  TxReverted<ErrorsOf<AsCalls<I>>> | TxUnsupported | AbiError | Transport.Error,
+  options?: SimulateOptions,
+) => Effect.Effect<
+  // one call is simulated as the tuple of itself
+  Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]>,
+  // the errors the calls declare: those of a list, or of the one call given
+  | TxReverted<
+      I extends ReadonlyArray<Call<any, infer E>> ? E : I extends Call<any, infer E> ? E : never
+    >
+  | TxUnsupported
+  | AbiError
+  | Transport.Error,
   Transport.Transport
-> =>
+> = (calls: Input, options: SimulateOptions = {}) =>
   Effect.gen(function* () {
-    const list = (Array.isArray(calls) ? calls : [calls]) as ReadonlyArray<
-      Call<unknown, ErrorsOf<AsCalls<I>>>
-    >;
+    // what each call returns and declares is said by the signature, which this body does not follow
+    const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
     const answer = yield* answerOf(options.method, {
       from: options.from ?? Address.zero,
       calls: yield* Effect.forEach(list, encode),
@@ -136,5 +147,5 @@ export const simulate = <const I extends Input>(
       stateOverride: options.stateOverride,
     });
     const results = yield* settle(list, answer.outcomes);
-    return { results: results as Results<AsCalls<I>>, gas: answer.gas };
+    return { results: results as never, gas: answer.gas };
   });

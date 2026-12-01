@@ -43,6 +43,8 @@ const heightsBetween = (last: Head, tip: Head): ReadonlyArray<bigint> =>
  * - A tip further ahead than what is remembered, or a reorg deeper than that, starts the chain
  *   over: nothing in between is asked for, and the first new block follows a block that was
  *   not seen. A process that slept through a hundred thousand blocks does not read them.
+ * - A tip below everything remembered: the oldest block remembered is asked for by its number.
+ *   While the node still has it, the tip is an older block of the same chain, and nothing new.
  */
 export const advance = Effect.fnUntraced(function* (
   chain: Chain,
@@ -53,6 +55,11 @@ export const advance = Effect.fnUntraced(function* (
   if (oldest === undefined || last === undefined) return [[tip], [tip]];
   if (chain.some((head) => head.hash === tip.hash)) return [chain, []];
   if (tip.number - last.number > remembered) return [[tip], [tip]];
+  // A head below everything remembered is nothing new while what is remembered stands: a block
+  // the node pushed before it was read, or one the chain left behind.
+  if (tip.number < oldest.number && (yield* byNumber(oldest.number))?.hash === oldest.hash) {
+    return [chain, []];
+  }
 
   const heights = heightsBetween(last, tip);
   const read = (yield* Effect.forEach(heights, byNumber, { concurrency: "unbounded" })).filter(

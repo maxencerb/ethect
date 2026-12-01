@@ -19,33 +19,19 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { type Error, Transport } from "../transport/service.ts";
-
-/** One call of a batch. A batch creates no contract: every call has a target. */
-export interface Call {
-  readonly to: Address.Address;
-  readonly data: Hex.Hex;
-  readonly value: bigint;
-}
-
-const padded = (value: bigint, bytes: number): Hex.Hex =>
-  `0x${value.toString(16).padStart(bytes * 2, "0")}`;
+import { pack, type Packed } from "../tx/simulate/pack.ts";
 
 /**
  * The transaction an account sends itself to run the calls. Its data is what
- * `Batch.sol` reads: `[to (20) | value (32) | length (4) | data]*`. It carries
- * no value: each call is paid from the account's own balance.
+ * `Batch.sol` reads, which is what the executor of `Tx.simulate` reads too:
+ * `[to (20) | value (32) | length (4) | data]*`. It carries no value: each
+ * call is paid from the account's own balance. A batch creates no contract:
+ * every call has a target.
  */
-export const request = (from: Address.Address, calls: ReadonlyArray<Call>) => ({
+export const request = (from: Address.Address, calls: ReadonlyArray<Packed>) => ({
   from,
   to: from,
-  data: Hex.concat(
-    ...calls.flatMap(({ to, value, data }) => [
-      to,
-      padded(value, 32),
-      padded(BigInt(Hex.size(data)), 4),
-      data,
-    ]),
-  ),
+  data: pack(calls),
 });
 
 /**
@@ -101,7 +87,7 @@ export interface Batches {
    */
   readonly send: (
     from: Address.Address,
-    calls: ReadonlyArray<Call>,
+    calls: ReadonlyArray<Packed>,
     fields?: Partial<TransactionRequest.TransactionRequest>,
   ) => Effect.Effect<Hash.Hash, Error, Transport>;
   /** Puts back the code of every account whose batches are all mined or dropped. */

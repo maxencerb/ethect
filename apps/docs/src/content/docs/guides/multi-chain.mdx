@@ -1,0 +1,194 @@
+---
+title: Several chains
+description: An app on two chains. One node per chain, each part of the program says which chain it is on, and a send is for that chain whatever chain the wallet is on.
+---
+
+An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
+program says which chain it is on.
+
+```ts title="app.ts" {12-15,26-27,32}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
+import { Usdc } from "./usdc";
+
+// The wallet: `window.ethereum`, or the provider a wallet SDK returns.
+declare const provider: Eip1193.Provider;
+
+// One node per chain the app is on. The key is the chain id. The wallet signs.
+const App = Layer.merge(
+  Signer.wallet(provider),
+  Transport.chains({
+    1: Transport.http("https://ethereum-rpc.publicnode.com"),
+    8453: Transport.http("https://mainnet.base.org"),
+  }).pipe(Layer.provide(FetchHttpClient.layer)),
+);
+
+const program = Effect.gen(function* () {
+  const onMainnet = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const onBase = yield* Address.make("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  const me = yield* Signer.address;
+  // A balance on each chain: each read says which chain it is on.
+  const [mainnet, base] = yield* Effect.all(
+    [
+      Usdc.at(onMainnet).balanceOf(me).pipe(Transport.on(1)),
+      Usdc.at(onBase).balanceOf(me).pipe(Transport.on(8453)),
+    ],
+    { concurrency: "unbounded" },
+  );
+  // A send on one: a transaction for Base, whatever chain the wallet is on.
+  const receipt = yield* Tx.send(Usdc.at(onBase).transfer(to, 1_000_000n)).pipe(Transport.on(8453));
+  return { mainnet, base, receipt };
+});
+
+const result = await program.pipe(Effect.provide(App), Effect.runPromise);
+```
+
+```ts title="usdc.ts"
+import { Abi, Contract, Fn, type _ } from "@ethect/core";
+
+export const Usdc = Contract.make({
+  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
+    inputs: [Abi.address, Abi.uint256],
+    output: Abi.bool,
+  }),
+});
+```
+
+- **`Effect.all` with `concurrency: "unbounded"`** is `Promise.all`. `.pipe(f)` applies `f` to
+  the value on its left.
+- **`App`** is what the program runs with: the nodes it reads, and the wallet that signs.
+- **A token has one address per chain.** The contract definition is the same, and
+  `Usdc.at(address)` says where.
+
+With viem you make one client per chain and pass the right one around. Here the chain is
+said once, around a part of the program.
+
+## One node per chain
+
+`Transport.chains` takes one transport per chain, under its chain id. Any transport fits:
+HTTP for one chain, a WebSocket for another.
+
+An app on one chain provides one `Transport`. `Transport.chains` provides none: it provides
+the chains, and a read that is on no chain has no node to go to.
+
+```ts {11-12}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Chains = Transport.chains({
+  1: Transport.http("https://ethereum-rpc.publicnode.com"),
+  8453: Transport.http("https://mainnet.base.org"),
+}).pipe(Layer.provide(FetchHttpClient.layer));
+
+// @ts-expect-error the read does not say its chain: it still needs a Transport
+Effect.runPromise(Eth.blockNumber().pipe(Effect.provide(Chains)));
+```
+
+**A program that does not say its chain does not compile.** A read can never go to the wrong
+chain by default.
+
+## Say the chain
+
+`Transport.on(chainId)` puts a part of the program on a chain. Everything inside reads from
+the node of that chain, and sends for that chain.
+
+- **Put it around a whole part, not around each call.** A function that reads five things on
+  Base takes one `Transport.on(8453)`, at the end.
+- **The chain can come from anywhere**: a route, a form, the wallet. It is a number.
+- **`Transport.chainId` gives the chain of where you are.** Under `Transport.on(8453)` it is
+  8453, and the node is not asked.
+- **Each chain has its own blocks and its own nonces.** A key that signs on two chains has a
+  counter on each.
+
+## The wallet is on a chain too
+
+A send is for the chain of your program: Base above. The wallet may be on mainnet. Before
+every signature the wallet is asked where it is, and `onWrongChain` says what happens when
+the two differ.
+
+| The wallet is | `"switch"`, the default | `"fail"` |
+| --- | --- | --- |
+| on the chain of the send | signs | signs |
+| on another chain | is asked to switch, then signs | fails with `SignerError` `"ChainMismatch"`. It is not asked to switch |
+
+```ts {5,10-13}
+import { Effect } from "effect";
+import { type Call, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
+
+declare const provider: Eip1193.Provider;
+const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
+
+/** Sends on Base, and never moves the wallet by itself. */
+export const send = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
+    Effect.catchIf(
+      (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+      () => Effect.succeed("Switch your wallet to Base" as const),
+    ),
+    Transport.on(8453),
+    Effect.provide(Strict),
+  );
+```
+
+- **Reads never depend on the wallet.** They go to your nodes, whatever chain the wallet is
+  on.
+- **A switch is a prompt.** The user can refuse it: the send fails with `Rejected`. A wallet
+  that does not know the chain fails with `SignerError` `"UnknownChain"`.
+- **A key has no chain of its own.** With [`Signer.privateKey`](/reference/signer/private-key/)
+  in a script, the same key signs for the chain of each part of the program.
+- **In an app with a wallet picker**, [`Signer.connected`](/reference/signer/connected/) takes
+  the same option.
+
+## A chain you have no node for
+
+A wallet can be on a chain your app does not support. `Transport.on` with a chain that
+`Transport.chains` was not given fails with `UnknownChain`, before anything is sent.
+
+```ts {7-12}
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** The height of the chain a wallet is on, or a message where the app has no node. */
+export const heightOf = (chainId: number) =>
+  Eth.blockNumber().pipe(
+    Transport.on(chainId),
+    Effect.map((height) => `block ${height}`),
+    // No transport was given for chain 10: Transport.chains has 1, 8453
+    Effect.catchTag("UnknownChain", (error) => Effect.succeed(error.message)),
+  );
+```
+
+Show the chains you support, and offer to switch:
+[`Connection.switchChain`](/reference/connection/switch-chain/) asks the wallet. A node given
+for the wrong chain fails the same way: `The transport given for chain 1 is on chain 8453`.
+
+## Under the hood
+
+Each chain has its node, and the wallet is asked only to sign.
+
+```text
+Transport.on(8453), the first time anything is on that chain
+  node of 8453   eth_chainId                  0x2105: kept. Anything else: UnknownChain
+Transport.on(8453), every other time
+  nothing is sent
+
+the two balances
+  node of 1      eth_call                     through the reader of that chain
+  node of 8453   eth_call
+
+Tx.send(…).pipe(Transport.on(8453)), with a wallet on mainnet
+  wallet         eth_chainId                  0x1: not the chain of the send
+  wallet         wallet_switchEthereumChain   a prompt. With "fail": ChainMismatch, no prompt
+  wallet         eth_sendTransaction          the prompt to sign
+  node of 8453   eth_getTransactionReceipt    at each block of Base, until it is in one
+```
+
+The transports and their failures are on
+[`Transport.chains`](/reference/transport/chains/), and what a wallet answers to a switch on
+[`Signer.wallet`](/reference/signer/wallet/#a-wallet-on-another-chain).

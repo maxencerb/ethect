@@ -1,0 +1,173 @@
+import { NodeServices } from "@effect/platform-node";
+import { assert, it, layer } from "@effect/vitest";
+import { Effect, Fiber, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import {
+  Abi,
+  type Address,
+  Block,
+  Call,
+  Contract,
+  Fn,
+  type Hex,
+  Signer,
+  Transport,
+  Tx,
+  type _,
+} from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { AnvilNode, MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
+
+// The test file of `guides/testing`, as the page has it: the layers are the page's own, not
+// those of this repo's harness. Only the imports differ, and the token, which is the fixture
+// one of `contracts/test/`.
+
+// What is tested: a payment. It names no wallet and no node.
+const pay = (to: Address.Address) =>
+  Tx.send(Call.make({ to, value: 1n })).pipe(
+    Effect.as("paid" as const),
+    Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)),
+  );
+
+// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+const Http = Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)));
+const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "guides/testing: a payment",
+  (it) => {
+    it.effect("is sent when the user approves", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = yield* Eth.accounts();
+        const wallet = yield* TestWallet.make({ accounts: [alice!] });
+        const outcome = yield* pay(bob!).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+        assert.strictEqual(outcome, "paid");
+        assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n + 1n);
+      }),
+    );
+
+    it.effect("is not sent when the user refuses", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = yield* Eth.accounts();
+        const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+        const outcome = yield* pay(bob!).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+        assert.strictEqual(outcome, "refused");
+        assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
+      }),
+    );
+  },
+);
+
+// --- A contract of your own on the test chain --------------------------------------
+
+/** Deploys a contract from its creation code, and gives its address. */
+const deploy = (creation: Hex.Hex) =>
+  Effect.map(Tx.send(Call.make({ data: creation })), (receipt) => receipt.contractAddress!);
+
+const Token = Contract.make({
+  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  mint: Fn.nonpayable<[to: _, amount: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
+});
+
+/** In a test: a token of its own on the test's chain, with five units for `owner`. */
+const staged = (creation: Hex.Hex, owner: Address.Address) =>
+  Effect.gen(function* () {
+    const token = Token.at(yield* deploy(creation));
+    yield* Tx.send(token.mint(owner, 5n));
+    return token; // `yield* token.balanceOf(owner)` is 5n
+  }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
+
+/** Replaces the last `depth` blocks by empty ones: what they held is gone. */
+const reorg = (depth: number) =>
+  Effect.gen(function* () {
+    const head = yield* Eth.getBlockByNumber("latest", false);
+    yield* Anvil.rollback(depth);
+    // The same parent, time and transactions give the same block again: move the clock.
+    yield* Anvil.setNextBlockTimestamp(head!.timestamp + 1n);
+    yield* Anvil.mine(depth);
+  });
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "guides/testing: the chain",
+  (it) => {
+    it.effect(
+      "a contract of your own is deployed from its creation code, written to and read",
+      () =>
+        Effect.gen(function* () {
+          const [alice, bob] = yield* Eth.accounts();
+          const token = yield* staged(TokenCode.creation, alice!);
+          assert.strictEqual(yield* token.balanceOf(alice!), 5n);
+          assert.strictEqual(yield* token.balanceOf(bob!), 0n);
+        }),
+    );
+
+    it.effect("state is staged with the Anvil namespace: an account the node has no key for", () =>
+      Effect.gen(function* () {
+        const [alice] = yield* Eth.accounts();
+        const whale = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as Address.Address;
+        yield* Anvil.setBalance(whale, 10n ** 18n);
+        yield* Anvil.impersonateAccount(whale);
+        const receipt = yield* Tx.send(Call.make({ to: alice!, value: 1n }), { from: whale }).pipe(
+          Effect.provide(TestSigner.layer({ accounts: [whale], unattended: true })),
+        );
+        assert.strictEqual(receipt.from, whale);
+      }),
+    );
+
+    it.effect("a reorg takes a payment back: its receipt is gone, and the block is another", () =>
+      Effect.gen(function* () {
+        const [, bob] = yield* Eth.accounts();
+        const receipt = yield* Tx.send(Call.make({ to: bob!, value: 1n })).pipe(
+          Effect.provide(TestSigner.layer({ unattended: true })),
+        );
+        assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n + 1n);
+
+        yield* reorg(1);
+
+        const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
+        assert.notStrictEqual(block?.hash, receipt.blockHash);
+        assert.isNull(yield* Eth.getTransactionReceipt(receipt.transactionHash));
+        assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n);
+      }),
+    );
+  },
+);
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })("guides/testing: blocks", (it) => {
+  it.effect("a test that mines its own blocks asks for them often", () =>
+    Effect.gen(function* () {
+      const [, bob] = yield* Eth.accounts();
+      yield* Anvil.setAutomine(false);
+      const pending = yield* Tx.submit(Call.make({ to: bob!, value: 1n }));
+      const waiting = yield* Effect.forkChild(Tx.wait(pending));
+      yield* Anvil.mine(1);
+      const [receipt] = yield* Fiber.join(waiting);
+      assert.strictEqual(receipt?.status, "success");
+    }).pipe(
+      Effect.provide(TestSigner.layer({ unattended: true })),
+      Effect.provideService(Block.Interval, "10 millis"),
+    ),
+  );
+});
+
+// --- Under a test clock ------------------------------------------------------------
+
+it.effect("guides/testing: under a test clock, a read needs a window of no length", () =>
+  Effect.gen(function* () {
+    // A node that is no process: a provider that answers what it is told.
+    const provider = MockProvider.make([
+      MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
+      MockProvider.handler(Eth.call, () => Effect.succeed(`0x${"0".repeat(63)}7` as Hex.Hex)),
+    ]);
+    const token = Token.at(`0x${"11".repeat(20)}` as Address.Address);
+    const balance = yield* token
+      .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
+      .pipe(
+        Effect.provide(Call.batching({ window: 0 })),
+        Effect.provide(Transport.eip1193(provider)),
+      );
+    assert.strictEqual(balance, 7n);
+  }),
+);

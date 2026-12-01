@@ -35,8 +35,15 @@ const fieldsOf = (
   { calls }: Step,
 ) => (Array.isArray(transaction) ? transaction.slice(first, first + calls.length) : transaction);
 
-/** What a failure holds, as the plain data it was made of: every field, whichever they are. */
-const held = <Fields>(error: object): Fields => Object.fromEntries(Object.entries(error)) as Fields;
+/**
+ * What a failure holds, as the plain data it was made of: every field, whichever they are.
+ * Its `cause` is read by name: an `Error` keeps that one out of the keys it lists.
+ */
+const held = <Fields>(error: Error): Fields =>
+  ({
+    ...Object.fromEntries(Object.entries(error)),
+    ...(error.cause !== undefined && { cause: error.cause }),
+  }) as Fields;
 
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the

@@ -4,8 +4,8 @@
  */
 import { type Cause, Data } from "effect";
 import type * as Abi from "../abi/Abi.ts";
+import type { Call } from "../call/Call.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
-import type { Calls, ErrorsOf } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import * as Internal from "./internal/error.ts";
 import { fieldsOf } from "./internal/fields.ts";
@@ -64,10 +64,13 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
  * The calls are taken as they are, so that calls of different functions give
  * the errors of them all: as one type argument, the errors of the first call
  * would be asked of the others.
+ *
+ * Its type is written with public names alone, no helper of `src/internal/`:
+ * a program that exports what this gives has to be able to name it.
  */
-export const of = <const C extends Calls>(
+export const of = <const C extends ReadonlyArray<Call<any, any>>>(
   calls: C,
-): ReadonlyArray<new (value: any) => ErrorsOf<C>> =>
+): ReadonlyArray<new (value: any) => C extends ReadonlyArray<Call<any, infer E>> ? E : never> =>
   [...new Set(calls.flatMap((call) => call.fn?.[FnTypeId].errors ?? []))] as never;
 
 /** Revert data as one of these errors, or as a plain revert. It never fails. */

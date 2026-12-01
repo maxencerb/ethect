@@ -30,13 +30,11 @@ everyTransport("Ev.watch", (it) => {
       const { seen, until } = yield* collecting(Ev.watch(Transfer, { address, fromBlock: first }));
       yield* until(2);
       const { blockNumber } = yield* Effect.andThen(mintTogether(bob, [3n, 4n]), mint(bob, 5n));
-      // one more, so that what came just before does not wait: over a socket, what is mined
-      // while the node takes the subscription comes with the next log it pushes
-      yield* Effect.repeat(Effect.andThen(mint(bob, 6n), Effect.sleep("20 millis")), {
-        until: () => seen.length >= 6,
-      });
+      // Nothing more is emitted: over a socket the past was read once the node had the
+      // subscription, so the last event does not wait for a next one.
+      yield* until(5);
       // the same over every transport: where each event is, and in which order
-      assert.deepStrictEqual(seen.slice(0, 5).map(told), [
+      assert.deepStrictEqual(seen.map(told), [
         `+1@${first}`,
         `+2@${first + 1n}`,
         `+3@${blockNumber - 1n}`,
@@ -44,7 +42,7 @@ everyTransport("Ev.watch", (it) => {
         `+5@${blockNumber}`,
       ]);
       assert.deepStrictEqual(
-        seen.slice(0, 5).map((event) => event.log.logIndex),
+        seen.map((event) => event.log.logIndex),
         [0, 0, 0, 1, 0],
       );
       assert.isTrue(seen.every((event) => event instanceof Transfer && event.to === bob));

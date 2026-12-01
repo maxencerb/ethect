@@ -6,10 +6,10 @@
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/Executor.ts";
+import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
-import { unserved } from "../../signer/local/unserved.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Simulated } from "./outcome.ts";
 import { pack, type Packed, unpack } from "./pack.ts";

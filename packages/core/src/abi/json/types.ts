@@ -12,6 +12,7 @@
  * name of this file, which nothing outside the package can import, is left
  * in what a program exports.
  */
+import type * as Contract from "../../contract/Contract.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
@@ -288,68 +289,40 @@ type BySignature<Items, E> = {
 
 // --- a contract ---------------------------------------------------------------
 
-/** The functions at an address: each one builds calls. */
-type Bound<Fns> = {
-  readonly [Name in keyof Fns]: Fns[Name] extends {
-    readonly at: (to: Address.Address) => infer Calls;
-  }
-    ? Calls
-    : never;
-} & {};
-
-/**
- * The contract an ABI declares. As a `Contract.Contract`, whose `at` also
- * binds a name that several functions share.
- */
-export type Contract<Fns, Evs, Errs> = {
-  /** The functions, unbound. An overloaded name takes each of its argument lists. */
-  readonly fn: Fns;
-  readonly ev: Evs;
-  /** The errors of the ABI are typed failures of all its functions. */
-  readonly err: Errs;
-  /** The functions at an address. */
-  readonly at: (to: Address.Address) => Bound<Fns>;
-} & {};
-
 /** The failures every function of an ABI can revert with: an instance of one of its errors. */
 type Failures<Errs> = InstanceType<Extract<Errs[keyof Errs], Err.Any>>;
 
 /**
- * The contract the items of an ABI declare. It is not exported, and neither is
- * the loose one: a type of this file that another file imported by its name
- * would be written under that name in the declarations of a program.
- */
-type ContractOf<Items, Errs = Classes<Items, "error">> = Contract<
-  Functions<Items, Failures<Errs>>,
-  Classes<Items, "event">,
-  Errs
-> & {};
-
-/**
- * The contract of an ABI that is only known when the program runs: its
- * functions take any arguments and return `unknown`. The type of such a
- * function is written out twice, and not under a name a hover would show.
- */
-type Loose = Contract<
-  Readonly<
-    Record<
-      string,
-      | Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
-      | Overloaded<
-          string,
-          Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
-        >
-    >
-  >,
-  Readonly<Record<string, Ev.Any>>,
-  Readonly<Record<string, Err.Any>>
-> & {};
-
-/**
- * The contract a JSON ABI declares: typed when the ABI is `as const`, loose
- * otherwise. A list of signatures declares the contract of the items it is
- * read into.
+ * The contract a JSON ABI declares, a `Contract.Contract` as `Contract.make`
+ * gives one: typed when the ABI is `as const`, loose otherwise. A list of
+ * signatures declares the contract of the items it is read into.
+ *
+ * `Contract.Contract` is written in each branch, and not under a name of this
+ * file: an alias of an interface keeps its name, and a contract would be shown
+ * as that alias of the items of its ABI. Written here, it is shown as a
+ * contract of its functions, its events and its errors.
+ *
+ * A loose contract is the one of an ABI that is only known when the program
+ * runs: its functions take any arguments and return `unknown`. The type of
+ * such a function is written out twice, for the same reason.
  */
 export type FromJson<Json extends ReadonlyArray<unknown>> = number extends Json["length"]
-  ? Loose
-  : ContractOf<Json[number]>;
+  ? Contract.Contract<
+      Readonly<
+        Record<
+          string,
+          | Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
+          | Overloaded<
+              string,
+              Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
+            >
+        >
+      >,
+      Readonly<Record<string, Ev.Any>>,
+      Readonly<Record<string, Err.Any>>
+    >
+  : Contract.Contract<
+      Functions<Json[number], Failures<Classes<Json[number], "error">>>,
+      Classes<Json[number], "event">,
+      Classes<Json[number], "error">
+    >;

@@ -11,6 +11,7 @@
  */
 import { Effect, Result } from "effect";
 import { chainId as chainOfTransport } from "../../internal/chainId.ts";
+import { unserved } from "../../internal/unserved.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -18,7 +19,7 @@ import { TxUnsupported } from "../../tx/errors.ts";
 import { SignerError } from "../errors.ts";
 import type { Signer } from "../service.ts";
 import type { Chain } from "./chain.ts";
-import { isMissing, refusal } from "./failures.ts";
+import { refusal } from "./failures.ts";
 import type { Link } from "./link.ts";
 import * as Request from "./request.ts";
 import * as Signed from "./signed.ts";
@@ -57,7 +58,7 @@ export const make = (wallet: Link, chain: Chain): Signing => ({
           Wallet.signTransaction({ ...Request.transaction(account, call, fields), chainId }),
         ).pipe(
           Effect.mapError((error) =>
-            isMissing(error)
+            unserved(error)
               ? new TxUnsupported({
                   reason: "signing",
                   message: `The wallet signs no transaction without sending it: ${error.message}`,

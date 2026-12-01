@@ -59,7 +59,7 @@ Call it directly only for a method you have no definition for and do not want to
 
 ## Subscriptions
 
-- **Type:** a service with two members, `subscribe(params)` and `connections`
+- **Type:** a service with two members: `subscribe(params)` and `opened(params)`
 
 Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
 does not provide it, so a program that subscribes does not compile against HTTP alone.
@@ -77,42 +77,67 @@ const firstHead = Effect.gen(function* () {
 | Member | Type |
 | --- | --- |
 | `subscribe` | `(params: ReadonlyArray<unknown>) => Stream<unknown, Transport.Error>` |
-| `connections` | `Stream<number, Transport.Error>` |
+| [`opened`](#opened) | `(params: ReadonlyArray<unknown>) => Stream<Transport.Opened, Transport.Error>` |
 
 `params` are the params of `eth_subscribe`: the kind, then its own params. The subscription is
 cancelled with `eth_unsubscribe` when the stream ends. The typed kinds are under
 [`Eth.subscribe`](/rpc/eth/subscribe/), and
 [`Subscription.make`](/rpc/subscription/make/) defines another.
 
-`connections` emits an identifier each time a connection is established: the one that is open
-now, at once, then each one that replaces it. A subscription is issued again on a new
-connection, and what the node emitted in between is not replayed. This stream is when to read
-what was missed.
+[`Transport.subscriptionsOver(connection)`](/reference/transport/subscriptions-over/) builds
+this service for a transport of your own.
 
-```ts {7-10}
+### opened
+
+The same subscription, said each time the node takes it: when it answers `eth_subscribe` on
+the connection that is open, then on each connection that replaces it. Use it when you read
+the node besides listening to it.
+
+```ts {8-11}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
-const logReconnections = Effect.gen(function* () {
-  const { connections } = yield* Transport.Subscriptions;
-  yield* connections.pipe(
-    // the first one is the connection that is open: the others replaced one that dropped
-    Stream.drop(1),
-    Stream.runForEach(() => Effect.log("reconnected: reading what was missed")),
+/** What a subscription pushes, with `catchUp` read first each time the node takes it. */
+const withCatchUp = <A, E, R>(params: ReadonlyArray<unknown>, catchUp: Effect.Effect<A, E, R>) =>
+  Stream.unwrap(
+    Effect.map(Transport.Subscriptions, ({ opened }) =>
+      opened(params).pipe(
+        // the node has the subscription: nothing happens between this read and what it pushes
+        Stream.switchMap(({ items }) => Stream.concat(Stream.fromEffect(catchUp), items)),
+      ),
+    ),
   );
-});
+// Stream<unknown, E | Transport.Error, R | Subscriptions>
 ```
 
-| The transport | `connections` emits |
+A `Transport.Opened` is the answer of the node, and what follows it.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `id` | `string` | the id the node answered `eth_subscribe` with |
+| `items` | `Stream<unknown, Transport.Error>` | the items the node pushes under that id |
+
+- **The read comes after the answer.** A node pushes from the moment it answers. What you read
+  when an `Opened` comes, with its `items`, misses nothing: neither what happened while there
+  was no connection, nor what happens while the subscription is being made. A read made when
+  the stream starts, or when a connection is established, can be followed by something that is
+  neither read nor pushed.
+- **No item is missed, however late you read them.** The items are listened to from before the
+  request is sent. Those pushed while your read is under way wait, and come after it.
+- **Some of them you have already read.** What the node pushes between its answer and your
+  read is in both: tell an item you have by its hash, or by its place in its block.
+- **The items of one end with it.** Read them inside the stream, with `Stream.switchMap`: when
+  the next `Opened` comes, or when the stream is no longer run, the subscription is cancelled.
+- **`subscribe` is `opened` for whoever does not read**:
+  `opened(params).pipe(Stream.switchMap(({ items }) => items))`.
+
+| The transport | `opened` emits |
 | --- | --- |
-| WebSocket, IPC | once per connection, and fails when the transport gives up reconnecting |
-| EIP-1193, or one of your own with a single connection | once |
+| WebSocket, IPC | each time the node answers `eth_subscribe` on a connection. It fails with the node's error when the node refuses the subscription, and when the transport gives up reconnecting. |
+| EIP-1193, or one of your own with a single connection | once. A wallet that relays to a node may answer before its node has the subscription: the answer is the wallet's. |
 
-[`Block.watch`](/reference/block/) uses it to give the blocks mined while there was no
-connection.
-
-[`Transport.subscriptionsOver(connection)`](/reference/transport/subscriptions-over/) builds
-this service for a transport of your own.
+[`Block.watch`](/reference/block/) and [`Ev.subscription`](/reference/ev/source/#subscription)
+are built on it.
 
 ## Several chains
 
@@ -124,7 +149,7 @@ part of the program says which chain it is on.
 | [`Transport.chains(transports)`](/reference/transport/chains/) | layer | Every chain of an app, each with its node, by chain id. Each transport is built the first time it is used, and kept. |
 | [`Transport.on(chainId)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on: the node of that chain is its `Transport`. |
 | [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. Under `Transport.on` it is the id given. For a transport alone, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
-| `Transport.Chains` | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
+| [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
 
 ## Types
@@ -137,6 +162,7 @@ part of the program says which chain it is on.
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
 | `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) |
 | `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional) and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |
+| `Transport.Opened` | a subscription as the node holds it on one connection: the `id` it answered `eth_subscribe` with, and the `items` it pushes under it. What [`opened`](#opened) emits. |
 | `Transport.PushConnection` | what [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/#connection) takes: `request`, `items`, `scope`, and `connections` and `isLive` for a transport that reconnects |
 | `Transport.PushedItem` | an item a node pushed, under the id of its subscription: `{ subscription, result }` |
 

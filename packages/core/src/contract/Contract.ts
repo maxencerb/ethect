@@ -13,9 +13,17 @@ import { definitionOf as eventOf } from "./internal/event.ts";
 // a program emits, as the object it is: a contract reads as its functions, its events and its
 // errors, and not as its whole record of definitions under three names.
 
-/** The functions at an address: each one builds calls. */
+/**
+ * The functions at an address: each one builds calls.
+ *
+ * It reads what `at` returns, whatever holds it. So a name that several functions share, in a
+ * contract parsed from signatures or from a JSON ABI, is bound as a function is: it is no
+ * function, having no signature of its own, and it has an `at` all the same.
+ */
 export type Bound<Fns> = {
-  readonly [K in keyof Fns]: Fns[K] extends Fn.Any ? ReturnType<Fns[K]["at"]> : never;
+  readonly [K in keyof Fns]: Fns[K] extends { readonly at: (to: Address.Address) => infer Calls }
+    ? Calls
+    : never;
 } & {};
 
 /** The functions among definitions. */

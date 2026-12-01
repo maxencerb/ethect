@@ -107,11 +107,13 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
   not read every block of that night.
 - **A reorg is shown.** The new blocks are given from the common ancestor, so a number can
   come twice. See [What a reorg looks like](#what-a-reorg-looks-like).
-- **After a reconnection, what was missed is read.** A socket transport that reconnects asks
-  for the latest block of the new connection, and gives the blocks mined while there was none.
-- **After a connection is made, a block can come with the next one.** The latest block and
-  the subscription are two requests. A block mined after the node read the first and before
-  it took the second is not lost: it is given with the block after it, not at once.
+- **The latest block is read once the node has the subscription.** On each connection the
+  node is subscribed to first, and read when it has answered: no block is mined between the
+  two without being read or pushed, so none comes late, with the block after it.
+- **After a reconnection, what was missed is read.** That same read, on the connection that
+  replaces one, gives the blocks mined while there was none.
+- **A request that a dropped connection fails does not fail the stream.** What was under way
+  on that connection is left, and done again on the next one.
 - **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and
   answer it with an error. The stream then asks at every interval, as over HTTP.
 - **The last 256 blocks are remembered, and that is as far as the stream goes.** A reorg is
@@ -133,8 +135,9 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 | `TransportError` | `MalformedResponse` | a block the node sent does not have the shape of a block |
 | `RpcError` | the node's | the node answered a request for a block with an error, such as a rate limit |
 
-A socket transport that is reconnecting does not fail the stream: the stream waits, then
-reads what it missed. See [Connection lifecycle](/concepts/connection-lifecycle/).
+A socket transport that is reconnecting does not fail the stream, nor does a request it was
+making when the connection went: the stream waits, then reads what it missed. See
+[Connection lifecycle](/concepts/connection-lifecycle/).
 
 ### Under the hood
 
@@ -142,8 +145,9 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
 
 ```text
 The transport pushes: WebSocket, IPC, a provider that serves eth_subscribe
-  eth_subscribe("newHeads")                 once, for all who watch
-  eth_getBlockByNumber("latest", false)     at once, and again after each reconnection
+  eth_subscribe("newHeads")                 once per connection, for all who watch
+  eth_getBlockByNumber("latest", false)     when the node has answered eth_subscribe:
+                                            on the first connection, and on each one after
 
 It does not, or the node refuses eth_subscribe
   eth_getBlockByNumber("latest", false)     at once, then at every interval
@@ -157,6 +161,10 @@ The head is more than 256 blocks ahead
 The head does not follow the last block given: a reorg
   eth_getBlockByHash(parentHash, false)     its parents, back to a block that was given,
                                             and no further back than 256 blocks
+
+The head is below every block remembered
+  eth_getBlockByNumber(oldest, false)       the oldest block remembered. Still there: the
+                                            head is an older block, and nothing new
 
 The last watcher stops
   eth_unsubscribe(id)

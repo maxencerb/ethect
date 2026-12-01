@@ -1,4 +1,4 @@
-import { Effect, Fiber, Result, Stream } from "effect";
+import { Deferred, Effect, Fiber, Result, Stream } from "effect";
 import { type Eip1193, Transport } from "../../src/index.ts";
 import { MockProvider } from "../../src/testing.ts";
 
@@ -19,15 +19,22 @@ export const make = Effect.gen(function* () {
   const subscribe = (params: ReadonlyArray<unknown>) =>
     Effect.gen(function* () {
       const subscription = `0xwallet${nextId++}`;
-      const relay = yield* subscriptions.subscribe(params).pipe(
+      // A wallet answers once its node has the subscription, and with its node's refusal: what
+      // is pushed from the answer on is relayed, on each connection of the wallet to its node.
+      const taken = yield* Deferred.make<void, Transport.Error>();
+      const relay = yield* subscriptions.opened(params).pipe(
+        Stream.tap(() => Deferred.succeed(taken, undefined)),
+        Stream.switchMap(({ items }) => items),
         Stream.runForEach((result) =>
           Effect.sync(() =>
             events.emit("message", { type: "eth_subscription", data: { subscription, result } }),
           ),
         ),
+        Effect.tapError((error) => Deferred.fail(taken, error)),
         Effect.forkIn(scope),
       );
       relays.set(subscription, relay);
+      yield* Deferred.await(taken);
       return subscription;
     });
 

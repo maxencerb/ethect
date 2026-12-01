@@ -114,6 +114,86 @@ describe("what a source remembers of the logs it gave", () => {
     }),
   );
 
+  it.effect("takes back the logs whose block the chain replaced, before what replaced them", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 100 });
+      node.emit();
+      node.emit(2);
+      node.emit();
+      yield* Effect.gen(function* () {
+        const given = Given.from(0n);
+        const read = yield* given.missed(criteria);
+        assert.deepStrictEqual(read.map(given.fresh), [true, true, true, true]);
+        // nothing was replaced: each block that held a log is asked for, and nothing is taken back
+        node.calls.length = 0;
+        assert.deepStrictEqual((yield* given.missed(criteria)).map(given.fresh), [
+          false,
+          false,
+          false,
+          false,
+        ]);
+        assert.deepStrictEqual(node.called("eth_getBlockByNumber"), [
+          ["0x64", false],
+          ["0x65", false],
+          ["0x66", false],
+          ["latest", false],
+        ]);
+
+        // the last two blocks are replaced, by one that holds a log and one that holds none
+        node.reorg(2, 0);
+        node.emit();
+        node.chain.mine();
+        const after = yield* given.missed(criteria);
+        assert.deepStrictEqual(
+          after.map((log) => [log.removed, log.blockNumber, log.logIndex]),
+          [
+            // the two logs of block 101 and the one of block 102, taken back in the order they were given
+            [true, 101n, 0],
+            [true, 101n, 1],
+            [true, 102n, 0],
+            // then what the range holds: the log that still stands, and the one that replaced them
+            [false, 100n, 0],
+            [false, 101n, 0],
+          ],
+        );
+        assert.deepStrictEqual(after.map(given.fresh), [true, true, true, false, true]);
+        // taken back once: the blocks that are gone are not asked for again
+        node.calls.length = 0;
+        assert.deepStrictEqual((yield* given.missed(criteria)).map(given.fresh), [false, false]);
+        assert.deepStrictEqual(node.called("eth_getBlockByNumber"), [
+          ["0x64", false],
+          ["0x65", false],
+          ["latest", false],
+        ]);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect("asks for the blocks of the last 64 that held a log, and for no other", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 10 });
+      for (let block = 0; block < 100; block++) node.emit();
+      yield* Effect.gen(function* () {
+        const given = Given.from(0n);
+        // a hundred blocks, each with a log that is given
+        (yield* given.missed(criteria)).forEach(given.fresh);
+        assert.strictEqual(given.next(), 109n);
+        node.calls.length = 0;
+        yield* given.missed(criteria);
+        const asked = node
+          .called("eth_getBlockByNumber")
+          .map(([block]) => block)
+          .filter((block) => block !== "latest")
+          .map(Number);
+        // as far back as a reorg is followed: 64 blocks behind the last log given
+        assert.deepStrictEqual(
+          asked,
+          Array.from({ length: 65 }, (_, index) => 45 + index).slice(-64),
+        );
+      }).pipe(over(node));
+    }),
+  );
+
   it.effect("never asks for a range that starts after the head", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 10 });

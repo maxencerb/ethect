@@ -133,15 +133,17 @@ describe("Tx.simulate: what a node answers", () => {
             { _tag: "Failed", sender: bob, value: 7n },
             where,
           );
+          // the reason holds all the node said of a revert: there is no cause beside it
+          assert.isUndefined(failure.cause, where);
         }
       }),
   );
 
-  it.effect("says a call that failed without reverting reverted without data", () =>
+  it.effect("says a call that failed without reverting reverted without data, and why", () =>
     Effect.gen(function* () {
+      const outOfGas = { code: -32015, message: "out of gas" };
       const { provide } = node({
-        eth_simulateV1: () =>
-          block(simulated({ error: { code: -32015, message: "out of gas" } }), simulated({})),
+        eth_simulateV1: () => block(simulated({ error: outOfGas }), simulated({})),
       });
       const failure = yield* Effect.flip(Tx.simulate(calls, { method: "simulateV1" })).pipe(
         provide,
@@ -149,7 +151,16 @@ describe("Tx.simulate: what a node answers", () => {
       assert.instanceOf(failure, Tx.Reverted);
       assert.strictEqual(failure.call, 0);
       assert.instanceOf(failure.reason, Revert.Unknown);
-      assert.strictEqual(failure.message, "The call at index 0 reverted: Reverted without data");
+      // what the node said of the call, as the error it is
+      assert.instanceOf(failure.cause, RpcError.RpcError);
+      assert.deepStrictEqual(
+        [failure.cause.code, failure.cause.message, failure.cause.reason],
+        [-32015, "out of gas", { _tag: "ExecutionError" }],
+      );
+      assert.strictEqual(
+        failure.message,
+        "The call at index 0 reverted: Reverted without data (the node said: out of gas)",
+      );
     }),
   );
 

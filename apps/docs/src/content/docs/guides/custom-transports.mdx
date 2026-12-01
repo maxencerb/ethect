@@ -221,32 +221,36 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {6-27}
+```ts {6-32}
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";
 
 /** `newHeads` for a transport that cannot push: polls the block number. */
 const PolledHeads = Layer.effect(Transport.Subscriptions)(
-  Effect.map(Transport.Transport, (transport) => ({
-    subscribe: ([kind]: ReadonlyArray<unknown>) =>
+  Effect.map(Transport.Transport, (transport) => {
+    const heads = Stream.fromEffectSchedule(
+      transport.request("eth_blockNumber", []),
+      Schedule.spaced("2 seconds"),
+    ).pipe(
+      Stream.changes,
+      Stream.drop(1), // the block that was already there
+      Stream.mapEffect((number) => transport.request("eth_getBlockByNumber", [number, false])),
+    );
+    /** One kind is served. Any other is refused, as a node refuses a kind it does not have. */
+    const served = <A>(
+      [kind]: ReadonlyArray<unknown>,
+      stream: Stream.Stream<A, Transport.Error>,
+    ): Stream.Stream<A, Transport.Error> =>
       kind === "newHeads"
-        ? Stream.fromEffectSchedule(
-            transport.request("eth_blockNumber", []),
-            Schedule.spaced("2 seconds"),
-          ).pipe(
-            Stream.changes,
-            Stream.drop(1), // the block that was already there
-            Stream.mapEffect((number) =>
-              transport.request("eth_getBlockByNumber", [number, false]),
-            ),
-          )
-        : Stream.fail(
-            RpcError.fromWire({ code: -32601, message: `Cannot poll ${String(kind)}` }),
-          ),
-    // one connection, as far as a subscriber can tell
-    connections: Stream.make(0),
-  })),
+        ? stream
+        : Stream.fail(RpcError.fromWire({ code: -32601, message: `Cannot poll ${String(kind)}` }));
+    return {
+      subscribe: (params) => served(params, heads),
+      // no node takes anything here: a subscription is in place as soon as it is asked for
+      opened: (params) => served(params, Stream.make({ id: "polled", items: heads })),
+    };
+  }),
 );
 
 const Http = Transport.http("http://127.0.0.1:8545").pipe(
@@ -256,6 +260,17 @@ const Http = Transport.http("http://127.0.0.1:8545").pipe(
 // Provides `Transport` and `Subscriptions`: programs that subscribe now run over HTTP.
 const HttpWithHeads = Layer.provideMerge(PolledHeads, Http);
 ```
+
+A `Subscriptions` you write by hand has two members.
+
+| Member | What to write |
+| --- | --- |
+| `subscribe` | the items, as a stream |
+| [`opened`](/reference/transport/#opened) | one `{ id, items }` each time the subscription is in place. Where a node answers `eth_subscribe`, emit it when it has answered, and again on each connection. Where nothing is taken by a node, as here, emit it once, at once. |
+
+`Block.watch` and `Ev.watch` read `opened`: they read the node when it emits, then take its
+`items`. [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/) writes both
+for a connection that pushes.
 
 The typed kinds decode what `subscribe` emits, so the items must have the wire shape of the
 kind: here a block, whose header fields `newHeads` keeps.

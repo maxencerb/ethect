@@ -2,9 +2,9 @@
  * Contracts from signatures and from a JSON ABI, in a program that emits its declarations.
  *
  * It imports `Abi` and `Fn`, and no other module of the library. Everything it exports is typed
- * by modules it does not import: a function, a call, an address, an event, an error. And no
- * type that computed a contract is left in what it exports: a parsed contract is written as its
- * functions, its events and its errors.
+ * by modules it does not import: a function, a call, an address, an event, an error, and the
+ * contract itself, which is a `Contract.Contract`. And no type that computed a contract is left
+ * in what it exports: a parsed contract is written as its functions, its events and its errors.
  */
 import { Abi, Fn } from "@ethect/core";
 import { Effect } from "effect";

@@ -110,29 +110,36 @@ When a subscription is issued again on a new connection, the node starts pushing
 moment. What it emitted while the connection was down is not replayed, and the stream does not
 mark the place.
 
-The transport marks it. [`connections`](/reference/transport/#subscriptions), on the
-`Subscriptions` service, emits an identifier each time a connection is established: the one
-that is open, at once, then each one that replaces it.
+The transport marks it. [`opened`](/reference/transport/#opened), on the `Subscriptions`
+service, says each time the node takes a subscription: when it answers `eth_subscribe` on the
+connection that is open, then on each one that replaces it.
 
 | You watch | To miss nothing |
 | --- | --- |
-| new blocks | use [`Block.watch`](/reference/block/): after a reconnection it reads the latest block and gives the blocks mined in between, in order, up to 256 of them |
-| anything else | read what you missed each time `connections` emits again, as below for logs |
+| new blocks | use [`Block.watch`](/reference/block/): on each connection it reads the latest block once the node has the subscription, and gives the blocks mined in between, in order, up to 256 of them |
+| events | use [`Ev.watch`](/reference/ev/watch/): on each connection it takes back the events a reorg replaced meanwhile, then reads the ones it missed |
+| anything else | read what you missed each time `opened` says the node took the subscription, as below |
 
-```ts {7-11}
+```ts {8-11}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
-/** Runs `catchUp` each time a connection replaces one that dropped. */
-const onReconnection = <A, E, R>(catchUp: Effect.Effect<A, E, R>) =>
+/** What a subscription pushes, with `catchUp` read first each time the node takes it. */
+const withCatchUp = <A, E, R>(params: ReadonlyArray<unknown>, catchUp: Effect.Effect<A, E, R>) =>
   Stream.unwrap(
-    Effect.map(Transport.Subscriptions, ({ connections }) =>
-      // the first one is the connection that is open: nothing was missed yet
-      connections.pipe(Stream.drop(1), Stream.mapEffect(() => catchUp)),
+    Effect.map(Transport.Subscriptions, ({ opened }) =>
+      opened(params).pipe(
+        // the node has the subscription: nothing happens between this read and what it pushes
+        Stream.switchMap(({ items }) => Stream.concat(Stream.fromEffect(catchUp), items)),
+      ),
     ),
   );
-// Stream<A, E | Transport.Error, R | Subscriptions>
+// Stream<unknown, E | Transport.Error, R | Subscriptions>
 ```
+
+The order is what matters. A connection is established before any subscription is taken on
+it, and a read made then can be followed by a block that is neither read nor pushed. The
+answer of the node to `eth_subscribe` is when it starts pushing: read after it.
 
 With a raw `newHeads` subscription, the stream itself shows the gap: block numbers stop being
 consecutive.
@@ -163,7 +170,7 @@ For logs, nothing in the stream tells you. Three ways to not miss any:
 | Approach | How |
 | --- | --- |
 | drive everything from blocks | watch the blocks, and for each new one read its logs with [`Eth.getLogs`](/rpc/eth/get-logs/) over the blocks since the last one you handled |
-| read the gap when the connection is replaced | each time `connections` emits again, read with `Eth.getLogs` from the last block you handled |
+| read the gap when the node takes the subscription again | each time `opened` emits, read with `Eth.getLogs` from the last block you handled. It is what [`Ev.subscription`](/reference/ev/source/#subscription) does. |
 | make the stream fail instead | give the transport a `reconnect` schedule that ends, catch the failure, read what you missed with `Eth.getLogs`, and start again |
 
 ```ts {9-16}

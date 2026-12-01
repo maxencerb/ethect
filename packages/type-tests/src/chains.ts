@@ -60,9 +60,19 @@ const caught = onBase.pipe(
 );
 expectType<Same<Effect.Error<typeof caught>, Read>>();
 
-// --- the reconnect signal ---------------------------------------------------------------------
-type Connections = Transport.Subscriptions["Service"]["connections"];
-expectType<Same<Connections, Stream.Stream<number, Failure>>>();
+// --- when the node took a subscription --------------------------------------------------------
+declare const subscriptions: Transport.Subscriptions["Service"];
+const opened = subscriptions.opened(["newHeads"]);
+expectType<Same<typeof opened, Stream.Stream<Transport.Opened, Failure>>>();
+// what a watcher writes: once the node has the subscription, a read, then what it pushes
+const watched = opened.pipe(
+  Stream.switchMap(({ id, items }) => Stream.concat(Stream.fromEffect(Eth.blockNumber()), items)),
+);
+expectType<Same<Stream.Success<typeof watched>, unknown>>();
+expectType<Same<Transport.Opened["id"], string>>();
+expectType<Same<Transport.Opened["items"], Stream.Stream<unknown, Failure>>>();
+// the two members a service written by hand gives
+expectType<Same<keyof Transport.Subscriptions["Service"], "subscribe" | "opened">>();
 
 // --- a chain is plain data --------------------------------------------------------------------
 const base: Chain.Chain = {

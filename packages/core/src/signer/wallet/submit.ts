@@ -20,6 +20,7 @@
  */
 import { Effect, Random } from "effect";
 import { set } from "../../internal/fields.ts";
+import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
@@ -45,10 +46,8 @@ const explained = {
   upgradeRejected: "The user refused the upgrade of the account that a batch needs",
 } as const;
 
+/** The rows an error code decides. A wallet that has no `wallet_sendCalls` is the one `unserved` tells. */
 const rows: Partial<Record<Code, keyof typeof explained>> = {
-  MethodNotFound: "atomic",
-  MethodNotSupported: "atomic",
-  UnsupportedMethod: "atomic",
   UnsupportedChainId: "atomic",
   BundleTooLarge: "atomic",
   AtomicityNotSupported: "atomic",
@@ -61,7 +60,8 @@ const unsupported = (reason: TxUnsupported["reason"], message: string) =>
 
 /** What a wallet refused a batch with. */
 const refused = (error: Method.Error): Failure => {
-  const reason = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
+  const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
+  const reason = unserved(error) ? "atomic" : row;
   return reason === undefined
     ? refusal("send the calls as one")(error)
     : unsupported(reason, `${explained[reason]}: ${error.message}`);

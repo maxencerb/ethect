@@ -9,13 +9,14 @@
  * ```
  */
 import { Effect, type Scope } from "effect";
+import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as WalletCapabilities from "../../rpc/shapes/wallet/WalletCapabilities.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { SignerError } from "../errors.ts";
 import type { Capabilities, Signer } from "../service.ts";
-import { failure, isMissing } from "./failures.ts";
+import { failure } from "./failures.ts";
 import { type Link, listen } from "./link.ts";
 
 const statuses: ReadonlyArray<unknown> = ["supported", "ready"];
@@ -46,7 +47,7 @@ export const make = (
       wallet(Wallet.getCapabilities(account, [chainId])).pipe(
         Effect.map((byChain) => ({ ...byChain[0], ...byChain[chainId] })),
         // a wallet without EIP-5792 has no capability
-        Effect.catchIf(isMissing, () => Effect.succeed({})),
+        Effect.catchIf(unserved, () => Effect.succeed({})),
         Effect.map((all) => ({ atomic: atomicOf(all), unattended: false, all })),
         Effect.mapError(failure(`say what it can do on chain ${chainId}`)),
       );

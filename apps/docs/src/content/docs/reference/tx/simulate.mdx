@@ -214,6 +214,7 @@ const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Addres
 | `gas` | `undefined` | a limit for each call |
 | A call that creates a contract | not run: `Tx.Unsupported` when you name the method | run |
 | After a call fails | nothing runs | the node runs the rest. The first failure is the one you get |
+| A call that fails without reverting, such as out of gas | `Tx.Reverted`, with no data | `Tx.Reverted`, with no data and a `cause`: what the node said of it |
 | A call that carries more ether than the sender has | `Tx.Reverted`, with no data | an `RpcError`: the node refuses the request |
 | Served by | every node tried but Rootstock | every node tried but Scroll, zkSync Era and Rootstock |
 
@@ -275,6 +276,11 @@ contracts take one from an account.
   executor returns, the node is taken as one that refuses overrides.
 - **A call that fails with no data is a revert with no data.** One that ran out of gas, for
   instance: `reason` is a `Revert.Unknown` whose `data` is `0x`.
+- **What the node said of such a call is its `cause`.** `eth_simulateV1` gives an error for
+  each call that failed. When that error is no revert, it is the `cause` of the failure, an
+  [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
+  `The call at index 1 reverted: Reverted without data (the node said: out of gas)`. The
+  executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.
 - **No call, no request.** `results` is empty.
@@ -285,6 +291,7 @@ contracts take one from an account.
 | --- | --- | --- |
 | [`Tx.Reverted`](/reference/tx/#failures) | an error the calls declare | a call reverted with it. `call` is its index, `receipts` is empty |
 | `Tx.Reverted` | [`Revert.Reason`](/reference/revert/), [`Revert.Panic`](/reference/revert/#panic-codes), [`Revert.Unknown`](/reference/revert/#what-is-unknown) | a call reverted with a message, a panic, or data no call declares |
+| `Tx.Reverted` | `Revert.Unknown`, with no data | a call failed without reverting: out of gas, an invalid opcode. With `"simulateV1"`, `cause` is what the node said |
 | [`Tx.Unsupported`](/reference/tx/#failures) | `"simulation"` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
 | `Tx.Unsupported` | `"simulation"` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
@@ -330,6 +337,7 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | `eth_call` with bytes that are not outcomes | it ignored the override: `eth_simulateV1` is tried |
 | `eth_simulateV1` with error `-32601`, `-32004` or `4200` | it does not serve the method |
 | a failed call in the outcomes | `Tx.Reverted`, with its data read as an error |
+| a failed call of `eth_simulateV1` whose `error` is no revert | `Tx.Reverted` with no data, and that error as its `cause` |
 | any other error | passed on as it is |
 
 The `gas` of `"simulateV1"` is what the node says each call used, and half as much again: a
