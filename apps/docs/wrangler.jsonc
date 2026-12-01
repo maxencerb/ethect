@@ -14,13 +14,13 @@
   // follows the workers.dev route and every production deploy would turn previews back off.
   "workers_dev": false,
   "preview_urls": true,
-  // The custom domain is not decided yet, so no route is declared: a deploy made today creates
-  // no DNS record and no certificate. Once the site URL in `site.mjs` is confirmed, uncomment
-  // this block with the same hostname. The route requires that domain's zone on the Cloudflare
-  // account; wrangler then creates the DNS record and the certificate on the next deploy.
+  // The custom domain is the one of the site URL in `site.mjs`. No route is declared yet: a
+  // deploy made today creates no DNS record and no certificate. Uncomment this block once that
+  // domain's zone is on the Cloudflare account; wrangler then creates the DNS record and the
+  // certificate on the next deploy.
   // "routes": [
   //   {
-  //     "pattern": "ethect.maxencerb.com",
+  //     "pattern": "ethect.dev",
   //     "custom_domain": true,
   //   },
   // ],

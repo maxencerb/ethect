@@ -1,7 +1,7 @@
 # ethect
 
 A [viem](https://viem.sh) alternative built on [Effect](https://effect.website), with a near
-zero-dependency state of mind.
+zero-dependency state of mind. The documentation is at [ethect.dev](https://ethect.dev).
 
 | Package                                      | What it is                                                                                                                                      |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |

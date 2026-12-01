@@ -83,19 +83,17 @@ the program needs to run. `Effect.runPromise` runs it and gives a `Promise` of i
 
 ## Documentation
 
-The documentation is a site, in
-[`apps/docs`](https://github.com/maxencerb/ethect/tree/main/apps/docs) of the repository: a
-guide per thing to do, a reference of every module, and a page per JSON-RPC method. From the
-repository, `vp run dev` serves it. Four pages to start with:
+The documentation is at [ethect.dev](https://ethect.dev): a guide per thing to do, a reference
+of every module, and a page per JSON-RPC method. Four pages to start with:
 
-- [Quick start](https://github.com/maxencerb/ethect/blob/main/apps/docs/src/content/docs/getting-started/quick-start.mdx):
-  read from a local node, then send it a transaction.
-- [Read and write a contract](https://github.com/maxencerb/ethect/blob/main/apps/docs/src/content/docs/guides/contracts.mdx):
-  the program above, a contract that is not a standard, and how to extend one.
-- [Coming from viem](https://github.com/maxencerb/ethect/blob/main/apps/docs/src/content/docs/getting-started/coming-from-viem.mdx):
-  each function you know, and its counterpart.
-- [Why ethect](https://github.com/maxencerb/ethect/blob/main/apps/docs/src/content/docs/getting-started/why-ethect.mdx):
-  what the package holds, and what it does not have.
+- [Quick start](https://ethect.dev/getting-started/quick-start/): read from a local node, then
+  send it a transaction.
+- [Read and write a contract](https://ethect.dev/guides/contracts/): the program above, a
+  contract that is not a standard, and how to extend one.
+- [Coming from viem](https://ethect.dev/getting-started/coming-from-viem/): each function you
+  know, and its counterpart.
+- [Why ethect](https://ethect.dev/getting-started/why-ethect/): what the package holds, and
+  what it does not have.
 
 ## Status
 

@@ -3,10 +3,10 @@
 // the hero, the header and the llms outputs all import from here.
 
 /**
- * Where the site is served. A placeholder until the domain is decided: change it here, and put
- * its hostname in the `routes` entry of `wrangler.jsonc` when the custom domain is set up.
+ * Where the site is served. Its hostname is also the one in the `routes` entry of
+ * `wrangler.jsonc`, which stays commented out until the custom domain is set up.
  */
-export const SITE_URL = "https://ethect.maxencerb.com";
+export const SITE_URL = "https://ethect.dev";
 
 /** The GitHub repository, as `packages/core/package.json` names it. */
 export const REPO_URL = "https://github.com/maxencerb/ethect";
