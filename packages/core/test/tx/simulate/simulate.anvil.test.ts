@@ -305,7 +305,8 @@ anvil("Tx.simulate", (it) => {
           from: alice,
           to: to!,
           data,
-          gas: gas![index]!,
+          // the method was named: the limits are a list, with nothing to check
+          gas: gas[index]!,
         });
         assert.strictEqual(receipt.status, "success", `call ${index}`);
       }

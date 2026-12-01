@@ -90,7 +90,8 @@ const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Addres
 ### A gas limit for each call
 
 A call that depends on one that is not mined cannot be estimated on its own. `"simulateV1"`
-measures each call as its own transaction, after the ones before it.
+measures each call as its own transaction, after the ones before it. With that method named,
+`gas` is a list and never `undefined`: there is nothing to check before reading it.
 
 ```ts {6-9}
 import { Effect } from "effect";
@@ -101,7 +102,7 @@ const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Add
   Tx.simulate([approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, user)], {
     from: user,
     method: "simulateV1",
-  }).pipe(Effect.map(({ gas }) => gas)); // two limits, one for each call
+  }).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
 ```
 
 ### One call
@@ -148,6 +149,11 @@ A `Tx.Simulation`:
 | `gas` | `ReadonlyArray<bigint> \| undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
 
 `E` is the errors the calls declare, all of them.
+
+| Called with | `gas` is |
+| --- | --- |
+| `method: "simulateV1"`, written in the call | `ReadonlyArray<bigint>`: the success is a `Tx.Simulation<Calls> & { gas: ReadonlyArray<bigint> }` |
+| `method: "override"`, no method, or one known only when the program runs | `ReadonlyArray<bigint> \| undefined` |
 
 ## Parameters
 

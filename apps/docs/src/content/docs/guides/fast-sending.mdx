@@ -107,7 +107,7 @@ type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigi
 
 /** Ahead of time: a gas limit for each call, the second measured after the first. */
 export const measure = (calls: Calls, me: Address.Address) =>
-  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas ?? []);
+  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas);
 
 /** When it matters: all are signed and sent, with nonces in a row. One request per call. */
 export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
