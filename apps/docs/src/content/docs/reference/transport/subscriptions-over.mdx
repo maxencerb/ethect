@@ -38,11 +38,13 @@ transport written this way.
 
 `Transport.Subscriptions["Service"]`
 
-The service itself, not a layer: an object with `subscribe(params)` and `connections`. Put it
-in the context your layer builds, next to `Transport`.
+The service itself, not a layer: an object with `subscribe(params)`, `opened(params)` and
+`connections`. Put it in the context your layer builds, next to `Transport`.
 
-Its [`connections`](/reference/transport/#subscriptions) is the stream you gave. Left out, it
-emits once: there is one connection.
+Its [`opened`](/reference/transport/#opened) says each time the node took a subscription: when
+it answers the `eth_subscribe` this sends through `request`. Its
+[`connections`](/reference/transport/#connections) is the stream you gave. Left out, it emits
+once: there is one connection.
 
 ## Parameters
 
@@ -116,8 +118,8 @@ const subscriptionsOf = (
 - **An id belongs to its connection.** No `eth_unsubscribe` is sent for a connection that
   `isLive` says is gone.
 - **A new connection takes over.** When `connections` emits, the subscription is issued again
-  there. What the node emitted in between is not replayed. The service passes `connections`
-  on, so that a program knows when to read what was missed.
+  there. What the node emitted in between is not replayed: `opened` says when the node took
+  the subscription there, which is when a program reads what was missed.
 - **`connections` failing fails every stream** with that error: use it when no connection
   will be made again.
 - **The answer must be a string.** Any other answer to `eth_subscribe` fails the stream with

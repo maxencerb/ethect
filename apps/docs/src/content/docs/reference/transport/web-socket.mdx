@@ -116,7 +116,7 @@ const WebSocket = Layer.unwrap(
 ```
 
 This holds for the failures of calls, of subscriptions and of
-[`connections`](/reference/transport/#subscriptions). The `message` of a socket failure never
+[`opened` and `connections`](/reference/transport/#subscriptions). The `message` of a socket failure never
 names the URL, secret or not.
 
 ### options (optional)
@@ -154,7 +154,7 @@ const WebSocket = Transport.webSocket("ws://127.0.0.1:8545", {
   `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
-  is not replayed: [`connections`](/reference/transport/#subscriptions) says when to read it.
+  is not replayed: [`opened`](/reference/transport/#opened) says when to read it.
 - **A secret URL is never written.** With a `Redacted` URL, no failure of the transport holds
   it: see [`url`](#url).
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error
