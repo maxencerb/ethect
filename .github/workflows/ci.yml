@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FOUNDRY_VERSION: v1.9.0 # pinned: the tests run against this anvil
+
+jobs:
+  # One job, in the order of `vp run ready`: each step needs what the one before it left
+  # (the docs gates and the type checkers read the built package).
+  ci:
+    name: Check → test → build → type checkers → docs gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # `changeset status --since` needs the history of the base branch
+      - uses: ./.github/actions/setup
+      # anvil for the tests, and forge for the one that compiles the contracts again
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: Format, lint and type check
+        run: vp check
+      # anvil and recorded exchanges, never the network
+      - name: Tests
+        run: vp run -r test
+      - name: Build the package, then the documentation site
+        run: vp run -r build
+      # the package, its tests and the fixtures of packages/type-tests, under each checker
+      - name: Type check under TypeScript 7, bun check and tsrs
+        run: vp run typecheck:checkers
+      - name: Documentation snippets type check
+        run: vp run @ethect/docs#check:snippets
+      - name: Documentation covers the public API
+        run: vp run @ethect/docs#check:coverage
+
+      # For information (continue-on-error): a pull request that changes no published code
+      # has no changeset, and that is right.
+      - name: Changeset present?
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
+        run: vp exec changeset status --since origin/main
+        continue-on-error: true

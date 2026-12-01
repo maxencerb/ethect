@@ -12,9 +12,14 @@
     "ready": "vp check && vp run -r test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "dev": "vp run @ethect/docs#dev",
-    "prepare": "vp config"
+    "prepare": "vp config",
+    "changeset": "changeset",
+    "changeset:version": "changeset version && vp install --lockfile-only",
+    "changeset:publish": "node packages/core/scripts/publish.ts"
   },
   "devDependencies": {
+    "@changesets/changelog-github": "catalog:",
+    "@changesets/cli": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
@@ -34,6 +39,8 @@
   },
   "catalog": {
     "@adraffy/ens-normalize": "^1.11.1",
+    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/cli": "^3.0.3",
     "@effect/platform-node": "4.1.7",
     "@effect/vitest": "4.1.7",
     "@noble/curves": "^2.4.0",
