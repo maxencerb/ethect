@@ -113,7 +113,8 @@ const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
 ### With the state of the chain
 
 The [state of the chain](/reference/call/state/) is a call like any other. Read here, the
-block number is the number of the block the balances are read at.
+block number comes from the `eth_call` that reads the balances: it is the number of their
+block, and there is no request before it.
 
 ```ts {6}
 import { Call, type Address } from "@ethect/core";
@@ -250,7 +251,9 @@ Call.all([a, b, c])
 | two or more, same options | one `eth_call` of `aggregate3` |
 | one | the `eth_call` of that call |
 | with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
-| with `Call.blockNumber` or `Call.baseFee`, at a tag | `eth_blockNumber` first, then the rest at that number |
+| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3` |
+| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
+| with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
 
 [`Call.batching`](/reference/call/batching/#under-the-hood) has the requests of a chain

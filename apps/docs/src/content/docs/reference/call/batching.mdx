@@ -142,7 +142,7 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 | with `batch: false` | alone, at once |
 | the same call as another of its group | with it: sent once, answered twice |
 | at another block, or on another chain ([`Transport.on`](/reference/transport/chains/)) | into another group |
-| [`Call.blockHash(n)`](/reference/call/state/#blockhash) | alone, at once |
+| [`Call.blockNumber` and its kind](/reference/call/state/) | into the group, as one more call of its `aggregate3` |
 | alone in its group when the window closes | as the request it would be without batching |
 
 - **Reads issued separately** wait for the window: they merge when they wait together. Two
@@ -198,8 +198,14 @@ Tried in order, and remembered for each transport.
   is not asked for. After, the group goes on for the others.
 - **The requests of a group that waited are spans with no parent.** They are no reader's own.
   The request of a `Call.all` is a child of its caller's span.
-- **The state of the chain joins.** [`Call.timestamp`, `Call.balance` and their
-  kind](/reference/call/state/) are calls to Multicall3 itself.
+- **The state of the chain joins.** [`Call.blockNumber`, `Call.baseFee` and their
+  kind](/reference/call/state/) are calls inside the `eth_call` of the group, most to
+  Multicall3 itself. So they are of the block the other reads ran at, with nothing asked
+  before and no block named.
+- **A group that reads the base fee offers a fee.** A node runs a call that offers none with
+  a base fee of zero. The `eth_call` has a `maxFeePerGas`, and a state override that gives
+  its sender, the zero address, the balance to pay it. Its other reads see `tx.gasprice` as
+  the base fee, and that balance at the zero address.
 
 ## Under the hood
 
@@ -231,8 +237,44 @@ tier 3
   → one request per call, at that number                     see Call.direct
 ```
 
-When a group needs the number of its block (it is cut, it holds `Call.blockNumber` or
-`Call.baseFee`, a piece of it is halved) and its block is a tag:
+A group that reads the state of the chain adds calls to its `aggregate3`, and nothing else:
+
+```text
+Call.blockNumber      { target: Multicall3, callData: getBlockNumber() }
+  on ArbOS            { target: ArbSys (0x…64), callData: arbBlockNumber() }
+Call.blockHash(n)     { target: 0x0000F908…2935, callData: n }     the contract of EIP-2935
+                      { target: Multicall3, callData: getBlockHash(n) }
+  on ArbOS            { target: ArbSys, callData: arbBlockHash(n) } in place of the second
+Call.baseFee          { target: Multicall3, callData: getBasefee() }
+                      and on the eth_call: maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0,
+                      with { [0x0000…0000]: { balance: 2^200 } } added to its state override
+every other value     its getter of Multicall3
+```
+
+What a group has to know of its node for that is asked once per transport:
+
+```text
+is the chain ArbOS?   beside the first group that reads a block number or a hash
+  → eth_getCode(ArbSys, "latest")
+    ← no code: not ArbOS
+    ← code: who is it?
+        → eth_call({ to: ArbSys, data: arbChainID(), gas: 100000 }, "latest")
+          ← the chain id: ArbOS. That one group is asked again, of ArbSys
+          ← anything else, or a revert: not ArbOS
+
+does a fee make the   before the first group that reads the base fee
+base fee true?
+  → eth_call({ to: Multicall3, data: aggregate3([getBasefee()]), maxFeePerGas, … }, block,
+             { [Multicall3]: { code }, [0x0000…0000]: { balance } })
+    ← a base fee: yes
+    ← the fee it offered (zkSync Era), or an error (no state override): no. The base fee is
+      then the node's
+        → eth_getBlockByNumber(block, false)                 its base fee, and its hash H
+        → the group at { blockHash: H }
+```
+
+When a group needs the number of its block (it is cut, or a piece of it is halved) and its
+block is a tag:
 
 ```text
 "latest"              → eth_blockNumber
