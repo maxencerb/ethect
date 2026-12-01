@@ -39,9 +39,9 @@ enough to render with, and not yet confirmed by the wallet.
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// `cookie` is the value of the cookie the app wrote with `Connection.toJson`.
-const App = (cookie: string | undefined) =>
-  Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
+// `cookies` is `document.cookie`, which the app wrote to with `Connection.toCookie`.
+const App = (cookies: string | undefined) =>
+  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
     Layer.provideMerge(Wallets.browser),
   );
 
@@ -53,21 +53,23 @@ const onLoad = Effect.gen(function* () {
 });
 ```
 
-See [`Connection.toJson`](/reference/connection/json/) for what is stored, and
+See [`Connection.toCookie`](/reference/connection/cookie/) for the cookie,
+[`Connection.toJson`](/reference/connection/json/) for what it holds, and
 [`Connection.reconnect`](/reference/connection/connect/#reconnect) for what confirms it.
 
 ### On a server
 
 The same layers with no wallet. The state of the cookie is the state, and nothing can sign.
 
-```ts {7-8}
+```ts {8-9}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 
-const Server = (cookie: string | undefined) =>
+// `cookies` is the `Cookie` header of the request, or `null` when it has none.
+const Server = (cookies: string | null) =>
   Signer.connected().pipe(
-    Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
+    Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
     Layer.provideMerge(Wallets.of([])),
     Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")),
     Layer.provide(FetchHttpClient.layer),
@@ -106,6 +108,7 @@ needs the [`Wallets`](/reference/wallets/) of the app, and building it cannot fa
 - **Default:** `{ status: "disconnected" }`
 
 What storage held, usually the result of
+[`Connection.fromCookie`](/reference/connection/cookie/#fromcookie) or of
 [`Connection.fromJson`](/reference/connection/json/#fromjson).
 
 | `initial` is | The connection starts as |
