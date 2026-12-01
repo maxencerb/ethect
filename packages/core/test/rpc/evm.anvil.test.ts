@@ -60,7 +60,10 @@ anvil("evm: time", (it) => {
   it.effect("moves the clock", () =>
     Effect.gen(function* () {
       const genesis = yield* timestamp;
-      assert.strictEqual(yield* Evm.increaseTime(3600n), 3600);
+      // The answer is the whole offset of the node's clock, in seconds, and not what was asked.
+      // Anvil reads the time twice as it starts, for its first block and then for its clock.
+      // When a second ends between the two, the clock starts one second behind: 3599.
+      assert.oneOf(yield* Evm.increaseTime(3600n), [3599, 3600]);
       yield* Evm.mine();
       assert.isTrue((yield* timestamp) >= genesis + 3600n);
 

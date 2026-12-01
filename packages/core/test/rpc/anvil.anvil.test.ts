@@ -233,7 +233,9 @@ anvil("anvil: time", (it) => {
       const installed = yield* Anvil.getLastBlockWallTime();
       assert.isAtLeast(installed, Number(genesis) * 1000);
 
-      assert.strictEqual(yield* Anvil.increaseTime(3600n), 3600);
+      // The whole offset of the node's clock: one second less when a second ended between the
+      // two times anvil read the time as it started, for its first block and for its clock.
+      assert.oneOf(yield* Anvil.increaseTime(3600n), [3599, 3600]);
       yield* Anvil.mine();
       assert.isTrue((yield* timestamp) >= genesis + 3600n);
       assert.isAtLeast(yield* Anvil.getLastBlockWallTime(), installed);

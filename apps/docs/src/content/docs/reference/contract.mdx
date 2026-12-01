@@ -1,6 +1,6 @@
 ---
 title: Contracts (Contract)
-description: The functions, events and errors of a contract under one name, and its functions bound to an address.
+description: The functions, events and errors of a contract under one name, its functions bound to an address, and the contract it makes with another.
 ---
 
 The functions, events and errors of a contract under one name. A contract at an address gives
@@ -53,14 +53,18 @@ const room = (address: Address.Address, user: Address.Address) => {
 | --- | --- | --- |
 | [`Contract.make(definitions)`](#make) | function | A contract from one record of functions, events and errors. |
 | [`contract.at(address)`](#at) | member | The functions of a contract at an address. |
-| `Contract.Contract<Fns, Evs, Errs>` | type | A contract: `fn`, `ev`, `err`, and `at(address)`. |
+| [`contract.extend(more)`](#extend) | member | The contract and another, in one. |
+| `Contract.Contract<Fns, Evs, Errs>` | type | A contract: `fn`, `ev`, `err`, `at(address)` and `extend(more)`. |
+| [`Contract.Extended<Base, More>`](#extend) | type | The contract that `base.extend(more)` gives. |
 | `Contract.Bound<Fns>` | type | The functions at an address. |
 | `Contract.Functions<D>` | type | The functions among definitions. |
 | `Contract.Events<D>` | type | The events among definitions. |
 | `Contract.Errors<D>` | type | The errors among definitions. |
 
 [`Abi.parse`](/reference/abi/parse/) and [`Abi.fromJson`](/reference/abi/from-json/) build the same contract
-from signatures and from a JSON ABI.
+from signatures and from a JSON ABI. [`Erc20`](/reference/standards/erc20/),
+[`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
+[`Erc4626`](/reference/standards/erc4626/) are built in.
 
 ## make
 
@@ -85,6 +89,7 @@ Vault.err.ExceededMaxDeposit; // the error class
 | `ev` | the event classes |
 | `err` | the error classes |
 | `at(address)` | the functions bound to an address |
+| `extend(more)` | the contract and another, in one |
 
 ### Parameters
 
@@ -187,6 +192,108 @@ const assets = onlyOn(1).pipe(Effect.andThen(vault.totalAssets()));
 answer. Under `Transport.on` it asks nothing. [Several chains](/guides/multi-chain/#say-the-chain)
 has the same lines in an app on two chains.
 
+## extend
+
+Gives the contract and another, in one: the functions, the events and the errors of both. The
+errors of both are failures of every function.
+
+```ts {13,19,21,22}
+import { Effect } from "effect";
+import { Abi, type Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const Fees = Abi.parse([
+  "function fee() view returns (uint96)",
+  "event FeeSet(uint96 fee)",
+  "error NotCurator(address caller)",
+]);
+
+// the vault, and what this one adds to it
+const FeeVault = Vault.extend(Fees);
+
+const read = (address: Address.Address, user: Address.Address) => {
+  const vault = FeeVault.at(address);
+  return Effect.all([
+    // a function of `Fees`, which also fails with the error of `Vault`
+    vault.fee(),
+    // a function of `Vault`, which also fails with the error of `Fees`
+    vault.maxDeposit(user),
+  ]).pipe(Effect.catchTag("NotCurator", (failure) => Effect.succeed(failure.caller)));
+};
+```
+
+`extend` takes a contract, and nothing else. Signatures go through
+[`Abi.parse`](/reference/abi/parse/) first, as above, and a JSON ABI through
+[`Abi.fromJson`](/reference/abi/from-json/). A [built-in contract](/reference/standards/erc20/#extend)
+has the same `extend`: `Erc20.extend(Abi.parse(["error …"]))`.
+
+### A name both declare
+
+The two contracts are merged by name. What `more` declares under a name takes the place of
+what the contract had under it.
+
+| Both declare | The result holds |
+| --- | --- |
+| a function, with the same signature | one function: the one of `more` |
+| a function of the same name, with other inputs | the one of `more`. The name is not overloaded |
+| an event of the same name | the one of `more`, whatever its fields |
+| an error of the same name | the one of `more`. A revert no longer decodes as the other |
+
+```ts {6-8,11-16,21}
+import { Abi, type Address } from "@ethect/core";
+
+const Token = Abi.parse(["function transfer(address to, uint256 value) returns (bool)"]);
+
+// the same name, another function: `transfer` takes three arguments, and only three
+const WithData = Token.extend(
+  Abi.parse(["function transfer(address to, uint256 value, bytes data)"]),
+);
+
+// to have both, declare both in one list: the name is then overloaded
+const Both = Token.extend(
+  Abi.parse([
+    "function transfer(address to, uint256 value) returns (bool)",
+    "function transfer(address to, uint256 value, bytes data)",
+  ]),
+);
+
+const calls = (token: Address.Address, to: Address.Address) => [
+  WithData.at(token).transfer(to, 1n, "0x"),
+  // @ts-expect-error the `transfer` of two arguments is not there any more
+  WithData.at(token).transfer(to, 1n),
+  Both.at(token).transfer(to, 1n),
+  Both.at(token).transfer(to, 1n, "0x"),
+  Both.at(token)["transfer(address,uint256,bytes)"](to, 1n, "0x"),
+];
+```
+
+- **Two functions of one name are an [overloaded name](/reference/abi/from-json/#overloads)
+  when one list declares both**, as `Abi.parse` and `Abi.fromJson` give it. `extend` does not
+  overload a name across the two contracts: a function does not say its signature in its
+  type, so the types could not tell the same function declared twice from two functions.
+- **A JSON ABI that declares a standard again extends it without doubles.**
+  `Erc4626.extend(Abi.fromJson(vaultAbi))` holds each function once: the one of the ABI.
+- **That is also how a function is corrected.** A token whose `transfer` returns nothing is
+  `Erc20.extend(Abi.parse(["function transfer(address to, uint256 value)"]))`.
+
+### Returns
+
+`Contract.Extended<Base, More>`
+
+A `Contract.Contract` of the functions, the events and the errors of both, with their literal
+types. `Contract.Extended<typeof Vault, typeof Fees>` names it. A module that exports `fn`,
+`ev` and `err` is a contract here: `Contract.Extended<typeof Erc20, typeof Fees>`.
+
+### Parameters
+
+#### more
+
+- **Type:** `Contract.Contract<Fns, Evs, Errs>`
+
+The contract to add: one that [`Contract.make`](#make), [`Abi.parse`](/reference/abi/parse/),
+[`Abi.fromJson`](/reference/abi/from-json/) or another `extend` gave, or a built-in one, such
+as `Erc20`.
+
 ## Behavior
 
 - **Nothing is encoded or sent.** A contract is definitions under a name. A call is built when
@@ -195,6 +302,9 @@ has the same lines in an app on two chains.
   event, any other class is an error, and an object is a function.
 - **Two functions of one name need two keys.** An overloaded name is one key for each
   definition.
+- **`extend` changes neither contract.** It gives a new one. A function that gains no error
+  is the same function: `Erc4626.fn.transfer` is `Erc20.fn.transfer`.
+- **`extend` never throws.** What is no contract adds nothing. The types refuse it.
 - **A parsed contract is a contract.** What [`Abi.parse`](/reference/abi/parse/) and
   [`Abi.fromJson`](/reference/abi/from-json/) return is a `Contract.Contract`: a function that
   takes a contract takes it. A name that several of its functions share is

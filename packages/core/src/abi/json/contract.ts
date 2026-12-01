@@ -5,9 +5,9 @@ import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import { definitionOf as errorOf } from "../../contract/internal/error.ts";
 import { definitionOf as eventOf } from "../../contract/internal/event.ts";
-import type * as Address from "../../primitives/Address.ts";
+import { make } from "../../contract/internal/contract.ts";
+import { overload } from "../../contract/internal/overload.ts";
 import type { Declared } from "./item.ts";
-import { overload } from "./overload.ts";
 import type { Overloaded } from "./types.ts";
 
 /** What a definition is known by. */
@@ -63,12 +63,9 @@ export const contractOf = (
   const errors = only("error").map(({ error }) => error);
   const events = only("event").map(({ event }) => event);
   const functions = only("function").map(({ define }) => define(errors));
-  const fn = sorted(functions, (one) => one, overload);
-  return {
-    fn,
-    ev: sorted(events, eventOf),
-    err: sorted(errors, errorOf),
-    at: (to: Address.Address) =>
-      Object.fromEntries(Object.entries(fn).map(([name, one]) => [name, one.at(to)])),
-  };
+  return make(
+    sorted(functions, (one) => one, overload),
+    sorted(events, eventOf),
+    sorted(errors, errorOf),
+  ) as never;
 };
