@@ -7,6 +7,7 @@ import * as TokenCode from "../fixtures/contracts/Token.ts";
 import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { anvil, everyTransport } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { eventually, quickly, sendNow } from "../tx/kit.ts";
@@ -117,6 +118,25 @@ everyTransport("guides/events", (it) => {
 });
 
 anvil("guides/events: the smaller examples", (it) => {
+  it.effect("under the hood: three requests come before the stream", () =>
+    Effect.gen(function* () {
+      const { vault } = yield* deposited;
+      const requests = Counting.make();
+      yield* Effect.forkScoped(program(vault).pipe(logged().provide, requests.provide));
+      // the stream has begun once its filter is made
+      yield* eventually(() => requests.count("eth_newFilter") === 1);
+      const methods = requests.requests.map((request) => request.method);
+      // The transaction of the last deposit is in a block: its receipt, and no head. What
+      // comes after is the stream's.
+      assert.deepStrictEqual(methods.slice(0, 3), [
+        "eth_blockNumber",
+        "eth_getLogs",
+        "eth_getTransactionReceipt",
+      ]);
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 1);
+    }),
+  );
+
   it.effect("past deposits matched on an indexed field, with a list of values", () =>
     Effect.gen(function* () {
       const { alice, vault } = yield* deposited;

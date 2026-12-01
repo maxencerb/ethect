@@ -4,6 +4,12 @@ import { type Address, type Hex } from "../../src/index.ts";
 /** Where Multicall3 is, on every chain that has it. */
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address.Address;
 
+/** ArbSys: the precompile of an ArbOS chain. */
+export const ARBSYS = "0x0000000000000000000000000000000000000064" as Address.Address;
+
+/** The contract of EIP-2935: the hashes of the last 8,191 blocks. */
+export const HISTORY = "0x0000f90827f1c53a10cb7a02335b175320002935" as Address.Address;
+
 /** `aggregate3((address,bool,bytes)[])` */
 export const AGGREGATE3 = "0x82ad56cb";
 
@@ -16,8 +22,12 @@ export interface Sent {
   readonly block: unknown;
   /** The targets of the calls of the aggregate, when the request is one: viem reads its calldata. */
   readonly calls: ReadonlyArray<string> | undefined;
-  /** Whether the request carried a state override. */
+  /** Whether the request placed code at the address it calls, with a state override. */
   readonly placed: boolean;
+  /** The fee the call offers, when it offers one: a call that reads the base fee does. */
+  readonly fee: string | undefined;
+  /** The accounts whose balance a state override sets: who pays that fee. */
+  readonly funded: ReadonlyArray<string>;
 }
 
 /** The calls of an aggregate, as viem reads its calldata. */
@@ -35,17 +45,23 @@ export const callsOf = (node: {
   node.requests
     .filter(({ method }) => method === "eth_call")
     .map(({ params }) => {
-      const [request, block, override] = params as readonly [
-        { readonly to: Address.Address; readonly data: Hex.Hex },
+      const [request, block, given] = params as readonly [
+        { readonly to: Address.Address; readonly data: Hex.Hex; readonly maxFeePerGas?: string },
         unknown,
-        unknown,
+        (
+          | { readonly [address: string]: { readonly code?: string; readonly balance?: string } }
+          | undefined
+        ),
       ];
+      const override = given ?? {};
       return {
         to: request.to,
         block,
         calls: request.data.startsWith(AGGREGATE3)
           ? aggregated(request.data).map(({ target }) => target.toLowerCase())
           : undefined,
-        placed: override !== undefined,
+        placed: override[request.to]?.code !== undefined,
+        fee: request.maxFeePerGas,
+        funded: Object.keys(override).filter((address) => override[address]?.balance !== undefined),
       };
     });

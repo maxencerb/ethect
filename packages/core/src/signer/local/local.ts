@@ -63,6 +63,27 @@ const onChain = (chainId: number) =>
         ),
   );
 
+/**
+ * What a transaction went out with, as the fields that would send it again:
+ * the nonce it took, its gas, its fees, and the access list or the type that
+ * were set. A field it does not have is left out.
+ */
+const sentWith = (
+  { gas, maxFeePerGas, maxPriorityFeePerGas, gasPrice, accessList, type }: Prepared,
+  nonce: number,
+): Tx.Fields =>
+  Object.fromEntries(
+    Object.entries({
+      nonce,
+      gas,
+      maxFeePerGas,
+      maxPriorityFeePerGas,
+      gasPrice,
+      accessList,
+      type,
+    }).filter(([, value]) => value !== undefined),
+  );
+
 /** The service of `account`, which hands out its nonces with `options.nonces`. */
 export const service = (
   account: Account,
@@ -200,6 +221,8 @@ export const service = (
           _tag: "Transactions",
           hashes: [...hashes],
           nonces: [...used],
+          // what each one went out with: enough to send another one in its place
+          fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
           from,
           chainId,
         });

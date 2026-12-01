@@ -87,17 +87,23 @@ const methods = (counting: ReturnType<typeof Counting.make>) =>
   counting.requests.map((request) => request.method);
 
 anvil("guides/reading", (it) => {
-  it.effect("twenty balances and their block: the number is asked, then one eth_call", () =>
+  it.effect("twenty balances and their block: one eth_call", () =>
     Effect.gen(function* () {
       const tokens = yield* twenty;
       const counting = Counting.make();
-      const { block, balances } = yield* portfolio(tokens, user).pipe(counting.provide);
-      assert.strictEqual(block, yield* Eth.blockNumber());
-      assert.deepStrictEqual(
-        balances,
-        tokens.map((_, index) => BigInt(index + 1)),
-      );
-      assert.deepStrictEqual(methods(counting), ["eth_blockNumber", "eth_call"]);
+      yield* Effect.gen(function* () {
+        const { block, balances } = yield* portfolio(tokens, user);
+        assert.strictEqual(block, yield* Eth.blockNumber());
+        assert.deepStrictEqual(
+          balances,
+          tokens.map((_, index) => BigInt(index + 1)),
+        );
+        // Beside the first group of a node, once: whether its chain is ArbOS.
+        assert.sameMembers(methods(counting), ["eth_call", "eth_getCode", "eth_blockNumber"]);
+        const asked = counting.requests.length;
+        yield* portfolio(tokens, user);
+        assert.deepStrictEqual(methods(counting).slice(asked), ["eth_call"]);
+      }).pipe(counting.provide);
     }),
   );
 

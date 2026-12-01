@@ -17,6 +17,7 @@ import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
+import { TxReverted } from "../errors.ts";
 
 /** A revert nothing is known of. */
 const unknown = () => Err.decode([], "0x");
@@ -42,3 +43,21 @@ export const reasonOf = (
     ),
     Effect.catch(() => Effect.succeed(unknown())),
   );
+
+/**
+ * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
+ * receipt that is given is always of a transaction that succeeded. Which call it was is said
+ * when the transactions are one per call, in order.
+ */
+export const succeeded = (
+  receipts: ReadonlyArray<Receipt.Receipt>,
+  errors: Constructors,
+  perCall: boolean,
+): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =>
+  Effect.gen(function* () {
+    const call = receipts.findIndex((receipt) => receipt.status === "reverted");
+    const reverted = receipts[call];
+    if (reverted === undefined) return receipts;
+    const reason = yield* reasonOf(reverted, errors);
+    return yield* new TxReverted({ reason, receipts, ...(perCall && { call }) });
+  });

@@ -9,6 +9,17 @@ export interface Memory {
   absentUntil: bigint | undefined;
   /** Whether the node takes a state override. Not known until one was sent. */
   overrides: boolean | undefined;
+  /**
+   * Whether the chain is ArbOS: there a contract sees the number of an L1 block,
+   * and ArbSys says the number of its own. Not known until the node was asked.
+   */
+  arbos: boolean | undefined;
+  /**
+   * Whether a call that offers a fee sees the true base fee. A node that
+   * refuses the override that pays for it does not, nor one that answers the
+   * fee it was offered. Not known until the node was asked.
+   */
+  paid: boolean | undefined;
 }
 
 /** A block above every numbered one: the head of the chain, whatever its number. */
@@ -18,6 +29,8 @@ const HEAD = 2n ** 256n;
 export const make = (deployed: boolean): Memory => ({
   absentUntil: deployed ? undefined : HEAD,
   overrides: undefined,
+  arbos: undefined,
+  paid: undefined,
 });
 
 /** How high a block is, where its name says it. A tag is the head, and a hash says nothing. */

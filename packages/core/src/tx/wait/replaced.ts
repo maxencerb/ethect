@@ -47,12 +47,18 @@ export const sentBy = ({
   carries: `${to ?? ""}:${input}:${value}`,
 });
 
+/** What a node knows of a transaction: who sent it, and whether it is in a block. */
+export interface Known {
+  readonly sent: Required<Sent>;
+  readonly mined: boolean;
+}
+
 /** `eth_getTransactionByHash`. None when the node does not know the transaction. */
-export const sentOf = (
-  hash: Hash.Hash,
-): Effect.Effect<Required<Sent> | undefined, Error, Transport> =>
+export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error, Transport> =>
   Effect.map(ask(getTransactionByHash(hash)), (transaction) =>
-    transaction === null ? undefined : sentBy(transaction),
+    transaction === null
+      ? undefined
+      : { sent: sentBy(transaction), mined: transaction.blockNumber !== null },
   );
 
 /**

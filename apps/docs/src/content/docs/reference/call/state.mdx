@@ -1,11 +1,11 @@
 ---
 title: Call.blockNumber
-description: The state of the chain, as calls. Call.blockNumber, Call.timestamp, Call.chainId, Call.baseFee, Call.gasLimit, Call.balance and Call.blockHash are read like any call, alone or beside others at the same block.
+description: The state of the chain, as calls. Call.blockNumber, Call.timestamp, Call.chainId, Call.baseFee, Call.gasLimit, Call.balance and Call.blockHash are read like any call. Beside others, they are read inside the same eth_call, so they are of the same block.
 ---
 
 The state of the chain, as calls. `Call.blockNumber`, `Call.timestamp`, `Call.chainId`,
-`Call.baseFee`, `Call.gasLimit`, `Call.balance` and `Call.blockHash` are read like any call:
-alone, or beside others at the same block.
+`Call.baseFee`, `Call.gasLimit`, `Call.balance` and `Call.blockHash` are read like any call.
+Beside others, they are read inside the same `eth_call`, so they are of the same block.
 
 ## Usage
 
@@ -25,7 +25,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const program = Effect.gen(function* () {
   // alone: the plain method, here eth_blockNumber
   const head = yield* Call.blockNumber;
-  // beside others: the ether, the tokens and the time are of one block, and `block` is its number
+  // beside others: one eth_call. The ether, the tokens, the time and `block` are of one block
   const position = yield* Call.all({
     block: Call.blockNumber,
     time: Call.timestamp,
@@ -59,25 +59,31 @@ const then = (user: Address.Address) => [
 
 ## The seven calls
 
-| Call | Gives | Read alone | Read beside others |
+| Call | Gives | Read alone | Read beside others, inside their `eth_call` |
 | --- | --- | --- | --- |
-| [`Call.blockNumber`](#blocknumber) | `bigint` | `eth_blockNumber` | the number the node gives the block of the group |
+| [`Call.blockNumber`](#blocknumber) | `bigint` | `eth_blockNumber` | Multicall3's `getBlockNumber()`. On ArbOS, `ArbSys.arbBlockNumber()` |
 | [`Call.timestamp`](#timestamp) | `bigint`, in seconds | the header of the block | Multicall3's `getCurrentBlockTimestamp()` |
 | [`Call.chainId`](#chainid) | `number` | `eth_chainId`, once per transport | Multicall3's `getChainId()` |
-| [`Call.baseFee`](#basefee) | `bigint`, in wei per gas | the header of the block | the header of the block of the group |
+| [`Call.baseFee`](#basefee) | `bigint`, in wei per gas | the header of the block | Multicall3's `getBasefee()`, in a call that offers a fee |
 | [`Call.gasLimit`](#gaslimit) | `bigint` | the header of the block | Multicall3's `getCurrentBlockGasLimit()` |
 | [`Call.balance(account)`](#balance) | `bigint`, in wei | `eth_getBalance` | Multicall3's `getEthBalance(account)` |
-| [`Call.blockHash(block)`](#blockhash) | `Hash.Hash` | the header of that block | the same request: it joins no group |
+| [`Call.blockHash(block)`](#blockhash) | `Hash.Hash` | the header of that block | the contract of EIP-2935, then Multicall3's `getBlockHash(block)` |
 
 "Beside others" is a [`Call.all`](/reference/call/all/), or reads issued separately that
-[merged](/reference/call/batching/#what-joins-a-group). The answer is the same both ways. What
-changes is the request, and that the reads of a group are all of one block.
+[merged](/reference/call/batching/#what-joins-a-group).
+
+- **Beside others, a value comes from the execution that reads the rest.** It is of their
+  block by construction: nothing is asked before the call, and no block is named to it.
+- **Alone, it is the plain method**: one lighter request, for the same value.
+- **Two values can need the node**, each on few nodes, and each says so in its first lines
+  below: [the base fee](#basefee) and [the hash of an old block](#blockhash).
 
 ## Under an override
 
 Only a contract sees a `stateOverride` or a `blockOverride`. A state call read with one is
-therefore an `eth_call` to its getter of Multicall3, with the override, and not the plain
-method.
+therefore asked of a contract, with the override, and not of the plain method. It is the
+contract a group asks, so the value is the one a group gives and the node gives, as the
+override leaves it.
 
 ```ts {6}
 import { Call, type Address } from "@ethect/core";
@@ -89,15 +95,15 @@ const funded = (user: Address.Address) =>
   });
 ```
 
-The answer is then what a contract sees, which is not always what the node says:
-
-| Call | Under an override |
+| Call | Under an override, asked of |
 | --- | --- |
-| `Call.balance`, `Call.timestamp`, `Call.gasLimit`, `Call.chainId` | as the override makes them |
-| `Call.blockNumber` | the number a contract sees. On Arbitrum, the number of an L1 block |
-| `Call.baseFee` | the base fee a contract sees inside an `eth_call`: zero on most nodes |
-| `Call.blockHash(block)` | `blockhash(block)`: 32 zero bytes beyond the last 256 blocks |
+| `Call.balance`, `Call.timestamp`, `Call.gasLimit`, `Call.chainId` | its getter of Multicall3 |
+| `Call.blockNumber` | Multicall3's getter, and ArbSys on ArbOS. Also at a block named by its number, when the override is of the block: a contract may then see another |
+| `Call.baseFee` | Multicall3's getter, in a call that offers a fee. The same override pays for it |
+| `Call.blockHash(block)` | the contract of EIP-2935 and `blockhash`, or ArbSys on ArbOS. A block neither holds is the node's |
 
+- **Each call is a request of its own that carries the override**: one for most, two for a
+  hash.
 - **The getter needs Multicall3 at that block.** Where it is not deployed, the read fails with
   an [`AbiError`](/reference/errors/abi-error/): it returned no data.
 - **`from` and `gas` alone change nothing of the chain.** A read with only those keeps the
@@ -107,25 +113,33 @@ The answer is then what a contract sees, which is not always what the node says:
 
 `Call.View<bigint>`
 
-The number of the block the read is at. At a block named by its number it is that number, and
-nothing is asked.
-
-In a group at a tag such as `"latest"`, the node is asked the number first, and the rest of
-the group is read at that number. So the number is the one the node knows the block by, also
-on a chain where a contract sees another one: on Arbitrum, `block.number` is the number of an
-L1 block.
+The number of the block the read is at. Beside others it is read inside their `eth_call`: it is
+the number of the block those reads ran at, and there is no request before it.
 
 ```ts {7}
 import { Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 
-// a balance, and the block to read the next ones from
+// a balance, and the block to read the next ones from: one eth_call
 const snapshot = (user: Address.Address) =>
   Effect.map(
     Call.all([Call.blockNumber, Call.balance(user)]),
     ([block, ether]) => ({ block, ether }),
   );
 ```
+
+- **It is the number the node knows the block by.** On most chains that is what a contract
+  sees, and Multicall3 is asked. On ArbOS, the system of Arbitrum One and of the chains built
+  with it, a contract sees the number of an L1 block: there, ArbSys is asked, which says the
+  number of its own.
+- **Whether a chain is ArbOS is asked once per node**, with an `eth_getCode` that leaves
+  beside the first group, not before it. On ArbOS, that first group is asked a second time.
+- **Only an answer of the node counts.** While the node does not say whether there is code
+  where ArbSys is, the read fails with why, and the node is asked again the next time: a
+  number that could be the one of another chain is not given.
+- **At a block named by its number, it is that number**, and nothing is asked.
+- **A chain that is neither**, where a contract sees another number than the node gives and
+  that has no ArbSys, gets what a contract sees. None is known to this library.
 
 ## timestamp
 
@@ -147,8 +161,26 @@ once per transport, and not at all under [`Transport.on`](/reference/transport/c
 The base fee of the block, in wei per gas. On a chain that has none, the read fails with a
 [`Revert.Unknown`](/reference/revert/#what-is-unknown) that has no data.
 
-It is always read from the header of the block, also in a group. A contract cannot say it
-there: inside an `eth_call`, nodes run with a base fee of zero.
+**On two kinds of node it is a second request**, because the call cannot be made to see it:
+a node that refuses state overrides, and zkSync Era, which answers the fee a call offers in
+place of the base fee. There the header of the block is read first, and the group is read at
+the hash of that block, so the fee and the reads are of one block whatever happens to the
+chain in between.
+
+Everywhere else it is read inside the call:
+
+- **A call that offers no fee is run with a base fee of zero** by most clients: Geth, reth,
+  Nethermind, Nitro and those built on them. So a group that reads the base fee offers one:
+  `maxFeePerGas` of 2^64 - 1 wei, and no tip. The node then runs it with the base fee of the
+  block.
+- **A fee has to be paid from a balance.** The same `eth_call` sets one for its sender, the
+  zero address, with a state override. Nothing is spent: it is a call.
+- **What the other reads of that group see changes in two places.** `tx.gasprice` is the base
+  fee, where it is zero in a call that offers nothing. And the ether of the zero address is
+  the balance that was set: a group that reads `Call.balance` of the zero address beside
+  `Call.baseFee` gets that balance.
+- **Whether a node can be asked this way is asked once**, with one small `eth_call`, before
+  the first group that reads the base fee.
 
 ## gasLimit
 
@@ -162,14 +194,28 @@ The gas limit of the block.
 
 The ether `account` holds, in wei.
 
+One account is not what it holds on the chain in one case: the zero address, in a group that
+also reads [`Call.baseFee`](#basefee). That group's call is paid from a balance set at that
+address, and that balance is what it reads there.
+
 ## blockHash
 
 `(block: bigint) => Call.View<Hash.Hash>`
 
 The hash of the block of that number. For a block the node does not have, 32 zero bytes.
 
-It is asked of the node in every case, and joins no group: the hash of a block does not depend
-on the block it is asked at, and a contract only sees the last 256.
+**For a block the chain no longer holds, it is a second request**, `eth_getBlockByNumber`,
+because no contract can say it. A block that old does not change.
+
+What a chain holds, and so what is read inside the call:
+
+| Chain | Blocks a contract can give the hash of |
+| --- | --- |
+| with the contract of EIP-2935: Ethereum since Prague, and most chains that follow it | the last 8,191 |
+| without it | the last 256, with `blockhash` |
+| ArbOS | the last 8,191, and the last 256 from ArbSys. `blockhash` knows none of its blocks |
+
+The block of the call itself has no hash yet inside the call: asked for, it is the node's too.
 
 ## Behavior
 
@@ -177,12 +223,11 @@ on the block it is asked at, and a contract only sees the last 256.
   That is what [`Call.encode`](/reference/call/encode/) and [`Call.key`](/reference/call/key/)
   say of it. The request says which state it reads, so a [reader](/reference/call/reader/)
   that sends it alone asks the node directly: no Multicall3 is needed to read one.
-- **In a group, a getter answers when it says what the node says.** The time, the chain id,
-  the gas limit and a balance do. The block number and the base fee do not on every node or
-  chain, so the node is asked for them, at the block of the group.
-- **A group that holds `Call.blockNumber` or `Call.baseFee` at a tag is two round trips**: the
-  number of the block, then the group at that number. At a block named by its number it is
-  one.
+- **The same value alone and in a group.** Alone, the node says it. In a group, a contract
+  says it, asked in the way that makes it say what the node says: checked on Geth, reth,
+  Nethermind, Arbitrum Nitro, the OP Stack, Polygon, Scroll, BSC, zkSync Era and Rootstock.
+- **A group is one request.** Its values are read where its other reads are, so nothing ties
+  two requests together, and nothing can come between them.
 - **They take the options of a read.** With `from`, `gas` or an override, a read does not
   join a group. With an override it is asked of the getter, so that the override
   [applies](#under-an-override).
@@ -213,23 +258,72 @@ Call.balance(a)       → eth_getBalance(a, block)
 Call.blockHash(n)     → eth_getBlockByNumber(n, false)
 ```
 
-With a `stateOverride` or a `blockOverride`, each is the call of its getter:
+With a `stateOverride` or a `blockOverride`, each is asked of the contract a group asks, in
+requests of its own:
 
 ```text
 Call.read(Call.balance(a), { stateOverride })
   → eth_call({ to: Multicall3, data: getEthBalance(a) }, block, stateOverride)
+
+Call.read(Call.blockNumber, { stateOverride })
+  → eth_call({ to: Multicall3, data: getBlockNumber() }, block, stateOverride)
+  on ArbOS
+  → eth_call({ to: ArbSys, data: arbBlockNumber() }, block, stateOverride)
+
+Call.read(Call.baseFee, { stateOverride })
+  → eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1,
+               maxPriorityFeePerGas: 0 }, block,
+             { …stateOverride, [the sender]: { balance: 2^200 } })
+
+Call.read(Call.blockHash(n), { stateOverride })
+  → eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)
+  → eth_call({ to: Multicall3, data: getBlockHash(n) }, block, stateOverride)
+    neither holds it  → eth_getBlockByNumber(n, false)
 ```
 
-In a group at `"latest"`, with Multicall3 deployed:
+In a group, each is one more call of the `aggregate3` that carries the reads:
 
 ```text
-Call.all([Call.timestamp, Call.balance(a), token.balanceOf(a)])
+Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), token.balanceOf(a)])
   → eth_call({ to: Multicall3, data: aggregate3([
-      getCurrentBlockTimestamp(), getEthBalance(a), balanceOf(a) ]) }, "latest")
+      getBlockNumber(), getCurrentBlockTimestamp(), getEthBalance(a), balanceOf(a) ]) }, "latest")
 
-Call.all([Call.blockNumber, Call.baseFee, Call.balance(a), token.balanceOf(a)])
-  → eth_blockNumber                                              the number N of the block
+on ArbOS, the first call is
+      { target: ArbSys, callData: arbBlockNumber() }
+
+Call.all([Call.baseFee, token.balanceOf(a)])
+  → eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]),
+               maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest",
+             { [0x0000…0000]: { balance: 2^200 } })
+
+Call.all([Call.blockHash(n), token.balanceOf(a)])
   → eth_call({ to: Multicall3, data: aggregate3([
-      getEthBalance(a), balanceOf(a) ]) }, N)                    together with
-  → eth_getBlockByNumber(N, false)                               the base fee
+      { target: 0x0000F908…2935, callData: n },   the contract of EIP-2935
+      getBlockHash(n),                             on ArbOS: ArbSys.arbBlockHash(n)
+      balanceOf(a) ]) }, "latest")
+    neither holds it  → eth_getBlockByNumber(n, false)
+```
+
+Where the base fee is the node's:
+
+```text
+Call.all([Call.baseFee, token.balanceOf(a)])
+  → eth_getBlockByNumber("latest", false)                    its base fee, and its hash H
+  → eth_call({ to: token, data: balanceOf(a) }, { blockHash: H })
+```
+
+What a group has to know of its node is asked once, and kept with the transport:
+
+```text
+is the chain ArbOS?        asked beside the first group that reads a block number or a hash
+  → eth_getCode(ArbSys, "latest")
+    no code: no. Code:
+      → eth_call({ to: ArbSys, data: arbChainID(), gas: 100000 }, "latest")
+        the chain id: yes. Anything else, or a revert: no
+
+does a fee make the base    asked before the first group that reads the base fee
+fee true?
+  → eth_call({ to: Multicall3, data: aggregate3([ getBasefee() ]), maxFeePerGas, … }, block,
+             { [Multicall3]: { code }, [0x0000…0000]: { balance } })
+    the fee it offered, or an error: no. Anything else: yes
 ```

@@ -115,7 +115,7 @@ Without `concurrency`, `Effect.forEach` and `Effect.all` run one step after the 
 | with `from`, `gas` or a state override | alone |
 | with `batch: false` | alone |
 | at another block, or on another chain | with the reads of that block and that chain |
-| `Call.blockNumber`, `Call.baseFee` | to the node itself, before the others. They are never asked of Multicall3 |
+| `Call.blockNumber`, `Call.baseFee` and the other values of the chain | with the others, inside their `eth_call`: they are of its block |
 | twice the same call | once: both places get the answer |
 
 The merged request is one `eth_call` to Multicall3. So inside it, the contract you read sees
@@ -165,16 +165,17 @@ Reads that merged on their own already behave this way: each fails alone.
 
 ## Under the hood
 
-The portfolio is two requests, for twenty tokens as for five hundred.
+The portfolio is one request, for twenty tokens as for five hundred.
 
 ```text
 Call.all([Call.blockNumber, balanceOf × 20])
 
-eth_blockNumber                                              the number N of the latest block
-eth_call({ to: Multicall3, data: aggregate3([…]) }, N)       the twenty balances, at block N
+eth_call({ to: Multicall3, data: aggregate3([getBlockNumber(), balanceOf × 20]) }, "latest")
 ```
 
-- **Without `Call.blockNumber` it is one request**, an `eth_call` at `"latest"`.
+- **The block number is read inside the call**, so it is the number of the block the balances
+  are of. Nothing is asked before, and one question beside the first request of a node:
+  whether its chain is [ArbOS](/reference/call/state/#blocknumber).
 - **A chain without Multicall3 needs nothing from you.** Its code is placed at its address for
   the length of the request, with a state override.
 - **More than a thousand calls are cut in pieces**, each one `eth_call`, all at one block.
