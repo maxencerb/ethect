@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       # anvil for the tests, and forge for the one that compiles the contracts again
-      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+      - uses: ./.github/actions/foundry
         with:
           version: ${{ env.FOUNDRY_VERSION }}
       # Half of the test files, against anvil and recorded exchanges, never the network. One
