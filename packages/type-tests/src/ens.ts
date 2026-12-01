@@ -1,0 +1,78 @@
+/** The names, as an application reads them: from the entry point of their own. */
+import { type Address, type RpcError, Transport, type TransportError } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
+import { expectType, type Same } from "./assert.js";
+
+declare const user: Address.Address;
+
+type Failure = Ens.Error | RpcError.RpcError | TransportError.TransportError;
+type Lookup<A> = Effect.Effect<Option.Option<A>, Failure, Ens.Ens>;
+
+// --- the layer: a transport of its own, and a client for gateways and metadata ---
+expectType<
+  Same<
+    ReturnType<typeof Ens.layer>,
+    Layer.Layer<Ens.Ens, never, Transport.Transport | HttpClient.HttpClient>
+  >
+>();
+
+export const Names = Ens.layer({
+  gateways: { ipfs: "https://ipfs.example", arweave: "https://arweave.example" },
+}).pipe(
+  Layer.provide(Transport.http("https://mainnet.example")),
+  Layer.provide(FetchHttpClient.layer),
+);
+expectType<Same<typeof Names, Layer.Layer<Ens.Ens>>>();
+
+// another chain's resolver, or a test's
+export const elsewhere = Ens.layer({ resolver: user });
+
+// --- the lookups: an option, and failures that are values ---
+expectType<Same<ReturnType<typeof Ens.address>, Lookup<Address.Address>>>();
+expectType<Same<ReturnType<typeof Ens.name>, Lookup<string>>>();
+expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();
+expectType<Same<ReturnType<typeof Ens.avatar>, Lookup<string>>>();
+
+export const onBase = Ens.address("jesse.base.eth", { chainId: 8453 });
+export const primaryOnBase = Ens.name(user, { chainId: 8453 });
+
+// @ts-expect-error a name is not an address: `Ens.name` takes what `Ens.address` gives
+Ens.name("vitalik.eth");
+// @ts-expect-error the chain is asked for by its id: no coin type is written
+Ens.address("vitalik.eth", { coinType: 60 });
+// @ts-expect-error a chain id is a number
+Ens.name(user, { chainId: 8453n });
+// @ts-expect-error the gateways are for IPFS and Arweave
+Ens.layer({ gateways: { swarm: "https://swarm.example" } });
+
+// A form that takes a name or an address: no answer is not a failure.
+export const recipient = (typed: string) =>
+  Ens.address(typed).pipe(
+    Effect.map(Option.match({ onNone: () => "no address" as const, onSome: (address) => address })),
+    Effect.catchTag("EnsError", (error) =>
+      Effect.succeed(
+        error.reason === "InvalidName" ? ("not a name" as const) : ("try again" as const),
+      ),
+    ),
+  );
+expectType<
+  Same<
+    ReturnType<typeof recipient>,
+    Effect.Effect<
+      Address.Address | "no address" | "not a name" | "try again",
+      RpcError.RpcError | TransportError.TransportError,
+      Ens.Ens
+    >
+  >
+>();
+
+// The service is what a test or another naming system provides.
+export const fixed = Layer.succeed(Ens.Ens)({
+  address: () => Effect.succeed(Option.some(user)),
+  name: () => Effect.succeed(Option.some("vitalik.eth")),
+  text: () => Effect.succeedNone,
+  avatar: () => Effect.succeedNone,
+});
+expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();

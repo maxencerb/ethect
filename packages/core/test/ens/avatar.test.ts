@@ -1,0 +1,311 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Option } from "effect";
+import { afterEach, vi } from "vite-plus/test";
+import { createPublicClient, custom, encodeAbiParameters, RpcRequestError } from "viem";
+import { parseAvatarRecord } from "viem/ens";
+import type { Address, Call } from "../../src/index.ts";
+import { Ens } from "../../src/ens.ts";
+import * as FakeHttp from "./fakeHttp.ts";
+import * as Names from "./names.ts";
+
+const text = (value: string) => encodeAbiParameters([{ type: "string" }], [value]);
+
+/** A name with an avatar record, and what stands behind the record when it names a token. */
+interface Scenario {
+  readonly record: string;
+  /** What the token's contract returns for its URI. Absent: the read reverts. */
+  readonly tokenUri?: string;
+  /** What the server of the metadata answers. */
+  readonly metadata?: { readonly body: string; readonly status?: number };
+  readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
+  readonly chainId?: number;
+}
+
+const reverted = () =>
+  Names.reverting({ abi: Names.universal, errorName: "Error", args: ["no such token"] });
+
+/** The avatar, as `Ens.avatar` gives it, with every read and request it made. */
+const ours = ({ record, tokenUri, metadata, gateways, chainId }: Scenario) =>
+  Effect.gen(function* () {
+    const http = FakeHttp.make(() =>
+      metadata === undefined
+        ? Effect.die("no metadata was expected to be asked for")
+        : new Response(metadata.body, { status: metadata.status ?? 200 }),
+    );
+    const names = Names.make({
+      http,
+      ...(gateways && { gateways }),
+      ...(chainId !== undefined && { chainId }),
+      answer: (_, index) => {
+        if (index === 0) return Names.resolved(text(record));
+        return tokenUri === undefined ? reverted() : text(tokenUri);
+      },
+    });
+    const avatar = yield* Effect.provide(Ens.avatar("a.eth"), names.layer);
+    return { avatar: Option.getOrNull(avatar), reads: names.requests, requests: http.requests };
+  });
+
+/**
+ * The same record through viem's `parseAvatarRecord`, its node and `fetch` scripted. viem asks
+ * the URL it is about to give with HEAD: that request is answered as an image.
+ */
+const viems = async ({ record, tokenUri, metadata, gateways }: Scenario) => {
+  const client = createPublicClient({
+    transport: custom(
+      {
+        request: async (body: { method: string }) => {
+          if (tokenUri !== undefined) return text(tokenUri);
+          const error = { code: 3, message: "execution reverted" };
+          throw new RpcRequestError({ body, error, url: "node.test" });
+        },
+      },
+      { retryCount: 0 },
+    ),
+  });
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit = {}) =>
+    init.method === "HEAD"
+      ? new Response(null, { headers: { "content-type": "image/png" } })
+      : new Response(metadata?.body ?? "", { status: metadata?.status ?? 200 }),
+  );
+  return parseAvatarRecord(client, { record, ...(gateways && { gatewayUrls: gateways }) }).catch(
+    () => null,
+  );
+};
+
+const CID = "QmYA6ZpEARgHvRHZQdFPynMMX8NtdL2JCadvyuyG2oA88u";
+const CID_V1 = "bafkreifnrjhkl7ccr2ifwn2n7ap6dh2way25a6w5x2szegvj5pt4b5nvfu";
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const NFT = "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d" as Address.Address;
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("an avatar record that is a URI", () => {
+  const records: { readonly [record: string]: string | null } = {
+    "https://example.com/me.png": "https://example.com/me.png",
+    "http://example.com/me.png": "http://example.com/me.png",
+    [`ipfs://${CID}`]: `https://ipfs.io/ipfs/${CID}`,
+    [`ipfs://${CID_V1}/me.png`]: `https://ipfs.io/ipfs/${CID_V1}/me.png`,
+    [`ipfs://ipfs/${CID}`]: `https://ipfs.io/ipfs/${CID}`,
+    // a content identifier alone, and behind any gateway
+    [CID]: `https://ipfs.io/ipfs/${CID}`,
+    [`${CID}/me.png`]: `https://ipfs.io/ipfs/${CID}/me.png`,
+    [`https://gateway.pinata.cloud/ipfs/${CID}/me.png`]: `https://ipfs.io/ipfs/${CID}/me.png`,
+    "ipns://example.eth/me.png": "https://ipfs.io/ipns/example.eth/me.png",
+    "ar://rgW4h3ffQQzOD8ynnwdl3_YlHxtssqV3aXOregPr7yI":
+      "https://arweave.net/rgW4h3ffQQzOD8ynnwdl3_YlHxtssqV3aXOregPr7yI",
+    "ar://rgW4h3ff/me.png": "https://arweave.net/rgW4h3ff/me.png",
+    [PNG]: PNG,
+    // SVG written out, alone or as a data URI, becomes a base64 data URI
+    [SVG]: `data:image/svg+xml;base64,${btoa(SVG)}`,
+    [`data:image/svg+xml,${SVG}`]: `data:image/svg+xml;base64,${btoa(SVG)}`,
+    [`data:image/svg+xml;utf8,${SVG}`]: `data:image/svg+xml;base64,${btoa(SVG)}`,
+    // what points nowhere
+    "javascript:alert(1)": null,
+    "data:text/plain,hello": null,
+    "#": null,
+  };
+
+  it.effect.each(Object.entries(records))("%s", ([record, expected]) =>
+    Effect.gen(function* () {
+      const { avatar, reads, requests } = yield* ours({ record });
+      assert.strictEqual(avatar, expected);
+      assert.strictEqual(yield* Effect.promise(() => viems({ record })), expected);
+      // the record was read, and nothing else was asked of anyone: the URL itself is not
+      assert.strictEqual(reads.length, 1);
+      assert.deepStrictEqual(requests, []);
+    }),
+  );
+
+  it.effect("goes through the gateways the layer was given", () =>
+    Effect.gen(function* () {
+      const gateways = { ipfs: "https://ipfs.example/", arweave: "https://ar.example" };
+      const records = {
+        [`ipfs://${CID}/me.png`]: `https://ipfs.example/ipfs/${CID}/me.png`,
+        "ar://rgW4h3ff/me.png": "https://ar.example/rgW4h3ff/me.png",
+        "https://arweave.net/rgW4h3ff": "https://ar.example/rgW4h3ff",
+      };
+      for (const [record, expected] of Object.entries(records)) {
+        assert.strictEqual((yield* ours({ record, gateways })).avatar, expected);
+        assert.strictEqual(yield* Effect.promise(() => viems({ record, gateways })), expected);
+      }
+    }),
+  );
+
+  it.effect("is not given when it is no image a page can load", () =>
+    Effect.gen(function* () {
+      // viem gives back any record that starts with `http`, and JSON as it is written
+      for (const record of ["httpx://example.com", '{"image":"https://example.com/me.png"}']) {
+        assert.strictEqual((yield* ours({ record })).avatar, null);
+      }
+    }),
+  );
+});
+
+describe("an avatar record that names a token", () => {
+  const erc721 = `eip155:1/erc721:${NFT}/42`;
+  const erc1155 = `eip155:1/erc1155:${NFT}/42`;
+  const json = (metadata: object) => ({ body: JSON.stringify(metadata) });
+  const onchain = (metadata: object) =>
+    `data:application/json;base64,${btoa(JSON.stringify(metadata))}`;
+
+  const scenarios: { readonly [name: string]: readonly [Scenario, string | null] } = {
+    "an ERC-721 whose metadata names an image": [
+      {
+        record: erc721,
+        tokenUri: "https://api.test/42",
+        metadata: json({ image: "https://img.test/42.png" }),
+      },
+      "https://img.test/42.png",
+    ],
+    "metadata and image on IPFS": [
+      {
+        record: erc721,
+        tokenUri: `ipfs://${CID}/42.json`,
+        metadata: json({ image: `ipfs://${CID}/42.png` }),
+      },
+      `https://ipfs.io/ipfs/${CID}/42.png`,
+    ],
+    "an ERC-1155, whose URI is a template": [
+      {
+        record: erc1155,
+        tokenUri: "https://api.test/{id}.json",
+        metadata: json({ image_url: "https://img.test/a.png" }),
+      },
+      "https://img.test/a.png",
+    ],
+    "the namespace in capitals, the record as a DID": [
+      {
+        record: `did:nft:eip155:1_ERC721:${NFT}_42`,
+        tokenUri: "https://api.test/42",
+        metadata: json({ image: PNG }),
+      },
+      PNG,
+    ],
+    "metadata onchain, as base64": [{ record: erc721, tokenUri: onchain({ image: PNG }) }, PNG],
+    "metadata onchain, written out": [
+      { record: erc721, tokenUri: JSON.stringify({ image: "ar://rgW4h3ff/42.png" }) },
+      "https://arweave.net/rgW4h3ff/42.png",
+    ],
+    "an image that is SVG written out": [
+      { record: erc721, tokenUri: onchain({ image_data: SVG }) },
+      `data:image/svg+xml;base64,${btoa(SVG)}`,
+    ],
+    "a token that cannot be read": [{ record: erc721 }, null],
+    "metadata that is not JSON": [
+      { record: erc721, tokenUri: "https://api.test/42", metadata: { body: "<html>" } },
+      null,
+    ],
+    "metadata that names no image": [
+      { record: erc721, tokenUri: "https://api.test/42", metadata: json({ name: "42" }) },
+      null,
+    ],
+    "an image that points nowhere": [
+      {
+        record: erc721,
+        tokenUri: "https://api.test/42",
+        metadata: json({ image: "javascript:alert(1)" }),
+      },
+      null,
+    ],
+    "a standard that is neither": [
+      { record: `eip155:1/erc20:${NFT}/42`, tokenUri: "https://api.test/42" },
+      null,
+    ],
+    "a record that names no token": [
+      { record: "eip155:1/erc721", tokenUri: "https://api.test/42" },
+      null,
+    ],
+  };
+
+  it.effect.each(Object.entries(scenarios))("%s", ([, [scenario, expected]]) =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* ours(scenario)).avatar, expected);
+      assert.strictEqual(yield* Effect.promise(() => viems(scenario)), expected);
+    }),
+  );
+
+  /** The function a read called, by its selector. */
+  const selectorOf = (request: Call.Request) => request.data.slice(0, 10);
+
+  it.effect("reads tokenURI(id) of an ERC-721, then asks for its metadata, and nothing else", () =>
+    Effect.gen(function* () {
+      const [scenario] = scenarios["an ERC-721 whose metadata names an image"]!;
+      const { reads, requests } = yield* ours(scenario);
+      assert.deepStrictEqual(reads[1], {
+        to: NFT,
+        // tokenURI(uint256)
+        data: `0xc87b56dd${(42).toString(16).padStart(64, "0")}`,
+        block: "latest",
+        batch: true,
+      });
+      assert.deepStrictEqual(requests, [
+        { method: "GET", url: "https://api.test/42", body: undefined, headers: {} },
+      ]);
+    }),
+  );
+
+  it.effect(
+    "reads uri(id) of an ERC-1155, and writes the id in its template as 64 hex digits",
+    () =>
+      Effect.gen(function* () {
+        const metadata = json({ image: PNG });
+        for (const template of ["https://api.test/{id}.json", "https://api.test/0x{id}.json"]) {
+          const { reads, requests } = yield* ours({
+            record: erc1155,
+            tokenUri: template,
+            metadata,
+          });
+          // uri(uint256)
+          assert.strictEqual(selectorOf(reads[1]!), "0x0e89341c");
+          assert.strictEqual(requests[0]!.url, `https://api.test/${"0".repeat(62)}2a.json`);
+        }
+      }),
+  );
+
+  it.effect("does not read a token of another chain than the one the names are on", () =>
+    Effect.gen(function* () {
+      const scenario = { record: `eip155:137/erc721:${NFT}/42`, tokenUri: "https://api.test/42" };
+      const { avatar, reads } = yield* ours(scenario);
+      assert.strictEqual(avatar, null);
+      assert.strictEqual(reads.length, 1);
+      // on that chain, it is read
+      const there = yield* ours({ ...scenario, chainId: 137, metadata: json({ image: PNG }) });
+      assert.strictEqual(there.avatar, PNG);
+    }),
+  );
+
+  it.effect("asks for metadata over https only, and wants an answer that is one", () =>
+    Effect.gen(function* () {
+      const metadata = json({ image: PNG });
+      const plain = yield* ours({ record: erc721, tokenUri: "http://api.test/42", metadata });
+      assert.strictEqual(plain.avatar, null);
+      assert.deepStrictEqual(plain.requests, []);
+      const missing = yield* ours({
+        record: erc721,
+        tokenUri: "https://api.test/42",
+        metadata: { ...metadata, status: 404 },
+      });
+      assert.strictEqual(missing.avatar, null);
+    }),
+  );
+
+  it.effect("a contract address with a wrong checksum names no token", () =>
+    Effect.gen(function* () {
+      const record = `eip155:1/erc721:${NFT.replace("bc4ca", "BC4CA")}/42`;
+      const { avatar, reads } = yield* ours({ record, tokenUri: "https://api.test/42" });
+      assert.strictEqual(avatar, null);
+      assert.strictEqual(reads.length, 1);
+    }),
+  );
+});
+
+describe("the record itself", () => {
+  it.effect("fails as a text record fails: only what comes after it gives none", () =>
+    Effect.gen(function* () {
+      const names = Names.make({ answer: () => reverted() });
+      const error = yield* Effect.flip(Effect.provide(Ens.avatar("a.eth"), names.layer));
+      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+    }),
+  );
+});

@@ -1,0 +1,21 @@
+import type { Effect } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Call from "../call/Call.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as Transport from "../transport/service.ts";
+import type { Gateways } from "./avatar/uri.ts";
+import type { EnsError } from "./errors.ts";
+
+/** What the lookups of a layer are made with. */
+export interface Resolving {
+  /** The Universal Resolver. */
+  readonly resolver: Address.Address;
+  /** Reads a call on the transport of the names, at its latest block, offchain lookups followed. */
+  readonly read: <A, E>(call: Call.View<A, E>) => Effect.Effect<A, E | Call.Error | EnsError>;
+  /** The chain the names are read on. */
+  readonly chainId: Effect.Effect<number, Transport.Error>;
+  /** Asks the servers that are not the node: the metadata of an NFT. */
+  readonly client: HttpClient.HttpClient;
+  /** Where `ipfs://` and `ar://` avatars are loaded from. */
+  readonly gateways: Gateways;
+}

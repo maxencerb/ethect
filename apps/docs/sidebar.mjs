@@ -190,7 +190,14 @@ export const sidebar = [
   {
     label: "Ens",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/ens" }],
+    items: [
+      { label: "Overview", slug: "reference/ens" },
+      { label: "layer", slug: "reference/ens/layer" },
+      { label: "address", slug: "reference/ens/address" },
+      { label: "name", slug: "reference/ens/name" },
+      { label: "text", slug: "reference/ens/text" },
+      { label: "avatar", slug: "reference/ens/avatar" },
+    ],
   },
   {
     label: "Transport",

@@ -1,0 +1,406 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Option, Result } from "effect";
+import { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
+import { namehash, packetToBytes, toCoinType } from "viem/ens";
+import { bytesToHex } from "viem";
+import { type Address, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
+import { Ens } from "../../src/ens.ts";
+import * as Names from "./names.ts";
+
+const resolverAbi = parseAbi([
+  "function addr(bytes32 node) view returns (address)",
+  "function addr(bytes32 node, uint256 coinType) view returns (bytes)",
+  "function text(bytes32 node, string key) view returns (string)",
+]);
+
+const VITALIK = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as Address.Address;
+const address = (value: Hex.Hex) => encodeAbiParameters([{ type: "address" }], [value]);
+const bytes = (value: Hex.Hex) => encodeAbiParameters([{ type: "bytes" }], [value]);
+const text = (value: string) => encodeAbiParameters([{ type: "string" }], [value]);
+
+/** Runs a lookup over names whose reader always answers `answer`. */
+const lookup = <A, E>(
+  effect: Effect.Effect<A, E, Ens.Ens>,
+  answer: Parameters<typeof Names.make>[0]["answer"],
+) => {
+  const names = Names.make({ answer });
+  return Effect.map(Effect.result(Effect.provide(effect, names.layer)), (result) => ({
+    result,
+    requests: names.requests,
+  }));
+};
+
+/** What a lookup failed with. */
+const failed = <A, E>(effect: Effect.Effect<A, E, Ens.Ens>, answer: Hex.Hex) =>
+  Effect.flip(Effect.provide(effect, Names.make({ answer: () => answer }).layer));
+
+describe("a lookup is one read of the Universal Resolver", () => {
+  it.effect("an address: resolveWithGateways(name, addr(node), the batch left to the client)", () =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(Ens.address("Vitalik.ETH"), () =>
+        Names.resolved(address(VITALIK)),
+      );
+      assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
+      // the name is normalised first, and the call is the one viem makes for it
+      const data = encodeFunctionData({
+        abi: Names.universal,
+        functionName: "resolveWithGateways",
+        args: [
+          bytesToHex(packetToBytes("vitalik.eth")),
+          encodeFunctionData({
+            abi: resolverAbi,
+            functionName: "addr",
+            args: [namehash("vitalik.eth")],
+          }),
+          ["x-batch-gateway:true"],
+        ],
+      });
+      assert.deepStrictEqual(requests, [
+        { to: Names.UNIVERSAL, data, block: "latest", batch: true },
+      ]);
+    }),
+  );
+
+  it.effect("a text record: resolveWithGateways(name, text(node, key))", () =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(Ens.text("vitalik.eth", "url"), () =>
+        Names.resolved(text("https://vitalik.ca")),
+      );
+      assert.deepStrictEqual(result, Result.succeed(Option.some("https://vitalik.ca")));
+      const record = encodeFunctionData({
+        abi: resolverAbi,
+        functionName: "text",
+        args: [namehash("vitalik.eth"), "url"],
+      });
+      assert.isTrue(requests[0]!.data.includes(record.slice(2)));
+    }),
+  );
+
+  it.effect("a primary name: reverseWithGateways(address, 60)", () =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(Ens.name(VITALIK), () =>
+        Names.reversed("vitalik.eth"),
+      );
+      assert.deepStrictEqual(result, Result.succeed(Option.some("vitalik.eth")));
+      const data = encodeFunctionData({
+        abi: Names.universal,
+        functionName: "reverseWithGateways",
+        args: [VITALIK, 60n, ["x-batch-gateway:true"]],
+      });
+      assert.deepStrictEqual(requests, [
+        { to: Names.UNIVERSAL, data, block: "latest", batch: true },
+      ]);
+    }),
+  );
+
+  it.effect(
+    "it is read at the latest block of its own chain, whatever block the program reads at",
+    () =>
+      Effect.gen(function* () {
+        const { requests } = yield* lookup(
+          Call.withBlock(19_000_000n)(Ens.address("vitalik.eth")),
+          () => Names.resolved(address(VITALIK)),
+        );
+        assert.strictEqual(requests[0]!.block, "latest");
+      }),
+  );
+
+  it.effect("ten lookups made together are ten reads that a reader may merge", () =>
+    Effect.gen(function* () {
+      const names = Names.make({ answer: () => Names.resolved(address(VITALIK)) });
+      const all = Array.from({ length: 10 }, (_, index) => Ens.address(`name${index}.eth`));
+      yield* Effect.provide(Effect.all(all, { concurrency: "unbounded" }), names.layer);
+      assert.strictEqual(names.requests.length, 10);
+      assert.isTrue(names.requests.every((request) => request.batch));
+      assert.deepStrictEqual(names.asked, []);
+    }),
+  );
+});
+
+describe("no answer is none", () => {
+  const none = Result.succeed(Option.none());
+  const name = bytesToHex(packetToBytes("nobody.eth"));
+
+  it.effect.each([
+    ["the name has no resolver", { errorName: "ResolverNotFound", args: [name] }],
+    ["its resolver is no contract", { errorName: "ResolverNotContract", args: [name, VITALIK] }],
+    [
+      "its resolver does not know the record",
+      { errorName: "UnsupportedResolverProfile", args: ["0x3b3b57de"] },
+    ],
+    ["its resolver reverts", { errorName: "ResolverError", args: ["0x"] }],
+    ["a gateway refuses the lookup", { errorName: "HttpError", args: [404, "not found"] }],
+  ] as const)("%s", ([, error]) =>
+    Effect.gen(function* () {
+      const answer = () => Names.reverting({ abi: Names.universal, ...error } as never);
+      for (const effect of [Ens.address("nobody.eth"), Ens.text("nobody.eth", "url")]) {
+        assert.deepStrictEqual((yield* lookup(effect, answer)).result, none);
+      }
+      assert.deepStrictEqual((yield* lookup(Ens.avatar("nobody.eth"), answer)).result, none);
+    }),
+  );
+
+  it.effect("the primary name does not point back", () =>
+    Effect.gen(function* () {
+      const { result } = yield* lookup(Ens.name(VITALIK), () =>
+        Names.reverting({
+          abi: Names.universal,
+          errorName: "ReverseAddressMismatch",
+          args: ["vitalik.eth", "0x00000000000000000000000000000000000000aa"],
+        }),
+      );
+      assert.deepStrictEqual(result, none);
+    }),
+  );
+
+  it.effect("the record is empty", () =>
+    Effect.gen(function* () {
+      const answers = {
+        "the resolver returned nothing": [Ens.address("a.eth"), Names.resolved("0x")],
+        "the zero address": [Ens.address("a.eth"), Names.resolved(address(`0x${"00".repeat(20)}`))],
+        "no bytes for a chain": [Ens.address("a.eth", { chainId: 1 }), Names.resolved(bytes("0x"))],
+        "zero bytes for a chain": [
+          Ens.address("a.eth", { chainId: 1 }),
+          Names.resolved(bytes(`0x${"00".repeat(20)}`)),
+        ],
+        "an empty text": [Ens.text("a.eth", "url"), Names.resolved(text(""))],
+        "an empty primary name": [Ens.name(VITALIK), Names.reversed("")],
+      } as const;
+      for (const [what, [effect, answer]] of Object.entries(answers)) {
+        assert.deepStrictEqual((yield* lookup(effect, () => answer)).result, none, what);
+      }
+    }),
+  );
+
+  it.effect("a primary name that is not normalised only looks like a name", () =>
+    Effect.gen(function* () {
+      // a capital, a letter of another script, a character that does not show
+      for (const primary of ["Vitalik.eth", "vit\u0430lik.eth", "vitalik\u200b.eth", "a..eth"]) {
+        const { result } = yield* lookup(Ens.name(VITALIK), () => Names.reversed(primary));
+        assert.deepStrictEqual(result, none, primary);
+      }
+    }),
+  );
+});
+
+describe("a chain", () => {
+  const BASE = 8453;
+  /** The call of a resolver a lookup asks for on a chain, given the coin type viem computes for it. */
+  const recordOn = (chainId: number) =>
+    encodeFunctionData({
+      abi: resolverAbi,
+      functionName: "addr",
+      args: [namehash("a.eth"), toCoinType(chainId)],
+    });
+
+  it.effect("asks for addr(node, coinType), and reads the twenty bytes it answers", () =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(Ens.address("a.eth", { chainId: BASE }), () =>
+        Names.resolved(bytes(VITALIK)),
+      );
+      assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
+      assert.isTrue(requests[0]!.data.includes(recordOn(BASE).slice(2)));
+    }),
+  );
+
+  it.effect(
+    "is known to a resolver by its coin type: 60 for Ethereum, 0x80000000 + its id for any other",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(toCoinType(1), 60n);
+        assert.strictEqual(toCoinType(BASE), BigInt(0x80000000 + BASE));
+        // every chain id there is, at its edges and in between, as viem's `toCoinType` has it
+        for (const chainId of [0, 1, 2, 10, 137, BASE, 42_161, 11_155_111, 2 ** 31 - 1]) {
+          const { requests } = yield* lookup(Ens.address("a.eth", { chainId }), () =>
+            Names.resolved(bytes(VITALIK)),
+          );
+          assert.isTrue(requests[0]!.data.includes(recordOn(chainId).slice(2)), `chain ${chainId}`);
+        }
+      }),
+  );
+
+  it.effect(
+    "without one, the address is asked for with addr(node), and the name for Ethereum",
+    () =>
+      Effect.gen(function* () {
+        const plain = encodeFunctionData({
+          abi: resolverAbi,
+          functionName: "addr",
+          args: [namehash("a.eth")],
+        });
+        const asked = yield* lookup(Ens.address("a.eth"), () => Names.resolved(address(VITALIK)));
+        assert.isTrue(asked.requests[0]!.data.includes(plain.slice(2)));
+        // the same primary name is asked for with no chain and with chain 1
+        const reverse = (options?: { chainId: number }) =>
+          Effect.map(
+            lookup(Ens.name(VITALIK, options), () => Names.reversed("vitalik.eth")),
+            ({ requests }) => requests[0]!.data,
+          );
+        assert.strictEqual(yield* reverse(), yield* reverse({ chainId: 1 }));
+      }),
+  );
+
+  it.effect("reads an address answered bare: twenty bytes, or a word", () =>
+    Effect.gen(function* () {
+      const word = address(VITALIK);
+      for (const answer of [VITALIK, word, word.toUpperCase().replace("0X", "0x") as Hex.Hex]) {
+        const { result } = yield* lookup(Ens.address("a.eth", { chainId: BASE }), () =>
+          Names.resolved(answer),
+        );
+        assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
+      }
+    }),
+  );
+
+  it.effect("is of the primary name too", () =>
+    Effect.gen(function* () {
+      const { requests } = yield* lookup(Ens.name(VITALIK, { chainId: BASE }), () =>
+        Names.reversed("vitalik.eth"),
+      );
+      const data = encodeFunctionData({
+        abi: Names.universal,
+        functionName: "reverseWithGateways",
+        args: [VITALIK, toCoinType(BASE), ["x-batch-gateway:true"]],
+      });
+      assert.strictEqual(requests[0]!.data, data);
+    }),
+  );
+
+  it.effect("that is no chain id is refused by its name, and nothing is read", () =>
+    Effect.gen(function* () {
+      for (const chainId of [-1, 1.5, 2 ** 31, 2 ** 32, Number.NaN, Number.POSITIVE_INFINITY]) {
+        for (const effect of [Ens.address("a.eth", { chainId }), Ens.name(VITALIK, { chainId })]) {
+          const { result, requests } = yield* lookup(effect, () => Effect.die("nothing is read"));
+          assert.strictEqual(result._tag, "Failure");
+          const { _tag, reason, message } = (result as { failure: Ens.Error }).failure;
+          assert.deepStrictEqual(
+            { _tag, reason, message },
+            {
+              _tag: "EnsError",
+              reason: "Resolver",
+              message: `${chainId} is not a chain id: one is a whole number from 0 to 2147483647`,
+            },
+          );
+          assert.deepStrictEqual(requests, []);
+        }
+      }
+    }),
+  );
+});
+
+describe("what cannot be asked, and what misbehaves", () => {
+  it.effect("a name that does not normalise is refused with the reason, and nothing is read", () =>
+    Effect.gen(function* () {
+      for (const effect of [
+        Ens.address("a_b.eth"),
+        Ens.text("a_b.eth", "url"),
+        Ens.avatar("a_b.eth"),
+      ]) {
+        const { result, requests } = yield* lookup(effect, () => Effect.die("nothing is read"));
+        const error = (result as { failure: Ens.Error }).failure;
+        assert.strictEqual(error._tag, "EnsError");
+        assert.strictEqual(error.reason, "InvalidName");
+        assert.strictEqual(
+          error.message,
+          'Not a valid name: Invalid label "a_b"\u200e: underscore allowed only at start',
+        );
+        assert.deepStrictEqual(requests, []);
+      }
+    }),
+  );
+
+  it.effect("a key that is no text cannot be asked for: nothing is read", () =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(Ens.text("a.eth", 5 as never), () =>
+        Effect.die("nothing is read"),
+      );
+      assert.strictEqual(result._tag, "Failure");
+      const error = (result as { failure: Ens.Error }).failure;
+      assert.strictEqual(error.reason, "Resolver");
+      assert.match(error.message, /^text: Cannot encode string/);
+      assert.deepStrictEqual(requests, []);
+    }),
+  );
+
+  it.effect("a revert the Universal Resolver does not declare is a failure, with its message", () =>
+    Effect.gen(function* () {
+      const reverts = {
+        "The Universal Resolver reverted: out of names": Names.reverting({
+          abi: Names.universal,
+          errorName: "Error",
+          args: ["out of names"],
+        }),
+        "The Universal Resolver reverted: Panic 0x11: an arithmetic operation overflowed or underflowed":
+          Names.reverting({ abi: Names.universal, errorName: "Panic", args: [0x11n] }),
+        "The Universal Resolver: Reverted with data no declared error matches: 0xdeadbeef":
+          Effect.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
+      };
+      for (const [message, answer] of Object.entries(reverts)) {
+        const error = yield* Effect.flip(
+          Effect.provide(Ens.address("a.eth"), Names.make({ answer: () => answer }).layer),
+        );
+        assert.deepStrictEqual(
+          { tag: error._tag, reason: (error as Ens.Error).reason, message: error.message },
+          { tag: "EnsError", reason: "Resolver", message },
+        );
+      }
+    }),
+  );
+
+  it.effect("an address with no contract at it says so", () =>
+    Effect.gen(function* () {
+      const error = yield* failed(Ens.address("a.eth"), "0x");
+      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      assert.strictEqual(
+        error.message,
+        `resolveWithGateways: it returned no data: there may be no contract at ${Names.UNIVERSAL}`,
+      );
+    }),
+  );
+
+  it.effect("a record that is not what was asked for is a resolver that misbehaves", () =>
+    Effect.gen(function* () {
+      const cases = [
+        // an address record that is one byte
+        [Ens.address("a.eth"), Names.resolved("0x01")],
+        // twenty-one bytes for a chain whose addresses are twenty
+        [Ens.address("a.eth", { chainId: 1 }), Names.resolved(bytes(`0x${"11".repeat(21)}`))],
+        // a text record that is not ABI text
+        [Ens.text("a.eth", "url"), Names.resolved("0x01")],
+        // an answer of the Universal Resolver itself that does not decode
+        [Ens.text("a.eth", "url"), "0x01"],
+      ] as const;
+      for (const [effect, answer] of cases) {
+        const error = yield* failed(effect, answer);
+        assert.strictEqual(error._tag, "EnsError");
+        assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      }
+    }),
+  );
+
+  it.effect("a failure of the node passes as it is", () =>
+    Effect.gen(function* () {
+      const down = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The HTTP request to <redacted> failed",
+      });
+      const names = Names.make({ answer: () => Effect.fail(down) });
+      const error = yield* Effect.flip(Effect.provide(Ens.address("a.eth"), names.layer));
+      assert.strictEqual(error, down);
+    }),
+  );
+});
+
+// a result of the resolver, written with viem, reads back as the same bytes
+describe("the fixtures of these tests", () => {
+  it("are what viem encodes", () => {
+    assert.strictEqual(
+      Names.resolved("0x1234"),
+      encodeFunctionResult({
+        abi: Names.universal,
+        functionName: "resolveWithGateways",
+        result: ["0x1234", "0x00000000000000000000000000000000000000f1"],
+      }),
+    );
+  });
+});

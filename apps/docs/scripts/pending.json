@@ -1,14 +1,1 @@
-[
-  "Ev.logs",
-  "Ev.watch",
-  "Ev.pages",
-  "Ev.Source",
-  "Ev.subscription",
-  "Ev.filter",
-  "Ev.polling",
-  "Ens.layer",
-  "Ens.address",
-  "Ens.name",
-  "Ens.text",
-  "Ens.avatar"
-]
+["Ev.logs", "Ev.watch", "Ev.pages", "Ev.Source", "Ev.subscription", "Ev.filter", "Ev.polling"]
