@@ -4,8 +4,8 @@
  */
 import { Effect } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
-import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getBlockByHash, getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -22,12 +22,6 @@ export type Blocks = ReadonlyArray<Block>;
 
 /** How many blocks are remembered: a reorg is followed that far back, and no further. */
 export const remembered = 64;
-
-const noBlock = (block: BlockId.BlockId) =>
-  new TransportError({
-    reason: { _tag: "MalformedResponse", body: null },
-    message: `The node has no block ${typeof block === "object" ? Object.values(block).join(" ") : block}`,
-  });
 
 /**
  * The number of a block. One named by a tag or by its hash is read:
