@@ -22,14 +22,12 @@ export const preview = (usdc: Address.Address, vault: Address.Address, user: Add
     return { approved, shares };
   });
 
-const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const vault = yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* preview(usdc, vault, user, 100_000_000n); // 100 USDC
-});
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const { shares } = await program.pipe(
+// 100 USDC
+const { shares } = await preview(USDC, VAULT, USER, 100_000_000n).pipe(
   Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -168,7 +166,7 @@ export const send = (usdc: Address.Address, vault: Address.Address, user: Addres
   Effect.gen(function* () {
     const gas = yield* limits(usdc, vault, user, amount);
     return yield* Tx.send(depositCalls(usdc, vault, user, amount), {
-      transaction: (gas ?? []).map((limit) => ({ gas: limit })), // one set of fields per call
+      transaction: gas.map((limit) => ({ gas: limit })), // one set of fields per call
     });
   });
 ```

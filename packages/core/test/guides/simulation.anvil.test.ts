@@ -91,7 +91,7 @@ const send = (
   Effect.gen(function* () {
     const gas = yield* limits(usdc, vault, user, amount);
     return yield* Tx.send(depositCalls(usdc, vault, user, amount), {
-      transaction: (gas ?? []).map((limit) => ({ gas: limit })), // one set of fields per call
+      transaction: gas.map((limit) => ({ gas: limit })), // one set of fields per call
     });
   });
 

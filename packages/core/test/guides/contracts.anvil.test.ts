@@ -60,15 +60,17 @@ anvil("guides/contracts", (it) => {
   it.effect("transfer.ts: reads a balance, sends half of it, and decodes the transfer", () =>
     Effect.gen(function* () {
       const fixture = yield* setup;
-      const token = Erc20.at(fixture.token.name().to!);
-      const to = fixture.bob;
+      // The page writes both as constants: here they are the fixture's.
+      const TOKEN = fixture.token.name().to!;
+      const TO = fixture.bob;
+      const token = Erc20.at(TOKEN);
 
       const program = Effect.gen(function* () {
         const me = yield* Signer.address;
         // A read: the call is the effect of reading it.
         const balance = yield* token.balanceOf(me);
         // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
-        const receipt = yield* Tx.send(token.transfer(to, balance / 2n));
+        const receipt = yield* Tx.send(token.transfer(TO, balance / 2n));
         // The logs of the receipt, decoded with the event of the contract.
         const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
         return { balance, sent: transfer?.value, block: receipt.blockNumber };

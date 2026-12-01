@@ -43,11 +43,11 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { deposit, Script } from "./deposit";
 
-const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const vault = yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-  return yield* deposit(usdc, vault, 100_000_000n); // 100 USDC
-});
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+
+// 100 USDC
+const program = deposit(USDC, VAULT, 100_000_000n);
 
 const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```

@@ -6,13 +6,14 @@ description: A bot that reacts to a block with a transaction in the next one. Se
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {18-22,26-29}
+```ts title="bot.ts" {19-23,25-28}
 import { Config, Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Abi, Address, Block, Fn, Signer, Transport, Tx, type _ } from "@ethect/core";
 
-// function set(uint256 next): what the bot writes at every block
+// function set(uint256 next): what the bot writes at every block, and the contract it is on
 const set = Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256] });
+const ORACLE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 // A WebSocket pushes each new block. The key signs here, and counts its own nonces.
 const Bot = Layer.unwrap(
@@ -30,13 +31,10 @@ const fields = {
   maxPriorityFeePerGas: 2n * 10n ** 9n,
 };
 
-const bot = Effect.gen(function* () {
-  const oracle = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  yield* Block.watch.pipe(
-    // One request per block: eth_sendRawTransaction.
-    Stream.runForEach((head) => Tx.submit(set.at(oracle)(head.number), { transaction: fields })),
-  );
-});
+const bot = Block.watch.pipe(
+  // One request per block: eth_sendRawTransaction.
+  Stream.runForEach((head) => Tx.submit(set.at(ORACLE)(head.number), { transaction: fields })),
+);
 
 await bot.pipe(Effect.provide(Bot), Effect.runPromise);
 ```

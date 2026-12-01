@@ -18,26 +18,29 @@ and 10,000 ether. Any node works the same way: only the URL changes.
 
 ## 2. Describe what to read
 
-```ts title="read.ts" {8-12}
-import { Effect } from "effect";
+```ts title="read.ts" {4,7-11}
 import { Address, Call } from "@ethect/core";
 
-export const read = Effect.gen(function* () {
-  // anvil's first account
-  const account = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  // Three values, read together at one block.
-  return yield* Call.all({
-    chainId: Call.chainId,
-    block: Call.blockNumber,
-    balance: Call.balance(account),
-  });
+// anvil's first account
+const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+// Three values, read together at one block.
+export const read = Call.all({
+  chainId: Call.chainId,
+  block: Call.blockNumber,
+  balance: Call.balance(ACCOUNT),
 });
 ```
 
-`Effect.gen` is an `async` function, and `yield*` is its `await`.
-[`Address.make`](/reference/primitives/address/#make) checks the text, and
 [`Call.all`](/reference/call/all/) reads several things in one request. Nothing has run yet:
 `read` is a description, and it does not say where the node is.
+
+An address has two ways in, and the rule is the same everywhere:
+
+| The address is | Use | What is no address is |
+| --- | --- | --- |
+| written in your source, as here | [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe) | thrown when the file loads: a typo to fix |
+| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | a failure of an effect: an answer to give |
 
 ## 3. Give it a node and run
 
@@ -74,17 +77,18 @@ environment, so it is never written in your code:
 export PRIVATE_KEY=<the first private key anvil printed>
 ```
 
-```ts title="send.ts" {9,14-18}
+```ts title="send.ts" {10,15-19}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
 
+// anvil's second account
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const send = Effect.gen(function* () {
-  // anvil's second account
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
-  return { block: receipt.blockNumber, balance: yield* Call.balance(to) };
+  const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
+  return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
 });
 
 // A signer and a node. The key is read as a secret: it cannot end up in a log.
@@ -101,13 +105,15 @@ console.log(await send.pipe(Effect.provide(Local), Effect.runPromise));
 { block: 1n, balance: 10001000000000000000000n }
 ```
 
-[`Tx.send`](/reference/tx/send/) needs a [`Signer`](/reference/signer/) beside the node. The
-type of `send` says so: provide the node alone, and it does not compile. `Local` is a
-`Layer`, which is what gives a program the services it needs.
+`Effect.gen` is an `async` function, and `yield*` is its `await`: the two lines run one after
+the other. [`Tx.send`](/reference/tx/send/) needs a [`Signer`](/reference/signer/) beside the
+node, and the type of `send` says so: provide the node alone, and it does not compile. `Local`
+is a `Layer`, which is what gives a program the services it needs.
 
 ## When it fails
 
-Nothing throws. A failure is a value with a tag, and TypeScript knows which ones are possible.
+No effect throws. A failure is a value with a tag, and TypeScript knows which ones are
+possible.
 
 ```ts {7-9}
 import { Effect } from "effect";

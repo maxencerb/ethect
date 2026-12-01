@@ -29,12 +29,14 @@ const inARow = (first: number, length: number) =>
 anvil("guides/nonces", (it) => {
   it.effect("twenty transfers at once, from one key: twenty nonces in a row", () =>
     Effect.gen(function* () {
-      const to = yield* recipient;
+      // The page writes it as a constant: here it is an account of the node.
+      const TO = yield* recipient;
+      const to = TO;
       const requests = Counting.make();
       const program = Effect.gen(function* () {
         // Twenty transfers, all at once.
         const receipts = yield* Effect.forEach(
-          Array.from({ length: 20 }, () => Call.make({ to, value: 10n ** 15n })),
+          Array.from({ length: 20 }, () => Call.make({ to: TO, value: 10n ** 15n })),
           (transfer) => Tx.send(transfer),
           { concurrency: 20 },
         );
