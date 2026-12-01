@@ -4,8 +4,9 @@ description: A wallet picker in React. The list of installed wallets, a click th
 ---
 
 A wallet picker in React: the list of installed wallets, a click that connects, and a state
-that follows the wallet. There is no React package. The hooks the picker uses are in
-[one file](#the-setup), which you copy into your app.
+that follows the wallet. There is no React package: the hooks the picker uses are in
+[one file](#the-setup), which you copy into your app. If you come from wagmi,
+[this table](/getting-started/coming-from-viem/#wallets-and-connection) names each piece.
 
 ```tsx title="WalletPicker.tsx"
 import { Connection } from "@ethect/core";
@@ -108,9 +109,8 @@ that nothing asks for until the user clicks.
 
 - **Each installed wallet announces itself** to the page
   ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), so several are listed side by side.
-- **The list starts empty and grows.** The first render has no wallet. Those that are
-  installed answer at once, and one that loads later is added when it does. A component that
-  mounts late gets the whole list.
+- **The list starts empty and grows.** Installed wallets answer at once, and one that loads
+  later is added when it does. A component that mounts late gets the whole list.
 - **Listing asks the wallets nothing.** No request, no prompt, no permission.
 
 ## Connecting
