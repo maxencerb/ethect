@@ -194,6 +194,8 @@ anvil("TestSigner: one transaction per call", (it) => {
       const { failedAt, sent } = partial as Tx.Partial;
       assert.strictEqual(failedAt, 1);
       assert.strictEqual(sent.hashes.length, 1);
+      // the node signed: this signer knows the hash, and says nothing it does not know
+      assert.notProperty(sent, "fields");
       assert.strictEqual((yield* Chain.mined(sent.hashes[0]!)).status, "success");
       assert.strictEqual(yield* valueOf(probe), 1n);
     }).pipe(Effect.provide(Plain)),

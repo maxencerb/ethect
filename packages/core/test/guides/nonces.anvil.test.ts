@@ -88,45 +88,49 @@ anvil("guides/nonces", (it) => {
       const to = yield* recipient;
       const me = alice.address;
 
-      /** What a transaction was sent with: enough to send another one in its place. */
-      interface Sent {
-        readonly nonce: number;
-        readonly gas: bigint;
-        readonly maxFeePerGas: bigint;
-        readonly maxPriorityFeePerGas: bigint;
-      }
+      const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
-      /** The same call at the same nonce, with twice the fees: it takes the place of the first. */
-      const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
-        Tx.submit(call, {
-          transaction: {
-            nonce: sent.nonce,
-            gas: sent.gas, // set it with the nonce: see below
-            maxFeePerGas: sent.maxFeePerGas * 2n,
-            maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
-          },
-        });
+      /** Twice the fees it went out with. */
+      const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
+        maxFeePerGas: twice(maxFeePerGas),
+        maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
+        gasPrice: twice(gasPrice), // a transaction priced the old way has this one alone
+      });
+
+      /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
+      const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
+        // `sent` has its gas with its nonce: see below
+        Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
 
       /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-      const cancel = (me: Address.Address, sent: Sent) =>
-        bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
+      const cancel = (me: Address.Address, sent: Tx.Fields) =>
+        Tx.submit(Call.make({ to: me }), {
+          transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+        });
+
+      /** What the first transaction of a pending went out with. A wallet does not say: undefined. */
+      const sentWith = (pending: Tx.Pending) =>
+        pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
 
       yield* Chain.automine(false);
-      const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
       const transfer = Call.make({ to, value: 1n });
 
-      // The first transfer is stuck, and is sent again.
-      const first = yield* Tx.submit(transfer, { transaction: fees });
-      assert.strictEqual(first._tag, "Transactions");
-      const [nonce] = (first as Tx.Transactions).nonces!;
-      const stuck: Sent = { nonce: nonce!, ...fees };
+      // The first transfer is stuck, and is sent again: with what `Tx.submit` gave, and no more.
+      const first = yield* Tx.submit(transfer);
+      const stuck = sentWith(first)!;
       const again = yield* bump(transfer, stuck);
+      assert.deepStrictEqual(sentWith(again), {
+        nonce: stuck.nonce,
+        gas: stuck.gas,
+        maxFeePerGas: stuck.maxFeePerGas! * 2n,
+        maxPriorityFeePerGas: stuck.maxPriorityFeePerGas! * 2n,
+      });
 
       // The second is stuck too, and is cancelled.
-      const second = yield* Tx.submit(transfer, { transaction: fees });
-      const [next] = (second as Tx.Transactions).nonces!;
-      assert.strictEqual(next, nonce! + 1);
-      const cancelled = yield* cancel(me, { nonce: next!, ...fees });
+      const second = yield* Tx.submit(transfer);
+      const next = sentWith(second)!;
+      assert.strictEqual(next.nonce, stuck.nonce! + 1);
+      const cancelled = yield* cancel(me, next);
 
       const waits = yield* Effect.forkChild(
         Effect.all([Effect.flip(Tx.wait(first)), Effect.flip(Tx.wait(second))], {

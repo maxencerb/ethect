@@ -133,7 +133,7 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     for (const step of plan) {
       // One signature. It returns as soon as the transactions are sent.
       const pending = yield* Tx.submit(step);
-      yield* Effect.log(`Sent: ${JSON.stringify(pending)}`); // plain data: it can be stored
+      yield* Effect.log(`Sent: ${Tx.toJson(pending)}`); // plain data: it can be stored
       // In a block, three deep.
       yield* Tx.wait(pending, { confirmations: 3 });
     }
@@ -152,8 +152,8 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ## Under the hood
 
-With a key, the script above signs in the process and sends ten requests to the node, when
-both transactions are in the first block it looks at.
+With a key, the script above signs in the process and sends nine requests to the node, when
+both transactions are in a block by the time it asks for their receipts.
 
 ```text
 eth_chainId                              once per node
@@ -163,7 +163,11 @@ eth_maxPriorityFeePerGas                 the tip
 eth_getTransactionCount(me, "pending")   the nonce, once: then the signer counts
 eth_sendRawTransaction                   the approval
 eth_sendRawTransaction                   the deposit
-eth_getBlockByNumber("latest")           the new block
+eth_getTransactionReceipt × 2            asked first. Both in a block: the send is over
+
+one is in no block yet: the blocks are watched
+eth_getBlockByNumber("latest")           each new block
+eth_getTransactionCount(me, "latest")    was its nonce taken by another transaction?
 eth_getTransactionReceipt × 2            at each new block, until both are in one
 ```
 

@@ -17,7 +17,7 @@ import {
   type _,
 } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
-import { Effect } from "effect";
+import { Effect, type Option } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 declare const USDC: Address.Address;
@@ -187,12 +187,30 @@ expectType<
 // a hash says no chain: its wait has no such failure
 expectType<Same<Extract<Effect.Error<typeof byHash>, { readonly _tag: "UnknownChain" }>, never>>();
 
-// what was stored comes back as plain data
-export const stored: Tx.Pending = JSON.parse(JSON.stringify(transactions));
+// what was stored comes back as plain data: written as text, and read as a pending or none
+export const written: string = Tx.toJson(transactions);
+export const stored = Tx.fromJson(localStorage.getItem("transfer"));
+expectType<Same<typeof stored, Option.Option<Tx.Pending>>>();
 expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
+// what each transaction went out with is the fields of a submit: given back with no cast
+expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
+export const again = (sent: Tx.Fields) => Tx.submit(deposit, { transaction: sent });
+
+// --- receipt: where one transaction stands now, and nothing is waited for ----------------------
+export const now = Tx.receipt(hash);
+expectType<
+  Same<
+    typeof now,
+    Effect.Effect<Option.Option<Receipt.Receipt>, Tx.Reverted<never> | Node, Transport.Transport>
+  >
+>();
+export const nowWithErrors = Tx.receipt(hash, { errors: Err.of(calls) });
+expectType<Same<Effect.Error<typeof nowWithErrors>, Tx.Reverted<Declared> | Node>>();
 expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
 
 // @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
 Tx.wait(hash, { confirmations: "latest" });
 // @ts-expect-error a call is not something that was submitted
 Tx.wait(deposit);
+// @ts-expect-error a receipt is of one hash, and waits for no depth
+Tx.receipt(hash, { confirmations: 3 });

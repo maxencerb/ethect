@@ -85,7 +85,7 @@ const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
     update({ status: "signing" });
     yield* resume(step.from); // no signature while an earlier batch may still be mined
     const pending = yield* Tx.submit(step); // the wallet prompts
-    localStorage.setItem(key(step.from), JSON.stringify(pending)); // plain data, for a reload
+    localStorage.setItem(key(step.from), Tx.toJson(pending)); // plain data, for a reload
     update({ status: "pending" });
     yield* settled(pending, step.calls);
     update({ status: "done" });
@@ -144,7 +144,7 @@ What the wallet answers is a [`Tx.Pending`](/reference/tx/wait/#txpending): plai
 stores it under its account, and that account's next visit waits for it before it plans.
 
 ```ts title="settled.ts"
-import { Effect, Schedule } from "effect";
+import { Effect, Option, Schedule } from "effect";
 import { type Address, type Call, Err, Tx } from "@ethect/core";
 
 export type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
@@ -173,9 +173,9 @@ export const settled = (pending: Tx.Pending, calls: Calls = []) => {
 // What this account left pending is waited for. It fails while its wallet does not know it.
 export const resume = (account: Address.Address | undefined) =>
   Effect.suspend(() => {
-    const stored = account && localStorage.getItem(key(account));
-    if (!stored) return Effect.void;
-    return Effect.catchIf(settled(JSON.parse(stored) as Tx.Pending), over, () => Effect.void);
+    const stored = Tx.fromJson(account && localStorage.getItem(key(account)));
+    if (Option.isNone(stored)) return Effect.void; // nothing stored, or what is no pending
+    return Effect.catchIf(settled(stored.value), over, () => Effect.void);
   });
 ```
 

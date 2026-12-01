@@ -1,13 +1,15 @@
 /**
- * Waiting for what was submitted.
+ * Waiting for what was submitted. Whoever knows where it stands is asked first, and blocks are
+ * watched only when the answer says it is not over.
  *
  * ```text
  * what a signer answered   is on a chain: on a transport of another one → UnknownChain
- * transaction hashes    the node is asked, at every head of Block.watch         wait/follow.ts
- * a handle              the signer is asked, at every head: Signer.status(handle)
- *   pending             the wait goes on
- *   included            its hashes are followed on the node, for the receipts and the depth
- *                       none named at 3 heads in a row → SignerError
+ * transaction hashes    the node: the receipts first, then the heads of Block.watch for what
+ *                       is in no block yet, or not deep enough                  wait/follow.ts
+ * a handle              the signer: Signer.status(handle) first, then at every head while it
+ *                       says it is pending
+ *   included            its hashes are waited for on the node, for the receipts and the depth
+ *                       none named: asked again at the heads. At 3 in a row → SignerError
  *   reverted            the same, then TxReverted
  *   dropped             → TxDropped
  *
@@ -30,35 +32,19 @@ import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { follow, followed } from "./wait/follow.ts";
-import { reasonOf } from "./wait/reason.ts";
-import { first, ticks } from "./wait/ticks.ts";
+import { succeeded } from "./wait/reason.ts";
+import { first as firstOf, ticks } from "./wait/ticks.ts";
 
 type Options = WaitOptions<Constructors>;
 
-/**
- * The receipts when every transaction succeeded. One that reverted fails the wait, with why.
- * Which call it was is said when the transactions are one per call, in order.
- */
-const succeeded = (
-  receipts: ReadonlyArray<Receipt.Receipt>,
-  errors: Constructors,
-  perCall: boolean,
-) =>
-  Effect.gen(function* () {
-    const call = receipts.findIndex((receipt) => receipt.status === "reverted");
-    const reverted = receipts[call];
-    if (reverted === undefined) return receipts;
-    const reason = yield* reasonOf(reverted, errors);
-    return yield* new TxReverted({ reason, receipts, ...(perCall && { call }) });
-  });
-
 /** Transactions by their hashes, one per call: only the node is asked. */
 const ofHashes = (
-  { hashes, nonces, from }: Transactions,
+  { hashes, nonces, fields, from }: Transactions,
   { confirmations, errors = [] }: Options,
 ) => {
   const transactions = hashes.map((hash, index) => {
-    const nonce = nonces?.[index];
+    // said by the signer, in either place it says it
+    const nonce = nonces?.[index] ?? fields?.[index]?.nonce;
     return followed(hash, nonce === undefined ? undefined : { from, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
@@ -70,33 +56,39 @@ const ofHashes = (
 const UNNAMED = 3;
 
 /**
- * Where a handle stands once its signer has settled on it: no longer pending, and with its
- * transactions named when it says they are in a block. A wallet may list the receipts of a
- * batch a moment after it says the batch is in: it is asked again, a few heads in a row.
+ * Whether a wait can act on what a signer says of a handle: it is no longer pending, and its
+ * transactions are named. A wallet may list the receipts of a batch a moment after it says the
+ * batch is in: it is asked again.
  */
-const outcomeOf = (handle: Handle) =>
-  Signer.use((signer) =>
-    ticks.pipe(
-      Stream.mapEffect(() => signer.status(handle)),
-      Stream.mapAccum(
-        () => 0,
-        (unnamed, status) => {
-          if (status._tag === "pending") return [0, []] as const;
-          if (status._tag !== "included" || status.hashes.length > 0) return [0, [status]] as const;
-          return [unnamed + 1, unnamed + 1 < UNNAMED ? [] : [status]] as const;
-        },
-      ),
-      first,
-    ),
-  );
+const isSettled = (status: Handle.Status) =>
+  status._tag !== "pending" && (status._tag !== "included" || status.hashes.length > 0);
 
 /** A handle: its signer says where it stands, then the node gives the receipts. */
 const ofHandle = (handle: Handle, { confirmations, errors = [] }: Options) =>
   Effect.gen(function* () {
-    // The heads are watched from the first half of the wait to the end of the second: the
-    // stream of the transport is not stopped and started again in between.
-    yield* Effect.forkScoped(Effect.ignore(Stream.runDrain(Block.watch)));
-    const outcome = yield* outcomeOf(handle);
+    const signer = yield* Signer;
+    const status = signer.status(handle);
+    // Asked first, once: a batch that is settled needs no head to be known.
+    const first = yield* status;
+    const atHeads = Effect.gen(function* () {
+      // The heads are watched from here to the end of the wait: the stream of the transport
+      // is not stopped and started again between the signer's answer and the receipts.
+      yield* Effect.forkScoped(Effect.ignore(Stream.runDrain(Block.watch)));
+      return yield* ticks.pipe(
+        Stream.mapEffect(() => status),
+        // how many heads in a row named no transaction, this one included
+        Stream.mapAccum(
+          () => 0,
+          (unnamed, status) => {
+            if (isSettled(status)) return [0, [status]] as const;
+            const now = status._tag === "pending" ? 0 : unnamed + 1;
+            return [now, now < UNNAMED ? [] : [status]] as const;
+          },
+        ),
+        firstOf,
+      );
+    });
+    const outcome = isSettled(first) ? first : yield* atHeads;
     if (outcome._tag !== "included" && outcome._tag !== "reverted") {
       return yield* new TxDropped({ receipts: [] });
     }

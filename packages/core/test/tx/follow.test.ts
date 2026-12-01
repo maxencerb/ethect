@@ -62,6 +62,8 @@ const scriptedNode = () => {
     tags: new Map<string, unknown>(),
     /** Held before each receipt is answered. */
     gate: Effect.void as Effect.Effect<void>,
+    /** What happens on the chain right after a receipt is answered. */
+    answered: Effect.void as Effect.Effect<void>,
   };
   const answer = (method: string, params: ReadonlyArray<unknown>): Effect.Effect<unknown> => {
     asked.push(method);
@@ -71,7 +73,7 @@ const scriptedNode = () => {
         return Effect.andThen(
           state.gate,
           Effect.sync(() => state.receipts.get(String(first)) ?? null),
-        );
+        ).pipe(Effect.tap(() => state.answered));
       case "eth_getTransactionByHash":
         return Effect.succeed(state.transactions.get(String(first)) ?? null);
       case "eth_getTransactionCount":
@@ -116,6 +118,212 @@ const nextHead = (node: Node, looked: () => boolean) =>
     yield* TestClock.adjust("1 second");
     yield* until(looked);
   });
+
+/** Lets what is running go as far as it can: nothing more is asked before the clock moves. */
+const settle = Effect.repeat(Effect.yieldNow, { times: 100 });
+
+describe("Tx.wait: what is asked before any head", () => {
+  const B = hashOf(0xbb);
+  const C = hashOf(0xcc);
+  const three = (nonces?: ReadonlyArray<number>): Tx.Transactions => ({
+    _tag: "Transactions",
+    hashes: [A, B, C],
+    ...(nonces !== undefined && { nonces }),
+    from: alice,
+    chainId: 1,
+  });
+
+  it.effect("in a block: its receipt is the one request, and no head is read", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+      const got = yield* Tx.wait(A).pipe(node.provide);
+      assert.strictEqual(got.transactionHash, A);
+      assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt"]);
+    }),
+  );
+
+  it.effect("confirmations: 3, and it is that deep: one more request, for where the chain is", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      // the chain has three blocks, and it is in the first
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt(0)));
+      const got = yield* Tx.wait(A, { confirmations: 3 }).pipe(node.provide);
+      assert.strictEqual(got.transactionHash, A);
+      assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt", "eth_blockNumber"]);
+    }),
+  );
+
+  for (const tag of ["safe", "finalized"] as const) {
+    it.effect(`confirmations: "${tag}", and that block reached it: one more request, for it`, () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const mined = node.chain.wireAt(1);
+        node.state.receipts.set(A, receipt(A, mined));
+        node.state.tags.set(tag, mined);
+        const got = yield* Tx.wait(A, { confirmations: tag }).pipe(node.provide);
+        assert.strictEqual(got.blockHash, mined.hash);
+        assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt", "eth_getBlockByNumber"]);
+      }),
+    );
+  }
+
+  it.effect("in a block, not deep enough: the heads say when, then it is asked for once more", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const mined = node.chain.wireAt();
+      node.state.receipts.set(A, receipt(A, mined));
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A, { confirmations: 3 }));
+        yield* until(() => node.count("eth_getBlockByNumber") === 1);
+        yield* settle;
+        // At the first head, what was read a moment ago stands: nothing is asked again.
+        assert.deepStrictEqual(node.asked, [
+          "eth_getTransactionReceipt",
+          "eth_blockNumber",
+          "eth_getBlockByNumber",
+        ]);
+        yield* nextHead(node, () => node.count("eth_getBlockByNumber") === 2);
+        yield* settle;
+        assert.isUndefined(waiting.pollUnsafe());
+        node.chain.mine();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Fiber.join(waiting)).blockHash, mined.hash);
+        // two heads, and the receipt once more at the one that makes it deep enough
+        assert.deepStrictEqual(node.asked.slice(3), [
+          "eth_getBlockByNumber",
+          "eth_getBlockByNumber",
+          "eth_getTransactionReceipt",
+        ]);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("in no block: the first head does not ask for its receipt again", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.transactions.set(A, transaction(A, 5));
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* settle;
+        assert.deepStrictEqual(node.asked, [
+          "eth_getTransactionReceipt",
+          "eth_getBlockByNumber",
+          "eth_getTransactionByHash",
+          "eth_getTransactionCount",
+        ]);
+        node.chain.mine();
+        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Fiber.join(waiting)).transactionHash, A);
+        assert.deepStrictEqual(node.asked.slice(4), [
+          "eth_getBlockByNumber",
+          "eth_getTransactionReceipt",
+        ]);
+      }).pipe(node.provide);
+    }),
+  );
+
+  /** The transaction is mined right after the node said it has no receipt for it. */
+  const minedRightAfter = (node: Node, count?: number) => {
+    node.state.answered = Effect.sync(() => {
+      node.state.answered = Effect.void;
+      node.chain.mine();
+      const block = node.chain.wireAt();
+      node.state.receipts.set(A, receipt(A, block));
+      node.state.transactions.set(A, transaction(A, 5, block));
+      if (count !== undefined) node.state.count = count;
+    });
+  };
+
+  it.effect(
+    "mined before the first head: the node says it is in a block, and it is asked for",
+    () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        node.state.transactions.set(A, transaction(A, 5));
+        minedRightAfter(node);
+        // no second head comes: the clock of the test does not move
+        const got = yield* Tx.wait(A).pipe(node.provide);
+        assert.strictEqual(got.blockHash, node.chain.wireAt().hash);
+        assert.deepStrictEqual(node.asked, [
+          "eth_getTransactionReceipt",
+          "eth_getBlockByNumber",
+          "eth_getTransactionByHash",
+          "eth_getTransactionReceipt",
+        ]);
+      }),
+  );
+
+  it.effect("the same with its nonce said: the count of its sender says it moved", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      minedRightAfter(node, 6);
+      const pending: Tx.Transactions = { ...three([5]), hashes: [A] };
+      const [got] = yield* Tx.wait(pending).pipe(node.provide);
+      assert.strictEqual(got?.blockHash, node.chain.wireAt().hash);
+      assert.deepStrictEqual(node.asked, [
+        "eth_chainId",
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+        "eth_getTransactionCount",
+        "eth_getTransactionReceipt",
+      ]);
+    }),
+  );
+
+  it.effect("several, all in blocks: their receipts together, and no head", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      for (const hash of [A, B, C])
+        node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
+      const receipts = yield* Tx.wait(three()).pipe(node.provide);
+      assert.deepStrictEqual(
+        receipts.map((one) => one.transactionHash),
+        [A, B, C],
+      );
+      // the chain of the transport, which what was submitted is checked against, then the three
+      assert.deepStrictEqual(node.asked, [
+        "eth_chainId",
+        "eth_getTransactionReceipt",
+        "eth_getTransactionReceipt",
+        "eth_getTransactionReceipt",
+      ]);
+    }),
+  );
+
+  it.effect("several, one in no block: the heads are for that one alone", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      for (const hash of [A, B]) node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
+      node.state.transactions.set(C, transaction(C, 5));
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(three()));
+        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* settle;
+        assert.deepStrictEqual(node.asked.slice(4), [
+          "eth_getBlockByNumber",
+          "eth_getTransactionByHash",
+          "eth_getTransactionCount",
+        ]);
+        node.chain.mine();
+        node.state.receipts.set(C, receipt(C, node.chain.wireAt()));
+        yield* TestClock.adjust("1 second");
+        const receipts = yield* Fiber.join(waiting);
+        assert.deepStrictEqual(
+          receipts.map((one) => one.transactionHash),
+          [A, B, C],
+        );
+        // the two that were in a block are not asked for again: one receipt, of the third
+        assert.deepStrictEqual(node.asked.slice(7), [
+          "eth_getBlockByNumber",
+          "eth_getTransactionReceipt",
+        ]);
+      }).pipe(node.provide);
+    }),
+  );
+});
 
 describe("Tx.wait: a nonce that is taken, and no receipt", () => {
   it.effect("at one head is a node that has the block before the receipt: it is not dropped", () =>
@@ -256,21 +464,27 @@ describe("Tx.wait: when it looks", () => {
       const node = scriptedNode();
       node.state.transactions.set(A, transaction(A, 5));
       const gate = yield* Deferred.make<void>();
-      node.state.gate = Deferred.await(gate);
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionReceipt") === 1);
-        // Five blocks while the node takes its time to answer.
+        // asked for first, then looked at once, at the head the chain is at
+        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
+        // From here the node takes its time to answer: the look at the next head is held.
+        node.state.gate = Deferred.await(gate);
+        node.chain.mine();
+        yield* TestClock.adjust("1 second");
+        yield* until(() => node.count("eth_getTransactionReceipt") === 2);
+        // Five blocks while it does.
         for (let block = 0; block < 5; block++) {
           node.chain.mine();
           yield* TestClock.adjust("1 second");
         }
         yield* Deferred.succeed(gate, undefined);
         // The look that was late, then one at the head: not one per block that went by.
-        yield* until(() => node.count("eth_getTransactionCount") === 2);
+        yield* until(() => node.count("eth_getTransactionCount") === 3);
         yield* Effect.repeat(Effect.yieldNow, { times: 100 });
-        assert.strictEqual(node.count("eth_getTransactionReceipt"), 2);
-        assert.strictEqual(node.count("eth_getTransactionCount"), 2);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 3);
+        assert.strictEqual(node.count("eth_getTransactionCount"), 3);
         node.chain.mine();
         node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
         yield* TestClock.adjust("1 second");
@@ -374,7 +588,9 @@ describe("Tx.wait: the receipts of a block", () => {
       const node = scriptedNode();
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(pending));
-        yield* until(() => node.count("eth_getTransactionReceipt") === 9);
+        // asked for first, by their hashes, then looked at once at the head the chain is at
+        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 9);
         node.chain.mine();
         for (const hash of nine) node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
         yield* TestClock.adjust("1 second");
@@ -391,12 +607,39 @@ describe("Tx.wait: the receipts of a block", () => {
     }),
   );
 
+  it.effect("unknown to the node at the first head: asked for by their hashes at the next", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const { nonces: _nonces, ...unsaid } = pending;
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(unsaid));
+        // Their receipts, then the first head: the node knows none of the nine.
+        yield* until(() => node.count("eth_getTransactionByHash") === 9);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 9);
+        // They are in the block of that head after all, where no receipt was asked for: the
+        // receipts of the next block would not show them.
+        const held = node.chain.wireAt();
+        for (const hash of nine) node.state.receipts.set(hash, receipt(hash, held));
+        node.state.blockReceipts = () => [];
+        node.chain.mine();
+        yield* TestClock.adjust("1 second");
+        const receipts = yield* Fiber.join(waiting);
+        assert.deepStrictEqual(
+          receipts.map((one) => one.blockHash),
+          nine.map(() => held.hash),
+        );
+        assert.strictEqual(node.count("eth_getBlockReceipts"), 0);
+      }).pipe(node.provide);
+    }),
+  );
+
   it.effect("say which of them are in it: the others are waited for", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(pending));
-        yield* until(() => node.count("eth_getTransactionReceipt") === 9);
+        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 9);
         // The first eight are in the next block, the ninth in the one after.
         node.chain.mine();
         const first = node.chain.wireAt();

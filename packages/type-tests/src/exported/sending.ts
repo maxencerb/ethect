@@ -30,6 +30,12 @@ export const deep = Tx.wait(pending, {
   errors: Err.of([write, paid]),
 });
 
+// where one transaction stands now, and a pending as the text it is stored as
+export const standing = Tx.receipt("0x11");
+export const standingWith = Tx.receipt("0x11", { errors: Err.of([write, paid]) });
+export const written = Tx.toJson(pending);
+export const read = Tx.fromJson(written);
+
 // all of it: one call gives a receipt, several give the receipts
 export const sent = Tx.send(write);
 export const sentAll = Tx.send([write, paid], { batch: "atomic", transaction: { gas: 1n } });
@@ -39,5 +45,7 @@ export const planAll = <const C extends Calls>(calls: C) => Tx.plan(calls);
 export const submitAll = <const C extends Calls>(calls: C) => Tx.submit(calls);
 export const waitFor = <const C extends Calls>(awaited: Tx.Pending, calls: C) =>
   Tx.wait(awaited, { errors: Err.of(calls) });
+export const receiptFor = <const C extends Calls>(hash: `0x${string}`, calls: C) =>
+  Tx.receipt(hash, { errors: Err.of(calls) });
 export const sendOne = <A, E>(call: Call.Call<A, E>) => Tx.send(call);
 export const sendAll = <const C extends Calls>(calls: C) => Tx.send(calls);

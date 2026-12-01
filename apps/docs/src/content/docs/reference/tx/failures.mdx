@@ -26,7 +26,7 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 | Failure | `_tag` | From | What was sent |
 | --- | --- | --- | --- |
-| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `send`, `simulate` | nothing, or what its `receipts` show |
+| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate` | nothing, or what its `receipts` show |
 | [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | a transaction that will not be mined |
 | [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
@@ -45,7 +45,7 @@ A `Transport.Error` from `submit` means the signer could not hand the transactio
 signer has then given its nonce back, or sent the same bytes again for two minutes: see
 [`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered). From `wait`, it means the
 node could not say where the transaction stands, and the transaction may still be mined: wait
-again.
+again. From [`Tx.receipt`](/reference/tx/receipt/) it means the same: ask again.
 
 ## After a failure
 
@@ -96,6 +96,7 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | `Tx.submit` | a local signer estimates, and a call would revert | its index | empty |
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
 | `Tx.wait`, on a hash or a handle | the same | none | every receipt of the wait |
+| `Tx.receipt` | the same | none | the receipt of the transaction |
 | `Tx.send` | either of the two | its index among the calls sent | those of the signatures before, then the above |
 | `Tx.simulate` | a call fails as the calls are run | its index | empty |
 
