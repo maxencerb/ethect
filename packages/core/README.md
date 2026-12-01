@@ -106,4 +106,4 @@ Effect's `BigDecimal` does that. "Why ethect" has the whole list.
 
 ## License
 
-MIT
+[MIT](LICENSE)

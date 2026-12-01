@@ -33,3 +33,7 @@ Two checks are run apart:
   `ETHECT_WS_URL` adds a subscription, and `ETHECT_RPC_PAUSE=500` slows it for a rate-limited
   endpoint. An answer that does not decode is a defect: record it under
   `packages/core/test/fixtures/clients/`, so that the tests keep it fixed without the network.
+
+## License
+
+[MIT](LICENSE)
