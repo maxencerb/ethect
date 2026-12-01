@@ -1,0 +1,119 @@
+import { assert, describe, it } from "@effect/vitest";
+import { type Address, Connection } from "../../src/index.ts";
+
+const alice = `0x${"a1".repeat(20)}` as Address.Address;
+const bob = `0x${"b0".repeat(20)}` as Address.Address;
+
+const disconnected: Connection.State = { status: "disconnected" };
+const reconnecting: Connection.Reconnecting = {
+  status: "reconnecting",
+  wallet: "io.metamask",
+  accounts: [alice, bob],
+  chainId: 8453,
+};
+const connected: Connection.Connected = {
+  ...reconnecting,
+  status: "connected",
+  accounts: [alice, bob],
+};
+
+describe("Connection.toJson", () => {
+  it("stores a connection with its wallet, its accounts and its chain", () => {
+    assert.strictEqual(
+      Connection.toJson(connected),
+      `{"v":1,"wallet":"io.metamask","accounts":["${alice}","${bob}"],"chainId":8453}`,
+    );
+    // confirmed or not, what is stored is the same
+    assert.strictEqual(Connection.toJson(reconnecting), Connection.toJson(connected));
+  });
+
+  it("stores nothing of any other state", () => {
+    assert.strictEqual(Connection.toJson(disconnected), '{"v":1}');
+    assert.strictEqual(
+      Connection.toJson({ status: "connecting", wallet: "io.metamask" }),
+      '{"v":1}',
+    );
+  });
+});
+
+describe("Connection.fromJson", () => {
+  it("reads every state back: a connection as reconnecting, anything else as disconnected", () => {
+    const back = (state: Connection.State) => Connection.fromJson(Connection.toJson(state));
+    assert.deepStrictEqual(back(connected), reconnecting);
+    assert.deepStrictEqual(back(reconnecting), reconnecting);
+    assert.deepStrictEqual(back(disconnected), disconnected);
+    assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), disconnected);
+    // and what was read is stored as it was
+    assert.strictEqual(Connection.toJson(back(connected)), Connection.toJson(connected));
+  });
+
+  it("reads a connection with no account, which a wallet may have left it with", () => {
+    assert.deepStrictEqual(
+      Connection.fromJson('{"v":1,"wallet":"io.rabby","accounts":[],"chainId":1}'),
+      {
+        status: "reconnecting",
+        wallet: "io.rabby",
+        accounts: [],
+        chainId: 1,
+      },
+    );
+  });
+
+  it("reads an address in any case as the lowercase one, and leaves out what it does not know", () => {
+    // the case is not read as a checksum: no person typed what a cookie holds
+    const checksummed = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+    const text = `{"v":1,"wallet":"io.rabby","accounts":["${checksummed}"],"chainId":1,"theme":"dark"}`;
+    assert.deepStrictEqual(Connection.fromJson(text), {
+      status: "reconnecting",
+      wallet: "io.rabby",
+      accounts: [checksummed.toLowerCase() as Address.Address],
+      chainId: 1,
+    });
+  });
+
+  it("reads garbage as disconnected, and never throws", () => {
+    const stored = JSON.parse(Connection.toJson(connected)) as Record<string, unknown>;
+    const garbage: ReadonlyArray<string | undefined> = [
+      undefined,
+      "",
+      "connected",
+      "{",
+      "null",
+      "[]",
+      "1",
+      '"io.metamask"',
+      "{}",
+      '{"v":1}',
+      // a version this library never wrote
+      JSON.stringify({ ...stored, v: 2 }),
+      JSON.stringify({ ...stored, v: "1" }),
+      // a field that is missing, or is not what it should be
+      JSON.stringify({ ...stored, wallet: undefined }),
+      JSON.stringify({ ...stored, wallet: 1 }),
+      JSON.stringify({ ...stored, accounts: alice }),
+      JSON.stringify({ ...stored, accounts: [alice, "0x1234"] }),
+      JSON.stringify({ ...stored, accounts: [alice, null] }),
+      JSON.stringify({ ...stored, chainId: "1" }),
+      JSON.stringify({ ...stored, chainId: 1.5 }),
+      JSON.stringify({ ...stored, chainId: -1 }),
+      JSON.stringify({ ...stored, chainId: 2 ** 60 }),
+      JSON.stringify({ ...stored, chainId: null }),
+      // the state itself, which is not what is stored
+      JSON.stringify(connected),
+      // a cookie value that was not decoded
+      encodeURIComponent(Connection.toJson(connected)),
+      // what tries to be clever
+      '{"v":1,"__proto__":{"wallet":"io.metamask","accounts":[],"chainId":1}}',
+      `{"v":1,"wallet":"io.metamask","accounts":{"length":1,"0":"${alice}"},"chainId":1}`,
+      `${"[".repeat(10_000)}${"]".repeat(10_000)}`,
+      "\u0000",
+    ];
+    for (const text of garbage) {
+      assert.deepStrictEqual(Connection.fromJson(text), disconnected, String(text).slice(0, 60));
+    }
+    // not text at all, from a caller without types
+    for (const value of [null, 1, {}, [], Symbol("cookie"), () => "{}"]) {
+      assert.deepStrictEqual(Connection.fromJson(value as never), disconnected);
+    }
+  });
+});
