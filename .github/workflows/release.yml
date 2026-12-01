@@ -32,8 +32,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # Not `changesets/action/select-mode`: it asks npm which versions are published, and npm
+      # refuses to run in a project whose `devEngines` names another package manager. What is
+      # asked here needs no registry: is there a changeset that is not in a version yet? Those
+      # are the files of `.changeset`; one that a prerelease took is moved to `.changeset/pre`.
       - id: select-mode
-        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        name: Changesets to turn into a version, or a version to publish?
+        run: |
+          if find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | grep -q .; then
+            mode=version
+          else
+            mode=publish
+          fi
+          echo "mode: $mode"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
   version:
     name: Open or update the "version packages" pull request
