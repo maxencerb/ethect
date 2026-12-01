@@ -10,24 +10,19 @@ it reverts with.
 
 ## Usage
 
-```ts {15,17}
+```ts {10,12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
-
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+import { Address, Call, Erc20, Transport } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
   // a call of a view is the effect of reading it: these two are the same read
-  const now = yield* balanceOf.at(USDC)(USER);
+  const now = yield* Erc20.at(USDC).balanceOf(USER);
   // `Call.read` takes options
-  const before = yield* Call.read(balanceOf.at(USDC)(USER), { block: 19_000_000n });
+  const before = yield* Call.read(Erc20.at(USDC).balanceOf(USER), { block: 19_000_000n });
   return now - before;
 });
 
@@ -41,36 +36,16 @@ const change = await program.pipe(
 `yield* call` is `Call.read(call)`. Use `Call.read` when a read needs an option. The examples
 below leave the transport out.
 
-```ts title="erc20.ts"
-import { Abi, Err, Fn, type _ } from "@ethect/core";
-
-export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
-  tokenId: Abi.uint256,
-}) {}
-
-export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
-
-export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
-  inputs: [Abi.uint256],
-  output: Abi.address,
-  errors: [NonexistentToken],
-});
-```
-
 ### As another sender
 
 `from` is the `msg.sender` the contract sees. A view that depends on who asks needs it:
 without it, a read that merged with others is called by Multicall3.
 
-```ts {5}
-import { Call, type Address } from "@ethect/core";
-import { balanceOf } from "./erc20";
+```ts {4}
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const asUser = (token: Address.Address, user: Address.Address) =>
-  Call.read(balanceOf.at(token)(user), { from: user });
+  Call.read(Erc20.at(token).balanceOf(user), { from: user });
 ```
 
 ### Over a state that does not exist
@@ -78,13 +53,12 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 `stateOverride` replaces the balance, the code or the storage of accounts for the time of the
 read. Nothing is written to the chain.
 
-```ts {7-9}
-import { Call, type Address, type Hex } from "@ethect/core";
-import { balanceOf } from "./erc20";
+```ts {6-8}
+import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // What would the balance be if this slot of the token held one million?
 const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
-  Call.read(balanceOf.at(token)(user), {
+  Call.read(Erc20.at(token).balanceOf(user), {
     stateOverride: {
       [token]: { stateDiff: { [slot]: "0xf4240" } },
     },
@@ -93,16 +67,19 @@ const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
 
 ### A declared error
 
-A function fails with the [errors it declares](/reference/fn/view/#errors), as typed
-failures. Catch one by its tag.
+A function fails with the [errors it declares](/reference/fn/view/#errors), and with those
+[its contract declares](/reference/contract/#errors-of-a-contract), as typed failures. Catch
+one by its tag.
 
-```ts {7,8}
+```ts {5,9-10}
 import { Effect, Option } from "effect";
-import { Call, type Address } from "@ethect/core";
-import { ownerOf } from "./erc20";
+import { Abi, Call, Erc721, type Address } from "@ethect/core";
+
+// ERC-721 declares no error. This adds the one the collection reverts with.
+const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Call.read(ownerOf.at(nft)(tokenId)).pipe(
+  Call.read(Nft.at(nft).ownerOf(tokenId)).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );
@@ -131,13 +108,12 @@ builds it. A call of a function that writes is not read: it does not compile.
 
 The block to read at: a number, a tag, or an object that names the block by its hash.
 
-```ts {5,6}
-import { Call, type Address } from "@ethect/core";
-import { balanceOf } from "./erc20";
+```ts {4-5}
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const settled = (token: Address.Address, user: Address.Address) => [
-  Call.read(balanceOf.at(token)(user), { block: "finalized" }),
-  Call.read(balanceOf.at(token)(user), { block: { blockHash: `0x${"ab".repeat(32)}` } }),
+  Call.read(Erc20.at(token).balanceOf(user), { block: "finalized" }),
+  Call.read(Erc20.at(token).balanceOf(user), { block: { blockHash: `0x${"ab".repeat(32)}` } }),
 ];
 ```
 

@@ -10,22 +10,12 @@ indexer can stop and start again without missing or repeating an event.
 
 ## Usage
 
-```ts title="events.ts"
-import { Abi, Ev } from "@ethect/core";
-
-// event Transfer(address indexed from, address indexed to, uint256 value)
-export class Transfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address),
-  to: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
-```
-
-```ts {11-18}
+```ts {12-19}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Ev, Transport } from "@ethect/core";
-import { Transfer } from "./events";
+import { Address, Erc20, Ev, Transport } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
@@ -69,10 +59,12 @@ A range that holds no event is a page too, with no events: your cursor moves all
 
 Save each page with the block after its last one: that is where to start again.
 
-```ts {12,13}
+```ts {14-15}
 import { Effect, Stream } from "effect";
-import { Ev, type Address } from "@ethect/core";
-import { Transfer } from "./events";
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
+type Transfer = Ev.Of<typeof Transfer>; // one transfer, decoded
 
 /** Saves the events of a page and the cursor, together. */
 declare const save: (
@@ -97,9 +89,11 @@ covers it:
 **a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
 `fromBlock` on.**
 
-```ts {7-10}
-import { Ev } from "@ethect/core";
-import { Transfer } from "./events";
+```ts {9-12}
+import { Erc20, Ev } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
+type Transfer = Ev.Of<typeof Transfer>; // one transfer, decoded
 
 type Stored = { readonly events: ReadonlyArray<Transfer>; readonly cursor: bigint };
 
@@ -119,9 +113,10 @@ With `confirmations` larger than any reorg of the chain, a page never starts ear
 you saved is ever replaced. It is the simple way to index, at the price of being that many
 blocks behind.
 
-```ts {5}
-import { Ev, type Address } from "@ethect/core";
-import { Transfer } from "./events";
+```ts {6}
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 const settled = (token: Address.Address, cursor: bigint) =>
   Ev.pages(Transfer, { address: token, fromBlock: cursor, confirmations: 64 });
@@ -132,10 +127,11 @@ const settled = (token: Address.Address, cursor: bigint) =>
 With `toBlock`, the stream ends with the page of that block. Before the chain is there, it
 waits for it.
 
-```ts {6}
+```ts {7}
 import { Stream } from "effect";
-import { Ev, type Address } from "@ethect/core";
-import { Transfer } from "./events";
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20.ev;
 
 const backfill = (token: Address.Address) =>
   Ev.pages(Transfer, { address: token, fromBlock: 19_000_000n, toBlock: 19_999_999n }).pipe(

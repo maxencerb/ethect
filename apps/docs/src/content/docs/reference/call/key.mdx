@@ -8,19 +8,14 @@ cannot fail.
 
 ## Usage
 
-```ts {12,13}
-import { Abi, Call, Fn, type Address, type _ } from "@ethect/core";
-
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+```ts {7-8}
+import { Call, Erc20, type Address } from "@ethect/core";
 
 // One entry of a cache per call, whatever library holds the cache.
 const cache = new Map<string, bigint>();
 
 const remember = (token: Address.Address, user: Address.Address, balance: bigint) => {
-  const call = balanceOf.at(token)(user);
+  const call = Erc20.at(token).balanceOf(user);
   cache.set(Call.key(call), balance);
   // '["0xa0b8…eb48","balanceOf(address)",["0xf39f…2266"],"0"]'
 };
@@ -36,8 +31,8 @@ The address, the signature of the function, the arguments and the value, written
 
 | Call | Key |
 | --- | --- |
-| `balanceOf.at(token)(user)` | `["0xa0b8…","balanceOf(address)",["0xf39f…"],"0"]` |
-| `deposit.at(vault)(100n, user)` | `["0x5fbd…","deposit(uint256,address)",["100","0xf39f…"],"0"]` |
+| `Erc20.at(token).balanceOf(user)` | `["0xa0b8…","balanceOf(address)",["0xf39f…"],"0"]` |
+| `Erc4626.at(vault).deposit(100n, user)` | `["0x5fbd…","deposit(uint256,address)",["100","0xf39f…"],"0"]` |
 | `Call.make({ to: user, value: 10n ** 17n })` | `["0xf39f…","0x",[],"100000000000000000"]` |
 
 ## Parameters

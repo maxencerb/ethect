@@ -13,20 +13,15 @@ or turns it off with `false`.
 Fifty balances, each read on its own, are one request. No layer is needed for that: it is what
 [`Call.Reader`](/reference/call/reader/) does when you provide nothing.
 
-```ts {13-15,20}
+```ts {8-10,15}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Call, Fn, Transport, type Address, type _ } from "@ethect/core";
-
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+import { Call, Erc20, Transport, type Address } from "@ethect/core";
 
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   // each read is issued on its own: a component, a loader, a function that knows no other.
   // They wait up to 5 ms for each other, then leave as one eth_call
-  Effect.forEach(tokens, (token) => balanceOf.at(token)(user), {
+  Effect.forEach(tokens, (token) => Erc20.at(token).balanceOf(user), {
     concurrency: "unbounded",
   });
 

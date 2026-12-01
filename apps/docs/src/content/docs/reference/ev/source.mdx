@@ -9,15 +9,11 @@ How the logs of [`Ev.watch`](/reference/ev/watch/) arrive: pushed by the node, c
 filter of the node, or read block by block. The default picks from what the transport can do,
 and you can force one.
 
-```ts {12}
+```ts {8}
 import { Stream } from "effect";
-import { Abi, Ev, type Address } from "@ethect/core";
+import { Erc20, Ev, type Address } from "@ethect/core";
 
-class Transfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address),
-  to: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
+const { Transfer } = Erc20.ev;
 
 // read block by block, whatever the transport can do
 const transfers = (token: Address.Address) =>

@@ -11,15 +11,10 @@ Beside others, they are read inside the same `eth_call`, so they are of the same
 
 ## Usage
 
-```ts {15,17-22}
+```ts {10,12-17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
-
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+import { Address, Call, Erc20, Transport } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -32,7 +27,7 @@ const program = Effect.gen(function* () {
     block: Call.blockNumber,
     time: Call.timestamp,
     ether: Call.balance(USER),
-    tokens: balanceOf.at(USDC)(USER),
+    tokens: Erc20.at(USDC).balanceOf(USER),
   });
   return { head, ...position };
 });

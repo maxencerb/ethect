@@ -10,14 +10,16 @@ asked of the user.
 
 ## Usage
 
-```ts title="steps.ts" {8,10-11}
+```ts title="steps.ts" {10,12-13}
 import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { Token, Vault } from "./vault";
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const calls = [Token.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, me)];
+    const calls = [
+      Erc20.at(usdc).approve(vault, amount),
+      Erc4626.at(vault).deposit(amount, me),
+    ];
     const steps = yield* Tx.plan(calls);
     // One step on a wallet that batches or with a local key, two on a wallet that does not.
     for (const step of steps) {
@@ -26,24 +28,6 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
     }
     return steps.length;
   });
-```
-
-```ts title="vault.ts"
-import { Abi, Contract, Fn, type _ } from "@ethect/core";
-
-export const Token = Contract.make({
-  approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-});
-
-export const Vault = Contract.make({
-  deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
-    inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
-  }),
-});
 ```
 
 A plan is what a page shows before the user clicks: one row per signature. It needs a

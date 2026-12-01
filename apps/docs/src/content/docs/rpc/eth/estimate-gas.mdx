@@ -35,25 +35,19 @@ transport out.
 Put the calldata in `data`, as hex. [`Call.encode`](/reference/call/encode/) builds it from
 a call of a contract.
 
-```ts {16-17}
+```ts {11-12}
 import { Effect } from "effect";
-import { Address } from "@ethect/core";
+import { Address, Call, Erc20 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-
-const word = (hex: string) => hex.padStart(64, "0");
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 const RECIPIENT = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const gas = Effect.gen(function* () {
-  const amount = 10n ** 18n;
-  return yield* Eth.estimateGas({
-    from: FROM,
-    to: TOKEN,
-    // transfer(address,uint256): the selector, then one 32-byte word per argument
-    data: `0xa9059cbb${word(RECIPIENT.slice(2))}${word(amount.toString(16))}`,
-  });
+  // transfer(address,uint256): the selector, then one 32-byte word per argument
+  const { data } = yield* Call.encode(Erc20.at(TOKEN).transfer(RECIPIENT, 10n ** 18n));
+  return yield* Eth.estimateGas({ from: FROM, to: TOKEN, data });
 });
 ```
 

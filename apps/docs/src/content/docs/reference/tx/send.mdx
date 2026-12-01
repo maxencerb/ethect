@@ -13,8 +13,8 @@ their receipts in order.
 ```ts title="deposit.ts" {23-26}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Signer, Transport, Tx } from "@ethect/core";
-import { Token, Vault } from "./vault";
+import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Vault } from "./vault";
 
 // A key and a node, both read from the environment as secrets.
 const Script = Layer.unwrap(
@@ -34,7 +34,7 @@ const program = Effect.gen(function* () {
 
   // Signed, sent, and waited for. With a key: one receipt per call.
   const receipts = yield* Tx.send([
-    Token.at(USDC).approve(VAULT, amount),
+    Erc20.at(USDC).approve(VAULT, amount),
     Vault.at(VAULT).deposit(amount, me),
   ]);
   return receipts.map((receipt) => receipt.blockNumber);
@@ -44,33 +44,14 @@ const blocks = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
 ```ts title="vault.ts"
-import { Abi, Contract, Err, Fn, type _ } from "@ethect/core";
+import { Abi, Contract, Erc4626, Fn } from "@ethect/core";
 
-export class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
-  receiver: Abi.address,
-  assets: Abi.uint256,
-  max: Abi.uint256,
-}) {}
+// ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
+export const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
-export const Token = Contract.make({
-  approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-});
-
-export const Vault = Contract.make({
-  deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
-    inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
-  }),
-  ExceededMaxDeposit,
-});
-
+// Not a standard: WETH takes ether with `deposit()`.
 export const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
 ```
 
@@ -82,12 +63,11 @@ in a script and with a wallet in a browser. The examples below leave both out.
 
 One call gives one receipt.
 
-```ts {5}
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./vault";
+```ts {4}
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
-  Tx.send(Token.at(usdc).transfer(to, 1_000_000n));
+  Tx.send(Erc20.at(usdc).transfer(to, 1_000_000n));
 // Effect<Receipt, Tx.Failure<never>, Signer | Transport>
 ```
 
@@ -97,12 +77,12 @@ Several calls give their receipts in order. How many signatures they take depend
 signer, and the code does not change.
 
 ```ts {6}
-import { type Address, Signer, Tx } from "@ethect/core";
-import { Token, Vault } from "./vault";
+import { type Address, Erc20, Signer, Tx } from "@ethect/core";
+import { Vault } from "./vault";
 
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   // one signature or two: the same line
-  Tx.send([Token.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, me)]);
+  Tx.send([Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, me)]);
 ```
 
 | The signer | The calls go | You get |
@@ -146,12 +126,11 @@ const tip = (to: Address.Address) =>
 
 ### Another account, deeper
 
-```ts {5}
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./vault";
+```ts {4}
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Tx.send(Token.at(usdc).transfer(to, 1n), { from: treasury, confirmations: "finalized" });
+  Tx.send(Erc20.at(usdc).transfer(to, 1n), { from: treasury, confirmations: "finalized" });
 ```
 
 ### Many at once
@@ -159,13 +138,12 @@ const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Addr
 Each send is a signature of its own. A local signer hands out the nonces: see
 [`Signer.Nonces`](/reference/signer/nonces/).
 
-```ts {6-8}
+```ts {5-7}
 import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./vault";
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Tx.send(Token.at(usdc).transfer(to, 1n)), {
+  Effect.forEach(recipients, (to) => Tx.send(Erc20.at(usdc).transfer(to, 1n)), {
     concurrency: 20,
   });
 ```
@@ -175,12 +153,11 @@ const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address
 EIP-5792 capabilities go to the wallet with the calls. One marked `optional` is left out for a
 signer that does not have it. Without `optional`, such a signer refuses.
 
-```ts {6}
-import { type Address, Tx } from "@ethect/core";
-import { Token } from "./vault";
+```ts {5}
+import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.send(Token.at(usdc).transfer(to, 1n), {
+  Tx.send(Erc20.at(usdc).transfer(to, 1n), {
     capabilities: { paymasterService: { url, optional: true } },
   });
 ```

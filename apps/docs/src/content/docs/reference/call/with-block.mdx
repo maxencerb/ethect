@@ -10,21 +10,15 @@ passing the block to each read.
 
 ## Usage
 
-```ts {19}
+```ts {13}
 import { Effect } from "effect";
-import { Abi, Call, Fn, type Address, type _ } from "@ethect/core";
-
-const totalAssets = Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 });
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+import { Call, Erc4626, type Address } from "@ethect/core";
 
 // any program that reads
 const share = (vault: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
-    const assets = yield* totalAssets.at(vault)();
-    const shares = yield* balanceOf.at(vault)(user);
+    const assets = yield* Erc4626.at(vault).totalAssets();
+    const shares = yield* Erc4626.at(vault).balanceOf(user);
     return [assets, shares] as const;
   });
 
@@ -39,19 +33,14 @@ Without it, two reads in a row may land on two blocks: a block can be mined betw
 The `block` option of [`Call.read`](/reference/call/read/#optionsblock-optional) wins over the
 block of the program.
 
-```ts {11-13}
+```ts {6-8}
 import { Effect } from "effect";
-import { Abi, Call, Fn, type Address, type _ } from "@ethect/core";
-
-const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
-  inputs: [Abi.address],
-  output: Abi.uint256,
-});
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const change = (token: Address.Address, user: Address.Address) =>
   Effect.all([
-    balanceOf.at(token)(user), // at 19_000_000
-    Call.read(balanceOf.at(token)(user), { block: 18_000_000n }), // at 18_000_000
+    Erc20.at(token).balanceOf(user), // at 19_000_000
+    Call.read(Erc20.at(token).balanceOf(user), { block: 18_000_000n }), // at 18_000_000
   ]).pipe(Call.withBlock(19_000_000n));
 ```
 

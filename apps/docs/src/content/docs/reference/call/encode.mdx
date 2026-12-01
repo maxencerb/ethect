@@ -7,19 +7,14 @@ Encodes a call as a transaction carries it: the address, the calldata and the va
 
 ## Usage
 
-```ts {12}
+```ts {7}
 import { Effect } from "effect";
-import { Abi, Address, Call, Fn, type _ } from "@ethect/core";
-
-const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
-  inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
-});
+import { Address, Call, Erc4626 } from "@ethect/core";
 
 const VAULT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Call.encode(deposit.at(VAULT)(100n, USER));
+const program = Call.encode(Erc4626.at(VAULT).deposit(100n, USER));
 
 const encoded = await Effect.runPromise(program);
 // {

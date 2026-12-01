@@ -72,8 +72,8 @@ Sets an account's balance of an ERC-20 token, by writing the storage of the toke
 
 ```ts {10}
 import { Effect } from "effect";
-import { Address, Hex } from "@ethect/core";
-import { Anvil, Eth } from "@ethect/core/rpc";
+import { Address, Erc20 } from "@ethect/core";
+import { Anvil } from "@ethect/core/rpc";
 
 const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TOKEN = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
@@ -81,10 +81,7 @@ const TOKEN = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 const dealt = Effect.gen(function* () {
   // an ERC-20 token deployed on the node
   yield* Anvil.dealERC20(ADDRESS, TOKEN, 5n);
-  // balanceOf(address): the selector, then the address as a 32-byte word
-  const data = Hex.concat("0x70a08231", `0x${ADDRESS.slice(2).padStart(64, "0")}`);
-  return yield* Eth.call({ to: TOKEN, data }, "latest");
-  // "0x0000000000000000000000000000000000000000000000000000000000000005"
+  return yield* Erc20.at(TOKEN).balanceOf(ADDRESS); // 5n
 });
 ```
 
@@ -127,8 +124,8 @@ Sets how much of an owner's tokens a spender may move.
 
 ```ts {10}
 import { Effect } from "effect";
-import { Address, Hex } from "@ethect/core";
-import { Anvil, Eth } from "@ethect/core/rpc";
+import { Address, Erc20 } from "@ethect/core";
+import { Anvil } from "@ethect/core/rpc";
 
 const OWNER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const SPENDER = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -136,12 +133,7 @@ const TOKEN = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 const allowed = Effect.gen(function* () {
   yield* Anvil.setERC20Allowance(OWNER, SPENDER, TOKEN, 7n);
-  // allowance(owner, spender): the selector, then both addresses as 32-byte words
-  const word = (address: Address.Address): Hex.Hex =>
-    `0x${address.slice(2).padStart(64, "0")}`;
-  const data = Hex.concat("0xdd62ed3e", word(OWNER), word(SPENDER));
-  return yield* Eth.call({ to: TOKEN, data }, "latest");
-  // "0x0000000000000000000000000000000000000000000000000000000000000007"
+  return yield* Erc20.at(TOKEN).allowance(OWNER, SPENDER); // 7n
 });
 ```
 

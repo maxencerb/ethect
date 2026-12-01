@@ -8,28 +8,12 @@ by event.
 
 ## Usage
 
-```ts title="events.ts"
-import { Abi, Ev } from "@ethect/core";
-
-export class Transfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address),
-  to: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
-
-export class Deposit extends Ev.make("Deposit", {
-  sender: Abi.indexed(Abi.address),
-  owner: Abi.indexed(Abi.address),
-  assets: Abi.uint256,
-  shares: Abi.uint256,
-}) {}
-```
-
-```ts {7,8}
+```ts {8-9}
 import { Effect } from "effect";
-import { Ev, type Hash } from "@ethect/core";
+import { Erc4626, Ev, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-import { Deposit } from "./events";
+
+const { Deposit } = Erc4626.ev;
 
 const deposits = (transaction: Hash.Hash) =>
   Effect.map(Eth.getTransactionReceipt(transaction), (receipt) =>
@@ -46,10 +30,11 @@ left out.
 Give an array of events. The result follows the order of the logs, and `_tag` tells the events
 apart.
 
-```ts {7-10}
-import { Ev } from "@ethect/core";
+```ts {8-11}
+import { Erc4626, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
-import { Deposit, Transfer } from "./events";
+
+const { Deposit, Transfer } = Erc4626.ev;
 
 const moved = (receipt: Receipt.Receipt) => {
   let total = 0n;
@@ -65,10 +50,11 @@ const moved = (receipt: Receipt.Receipt) => {
 
 Give a record. The result has the same keys, each with the logs of its event.
 
-```ts {6,7}
-import { Ev } from "@ethect/core";
+```ts {7-8}
+import { Erc4626, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
-import { Deposit, Transfer } from "./events";
+
+const { Deposit, Transfer } = Erc4626.ev;
 
 const sorted = (receipt: Receipt.Receipt) => {
   const events = { transfers: Transfer, deposited: Deposit };
@@ -83,20 +69,13 @@ ERC-20 and ERC-721 both declare `Transfer(address,address,uint256)`, so their lo
 same first topic. They differ by how many fields are indexed, which is how many topics a log
 has after the first.
 
-```ts {5-9,13}
-import { Abi, Ev } from "@ethect/core";
+```ts {6}
+import { Erc20, Erc721, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
-import { Transfer } from "./events";
 
-class NftTransfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address),
-  to: Abi.indexed(Abi.address),
-  tokenId: Abi.indexed(Abi.uint256),
-}) {}
-
-// a log with two topics after the first is a `Transfer`, one with three an `NftTransfer`
+// a log with two topics after the first is the transfer of a token, one with three of an NFT
 const both = (receipt: Receipt.Receipt) =>
-  Ev.decode({ tokens: Transfer, nfts: NftTransfer }, receipt.logs);
+  Ev.decode({ tokens: Erc20.ev.Transfer, nfts: Erc721.ev.Transfer }, receipt.logs);
 ```
 
 In an array, both have the tag `"Transfer"`: tell them apart with `instanceof`, or by a field.
