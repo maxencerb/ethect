@@ -171,12 +171,16 @@ describe("Ev.filter", () => {
   );
 
   it.effect.each([
-    { filters: "none", why: "a node that has no filters" },
-    { filters: "lost", why: "a node that takes a filter and does not answer for it" },
-  ] as const)("is Ev.polling for good on $why", ({ filters }) =>
+    // each way a node, or a wallet in front of one, says it has no such method
+    { filters: "none", noMethod: -32601, why: "a node that has no filters" },
+    { filters: "none", noMethod: -32004, why: "a node that does not support filters" },
+    { filters: "none", noMethod: 4200, why: "a wallet whose node has no filters" },
+    { filters: "lost", noMethod: -32601, why: "a node that takes a filter and does not answer" },
+  ] as const)("is Ev.polling for good on $why", ({ filters, noMethod }) =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });
       node.limits.filters = filters;
+      node.limits.noMethod = noMethod;
       node.emit();
       yield* Effect.gen(function* () {
         const { seen, has } = yield* watching(Ev.filter);
