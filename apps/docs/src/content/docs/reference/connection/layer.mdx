@@ -129,6 +129,10 @@ is milliseconds.
 So a reconnection takes twice `reconnectTimeout` at most: four seconds by default. It cannot
 wait without end, and neither can a send that waits for it.
 
+The first wait is only for a list that may still grow. Over
+[`Wallets.of`](/reference/wallets/#of), or `Wallets.browser` where there is no `window`, a
+wallet that is not listed ends the reconnection at once.
+
 ## Behavior
 
 - **One connection per layer.** Build the layer once, in the runtime of the app. Each build

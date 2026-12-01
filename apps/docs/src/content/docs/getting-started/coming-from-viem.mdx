@@ -138,21 +138,23 @@ Like viem, `Ev.watch` and `Block.watch` poll over HTTP and are pushed over a Web
 
 ## Wallets and connection
 
-The wagmi names are from memory.
+The wagmi names are from memory. [Let the user pick a wallet](/guides/wallet-selection/) builds
+a picker with the ethect side of this table.
 
 | viem or wagmi | ethect |
 | --- | --- |
-| wagmi `createConfig({ chains, transports, connectors })` | layers: [`Transport.chains`](/reference/transport/chains/), [`Wallets.browser`](/reference/wallets/), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/) |
+| wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#the-setup) has them in one file |
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
 | wagmi `useAccount`, `watchAccount` | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
 | wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
-| wagmi `cookieToInitialState` | [`Connection.fromJson`](/reference/connection/json/#fromjson), given to `Connection.layer({ initial })` |
+| wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toJson`](/reference/connection/json/) into a cookie you write, and [`Connection.fromJson`](/reference/connection/json/#fromjson) given to `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
-| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it |
-| wagmi `useReadContract`, `useWriteContract` and the other hooks | none: there is no React package. A stream becomes state in a few lines |
+| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/guides/wallets/) |
+| wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
+| wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#the-setup) |
 
 ## Units, names and values
 
@@ -183,13 +185,14 @@ import { BaseError, ContractFunctionRevertedError } from "viem";
 const describe = (error: unknown) => {
   if (!(error instanceof BaseError)) return "unknown";
   const revert = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
-  return revert instanceof ContractFunctionRevertedError ? revert.data?.errorName : error.shortMessage;
+  if (revert instanceof ContractFunctionRevertedError) return revert.data?.errorName;
+  return error.shortMessage;
 };
 ```
 
 ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
 
-```ts {13-15}
+```ts {13-17}
 import { Effect } from "effect";
 import { Abi, type Address } from "@ethect/core";
 
@@ -202,7 +205,9 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
   Nft.at(nft)
     .ownerOf(tokenId)
     .pipe(
-      Effect.catchTag("ERC721NonexistentToken", (error) => Effect.succeed(`no token ${error.tokenId}`)),
+      Effect.catchTag("ERC721NonexistentToken", (error) =>
+        Effect.succeed(`no token ${error.tokenId}`),
+      ),
       Effect.catchTag("TransportError", () => Effect.succeed("no answer from the node")),
       Effect.catch((error) => Effect.succeed(error.message)),
     );

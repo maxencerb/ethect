@@ -116,9 +116,11 @@ const result = Effect.gen(function* () {
 - **Leave out what you do not set.** A field you do not give is not sent, and the node or
   wallet chooses: the nonce of `from`, an estimate of the gas, the fees.
 - **No `to` creates a contract.** `data` is then the creation code.
-- **Nothing is built for you.** ethect has no ABI encoding, no blob tooling and no signing yet.
-  `data`, `blobs`, `commitments`, `proofs` and the signatures of `authorizationList` are values
-  you bring.
+- **Nothing is built for you here.** A request goes out as you wrote it. `data` is calldata
+  you bring: [`Call.encode`](/reference/call/encode/) builds it from a call. `blobs`,
+  `commitments`, `proofs` and the signatures of `authorizationList` are yours too, and nothing
+  in the library builds them. To have the fields filled, signed and sent, use
+  [`Tx.send`](/reference/tx/send/).
 - **Numbers.** Wei and gas are `bigint`. `nonce` and `chainId` are `number`. See
   [values on the wire](/rpc/guides/values/).
 

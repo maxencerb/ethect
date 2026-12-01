@@ -59,7 +59,8 @@ export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 
 ### As another sender
 
-`from` is the `msg.sender` the contract sees. A view that depends on who asks needs it.
+`from` is the `msg.sender` the contract sees. A view that depends on who asks needs it:
+without it, a read that merged with others is called by Multicall3.
 
 ```ts {5}
 import { Call, type Address } from "@ethect/core";
@@ -141,7 +142,15 @@ const settled = (token: Address.Address, user: Address.Address) => [
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The sender of the call. Without it the node picks one, most often the zero address.
+The sender of the call: what the contract sees as `msg.sender`. With `from`, the read is sent
+alone, as that account.
+
+Without it, the sender depends on how the read left:
+
+| The read | `msg.sender` |
+| --- | --- |
+| [merged with others](/reference/call/batching/#what-joins-a-group), which is the default | Multicall3, `0xcA11bde05977b3631167028862bE2a173976CA11` |
+| was sent alone: `batch: false`, a `gas` or an override, nothing to merge with | the one the node picks, most often the zero address |
 
 ### options.gas (optional)
 

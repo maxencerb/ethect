@@ -1,10 +1,10 @@
 ---
 title: ethect
-description: A viem replacement built on Effect. Today it is the base of the library and its low-level JSON-RPC layer, typed methods over HTTP, WebSocket, IPC and EIP-1193, with errors as values and subscriptions as streams.
+description: A viem replacement built on Effect. Contracts, calls, transactions, events and wallets, with errors as values, reads merged into one request, and every JSON-RPC method as a typed function.
 template: splash
 hero:
   title: Ethereum, on Effect
-  tagline: <strong>ethect</strong> is a viem replacement built on Effect, written from the bottom up. Today it is the base and the low-level layer. A transport is a <code>Layer</code>, a failure is a value, and every JSON-RPC method is a typed function.
+  tagline: <strong>ethect</strong> is a viem replacement built on Effect. Read and write contracts, send transactions, follow events and connect wallets. A node is a <code>Layer</code>, a failure is a value, and reads merge into one request.
   actions:
     - text: Quick start
       link: /getting-started/quick-start/
@@ -20,26 +20,33 @@ hero:
 
 import { CardGrid, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components';
 
-## A call, typed end to end
+## A contract, typed end to end
 
-Read an account's balance and nonce, and decide what a failure means.
+Read two values of a token in one request, and decide what a failure means.
 
 <Tabs syncKey="example">
   <TabItem label="program.ts">
-    ```ts title="program.ts" {7-8,12-14}
+    ```ts title="program.ts" {4-7,13-16,19-21}
     import { Effect } from "effect";
-    import { Address } from "@ethect/core";
-    import { Eth } from "@ethect/core/rpc";
+    import { Abi, Address, Call } from "@ethect/core";
 
-    export const account = Effect.gen(function* () {
-      const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-      const balance = yield* Eth.getBalance(address, "latest"); // bigint
-      const nonce = yield* Eth.getTransactionCount(address, "latest"); // number
-      return { balance, nonce };
+    const Erc20 = Abi.parse([
+      "function symbol() view returns (string)",
+      "function balanceOf(address owner) view returns (uint256)",
+    ]);
+
+    export const holding = Effect.gen(function* () {
+      const usdc = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+      const owner = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+      // two reads, one request, one block
+      return yield* Call.all({
+        symbol: usdc.symbol(), // string
+        balance: usdc.balanceOf(owner), // bigint
+      });
     }).pipe(
       // the node is down: a value, not an exception
       Effect.catchReason("TransportError", "Unreachable", () =>
-        Effect.succeed({ balance: 0n, nonce: 0 }),
+        Effect.succeed({ symbol: "?", balance: 0n }),
       ),
     );
     ```
@@ -49,58 +56,72 @@ Read an account's balance and nonce, and decide what a failure means.
     import { Effect } from "effect";
     import { FetchHttpClient } from "effect/http";
     import { Transport } from "@ethect/core";
-    import { account } from "./program";
+    import { holding } from "./program";
 
-    const result = await account.pipe(
-      Effect.provide(Transport.http("http://127.0.0.1:8545")),
+    const result = await holding.pipe(
+      Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
       Effect.provide(FetchHttpClient.layer),
       Effect.runPromise,
     );
-    // { balance: 10000000000000000000000n, nonce: 0 }
+    // { symbol: "USDC", balance: 42191050n }
     ```
   </TabItem>
 </Tabs>
 
 The program names no URL and no connection. Swap `Transport.http` for a WebSocket, an IPC
-socket or a wallet, and it runs unchanged.
+socket or a wallet, and it runs unchanged. To send a transaction, it also takes a signer: a
+key in a script, a wallet in a browser.
 
-## What exists today
+## What it holds
 
-| Part | Import from | Status |
-| --- | --- | --- |
-| [Transports](/guides/transports/), [errors](/guides/errors/), [primitives](/reference/primitives/address/) | `@ethect/core` | here |
-| [The JSON-RPC layer](/rpc/): 161 methods and 5 subscription kinds, typed | `@ethect/core/rpc` | here |
-| [Test tools](/guides/testing/) | `@ethect/core/testing` | here |
-| Transactions, contract reads, accounts | | not written yet |
+| Part | Import from |
+| --- | --- |
+| [Contracts](/guides/contracts/), [reads](/guides/reading/), [transactions](/guides/transactions/), [events](/guides/events/) | `@ethect/core` |
+| [Wallets](/guides/wallet-selection/), and [signers](/reference/signer/) for a key or a wallet | `@ethect/core` |
+| [Transports](/guides/transports/), [errors](/guides/errors/), [primitives](/reference/primitives/address/) | `@ethect/core` |
+| [ENS names](/guides/names/) | `@ethect/core/ens` |
+| [The JSON-RPC layer](/rpc/): 161 methods and 5 subscription kinds, typed | `@ethect/core/rpc` |
+| [Test tools](/guides/testing/) | `@ethect/core/testing` |
 
-The library is built upwards from the wire. The last row is what most programs will call
-once it exists. Until then a program calls the JSON-RPC layer directly, as above.
+The main APIs are built on the JSON-RPC layer, and both are there to call.
+[Why ethect](/getting-started/why-ethect/#what-it-does-not-have) lists what is missing: a
+React package, WalletConnect, unit helpers.
 
 <CardGrid>
   <LinkCard
     title="Quick start"
     href="/getting-started/quick-start/"
-    description="A first call against a local node, in three steps."
+    description="A read and a send against a local node."
   />
   <LinkCard
     title="Coming from viem"
     href="/getting-started/coming-from-viem/"
-    description="Each action and transport, and its counterpart."
+    description="Each function you know, and its counterpart."
   />
   <LinkCard
-    title="Transports"
-    href="/guides/transports/"
-    description="HTTP, WebSocket, IPC or a wallet, and how to choose."
+    title="Read and write a contract"
+    href="/guides/contracts/"
+    description="An ERC-20 from four signatures: a read, then a transfer."
+  />
+  <LinkCard
+    title="Send transactions"
+    href="/guides/transactions/"
+    description="What comes back, every failure, and what to do about it."
+  />
+  <LinkCard
+    title="Let the user pick a wallet"
+    href="/guides/wallet-selection/"
+    description="A picker in React: list, click, connected."
   />
   <LinkCard
     title="Errors"
     href="/guides/errors/"
-    description="Three kinds of failure, each handled by its tag."
+    description="Every failure is a value, caught by its tag."
   />
   <LinkCard
     title="Testing"
     href="/guides/testing/"
-    description="A fresh anvil per test, and a wallet double."
+    description="A fresh anvil per test, and a wallet whose user is the test."
   />
   <LinkCard
     title="JSON-RPC layer"

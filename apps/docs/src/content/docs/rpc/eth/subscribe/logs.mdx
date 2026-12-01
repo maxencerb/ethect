@@ -38,8 +38,9 @@ unsubscribes when `Stream.take(5)` ends the stream.
 A subscription needs a transport that can push: WebSocket here, or IPC or EIP-1193. The
 examples below leave the transport out.
 
-ethect has no ABI decoding yet: the `topics` and the `data` of a log are hex, and reading the
-event's arguments out of them is up to the caller.
+The `topics` and the `data` of a log are hex. [`Ev.decode`](/reference/ev/decode/) reads them
+as the events of a contract, and [`Ev.watch`](/reference/ev/watch/) is this subscription with
+the decoding done.
 
 ### Doing something for each log
 
@@ -152,7 +153,7 @@ const received = Effect.gen(function* () {
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. Here they fail the stream:
+The three [errors](/reference/errors/) every method can fail with. Here they fail the stream:
 
 | Error | Reason | When |
 | --- | --- | --- |

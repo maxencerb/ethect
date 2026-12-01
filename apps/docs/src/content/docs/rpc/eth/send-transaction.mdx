@@ -31,8 +31,10 @@ const hash = await program.pipe(
 The example sends one ether between two of anvil's development accounts, whose keys anvil
 holds.
 
-ethect does not sign: there are no local accounts yet. The key stays in the node or in the
-wallet, and `from` must be an account it can sign for.
+This method does not sign. The request goes to the node or the wallet, which holds the key,
+and `from` must be an account it can sign for. To sign with a key your program holds, and to
+wait for the receipt, use [`Tx.send`](/reference/tx/send/) with a
+[`Signer`](/reference/signer/).
 
 The examples below leave the transport out.
 
@@ -64,8 +66,8 @@ does both in one call.
 
 ### Calling a contract
 
-Put the contract in `to` and the calldata in `data`. ethect has no ABI encoding yet, so the
-calldata is hex you write.
+Put the contract in `to` and the calldata in `data`, as hex.
+[`Call.encode`](/reference/call/encode/) builds both from a call of a contract.
 
 ```ts {15-16}
 import { Effect } from "effect";
@@ -182,8 +184,9 @@ const hash = Effect.gen(function* () {
 
 ## Behavior
 
-- **No local signing.** The request goes to the node or wallet unsigned. A node that holds no
-  key for `from` refuses it: sign elsewhere and use
+- **No signing here.** The request goes to the node or wallet unsigned. A node that holds no
+  key for `from` refuses it: sign with a key of your own through
+  [`Tx.send`](/reference/tx/send/), or sign elsewhere and use
   [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/).
 - **Sent is not mined.** With automatic mining off on anvil, the hash comes back while the
   receipt is still `null`.
@@ -196,7 +199,7 @@ const hash = Effect.gen(function* () {
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |

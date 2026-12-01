@@ -20,4 +20,4 @@ export const SITE_TITLE = "ethect";
 
 /** The default page description (social cards, search results). */
 export const SITE_DESCRIPTION =
-  "A viem replacement built on Effect. Today it is the base of the library and its low-level JSON-RPC layer: typed methods over HTTP, WebSocket, IPC and EIP-1193, with errors as values and subscriptions as streams.";
+  "A viem replacement built on Effect: contracts, calls, transactions, events and wallets over HTTP, WebSocket, IPC and EIP-1193, with errors as values and every JSON-RPC method as a typed function.";
