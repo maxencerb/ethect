@@ -35,6 +35,7 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
 | Requirement | Version | Notes |
 | --- | --- | --- |
 | `effect` | `^4.1.7` | Required peer dependency. ethect is built on Effect v4. |
+| Dependencies | | Two, installed with the package: `@noble/curves` and `@noble/hashes`, for signatures and hashes. |
 | TypeScript | | Types resolve under `moduleResolution` `nodenext` and `bundler`. Set `"strict": true`. |
 | Type checker | | The package and consumer fixtures are checked with TypeScript 7, `bun check` and tsrs. |
 | Module format | ESM | No CommonJS build: use `import`. |
