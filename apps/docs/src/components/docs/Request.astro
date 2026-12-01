@@ -1,34 +1,51 @@
 ---
 // One row of a `<Requests>` list: who is asked, the method, and what for.
 //
-//   to      "node" (your node), "wallet" (the wallet), "program" (nothing is asked: it happens
-//           in your program) or "other" (a gateway, a test node: say which with `label`)
-//   label   the name to show in place of the usual one: "node of 8453", "the server"
+//   to      "node" (your node), "wallet" (the wallet), "signer" (who signs, when the page does
+//           not say which), "program" (nothing is asked: it happens in your program) or "other"
+//           (a gateway, a test node: say which with `label`)
+//   label   the name to show in place of the usual one: "node of 8453", "Call.Reader"
 //   method  the request, as it is sent. Left out for what is done without a request
 //   repeat  how often, for what is asked more than once: "at each new block"
+//   gives   what the row ends with, when the list ends there: "its hash"
+//   fails   the failure the row ends in: "`TxReverted`"
 //
-// The text between the tags is what the request is for.
-import { ACTORS, type Actor } from './actors.ts';
+// The text between the tags is what the request is for. A request too long for its column takes
+// the width of the list, and what it is for goes under it. So does a request with a long text,
+// or with none.
+import { ACTORS, WIDE, type Actor } from './actors.ts';
+import Outcome from './Outcome.astro';
 
 interface Props {
   to: Actor;
   label?: string;
   method?: string;
   repeat?: string;
+  gives?: string;
+  fails?: string;
 }
 
-const { to, label, method, repeat } = Astro.props;
+const { to, label, method, repeat, gives, fails } = Astro.props;
 if (!(to in ACTORS)) {
   throw new Error(`<Request to="${to}">: to is one of ${Object.keys(ACTORS).join(', ')}.`);
 }
 const told = method === undefined;
+// What the row says, without its tags: its length decides how the row is set.
+const said = Astro.slots.has('default') ? await Astro.slots.render('default') : '';
+const length = said.replace(/<[^>]+>/g, '').trim().length;
+const bare = length === 0 && repeat === undefined && gives === undefined && fails === undefined;
+const wide = !told && (method.length > WIDE.method || length > WIDE.note || bare);
 ---
 
-<li class:list={['ethect-rq-row', { 'is-told': told }]} data-to={to} data-repeat={repeat === undefined ? undefined : ''}>
+<li
+  class:list={['ethect-rq-row', { 'is-told': told, 'is-wide': wide }]}
+  data-to={to}
+  data-repeat={repeat === undefined ? undefined : ''}
+>
   <span class="ethect-rq-who">{label ?? ACTORS[to]}</span>
   {!told && <span class="ethect-rq-what"><code>{method}</code></span>}
   <span class="ethect-rq-note">
-    <slot />{
+    <Fragment set:html={said} />{
       repeat !== undefined && (
         <span class="ethect-rq-repeat">
           <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
@@ -39,5 +56,6 @@ const told = method === undefined;
         </span>
       )
     }
+    <Outcome gives={gives} fails={fails} />
   </span>
 </li>

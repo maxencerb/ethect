@@ -157,9 +157,12 @@ Three requests come before the stream. Then the node is asked again and again, o
   <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
   <Request to="node" method="eth_getTransactionReceipt(hash)">`Tx.wait(hash)`: it is in a block, and no block is watched</Request>
   <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest", false)'>`Ev.watch`: where to start, the next block</Request>
   <Request to="node" method="eth_newFilter">`Ev.watch`, HTTP</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest", false)'>then: the range to read ends at the head</Request>
+  <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })">then, once: no block falls between the start and the filter</Request>
   <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">then</Request>
-  <Request to="node" method='eth_subscribe("logs", { address, topics })'>`Ev.watch`, WebSocket: the node pushes</Request>
+  <Request to="node" method='eth_subscribe("logs", { address, topics })'>`Ev.watch`, WebSocket: the node pushes, after the same two reads</Request>
 </Requests>
 
 - **Several events are one request.** `Ev.watch([Deposit, Transfer])` asks for both topics as

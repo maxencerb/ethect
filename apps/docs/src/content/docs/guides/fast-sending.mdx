@@ -183,7 +183,7 @@ and takes the bytes unless `Tx.Broadcast` says otherwise.
     <Request to="node" method="eth_sendRawTransaction(raw)">through `Tx.Broadcast`</Request>
   </Phase>
   <Phase when="`Tx.wait(pending)`">
-    <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="at each new block, until it is in one" />
+    <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="then at each new block, until it is in one">asked first</Request>
   </Phase>
 </Requests>
 

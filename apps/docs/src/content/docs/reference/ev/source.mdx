@@ -3,6 +3,8 @@ title: Ev.Source
 description: How the logs of Ev.watch arrive. Pushed by the node, collected by a filter, or read block by block. The default picks from what the transport can do.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 How the logs of [`Ev.watch`](/reference/ev/watch/) arrive: pushed by the node, collected by a
 filter of the node, or read block by block. The default picks from what the transport can do,
 and you can force one.
@@ -177,30 +179,37 @@ with each head of [`Block.watch`](/reference/block/#watch).
 
 The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
 
-```text
-Ev.subscription, on each connection
-  eth_subscribe("logs", { address, topics })
-  when the node has answered:
-    eth_getBlockByNumber(n, false)                             each block that held a log given: 64 at most
-    eth_getBlockByNumber("latest", false)                      the range to read ends at the head
-    eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })
-  the stream ends: eth_unsubscribe(id)
-
-Ev.filter
-  eth_newFilter({ address, topics })
-  eth_getBlockByNumber(n, false)                               each block that held a log given: 64 at most
-  eth_getBlockByNumber("latest", false)
-  eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })
-  eth_getFilterChanges(id)                                     with each new block, or at every interval
-  the node answers it with an error: a new filter, from the top
-  the stream ends: eth_uninstallFilter(id)
-
-Ev.polling, on every head of Block.watch
-  eth_getLogs({ address, topics, blockHash })
-  the first head, or a head whose parent was never given
-    eth_getBlockByNumber(n, false)                             the blocks remembered, until one did not change
-    eth_getLogs({ address, topics, fromBlock: last, toBlock: head - 1 })
-```
+<Requests>
+  <Phase when="`Ev.subscription`, on each connection">
+    <Request to="node" method='eth_subscribe("logs", { address, topics })' />
+    <Case when="when the node has answered">
+      <Request to="node" method="eth_getBlockByNumber(n, false)">each block that held a log given: 64 at most</Request>
+      <Request to="node" method='eth_getBlockByNumber("latest", false)'>the range to read ends at the head</Request>
+      <Request to="node" method='eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })' />
+    </Case>
+    <Case when="the stream ends">
+      <Request to="node" method="eth_unsubscribe(id)" />
+    </Case>
+  </Phase>
+  <Phase when="`Ev.filter`">
+    <Request to="node" method="eth_newFilter({ address, topics })" />
+    <Request to="node" method="eth_getBlockByNumber(n, false)">each block that held a log given: 64 at most</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest", false)' />
+    <Request to="node" method='eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })' />
+    <Request to="node" method="eth_getFilterChanges(id)" repeat="with each new block, or at every interval" />
+    <Case when="the node answers it with an error">a new filter, from the top</Case>
+    <Case when="the stream ends">
+      <Request to="node" method="eth_uninstallFilter(id)" />
+    </Case>
+  </Phase>
+  <Phase when="`Ev.polling`, on every head of `Block.watch`">
+    <Request to="node" method="eth_getLogs({ address, topics, blockHash })" />
+    <Case when="the first head, or a head whose parent was never given">
+      <Request to="node" method="eth_getBlockByNumber(n, false)">the blocks remembered, until one did not change</Request>
+      <Request to="node" method="eth_getLogs({ address, topics, fromBlock: last, toBlock: head - 1 })" />
+    </Case>
+  </Phase>
+</Requests>
 
 For `Ev.subscription` and `Ev.filter`, `last` is 64 blocks before the last log given, and no
 earlier than the block they were asked from. After a read that gave nothing, it is the block

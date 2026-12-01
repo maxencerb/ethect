@@ -12,14 +12,24 @@
 //
 // A row is one request, or one thing done without a request (`to="program"`). The rows are the
 // data: a page lists them and draws nothing. `Phase` groups the rows of one call or of one
-// case, and is optional: a short sequence is rows alone.
+// situation, and is optional: a short sequence is rows alone. `Case` is a branch: what follows
+// when the answer above is this one. A row or a case says what it ends with (`gives`), or the
+// failure it ends in (`fails`).
 //
 // Who is asked has a colour and a shape of its own, the same as in the diagrams: your node,
 // the wallet, your own program. The Markdown outputs get the same rows as a list
 // (`src/lib/page-markdown.ts`).
+//
+// `apart`, here or on a `Phase`, is for rows that are not a sequence: one per kind of signer, one
+// per value. No rail is drawn between them.
+interface Props {
+  apart?: boolean;
+}
+
+const { apart = false } = Astro.props;
 ---
 
-<ol class="ethect-rq not-content"><slot /></ol>
+<ol class:list={['ethect-rq', 'not-content', { 'is-apart': apart }]}><slot /></ol>
 
 <style is:global>
   .ethect-rq,
@@ -113,16 +123,22 @@
     background-color: var(--ethect-code-bg);
   }
 
-  /* The rail: from each mark down to the next row of the same sequence. A row followed by a
-     phase ends its sequence, and has none. */
-  .ethect-rq-row:has(+ .ethect-rq-row) > .ethect-rq-who::after {
+  /* The rail: from each mark down to what follows in the same sequence, a row or a case. A row
+     followed by a phase ends its sequence, and has none. It belongs to the row, not to the
+     name, so that it is as long as the row is tall. */
+  .ethect-rq-row:has(+ .ethect-rq-row)::after,
+  .ethect-rq-row:has(+ .ethect-rq-case)::after {
     content: '';
     position: absolute;
-    top: 1rem;
-    bottom: -0.875rem;
+    top: 1.25rem;
+    bottom: -0.5rem;
     left: 0.21875rem;
     width: 1px;
     background-color: var(--ethect-rq-rail);
+  }
+
+  .ethect-rq-row:has(+ .ethect-rq-case)::after {
+    bottom: 0;
   }
 
   .ethect-rq-row[data-to='node'] {
@@ -133,8 +149,14 @@
     --ethect-rq-tone: var(--ethect-rq-wallet);
   }
 
+  /* Who signs is a wallet or a key: the colour of the wallet, and a mark that is not filled. */
+  .ethect-rq-row[data-to='signer'] {
+    --ethect-rq-tone: var(--ethect-rq-wallet);
+  }
+
   .ethect-rq-row[data-to='node'] > .ethect-rq-who,
-  .ethect-rq-row[data-to='wallet'] > .ethect-rq-who {
+  .ethect-rq-row[data-to='wallet'] > .ethect-rq-who,
+  .ethect-rq-row[data-to='signer'] > .ethect-rq-who {
     color: var(--ethect-rq-tone);
   }
 
@@ -157,10 +179,129 @@
     color: var(--ethect-text-2);
   }
 
+  /* Rows that are not a sequence have no rail between them. */
+  .ethect-rq.is-apart > .ethect-rq-row::after,
+  .ethect-rq-phase.is-apart > ol > .ethect-rq-row::after {
+    content: none;
+  }
+
   /* A row with no method is something done, not asked: its text takes the place of both. */
   .ethect-rq-row.is-told > .ethect-rq-note {
     grid-column: 2 / -1;
     color: var(--ethect-text);
+  }
+
+  /* A request too long for its column takes the width, and what it is for goes under it. So
+     does a request with a long text, which a narrow column would set on many lines. */
+  .ethect-rq-row.is-wide > .ethect-rq-what,
+  .ethect-rq-row.is-wide > .ethect-rq-note {
+    grid-column: 2 / -1;
+  }
+
+  /* A branch: what follows when the answer above is this one. It hangs from the rail by a
+     tick, and what it holds is set in from the rows around it. */
+  .ethect-rq-case,
+  .ethect-rq-case > ol {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .ethect-rq-case {
+    position: relative;
+    padding-inline-start: 1.25rem;
+  }
+
+  .ethect-rq-case::before {
+    content: '';
+    position: absolute;
+    top: 0.875rem;
+    left: 0.21875rem;
+    width: 0.625rem;
+    border-top: 1px solid var(--ethect-rq-rail);
+  }
+
+  /* The rail goes down to the tick, and past it when the sequence goes on after the case. */
+  .ethect-rq-case::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0.21875rem;
+    height: 0.875rem;
+    border-inline-start: 1px solid var(--ethect-rq-rail);
+  }
+
+  .ethect-rq-case:has(+ .ethect-rq-row)::after,
+  .ethect-rq-case:has(+ .ethect-rq-case)::after {
+    height: auto;
+    bottom: 0;
+  }
+
+  .ethect-rq-case:has(+ .ethect-rq-row)::after {
+    bottom: -0.5rem;
+  }
+
+  .ethect-rq-if {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding-block: 0.25rem;
+    color: var(--ethect-text-2);
+  }
+
+  .ethect-rq-cond {
+    color: var(--ethect-heading);
+    font-weight: 500;
+  }
+
+  /* What a case that holds rows ends with: a last line, under its rows. */
+  .ethect-rq-end {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding-block: 0.25rem;
+  }
+
+  .ethect-rq-end > :first-child {
+    margin-inline-start: 0;
+  }
+
+  .ethect-rq-if code {
+    border-radius: var(--ethect-radius-sm);
+    padding: 0.0625rem 0.25rem;
+    background-color: var(--ethect-surface-2);
+  }
+
+  /* What a row or a case ends with. The arrow and the cross say which, before the colour. */
+  .ethect-rq-gives,
+  .ethect-rq-fails {
+    margin-inline-start: 0.375rem;
+    color: var(--ethect-text);
+  }
+
+  .ethect-rq-fails {
+    color: var(--ethect-danger);
+  }
+
+  .ethect-rq-gives svg,
+  .ethect-rq-fails svg {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-end: 0.25rem;
+    vertical-align: -0.0625rem;
+  }
+
+  .ethect-rq-fails code {
+    color: inherit;
+  }
+
+  /* Read aloud, not shown: the sign before an outcome is a drawing. */
+  .ethect-rq-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* What repeats says so: a loop before the words, and a ring around its mark on the rail. */
@@ -198,14 +339,26 @@
 
     .ethect-rq-what,
     .ethect-rq-note,
-    .ethect-rq-row.is-told > .ethect-rq-note {
+    .ethect-rq-row.is-told > .ethect-rq-note,
+    .ethect-rq-row.is-wide > .ethect-rq-what,
+    .ethect-rq-row.is-wide > .ethect-rq-note {
       grid-column: 1 / -1;
       padding-inline-start: 1.25rem;
     }
 
-    .ethect-rq-row:has(+ .ethect-rq-row) > .ethect-rq-who::after {
-      bottom: auto;
-      height: calc(100% + 3.5rem);
+    /* The mark sits lower in a row that is set on several lines. */
+    .ethect-rq-row:has(+ .ethect-rq-row)::after,
+    .ethect-rq-row:has(+ .ethect-rq-case)::after {
+      top: 1.375rem;
+      bottom: -0.625rem;
+    }
+
+    .ethect-rq-row:has(+ .ethect-rq-case)::after {
+      bottom: 0;
+    }
+
+    .ethect-rq-case:has(+ .ethect-rq-row)::after {
+      bottom: -0.625rem;
     }
   }
 </style>

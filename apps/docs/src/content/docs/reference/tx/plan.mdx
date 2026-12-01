@@ -3,6 +3,8 @@ title: Tx.plan
 description: Says how many signatures the calls take, and what is in each. Nothing is signed, simulated or asked of the user.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Says how many signatures the calls take, and what is in each. Nothing is signed, simulated or
 asked of the user.
 
@@ -170,13 +172,18 @@ The account that sends. The signer is asked what it can do for that account.
 
 Two services are asked, and nothing is sent to a chain.
 
-```text
-Tx.plan(calls, { batch, from })
-
-Signer     accounts                       the sender, unless `from` is given
-             a wallet: eth_accounts         a local key: no request
-Transport  eth_chainId                    once per transport. Not asked under Transport.on
-Signer     capabilities(from, chainId)    only for several calls, unless batch is "never"
-             a wallet: wallet_getCapabilities, once per account and chain
-             a local key: no request
-```
+<Requests>
+  <Phase when="`Tx.plan(calls, { batch, from })`">
+    <Request to="signer" method="accounts">the sender, unless `from` is given</Request>
+    <Case when="a wallet">
+      <Request to="wallet" method="eth_accounts" />
+    </Case>
+    <Case when="a local key">no request</Case>
+    <Request to="node" label="Transport" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+    <Request to="signer" method="capabilities(from, chainId)">only for several calls, unless `batch` is `"never"`</Request>
+    <Case when="a wallet">
+      <Request to="wallet" method="wallet_getCapabilities">once per account and chain</Request>
+    </Case>
+    <Case when="a local key">no request</Case>
+  </Phase>
+</Requests>

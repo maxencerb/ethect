@@ -3,6 +3,8 @@ title: Ev.logs
 description: Past events, over a range of blocks, in one array. A range the node refuses is read in pieces it accepts.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Past events, over a range of blocks, in one array. A range the node refuses is read in pieces
 it accepts.
 
@@ -206,18 +208,19 @@ The last block of the range.
 
 One service is asked: the `Transport`.
 
-```text
-Ev.logs(events, { address, args, fromBlock, toBlock })
-
-1. the filter     topics from the events and args                      no request
-2. the range      eth_getLogs({ address, topics, fromBlock, toBlock })
-                  the node reads it: done
-
-3. refused        eth_getBlockByNumber(tag, false)                     for an end that is a tag
-4. in pieces      eth_getLogs({ …, fromBlock: n, toBlock: m })         half as many blocks
-                  refused again: half of that, down to one block
-                  read: the next piece, an eighth wider
-```
+<Requests>
+  <Phase when="`Ev.logs(events, { address, args, fromBlock, toBlock })`">
+    <Request to="program" label="the filter">topics from the events and `args`. No request</Request>
+    <Request to="node" label="the range" method="eth_getLogs({ address, topics, fromBlock, toBlock })" />
+    <Case when="the node reads it">done</Case>
+    <Case when="refused">
+      <Request to="node" method="eth_getBlockByNumber(tag, false)">for an end that is a tag</Request>
+      <Request to="node" label="in pieces" method="eth_getLogs({ …, fromBlock: n, toBlock: m })">half as many blocks</Request>
+      <Case when="refused again">half of that, down to one block</Case>
+      <Case when="read">the next piece, an eighth wider</Case>
+    </Case>
+  </Phase>
+</Requests>
 
 | The node answers | The next request |
 | --- | --- |

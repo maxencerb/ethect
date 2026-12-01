@@ -3,6 +3,8 @@ title: Call.Reader
 description: The service that runs reads. Call.read builds a request and asks it. Call.direct is the reader that sends one request per read.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 The service that runs reads. [`Call.read`](/reference/call/read/) builds a request and asks
 it. `Call.direct` is the reader that sends one request per read.
 
@@ -139,19 +141,20 @@ const unbatched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 `Call.direct` asks the `Transport`, once per request.
 
-```text
-a request                      → eth_call({ to, data, from?, gas? }, block, stateOverride?,
-                                          blockOverride?)
-  the node answers a revert    → fails with Revert.Unknown { selector, data }
-
-a request with `state`         → the plain method that gives it
-  blockNumber                  → eth_blockNumber. Nothing when the read is at a block number
-  chainId                      → eth_chainId, asked once per transport
-  balance                      → eth_getBalance(account, block)
-  timestamp, gasLimit, baseFee → eth_getBlockByNumber(block, false), or eth_getBlockByHash
-  blockHash                    → eth_getBlockByNumber(thatBlock, false)
-  any, with an override        → the eth_call above, to its getter: only a contract sees one
-```
+<Requests>
+  <Phase when="a request">
+    <Request to="node" method="eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)" />
+    <Case when="the node answers a revert" fails="`Revert.Unknown { selector, data }`" />
+  </Phase>
+  <Phase when="a request with `state`: the plain method that gives it" apart>
+    <Request to="node" label="blockNumber" method="eth_blockNumber">nothing when the read is at a block number</Request>
+    <Request to="node" label="chainId" method="eth_chainId">asked once per transport</Request>
+    <Request to="node" label="balance" method="eth_getBalance(account, block)" />
+    <Request to="node" label="timestamp, gasLimit, baseFee" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
+    <Request to="node" label="blockHash" method="eth_getBlockByNumber(thatBlock, false)" />
+    <Request to="node" label="any, with an override">the `eth_call` above, to its getter: only a contract sees one</Request>
+  </Phase>
+</Requests>
 
 The answer to a request with `state` is given as one word, as a contract would return it, so
 that it decodes like any other read.

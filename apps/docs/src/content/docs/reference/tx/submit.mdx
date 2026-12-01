@@ -3,6 +3,8 @@ title: Tx.submit
 description: Asks for one signature and hands the calls to the network. It gives what to wait for, and does not wait.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Asks for one signature and hands the calls to the network. It gives what to wait for, and does
 not wait.
 
@@ -304,16 +306,31 @@ The `Signer` is asked. What it sends is its own: see
 [`Signer.wallet`](/reference/signer/wallet/#under-the-hood) and
 [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood).
 
-```text
-Tx.submit(step, { id, capabilities, transaction })
-
-given calls            Tx.plan(calls, { from }): one step, or TxUnsupported "atomic"
-a capability asked     Signer.capabilities(from, chainId)
-as optional              a wallet: wallet_getCapabilities, once per account and chain
-encode                 every call: selector and arguments                       no request
-Signer.submit          { calls, atomic, from, chainId, id, capabilities, transaction }
-  a wallet, one call     eth_chainId, eth_sendTransaction                       → a hash
-  a wallet, several      eth_chainId, wallet_sendCalls                          → a handle
-  a local key            the fees and the gas that are not set, then for each call:
-                         a nonce, a signature, eth_sendRawTransaction           → one hash per call
-```
+<Requests>
+  <Phase when="`Tx.submit(step, { id, capabilities, transaction })`">
+    <Case when="given calls">
+      <Request to="program" method="Tx.plan(calls, { from })">one step, or `TxUnsupported` `"atomic"`</Request>
+    </Case>
+    <Case when="a capability asked as optional">
+      <Request to="signer" method="capabilities(from, chainId)" />
+      <Case when="a wallet">
+        <Request to="wallet" method="wallet_getCapabilities">once per account and chain</Request>
+      </Case>
+    </Case>
+    <Request to="program" label="encode">every call: selector and arguments. No request</Request>
+    <Request to="signer" method="submit({ calls, atomic, from, chainId, id, capabilities, transaction })" />
+    <Case when="a wallet, one call" gives="a hash">
+      <Request to="wallet" method="eth_chainId" />
+      <Request to="wallet" method="eth_sendTransaction" />
+    </Case>
+    <Case when="a wallet, several" gives="a handle">
+      <Request to="wallet" method="eth_chainId" />
+      <Request to="wallet" method="wallet_sendCalls" />
+    </Case>
+    <Case when="a local key" gives="one hash per call">
+      <Request to="node">the fees and the gas that are not set</Request>
+      <Request to="program">then for each call: a nonce, a signature</Request>
+      <Request to="node" method="eth_sendRawTransaction" />
+    </Case>
+  </Phase>
+</Requests>

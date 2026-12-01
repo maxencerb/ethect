@@ -10,7 +10,7 @@ import { NPM_URL, PACKAGE_NAME, REPO_URL, SITE_TITLE, SITE_URL } from "../../sit
 import { markdownPath, pageToMarkdown } from "./page-markdown.ts";
 
 const SUMMARY =
-  "A viem replacement built on Effect v4: contracts, calls, transactions, events and wallets, on transports that are layers. Underneath, every Ethereum JSON-RPC method is a typed function. Errors are values: no effect throws.";
+  "A viem alternative built on Effect v4, with a near zero-dependency state of mind: contracts, calls, transactions, events and wallets, on transports that are layers. Underneath, every Ethereum JSON-RPC method is a typed function. Errors are values: no effect throws.";
 
 const DETAILS = `${SITE_TITLE} (\`${PACKAGE_NAME}\`) has four entry points. \`${PACKAGE_NAME}\` holds the main APIs: Abi, Fn, Err, Ev and Contract define a contract, Call reads it, Tx sends transactions, Signer signs with a key or a wallet, Signature checks what was signed, Wallets and Connection are for a browser. It also holds what every program uses: the transports (a transport is a Layer), the tagged errors and the primitives (Address, Hex, Hash, Quantity). \`${PACKAGE_NAME}/rpc\` is the low-level JSON-RPC layer: the eth, anvil, evm, txpool, debug, net, web3 and wallet methods as functions that return an Effect, checked by Schema in both directions, with the wire types. \`${PACKAGE_NAME}/ens\` is for ENS names. \`${PACKAGE_NAME}/testing\` holds the test tools: AnvilNode, MockProvider, TestWallet and TestSigner. There is no React package, no WalletConnect connector, and no unit helpers: Effect's BigDecimal does that.`;
 

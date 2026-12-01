@@ -3,6 +3,8 @@ title: Tx.receipt
 description: Says where one transaction stands now, in one request. Its receipt when it is in a block, none when it is not. It waits for nothing, and fails if the transaction reverted.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Says where one transaction stands now, in one request: its receipt when it is in a block, none
 when it is not. It waits for nothing, and fails if the transaction reverted.
 
@@ -166,13 +168,14 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
 
 Only the `Transport` is asked.
 
-```text
-Tx.receipt(hash, { errors })
-
-eth_getTransactionReceipt(hash)
-  null                                    → none
-  status: "success"                       → the receipt
-  status: "reverted"                      eth_getTransactionByHash(hash)
-                                          eth_call({ from, to, data, value, gas }, block - 1)
-                                                                      → TxReverted
-```
+<Requests>
+  <Phase when="`Tx.receipt(hash, { errors })`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)" />
+    <Case when="`null`" gives="none" />
+    <Case when='`status: "success"`' gives="the receipt" />
+    <Case when='`status: "reverted"`' fails="`TxReverted`">
+      <Request to="node" method="eth_getTransactionByHash(hash)" />
+      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1)" />
+    </Case>
+  </Phase>
+</Requests>

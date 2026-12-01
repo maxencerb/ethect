@@ -3,6 +3,8 @@ title: Signature.recover
 description: Gives the address whose key signed a digest. It is arithmetic. No node is asked.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Gives the address whose key signed a digest: 32 bytes, hashed the way the signer hashed them.
 For a message or typed data, [`recoverMessage`](/reference/signature/recover-message/) and
 [`recoverTypedData`](/reference/signature/recover-typed-data/) hash for you.
@@ -97,6 +99,6 @@ const signerOf = (digest: Hash.Hash, signature: Hex.Hex) =>
 
 ## Under the hood
 
-```text
-no request: the recovery of a public key on secp256k1, then the last 20 bytes of its hash
-```
+<Requests>
+  <Request to="program">no request: the recovery of a public key on secp256k1, then the last 20 bytes of its hash</Request>
+</Requests>

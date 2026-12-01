@@ -1,12 +1,12 @@
 ---
 title: Why ethect
-description: ethect is a viem replacement built on Effect. What you get from it, what it holds today, and what it does not have.
+description: ethect is a viem alternative built on Effect, with a near zero-dependency state of mind. What you get from it, what it holds today, and what it does not have.
 ---
 
-ethect is a TypeScript library for Ethereum built on [Effect](https://effect.website), meant
-to replace [viem](https://viem.sh). It reads and writes contracts, sends transactions, follows
-events and connects wallets. This page says what you get, what the package holds, and what it
-does not have.
+ethect is a TypeScript library for Ethereum built on [Effect](https://effect.website): an
+alternative to [viem](https://viem.sh), with a near zero-dependency state of mind. It reads and
+writes contracts, sends transactions, follows events and connects wallets. This page says what
+you get, what the package holds, and what it does not have.
 
 ## What it looks like
 
@@ -62,6 +62,10 @@ someone who signs. Which node and which signer is decided where the program runs
 
 The package is `@ethect/core`, at an early version: its API can still change. It has one entry
 point per part.
+
+It depends on two packages, both for cryptography: `@noble/curves` for the secp256k1
+signatures and `@noble/hashes` for keccak-256. `effect` is its one peer dependency. Nothing
+else is installed with it.
 
 | Part | Import from | Holds |
 | --- | --- | --- |

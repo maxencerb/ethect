@@ -3,6 +3,8 @@ title: TestSigner
 description: A Signer over the accounts a node has unlocked, for tests of sending. No key and no signing code.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 A [`Signer`](/reference/signer/) over the accounts a node has unlocked, for tests of sending.
 It holds no key and has no signing code: the node signs. What it says it can do is what the
 test asks, so each path of [`Tx`](/reference/tx/) can be taken.
@@ -82,7 +84,7 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(calls);
     // { _tag: "Handle", kind: "batch", id: the hash, from, chainId }
-    return yield* Tx.wait(pending); // asks the signer its `status`, at each block
+    return yield* Tx.wait(pending); // asks the signer its `status`: first, then at each block
     // one receipt: the calls ran as one transaction
   }).pipe(Effect.provide(Batching));
 ```
@@ -212,18 +214,33 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 
 Every request goes to the node of the `Transport` in context, when `submit` or `status` runs.
 
-```text
-accounts, capabilities         no request: what the options say
-submit, one call               eth_estimateGas(call), unless `transaction.gas` is set
-                               eth_sendTransaction(call)                     → its hash
-submit, several, not as one    the same two for each call, in order          → one hash per call
-submit, several as one         eth_estimateGas(batch), the batch code on the account as a state override
-                               eth_getCode(account)                          its own code, kept
-                               anvil_setCode(account, batch)                 the code that runs the calls
-                               eth_sendTransaction({ from: account, to: account, data: calls })
-                                                                             → a handle: its id is that hash
-status(handle)                 eth_getTransactionReceipt(id)
-                               none: eth_getTransactionByHash(id), pending or dropped
-                               mined or dropped: anvil_setCode(account, its own code)
-when the layer is released     anvil_setCode(account, its own code), for each account left
-```
+<Requests>
+  <Phase when="`accounts`, `capabilities`">
+    <Request to="program">no request: what the options say</Request>
+  </Phase>
+  <Phase when="`submit`, one call">
+    <Request to="node" method="eth_estimateGas(call)">unless `transaction.gas` is set</Request>
+    <Request to="node" method="eth_sendTransaction(call)" gives="its hash" />
+  </Phase>
+  <Phase when="`submit`, several, not as one">
+    <Request to="node" gives="one hash per call">the same two for each call, in order</Request>
+  </Phase>
+  <Phase when="`submit`, several as one">
+    <Request to="node" method="eth_estimateGas(batch)">the batch code on the account as a state override</Request>
+    <Request to="node" method="eth_getCode(account)">its own code, kept</Request>
+    <Request to="node" method="anvil_setCode(account, batch)">the code that runs the calls</Request>
+    <Request to="node" method="eth_sendTransaction({ from: account, to: account, data: calls })" gives="a handle: its id is that hash" />
+  </Phase>
+  <Phase when="`status(handle)`">
+    <Request to="node" method="eth_getTransactionReceipt(id)" />
+    <Case when="none">
+      <Request to="node" method="eth_getTransactionByHash(id)">pending or dropped</Request>
+    </Case>
+    <Case when="mined or dropped">
+      <Request to="node" method="anvil_setCode(account, its own code)" />
+    </Case>
+  </Phase>
+  <Phase when="when the layer is released">
+    <Request to="node" method="anvil_setCode(account, its own code)">for each account left</Request>
+  </Phase>
+</Requests>

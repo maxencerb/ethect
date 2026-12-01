@@ -3,6 +3,8 @@ title: Signature.recoverTypedData
 description: Gives the address whose key signed EIP-712 typed data, such as a permit or an order. It is arithmetic. No node is asked.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Gives the address whose key signed EIP-712 typed data, as
 [`Signer.signTypedData`](/reference/signer/sign-typed-data/) and `eth_signTypedData_v4` sign
 it. It is arithmetic: no node is asked, and no service is needed.
@@ -111,6 +113,6 @@ const signerOf = (order: Signer.TypedData, signature: Hex.Hex) =>
 
 ## Under the hood
 
-```text
-no request: the EIP-712 hash of the typed data, then the recovery of a public key on secp256k1
-```
+<Requests>
+  <Request to="program">no request: the EIP-712 hash of the typed data, then the recovery of a public key on secp256k1</Request>
+</Requests>

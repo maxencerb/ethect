@@ -49,8 +49,8 @@ const outcome = Effect.gen(function* () {
 
 ### Wait for a receipt
 
-[`Tx.wait(hash)`](/reference/tx/wait/) waits for a transaction: it looks once per block,
-follows a replacement, and fails when the transaction reverted. With this method alone, ask
+[`Tx.wait(hash)`](/reference/tx/wait/) waits for a transaction: it looks at once, then once
+per block, follows a replacement, and fails when the transaction reverted. With this method alone, ask
 again until the result is not `null`.
 
 ```ts {7-8}

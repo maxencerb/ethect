@@ -192,8 +192,8 @@ Anything else means nobody could say yet: `settled` asks again, and the button s
   <Request to="wallet" method="wallet_getCapabilities">the rows, `Tx.plan`: once per account and chain. No prompt</Request>
   <Request to="wallet" method="eth_chainId">a click, `Tx.submit`</Request>
   <Request to="wallet" method="eth_sendTransaction, or wallet_sendCalls">then: a hash for one call, the id of a batch for several</Request>
-  <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block">then, `Tx.wait`</Request>
-  <Request to="wallet" method="wallet_getCallsStatus">for a batch, on the wallet first</Request>
+  <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block">then, `Tx.wait`: asked first</Request>
+  <Request to="wallet" method="wallet_getCallsStatus" repeat="then at each new block, while it is pending">for a batch, on the wallet first</Request>
 </Requests>
 
 See [`Tx.plan`](/reference/tx/plan/#under-the-hood), [`Tx.submit`](/reference/tx/submit/#under-the-hood) and [`Tx.wait`](/reference/tx/wait/#under-the-hood).

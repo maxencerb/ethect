@@ -220,6 +220,9 @@ const later = Effect.gen(function* () {
 - **Parameters:** `seconds` (`bigint`).
 - **Returns:** `number`. How many seconds the chain's clock is now ahead of the real one,
   negative when it is behind.
+- **The whole offset of the node, not what was added.** On a node that has just started it
+  can be one second less, `3599` here: anvil reads the time twice as it starts, once for its
+  first block and once for its clock, and a second can end between the two.
 - **Same as:** [`Anvil.increaseTime`](/rpc/anvil/time/#increasetime).
 
 ## setTime

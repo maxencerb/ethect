@@ -3,6 +3,8 @@ title: Transport.chains
 description: Every chain of an app, each with its node. Transport.on says which chain a part of a program is on.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Every chain of an app, each with its node. [`Transport.on`](#on) says which chain a part of a
 program is on, and [`Transport.chainId`](#chainid) gives the chain of the transport in
 context.
@@ -247,17 +249,20 @@ Building the layer does not fail: a node that is away shows when it is used.
 
 Only the `Transport` of the chain is asked.
 
-```text
-Transport.on(8453), the first time anything is on that chain
-  the layer given for 8453 is built
-  eth_chainId                    0x2105: kept. Anything else: UnknownChain
-
-Transport.on(8453), every other time
-  nothing is sent
-
-Transport.chainId under Transport.on(8453)
-  nothing is sent
-
-Transport.chainId on a transport provided alone
-  eth_chainId                    the first time, then nothing
-```
+<Requests>
+  <Phase when="`Transport.on(8453)`, the first time anything is on that chain">
+    <Request to="program">the layer given for 8453 is built</Request>
+    <Request to="node" method="eth_chainId" />
+    <Case when="`0x2105`">kept</Case>
+    <Case when="anything else" fails="`UnknownChain`" />
+  </Phase>
+  <Phase when="`Transport.on(8453)`, every other time">
+    <Request to="program">nothing is sent</Request>
+  </Phase>
+  <Phase when="`Transport.chainId` under `Transport.on(8453)`">
+    <Request to="program">nothing is sent</Request>
+  </Phase>
+  <Phase when="`Transport.chainId` on a transport provided alone">
+    <Request to="node" method="eth_chainId">the first time, then nothing</Request>
+  </Phase>
+</Requests>

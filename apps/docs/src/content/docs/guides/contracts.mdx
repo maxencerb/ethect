@@ -187,7 +187,7 @@ Only the lines that reach a node send something. A definition, a call and
     <Request to="node" method="eth_estimateGas" />
     <Request to="program">the signature, in the process, with the key</Request>
     <Request to="node" method="eth_sendRawTransaction" />
-    <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block, until mined" />
+    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block, until mined">asked first</Request>
   </Phase>
 </Requests>
 

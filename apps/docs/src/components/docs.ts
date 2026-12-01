@@ -1,6 +1,7 @@
 // What a page of the docs imports, in one line:
 //
-//   import { Files, Requests, Phase, Request, SendPlan } from '~/components/docs';
+//   import { Files, Requests, Phase, Request, Case, SendPlan } from '~/components/docs';
+export { default as Case } from "./docs/Case.astro";
 export { default as Files } from "./docs/Files.astro";
 export { default as Phase } from "./docs/Phase.astro";
 export { default as Request } from "./docs/Request.astro";

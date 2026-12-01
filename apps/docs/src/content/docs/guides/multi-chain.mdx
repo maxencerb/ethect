@@ -187,7 +187,7 @@ Each chain has its node, and the wallet is asked only to sign.
     <Request to="wallet" method="eth_chainId">0x1: not the chain of the send</Request>
     <Request to="wallet" method="wallet_switchEthereumChain">a prompt. With `"fail"`: `ChainMismatch`, no prompt</Request>
     <Request to="wallet" method="eth_sendTransaction">the prompt to sign</Request>
-    <Request to="node" label="node of 8453" method="eth_getTransactionReceipt" repeat="at each block of Base, until it is in one" />
+    <Request to="node" label="node of 8453" method="eth_getTransactionReceipt" repeat="then at each block of Base, until it is in one">asked first</Request>
   </Phase>
 </Requests>
 

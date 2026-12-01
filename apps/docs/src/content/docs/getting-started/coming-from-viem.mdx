@@ -116,6 +116,7 @@ See [Read and write a contract](/guides/contracts/).
 | `sendTransaction({ to, value })` | `Tx.send(Call.make({ to, value }))` | |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`. viem gives a receipt with `status: "reverted"` |
+| `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |
 | `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`transaction`](/reference/tx/submit/#txfields) |
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |

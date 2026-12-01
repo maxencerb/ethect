@@ -3,6 +3,8 @@ title: Signature.recoverMessage
 description: Gives the address whose key signed a message, as Signer.signMessage and personal_sign sign it. It is arithmetic. No node is asked.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Gives the address whose key signed a message, as
 [`Signer.signMessage`](/reference/signer/sign-message/) and `personal_sign` sign it (EIP-191).
 It is arithmetic: no node is asked, and no service is needed.
@@ -120,6 +122,6 @@ const signer = Result.isSuccess(recovered) ? recovered.success : undefined;
 
 ## Under the hood
 
-```text
-no request: the EIP-191 hash of the message, then the recovery of a public key on secp256k1
-```
+<Requests>
+  <Request to="program">no request: the EIP-191 hash of the message, then the recovery of a public key on secp256k1</Request>
+</Requests>

@@ -1,0 +1,52 @@
+---
+// A branch in a `<Requests>` list: what follows when the answer above is this one, or when the
+// situation is this one. It hangs from the row before it.
+//
+//   <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
+//   <Case when="4902, and a `Chain` was given">
+//     <Request to="wallet" method="wallet_addEthereumChain(chain)" />
+//   </Case>
+//   <Case when="4001" fails="`Rejected`" />
+//   <Case when="a local key">no request</Case>
+//
+//   when    the condition, in plain words. Backticks make code
+//   gives   what the branch ends with, when it ends there
+//   fails   the failure it ends in
+//
+// Between its tags: rows and other cases, each on a line of its own, or one line of text when
+// nothing is asked. A case holds as many levels of cases as the text needs.
+import { inline } from './inline.ts';
+import Outcome from './Outcome.astro';
+
+interface Props {
+  when: string;
+  gives?: string;
+  fails?: string;
+}
+
+const { when, gives, fails } = Astro.props;
+const html = Astro.slots.has('default') ? (await Astro.slots.render('default')).trim() : '';
+// Rows and cases are list items. Anything else is what the case says, on its line.
+const holdsRows = /<li[\s>]/.test(html);
+// A condition that ends a sentence of its own takes no colon before what it says.
+const sep = /[?:.]$/.test(when) ? '' : ':';
+const says = !holdsRows && html !== '';
+// What a case that holds rows ends with comes after them, as it happens after them.
+const ends = gives !== undefined || fails !== undefined;
+---
+
+<li class="ethect-rq-case">
+  <p class="ethect-rq-if">
+    <span class="ethect-rq-cond" set:html={inline(when) + (says ? sep : '')} />
+    {says && <span class="ethect-rq-then" set:html={` ${html}`} />}
+    {!holdsRows && <Outcome gives={gives} fails={fails} />}
+  </p>
+  {holdsRows && <ol set:html={html} />}
+  {
+    holdsRows && ends && (
+      <p class="ethect-rq-end">
+        <Outcome gives={gives} fails={fails} />
+      </p>
+    )
+  }
+</li>
