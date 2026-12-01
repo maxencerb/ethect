@@ -17,6 +17,7 @@ import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
 import { type Group, groupOf } from "./group.ts";
+import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
 import { type Outcome, settled } from "./outcome.ts";
@@ -48,7 +49,8 @@ interface Node {
 }
 
 const nodeOf = ({ window, address, deployed, ...limits }: ReturnType<typeof settingsOf>): Node => {
-  const group = groupOf(address, limits, pieceOf(address, Memory.make(deployed)));
+  const memory = Memory.make(deployed);
+  const group = groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory));
   const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
     key: ({ request }) => request.read.block,
     resolver: (entries) =>
@@ -69,13 +71,8 @@ const nodeOf = ({ window, address, deployed, ...limits }: ReturnType<typeof sett
   };
 };
 
-/**
- * Whether a read may share an `eth_call` with others. A deployment has no
- * address to aggregate. The hash of a block is the same whichever block it is
- * asked at, and a contract only sees the last 256: the node is asked instead.
- */
-const joins = (read: Read) =>
-  read.batch && read.to !== undefined && read.state?._tag !== "blockHash";
+/** Whether a read may share an `eth_call` with others. A deployment has no address to aggregate. */
+const joins = (read: Read) => read.batch && read.to !== undefined;
 
 /**
  * The reads that leave together, as their places among `reads`: those that

@@ -7,9 +7,10 @@ import * as CompiledNft from "../fixtures/contracts/Nft.ts";
 import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
-import { callsOf, hex, MULTICALL3 } from "./aggregates.ts";
+import { ARBSYS, callsOf, hex, HISTORY, MULTICALL3 } from "./aggregates.ts";
 import { deployed, funded, holders, send } from "./onAnvil.ts";
 
 anvil("Call.all on a node", (it) => {
@@ -56,7 +57,7 @@ anvil("Call.all on a node", (it) => {
     }),
   );
 
-  it.effect("reads the state of the chain beside a call, at the block of that call", () =>
+  it.effect("reads the state of the chain inside the call that reads the rest", () =>
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
@@ -83,26 +84,33 @@ anvil("Call.all on a node", (it) => {
         parent: head.parentHash,
         supply: 15n,
       };
+      assert.isAbove(Number(expected.fee), 0);
       const together = Counting.make();
-      assert.deepStrictEqual(yield* Call.all(state).pipe(together.provide), expected);
-      // what a contract sees as the node says it is one eth_call, at the number of the block
+      yield* Effect.gen(function* () {
+        // the first group of a node also asks what it has to know of it
+        assert.deepStrictEqual(yield* Call.all(state), expected);
+        const asked = together.requests.length;
+        assert.deepStrictEqual(yield* Call.all(state), expected);
+        // from then on, every value is in the one eth_call that reads the token, at "latest"
+        assert.deepStrictEqual(
+          together.requests.slice(asked).map(({ method }) => method),
+          ["eth_call"],
+        );
+      }).pipe(together.provide);
+      const [group] = callsOf(together).slice(-1);
       assert.deepStrictEqual(
-        callsOf(together).map(({ block, calls }) => [block, calls]),
-        [[hex(head.number!), [MULTICALL3, MULTICALL3, MULTICALL3, MULTICALL3, address]]],
-      );
-      // the number and the base fee are the node's, and so is the hash of a block
-      assert.sameMembers(
-        together.requests.map(({ method, params }) =>
-          method === "eth_call"
-            ? method
-            : [method, ...(params as ReadonlyArray<unknown>)].join(" "),
-        ),
+        [group?.block, group?.calls],
         [
-          "eth_blockNumber",
-          `eth_getBlockByNumber ${hex(head.number! - 1n)} false`,
-          `eth_getBlockByNumber ${hex(head.number!)} false`,
-          "eth_call",
+          "latest",
+          // the number, the time, the chain id, the base fee, the gas limit and the balance, the
+          // hash from the contract that holds the last blocks and from blockhash, then the token
+          [...Array<string>(6).fill(MULTICALL3), HISTORY, MULTICALL3, address],
         ],
+      );
+      // the call offers a fee, so that the node runs it with the base fee of the block
+      assert.deepStrictEqual(
+        [group?.fee, group?.funded],
+        ["0xffffffffffffffff", ["0x0000000000000000000000000000000000000000"]],
       );
       // each one alone is the plain method, with the same answer
       const alone = Counting.make();
@@ -120,6 +128,33 @@ anvil("Call.all on a node", (it) => {
           "eth_call",
         ],
       );
+    }),
+  );
+
+  it.effect("reads the hash of a block a contract no longer sees, in the same call", () =>
+    Effect.gen(function* () {
+      yield* deployed();
+      const address = yield* funded;
+      yield* Chain.mine(300);
+      const head = (yield* Eth.getBlockByNumber("latest", false))!;
+      const old = (yield* Eth.getBlockByNumber(3n, false))!;
+      const read = Call.all([
+        Call.blockHash(3n),
+        Call.blockHash(head.number! - 1n),
+        Call.blockNumber,
+        Token.at(address).totalSupply(),
+      ]);
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        yield* read;
+        const asked = counting.requests.length;
+        // blockhash holds the last 256 blocks: the contract of EIP-2935 holds the block 3
+        assert.deepStrictEqual(yield* read, [old.hash!, head.parentHash, head.number!, 15n]);
+        assert.deepStrictEqual(
+          counting.requests.slice(asked).map(({ method }) => method),
+          ["eth_call"],
+        );
+      }).pipe(counting.provide);
     }),
   );
 
@@ -170,7 +205,6 @@ anvil("Call.all on a node", (it) => {
       yield* deployed();
       const address = yield* funded;
       const token = Token.at(address);
-      const head = (yield* Eth.getBlockByNumber("latest", false))!;
       const counting = Counting.make();
       // a block is mined after every request: a piece at "latest" would read a later one
       const mining = Effect.updateService(Transport.Transport, (inner) =>
@@ -179,25 +213,27 @@ anvil("Call.all on a node", (it) => {
             Effect.tap(inner.request(method, params), () => inner.request("anvil_mine", ["0x1"])),
         }),
       );
-      const answers = yield* Call.all([
+      const [number, supply, time, ...balances] = yield* Call.all([
         Call.blockNumber,
         token.totalSupply(),
         Call.timestamp,
         token.balanceOf(holders[0]!),
         token.balanceOf(holders[1]!),
       ]).pipe(counting.provide, mining, Effect.provide(Call.batching({ maxCalls: 2 })));
-      assert.deepStrictEqual(answers, [head.number!, 15n, head.timestamp, 1n, 2n]);
-      assert.strictEqual(yield* Eth.blockNumber(), head.number! + 3n);
-      // the number of the block is asked first, and every piece runs at that number
-      assert.deepStrictEqual(
-        counting.requests.map(({ method }) => method),
-        ["eth_blockNumber", "eth_call", "eth_call"],
-      );
-      assert.deepStrictEqual(
-        callsOf(counting).map(({ block, calls }) => [block, calls?.length]),
+      const block = (yield* Eth.getBlockByNumber(number, false))!;
+      assert.deepStrictEqual([supply, time, balances], [15n, block.timestamp, [1n, 2n]]);
+      assert.isAbove(Number(yield* Eth.blockNumber()), Number(number));
+      // the number of the block is asked once, and every piece runs at that number: two
+      // aggregates of two calls, and the fifth call as the request it is alone
+      assert.strictEqual(counting.count("eth_blockNumber"), 1);
+      assert.sameDeepMembers(
+        callsOf(counting)
+          .filter(({ to }) => to !== ARBSYS)
+          .map(({ block, calls }) => [block, calls?.length]),
         [
-          [hex(head.number!), 2],
-          [hex(head.number!), 2],
+          [hex(number), 2],
+          [hex(number), 2],
+          [hex(number), undefined],
         ],
       );
     }),

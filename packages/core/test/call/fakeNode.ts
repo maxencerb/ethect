@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { encodeFunctionResult, multicall3Abi, toFunctionSelector } from "viem";
 import { type Address, type Hex, RpcError, Transport } from "../../src/index.ts";
 import * as MockChain from "../harness/mockChain.ts";
-import { AGGREGATE3, aggregated, MULTICALL3 } from "./aggregates.ts";
+import { AGGREGATE3, aggregated, ARBSYS, HISTORY, MULTICALL3 } from "./aggregates.ts";
 
 /** A number as a function returns it: one word. */
 export const word = (value: bigint | number): Hex.Hex =>
@@ -20,6 +20,8 @@ export interface Asked {
 export type Answer = Hex.Hex | { readonly revert: Hex.Hex };
 
 export interface Options {
+  /** How many blocks the chain has. Default 10. */
+  readonly length?: number;
   /** Whether Multicall3 is deployed on the chain. Default `true`. */
   readonly deployed?: boolean;
   /**
@@ -31,6 +33,23 @@ export interface Options {
   readonly maxCalls?: number;
   /** Mines a block after every request: what is read at `"latest"` twice is read at two blocks. */
   readonly moving?: boolean;
+  /**
+   * Whether the chain is ArbOS. There a contract sees the number of an L1
+   * block, here the number of its own block plus {@link L1}, `blockhash` knows
+   * none of its blocks, and ArbSys answers for both.
+   */
+  readonly arbos?: boolean;
+  /** Whether the chain has the contract of EIP-2935, which holds the hashes of its last 8,191 blocks. Default `true`. */
+  readonly history?: boolean;
+  /** The base fee in the header of every block. None by default: a chain without one. */
+  readonly baseFee?: bigint;
+  /**
+   * What a contract sees as the base fee. `"zeroed"`, the default, is what most
+   * nodes do: zero in a call that offers no fee, the true one in a call that
+   * offers one and can pay for it. `"echoed"` is zkSync: the true one in a call
+   * that offers no fee, and the fee offered in one that does.
+   */
+  readonly fee?: "zeroed" | "echoed";
   /** What the contracts answer. By default, the last word of the calldata. */
   readonly contract?: (call: Asked) => Answer;
   /** Runs before every request is answered: where a test holds a request, or fails it. */
@@ -40,40 +59,102 @@ export interface Options {
 /** An address whose every function returns the number of the block it is called at. */
 export const HEIGHT = "0x00000000000000000000000000000000000000b1" as Address.Address;
 
+/** How far the block number a contract sees is from the true one, on a chain that is ArbOS. */
+export const L1 = 1000;
+
 const selectors = {
   getChainId: toFunctionSelector("getChainId()"),
   getBlockNumber: toFunctionSelector("getBlockNumber()"),
   getCurrentBlockTimestamp: toFunctionSelector("getCurrentBlockTimestamp()"),
+  getBasefee: toFunctionSelector("getBasefee()"),
+  getBlockHash: toFunctionSelector("getBlockHash(uint256)"),
+  arbChainID: toFunctionSelector("arbChainID()"),
+  arbBlockNumber: toFunctionSelector("arbBlockNumber()"),
+  arbBlockHash: toFunctionSelector("arbBlockHash(uint256)"),
+};
+
+const nothing: Answer = "0x";
+const reverted: Answer = { revert: "0x" };
+
+/** A call as `eth_call` takes it, with what this node reads of it. */
+interface Called {
+  readonly to: Address.Address;
+  readonly data: Hex.Hex;
+  readonly maxFeePerGas?: string;
+}
+
+type Override = {
+  readonly [address: string]: { readonly code?: Hex.Hex; readonly balance?: string };
 };
 
 /**
- * A node a test writes, on chain 10, with ten blocks. Its Multicall3 is run by
- * viem, which reads the calldata of `aggregate3` and writes what it returns:
- * the reader's own encoding is checked against it on every request.
+ * A node a test writes, on chain 10. Its Multicall3 is run by viem, which
+ * reads the calldata of `aggregate3` and writes what it returns: the reader's
+ * own encoding is checked against it on every request.
  */
 export const make = (options: Options = {}) => {
-  const { deployed = true, overrides = "taken", contract } = options;
-  const chain = MockChain.make({ length: 10, chainId: 10 });
+  const {
+    deployed = true,
+    overrides = "taken",
+    history = true,
+    fee = "zeroed",
+    contract,
+  } = options;
+  const chain = MockChain.make({ length: options.length ?? 10, chainId: 10 });
   const requests: Array<{ readonly method: string; readonly params: ReadonlyArray<unknown> }> = [];
 
-  const numberOf = (block: unknown) =>
-    typeof block === "string" && block.startsWith("0x") ? Number(block) : Number(chain.at().number);
-
-  /** What the aggregator says of the chain itself. */
-  const state = (data: Hex.Hex, block: number): Answer => {
-    if (data === selectors.getChainId) return word(10);
-    if (data === selectors.getBlockNumber) return word(block);
-    if (data === selectors.getCurrentBlockTimestamp) return word(chain.at(block).timestamp);
-    return { revert: "0x" };
+  /** The number of the block a request names: by its number, by its hash, or the head. */
+  const numberOf = (block: unknown): number => {
+    if (typeof block === "string" && block.startsWith("0x")) return Number(block);
+    if (typeof block === "object" && block !== null && "blockHash" in block) {
+      const found = chain.answer("eth_getBlockByHash", [block.blockHash]) as { number: string };
+      chain.calls.pop();
+      return Number(found.number);
+    }
+    return Number(chain.at().number);
   };
 
-  const run = (call: Asked): Answer => {
-    if (call.to === MULTICALL3) return state(call.data, call.block);
+  /** The hash of a block, for a contract that holds the last `kept` of them. */
+  const hashOf = (asked: bigint, block: number, kept: number): Hex.Hex | undefined =>
+    asked < BigInt(block) && BigInt(block) - asked <= BigInt(kept)
+      ? chain.at(Number(asked)).hash
+      : undefined;
+
+  /** What the aggregator says of the chain itself, in a call that sees `seen` as the base fee. */
+  const state = (data: Hex.Hex, block: number, seen: bigint): Answer => {
+    if (data === selectors.getChainId) return word(10);
+    if (data === selectors.getBlockNumber) return word(options.arbos ? block + L1 : block);
+    if (data === selectors.getCurrentBlockTimestamp) return word(chain.at(block).timestamp);
+    if (data === selectors.getBasefee) return options.baseFee === undefined ? reverted : word(seen);
+    if (data.startsWith(selectors.getBlockHash)) {
+      const kept = options.arbos ? undefined : hashOf(BigInt(`0x${data.slice(10)}`), block, 256);
+      return kept ?? word(0);
+    }
+    return reverted;
+  };
+
+  /** ArbSys, where there is one. At that address, any other chain has no code. */
+  const arbSys = (data: Hex.Hex, block: number): Answer => {
+    if (!options.arbos) return nothing;
+    if (data === selectors.arbChainID) return word(10);
+    if (data === selectors.arbBlockNumber) return word(block);
+    if (data.startsWith(selectors.arbBlockHash)) {
+      return hashOf(BigInt(`0x${data.slice(10)}`), block, 256) ?? reverted;
+    }
+    return reverted;
+  };
+
+  const run = (call: Asked, seen: bigint): Answer => {
+    if (call.to === MULTICALL3) return state(call.data, call.block, seen);
+    if (call.to === ARBSYS) return arbSys(call.data, call.block);
+    if (call.to === HISTORY) {
+      return history ? (hashOf(BigInt(call.data), call.block, 8191) ?? reverted) : nothing;
+    }
     if (call.to === HEIGHT) return word(call.block);
     return contract?.(call) ?? word(BigInt(`0x${call.data.slice(-64)}`));
   };
 
-  const aggregate = (data: Hex.Hex, block: number) => {
+  const aggregate = (data: Hex.Hex, block: number, seen: bigint) => {
     const calls = aggregated(data);
     if (options.maxCalls !== undefined && calls.length > options.maxCalls) {
       return RpcError.fromWire({ code: -32000, message: "out of gas" });
@@ -82,7 +163,8 @@ export const make = (options: Options = {}) => {
       abi: multicall3Abi,
       functionName: "aggregate3",
       result: calls.map(({ target, callData }) => {
-        const answer = run({ to: target.toLowerCase() as Address.Address, data: callData, block });
+        const to = target.toLowerCase() as Address.Address;
+        const answer = run({ to, data: callData, block }, seen);
         return typeof answer === "string"
           ? { success: true, returnData: answer }
           : { success: false, returnData: answer.revert };
@@ -91,22 +173,40 @@ export const make = (options: Options = {}) => {
   };
 
   const call = (params: ReadonlyArray<unknown>) => {
-    const [{ to, data }, at, override] = params as readonly [
-      { readonly to: Address.Address; readonly data: Hex.Hex },
+    const [{ to, data, maxFeePerGas }, at, override] = params as readonly [
+      Called,
       unknown,
-      { readonly [address: string]: { readonly code?: Hex.Hex } } | undefined,
+      Override | undefined,
     ];
     if (override !== undefined && overrides === "refused") {
       return RpcError.fromWire({ code: -32602, message: "too many arguments, want at most 2" });
     }
+    const taken = overrides === "taken" ? override : undefined;
+    // a call that offers a fee is paid for by its sender, who has nothing unless an override says so
+    const paid = maxFeePerGas !== undefined;
+    const funds = Object.entries(taken ?? {}).some(([, account]) => account.balance !== undefined);
+    if (paid && !funds) {
+      return RpcError.fromWire({ code: -32000, message: "insufficient funds for gas * price" });
+    }
+    const real = options.baseFee ?? 0n;
+    const seen = fee === "echoed" ? (paid ? BigInt(maxFeePerGas) : real) : paid ? real : 0n;
     const block = numberOf(at);
-    const placed = overrides === "taken" && override?.[MULTICALL3]?.code !== undefined;
+    const placed = taken?.[to]?.code !== undefined;
     if (to === MULTICALL3 && !deployed && !placed) return "0x";
-    if (to === MULTICALL3 && data.startsWith(AGGREGATE3)) return aggregate(data, block);
-    const answer = run({ to, data, block });
+    if (data.startsWith(AGGREGATE3)) return aggregate(data, block, seen);
+    const answer = run({ to, data, block }, seen);
     return typeof answer === "string"
       ? answer
       : RpcError.fromWire({ code: 3, message: "execution reverted", data: answer.revert });
+  };
+
+  /** A header as the node gives it: with its base fee, where the chain has one. */
+  const served = (method: string, given: ReadonlyArray<unknown>) => {
+    const answer = chain.answer(method, given);
+    const header = method.startsWith("eth_getBlockBy") && answer !== null;
+    return header && options.baseFee !== undefined
+      ? { ...(answer as object), baseFeePerGas: `0x${options.baseFee.toString(16)}` }
+      : answer;
   };
 
   const transport = Transport.Transport.of({
@@ -115,7 +215,7 @@ export const make = (options: Options = {}) => {
         const given = params as ReadonlyArray<unknown>;
         requests.push({ method, params: given });
         yield* options.before?.(method) ?? Effect.void;
-        const answer = method === "eth_call" ? call(given) : chain.answer(method, given);
+        const answer = method === "eth_call" ? call(given) : served(method, given);
         if (options.moving) chain.mine();
         return yield* answer instanceof RpcError.RpcError
           ? Effect.fail(answer)
