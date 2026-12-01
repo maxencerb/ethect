@@ -6,9 +6,9 @@ import * as SocketTransport from "./socket.ts";
 import { reveal, sealing, type Url } from "./url.ts";
 
 /**
- * The same transport for a URL that is a secret: every failure of a call, of a
- * subscription and of the connection leaves without the URL. A plain URL is
- * not a secret, and its transport is left as it is.
+ * The same transport for a URL that is a secret: every failure of a call and
+ * of a subscription leaves without the URL. A plain URL is not a secret, and
+ * its transport is left as it is.
  */
 const sealed =
   (url: Url) =>
@@ -31,7 +31,6 @@ const sealed =
                 Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
                 Stream.mapError(seal),
               ),
-            connections: Stream.mapError(subscriptions.connections, seal),
           }),
         );
       }),

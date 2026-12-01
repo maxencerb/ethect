@@ -115,9 +115,9 @@ const WebSocket = Layer.unwrap(
 // Layer<Transport | Subscriptions, ConfigError>
 ```
 
-This holds for the failures of calls, of subscriptions and of
-[`opened` and `connections`](/reference/transport/#subscriptions). The `message` of a socket failure never
-names the URL, secret or not.
+This holds for the failures of calls and of subscriptions, read with `subscribe` or with
+[`opened`](/reference/transport/#opened). The `message` of a socket failure never names the
+URL, secret or not.
 
 ### options (optional)
 

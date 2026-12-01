@@ -59,8 +59,7 @@ Call it directly only for a method you have no definition for and do not want to
 
 ## Subscriptions
 
-- **Type:** a service with three members: `subscribe(params)`, `opened(params)` and
-  `connections`
+- **Type:** a service with two members: `subscribe(params)` and `opened(params)`
 
 Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
 does not provide it, so a program that subscribes does not compile against HTTP alone.
@@ -79,7 +78,6 @@ const firstHead = Effect.gen(function* () {
 | --- | --- |
 | `subscribe` | `(params: ReadonlyArray<unknown>) => Stream<unknown, Transport.Error>` |
 | [`opened`](#opened) | `(params: ReadonlyArray<unknown>) => Stream<Transport.Opened, Transport.Error>` |
-| `connections` | `Stream<number, Transport.Error>` |
 
 `params` are the params of `eth_subscribe`: the kind, then its own params. The subscription is
 cancelled with `eth_unsubscribe` when the stream ends. The typed kinds are under
@@ -140,13 +138,6 @@ A `Transport.Opened` is the answer of the node, and what follows it.
 
 [`Block.watch`](/reference/block/) and [`Ev.subscription`](/reference/ev/source/#subscription)
 are built on it.
-
-### connections
-
-An identifier each time a connection is established: the one that is open now, at once, then
-each one that replaces it. A transport with a single connection emits once, and a socket
-transport fails it when it gives up reconnecting. A connection is there before any
-subscription is taken on it: to read what a subscription missed, wait for [`opened`](#opened).
 
 ## Several chains
 

@@ -59,8 +59,8 @@ describe("a secret URL stays secret, with a real node behind it", () => {
           assertSealed(seen);
           assert.strictEqual(seen.error._tag, "TransportError");
           // the subscription fails once the transport has given up, and its failure is as safe
-          const { connections } = yield* Transport.Subscriptions;
-          const gaveUp = yield* Effect.flip(Stream.runDrain(connections));
+          const { opened } = yield* Transport.Subscriptions;
+          const gaveUp = yield* Effect.flip(Stream.runDrain(opened(["newHeads"])));
           assert.notInclude(written(gaveUp), marker);
           assert.isTrue(gaveUp._tag === "TransportError" && gaveUp.reason._tag === "Unreachable");
         }).pipe(Effect.scoped),

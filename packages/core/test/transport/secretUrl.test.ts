@@ -232,14 +232,13 @@ describe("a secret URL stays secret, over WebSocket", () => {
     }),
   );
 
-  it.effect("in the failure of a subscription and of the connections, as in a call's", () =>
+  it.effect("in the failure of a subscription, as in a call's", () =>
     Effect.gen(function* () {
       yield* Effect.gen(function* () {
-        const { connections, opened } = yield* Transport.Subscriptions;
+        const { opened } = yield* Transport.Subscriptions;
         const ended = [
           Stream.runDrain(Eth.subscribe.newHeads()),
           Stream.runDrain(opened(["newHeads"])),
-          Stream.runDrain(connections),
         ];
         for (const error of yield* Effect.all(ended.map(Effect.flip))) {
           assert.notInclude(written(error), marker);

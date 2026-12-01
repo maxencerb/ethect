@@ -54,18 +54,9 @@ export class Subscriptions extends Context.Service<
      * one comes, together with its `items`, misses nothing: neither what
      * happened while there was no connection, nor what happens while the
      * subscription is being made. The subscription is cancelled when the
-     * stream ends, and fails as `eth_subscribe` does when the node refuses it.
+     * stream ends. It fails as `eth_subscribe` does when the node refuses it,
+     * and as the transport does when no connection will be made again.
      */
     readonly opened: (params: ReadonlyArray<unknown>) => Stream.Stream<Opened, Error>;
-    /**
-     * An identifier each time a connection is established: the one that is
-     * open now, at once, then each one that replaces it. A transport with a
-     * single connection emits once. It fails when no connection will be made
-     * again.
-     *
-     * A connection is there before any subscription is taken on it: to read
-     * what a subscription missed, wait for `opened`.
-     */
-    readonly connections: Stream.Stream<number, Error>;
   }
 >()("@ethect/core/Subscriptions") {}

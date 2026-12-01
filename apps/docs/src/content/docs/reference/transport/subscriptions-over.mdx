@@ -38,13 +38,12 @@ transport written this way.
 
 `Transport.Subscriptions["Service"]`
 
-The service itself, not a layer: an object with `subscribe(params)`, `opened(params)` and
-`connections`. Put it in the context your layer builds, next to `Transport`.
+The service itself, not a layer: an object with `subscribe(params)` and `opened(params)`. Put
+it in the context your layer builds, next to `Transport`.
 
 Its [`opened`](/reference/transport/#opened) says each time the node took a subscription: when
-it answers the `eth_subscribe` this sends through `request`. Its
-[`connections`](/reference/transport/#connections) is the stream you gave. Left out, it emits
-once: there is one connection.
+it answers the `eth_subscribe` this sends through `request`, on each connection your
+`connections` announces. Without `connections` there is one connection, and it says so once.
 
 ## Parameters
 

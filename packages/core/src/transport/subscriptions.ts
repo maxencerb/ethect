@@ -101,6 +101,5 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
     subscribe: onEach((opened) => opened.items),
     // One is said once, and held until the next connection or until nobody listens.
     opened: onEach((opened) => Stream.concat(Stream.succeed(opened), Stream.never)),
-    connections,
   };
 };

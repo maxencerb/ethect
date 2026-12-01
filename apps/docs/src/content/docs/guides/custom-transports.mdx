@@ -221,7 +221,7 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {6-34}
+```ts {6-32}
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";
@@ -249,8 +249,6 @@ const PolledHeads = Layer.effect(Transport.Subscriptions)(
       subscribe: (params) => served(params, heads),
       // no node takes anything here: a subscription is in place as soon as it is asked for
       opened: (params) => served(params, Stream.make({ id: "polled", items: heads })),
-      // one connection, as far as a subscriber can tell
-      connections: Stream.make(0),
     };
   }),
 );
@@ -263,17 +261,16 @@ const Http = Transport.http("http://127.0.0.1:8545").pipe(
 const HttpWithHeads = Layer.provideMerge(PolledHeads, Http);
 ```
 
-A `Subscriptions` you write by hand has three members.
+A `Subscriptions` you write by hand has two members.
 
 | Member | What to write |
 | --- | --- |
 | `subscribe` | the items, as a stream |
 | [`opened`](/reference/transport/#opened) | one `{ id, items }` each time the subscription is in place. Where a node answers `eth_subscribe`, emit it when it has answered, and again on each connection. Where nothing is taken by a node, as here, emit it once, at once. |
-| `connections` | `Stream.make(0)` for one connection |
 
 `Block.watch` and `Ev.watch` read `opened`: they read the node when it emits, then take its
-`items`. [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/) writes the
-three for a connection that pushes.
+`items`. [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/) writes both
+for a connection that pushes.
 
 The typed kinds decode what `subscribe` emits, so the items must have the wire shape of the
 kind: here a block, whose header fields `newHeads` keeps.

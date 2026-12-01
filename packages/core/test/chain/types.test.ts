@@ -56,12 +56,6 @@ describe("types of blocks and chains", () => {
     expectTypeOf(refused).toBeFunction();
   });
 
-  it("a transport that pushes says when a connection is established", () => {
-    expectTypeOf<Transport.Subscriptions["Service"]["connections"]>().toEqualTypeOf<
-      Stream.Stream<number, Transport.Error>
-    >();
-  });
-
   it("a transport that pushes says when the node took a subscription, with what it then pushes", () => {
     expectTypeOf<Transport.Subscriptions["Service"]["opened"]>().toEqualTypeOf<
       (params: ReadonlyArray<unknown>) => Stream.Stream<Transport.Opened, Transport.Error>
@@ -70,6 +64,10 @@ describe("types of blocks and chains", () => {
       readonly id: string;
       readonly items: Stream.Stream<unknown, Transport.Error>;
     }>();
+    // a service written by hand gives two members, and nothing else
+    expectTypeOf<keyof Transport.Subscriptions["Service"]>().toEqualTypeOf<
+      "subscribe" | "opened"
+    >();
   });
 
   it("a chain is plain data", () => {
