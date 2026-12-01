@@ -98,9 +98,37 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 ```
 
 - **Each module is a namespace.** `Eth.getBalance`, `Address.make`, `Transport.http`.
-- **No other path is exported.** `@ethect/core/Eth` does not resolve.
 - **The root entry point is for what every program uses.** The low-level calls have their
   own, `@ethect/core/rpc`, and stay there as the library grows above them.
+
+### Module paths
+
+A module that exports types also has a path of its own, the entry point it belongs to
+followed by its name: `@ethect/core/Address`, `@ethect/core/rpc/Log`. TypeScript names a type
+through that path in a declaration it emits, and you can import the module from it.
+
+```ts
+// balances.d.ts, emitted for `export const balance = Erc20.at(USDC).balanceOf(user)`
+export declare const balance: import("@ethect/core/Call").View<bigint, never>;
+```
+
+This is what lets a program that emits declarations, a library or a package of a monorepo
+built with `composite`, export a call or a contract from a file that imports neither `Call`
+nor `Address`.
+
+| Path | Modules |
+| --- | --- |
+| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Call`, `Tx`, `Signer`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
+| `@ethect/core/ens/<Module>` | `Ens` |
+| `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, `Debug`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
+| `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
+
+- **The examples of these docs import from the four entry points.** A path gives the same
+  module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
+- **A namespace of methods alone has no path.** `Eth`, `Net`, `Web3`, `Txpool`, `Wallet`,
+  `Anvil` and `Evm` export no type: `@ethect/core/rpc/Eth` does not resolve.
+- **No other path is exported.** `@ethect/core/Eth` does not resolve, and neither does a
+  file of the package.
 
 ## Bundle size
 

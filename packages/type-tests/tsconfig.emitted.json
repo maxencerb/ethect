@@ -1,0 +1,6 @@
+{
+  // What `tsconfig.declarations.json` emitted, as a program that depends on it reads it: the
+  // declarations alone, checked in full. One that names a type it cannot resolve fails here.
+  "extends": "./tsconfig.json",
+  "include": ["dist/declarations"]
+}

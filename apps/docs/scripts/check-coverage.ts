@@ -4,7 +4,9 @@
  * sidebar reaches, in the part of the site that belongs to its entry point.
  *
  * What is public is read from the built package, not listed by hand:
- * - the entry points are the subpaths of its `exports` map (`.`, `./ens`, `./rpc`, `./testing`);
+ * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
+ *   `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`, `./rpc/Log`):
+ *   TypeScript names the types of the module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
@@ -33,6 +35,10 @@
  *   not asked for a page yet. A name in that list that the package no longer exports fails;
  * - a type an entry point exports on its own (`_`) is named, as a code span, on a page of that
  *   entry point;
+ * - a module has a path of its own when it exports types, and only then. The path is the one
+ *   of its entry point followed by its name, and it opens the file of the module. It has no
+ *   place of its own on the site: the pages of the module cover it. A path that opens anything
+ *   else fails, a file under `internal` first of all;
  * - no page names an import path the package does not export (`@ethect/core/Eth`);
  * - every page under src/content/docs is in the sidebar, and none is a placeholder.
  *
@@ -170,11 +176,18 @@ interface Entry {
 const manifest = JSON.parse(await readFile(join(coreRoot, "package.json"), "utf8")) as {
   exports: Record<string, string>;
 };
-const entries: Entry[] = Object.entries(manifest.exports)
-  .filter(([subpath]) => subpath !== "./package.json")
+const opened = Object.entries(manifest.exports).filter(([subpath]) => subpath !== "./package.json");
+/** An entry point gathers modules, and is built at the root of `dist`: `./dist/rpc.mjs`. */
+const isEntry = (file: string) => /^\.\/dist\/[^/]+$/.test(file);
+/** The other paths, each with the file it opens: `./Abi` opens `./dist/abi/Abi.mjs`. */
+const modulePaths = new Map(opened.filter(([, file]) => !isEntry(file)));
+const specifierOf = (subpath: string) =>
+  subpath === "." ? PACKAGE : `${PACKAGE}/${subpath.slice(2)}`;
+const entries: Entry[] = opened
+  .filter(([, file]) => isEntry(file))
   .map(([subpath, file]) => ({
     subpath,
-    specifier: subpath === "." ? PACKAGE : `${PACKAGE}/${subpath.slice(2)}`,
+    specifier: specifierOf(subpath),
     declarations: join(coreRoot, file.replace(/\.mjs$/, ".d.mts")),
   }));
 for (const { subpath } of entries) {
@@ -205,6 +218,17 @@ const resolved = (symbol: ts.Symbol) =>
 /** The types an entry point exports on its own, by entry point: `_` is the only one. */
 const typesOfEntry = new Map<string, string[]>();
 
+/** Whether a module exports a type, itself or in a namespace it holds. */
+const exportsTypes = (module: ts.Symbol): boolean =>
+  checker.getExportsOfModule(module).some((member) => {
+    const target = resolved(member);
+    if (target.flags & ts.SymbolFlags.Type) return true;
+    return (target.flags & ts.SymbolFlags.Module) !== 0 && exportsTypes(target);
+  });
+
+/** The path each module would have, with the file it is built to and whether it exports types. */
+const pathOfModule = new Map<string, { name: string; file: string; types: boolean }>();
+
 /** The modules an entry point exports, each with the names it exports. */
 function modulesOf(entry: Entry): Map<string, string[]> {
   const source = program.getSourceFile(entry.declarations);
@@ -222,6 +246,12 @@ function modulesOf(entry: Entry): Map<string, string[]> {
     }
     const members = checker.getExportsOfModule(target);
     for (const member of members) symbols.set(`${exported.name}.${member.name}`, member);
+    const declarations = target.declarations?.[0]?.getSourceFile().fileName ?? "";
+    pathOfModule.set(`${entry.subpath === "." ? "." : entry.subpath}/${exported.name}`, {
+      name: exported.name,
+      file: `./${relative(coreRoot, declarations).replace(/\.d\.mts$/, ".mjs")}`,
+      types: exportsTypes(target),
+    });
     modules.set(
       exported.name,
       members.map((member) => member.name),
@@ -431,9 +461,35 @@ for (const name of pending) {
   if (!symbols.has(name)) fail(`scripts/pending.json lists ${name}, which is not exported`);
 }
 
+// --- the paths of single modules -------------------------------------------
+
+// A program that emits declarations names a type through a module that exports it, and
+// TypeScript finds no module behind `export * as`: the module needs a path of its own.
+for (const [subpath, { name, file, types }] of pathOfModule) {
+  const declared = modulePaths.get(subpath);
+  if (types && declared !== file) {
+    fail(
+      `package.json: ${name} exports types, so \`exports\` needs "${subpath}": "${file}" (it has ${declared === undefined ? "no such path" : `"${declared}"`})`,
+    );
+  }
+  if (!types && declared !== undefined) {
+    fail(`package.json: "${subpath}" is the path of a module that exports no type: it needs none`);
+  }
+}
+for (const [subpath, file] of modulePaths) {
+  if (file.includes("/internal/")) {
+    fail(`package.json: "${subpath}" opens ${file}, and nothing under internal is public`);
+  } else if (!pathOfModule.has(subpath)) {
+    fail(
+      `package.json: "${subpath}" is neither an entry point nor the path of a module one exports`,
+    );
+  }
+}
+summary.push(`${modulePaths.size} modules with a path of their own`);
+
 // --- the pages themselves --------------------------------------------------
 
-const specifiers = new Set(entries.map((entry) => entry.specifier));
+const specifiers = new Set(opened.map(([subpath]) => specifierOf(subpath)));
 const importPath = new RegExp(`${escape(PACKAGE)}(?:/[\\w-]+)*(?:\\.json)?`, "g");
 for (const file of await contentFiles(contentDir)) {
   const rel = relative(contentDir, file);

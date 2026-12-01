@@ -1,7 +1,4 @@
 [
-  "Abi.parse",
-  "Abi.fromJson",
-  "Fn.parse",
   "Ev.logs",
   "Ev.watch",
   "Ev.pages",
@@ -9,7 +6,6 @@
   "Ev.subscription",
   "Ev.filter",
   "Ev.polling",
-  "Tx.simulate",
   "Ens.layer",
   "Ens.address",
   "Ens.name",

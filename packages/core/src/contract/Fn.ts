@@ -61,7 +61,7 @@ export type Any = Fn<string, any, any, any, any>;
 type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unnamed>() => <
   const Name extends string,
   const Inputs extends ReadonlyArray<Abi.Type<any>>,
-  A = void,
+  Output extends Abi.Type<any> | undefined = undefined,
   const Outputs extends Abi.Fields | undefined = undefined,
   const Errors extends ReadonlyArray<Err.Any> = readonly [],
 >(
@@ -69,7 +69,7 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
   definition: {
     readonly inputs: Inputs & Matching<Values<Inputs>, Names>;
     /** One returned value, a struct included. */
-    readonly output?: Abi.Type<A>;
+    readonly output?: Output;
     /** Several returned values, by name. */
     readonly outputs?: Outputs;
     /** The custom errors the function can revert with. */
@@ -78,10 +78,23 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
 ) => Fn<
   Name,
   Named<Values<Inputs>, Names>,
-  Outputs extends Abi.Fields ? TypeOf<Outputs> : A,
+  Returned<Output, Outputs>,
   InstanceType<Errors[number]>,
   M
 >;
+
+/**
+ * What a function returns: its `outputs` by name, the value of its `output`, or nothing.
+ *
+ * It is read from what the definition says and from nothing else. A function written where a
+ * type is expected, as an entry of `Contract.make({ … })`, is not given that type for what it
+ * returns: one that returns nothing returns `void` there too.
+ */
+type Returned<Output, Outputs> = Outputs extends Abi.Fields
+  ? TypeOf<Outputs>
+  : Output extends Abi.Type<infer A>
+    ? A
+    : void;
 
 /** What a definer is given, whatever the types. */
 interface Written {
