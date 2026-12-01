@@ -55,7 +55,7 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     for (const step of plan) {
       // One signature. It returns as soon as the transactions are sent.
       const pending = yield* Tx.submit(step);
-      yield* Effect.log(`Sent: ${JSON.stringify(pending)}`); // plain data: it can be stored
+      yield* Effect.log(`Sent: ${Tx.toJson(pending)}`); // plain data: it can be stored
       // In a block, three deep.
       yield* Tx.wait(pending, { confirmations: 3 });
     }
@@ -95,19 +95,16 @@ anvil("guides/transactions", (it) => {
           "eth_sendRawTransaction",
           "eth_sendRawTransaction",
         ]);
-        // Then the wait: the head, and the receipt of each transaction. Ten requests on a machine
-        // that is not busy. A poll of the head that comes before the block, or once the wait is
-        // over, is one more of the same request: how many there are is not what the page says.
+        // Then the wait, which asks for the receipts first. The node of the test mines a
+        // transaction as it takes it: both are in a block, and the send is over. Nine requests,
+        // and no block was watched.
         const waiting = counting.requests.slice(7);
-        assert.strictEqual(waiting[0]?.method, "eth_getBlockByNumber");
-        assert.deepStrictEqual([...new Set(waiting.map((request) => request.method))].sort(), [
-          "eth_getBlockByNumber",
-          "eth_getTransactionReceipt",
-        ]);
-        const receiptsOf = waiting
-          .filter((request) => request.method === "eth_getTransactionReceipt")
-          .map((request) => (request.params as ReadonlyArray<unknown>)[0]);
-        assert.sameMembers([...new Set(receiptsOf)], [...hashes]);
+        assert.deepStrictEqual(
+          waiting.map((request) => request.method),
+          ["eth_getTransactionReceipt", "eth_getTransactionReceipt"],
+        );
+        const receiptsOf = waiting.map((request) => (request.params as ReadonlyArray<unknown>)[0]);
+        assert.sameMembers(receiptsOf, [...hashes]);
       }).pipe(Effect.provide(Alice), quickly),
   );
 

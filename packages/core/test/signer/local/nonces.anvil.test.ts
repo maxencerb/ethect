@@ -210,6 +210,16 @@ anvil("the nonces of a local signer", (it) => {
       assert.strictEqual(failedAt, 1);
       assert.deepStrictEqual(went.nonces, [0]);
       assert.strictEqual(went.hashes.length, 1);
+      // what the one that left went out with, and nothing of those that did not leave
+      const [left] = yield* transactions(went);
+      assert.deepStrictEqual(went.fields, [
+        {
+          nonce: 0,
+          gas: left!.gas,
+          maxFeePerGas: left!.maxFeePerGas,
+          maxPriorityFeePerGas: left!.maxPriorityFeePerGas,
+        },
+      ]);
       assert.include(message, "transaction underpriced");
       yield* receipts(went);
       const after = yield* sent(alice.address, [pay(bob.address)]);

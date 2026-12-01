@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Exit, Fiber, Schedule } from "effect";
+import { Effect, Exit, Fiber, Option, Schedule } from "effect";
 import {
   Abi,
   type Address,
@@ -90,9 +90,9 @@ const page = (localStorage: ReturnType<typeof storage>) => {
   // What this account left pending is waited for. It fails while its wallet does not know it.
   const resume = (account: Address.Address | undefined) =>
     Effect.suspend(() => {
-      const stored = account && localStorage.getItem(key(account));
-      if (!stored) return Effect.void;
-      return Effect.catchIf(settled(JSON.parse(stored) as Tx.Pending), over, () => Effect.void);
+      const stored = Tx.fromJson(account && localStorage.getItem(key(account)));
+      if (Option.isNone(stored)) return Effect.void; // nothing stored, or what is no pending
+      return Effect.catchIf(settled(stored.value), over, () => Effect.void);
     });
 
   // One click: one signature, then its block. `update` is the `setState` of that row.
@@ -101,7 +101,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       update({ status: "signing" });
       yield* resume(step.from); // no signature while an earlier batch may still be mined
       const pending = yield* Tx.submit(step); // the wallet prompts
-      localStorage.setItem(key(step.from), JSON.stringify(pending)); // plain data, for a reload
+      localStorage.setItem(key(step.from), Tx.toJson(pending)); // plain data, for a reload
       update({ status: "pending" });
       yield* settled(pending, step.calls);
       update({ status: "done" });
@@ -235,8 +235,7 @@ const depositing = (
     yield* eventually(() => flow.rows !== undefined);
     /** What the page stored for an account, read back. */
     const stored = (account: Address.Address) => {
-      const text = localStorage.getItem(key(account));
-      return text === null ? undefined : (JSON.parse(text) as Tx.Pending);
+      return Option.getOrUndefined(Tx.fromJson(localStorage.getItem(key(account))));
     };
     return { ...kit, usdc, wallet, app, localStorage, stored, calls, flow };
   });

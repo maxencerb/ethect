@@ -430,10 +430,10 @@ export const label = (row: Row) =>
 
 // After a reload: what was pending is waited for again.
 export const remember = (pending: Tx.Pending) =>
-  Effect.sync(() => localStorage.setItem("deposit", JSON.stringify(pending)));
+  Effect.sync(() => localStorage.setItem("deposit", Tx.toJson(pending)));
 export const resume = Effect.gen(function* () {
-  const pending = JSON.parse(localStorage.getItem("deposit") ?? "null") as Tx.Pending | null;
-  return pending === null ? [] : yield* Tx.wait(pending);
+  const pending = Tx.fromJson(localStorage.getItem("deposit"));
+  return Option.isNone(pending) ? [] : yield* Tx.wait(pending.value);
 });
 
 // === 6. More control ========================================================

@@ -30,7 +30,7 @@ anvil("a local signer sends", (it) => {
     Effect.gen(function* () {
       const counter = Counting.make();
       const pending = yield* sent(alice.address, [pay(bob.address, 5n)]).pipe(counter.provide);
-      const { hashes, ...rest } = pending;
+      const { hashes, fields, ...rest } = pending;
       assert.deepStrictEqual(rest, {
         _tag: "Transactions",
         nonces: [0],
@@ -57,6 +57,15 @@ anvil("a local signer sends", (it) => {
       const tip = transaction!.maxPriorityFeePerGas!;
       const before = (yield* Eth.getBlockByNumber(receipt!.blockNumber - 1n, false))!;
       assert.strictEqual(transaction!.maxFeePerGas, 2n * before.baseFeePerGas! + tip);
+      // What it went out with is said, as the node has it: nothing is kept aside to bump it.
+      assert.deepStrictEqual(fields, [
+        {
+          nonce: 0,
+          gas: 21_000n,
+          maxFeePerGas: transaction!.maxFeePerGas,
+          maxPriorityFeePerGas: tip,
+        },
+      ]);
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -95,6 +104,13 @@ anvil("a local signer sends", (it) => {
       assert.strictEqual(second!.type, "eip2930");
       assert.strictEqual(second!.gasPrice, 4n * 10n ** 9n);
       assert.deepStrictEqual(legacy.nonces!.concat(listed.nonces!), [0, 1]);
+      // What each went out with: its gas price, and what was set. No field of the other pricing.
+      assert.deepStrictEqual(legacy.fields, [
+        { nonce: 0, gas: 21_000n, gasPrice: suggested, type: "legacy" },
+      ]);
+      assert.deepStrictEqual(listed.fields, [
+        { nonce: 1, gas: 21_000n, gasPrice: 4n * 10n ** 9n, accessList: [] },
+      ]);
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -190,6 +206,16 @@ anvil("a local signer sends", (it) => {
         assert.isAtLeast(Number(sentOnes[index]!.gas), Number(receipt.gasUsed));
       }
       assert.strictEqual(sentOnes[2]!.gas, 31_500n);
+      // one set of fields per hash, in order, each as its transaction is on the node
+      assert.deepStrictEqual(
+        pending.fields,
+        sentOnes.map(({ nonce, gas, maxFeePerGas, maxPriorityFeePerGas }) => ({
+          nonce,
+          gas,
+          maxFeePerGas,
+          maxPriorityFeePerGas,
+        })),
+      );
     }).pipe(Effect.provide(Alice)),
   );
 
