@@ -214,6 +214,92 @@ expectType<Same<Returned<ReturnType<ReturnType<typeof Token.fn.mint.at>>>, void>
 const unpaidThrough = vault.wrap();
 expectType<Same<Returned<typeof unpaidThrough>, void>>();
 
+// --- a contract, however it was made ------------------------------------------
+// A function that takes a `Contract.Contract` takes one written by hand, one parsed from
+// signatures and one read from a JSON ABI. A parsed one can hold a name that several functions
+// share: it is no function, and it is bound at an address as a function is.
+const bind = <Fns, Evs, Errs>(
+  contract: Contract.Contract<Fns, Evs, Errs>,
+  to: Address.Address,
+): Contract.Bound<Fns> => contract.at(to);
+export const namesOf = (contract: Contract.Contract<object, object, object>) =>
+  Object.keys(contract.fn);
+
+const Parsed = Abi.parse([
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function safeTransferFrom(address from, address to, uint256 tokenId)",
+  "function safeTransferFrom(address from, address to, uint256 tokenId, bytes data)",
+  "error ERC721NonexistentToken(uint256 tokenId)",
+]);
+const tokenId = { name: "tokenId", type: "uint256" } as const;
+const sender = { name: "from", type: "address" } as const;
+const receiver = { name: "to", type: "address" } as const;
+const Read = Abi.fromJson([
+  {
+    type: "function",
+    name: "ownerOf",
+    stateMutability: "view",
+    inputs: [tokenId],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    type: "function",
+    name: "safeTransferFrom",
+    stateMutability: "nonpayable",
+    inputs: [sender, receiver, tokenId],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "safeTransferFrom",
+    stateMutability: "nonpayable",
+    inputs: [sender, receiver, tokenId, { name: "data", type: "bytes" }],
+    outputs: [],
+  },
+]);
+declare const loaded: ReadonlyArray<unknown>;
+const Loose = Abi.fromJson(loaded);
+
+/** A contract as the `Contract.Contract` of its three parts. */
+type Parts<C extends { fn: unknown; ev: unknown; err: unknown }> = Contract.Contract<
+  C["fn"],
+  C["ev"],
+  C["err"]
+>;
+expectType<Same<typeof Vault, Parts<typeof Vault>>>();
+expectType<Same<typeof Parsed, Parts<typeof Parsed>>>();
+expectType<Same<typeof Read, Parts<typeof Read>>>();
+expectType<Same<typeof Loose, Parts<typeof Loose>>>();
+
+const vaultBound = bind(Vault, VAULT);
+expectType<Same<typeof vaultBound, ReturnType<typeof Vault.at>>>();
+const parsedBound = bind(Parsed, VAULT);
+expectType<Same<typeof parsedBound, ReturnType<typeof Parsed.at>>>();
+const readBound = bind(Read, VAULT);
+expectType<Same<typeof readBound, ReturnType<typeof Read.at>>>();
+const looseBound = bind(Loose, VAULT);
+expectType<Same<typeof looseBound, ReturnType<typeof Loose.at>>>();
+export const names = [namesOf(Vault), namesOf(Parsed), namesOf(Read), namesOf(Loose)];
+
+// the name two functions share takes each of their argument lists, and each is under its signature
+type Transfers =
+  | [Address.Address, Address.Address, bigint]
+  | [Address.Address, Address.Address, bigint, Hex.Hex];
+expectType<Same<Parameters<typeof parsedBound.safeTransferFrom>, Transfers>>();
+expectType<Same<Parameters<typeof readBound.safeTransferFrom>, Transfers>>();
+expectType<Same<Returned<ReturnType<typeof parsedBound.safeTransferFrom>>, void>>();
+expectType<Same<Effect.Success<ReturnType<typeof parsedBound.ownerOf>>, Address.Address>>();
+expectType<
+  Same<
+    Parameters<(typeof readBound)["safeTransferFrom(address,address,uint256,bytes)"]>,
+    [Address.Address, Address.Address, bigint, Hex.Hex]
+  >
+>();
+// the name itself is no function: it has no signature of its own
+expectType<Same<typeof Parsed.fn.safeTransferFrom.signature, undefined>>();
+// @ts-expect-error neither of the two argument lists
+export const tooFewToTransfer = () => parsedBound.safeTransferFrom(user, user);
+
 // --- errors -------------------------------------------------------------------
 const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
 expectType<Same<typeof error._tag, "ERC4626ExceededMaxDeposit">>();
