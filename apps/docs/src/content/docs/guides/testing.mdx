@@ -142,29 +142,31 @@ export const staged = (creation: Hex.Hex, owner: Address.Address) =>
 - **`TestSigner` sends from the accounts of the node**: no wallet and no key. Use it for what
   a test sets up, and `TestWallet` for what its user does.
 - **Each test deploys what it needs.** With a node per test, there is nothing to clean up.
+- **A fresh anvil has no Multicall3.** To assert that merged reads are one `eth_call`, put it
+  there first: [`AnvilNode.placeMulticall3`](/reference/testing/place-multicall3/).
 
 ## A reorg in a test
 
-A reorg replaces the last blocks of the chain by others. On anvil: roll the chain back, and
-mine other blocks.
+A reorg replaces the last blocks of the chain by others. On the anvil of a test,
+[`AnvilNode.reorg`](/reference/testing/reorg/) rolls the chain back and mines as many empty blocks.
 
-```ts title="reorg.ts" {6-9}
+```ts title="reorg.ts" {10}
 import { Effect } from "effect";
-import { Anvil, Eth } from "@ethect/core/rpc";
+import { type Address, Call, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { AnvilNode } from "@ethect/core/testing";
 
-/** Replaces the last `depth` blocks by empty ones: what they held is gone. */
-export const reorg = (depth: number) =>
+/** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
+export const takenBack = (to: Address.Address) =>
   Effect.gen(function* () {
-    const head = yield* Eth.getBlockByNumber("latest", false);
-    yield* Anvil.rollback(depth);
-    // The same parent, time and transactions give the same block again: move the clock.
-    yield* Anvil.setNextBlockTimestamp(head!.timestamp + 1n);
-    yield* Anvil.mine(depth);
+    const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+    yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
+    return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
   });
 ```
 
-After `reorg(1)`, a payment of the last block is gone: its receipt is `null`, the block at
-that height has another hash, and the balance is what it was.
+After `AnvilNode.reorg(1)`, a payment of the last block is gone: its receipt is `null`, the
+block at that height has another hash, and the balance is what it was.
 
 - **Use it to test what follows the chain**: an [indexer](/guides/indexer/), a wait for
   several confirmations, a page that shows a balance per block.
@@ -174,8 +176,8 @@ that height has another hash, and the balance is what it was.
 - **Test a reorg with plain transactions.** A batch of `TestWallet` runs once: mined again in
   another block, it does nothing.
 - **[`Anvil.reorg`](/rpc/anvil/reorg/) is one request**, and puts transactions of your choice
-  in the new blocks. Empty blocks replaced by empty ones come back the same: `reorg` above
-  moves the clock for that.
+  in the new blocks. Empty blocks replaced by empty ones come back the same:
+  `AnvilNode.reorg` moves the clock for that.
 
 ## Under the hood
 
@@ -187,7 +189,8 @@ TestWallet, eth_sendTransaction       approve(request), then the same request to
 TestWallet, a refusal                 error 4001: nothing reaches the node. Your code sees `Rejected`
 TestWallet, wallet_sendCalls          one transaction that runs the calls, all or nothing
 TestSigner                            eth_estimateGas, then eth_sendTransaction: the node signs
-reorg(depth)                          anvil_rollback, anvil_setNextBlockTimestamp, anvil_mine
+AnvilNode.reorg(depth)                anvil_rollback, anvil_setNextBlockTimestamp, anvil_mine
+AnvilNode.placeMulticall3()           anvil_setCode: Multicall3, where every chain has it
 ```
 
 Every option and every answer are on [`AnvilNode`](/reference/testing/anvil-node/),

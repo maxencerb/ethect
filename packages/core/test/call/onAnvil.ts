@@ -1,14 +1,14 @@
 import { Effect } from "effect";
 import { type Address, Call } from "../../src/index.ts";
-import * as Multicall3 from "../../src/internal/bytecode/Multicall3.ts";
-import { Anvil, Eth } from "../../src/rpc.ts";
+import { Eth } from "../../src/rpc.ts";
+import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import { deploy } from "../harness/deploy.ts";
 import { MULTICALL3 } from "./aggregates.ts";
 
 /** What a fresh anvil lacks: Multicall3, deployed where it is on a real chain. */
-export const deployed = (at: Address.Address = MULTICALL3) => Anvil.setCode(at, Multicall3.runtime);
+export const deployed = (at: Address.Address = MULTICALL3) => AnvilNode.placeMulticall3(at);
 
 /** Fifty addresses that hold no code. */
 export const holders = Array.from(

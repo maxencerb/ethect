@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { BigDecimal, Effect, Option } from "effect";
 import { Abi, type Address, Call, Signer, Tx } from "../../src/index.ts";
-import { deployed } from "../call/onAnvil.ts";
+import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -108,7 +108,7 @@ describe("guides/amounts: the two helpers", () => {
 anvil("guides/amounts", (it) => {
   it.effect('a balance shown as 1.5, and "1.5" typed by a user sent as units', () =>
     Effect.gen(function* () {
-      yield* deployed();
+      yield* AnvilNode.placeMulticall3();
       const { alice, bob, token } = yield* setup;
       const address = token.name().to!;
       // the fixture has 18 decimals: one and a half token, less the thousand units of the setup

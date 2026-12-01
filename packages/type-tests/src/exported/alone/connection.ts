@@ -6,3 +6,4 @@ type Wallet = Parameters<typeof Connection.connect>[0];
 export const layer = Connection.layer();
 export const state = Connection.get;
 export const connect = (wallet: Wallet) => Connection.connect(wallet);
+export const session = Connection.session;

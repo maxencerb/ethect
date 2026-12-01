@@ -2,7 +2,8 @@ import { assert } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { Abi, type Address, Call } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { deployed, holders, send } from "../call/onAnvil.ts";
+import { AnvilNode } from "../../src/testing.ts";
+import { holders, send } from "../call/onAnvil.ts";
 import { Probe, Token } from "../contract/definitions.ts";
 import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
@@ -72,7 +73,7 @@ const user = holders[0]!;
 
 /** Twenty tokens, of which the user holds one unit of the first, two of the second, and so on. */
 const twenty = Effect.gen(function* () {
-  yield* deployed();
+  yield* AnvilNode.placeMulticall3();
   const tokens: Array<Address.Address> = [];
   for (let index = 0; index < 20; index++) {
     const token = yield* deploy(CompiledToken);
