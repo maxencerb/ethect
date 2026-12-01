@@ -45,8 +45,9 @@ export const injected = (): Eip1193.Provider | undefined => window.ethereum;
 Any object with `request`, `on` and `removeListener` is a
 [provider](/reference/eip1193/#provider), so the one a wallet SDK returns works the same way.
 
-ethect does not discover wallets: there is no EIP-6963 support yet. Pass the provider you
-obtained.
+To list the wallets a browser has (EIP-6963) and let the user pick one, see
+[`Wallets`](/reference/wallets/) and [`Connection`](/reference/connection/). Here, pass the
+provider you obtained.
 
 ## Connect
 
