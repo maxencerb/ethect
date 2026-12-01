@@ -18,10 +18,9 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   output: Abi.uint256,
 });
 
-const program = Effect.gen(function* () {
-  const receiver = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Fn.encodeInput(deposit, 100n, receiver);
-});
+const RECEIVER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Fn.encodeInput(deposit, 100n, RECEIVER);
 
 const data = await Effect.runPromise(program);
 // 0x6e553f65

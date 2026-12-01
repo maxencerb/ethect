@@ -7,13 +7,14 @@ The Solidity types that hold one value, and what each one is in TypeScript.
 
 ## Usage
 
-```ts {6,7}
+```ts {7-8}
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
+const OWNER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const owner = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const encoded = yield* Abi.encode(Abi.address, owner);
+  const encoded = yield* Abi.encode(Abi.address, OWNER);
   const decimals = yield* Abi.decode(Abi.uint8, `0x${"00".repeat(31)}12`); // 18
   return { encoded, decimals };
 });
@@ -46,14 +47,12 @@ A value that fails its check fails the encoding with an
 `Abi.address` is an `address`. Its values are [`Address.Address`](/reference/primitives/address/):
 validated, and always lowercase.
 
-```ts {6}
-import { Effect } from "effect";
+```ts {5}
 import { Abi, Address } from "@ethect/core";
 
-const encoded = Effect.gen(function* () {
-  const owner = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Abi.encode(Abi.address, owner);
-});
+const OWNER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const encoded = Abi.encode(Abi.address, OWNER);
 ```
 
 A plain string is a type error. Decoding gives the address in lowercase: call

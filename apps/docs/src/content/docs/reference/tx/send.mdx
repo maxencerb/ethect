@@ -8,7 +8,7 @@ their receipts in order.
 
 ## Usage
 
-```ts title="deposit.ts" {22-25}
+```ts title="deposit.ts" {23-26}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -23,16 +23,17 @@ const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const vault = yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
   const me = yield* Signer.address;
   const amount = 100_000_000n;
 
   // Signed, sent, and waited for. With a key: one receipt per call.
   const receipts = yield* Tx.send([
-    Token.at(usdc).approve(vault, amount),
-    Vault.at(vault).deposit(amount, me),
+    Token.at(USDC).approve(VAULT, amount),
+    Vault.at(VAULT).deposit(amount, me),
   ]);
   return receipts.map((receipt) => receipt.blockNumber);
 });

@@ -26,17 +26,18 @@ export class Approval extends Ev.make("Approval", {
 }) {}
 ```
 
-```ts {9-13}
+```ts {10-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Ev, Transport } from "@ethect/core";
 import { Transfer } from "./events";
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
   // every transfer of the token in a hundred blocks
   const transfers = yield* Ev.logs(Transfer, {
-    address: usdc,
+    address: USDC,
     fromBlock: 19_000_000n,
     toBlock: 19_000_099n,
   });

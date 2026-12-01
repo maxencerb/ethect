@@ -8,7 +8,7 @@ events and errors are the definitions you would write by hand.
 
 ## Usage
 
-```ts {5-10,15,16}
+```ts {5-10,12,16-17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
@@ -20,11 +20,12 @@ const Erc20 = Abi.parse([
   "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
 ]);
 
+const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const balance = yield* usdc.balanceOf(user); // a view: reading it is one `eth_call`
-  const call = usdc.transfer(user, balance); // a write: plain data, to send
+  const balance = yield* usdc.balanceOf(USER); // a view: reading it is one `eth_call`
+  const call = usdc.transfer(USER, balance); // a write: plain data, to send
   return { balance, call };
 });
 

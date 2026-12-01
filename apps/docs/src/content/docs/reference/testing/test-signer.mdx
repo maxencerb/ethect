@@ -121,18 +121,19 @@ anvil mines the transaction as reverted.
 The default accounts are the ten of anvil. To send as any other account, have the node
 unlock it and give it to the signer.
 
-```ts {8-9,11}
+```ts {9-10,12}
 import { Effect } from "effect";
 import { Address, Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
 import { TestSigner } from "@ethect/core/testing";
 
+const WHALE = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const asWhale = Effect.gen(function* () {
-  const whale = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setBalance(whale, 10n ** 18n);
-  yield* Anvil.impersonateAccount(whale);
+  yield* Anvil.setBalance(WHALE, 10n ** 18n);
+  yield* Anvil.impersonateAccount(WHALE);
   // the signer's first account is the whale: what it sends, the node signs for it
-  return yield* Signer.address.pipe(Effect.provide(TestSigner.layer({ accounts: [whale] })));
+  return yield* Signer.address.pipe(Effect.provide(TestSigner.layer({ accounts: [WHALE] })));
 });
 ```
 

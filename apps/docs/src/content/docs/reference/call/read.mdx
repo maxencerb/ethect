@@ -8,7 +8,7 @@ it reverts with.
 
 ## Usage
 
-```ts {14,16}
+```ts {15,17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
@@ -18,13 +18,14 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // a call of a view is the effect of reading it: these two are the same read
-  const now = yield* balanceOf.at(usdc)(user);
+  const now = yield* balanceOf.at(USDC)(USER);
   // `Call.read` takes options
-  const before = yield* Call.read(balanceOf.at(usdc)(user), { block: 19_000_000n });
+  const before = yield* Call.read(balanceOf.at(USDC)(USER), { block: 19_000_000n });
   return now - before;
 });
 

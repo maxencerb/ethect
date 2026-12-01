@@ -7,7 +7,7 @@ A call is a message to a contract, as a plain value: building one does nothing. 
 view function is also the effect of reading it, and any call can be sent as a transaction with
 [`Tx`](/reference/tx/).
 
-```ts {13,15,17}
+```ts {14,16,18}
 import { Effect } from "effect";
 import { Abi, Address, Call, Fn, type _ } from "@ethect/core";
 
@@ -16,11 +16,12 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // a call: the function, the address, the arguments. Nothing is encoded or sent
-  const call = balanceOf.at(usdc)(user);
+  const call = balanceOf.at(USDC)(USER);
   // a call of a view is the effect of reading it
   const balance = yield* call;
   // the same, with options

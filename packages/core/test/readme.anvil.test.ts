@@ -17,7 +17,9 @@ const withAnvil = <A, E>(
 ): Effect.Effect<A, E | AnvilNode.AnvilError> =>
   AnvilNode.AnvilNode.use(body).pipe(Effect.provide(Anvil));
 
-const account = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+// anvil's second account. An address written in the source is checked when the file loads.
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 /** The layer of the README's quick start: anvil's first key in place of the one of the environment. */
 const local = (httpUrl: string) =>
@@ -31,16 +33,15 @@ const quickly = Effect.provideService(Block.Interval, "10 millis");
 it.live("quick start: three values in one read, then one ether sent", () =>
   withAnvil(({ httpUrl }) => {
     const program = Effect.gen(function* () {
-      const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
       // Three values, read together at one block.
       const before = yield* Call.all({
         chainId: Call.chainId,
         block: Call.blockNumber,
-        balance: Call.balance(to),
+        balance: Call.balance(TO),
       });
       // One ether: signed with the key, sent, and waited for until it is in a block.
-      const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
-      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(to) };
+      const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
+      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(TO) };
     });
 
     return program.pipe(
@@ -99,11 +100,10 @@ it.live("a contract: a balance is read, half of it is sent, too much fails with 
 it.live("the JSON-RPC layer, over HTTP", () =>
   withAnvil(({ httpUrl }) => {
     const program = Effect.gen(function* () {
-      const address = yield* Address.make(account);
       const [chainId, block, balance] = yield* Effect.all([
         Eth.chainId(),
         Eth.blockNumber(),
-        Eth.getBalance(address, "latest"),
+        Eth.getBalance(ACCOUNT, "latest"),
       ]);
       return { chainId, block, balance };
     });
@@ -226,9 +226,8 @@ it.live("a method of your own", () =>
     );
 
     return Effect.gen(function* () {
-      const address = yield* Address.make(account);
-      yield* setBalance(address, 1n);
-      assert.strictEqual(yield* Eth.getBalance(address, "latest"), 1n);
+      yield* setBalance(ACCOUNT, 1n);
+      assert.strictEqual(yield* Eth.getBalance(ACCOUNT, "latest"), 1n);
       assert.isTrue(yield* getAutomine());
     }).pipe(Effect.provide(Http));
   }),

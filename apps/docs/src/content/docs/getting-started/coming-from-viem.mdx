@@ -41,7 +41,7 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {6,12,13}
+```ts {6,13,14}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { erc20Abi } from "viem";
@@ -49,12 +49,13 @@ import { Abi, Address, Signer, Transport, Tx } from "@ethect/core";
 
 const Erc20 = Abi.fromJson(erc20Abi); // the ABI you already have works as it is
 
+const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const usdc = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const me = yield* Signer.address;
   const balance = yield* usdc.balanceOf(me);
-  return yield* Tx.send(usdc.transfer(to, balance / 2n)); // the receipt
+  return yield* Tx.send(usdc.transfer(TO, balance / 2n)); // the receipt
 });
 
 const Script = Layer.unwrap(
@@ -155,7 +156,7 @@ a picker with the ethect side of this table.
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
 | wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
-| wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toJson`](/reference/connection/json/) into a cookie you write, and [`Connection.fromJson`](/reference/connection/json/#fromjson) given to `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
+| wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toCookie(state)`](/reference/connection/cookie/) writes the cookie, and [`Connection.fromCookie(cookies)`](/reference/connection/cookie/#fromcookie) reads it for `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
 | viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
@@ -169,7 +170,8 @@ a picker with the ethect side of this table.
 | `parseUnits("1.5", 6)`, `parseEther` | `BigDecimal.scale(amount, 6).value`, after `BigDecimal.fromString("1.5")` |
 | `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/), from `@ethect/core/ens` |
 | `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) |
-| `getAddress`, `isAddress` | [`Address.checksum`](/reference/primitives/address/#checksum), [`Address.isAddress`](/reference/primitives/address/#isaddress) |
+| `getAddress(text)`, which throws on what is no address | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) for an address in your source: it throws too, when the file loads. [`Address.make(text)`](/reference/primitives/address/#make) for one you were given: a failure, and no throw. Both give the lowercase form, and refuse a wrong checksum, which `getAddress` corrects. [`Address.checksum`](/reference/primitives/address/#checksum) gives the EIP-55 form |
+| `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress). A mixed-case address with a wrong checksum is `false` in both |
 | `keccak256` | [`Hash.keccak256`](/reference/primitives/hash/#keccak256) |
 
 - **There are no unit helpers.** [Amounts and decimals](/guides/amounts/) shows both

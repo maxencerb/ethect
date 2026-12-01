@@ -8,7 +8,7 @@ errors it reverts with. A definition at an address builds [calls](/reference/cal
 encodes nothing until a call is read or sent. There is one definer per mutability, and only a
 `view` or a `pure` function gives a call that is also the effect of reading it.
 
-```ts {5-8,13,14}
+```ts {5-8,14-15}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
@@ -18,10 +18,11 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const call = balanceOf.at(usdc)(user); // a call: plain data, nothing is sent
+  const call = balanceOf.at(USDC)(USER); // a call: plain data, nothing is sent
   return yield* call; // reading it: one `eth_call`
 });
 ```

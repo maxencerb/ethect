@@ -11,14 +11,13 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const sent = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.sendTransaction({ to, value: 1n }).pipe(
-    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
-      Effect.succeed(undefined),
-    ),
-  );
-});
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const sent = Eth.sendTransaction({ to: TO, value: 1n }).pipe(
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(undefined),
+  ),
+);
 // Effect<Hash | undefined, …>: undefined when the user refused
 ```
 
@@ -136,14 +135,13 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const outcome = Effect.gen(function* () {
-  const to = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.call({ to }, "latest").pipe(
-    Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
-      Effect.succeed(`reverted with ${reason.data}`), // "reverted with 0xdeadbeef"
-    ),
-  );
-});
+const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const outcome = Eth.call({ to: TO }, "latest").pipe(
+  Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
+    Effect.succeed(`reverted with ${reason.data}`), // "reverted with 0xdeadbeef"
+  ),
+);
 ```
 
 - **The data is hex.** [`Err.decode`](/reference/err/decode/) reads it as a custom error, a

@@ -8,7 +8,7 @@ the order you write them.
 
 ## Usage
 
-```ts {5-11,17}
+```ts {5-11,18}
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -21,9 +21,10 @@ const MarketParams = Abi.struct({
   lltv: Abi.uint256,
 });
 
+const TOKEN = Address.makeUnsafe("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
+
 const program = Effect.gen(function* () {
-  const token = yield* Address.make("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
-  const market = { loanToken: token, collateralToken: token, oracle: token, irm: token, lltv: 860000000000000000n };
+  const market = { loanToken: TOKEN, collateralToken: TOKEN, oracle: TOKEN, irm: TOKEN, lltv: 860000000000000000n };
   const data = yield* Abi.encode(MarketParams, market);
   return yield* Abi.decode(MarketParams, data);
 });

@@ -8,22 +8,23 @@ sent, and no signer is needed.
 
 ## Usage
 
-```ts {11-16}
+```ts {12-17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport, Tx } from "@ethect/core";
 import { approve, deposit } from "./vault";
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const vault = yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   const amount = 100_000_000n;
   // The deposit sees the approval, which no block holds.
   const {
     results: [approved, shares],
-  } = yield* Tx.simulate([approve.at(usdc)(vault, amount), deposit.at(vault)(amount, user)], {
-    from: user,
+  } = yield* Tx.simulate([approve.at(USDC)(VAULT, amount), deposit.at(VAULT)(amount, USER)], {
+    from: USER,
   });
   return shares; // what `deposit` returns: a bigint
 });

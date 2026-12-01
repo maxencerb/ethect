@@ -8,7 +8,7 @@ a record a record, an array an array.
 
 ## Usage
 
-```ts {15-18}
+```ts {16-19}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
@@ -19,13 +19,14 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // one eth_call: both are read at the same block
   return yield* Call.all({
-    symbol: symbol.at(usdc)(),
-    balance: balanceOf.at(usdc)(user),
+    symbol: symbol.at(USDC)(),
+    balance: balanceOf.at(USDC)(USER),
   });
 });
 

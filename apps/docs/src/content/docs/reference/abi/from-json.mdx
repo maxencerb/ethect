@@ -8,7 +8,7 @@ the contract. Otherwise each item is read when the program runs.
 
 ## Usage
 
-```ts {5-23,25,30}
+```ts {5-23,25,29}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
@@ -35,11 +35,10 @@ const erc721Abi = [
 
 const Erc721 = Abi.fromJson(erc721Abi);
 
-const program = Effect.gen(function* () {
-  const nft = Erc721.at(yield* Address.make("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D"));
-  // ownerOf(args_0: bigint): one `eth_call`, that can fail with ERC721NonexistentToken
-  return yield* nft.ownerOf(1n);
-});
+const nft = Erc721.at(Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D"));
+
+// ownerOf(args_0: bigint): one `eth_call`, that can fail with ERC721NonexistentToken
+const program = nft.ownerOf(1n);
 
 const owner = await program.pipe(
   Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),

@@ -10,7 +10,7 @@ does not have.
 
 ## What it looks like
 
-```ts {10-13}
+```ts {9-10,13-14}
 import { Effect } from "effect";
 import { Abi, Address, Signer, Tx } from "@ethect/core";
 
@@ -19,11 +19,12 @@ const Erc20 = Abi.parse([
   "function transfer(address to, uint256 amount) returns (bool)",
 ]);
 
+const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const token = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const balance = yield* token.balanceOf(yield* Signer.address); // bigint
-  return yield* Tx.send(token.transfer(to, balance / 2n)); // the receipt, once in a block
+  return yield* Tx.send(token.transfer(TO, balance / 2n)); // the receipt, once in a block
 });
 // Effect<Receipt, …, Signer | Transport>
 ```
@@ -42,7 +43,7 @@ someone who signs. Which node and which signer is decided where the program runs
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
   sends and waits. Several calls are one prompt on a wallet that batches, and the same code
   elsewhere.
-- **Errors are values.** Nothing throws. The custom error of a contract is a
+- **Errors are values.** No effect throws. The custom error of a contract is a
   [typed failure caught by its tag](/guides/errors/), and the compiler knows which failures
   you have not handled.
 - **Events are decoded, and watched as a stream.** [`Ev.watch`](/reference/ev/watch/) is
