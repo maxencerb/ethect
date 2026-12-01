@@ -1,220 +1,167 @@
 ---
 title: Errors
-description: A call fails in one of three ways, and each is a tagged value in the error channel. How to handle a kind, a single reason, a revert, a refusal, a timeout, and when to retry.
+description: Nothing throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
 ---
 
-A call fails in one of three ways, and each is a value in the error channel of the `Effect`.
-Nothing throws, and the type of a program lists what can still go wrong.
+Nothing throws. A failure is a value: it has a `_tag` to match on and a `message` to show, and
+the type of a program lists the failures you have not handled. The example catches the custom
+error of a contract, in a read and in a send.
 
-| Error | The situation |
-| --- | --- |
-| [`RpcError`](/reference/errors/rpc-error/) | the node or wallet answered, with an error |
-| [`TransportError`](/reference/errors/transport-error/) | no answer came back |
-| [`CodecError`](/reference/errors/codec-error/) | a value does not match its schema |
-
-## Handle one kind
-
-`Effect.catchTag` handles one error and removes it from the type.
-
-```ts {6-8}
+```ts title="nft.ts" {5,14,24-26}
 import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
+import { Abi, Signer, Tx, type Address } from "@ethect/core";
 
-const head = Eth.blockNumber().pipe(
-  Effect.map((number): bigint | undefined => number),
-  Effect.catchTag("TransportError", (error) =>
-    Effect.as(Effect.logWarning(`no answer: ${error.reason._tag}`), undefined),
-  ),
-);
-// Effect<bigint | undefined, RpcError | CodecError, Transport>
-```
+const Nft = Abi.parse([
+  "error ERC721NonexistentToken(uint256 tokenId)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function transferFrom(address from, address to, uint256 tokenId)",
+]);
 
-`Effect.catchTags` takes one handler per error, for when you want all three.
+// In a read, the error of the contract is the failure itself.
+export const ownerOf = (nft: Address.Address, tokenId: bigint) =>
+  Nft.at(nft)
+    .ownerOf(tokenId)
+    .pipe(Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)));
+// Effect<Address | undefined, …>: the error is gone from the type
 
-## Handle one reason
-
-`RpcError` and `TransportError` carry a `reason` that says which case it is.
-`Effect.catchReason` handles one reason and lets the others through.
-
-```ts {8-10}
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const send = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.sendTransaction({ to, value: 10n ** 16n }).pipe(
-    Effect.map((hash) => ({ sent: true as const, hash })),
-    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
-      Effect.succeed({ sent: false as const }),
-    ),
-  );
-});
-```
-
-A user who closes the wallet prompt is not a failure of your program. Every other `RpcError`
-still is, and stays in the type.
-
-The reasons are listed on the pages of [`RpcError`](/reference/errors/rpc-error/#reasons) and
-[`TransportError`](/reference/errors/transport-error/#reasons).
-
-## A revert
-
-A call that reverts fails with the reason `ExecutionReverted`, which carries the revert data.
-
-```ts {5-8}
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const simulate = (to: Address.Address, data: `0x${string}`) =>
-  Eth.call({ to, data }, "latest").pipe(
-    Effect.map((returned) => ({ ok: true as const, returned })),
-    Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
-      Effect.succeed({ ok: false as const, revertData: reason.data }),
-    ),
-  );
-```
-
-- **`reason.data` is hex, or `undefined`** when the node sent none. The classification reads
-  the shapes of geth, anvil, reth, Nethermind, Rootstock and Hardhat, and of a wallet that
-  relays its node: see [Reverts](/reference/errors/rpc-error/#reverts).
-- **Only simulations fail this way.** A transaction that reverts once mined is not an error:
-  its receipt has `status: "reverted"`.
-
-## Not found is not an error
-
-A lookup for something the node does not have succeeds with `null`.
-
-```ts {6}
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const confirmations = (hash: `0x${string}`) =>
+// In a send, the failure is `TxReverted`, and the error of the contract is its `reason`.
+export const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   Effect.gen(function* () {
-    const receipt = yield* Eth.getTransactionReceipt(hash);
-    if (receipt === null) return 0; // not mined yet
-    const head = yield* Eth.blockNumber();
-    return Number(head - receipt.blockNumber) + 1;
-  });
+    const me = yield* Signer.address;
+    const receipt = yield* Tx.send(Nft.at(nft).transferFrom(me, to, tokenId));
+    return `Sent in block ${receipt.blockNumber}`;
+  }).pipe(
+    Effect.catchReason("TxReverted", "ERC721NonexistentToken", (reason) =>
+      Effect.succeed(`Token ${reason.tokenId} does not exist`),
+    ),
+  );
 ```
 
-## The node is not there
+The error is declared once, as a signature. From then on it is typed: `reason.tokenId` is a
+`bigint`, and a typo in the tag does not compile.
 
-`Unreachable` means no connection could be made. Decide per call whether to retry.
+- **A read fails with the error itself.** The call did nothing else than revert.
+- **A send fails with `TxReverted`.** A send can fail in many other ways, so the revert is one
+  case of it, and its `reason` says why. `Effect.catchReason` handles one reason and lets the
+  others through. With a key, the revert is found before anything is sent.
+- **An error the signatures do not declare** is an `UnknownRevert`, with the raw `data`. It
+  still has a tag and a message.
 
-```ts {8-12}
+## Catch by tag
+
+`.pipe(a, b)` applies `a`, then `b`. Each of these removes what it handles from the type, so
+the compiler tells you what is left.
+
+| Function | Handles |
+| --- | --- |
+| `Effect.catchTag("Rejected", handler)` | one failure, by its tag |
+| `Effect.catchTags({ Rejected, TxReverted })` | several, one handler each |
+| `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure that has several. The handler gets the reason |
+| `Effect.catch(handler)` | everything that is left |
+
+```ts {7,9}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { give } from "./nft";
+
+const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+  give(nft, to, tokenId).pipe(
+    Effect.catchTag("Rejected", () => Effect.succeed("You refused to sign")),
+    // Every failure has a tag and a message: one line turns the rest into text.
+    Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
+  );
+// Effect<string, never, Signer | Transport>: nothing is left to fail
+```
+
+A failure you do not handle reaches whoever runs the program: `Effect.runPromise` rejects with
+the error value itself. To look at both outcomes yourself, `Effect.result(effect)` gives the
+failure as a value.
+
+## Every failure
+
+| `_tag` | From | Means |
+| --- | --- | --- |
+| the name of a custom error | a read | The contract reverted with an [error you declared](/reference/err/) |
+| `Revert` | a read | It reverted with a message: `require(…, "paused")` |
+| `Panic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
+| `UnknownRevert` | a read | It reverted with data no declared error matches |
+| `TxReverted` | a send | A call reverted. `reason` is one of the four above |
+| `TxDropped` | a send | The transaction will not be mined: it left the mempool, or another took its nonce |
+| `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
+| `TxPartial` | a send | With a key: some calls went out before one was refused. `sent` has them |
+| `Rejected` | a send, a signature, a connection | The user refused in the wallet |
+| `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. `reason` says which |
+| `UnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
+| `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
+| `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
+| `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
+| `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises |
+| `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
+| `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
+| `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |
+| `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
+
+What a function can fail with is in its type, and in the **Errors** table of its reference
+page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
+
+## The node, not the contract
+
+`RpcError` and `TransportError` are about the node or the wallet, whatever you asked. Each has
+a `reason` too: `Effect.catchReason("TransportError", "Unreachable", handler)` handles a node
+that is not there. Three rules cover most cases.
+
+```ts {8-12,14}
 import { Effect, Schedule } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import type { Address } from "@ethect/core";
+import { ownerOf } from "./nft";
 
-const balance = (address: Address.Address) =>
-  Eth.getBalance(address, "latest").pipe(
-    // a read: repeating it cannot do harm
+const patient = (nft: Address.Address, tokenId: bigint) =>
+  ownerOf(nft, tokenId).pipe(
+    // A read can be repeated: it changes nothing.
     Effect.retry({
       while: (error) => error._tag === "TransportError",
       schedule: Schedule.exponential("250 millis"),
       times: 4,
     }),
+    // No transport gives up by itself: the limit is yours.
+    Effect.timeout("10 seconds"),
   );
 ```
 
-:::caution[Do not retry a call that sends]
-After `ConnectionLost`, `HttpStatus` or `MalformedResponse` the node may have executed the
-call. Repeating `Eth.sendTransaction` can then send a second transaction. A signed transaction
-is different: it is mined at most once, so repeating `Eth.sendRawTransaction` cannot send it
-twice, though the node may answer the repeat with an error.
+- **Retry a read, not a send.** When no answer comes back, the node may still have taken the
+  transaction. A second `Tx.send` signs a second transaction.
+- **Nothing times out by itself.** `Effect.timeout` interrupts the call: over HTTP the request
+  is aborted.
+- **Not found is not a failure.** A block or a receipt the node does not have is `null`, and
+  an ENS name with no address is an empty `Option`.
+
+:::caution[A reverted transaction, in the JSON-RPC layer]
+`Tx.send` and `Tx.wait` fail with `TxReverted` when a transaction reverts. The raw methods do
+not: [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) succeeds with a receipt
+whose `status` is `"reverted"`.
 :::
 
-## A slow node
+## Under the hood
 
-No transport times out by itself. Put the limit on the call.
+A custom error is the revert data of a call: four bytes that name the error, then its fields.
 
-```ts {5-8}
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
+```text
+a read                 eth_call → the node answers with an error that carries the revert data
+                       the first four bytes are compared with the errors of the function:
+                         a match              → an instance of your error
+                         Error(string)        → Revert
+                         Panic(uint256)       → Panic
+                         anything else, none  → UnknownRevert
 
-const head = Eth.blockNumber().pipe(
-  Effect.timeoutOrElse({
-    duration: "5 seconds",
-    orElse: () => Effect.succeed(undefined),
-  }),
-);
-// Effect<bigint | undefined, …>
+a send, with a key     eth_estimateGas, or eth_simulateV1 for several calls, finds the revert
+                       → TxReverted, with the reason read the same way. Nothing is sent
+
+a send, with a wallet  the wallet sends. The receipt says "reverted", and not why:
+                       the call is run again with eth_call at the block before its own
+                       → TxReverted, with the reason
 ```
 
-The timeout interrupts the call. Over HTTP the request is aborted, and on a socket the
-connection stays usable.
-
-## An answer of another shape
-
-A `CodecError` on the result means the node answered and the answer does not have the shape
-the method promises. Retrying does not help.
-
-```ts {6-8}
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const block = Eth.getBlockByNumber("latest", false).pipe(
-  Effect.tapErrorTag("CodecError", (error) =>
-    // which method, which side, and the path of the value that did not fit
-    Effect.logError(error.message),
-  ),
-);
-```
-
-It is usually a chain whose blocks or transactions differ from Ethereum's. Define the method
-again with a schema of that chain: see [Custom methods](/rpc/guides/custom-methods/).
-
-A `CodecError` on the params is different: an argument does not fit its schema, such as a
-negative number or a key that is not a storage slot, and nothing was sent.
-
-## Keep the failure as a value
-
-`Effect.result` moves the failure into the success type, for when you want to look at both
-outcomes yourself.
-
-```ts {5}
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const outcome = Effect.gen(function* () {
-  const result = yield* Effect.result(Eth.blockNumber());
-  if (result._tag === "Success") return `block ${result.success}`;
-  return `failed with ${result.failure._tag}`;
-});
-// Effect<string, never, Transport>
-```
-
-## What you do not handle
-
-An error you leave in the type reaches whoever runs the program. With `Effect.runPromise`, the
-promise rejects with the error value.
-
-```ts {9-12}
-import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const program = Eth.blockNumber().pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
-  Effect.provide(FetchHttpClient.layer),
-);
-
-Effect.runPromise(program).catch((error) => {
-  // error is the TransportError, RpcError or CodecError itself
-  console.error(error._tag, error.message);
-});
-```
-
-Each error is an `Error` with a `message` written for a log, and its fields are there for
-code.
-
-## Next steps
-
-- [`RpcError`](/reference/errors/rpc-error/): every reason, with its code and the standard
-  that defines it.
-- [`TransportError`](/reference/errors/transport-error/): which transport raises which reason.
-- [Wallets](/guides/wallets/): refusals, unknown chains and unsupported methods.
-- [Testing](/guides/testing/): making a node or a wallet fail on purpose.
+- [`Err.decode`](/reference/err/decode/) reads revert data you got another way.
+- [`RpcError`](/reference/errors/rpc-error/#reverts) says how each client reports a revert.
+- [`Tx.wait`](/reference/tx/wait/#what-a-revert-may-be) takes the `errors` a revert may be,
+  for a transaction you did not send through `Tx.send`.

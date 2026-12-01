@@ -1,0 +1,167 @@
+---
+title: Read and write a contract
+description: Define an ERC-20 from four signatures, read a balance from it and send a transfer to it. The three ways to define a contract, and what a call is.
+---
+
+Define a contract from its signatures, read from it, and send it a transaction. The example is
+an ERC-20: it reads your balance and sends half of it to someone.
+
+```ts title="transfer.ts" {5-10,17,19}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Abi, Address, Ev, Signer, Transport, Tx } from "@ethect/core";
+
+const Erc20 = Abi.parse([
+  "function balanceOf(address owner) view returns (uint256)",
+  "function transfer(address to, uint256 amount) returns (bool)",
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+]);
+
+const program = Effect.gen(function* () {
+  const token = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  const me = yield* Signer.address;
+  // A read: the call is the effect of reading it.
+  const balance = yield* token.balanceOf(me);
+  // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
+  const receipt = yield* Tx.send(token.transfer(to, balance / 2n));
+  // The logs of the receipt, decoded with the event of the contract.
+  const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
+  return { balance, sent: transfer?.value, block: receipt.blockNumber };
+});
+
+// A key and a node, both read from the environment as secrets.
+const Script = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    const key = yield* Config.Redacted("PRIVATE_KEY");
+    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
+```
+
+Three things here come from [Effect](/guides/effect-essentials/), and are all you need of it:
+
+- **`Effect.gen(function* () { … })`** is an `async` function, and **`yield*`** is its `await`.
+- **`Script`** is a `Layer`: what the program needs to run. Here a signer and a node.
+- **`Effect.runPromise`** runs the program and gives a `Promise` of its result.
+
+## Define the contract
+
+`Abi.parse` reads signatures as you would write them in Solidity. The result is a contract:
+its functions under `fn`, its events under `ev`, its errors under `err`, and `at(address)`.
+
+There are three ways to define a contract. They give the same contract.
+
+| Way | You write | Arguments | Use it when |
+| --- | --- | --- | --- |
+| [`Abi.parse`](/reference/abi/parse/) | signatures, as text | by position: `balanceOf(args_0)` | you call a few functions |
+| [`Abi.fromJson`](/reference/abi/from-json/) | the JSON ABI a compiler writes, `as const` | by position | you have the artifact, or an ABI you gave viem |
+| [`Contract.make`](/reference/contract/) | each definition by hand | by name: `balanceOf(owner)` | you want names, or classes for events and errors |
+
+By hand, the same ERC-20 is longer, and its arguments have names:
+
+```ts title="erc20.ts" {15,16}
+import { Abi, Contract, Err, Ev, Fn, type _ } from "@ethect/core";
+
+export class Transfer extends Ev.make("Transfer", {
+  from: Abi.indexed(Abi.address), // `indexed`, as in the contract
+  to: Abi.indexed(Abi.address),
+  value: Abi.uint256,
+}) {}
+
+export class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
+  sender: Abi.address,
+  balance: Abi.uint256,
+  needed: Abi.uint256,
+}) {}
+
+export const Erc20 = Contract.make({
+  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
+    inputs: [Abi.address, Abi.uint256],
+    output: Abi.bool,
+  }),
+  Transfer,
+  InsufficientBalance,
+});
+```
+
+`Fn.view<[owner: _]>()` takes the names of the arguments as a type, and `inputs` gives their
+types. See [`Fn`](/reference/fn/#names).
+
+## Read
+
+`token.balanceOf(me)` builds a call: the function, the address, the arguments. Nothing is sent
+yet. A call of a `view` function is also the effect of reading it, so `yield*` reads it.
+
+```ts {7,9}
+import { Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { Erc20 } from "./erc20";
+
+const balances = (token: Address.Address, owner: Address.Address) =>
+  Effect.gen(function* () {
+    const now = yield* Erc20.at(token).balanceOf(owner);
+    // `Call.read` is the same read, with options: a past block, a sender
+    const before = yield* Call.read(Erc20.at(token).balanceOf(owner), { block: 19_000_000n });
+    return now - before;
+  });
+```
+
+- **The result is typed by the signature.** A `uint256` is a `bigint`, an `address` an
+  [`Address`](/reference/primitives/address/), a `uint8` a `number`.
+- **A read needs a node and no signer.** Leave `Signer.privateKey` out of the layer, and a
+  program that only reads still compiles.
+- **Several reads go out as one request.** See [Read many things at once](/guides/reading/).
+
+## Write
+
+`token.transfer(to, amount)` builds a call too. `transfer` is not a view, so its call is plain
+data and not an effect: `yield*` on it does not compile. [`Tx.send`](/reference/tx/send/)
+sends it.
+
+```ts {7,9-11}
+import { Effect } from "effect";
+import { Tx, type Address } from "@ethect/core";
+import { Erc20 } from "./erc20";
+
+const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
+  Tx.send(Erc20.at(token).transfer(to, amount)).pipe(
+    Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
+    // The token reverted with its own error: the reason, with typed fields.
+    Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
+      Effect.succeed(`You hold ${reason.balance} and need ${reason.needed}`),
+    ),
+  );
+```
+
+- **A receipt is always a success.** A transaction that reverts is a failure, `TxReverted`.
+- **Nothing throws.** `Effect.catchReason` handles one reason of one failure, and the others
+  stay in the type of the program. See [Errors](/guides/errors/).
+- **A token may revert with a message instead.** USDC does: the reason then has the tag
+  `"Revert"`, and its `message` is the text.
+- **A write needs a signer.** Without `Signer.privateKey` in the layer, the program does not
+  compile. [Send transactions](/guides/transactions/) has several calls, and every failure.
+
+## Under the hood
+
+Only the lines that reach a node send something. A definition, a call and
+[`Ev.decode`](/reference/ev/decode/) send nothing.
+
+```text
+token.balanceOf(me)     eth_call({ to, data }, "latest")          to the node
+Tx.send(call)           the fees and eth_estimateGas              to the node
+                        the signature                             in the process, with the key
+                        eth_sendRawTransaction                    to the node
+                        eth_getTransactionReceipt                 at each new block, until mined
+```
+
+- [`Call.read`](/reference/call/read/#under-the-hood) has the request of a read, option by
+  option.
+- [`Tx.send`](/reference/tx/send/#under-the-hood) has every request of a send, with a key and
+  with a wallet.
+- [`Abi.parse`](/reference/abi/parse/#the-grammar) has the grammar of a signature.

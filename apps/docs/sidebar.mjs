@@ -38,9 +38,20 @@ export const sidebar = [
   {
     label: "Guides",
     items: [
+      // One thing a reader wants to do per guide, in the order a newcomer meets them.
+      {
+        label: "Start here",
+        items: [
+          { label: "Read and write a contract", slug: "guides/contracts" },
+          { label: "Read many things at once", slug: "guides/reading" },
+          { label: "Send transactions", slug: "guides/transactions" },
+          { label: "Decode and watch events", slug: "guides/events" },
+          { label: "Errors", slug: "guides/errors" },
+          { label: "Amounts and decimals", slug: "guides/amounts" },
+        ],
+      },
       { label: "Effect essentials", slug: "guides/effect-essentials" },
       { label: "Transports", slug: "guides/transports" },
-      { label: "Errors", slug: "guides/errors" },
       { label: "Wallets", slug: "guides/wallets" },
       { label: "Testing", slug: "guides/testing" },
       { label: "Custom transports", slug: "guides/custom-transports" },
