@@ -1,0 +1,87 @@
+---
+// The closing band, on the hero's ground: the mark, the install line again, and the quick start.
+import { LinkButton } from '@astrojs/starlight/components';
+
+import Mark from '../Mark.astro';
+import Install from './Install.astro';
+import { closing } from './content.ts';
+---
+
+<section class="closing not-content" data-reveal>
+  <Mark size={36} />
+  <h2>{closing.title}</h2>
+  <p>{closing.text}</p>
+  <Install />
+  <div class="actions">
+    <LinkButton href="/getting-started/quick-start/" icon="right-arrow">Quick start</LinkButton>
+    <LinkButton href="/getting-started/why-ethect/" variant="minimal">Why ethect?</LinkButton>
+  </div>
+</section>
+
+<style>
+  .closing {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25rem;
+    margin-top: clamp(4rem, 10vw, 6rem);
+    border: 1px solid var(--ethect-hero-border);
+    border-radius: var(--ethect-radius-lg);
+    padding: clamp(3rem, 8vw, 5rem) 1.25rem;
+    background: linear-gradient(180deg, var(--ethect-hero-ground-top), var(--ethect-hero-ground));
+    color: var(--ethect-hero-ink);
+    text-align: center;
+  }
+
+  h2 {
+    max-width: 20ch;
+    margin: 0;
+    color: var(--ethect-hero-ink);
+    font-size: clamp(1.875rem, calc(1rem + 2.4vw), 2.75rem);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  p {
+    max-width: 48ch;
+    margin: 0;
+    color: var(--ethect-hero-ink-soft);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.75rem 1.75rem;
+    margin-top: 0.5rem;
+  }
+
+  .actions :global(.sl-link-button) {
+    padding: 0.625rem 1.125rem;
+    font-size: 0.9375rem;
+  }
+
+  .actions :global(.sl-link-button svg) {
+    font-size: 1.0625rem;
+    transition: transform var(--ethect-duration-move) ease;
+  }
+
+  .actions :global(.sl-link-button:hover svg) {
+    transform: translateX(2px);
+  }
+
+  .actions :global(.sl-link-button.minimal) {
+    padding-inline: 0;
+    color: var(--ethect-hero-ink-soft);
+    font-weight: 450;
+  }
+
+  .actions :global(.sl-link-button.minimal:hover) {
+    color: var(--ethect-hero-ink);
+  }
+</style>

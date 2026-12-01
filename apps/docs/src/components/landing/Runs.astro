@@ -1,0 +1,452 @@
+---
+// Four programs, each drawn as lanes on one clock: a lane is a request, to your node or to the
+// signer, and what it gives back is a value or a failure with a tag. A run plays while it is in
+// view, holds its last frame, and plays again; "Run again" restarts it. Under reduced motion it
+// shows its last frame and stops. The programs are in `content.ts`.
+import { Code } from '@astrojs/starlight/components';
+
+import { runs } from './content.ts';
+
+const pct = (t: number, total: number) => `${(t / total) * 100}%`;
+---
+
+<div class="runs">
+  {
+    runs.map((run) => (
+      <article class="run" data-run data-total={run.total} data-done={run.done}>
+        <div class="head">
+          <p class="eyebrow">
+            <b>//</b> {run.api}
+          </p>
+          <h3>{run.title}</h3>
+          <p class="desc">{run.description}</p>
+        </div>
+        <div class="code">
+          <Code code={run.code} lang="ts" wrap />
+        </div>
+        <div class="lanes" aria-hidden="true">
+          {run.lanes.map((lane) => (
+            <div class="lane">
+              <div class="label">
+                {lane.who}
+                {lane.what && <i> {lane.what}</i>}
+              </div>
+              <div class="track">
+                {lane.segments.map((s) => (
+                  <div
+                    class="seg"
+                    data-tone={s.kind}
+                    data-t0={s.t0}
+                    data-t1={s.t1}
+                    data-kind={s.kind}
+                    data-end={s.end}
+                    style={`left:${pct(s.t0, run.total)};width:0;visibility:hidden`}
+                  >
+                    <span>{s.text}</span>
+                  </div>
+                ))}
+              </div>
+              <div
+                class:list={['out', lane.out?.tone && `out-${lane.out.tone}`]}
+                data-at={lane.out?.at ?? ''}
+              >
+                {lane.out?.text}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div class="foot">
+          <span class="status" data-state="idle" role="status">
+            idle
+          </span>
+          <span class="clock">0 ms</span>
+          <button type="button" class="replay">
+            Run again
+          </button>
+        </div>
+      </article>
+    ))
+  }
+</div>
+
+<script>
+  import { reducedMotion } from './copy.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-run]')) {
+    const total = Number(root.dataset.total);
+    const done = root.dataset.done ?? 'success';
+    const segments = [...root.querySelectorAll<HTMLElement>('.seg')].map((node) => ({
+      node,
+      label: node.querySelector<HTMLElement>('span'),
+      t0: Number(node.dataset.t0),
+      t1: Number(node.dataset.t1),
+      kind: node.dataset.kind ?? '',
+      end: node.dataset.end,
+    }));
+    const outs = [...root.querySelectorAll<HTMLElement>('.out')].map((node) => ({
+      node,
+      at: node.dataset.at === '' ? Infinity : Number(node.dataset.at),
+    }));
+    const status = root.querySelector<HTMLElement>('.status');
+    const clock = root.querySelector<HTMLElement>('.clock');
+    const replay = root.querySelector<HTMLButtonElement>('.replay');
+    if (!status || !clock || !replay) continue;
+
+    const render = (t: number) => {
+      for (const s of segments) {
+        const on = t >= s.t0;
+        s.node.style.visibility = on ? 'visible' : 'hidden';
+        const width = Math.max(0, Math.min(t, s.t1) - s.t0);
+        s.node.style.width = `${(width / total) * 100}%`;
+        s.node.toggleAttribute('data-live', t > s.t0 && t < s.t1);
+        // A label shows only once its segment is wide enough to hold it.
+        if (s.label) {
+          const fits = on && s.node.offsetWidth > s.label.offsetWidth + 10;
+          s.label.style.opacity = fits ? '1' : '0';
+        }
+        s.node.dataset.tone = t >= s.t1 && s.end ? s.end : s.kind;
+      }
+      for (const o of outs) o.node.toggleAttribute('data-on', t >= o.at);
+      clock.textContent = `${Math.round(Math.min(t, total))} ms`;
+      const state = t >= total ? 'success' : t > 0 ? 'running' : 'idle';
+      if (status.dataset.state !== state) {
+        status.dataset.state = state;
+        status.textContent = state === 'success' ? done : state;
+      }
+    };
+
+    let raf = 0;
+    let start = 0;
+    let hold = 0;
+    let visible = false;
+    const frame = (now: number) => {
+      if (!start) start = now;
+      const t = now - start;
+      render(t);
+      if (t < total) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      raf = 0;
+      hold = window.setTimeout(() => {
+        if (visible) play();
+      }, 2800);
+    };
+    const play = () => {
+      window.clearTimeout(hold);
+      cancelAnimationFrame(raf);
+      if (reducedMotion()) {
+        render(total);
+        return;
+      }
+      start = 0;
+      render(0);
+      raf = requestAnimationFrame(frame);
+    };
+
+    replay.addEventListener('click', play);
+    if (reducedMotion() || !('IntersectionObserver' in window)) {
+      render(total);
+      continue;
+    }
+    render(0);
+    new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const was = visible;
+          visible = entry.isIntersecting;
+          if (visible && !was && !raf) play();
+          if (!visible) window.clearTimeout(hold);
+        }
+      },
+      { threshold: 0.35 },
+    ).observe(root);
+  }
+</script>
+
+<style>
+  .runs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  @media (min-width: 56rem) {
+    .runs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .run {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius);
+    background: var(--ethect-surface);
+    overflow: hidden;
+  }
+
+  .head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 1rem 1.125rem 0.875rem;
+  }
+
+  .eyebrow {
+    margin: 0;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1rem;
+    letter-spacing: 0.02em;
+  }
+
+  .eyebrow b {
+    color: var(--ethect-accent);
+    font-weight: 500;
+  }
+
+  h3 {
+    margin: 0;
+    color: var(--ethect-heading);
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+  }
+
+  .desc {
+    margin: 0;
+    color: var(--ethect-text-2);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  /* The program, flush with the card: Expressive Code's frame loses its corners and sides. */
+  .code :global(.expressive-code) {
+    margin: 0;
+  }
+
+  .code :global(.expressive-code .frame) {
+    --ec-brdRad: 0;
+  }
+
+  .code :global(.expressive-code pre) {
+    border-inline: 0;
+    border-radius: 0;
+  }
+
+  .lanes {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1rem 1.125rem;
+    font-family: var(--ethect-font-mono);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .lane {
+    display: grid;
+    grid-template-columns: 7.75rem minmax(0, 1fr) 7rem;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .label {
+    overflow: hidden;
+    color: var(--ethect-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .label i {
+    color: var(--ethect-text-2);
+    font-style: normal;
+  }
+
+  .track {
+    position: relative;
+    height: 1.375rem;
+    border-radius: var(--ethect-radius-sm);
+    background: var(--ethect-surface-2);
+    overflow: hidden;
+  }
+
+  /* A segment: drawn by the script (left, width, tone) as the clock runs. Who is asked has its colour:
+     your node, the signer; a success, a failure. */
+  .seg {
+    --tone: var(--ethect-text-2);
+    position: absolute;
+    inset-block: 3px;
+    min-width: 2px;
+    border-radius: 3px;
+    background: color-mix(in oklch, var(--tone) 30%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--tone) 70%, transparent);
+    overflow: hidden;
+  }
+
+  .seg[data-tone='node'] {
+    --tone: var(--ethect-node);
+  }
+  .seg[data-tone='wallet'] {
+    --tone: var(--ethect-wallet);
+  }
+  .seg[data-tone='ok'] {
+    --tone: var(--ethect-ok);
+  }
+  .seg[data-tone='fail'] {
+    --tone: var(--ethect-danger);
+  }
+
+  /* Waiting on another lane: a dashed outline, no fill. */
+  .seg[data-tone='wait'] {
+    border: 1px dashed color-mix(in oklch, var(--ethect-text-3) 80%, transparent);
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .seg[data-live]::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--tone);
+  }
+
+  .seg span {
+    position: absolute;
+    inset-block: 0;
+    left: 6px;
+    display: flex;
+    align-items: center;
+    color: var(--ethect-heading);
+    font-size: 10.5px;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity var(--ethect-duration-move) ease;
+  }
+
+  .out {
+    overflow: hidden;
+    color: var(--ethect-text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity 240ms var(--ethect-ease-out),
+      transform 240ms var(--ethect-ease-out);
+  }
+
+  .out[data-on] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .out-ok {
+    color: var(--ethect-ok);
+  }
+  .out-fail {
+    color: var(--ethect-danger);
+  }
+  .out-warn {
+    color: var(--ethect-warn);
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: auto;
+    border-top: 1px solid var(--ethect-border);
+    padding: 0.625rem 1.125rem;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.75rem;
+  }
+
+  .status {
+    --tone: var(--ethect-text-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--tone);
+  }
+
+  .status::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tone);
+  }
+
+  .status[data-state='running'] {
+    --tone: var(--ethect-accent);
+  }
+  .status[data-state='running']::before {
+    animation: pulse 1s ease-in-out infinite;
+  }
+  .status[data-state='success'] {
+    --tone: var(--ethect-ok);
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  .clock {
+    margin-left: auto;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .replay {
+    appearance: none;
+    flex: none;
+    white-space: nowrap;
+    border: 1px solid var(--ethect-border-strong);
+    border-radius: var(--ethect-radius-md);
+    padding: 0.125rem 0.5rem;
+    background: transparent;
+    color: var(--ethect-text);
+    font: inherit;
+    cursor: pointer;
+    transition:
+      border-color var(--ethect-duration-fast) ease,
+      color var(--ethect-duration-fast) ease;
+  }
+
+  .replay:hover {
+    border-color: var(--ethect-text-3);
+    color: var(--ethect-heading);
+  }
+
+  /* On a phone a lane is two rows: who is asked, then the track and what it gives back. */
+  @media (max-width: 34rem) {
+    .lanes {
+      gap: 0.75rem;
+    }
+    .lane {
+      grid-template-columns: minmax(0, 1fr) 6.5rem;
+      row-gap: 0.25rem;
+    }
+    .label {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .status[data-state='running']::before {
+      animation: none;
+    }
+  }
+</style>

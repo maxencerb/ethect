@@ -1,0 +1,82 @@
+---
+// The same program in two libraries, side by side. `index.mdx` writes what it holds, so the
+// fences are typechecked like any other: a fence, then a list of what it shows, for viem, then
+// the same for ethect. Under 56rem they stack.
+---
+
+<div class="compare">
+  <slot />
+</div>
+
+<style>
+  .compare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  @media (min-width: 56rem) {
+    /* Filled by column: viem's fence and list, then ethect's. */
+    .compare {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: 1fr auto;
+      grid-auto-flow: column;
+      column-gap: 1rem;
+    }
+  }
+
+  .compare > :global(.expressive-code) {
+    margin: 0;
+    min-width: 0;
+  }
+
+  /* Side by side, the shorter program's frame stretches to the taller one's. */
+  .compare > :global(.expressive-code),
+  .compare > :global(.expressive-code .frame) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .compare > :global(.expressive-code .frame),
+  .compare > :global(.expressive-code pre) {
+    flex: 1;
+  }
+
+  .compare > :global(ul) {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+    color: var(--ethect-text-2);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .compare > :global(ul li) {
+    position: relative;
+    padding-left: 1.125rem;
+  }
+
+  .compare > :global(ul li::before) {
+    content: '\2013';
+    position: absolute;
+    left: 0;
+    color: var(--ethect-text-3);
+  }
+
+  .compare > :global(ul:last-of-type li::before) {
+    content: '+';
+    color: var(--ethect-accent);
+  }
+
+  .compare > :global(ul code) {
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius-sm);
+    padding: 0.0625rem 0.3125rem;
+    background: var(--ethect-code-bg);
+    color: var(--ethect-text);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.875em;
+  }
+</style>

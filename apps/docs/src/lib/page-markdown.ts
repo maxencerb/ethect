@@ -14,10 +14,13 @@
 //     the method, what for, how often, and what it ends with;
 //   - `<Case>`: an item set in under the row it hangs from, with its condition, and what it
 //     holds set in under it;
-//   - a diagram: its caption, which states the whole mechanism (`diagrams/captions.ts`).
+//   - a diagram: its caption, which states the whole mechanism (`diagrams/captions.ts`);
+//   - the landing page: a `<Section>` is a `##` heading over what it holds, and a figure
+//     (`<Anatomy />`, `<Runs />`, …) is the Markdown `landing/content.ts` writes for it.
 
 import { captions } from "../components/diagrams/captions.ts";
 import { ACTORS } from "../components/docs/actors.ts";
+import { landingMarkdown } from "../components/landing/content.ts";
 
 /** Path of a page's Markdown rendition: `rpc/eth/get-balance` → `/rpc/eth/get-balance.md`. */
 export function markdownPath(entryId: string): string {
@@ -76,6 +79,23 @@ function requestItem(attrs: Record<string, string>, text: string): string {
 const CASE_INDENT = "  ";
 
 const isDiagram = (name: string): name is keyof typeof captions => Object.hasOwn(captions, name);
+
+/**
+ * A figure of the landing page, on a line of its own (`<Runs />`), becomes the Markdown
+ * `landing/content.ts` writes for it. This runs first, so its code is masked like the page's own.
+ */
+function expandFigures(lines: string[]): string[] {
+  return lines.flatMap((line) => {
+    const tag = /^(\s*)<([A-Z]\w*)\s*\/>\s*$/.exec(line);
+    const figure =
+      tag && Object.hasOwn(landingMarkdown, tag[2] ?? "")
+        ? landingMarkdown[tag[2] ?? ""]
+        : undefined;
+    if (!tag || !figure) return [line];
+    const pad = tag[1] ?? "";
+    return ["", ...figure().map((text) => (text === "" ? "" : pad + text)), ""];
+  });
+}
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const isBlank = (line: string) => line.trim() === "";
@@ -370,11 +390,14 @@ function renderContainer(node: Container, fences: Fence[]): string[] {
         ...(end === "" ? [] : [`${pad}${inner}- ${end}`]),
       ];
     }
-    default:
+    case "Section":
+      return ["", `${pad}## ${attrs.title ?? ""}`, "", ...body, ""];
+    default: {
       // A diagram is its caption: the drawing has no text of its own.
       if (isDiagram(name)) return ["", pad + captions[name], ""];
       // Tabs, Files, Steps, CardGrid and anything unknown: the wrapper goes, its content stays.
       return body;
+    }
   }
 }
 
@@ -424,7 +447,7 @@ export function mdxToMarkdown(body: string, site: string): string {
   const fences: Fence[] = [];
   const spans: string[] = [];
 
-  let lines = maskFences(body.replace(/\r\n?/g, "\n").split("\n"), fences);
+  let lines = maskFences(expandFigures(body.replace(/\r\n?/g, "\n").split("\n")), fences);
   lines = dropEsm(lines);
   let text = maskInlineCode(lines.join("\n"), spans);
   // MDX comments, and the `{' '}` spacer editors insert between inline elements.

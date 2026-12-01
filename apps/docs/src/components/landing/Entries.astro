@@ -1,0 +1,86 @@
+---
+// The entry points of the package as tiles: its import path, what it holds, its main names.
+import { entries } from './content.ts';
+---
+
+<div class="entries">
+  {
+    entries.map((entry) => (
+      <a class="entry" href={entry.href}>
+        <code translate="no">{entry.path}</code>
+        <strong>{entry.title}</strong>
+        <p>{entry.detail}</p>
+        <span class="names" translate="no">
+          {entry.names}
+        </span>
+      </a>
+    ))
+  }
+</div>
+
+<style>
+  .entries {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  @media (min-width: 40rem) {
+    .entries {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .entries {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .entry {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius);
+    padding: 1.125rem 1.25rem;
+    color: inherit;
+    text-decoration: none;
+    transition:
+      background-color var(--ethect-duration-fast) ease,
+      border-color var(--ethect-duration-fast) ease;
+  }
+
+  .entry:hover {
+    border-color: var(--ethect-border-strong);
+    background: var(--ethect-surface-2);
+  }
+
+  code {
+    color: var(--ethect-accent);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  strong {
+    color: var(--ethect-heading);
+    font-size: 0.9375rem;
+    font-weight: 500;
+  }
+
+  p {
+    margin: 0;
+    color: var(--ethect-text-2);
+    font-size: 0.875rem;
+    line-height: 1.55;
+  }
+
+  .names {
+    margin-top: auto;
+    padding-top: 0.5rem;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.75rem;
+  }
+</style>

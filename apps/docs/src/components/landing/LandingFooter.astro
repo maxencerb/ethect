@@ -1,0 +1,86 @@
+---
+// The landing page's footer: the wordmark, where to go, the license.
+import { NPM_URL, REPO_URL } from '../../../site.mjs';
+import Mark from '../Mark.astro';
+
+const links = [
+  { label: 'Quick start', href: '/getting-started/quick-start/' },
+  { label: 'Guides', href: '/guides/contracts/' },
+  { label: 'Reference', href: '/reference/contract/' },
+  { label: 'JSON-RPC', href: '/rpc/' },
+  { label: 'GitHub', href: REPO_URL },
+  { label: 'npm', href: NPM_URL },
+  { label: 'llms.txt', href: '/llms.txt' },
+];
+---
+
+<footer class="footer not-content">
+  <a class="wordmark" href="/" aria-label="ethect home">
+    <Mark class="footer-mark" />
+    <span translate="no">ethect</span>
+  </a>
+  <nav aria-label="Footer">
+    {links.map(({ label, href }) => <a {href}>{label}</a>)}
+  </nav>
+  <small>MIT license</small>
+</footer>
+
+<style>
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 2rem;
+    margin-top: 4rem;
+    border-top: 1px solid var(--ethect-border);
+    padding: 2rem 0 3rem;
+    color: var(--ethect-text-2);
+    font-size: 0.875rem;
+  }
+
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    border-radius: var(--ethect-radius-md);
+    color: var(--ethect-heading);
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    text-decoration: none;
+  }
+
+  .wordmark :global(.footer-mark) {
+    width: 1.2em;
+    height: 1.2em;
+    margin-inline: -0.12em -0.05em;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+  }
+
+  nav a {
+    color: var(--ethect-text-2);
+    text-decoration: none;
+    transition: color var(--ethect-duration-fast) ease;
+  }
+
+  nav a:hover {
+    color: var(--ethect-heading);
+  }
+
+  small {
+    margin-left: auto;
+    font-size: 0.8125rem;
+  }
+
+  @media (max-width: 40rem) {
+    small {
+      margin-left: 0;
+    }
+  }
+</style>

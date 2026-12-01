@@ -1,0 +1,210 @@
+---
+// The hero's one ambient motion: a chain of blocks, the head in the accent, and a new block every
+// slot. Decoration of a fact (blocks keep coming), so it is hidden from assistive technology.
+// Under reduced motion it stands still. The numbers are illustrative.
+interface Props {
+  /** The number of the head block. */
+  head?: number;
+  /** Milliseconds between two blocks. */
+  slot?: number;
+}
+
+const { head = 21004113, slot = 2400 } = Astro.props;
+---
+
+<div class="chain" data-chain={head} data-slot={slot} aria-hidden="true">
+  <div class="rail"></div>
+  <div class="track"></div>
+</div>
+
+<script>
+  import { reducedMotion } from './copy.ts';
+
+  // A fixed seed: the same blocks on every load, and on the server and the client alike.
+  const random = (seed: number) => () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-chain]')) {
+    const track = root.querySelector<HTMLElement>('.track');
+    if (!track) continue;
+    const slot = Number(root.dataset.slot) || 2400;
+    const rand = random(7);
+    let next = (Number(root.dataset.chain) || 21004113) - 9;
+
+    const el = (tag: string, cls?: string, text?: string) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+    const block = (num: number) => {
+      const b = el('div', 'block');
+      b.append(el('span', undefined, `#${num.toLocaleString('en-US')}`));
+      const txs = el('div', 'txs');
+      const count = 8 + Math.floor(rand() * 16);
+      for (let i = 0; i < count; i++) {
+        const tx = el('i');
+        tx.style.animationDelay = `${i * 22}ms`;
+        txs.append(tx);
+      }
+      b.append(txs);
+      return b;
+    };
+
+    const pending = el('div', 'block block-next');
+    pending.append(el('span', undefined, 'pending'));
+    const dots = el('div', 'dots');
+    for (let i = 0; i < 3; i++) dots.append(el('i'));
+    pending.append(dots);
+
+    for (let i = 0; i < 10; i++) track.append(block(next++));
+    track.lastElementChild?.setAttribute('data-head', '');
+    track.append(pending);
+    if (reducedMotion()) continue;
+
+    window.setInterval(() => {
+      if (document.hidden) return;
+      const previous = pending.previousElementSibling;
+      const b = block(next++);
+      track.insertBefore(b, pending);
+      const step = b.offsetWidth + parseFloat(getComputedStyle(track).columnGap || '24');
+      track.style.transition = 'none';
+      track.style.transform = `translate(${step}px, -50%)`;
+      void track.offsetWidth;
+      track.style.transition = '';
+      track.style.transform = 'translate(0, -50%)';
+      previous?.removeAttribute('data-head');
+      b.setAttribute('data-head', '');
+      if (track.children.length > 15) track.firstElementChild?.remove();
+    }, slot);
+  }
+</script>
+
+<style>
+  /* A band the width of the hero panel, between the install line and the facts. */
+  .chain {
+    position: relative;
+    z-index: 1;
+    height: 6.5rem;
+    margin-block: -1rem -1.5rem;
+    margin-inline: calc(-1 * clamp(1.25rem, 4vw, 3.5rem));
+    overflow: hidden;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+    opacity: 0.55;
+  }
+
+  .rail {
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 1px;
+    background: var(--ethect-hero-border);
+  }
+
+  .track {
+    position: absolute;
+    top: 50%;
+    /* The head sits at the centre; the pending slot hangs to its right. */
+    right: calc(50% - 6.25rem - 2.375rem);
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    transform: translateY(-50%);
+    transition: transform 900ms var(--ethect-ease-out);
+  }
+
+  .track :global(.block) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    flex: none;
+    width: 4.75rem;
+    height: 4.75rem;
+    border: 1px solid var(--ethect-hero-border);
+    border-radius: var(--ethect-radius-md);
+    padding: 0.4rem 0.45rem;
+    background: var(--ethect-hero-ground-top);
+    color: var(--ethect-hero-ink-mute);
+    font-family: var(--ethect-font-mono);
+    font-size: 9.5px;
+    line-height: 12px;
+    text-align: start;
+  }
+
+  .track :global(.txs) {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 3px;
+  }
+
+  .track :global(.txs i) {
+    aspect-ratio: 1;
+    border-radius: 1px;
+    background: var(--ethect-hero-ink-mute);
+    opacity: 0.45;
+  }
+
+  .track :global(.block[data-head]) {
+    border-color: color-mix(in oklch, var(--ethect-accent) 60%, transparent);
+    color: var(--ethect-accent);
+  }
+
+  .track :global(.block[data-head] .txs i) {
+    background: var(--ethect-accent);
+    opacity: 0.8;
+    animation: drop 420ms var(--ethect-ease-out) both;
+  }
+
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+
+  .track :global(.block-next) {
+    border-style: dashed;
+    background: transparent;
+  }
+
+  .track :global(.dots) {
+    display: flex;
+    gap: 4px;
+  }
+
+  .track :global(.dots i) {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ethect-hero-ink-mute);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  .track :global(.dots i:nth-child(2)) {
+    animation-delay: 0.2s;
+  }
+  .track :global(.dots i:nth-child(3)) {
+    animation-delay: 0.4s;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .track {
+      transition: none;
+    }
+    .track :global(.block[data-head] .txs i),
+    .track :global(.dots i) {
+      animation: none;
+    }
+  }
+</style>

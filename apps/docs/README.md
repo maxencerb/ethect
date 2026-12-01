@@ -67,6 +67,11 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/styles/tokens.css`     | design tokens (`--ethect-*`), dark by default, light under `data-theme="light"`              |
 | `src/styles/theme.css`      | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
 | `src/components/*.astro`    | Starlight overrides (header, sidebar, page title, right column, hero), listed in the config  |
+| `src/components/Mark.astro` | the mark, inline: it takes the accent, so it follows the theme                               |
+| `src/components/landing.ts` | what the landing page imports: `Section` and the figures under it                            |
+| `src/components/landing/`   | the landing page's components, and `content.ts`, the copy they and its Markdown share        |
+| `public/favicon.svg`        | the app icon: the mark on a dark tile                                                        |
+| `ec.config.mjs`             | Expressive Code, for every code block: here so that the `<Code>` component can read it       |
 | `src/components/docs.ts`    | what a page imports: `Files`, `Requests`, `Phase`, `Request` and the diagrams                |
 | `src/components/docs/`      | the components a page writes: files as tabs, and the list of requests                        |
 | `src/components/diagrams/`  | one component per diagram, the frame they share, and `captions.ts`                           |
@@ -77,8 +82,22 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
 | `wrangler.jsonc`            | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
 
-The hero carries no artwork and the wordmark is text: the project has no logo yet.
-`src/components/Hero.astro` has an empty `.backdrop` layer where a drawing would go.
+## Design
+
+The site follows the ethect design system: neutral grounds, one lilac accent, Geist, hairlines
+rather than shadows. Its tokens are `src/styles/tokens.css`, under the same `--ethect-*` names.
+
+- **The accent is spent on one thing per view**: a link, the primary button, the focus ring,
+  the mark, the current item. In a diagram it is the wallet; your node is `--ethect-info`.
+- **The mark** is the Ethereum diamond in three slices, for `Effect<A, E, R>`. In the site it
+  is `Mark.astro`; it draws itself once in the hero only. Never recolour one slice.
+- **The landing page** (`index.mdx`) is a hero, then sections: `<Section eyebrow title>`
+  holds a lead paragraph and a figure (`<Anatomy />`, `<Runs />`, `<Entries />`, `<Status />`)
+  or Markdown (`<Compare>` holds two typechecked fences). The copy of the figures is in
+  `landing/content.ts`, which also writes their Markdown for `/index.md`.
+- **Motion shows what the library does.** The hero's chain adds a block every slot, the runs
+  play while in view, the anatomy cycles, sections below the fold fade up once. Under
+  `prefers-reduced-motion` each shows its last frame. Docs diagrams never move.
 
 ## Writing style
 
@@ -250,8 +269,8 @@ every page of the reference lists its requests this way.
 - **Keep both quotes out of one attribute.** An attribute is between `"` or between `'`, so a
   value holds one kind only: write `the runtime code of Multicall3`, not `Multicall3's`.
 
-The colours and the marks are the ones of the diagrams: blue and square for your node, sand
-and round for the wallet, sand and hollow for the signer. An outcome has an arrow before it and
+The colours and the marks are the ones of the diagrams: blue and square for your node, lilac
+and round for the wallet, lilac and hollow for the signer. An outcome has an arrow before it and
 a failure a cross, so the colour is never the only sign. In Markdown a row is
 ``- **your node** `eth_call`: what for → what it gives``, and a case is an item under the row
 before it, with what it holds under it.
