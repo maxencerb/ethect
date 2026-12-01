@@ -190,9 +190,11 @@ ships nothing of it. The tables of ENSIP-15 are the largest part.
 | An application that | Ships, minified, beside `effect` |
 | --- | --- |
 | imports nothing from `@ethect/core/ens` | none of it |
-| uses the four lookups and the layer | 69 kB, 38 kB compressed |
+| uses the four lookups and the layer | 80 kB, 43 kB compressed |
 | of which normalisation: the tables, 27 kB, and the algorithm | 35 kB, 25 kB compressed |
+| already reads contracts, and adds the names | 48 kB more |
 
+The rest is what any read of a contract ships: the ABI codec, and the reader that merges reads.
 The tables are read the first time a name is normalised, not when the module loads.
 
 ## The service
