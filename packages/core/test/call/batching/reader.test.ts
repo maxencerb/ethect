@@ -6,6 +6,7 @@ import {
   Call,
   type Hex,
   Revert,
+  RpcError,
   Transport,
   TransportError,
 } from "../../../src/index.ts";
@@ -495,9 +496,23 @@ describe("the state of the chain, in a group", () => {
       const read = Call.all([Call.blockNumber, height]);
       assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
       assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
-      // the group leaves first. Beside it: the question, and the chain id its answer is compared
-      // with. The second group is its eth_call alone
-      assert.deepStrictEqual(methodsOf(node), ["eth_call", "eth_call", "eth_chainId", "eth_call"]);
+      // the group leaves first. Beside it, the question: is there code where ArbSys is? There is
+      // none, so the chain is not ArbOS, and the second group is its eth_call alone
+      assert.deepStrictEqual(methodsOf(node), ["eth_call", "eth_getCode", "eth_call"]);
+      assert.deepStrictEqual(node.requests[1]?.params, [ARBSYS, "latest"]);
+    }),
+  );
+
+  it.effect("asks the code at that address who it is, with a call that has a gas limit", () =>
+    Effect.gen(function* () {
+      // a chain that is not ArbOS, and has a contract of its own where ArbSys would be
+      const node = FakeNode.make({ arbos: "other" });
+      const read = Call.all([Call.blockNumber, height]);
+      assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
+      assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
+      // the code is asked once, then who it is: it does not answer the id of the chain, so it is
+      // not ArbSys, and what the first group said stands
+      assert.strictEqual(node.count("eth_getCode"), 1);
       assert.deepStrictEqual(
         callsOf(node).map(({ to, calls }) => [to, calls?.length]),
         [
@@ -506,37 +521,39 @@ describe("the state of the chain, in a group", () => {
           [MULTICALL3, 2],
         ],
       );
-      // a call to ArbSys with a gas limit: at that address, another chain may have anything
-      assert.deepStrictEqual(node.requests[1]?.params, [
-        { to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" },
-        "latest",
-      ]);
+      assert.deepStrictEqual(
+        node.requests.find(({ params }) => (params[0] as { to?: string }).to === ARBSYS)?.params,
+        [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
+      );
     }),
   );
 
-  it.effect("fails what depends on the answer when the node cannot give it, and asks again", () =>
+  it.effect("does not give a number while the node cannot say which chain it is", () =>
     Effect.gen(function* () {
-      const down = new TransportError.TransportError({
-        reason: { _tag: "Unreachable" },
-        message: "The node cannot be reached",
-      });
+      // an answer that is none: the node is busy. It could as well be an Arbitrum node
+      const busy = RpcError.fromWire({ code: -32005, message: "rate limited" });
       let failing = true;
       const node = FakeNode.make({
-        before: (method) => (failing && method === "eth_chainId" ? Effect.fail(down) : Effect.void),
+        before: (method) => (failing && method === "eth_getCode" ? Effect.fail(busy) : Effect.void),
       });
       // each read on its own: a failure of the node is the outcome of the reads it concerns
-      const [number, seen] = yield* separately([
-        Effect.result(Call.blockNumber),
-        Effect.result(height),
-      ]).pipe(node.provide, Effect.provide(Call.batching({ window: 0 })));
+      const reads = separately([Effect.result(Call.blockNumber), Effect.result(height)]).pipe(
+        Effect.provide(Call.batching({ window: 0 })),
+      );
       // the number could be that of another chain: it is not given. The read beside it is
-      assert.deepStrictEqual(seen, Result.succeed(9n));
-      assert.deepStrictEqual(number, Result.fail(down));
-      failing = false;
-      assert.deepStrictEqual(yield* Call.all([Call.blockNumber, height]).pipe(node.provide), [
-        9n,
-        9n,
+      assert.deepStrictEqual(yield* reads.pipe(node.provide), [
+        Result.fail(busy),
+        Result.succeed(9n),
       ]);
+      // nothing was remembered: the node is asked again, and says
+      failing = false;
+      assert.deepStrictEqual(yield* reads.pipe(node.provide), [
+        Result.succeed(9n),
+        Result.succeed(9n),
+      ]);
+      assert.strictEqual(node.count("eth_getCode"), 2);
+      yield* reads.pipe(node.provide);
+      assert.strictEqual(node.count("eth_getCode"), 2);
     }),
   );
 

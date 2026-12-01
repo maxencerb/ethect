@@ -36,9 +36,10 @@ export interface Options {
   /**
    * Whether the chain is ArbOS. There a contract sees the number of an L1
    * block, here the number of its own block plus {@link L1}, `blockhash` knows
-   * none of its blocks, and ArbSys answers for both.
+   * none of its blocks, and ArbSys answers for both. `"other"` is a chain that
+   * is not, and has code of its own at the address of ArbSys.
    */
-  readonly arbos?: boolean;
+  readonly arbos?: boolean | "other";
   /** Whether the chain has the contract of EIP-2935, which holds the hashes of its last 8,191 blocks. Default `true`. */
   readonly history?: boolean;
   /** The base fee in the header of every block. None by default: a chain without one. */
@@ -100,6 +101,7 @@ export const make = (options: Options = {}) => {
     fee = "zeroed",
     contract,
   } = options;
+  const arbos = options.arbos === true;
   const chain = MockChain.make({ length: options.length ?? 10, chainId: 10 });
   const requests: Array<{ readonly method: string; readonly params: ReadonlyArray<unknown> }> = [];
 
@@ -123,18 +125,19 @@ export const make = (options: Options = {}) => {
   /** What the aggregator says of the chain itself, in a call that sees `seen` as the base fee. */
   const state = (data: Hex.Hex, block: number, seen: bigint): Answer => {
     if (data === selectors.getChainId) return word(10);
-    if (data === selectors.getBlockNumber) return word(options.arbos ? block + L1 : block);
+    if (data === selectors.getBlockNumber) return word(arbos ? block + L1 : block);
     if (data === selectors.getCurrentBlockTimestamp) return word(chain.at(block).timestamp);
     if (data === selectors.getBasefee) return options.baseFee === undefined ? reverted : word(seen);
     if (data.startsWith(selectors.getBlockHash)) {
-      const kept = options.arbos ? undefined : hashOf(BigInt(`0x${data.slice(10)}`), block, 256);
+      const kept = arbos ? undefined : hashOf(BigInt(`0x${data.slice(10)}`), block, 256);
       return kept ?? word(0);
     }
     return reverted;
   };
 
-  /** ArbSys, where there is one. At that address, any other chain has no code. */
+  /** ArbSys, where there is one. At that address, most other chains have no code. */
   const arbSys = (data: Hex.Hex, block: number): Answer => {
+    if (options.arbos === "other") return reverted;
     if (!options.arbos) return nothing;
     if (data === selectors.arbChainID) return word(10);
     if (data === selectors.arbBlockNumber) return word(block);
@@ -202,6 +205,8 @@ export const make = (options: Options = {}) => {
 
   /** A header as the node gives it: with its base fee, where the chain has one. */
   const served = (method: string, given: ReadonlyArray<unknown>) => {
+    // the only code this node is asked for is the one of ArbSys
+    if (method === "eth_getCode") return given[0] === ARBSYS && options.arbos ? "0xfe" : "0x";
     const answer = chain.answer(method, given);
     const header = method.startsWith("eth_getBlockBy") && answer !== null;
     return header && options.baseFee !== undefined

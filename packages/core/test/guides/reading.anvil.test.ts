@@ -99,12 +99,7 @@ anvil("guides/reading", (it) => {
           tokens.map((_, index) => BigInt(index + 1)),
         );
         // Beside the first group of a node, once: whether its chain is ArbOS.
-        assert.sameMembers(methods(counting), [
-          "eth_call",
-          "eth_call",
-          "eth_chainId",
-          "eth_blockNumber",
-        ]);
+        assert.sameMembers(methods(counting), ["eth_call", "eth_getCode", "eth_blockNumber"]);
         const asked = counting.requests.length;
         yield* portfolio(tokens, user);
         assert.deepStrictEqual(methods(counting).slice(asked), ["eth_call"]);
