@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, Call } from "../../src/index.ts";
+import { Address, Call } from "../../src/index.ts";
 import { Eth, Txpool } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
@@ -11,7 +11,9 @@ import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 
 /** Where Multicall3 is, on every chain that has it. */
-const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address.Address;
+const MULTICALL3 = Address.makeUnsafe("0xca11bde05977b3631167028862be2a173976ca11");
+/** Another address, for a program that names its aggregator. */
+const ELSEWHERE = Address.makeUnsafe("0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1");
 
 const methods = (counting: ReturnType<typeof Counting.make>) =>
   counting.requests.map((request) => request.method);
@@ -118,17 +120,16 @@ anvil("AnvilNode.placeMulticall3", (it) => {
 
   it.effect("is one request to anvil, and takes another address", () =>
     Effect.gen(function* () {
-      const elsewhere = `0x${"e1".repeat(20)}` as Address.Address;
       const counting = Counting.make();
       yield* AnvilNode.placeMulticall3().pipe(counting.provide);
-      yield* AnvilNode.placeMulticall3(elsewhere).pipe(counting.provide);
+      yield* AnvilNode.placeMulticall3(ELSEWHERE).pipe(counting.provide);
       assert.deepStrictEqual(methods(counting), ["anvil_setCode", "anvil_setCode"]);
       assert.deepStrictEqual(
         counting.requests.map((request) => (request.params as ReadonlyArray<unknown>)[0]),
-        [MULTICALL3, elsewhere],
+        [MULTICALL3, ELSEWHERE],
       );
       assert.strictEqual(
-        yield* Eth.getCode(elsewhere, "latest"),
+        yield* Eth.getCode(ELSEWHERE, "latest"),
         yield* Eth.getCode(MULTICALL3, "latest"),
       );
     }),
