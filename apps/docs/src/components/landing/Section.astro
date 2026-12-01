@@ -1,0 +1,143 @@
+---
+// A section of the landing page: a hairline, an eyebrow written as a line comment, a title, then
+// what `index.mdx` writes inside it. Its paragraphs are the lead, in the secondary ink; a figure
+// (`<Anatomy />`, `<Runs />`, …) or a block of Markdown follows them. In the Markdown outputs the
+// title is a `##` heading and the rest stays (src/lib/page-markdown.ts).
+//
+// `not-content`: Starlight's article styles stop here, the landing's own take over.
+interface Props {
+  /** The label above the title, lowercase: `see it run`. It is set after `// `. */
+  eyebrow: string;
+  title: string;
+}
+
+const { eyebrow, title } = Astro.props;
+---
+
+<section class="section not-content" data-reveal>
+  <div class="head">
+    <p class="eyebrow"><b>//</b> {eyebrow}</p>
+    <h2>{title}</h2>
+  </div>
+  <div class="body">
+    <slot />
+  </div>
+</section>
+
+<script>
+  import { reducedMotion } from './copy.ts';
+
+  // A section below the fold fades up 16px when it enters, once. One already in view when the
+  // page loads stays as it is: nothing on screen hides itself after the first paint.
+  const below = [...document.querySelectorAll<HTMLElement>('[data-reveal]')].filter(
+    (section) => section.getBoundingClientRect().top > window.innerHeight,
+  );
+  if (!reducedMotion() && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.removeAttribute('data-pending');
+          io.unobserve(entry.target);
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+    );
+    for (const section of below) {
+      section.setAttribute('data-pending', '');
+      io.observe(section);
+    }
+  }
+</script>
+
+<style>
+  .section {
+    display: grid;
+    gap: 2rem;
+    margin-top: clamp(4rem, 10vw, 6rem);
+    border-top: 1px solid var(--ethect-border);
+    padding-top: clamp(2.5rem, 6vw, 3.5rem);
+  }
+
+  /* Set by the script on a section below the fold: without it, the page shows whole. */
+  :global([data-reveal][data-pending]) {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  :global([data-reveal]) {
+    transition:
+      opacity 700ms var(--ethect-ease-out),
+      transform 700ms var(--ethect-ease-out);
+  }
+
+  .head {
+    display: grid;
+    gap: 0.875rem;
+    max-width: 44rem;
+  }
+
+  .eyebrow {
+    margin: 0;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1rem;
+    letter-spacing: 0.02em;
+  }
+
+  .eyebrow b {
+    color: var(--ethect-accent);
+    font-weight: 500;
+  }
+
+  h2 {
+    margin: 0;
+    color: var(--ethect-heading);
+    font-size: clamp(1.875rem, calc(1rem + 2.4vw), 2.75rem);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  .body {
+    display: grid;
+    gap: 2rem;
+    min-width: 0;
+  }
+
+  /* The lead: one paragraph under the title, closer to it than to the figure. */
+  .body > :global(p) {
+    max-width: 44rem;
+    margin: -1.125rem 0 0;
+    color: var(--ethect-text-2);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .body > :global(p + p) {
+    margin-top: -1.25rem;
+  }
+
+  .body > :global(p code) {
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius-sm);
+    padding: 0.0625rem 0.3125rem;
+    background: var(--ethect-code-bg);
+    color: var(--ethect-text);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.875em;
+  }
+
+  .body > :global(p a) {
+    color: var(--ethect-accent);
+    text-underline-offset: 0.2em;
+  }
+
+  .body > :global(p a:hover) {
+    color: var(--ethect-heading);
+  }
+</style>

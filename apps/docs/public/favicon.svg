@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#151515"/>
-  <text x="32" y="45" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="40" font-weight="600" fill="#f5c07c">e</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#151515"/><g transform="translate(32 32) scale(0.72) translate(-32 -32)"><path d="M32 6L43.77 21.3H20.23ZM17.62 24.7H46.38L52 32L46.38 39.3H17.62L12 32ZM20.23 42.7H43.77L32 58Z" fill="#c7aff5"/></g></svg>

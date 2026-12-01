@@ -1,0 +1,148 @@
+---
+// `Effect<A, E, R>`, part by part, with the type of `Tx.send` in its three places. One part is
+// lit at a time, in turn; hovering a part holds it. Under reduced motion the first stays lit.
+import { anatomy } from './content.ts';
+
+const label = `Effect of ${anatomy.map((part) => part.type.replaceAll('<', ' of ').replaceAll('>', '')).join(', ')}`;
+---
+
+<div class="anatomy" data-anatomy>
+  <div class="type" role="img" aria-label={label}>
+    <span>Effect&lt;</span>{
+      anatomy.map((part, i) => (
+        <><span class={`part part-${part.key}`} data-part={part.key} data-on={i === 0 ? '' : undefined}>{part.type}</span>{i < anatomy.length - 1 && <span>,&nbsp;</span>}</>
+      ))
+    }<span>&gt;</span>
+  </div>
+  <dl class="legend">
+    {
+      anatomy.map((part, i) => (
+        <div class={`part-${part.key}`} data-part={part.key} data-on={i === 0 ? '' : undefined}>
+          <dt>{part.term}</dt>
+          <dd>{part.detail}</dd>
+        </div>
+      ))
+    }
+  </dl>
+</div>
+
+<script>
+  import { reducedMotion } from './copy.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-anatomy]')) {
+    const parts = [...root.querySelectorAll<HTMLElement>('[data-part]')];
+    const keys = [...new Set(parts.map((n) => n.dataset.part ?? ''))];
+    let index = 0;
+    let held = false;
+    const light = (key: string) => {
+      for (const n of parts) n.toggleAttribute('data-on', n.dataset.part === key);
+    };
+    for (const n of parts) {
+      n.addEventListener('mouseenter', () => {
+        held = true;
+        light(n.dataset.part ?? '');
+      });
+      n.addEventListener('mouseleave', () => {
+        held = false;
+      });
+    }
+    if (reducedMotion()) continue;
+    window.setInterval(() => {
+      if (held || document.hidden) return;
+      index = (index + 1) % keys.length;
+      light(keys[index] ?? '');
+    }, 2200);
+  }
+</script>
+
+<style>
+  .anatomy {
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius);
+    padding: 1.5rem 1.25rem 1.25rem;
+    background: var(--ethect-code-bg);
+  }
+
+  .type {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-mono);
+    font-size: clamp(0.875rem, calc(0.6rem + 1.1vw), 1.25rem);
+    line-height: 2;
+  }
+
+  .part {
+    border-radius: var(--ethect-radius-sm);
+    padding: 0.05em 0.3em;
+    color: var(--tone);
+    transition: background-color 300ms ease;
+  }
+
+  /* The landing's Effect channels: success, failure, requirements. */
+  .part-a {
+    --tone: var(--ethect-ok);
+  }
+  .part-e {
+    --tone: var(--ethect-danger);
+  }
+  .part-r {
+    --tone: var(--ethect-info);
+  }
+
+  .part[data-on] {
+    background: color-mix(in oklch, var(--tone) 16%, transparent);
+  }
+
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 1.25rem 0 0;
+    border-top: 1px solid var(--ethect-border);
+    padding-top: 1rem;
+  }
+
+  .legend div {
+    border-radius: var(--ethect-radius-md);
+    padding: 0.5rem 0.625rem;
+    transition: background-color 300ms ease;
+  }
+
+  .legend div[data-on] {
+    background: var(--ethect-surface-2);
+  }
+
+  .legend dt {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--ethect-heading);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .legend dt::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--tone);
+  }
+
+  .legend dd {
+    margin: 0.25rem 0 0;
+    color: var(--ethect-text-2);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  @media (max-width: 40rem) {
+    .legend {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

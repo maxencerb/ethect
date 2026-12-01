@@ -1,0 +1,230 @@
+---
+// The install line: package-manager tabs above a monospace command and a copy button. The
+// choice is kept in localStorage and shared by every install line of the site. It sits on the
+// hero's ground: in the hero, and in the landing page's closing band.
+import { managers } from './content.ts';
+---
+
+<div class="install" data-install>
+  <div class="tabs" role="tablist" aria-label="Package manager">
+    {
+      managers.map((pm, i) => (
+        <button
+          type="button"
+          role="tab"
+          class="tab"
+          data-pm={pm.id}
+          data-command={pm.command}
+          aria-selected={i === 0 ? 'true' : 'false'}
+          tabindex={i === 0 ? 0 : -1}
+        >
+          {pm.id}
+        </button>
+      ))
+    }
+  </div>
+  <div class="line">
+    <code class="cmd" data-install-cmd translate="no">{managers[0].command}</code>
+    <button type="button" class="copy" data-copy-install aria-label="Copy install command">
+      <span class="copy-label">Copy</span>
+    </button>
+  </div>
+</div>
+
+<script>
+  import { copy } from './copy.ts';
+
+  const STORAGE_KEY = 'ethect-pm';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-install]')) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const cmd = root.querySelector<HTMLElement>('[data-install-cmd]');
+    const button = root.querySelector<HTMLButtonElement>('[data-copy-install]');
+    if (!cmd || !button) continue;
+
+    const select = (tab: HTMLButtonElement, persist: boolean) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+      }
+      cmd.textContent = tab.dataset.command ?? '';
+      if (!persist) return;
+      try {
+        localStorage.setItem(STORAGE_KEY, tab.dataset.pm ?? '');
+      } catch {
+        /* storage is off: the choice lasts the page */
+      }
+    };
+
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    const initial = tabs.find((t) => t.dataset.pm === stored);
+    if (initial) select(initial, false);
+
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => select(tab, true));
+      tab.addEventListener('keydown', (e) => {
+        const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (dir === 0) return;
+        e.preventDefault();
+        const next = tabs[(tabs.indexOf(tab) + dir + tabs.length) % tabs.length];
+        if (!next) return;
+        select(next, true);
+        next.focus();
+      });
+    }
+
+    button.addEventListener('click', () => void copy(cmd.textContent ?? '', button));
+    cmd.addEventListener('click', () => void copy(cmd.textContent ?? '', button));
+  }
+</script>
+
+<style>
+  .install {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    /* A definite width: as a centred flex item it would otherwise shrink to its command. */
+    width: min(100%, 26rem);
+  }
+
+  .tabs {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border-radius: var(--ethect-radius);
+    background: var(--ethect-hero-chip);
+  }
+
+  .tab {
+    appearance: none;
+    border: 0;
+    border-radius: var(--ethect-radius-md);
+    padding: 0.125rem 0.625rem;
+    background: transparent;
+    color: var(--ethect-hero-ink-mute);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    cursor: pointer;
+    transition:
+      background-color var(--ethect-duration-fast) ease,
+      color var(--ethect-duration-fast) ease;
+  }
+
+  .tab:hover {
+    color: var(--ethect-hero-ink);
+  }
+
+  .tab[aria-selected='true'] {
+    background: var(--ethect-hero-chip-on);
+    color: var(--ethect-hero-ink);
+  }
+
+  /* A fixed width whatever the command: it scrolls sideways under the copy button, and a
+     gradient fades it out before it reaches the button. */
+  .line {
+    --copy-width: 4.5rem;
+    --fade-width: 2.5rem;
+    position: relative;
+    display: flex;
+    width: 100%;
+    border: 1px solid var(--ethect-hero-border);
+    border-radius: var(--ethect-radius);
+    background: var(--ethect-hero-field);
+    overflow: hidden;
+  }
+
+  .cmd {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.5625rem calc(var(--copy-width) + var(--fade-width)) 0.5625rem 0.9rem;
+    border: 0;
+    background: transparent;
+    color: var(--ethect-hero-ink);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-align: start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    user-select: all;
+    cursor: text;
+  }
+
+  .cmd::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cmd::before {
+    content: '$ ';
+    color: var(--ethect-hero-ink-mute);
+    user-select: none;
+  }
+
+  .copy {
+    appearance: none;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: var(--copy-width);
+    border: 0;
+    border-inline-start: 1px solid var(--ethect-hero-border);
+    padding: 0;
+    background: color-mix(in oklch, var(--ethect-hero-field) 94%, var(--ethect-hero-ink));
+    color: var(--ethect-hero-ink-soft);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--ethect-duration-fast) ease,
+      color var(--ethect-duration-fast) ease;
+  }
+
+  .copy::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 100%;
+    width: var(--fade-width);
+    background: linear-gradient(to right, transparent, var(--ethect-hero-field));
+    pointer-events: none;
+  }
+
+  .copy:hover {
+    background: color-mix(in oklch, var(--ethect-hero-field) 86%, var(--ethect-hero-ink));
+    color: var(--ethect-hero-ink);
+  }
+
+  .copy:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .copy[data-copied] {
+    color: var(--ethect-accent);
+  }
+
+  /* On a phone the command would hide under the button: it wraps instead, whole. */
+  @media (max-width: 30rem) {
+    .line {
+      --copy-width: 4rem;
+      --fade-width: 0px;
+    }
+
+    .cmd {
+      padding-inline-end: calc(var(--copy-width) + 0.75rem);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+</style>

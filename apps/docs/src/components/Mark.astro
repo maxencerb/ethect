@@ -1,0 +1,83 @@
+---
+// The ethect mark: the Ethereum diamond cut into three slices, read top to bottom as the three
+// channels of `Effect<A, E, R>`: what it returns, how it can fail, what it needs. It fills with
+// `currentColor`, which defaults to the accent, so it follows the theme.
+//
+// `draw` builds it once, on load: the slices drop in, A then E then R. Only in a hero; never in
+// the top bar. Under reduced motion it shows whole at once.
+//
+// Geometry: a 64 grid, the diamond 40 wide by 52 tall, gaps of 3.4. Don't close the gaps,
+// recolour one slice, outline it or rotate it. The files for use outside the site (README,
+// social cards) are in the design system; the favicon is public/favicon.svg.
+interface Props {
+  /** Width and height in pixels. Without it, the mark is `1em`. */
+  size?: number;
+  draw?: boolean;
+  class?: string;
+}
+
+const { size, draw = false, class: className } = Astro.props;
+const style = size ? `width:${size}px;height:${size}px` : undefined;
+---
+
+<svg
+  class:list={['mark', className]}
+  viewBox="0 0 64 64"
+  aria-hidden="true"
+  data-draw={draw ? '' : undefined}
+  {style}
+>
+  <path d="M32 6L43.77 21.3H20.23Z"></path>
+  <path d="M17.62 24.7H46.38L52 32L46.38 39.3H17.62L12 32Z"></path>
+  <path d="M20.23 42.7H43.77L32 58Z"></path>
+</svg>
+
+<style>
+  .mark {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    color: var(--ethect-accent);
+    overflow: visible;
+  }
+
+  path {
+    fill: currentColor;
+  }
+
+  [data-draw] path {
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: slice 700ms var(--ethect-ease-out) forwards;
+  }
+
+  [data-draw] path:nth-child(1) {
+    animation-delay: 0.15s;
+  }
+  [data-draw] path:nth-child(2) {
+    animation-delay: 0.3s;
+  }
+  [data-draw] path:nth-child(3) {
+    animation-delay: 0.45s;
+  }
+
+  @keyframes slice {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scaleX(0.85);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-draw] path {
+      opacity: 1;
+      animation: none;
+    }
+  }
+</style>

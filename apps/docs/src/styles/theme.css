@@ -1233,15 +1233,19 @@ html:not([data-has-sidebar]) .content-panel {
   padding-block: 1.5rem 0;
 }
 
-/* Under the hero, the page body is a reading column centred on the hero's axis. */
-[data-has-hero] .sl-markdown-content,
-[data-has-hero] .content-panel footer {
-  max-width: var(--ethect-splash-column, 46.5rem);
-  margin-inline: auto;
+/* The landing page: the hero and the sections under it share one width, `landing-width`. */
+[data-has-hero] .content-panel > .sl-container {
+  max-width: var(--ethect-landing-width);
 }
 
 [data-has-hero] .sl-markdown-content {
-  margin-top: 4rem;
+  max-width: none;
+  margin: 0;
+}
+
+/* Its footer is `LandingFooter`: Starlight's has nothing to show there. */
+[data-has-hero] .content-panel footer:not(:has(a)) {
+  display: none;
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────────────────────── */

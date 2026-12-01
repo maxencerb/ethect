@@ -2,6 +2,7 @@
 title: ethect
 description: A viem alternative built on Effect, with a near zero-dependency state of mind. Contracts, calls, transactions, events and wallets, with errors as values, reads merged into one request, and every JSON-RPC method as a typed function.
 template: splash
+editUrl: false
 hero:
   title: Ethereum, on Effect
   tagline: <strong>ethect</strong> is a viem alternative built on Effect, with a near zero-dependency state of mind. Read and write contracts, send transactions, follow events and connect wallets. A node is a <code>Layer</code>, a failure is a value, and reads merge into one request.
@@ -18,108 +19,112 @@ hero:
       variant: minimal
 ---
 
-import { CardGrid, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components';
+import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Status } from '~/components/landing';
 
-## A contract, typed end to end
+<Section eyebrow="one type" title="A program is a description">
 
-Read two values of a token in one request, and decide what a failure means.
+A call to a contract is a value. Its type says what it returns, how it can fail, and what it
+needs: a node, and someone who signs. Which node and which signer is decided where the program
+runs.
 
-<Tabs syncKey="example">
-  <TabItem label="program.ts">
-    ```ts title="program.ts" {4,8-11,13-15}
-    import { Effect } from "effect";
-    import { Address, Call, Erc20 } from "@ethect/core";
+<Anatomy />
 
-    const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-    const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+</Section>
 
-    // two reads, one request, one block
-    export const holding = Call.all({
-      symbol: usdc.symbol(), // string
-      balance: usdc.balanceOf(OWNER), // bigint
-    }).pipe(
-      // the node is down: a value, not an exception
-      Effect.catchReason("TransportError", "Unreachable", () =>
-        Effect.succeed({ symbol: "?", balance: 0n }),
-      ),
-    );
-    ```
-  </TabItem>
-  <TabItem label="main.ts">
-    ```ts title="main.ts"
-    import { Effect } from "effect";
-    import { FetchHttpClient } from "effect/http";
-    import { Transport } from "@ethect/core";
-    import { holding } from "./program";
+<Section eyebrow="see it run" title="Four programs, on one clock">
 
-    const result = await holding.pipe(
-      Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
-      Effect.provide(FetchHttpClient.layer),
-      Effect.runPromise,
-    );
-    // { symbol: "USDC", balance: 42191050n }
-    ```
-  </TabItem>
-</Tabs>
+Each lane is a request: to your node, or to the signer. What a lane gives back is a value, or a
+failure with a tag.
 
-The program names no URL and no connection. Swap `Transport.http` for a WebSocket, an IPC
-socket or a wallet, and it runs unchanged. To send a transaction, it also takes a signer: a
-key in a script, a wallet in a browser.
+<Runs />
 
-## What it holds
+</Section>
 
-| Part | Import from |
-| --- | --- |
-| [Contracts](/guides/contracts/), [reads](/guides/reading/), [transactions](/guides/transactions/), [events](/guides/events/) | `@ethect/core` |
-| [Wallets](/guides/wallet-selection/), and [signers](/reference/signer/) for a key or a wallet | `@ethect/core` |
-| [Transports](/guides/transports/), [errors](/guides/errors/), [primitives](/reference/primitives/address/) | `@ethect/core` |
-| [ENS names](/guides/names/) | `@ethect/core/ens` |
-| [The JSON-RPC layer](/rpc/): 161 methods and 5 subscription kinds, typed | `@ethect/core/rpc` |
-| [Test tools](/guides/testing/) | `@ethect/core/testing` |
+<Section eyebrow="coming from viem" title="The same read, with the failure in the type">
 
-The main APIs are built on the JSON-RPC layer, and both are there to call.
-[Why ethect](/getting-started/why-ethect/#what-it-does-not-have) lists what is missing: a
-React package, WalletConnect, unit helpers.
+Each viem function has a counterpart. What changes is where the node is chosen, and what you
+know about a failure before it happens. [Coming from viem](/getting-started/coming-from-viem/)
+maps them all.
 
-<CardGrid>
-  <LinkCard
-    title="Quick start"
-    href="/getting-started/quick-start/"
-    description="A read and a send against a local node."
-  />
-  <LinkCard
-    title="Coming from viem"
-    href="/getting-started/coming-from-viem/"
-    description="Each function you know, and its counterpart."
-  />
-  <LinkCard
-    title="Read and write a contract"
-    href="/guides/contracts/"
-    description="An ERC-20 from four signatures: a read, then a transfer."
-  />
-  <LinkCard
-    title="Send transactions"
-    href="/guides/transactions/"
-    description="What comes back, every failure, and what to do about it."
-  />
-  <LinkCard
-    title="Let the user pick a wallet"
-    href="/guides/wallet-selection/"
-    description="A picker in React: list, click, connected."
-  />
-  <LinkCard
-    title="Errors"
-    href="/guides/errors/"
-    description="Every failure is a value, caught by its tag."
-  />
-  <LinkCard
-    title="Testing"
-    href="/guides/testing/"
-    description="A fresh anvil per test, and a wallet whose user is the test."
-  />
-  <LinkCard
-    title="JSON-RPC layer"
-    href="/rpc/"
-    description="Every method, with its JSON-RPC name, params and result."
-  />
-</CardGrid>
+<Compare>
+
+```ts title="viem.ts" collapse={1-6} wrap
+import { createPublicClient, erc20Abi, http } from "viem";
+import { mainnet } from "viem/chains";
+
+declare const url: string;
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const OWNER = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+
+const client = createPublicClient({
+  chain: mainnet,
+  transport: http(url),
+  batch: { multicall: true },
+});
+
+const usdc = { address: USDC, abi: erc20Abi } as const;
+
+try {
+  const [symbol, balance] = await Promise.all([
+    client.readContract({ ...usdc, functionName: "symbol" }),
+    client.readContract({ ...usdc, functionName: "balanceOf", args: [OWNER] }),
+  ]);
+} catch (error) {
+  // error: unknown
+}
+```
+
+- The node is chosen where the client is made
+- A failure is thrown, and typed `unknown`
+- Batching is an option of the client
+
+```ts title="ethect.ts" collapse={1-5} wrap
+import { Effect } from "effect";
+import { Address, Call, Erc20 } from "@ethect/core";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const usdc = Erc20.at(USDC);
+
+export const holding = Call.all({
+  symbol: usdc.symbol(),
+  balance: usdc.balanceOf(OWNER),
+}).pipe(
+  // the node is down: a value, not an exception
+  Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.succeed({ symbol: "?", balance: 0n }),
+  ),
+);
+```
+
+- The node is a `Layer`, provided where it runs
+- Each failure is in the type, caught by its tag
+- Reads issued together merge by themselves
+
+</Compare>
+
+</Section>
+
+<Section eyebrow="in the box" title="Four entry points, two dependencies">
+
+`@noble/curves` for the secp256k1 signatures and `@noble/hashes` for keccak-256. `effect` is its
+one peer dependency. Nothing else is installed with it.
+
+<Entries />
+
+</Section>
+
+<Section eyebrow="status" title="Alpha, and tested against real nodes">
+
+Versions are published under the `alpha` tag of npm, and the API can still change from one to
+the next. [Why ethect](/getting-started/why-ethect/#what-it-does-not-have) has the whole list of
+what is missing.
+
+<Status />
+
+</Section>
+
+<Closing />
+
+<LandingFooter />

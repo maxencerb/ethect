@@ -25,16 +25,31 @@
   --ethect-text-2: oklch(0.72 0 0);
   --ethect-text-3: oklch(0.56 0 0);
 
-  /* Accent: a warm sand. */
-  --ethect-accent: oklch(0.84 0.105 72);
-  --ethect-accent-soft: oklch(0.84 0.105 72 / 0.12);
-  --ethect-accent-contrast: oklch(0.2 0.02 72);
+  /* Accent: lilac, the one hue. Links, the primary button, the focus ring, the mark, the wallet. */
+  --ethect-accent: oklch(0.8 0.1 300);
+  --ethect-accent-soft: oklch(0.8 0.1 300 / 0.12);
+  --ethect-accent-contrast: oklch(0.2 0.03 300);
 
   /* Semantic colours (callouts, badges). */
   --ethect-ok: oklch(0.8 0.14 155);
   --ethect-warn: oklch(0.83 0.13 85);
   --ethect-danger: oklch(0.72 0.17 25);
   --ethect-info: oklch(0.78 0.1 240);
+
+  /* Who is asked, in diagrams, request lists and the landing page's lanes. */
+  --ethect-node: var(--ethect-info);
+  --ethect-wallet: var(--ethect-accent);
+
+  /* The hero and the landing page's closing band: their own ground, a vertical gradient. */
+  --ethect-hero-ground: #040404;
+  --ethect-hero-ground-top: #141414;
+  --ethect-hero-ink: oklch(0.96 0 0);
+  --ethect-hero-ink-soft: oklch(0.8 0 0);
+  --ethect-hero-ink-mute: oklch(0.64 0 0);
+  --ethect-hero-border: oklch(1 0 0 / 0.1);
+  --ethect-hero-chip: oklch(1 0 0 / 0.06);
+  --ethect-hero-chip-on: oklch(1 0 0 / 0.14);
+  --ethect-hero-field: oklch(0.21 0 0);
 
   --ethect-radius-sm: 4px;
   --ethect-radius-md: 6px;
@@ -44,6 +59,13 @@
   /* Floating layers (search dialog, mobile table of contents). */
   --ethect-backdrop: oklch(0.12 0 0 / 0.5);
   --ethect-shadow-float: 0 16px 48px oklch(0 0 0 / 0.45), 0 2px 6px oklch(0 0 0 / 0.3);
+
+  /* Layout and motion. Hover changes colour over `fast`; an arrow nudges over `move`. */
+  --ethect-landing-width: 72rem;
+  --ethect-duration-fast: 120ms;
+  --ethect-duration-move: 160ms;
+  --ethect-duration-enter: 1.2s;
+  --ethect-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root[data-theme="light"] {
@@ -59,14 +81,24 @@
   --ethect-text-2: oklch(0.549 0 0);
   --ethect-text-3: oklch(0.68 0 0);
 
-  --ethect-accent: oklch(0.53 0.13 55);
-  --ethect-accent-soft: oklch(0.53 0.13 55 / 0.1);
+  --ethect-accent: oklch(0.52 0.16 300);
+  --ethect-accent-soft: oklch(0.52 0.16 300 / 0.1);
   --ethect-accent-contrast: oklch(1 0 0);
 
   --ethect-ok: oklch(0.52 0.14 155);
   --ethect-warn: oklch(0.52 0.12 75);
   --ethect-danger: oklch(0.55 0.2 25);
   --ethect-info: oklch(0.52 0.13 245);
+
+  --ethect-hero-ground: oklch(0.965 0 0);
+  --ethect-hero-ground-top: oklch(1 0 0);
+  --ethect-hero-ink: oklch(0.2 0 0);
+  --ethect-hero-ink-soft: oklch(0.38 0 0);
+  --ethect-hero-ink-mute: oklch(0.5 0 0);
+  --ethect-hero-border: oklch(0.925 0 0);
+  --ethect-hero-chip: oklch(0 0 0 / 0.05);
+  --ethect-hero-chip-on: oklch(0 0 0 / 0.1);
+  --ethect-hero-field: oklch(1 0 0);
 
   --ethect-backdrop: oklch(0.3 0 0 / 0.35);
   --ethect-shadow-float: 0 16px 48px oklch(0 0 0 / 0.12), 0 2px 6px oklch(0 0 0 / 0.06);
