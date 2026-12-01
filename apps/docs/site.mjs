@@ -4,7 +4,7 @@
 
 /**
  * Where the site is served. Its hostname is also the one in the `routes` entry of
- * `wrangler.jsonc`, which stays commented out until the custom domain is set up.
+ * `wrangler.jsonc`.
  */
 export const SITE_URL = "https://ethect.dev";
 

@@ -75,7 +75,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
-| `wrangler.jsonc`            | the Cloudflare Workers static-assets deployment (`bun run deploy`); no route is declared yet |
+| `wrangler.jsonc`            | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
 
 The hero carries no artwork and the wordmark is text: the project has no logo yet.
 `src/components/Hero.astro` has an empty `.backdrop` layer where a drawing would go.
