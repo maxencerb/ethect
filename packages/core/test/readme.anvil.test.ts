@@ -3,9 +3,11 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Address, Quantity, Transport } from "../src/index.ts";
+import { Abi, Address, Block, Call, Ev, Quantity, Signer, Transport, Tx } from "../src/index.ts";
 import { Eth, Method } from "../src/rpc.ts";
 import { AnvilNode, MockProvider } from "../src/testing.ts";
+import { alice, keyOf } from "./signer/local/kit.ts";
+import { setup } from "./tx/kit.ts";
 
 // The examples of the README, run as written against a real node. Only the
 // URLs differ: here they come from the anvil started for the test.
@@ -17,7 +19,84 @@ const withAnvil = <A, E>(
 
 const account = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 
-it.live("quick start, over HTTP", () =>
+/** The layer of the README's quick start: anvil's first key in place of the one of the environment. */
+const local = (httpUrl: string) =>
+  Layer.merge(Signer.privateKey(keyOf(alice)), Transport.http(httpUrl)).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
+
+/** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
+const quickly = Effect.provideService(Block.Interval, "10 millis");
+
+it.live("quick start: three values in one read, then one ether sent", () =>
+  withAnvil(({ httpUrl }) => {
+    const program = Effect.gen(function* () {
+      const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+      // Three values, read together at one block.
+      const before = yield* Call.all({
+        chainId: Call.chainId,
+        block: Call.blockNumber,
+        balance: Call.balance(to),
+      });
+      // One ether: signed with the key, sent, and waited for until it is in a block.
+      const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
+      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(to) };
+    });
+
+    return program.pipe(
+      Effect.provide(local(httpUrl)),
+      quickly,
+      Effect.tap((result) =>
+        Effect.sync(() =>
+          assert.deepStrictEqual(result, {
+            chainId: 31337,
+            block: 0n,
+            balance: 10n ** 22n,
+            minedIn: 1n,
+            after: 10n ** 22n + 10n ** 18n,
+          }),
+        ),
+      ),
+    );
+  }),
+);
+
+it.live("a contract: a balance is read, half of it is sent, too much fails with its error", () =>
+  withAnvil(({ httpUrl }) => {
+    const Erc20 = Abi.parse([
+      "function balanceOf(address owner) view returns (uint256)",
+      "function transfer(address to, uint256 amount) returns (bool)",
+      "event Transfer(address indexed from, address indexed to, uint256 value)",
+      "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+    ]);
+
+    const sendHalf = (address: Address.Address, to: Address.Address) =>
+      Effect.gen(function* () {
+        const token = Erc20.at(address);
+        // A read: the call is the effect of reading it.
+        const balance = yield* token.balanceOf(yield* Signer.address);
+        // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
+        const receipt = yield* Tx.send(token.transfer(to, balance / 2n));
+        // The logs of the receipt, decoded with the event of the contract.
+        const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
+        return transfer?.value;
+      }).pipe(
+        // The token reverted with its own error: typed, with its fields.
+        Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
+          Effect.succeed(reason.balance),
+        ),
+      );
+
+    return Effect.gen(function* () {
+      // the fixture token, of which the first account holds a thousand
+      const { bob, token } = yield* setup;
+      assert.strictEqual(yield* sendHalf(token.name().to!, bob), 500n);
+      assert.strictEqual(yield* token.balanceOf(bob), 500n);
+    }).pipe(Effect.provide(local(httpUrl)), quickly);
+  }),
+);
+
+it.live("the JSON-RPC layer, over HTTP", () =>
   withAnvil(({ httpUrl }) => {
     const program = Effect.gen(function* () {
       const address = yield* Address.make(account);

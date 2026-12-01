@@ -100,8 +100,9 @@ const accounts = await Wallet.requestAccounts().pipe(
 );
 ```
 
-The provider is the connection, so this transport needs no platform layer. The
-[Wallets guide](/guides/wallets/) covers connecting, switching chains and events.
+The provider is the connection, so this transport needs no platform layer.
+[Let the user pick a wallet](/guides/wallet-selection/) is how an app connects and signs.
+[Talk to a wallet directly](/guides/wallets/) is the low-level way, over this transport.
 
 ## The program does not change
 
@@ -190,7 +191,8 @@ A timeout interrupts the call: over HTTP the request is aborted.
 
 ## Next steps
 
-- [The JSON-RPC layer](/rpc/): what to run over the transport today, starting with
+- [Read and write a contract](/guides/contracts/): what most programs run over a transport.
+- [The JSON-RPC layer](/rpc/): one request at a time, starting with
   [Calling methods](/rpc/guides/calling-methods/).
 - [Batching](/rpc/guides/batching/): several calls in one HTTP request.
 - [Connection lifecycle](/concepts/connection-lifecycle/): what a socket transport does when

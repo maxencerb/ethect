@@ -34,8 +34,8 @@ const program = Effect.gen(function* () {
 }).pipe(Effect.provide(Team));
 ```
 
-Everything that takes a sender routes by it: `from` in [`Tx.send`](/reference/tx/) and in the
-functions that sign, the account of a [`Tx.Step`](/reference/tx/), the account of
+Everything that takes a sender routes by it: `from` in [`Tx.send`](/reference/tx/send/) and in the
+functions that sign, the account of a [`Tx.Step`](/reference/tx/plan/#txstep), the account of
 [`Signer.capabilities`](/reference/signer/accounts/#capabilities).
 
 ### A wallet and a key
@@ -83,7 +83,7 @@ of them hold.
 - **A signer that cannot say what it holds is passed over** when another holds the sender. A
   wallet that is not connected does not stop a key from signing. When nobody else holds the
   sender, the failure is that signer's own.
-- **A handle goes back to the signer of its account.** [`Tx.wait`](/reference/tx/) asks the
+- **A handle goes back to the signer of its account.** [`Tx.wait`](/reference/tx/wait/) asks the
   signer that gave it.
 - **Each signer keeps its own way with nonces.** Signers of the same account on the same
   transport share one [counter](/reference/signer/nonces/#behavior).
