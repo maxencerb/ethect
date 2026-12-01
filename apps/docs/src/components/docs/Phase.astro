@@ -1,16 +1,18 @@
 ---
-// The rows of one call, or of one case, in a `<Requests>` list. `when` is what starts them:
-// a call written between backticks, a case in plain words, or both.
+// The rows of one call, or of one situation, in a `<Requests>` list. `when` is what starts them:
+// a call written between backticks, a situation in plain words, or both. `apart` is for rows
+// that are not a sequence, one per kind or one per value: no rail is drawn between them.
 import { inline } from './inline.ts';
 
 interface Props {
   when: string;
+  apart?: boolean;
 }
 
-const { when } = Astro.props;
+const { when, apart = false } = Astro.props;
 ---
 
-<li class="ethect-rq-phase">
+<li class:list={['ethect-rq-phase', { 'is-apart': apart }]}>
   <p class="ethect-rq-when" set:html={inline(when)} />
   <ol><slot /></ol>
 </li>

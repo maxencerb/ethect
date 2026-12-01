@@ -11,7 +11,9 @@
 // The components of the docs have rules of their own, so that nothing a page says is lost:
 //   - `<Files>`: the wrapper goes, and every fence stays, with the title that names its file;
 //   - `<Requests>`, `<Phase>`, `<Request>`: a list, one item per request, with who is asked,
-//     the method, what for and how often;
+//     the method, what for, how often, and what it ends with;
+//   - `<Case>`: an item set in under the row it hangs from, with its condition, and what it
+//     holds set in under it;
 //   - a diagram: its caption, which states the whole mechanism (`diagrams/captions.ts`).
 
 import { captions } from "../components/diagrams/captions.ts";
@@ -58,11 +60,20 @@ function requestHead(attrs: Record<string, string>): string {
   return `- **${who}**${attrs.method ? ` \`${attrs.method}\`` : ""}`;
 }
 
-/** A `<Request>` as one list item: its head, then what it is for and how often it is sent. */
+/** What a row or a case ends with: ` → what it gives`, ` → fails: the failure`. */
+function outcome(attrs: Record<string, string>): string {
+  const gives = attrs.gives ? ` → ${attrs.gives}` : "";
+  return attrs.fails ? `${gives} → fails: ${attrs.fails}` : gives;
+}
+
+/** A `<Request>` as one list item: its head, what it is for, how often, what it ends with. */
 function requestItem(attrs: Record<string, string>, text: string): string {
   const said = [text, attrs.repeat ?? ""].filter((part) => part !== "").join(", ");
-  return `${requestHead(attrs)}${said === "" ? "" : `: ${said}`}`;
+  return `${requestHead(attrs)}${said === "" ? "" : `: ${said}`}${outcome(attrs)}`;
 }
+
+/** How far a `<Case>` is set in from the rows around it, and its content from itself. */
+const CASE_INDENT = "  ";
 
 const isDiagram = (name: string): name is keyof typeof captions => Object.hasOwn(captions, name);
 
@@ -215,6 +226,16 @@ function soleTag(line: string): Tag | undefined {
   return tag && tag.end === trimmed.length ? tag : undefined;
 }
 
+/** `<Case when="…">what it says</Case>` on one line: its attributes, and what it says. */
+function oneLineCase(line: string): { attrs: Record<string, string>; text: string } | undefined {
+  const trimmed = line.trim();
+  const close = "</Case>";
+  if (!trimmed.startsWith("<Case") || !trimmed.endsWith(close)) return undefined;
+  const tag = readTag(trimmed, 0);
+  if (!tag || tag.name !== "Case" || tag.closing || tag.selfClosing) return undefined;
+  return { attrs: tag.attrs, text: trimmed.slice(tag.end, -close.length).trim() };
+}
+
 /** Groups lines into block containers: component tags alone on a line, and `:::` asides. */
 function parseBlocks(lines: string[]): Node[] {
   const root: Container = { kind: "jsx", name: "", attrs: {}, indent: 0, children: [] };
@@ -237,7 +258,11 @@ function parseBlocks(lines: string[]): Node[] {
       continue;
     }
     const tag = soleTag(line);
-    if (!tag) {
+    const said = tag ? undefined : oneLineCase(line);
+    if (said) {
+      const text = " ".repeat(indent) + said.text;
+      open({ kind: "jsx", name: "Case", attrs: said.attrs, indent, children: [text] }, false);
+    } else if (!tag) {
       top().children.push(line);
     } else if (tag.closing) {
       // A stray closing tag is dropped: it only pops when it matches an open container.
@@ -324,6 +349,27 @@ function renderContainer(node: Container, fences: Fence[]): string[] {
     case "Request":
       // Written over several lines, or with nothing between its tags.
       return [pad + requestItem(attrs, body.join(" ").replace(/\s+/g, " ").trim())];
+    case "Case": {
+      // An item under the row before it. What it holds is either what it says, on its line,
+      // or rows and cases, which are items under it. What it ends with comes last, as on the
+      // page.
+      const held = trimBlankEdges(body);
+      const when = attrs.when ?? "";
+      const colon = /[?:.]$/.test(when) ? "" : ":";
+      const head = `${pad}${CASE_INDENT}- ${when}`;
+      // A row is a tag still to resolve, or an item already written.
+      if (held.every((line) => !/^\s*(<[A-Z]|- )/.test(line))) {
+        const text = held.map((line) => line.trim()).join(" ");
+        return [`${head}${text === "" ? "" : `${colon} ${text}`}${outcome(attrs)}`];
+      }
+      const end = outcome(attrs).replace(/^ /, "");
+      const inner = CASE_INDENT.repeat(2);
+      return [
+        `${head}${colon}`,
+        ...held.map((line) => (isBlank(line) ? "" : inner + line)),
+        ...(end === "" ? [] : [`${pad}${inner}- ${end}`]),
+      ];
+    }
     default:
       // A diagram is its caption: the drawing has no text of its own.
       if (isDiagram(name)) return ["", pad + captions[name], ""];
@@ -337,7 +383,7 @@ function resolveInlineTags(text: string): string {
   let out = "";
   let i = 0;
   const hrefs: string[] = [];
-  const repeats: string[] = [];
+  const endings: string[] = [];
   for (;;) {
     const lt = text.indexOf("<", i);
     if (lt === -1) break;
@@ -351,13 +397,12 @@ function resolveInlineTags(text: string): string {
     i = tag.end;
     if (tag.name === "Badge") out += tag.attrs.text ?? "";
     else if (tag.name === "Request") {
-      // A request on one line: its head where it opens, how often it is sent where it closes.
-      if (tag.closing) {
-        const repeat = repeats.pop() ?? "";
-        out += repeat === "" ? "" : `, ${repeat}`;
-      } else {
+      // A request on one line: its head where it opens. How often it is sent and what it ends
+      // with come where it closes.
+      if (tag.closing) out += endings.pop() ?? "";
+      else {
         out += `${requestHead(tag.attrs)}: `;
-        repeats.push(tag.attrs.repeat ?? "");
+        endings.push((tag.attrs.repeat ? `, ${tag.attrs.repeat}` : "") + outcome(tag.attrs));
       }
     } else if (isDiagram(tag.name)) out += captions[tag.name];
     else if (tag.name === "LinkButton" || tag.name === "LinkCard") {
