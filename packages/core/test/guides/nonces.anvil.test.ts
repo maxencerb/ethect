@@ -1,0 +1,195 @@
+import { assert } from "@effect/vitest";
+import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Call, Signer, Transport, Tx } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { AnvilNode } from "../../src/testing.ts";
+import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
+import { alice, Alice, keyOf } from "../signer/local/kit.ts";
+import { quickly } from "../tx/kit.ts";
+
+// The programs of `guides/nonces`, run as the page has them. Only the node and the key differ:
+// the node is the anvil of the test, and the key is the one anvil publishes for its first account.
+
+/** The second account of the node: where the transfers go. */
+const recipient = Effect.map(Eth.accounts(), ([, bob]) => bob!);
+
+/** The nonces the receipts' transactions carry, lowest first. */
+const noncesOf = (receipts: ReadonlyArray<{ readonly transactionHash: `0x${string}` }>) =>
+  Effect.map(
+    Effect.forEach(receipts, (receipt) => Eth.getTransactionByHash(receipt.transactionHash)),
+    (sent) => sent.map((transaction) => transaction!.nonce).sort((a, b) => a - b),
+  );
+
+const inARow = (first: number, length: number) =>
+  Array.from({ length }, (_, index) => first + index);
+
+anvil("guides/nonces", (it) => {
+  it.effect("twenty transfers at once, from one key: twenty nonces in a row", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      const requests = Counting.make();
+      const program = Effect.gen(function* () {
+        // Twenty transfers, all at once.
+        const receipts = yield* Effect.forEach(
+          Array.from({ length: 20 }, () => Call.make({ to, value: 10n ** 15n })),
+          (transfer) => Tx.send(transfer),
+          { concurrency: 20 },
+        );
+        return receipts.map((receipt) => receipt.transactionHash);
+      });
+      const before = yield* Eth.getBalance(to, "latest");
+      const hashes = yield* program.pipe(requests.provide);
+      assert.strictEqual(hashes.length, 20);
+      assert.strictEqual(yield* Eth.getBalance(to, "latest"), before + 20n * 10n ** 15n);
+      assert.deepStrictEqual(
+        yield* noncesOf(hashes.map((transactionHash) => ({ transactionHash }))),
+        inARow(0, 20),
+      );
+      // Under the hood: the account's count is read once, and each transfer is sent once.
+      assert.strictEqual(requests.count("eth_getTransactionCount"), 1);
+      assert.strictEqual(requests.count("eth_sendRawTransaction"), 20);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("pipelined: sixteen on their way at once, and still twenty nonces in a row", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      const Bot = Signer.privateKey(keyOf(alice), {
+        nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+      });
+      const receipts = yield* Effect.forEach(
+        Array.from({ length: 20 }, () => Call.make({ to, value: 1n })),
+        (transfer) => Tx.send(transfer),
+        { concurrency: 20 },
+      ).pipe(Effect.provide(Bot));
+      assert.deepStrictEqual(yield* noncesOf(receipts), inARow(0, 20));
+    }).pipe(quickly),
+  );
+
+  it.effect("a refused transfer gives its nonce back: the next one takes it", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      // More ether than the account has: the node refuses the transaction.
+      const tooMuch = Call.make({ to, value: 10n ** 30n });
+      const refused = yield* Effect.flip(Tx.submit(tooMuch, { transaction: { gas: 21_000n } }));
+      assert.strictEqual(refused._tag, "RpcError");
+      const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+      assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a stuck transaction: sent again at its nonce with more fees, or cancelled", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      const me = alice.address;
+
+      /** What a transaction was sent with: enough to send another one in its place. */
+      interface Sent {
+        readonly nonce: number;
+        readonly gas: bigint;
+        readonly maxFeePerGas: bigint;
+        readonly maxPriorityFeePerGas: bigint;
+      }
+
+      /** The same call at the same nonce, with twice the fees: it takes the place of the first. */
+      const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
+        Tx.submit(call, {
+          transaction: {
+            nonce: sent.nonce,
+            gas: sent.gas, // set it with the nonce: see below
+            maxFeePerGas: sent.maxFeePerGas * 2n,
+            maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
+          },
+        });
+
+      /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
+      const cancel = (me: Address.Address, sent: Sent) =>
+        bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
+
+      yield* Chain.automine(false);
+      const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
+      const transfer = Call.make({ to, value: 1n });
+
+      // The first transfer is stuck, and is sent again.
+      const first = yield* Tx.submit(transfer, { transaction: fees });
+      assert.strictEqual(first._tag, "Transactions");
+      const [nonce] = (first as Tx.Transactions).nonces!;
+      const stuck: Sent = { nonce: nonce!, ...fees };
+      const again = yield* bump(transfer, stuck);
+
+      // The second is stuck too, and is cancelled.
+      const second = yield* Tx.submit(transfer, { transaction: fees });
+      const [next] = (second as Tx.Transactions).nonces!;
+      assert.strictEqual(next, nonce! + 1);
+      const cancelled = yield* cancel(me, { nonce: next!, ...fees });
+
+      const waits = yield* Effect.forkChild(
+        Effect.all([Effect.flip(Tx.wait(first)), Effect.flip(Tx.wait(second))], {
+          concurrency: "unbounded",
+        }),
+      );
+      const balance = yield* Eth.getBalance(to, "latest");
+      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
+      const [bumped] = yield* Tx.wait(again);
+      const [nothing] = yield* Tx.wait(cancelled);
+      // one transfer went through, not two
+      assert.strictEqual(yield* Eth.getBalance(to, "latest"), balance + 1n);
+      // a wait on what was replaced fails, and names what took its place
+      const [dropped, gone] = yield* Fiber.join(waits);
+      assert.strictEqual(dropped._tag, "TxDropped");
+      assert.strictEqual((dropped as Tx.Dropped).replacedBy, bumped!.transactionHash);
+      assert.strictEqual((gone as Tx.Dropped).replacedBy, nothing!.transactionHash);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("two processes on one key: both take the same nonce, and the node keeps one", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      const node = yield* AnvilNode.AnvilNode;
+      // A process has a transport of its own, and so a counter of its own for the account.
+      const other = yield* Layer.build(
+        Transport.http(node.httpUrl).pipe(Layer.provide(FetchHttpClient.layer)),
+      );
+      yield* Chain.automine(false);
+      // Both have their nonce before either transaction reaches the node, as two processes
+      // that start together do: the bytes are held until both are signed.
+      const signed = yield* Deferred.make<void>();
+      let held = 0;
+      const together = Effect.provideService(Tx.Broadcast, {
+        send: (raw) =>
+          Effect.sync(() => ++held === 2 && Deferred.doneUnsafe(signed, Exit.void)).pipe(
+            Effect.andThen(Deferred.await(signed)),
+            Effect.andThen(Eth.sendRawTransaction(raw)),
+            Effect.catchTag("CodecError", Effect.die),
+          ),
+      });
+      const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
+      const outcomes = yield* Effect.all(
+        [
+          Effect.result(Tx.submit(Call.make({ to, value: 1n }), { transaction: fees })),
+          Effect.result(
+            Tx.submit(Call.make({ to, value: 2n }), { transaction: fees }).pipe(
+              Effect.provide(other),
+            ),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(together);
+      const sent = outcomes.filter(Result.isSuccess).map(({ success }) => success);
+      const refused = outcomes.filter(Result.isFailure).map(({ failure }) => failure);
+      // one went through at nonce 0, and the node refused the other as a replacement of it
+      assert.deepStrictEqual(
+        sent.map((pending) => (pending as Tx.Transactions).nonces),
+        [[0]],
+      );
+      assert.deepStrictEqual(
+        refused.map((error) => error._tag),
+        ["RpcError"],
+      );
+      assert.match(refused[0]!.message, /underpriced/);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});

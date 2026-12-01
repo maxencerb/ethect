@@ -1,285 +1,194 @@
 ---
 title: Testing
-description: Test a program against a real local node with AnvilNode, or against a wallet double with MockProvider. Each test gets its own chain, and nothing is left behind.
+description: Test a send against a real local node, with a wallet whose user is the test. A fresh anvil per test, a contract of your own on it, and a reorg when you want one.
 ---
 
-`@ethect/core/testing` has two tools: `AnvilNode` starts a real local node for a test, and
-`MockProvider` is a wallet or node double that answers from typed handlers.
+Test a payment as a user would make it: once approved in the wallet, once refused. The node
+is a real one, started for the test.
 
-| You want to test | Use |
-| --- | --- |
-| reads, transactions, logs, subscriptions | [`AnvilNode`](#against-a-real-node) |
-| a wallet prompt, a refusal, an answer of a precise shape | [`MockProvider`](#against-a-wallet-double) |
+```ts title="pay.test.ts" {10-14,25,34}
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
-The examples use [Vitest](https://vitest.dev) with `@effect/vitest`, which runs a test that is
-an `Effect`. Any runner works: an `Effect` becomes a promise with `Effect.runPromise`.
+// What is tested: a payment. It names no wallet and no node.
+const pay = (to: Address.Address) =>
+  Tx.send(Call.make({ to, value: 1n })).pipe(
+    Effect.as("paid" as const),
+    Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)),
+  );
+
+// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+const Http = Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)));
+const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })("a payment", (it) => {
+  it.effect("is sent when the user approves", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      const wallet = yield* TestWallet.make({ accounts: [alice!] });
+      const outcome = yield* pay(bob!).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+      assert.strictEqual(outcome, "paid");
+      assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n + 1n);
+    }),
+  );
+  it.effect("is not sent when the user refuses", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+      const outcome = yield* pay(bob!).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+      assert.strictEqual(outcome, "refused");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
+    }),
+  );
+});
+```
 
 ```sh
 bun add -d vitest @effect/vitest @effect/platform-node
 ```
 
-`AnvilNode` needs [Foundry](https://getfoundry.sh) installed, on your machine and in CI.
+- **`pay` is ordinary code.** The layers decide where it runs: `Chain` gives it a node, and
+  `Signer.wallet(wallet.provider)` a wallet, as `window.ethereum` would be in a browser.
+- **`@effect/vitest`** makes [Vitest](https://vitest.dev) run a test that is an `Effect`.
+  `layer(Chain)` gives every test of the block what `Chain` provides.
+- **`AnvilNode` needs [Foundry](https://getfoundry.sh)** installed, on your machine and in CI.
 
-## Against a real node
+## A node per test
 
-```ts title="balances.test.ts" {10-14,16}
-import { NodeServices } from "@effect/platform-node";
-import { assert, layer } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Transport } from "@ethect/core";
-import { Anvil, Eth } from "@ethect/core/rpc";
-import { AnvilNode } from "@ethect/core/testing";
+`AnvilNode.layer()` starts anvil on a port the OS assigns, and stops it when the layer is
+released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
 
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)),
-).pipe(Layer.provide(FetchHttpClient.layer));
-const Chain = Layer.provideMerge(Http, Node);
+| Option of `layer(…)` | Does |
+| --- | --- |
+| `buildPerTest: true` | builds the layer once per test: each has its own anvil and its own chain. Tests cannot affect each other, and run together |
+| left out | builds it once: the tests of the block share the chain, and their order matters |
+| `excludeTestServices: true` | keeps the real clock. A node is a real process: under a test clock its answers never arrive |
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("balances", (it) => {
-  it.effect("starts with a funded account", () =>
-    Effect.gen(function* () {
-      const [account] = yield* Eth.accounts();
-      const balance = yield* Eth.getBalance(account!, "latest");
-      assert.strictEqual(balance, 10_000n * 10n ** 18n);
-    }),
-  );
-
-  it.effect("sets a balance", () =>
-    Effect.gen(function* () {
-      const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-      yield* Anvil.setBalance(address, 5n);
-      assert.strictEqual(yield* Eth.getBalance(address, "latest"), 5n);
-    }),
-  );
-});
-```
-
-The program under test is ordinary ethect code. The layer decides where it runs.
-
-- **`AnvilNode.layer()`** starts anvil on a port the OS assigns and stops it when the layer is
-  released. Its service says where the node listens: `httpUrl`, `wsUrl`, `ipcPath`.
-- **`Layer.unwrap`** builds the transport from that URL, which is only known once the node is
-  up.
-- **`buildPerTest: true`** builds the layer once per test. Each test has its own anvil, port
-  and chain, so tests cannot affect each other and can run concurrently.
-- **`excludeTestServices: true`** keeps the real clock. A node is a real process: a test clock
-  would never let its answers arrive.
-
-## One node per test, or one per file
-
-Without `buildPerTest`, the layer is built once and the tests of the block share the chain.
-
-```ts {15,24}
-import { NodeServices } from "@effect/platform-node";
-import { assert, layer } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { AnvilNode } from "@ethect/core/testing";
-
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)),
-).pipe(Layer.provide(FetchHttpClient.layer));
-const Chain = Layer.provideMerge(Http, Node);
-
-layer(Chain, { excludeTestServices: true })("a shared chain", (it) => {
-  it.effect("sends a transaction", () =>
-    Effect.gen(function* () {
-      const [from, to] = yield* Eth.accounts();
-      yield* Eth.sendTransactionSync({ from: from!, to: to!, value: 1n });
-      assert.strictEqual(yield* Eth.blockNumber(), 1n);
-    }),
-  );
-
-  it.effect("sees what the test before it did", () =>
-    Effect.gen(function* () {
-      assert.strictEqual(yield* Eth.blockNumber(), 1n);
-    }),
-  );
-});
-```
-
-| | A node per test | A shared node |
-| --- | --- | --- |
-| Isolation | complete | tests see each other's state |
-| Order of tests | does not matter | matters |
-| Concurrency | safe | not safe |
-
-Prefer a node per test. Starting one is fast enough to do it every time.
-
-## Stage the chain
-
-The [`Anvil`](/rpc/anvil/) namespace sets up the state a test needs.
-
-```ts {8-10,12-14}
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Anvil, Eth } from "@ethect/core/rpc";
-
-const asWhale = Effect.gen(function* () {
-  const whale = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const [recipient] = yield* Eth.accounts();
-  // fund an account the node has no key for, and send from it
-  yield* Anvil.setBalance(whale, 100n * 10n ** 18n);
-  yield* Anvil.impersonateAccount(whale);
-
-  const transfer = { from: whale, to: recipient!, value: 1n };
-  const receipt = yield* Eth.sendTransactionSync(transfer);
-  return receipt.status; // "success"
-});
-```
+- **A test with no node runs under the test clock**, where time does not pass. A read then
+  waits for ever for others to join it: provide `Call.batching({ window: 0 })`.
+- **Over HTTP, new blocks are asked for every four seconds at first.** A test that mines its
+  own blocks, and waits for a receipt, sets `Block.Interval`:
+  `Effect.provideService(Block.Interval, "10 millis")`.
+- **`Tx.send` waits for its block.** In the JSON-RPC layer, send with
+  `Eth.sendTransactionSync`: anvil answers `eth_sendTransaction` before the block is mined.
+- **Set the state a test needs with the [`Anvil`](/rpc/anvil/) namespace.**
 
 | To | Use |
 | --- | --- |
-| set balances, code, nonces, storage | [`Anvil.setBalance`](/rpc/anvil/state/#setbalance) and the other [state methods](/rpc/anvil/state/) |
-| send from any account | [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount) |
+| set balances, code, storage | [`Anvil.setBalance`](/rpc/anvil/state/#setbalance) and the other [state methods](/rpc/anvil/state/) |
+| send from an account you have no key for | [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount) |
 | mine blocks, or stop mining | [`Anvil.mine`](/rpc/anvil/mining/#mine), [`Anvil.setAutomine`](/rpc/anvil/mining/#setautomine) |
 | move the clock | [`Anvil.increaseTime`](/rpc/anvil/time/#increasetime) |
 | save and restore the chain | [`Anvil.snapshot`](/rpc/anvil/history/#snapshot), [`Anvil.revert`](/rpc/anvil/history/#revert) |
-| start from a fork | `AnvilNode.layer({ args: ["--fork-url", url] })` |
+| start from mainnet | `AnvilNode.layer({ args: ["--fork-url", url] })` |
 
-:::tip[Send with `sendTransactionSync` in tests]
-anvil answers `eth_sendTransaction` before the block is mined, so a read right after can miss
-the transaction. `Eth.sendTransactionSync` returns the receipt, once the transaction is mined.
-:::
+## The user is the test
 
-## Over every transport
+`TestWallet` is a wallet over the node: what it signs and sends really happens there. The
+test says what its user does.
 
-The same node serves HTTP, WebSocket and IPC. Build the transport you want to test from the
-node's service.
-
-```ts {12-14,16-19}
-import { NodeServices } from "@effect/platform-node";
-import { assert, layer } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
-import { Socket } from "effect/socket";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { AnvilNode } from "@ethect/core/testing";
-
-const Node = AnvilNode.layer({ args: ["--block-time", "1"] }).pipe(
-  Layer.provide(NodeServices.layer),
-);
-const WebSocket = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) => Transport.webSocket(node.wsUrl)),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
-
-const Chain = Layer.provideMerge(WebSocket, Node);
-
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("heads", (it) => {
-  it.effect("pushes each new block", () =>
-    Effect.gen(function* () {
-      const heads = yield* Eth.subscribe.newHeads().pipe(
-        Stream.take(2),
-        Stream.runCollect,
-      );
-      assert.strictEqual(heads[1]!.parentHash, heads[0]!.hash);
-    }),
-  );
-});
-```
-
-`--block-time 1` makes anvil mine a block every second, so the subscription has something to
-push.
-
-## Against a wallet double
-
-A test of a wallet flow does not need a browser. `MockProvider` is an EIP-1193 provider whose
-answers you write.
-
-```ts title="send.test.ts" {9-14,26-31}
-import { assert, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { Address, Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { MockProvider } from "@ethect/core/testing";
-
-it.effect("carries on when the user refuses", () =>
-  Effect.gen(function* () {
-    const provider = MockProvider.make([
-      MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
-      MockProvider.handler(Eth.sendTransaction, () =>
-        Effect.fail({ code: 4001, message: "User rejected the request." }),
-      ),
-    ]);
-
-    const sent = yield* Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
-      Effect.as(true),
-      Effect.catchReason("RpcError", "UserRejectedRequest", () =>
-        Effect.succeed(false),
-      ),
-      Effect.provide(Transport.eip1193(provider)),
-    );
-
-    assert.isFalse(sent);
-    // what the program put on the wire
-    assert.deepStrictEqual(provider.requests, [
-      {
-        method: "eth_sendTransaction",
-        params: [{ to: "0x0000000000000000000000000000000000000000", value: "0x1" }],
-      },
-    ]);
-  }),
-);
-```
-
-- **A handler is typed by its method.** It receives decoded arguments and returns a decoded
-  result, or fails with the error object a wallet would answer with.
-- **`provider.requests`** records every call in wire format: the place to assert what your code
-  sent.
-- **A method without a handler** is rejected as `UnsupportedMethod`, so a test fails loudly on
-  a call it did not expect.
-- **An overloaded method takes one handler.** `MockProvider.handler(Eth.getBlockByNumber, …)`
-  answers both forms of the call: see
-  [A method with variants](/reference/testing/mock-provider/#a-method-with-variants).
-
-### Provider events
-
-`provider.emit` drives the event streams of [`Eip1193`](/reference/eip1193/).
-
-```ts {9-13,15-18}
-import { assert, it } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
-import { Eip1193 } from "@ethect/core";
-import { MockProvider } from "@ethect/core/testing";
-
-it.effect("follows a chain change", () =>
-  Effect.gen(function* () {
-    const provider = MockProvider.make([]);
-    const next = yield* Eip1193.chainChanged(provider).pipe(
-      Stream.take(1),
-      Stream.runCollect,
-      Effect.forkChild,
-    );
-    // emit once the stream is listening
-    yield* Effect.repeat(Effect.yieldNow, {
-      until: () => provider.listenerCount("chainChanged") > 0,
-    });
-    provider.emit("chainChanged", "0xa");
-
-    assert.deepStrictEqual(yield* Fiber.join(next), [10]);
-  }),
-);
-```
-
-## What each tool cannot do
-
-| | Cannot |
+| The user | In the test |
 | --- | --- |
-| `AnvilNode` | serve what anvil does not: most `wallet_` methods, and a few `debug_` ones. It needs a POSIX shell, so it does not run on Windows. |
-| `MockProvider` | check that a node accepts your request. It answers what you told it to. |
+| approves, or refuses | `approve: (request) => boolean`. The request is what your app sent: refuse by `method` |
+| changes account, or chain | `wallet.setAccounts([bob])`, `wallet.setChain(1)`: the wallet emits the event a wallet emits |
+| has a wallet that batches, or not | `atomic: "supported"`, `"ready"`, `"unsupported"` or `"none"` |
+| disconnects | `wallet.disconnect` |
 
-The two combine. Use anvil for what the chain does, and the mock for what the user does.
+`wallet.requests` gives every request the wallet received: the place to check what your code
+asked. For what a wallet over a node does not cover:
 
-## Next steps
+| You want | Use |
+| --- | --- |
+| to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
+| the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
+| an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
 
-- [`AnvilNode`](/reference/testing/anvil-node/): options, the service, and what happens when
-  anvil cannot start.
-- [`MockProvider`](/reference/testing/mock-provider/): handlers, raw handlers, events.
-- [`Anvil`](/rpc/anvil/): every method that stages a chain.
-- [Wallets](/guides/wallets/): the flows worth testing with a mock.
+## A contract of your own
+
+A call with no `to` is a deployment. Send the creation code your compiler gives, and the
+receipt has the address.
+
+```ts title="token.ts" {7-8,17-19}
+import { Effect } from "effect";
+import { Abi, type Address, Call, Contract, Fn, type Hex, Tx, type _ } from "@ethect/core";
+import { TestSigner } from "@ethect/core/testing";
+
+/** Deploys a contract from its creation code, and gives its address. */
+export const deploy = (creation: Hex.Hex) =>
+  Effect.map(Tx.send(Call.make({ data: creation })), (receipt) => receipt.contractAddress!);
+
+export const Token = Contract.make({
+  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  mint: Fn.nonpayable<[to: _, amount: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
+});
+
+/** In a test: a token of its own on the test's chain, with five units for `owner`. */
+export const staged = (creation: Hex.Hex, owner: Address.Address) =>
+  Effect.gen(function* () {
+    const token = Token.at(yield* deploy(creation));
+    yield* Tx.send(token.mint(owner, 5n));
+    return token; // `yield* token.balanceOf(owner)` is 5n
+  }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
+```
+
+- **The creation code comes from your build.** With Foundry, `forge inspect Token bytecode`
+  prints it.
+- **`TestSigner` sends from the accounts of the node**: no wallet and no key. Use it for what
+  a test sets up, and `TestWallet` for what its user does.
+- **Each test deploys what it needs.** With a node per test, there is nothing to clean up.
+
+## A reorg in a test
+
+A reorg replaces the last blocks of the chain by others. On anvil: roll the chain back, and
+mine other blocks.
+
+```ts title="reorg.ts" {6-9}
+import { Effect } from "effect";
+import { Anvil, Eth } from "@ethect/core/rpc";
+
+/** Replaces the last `depth` blocks by empty ones: what they held is gone. */
+export const reorg = (depth: number) =>
+  Effect.gen(function* () {
+    const head = yield* Eth.getBlockByNumber("latest", false);
+    yield* Anvil.rollback(depth);
+    // The same parent, time and transactions give the same block again: move the clock.
+    yield* Anvil.setNextBlockTimestamp(head!.timestamp + 1n);
+    yield* Anvil.mine(depth);
+  });
+```
+
+After `reorg(1)`, a payment of the last block is gone: its receipt is `null`, the block at
+that height has another hash, and the balance is what it was.
+
+- **Use it to test what follows the chain**: an [indexer](/guides/indexer/), a wait for
+  several confirmations, a page that shows a balance per block.
+- **A transaction that was rolled back is not pending either.** To have it mined again in
+  another block, send its bytes again: `Eth.getRawTransactionByHash` gives them before the
+  reorg.
+- **Test a reorg with plain transactions.** A batch of `TestWallet` runs once: mined again in
+  another block, it does nothing.
+
+## Under the hood
+
+What a test sends goes to the anvil of the test, and nowhere else.
+
+```text
+AnvilNode.layer()                     anvil --port 0, in a directory of its own. Stopped with the layer
+TestWallet, eth_sendTransaction       approve(request), then the same request to the node
+TestWallet, a refusal                 error 4001: nothing reaches the node. Your code sees `Rejected`
+TestWallet, wallet_sendCalls          one transaction that runs the calls, all or nothing
+TestSigner                            eth_estimateGas, then eth_sendTransaction: the node signs
+reorg(depth)                          anvil_rollback, anvil_setNextBlockTimestamp, anvil_mine
+```
+
+Every option and every answer are on [`AnvilNode`](/reference/testing/anvil-node/),
+[`TestWallet`](/reference/testing/test-wallet/),
+[`TestSigner`](/reference/testing/test-signer/) and
+[`MockProvider`](/reference/testing/mock-provider/). `AnvilNode` needs a POSIX shell: it does
+not run on Windows.

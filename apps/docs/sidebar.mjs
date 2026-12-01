@@ -42,8 +42,19 @@ export const sidebar = [
       { label: "Transports", slug: "guides/transports" },
       { label: "Errors", slug: "guides/errors" },
       { label: "Wallets", slug: "guides/wallets" },
-      { label: "Testing", slug: "guides/testing" },
       { label: "Custom transports", slug: "guides/custom-transports" },
+      {
+        label: "Scripts and bots",
+        items: [
+          { label: "How nonces are managed", slug: "guides/nonces" },
+          { label: "An indexer that survives reorgs", slug: "guides/indexer" },
+          { label: "Simulate before sending", slug: "guides/simulation" },
+          { label: "Send fast", slug: "guides/fast-sending" },
+          { label: "Several chains", slug: "guides/multi-chain" },
+          { label: "Resolve ENS names", slug: "guides/names" },
+          { label: "Testing", slug: "guides/testing" },
+        ],
+      },
     ],
   },
   {
