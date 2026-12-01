@@ -4,14 +4,10 @@ import { ask } from "../internal/ask.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getBlockByHash, getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as Block from "../rpc/shapes/chain/Block.ts";
+import type { Head } from "./Block.ts";
 
-/** What a watcher needs of a block: where it is, and what it follows. */
-export interface Head {
-  readonly number: bigint;
-  readonly hash: Hash.Hash;
-  readonly parentHash: Hash.Hash;
-  readonly timestamp: bigint;
-}
+// Declared in the file of its module, `Block`.
+export type { Head } from "./Block.ts";
 
 /** A block as a watcher gets it. A pending block has no hash yet: it is none. */
 export const fromBlock = (block: Block.Header | null): Head | undefined =>

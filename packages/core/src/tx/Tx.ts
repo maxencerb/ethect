@@ -3,18 +3,22 @@
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
  */
+import type { Context, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Constructors } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
+import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { Rejected, SignerError } from "../signer/errors.ts";
+import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 
-export { Broadcast } from "../signer/local/broadcast.ts";
 export {
   TxDropped as Dropped,
   TxPartial as Partial,
@@ -23,7 +27,7 @@ export {
 } from "./errors.ts";
 export { plan } from "./plan.ts";
 export { send } from "./send.ts";
-export { simulate, type SimulateOptions, type Simulation } from "./simulate/simulate.ts";
+export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
 export { wait } from "./wait.ts";
 
@@ -136,3 +140,35 @@ export type Failure<E> =
   | AbiError
   | SignerError
   | Transport.Error;
+
+/** How signed bytes reach the network. The default is `eth_sendRawTransaction` on the transport. */
+export interface Broadcast {
+  readonly send: (raw: Hex.Hex) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport>;
+}
+
+// Read when this module loads: the file that makes it imports nothing that leads back here.
+/** How signed bytes go out: a reference, whose default sends them with `eth_sendRawTransaction`. */
+export const Broadcast: Context.Reference<Broadcast> = broadcast;
+
+/** How calls are simulated. */
+export interface SimulateOptions {
+  /** The sender of every call. */
+  readonly from?: Address.Address;
+  readonly block?: BlockId.BlockId;
+  readonly stateOverride?: StateOverride.StateOverride;
+  /**
+   * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration
+   * - `"simulateV1"`: `eth_simulateV1`. The only one that gives a gas limit per call
+   *
+   * Default: the first the node serves.
+   */
+  readonly method?: "override" | "simulateV1";
+}
+
+/** What simulated calls did. */
+export interface Simulation<C extends ReadonlyArray<Call.Call<any, any>>> {
+  /** What each call returned, typed by its function. */
+  readonly results: { readonly [I in keyof C]: C[I] extends Call.Call<infer A, any> ? A : never };
+  /** A gas limit for each call as its own transaction. Only from `eth_simulateV1`. */
+  readonly gas: ReadonlyArray<bigint> | undefined;
+}

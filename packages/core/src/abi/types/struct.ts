@@ -1,10 +1,11 @@
 import { Schema } from "effect";
 import type { Solidity, TypeOf } from "../../internal/abi.ts";
 import { laidOut, notAType, ofParts } from "../codec/layout.ts";
-import { type Reference, reference, type Type } from "../Type.ts";
+import type { Fields } from "../Abi.ts";
+import { type Reference, reference } from "../Type.ts";
 
-/** The fields of a struct, an error or an event, by name and in order. */
-export type Fields = { readonly [name: string]: Type<any> };
+// Declared in the file of its module, `Abi`.
+export type { Fields } from "../Abi.ts";
 
 /**
  * The struct of `fields`. Its layout is the fields of its schema, which reads

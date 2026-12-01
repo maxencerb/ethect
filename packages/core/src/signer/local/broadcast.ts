@@ -1,14 +1,10 @@
-import { Context, type Effect } from "effect";
+import { Context } from "effect";
 import { ask } from "../../internal/ask.ts";
-import type * as Hash from "../../primitives/Hash.ts";
-import type * as Hex from "../../primitives/Hex.ts";
 import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
-import type * as Transport from "../../transport/service.ts";
+import type * as Tx from "../../tx/Tx.ts";
 
-/** How signed bytes reach the network. The default is `eth_sendRawTransaction` on the transport. */
-export interface Broadcast {
-  readonly send: (raw: Hex.Hex) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport>;
-}
+// Its type is declared in the file of its module, `Tx`, which gives the value under that name.
+export type Broadcast = Tx.Broadcast;
 
 export const Broadcast: Context.Reference<Broadcast> = Context.Reference<Broadcast>(
   "@ethect/core/Tx/Broadcast",

@@ -1,7 +1,9 @@
 {
   // An application that publishes its declarations: a library, or a package of a monorepo built
   // with `composite`. Every export of `src/exported` has to be named through the `exports` of
-  // the package. Nothing is kept of what is emitted: `dist` is ignored.
+  // the package. Nothing is kept of what is emitted: `dist` is ignored. The files of
+  // `src/exported/alone` are left out: each is a program of its own, compiled by
+  // `scripts/matrix.ts` with these options.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
@@ -10,5 +12,6 @@
     "rootDir": "src",
     "outDir": "dist/declarations"
   },
-  "include": ["src/exported"]
+  "include": ["src/exported"],
+  "exclude": ["src/exported/alone"]
 }

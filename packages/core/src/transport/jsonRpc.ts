@@ -6,9 +6,10 @@ import { Effect, Exit, Option, Predicate, Schema } from "effect";
 import * as RpcError from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { optional } from "../internal/schema.ts";
+import type { Params } from "./Transport.ts";
 
-/** The `params` of a request: positional, or by name for the few methods that want an object. */
-export type Params = ReadonlyArray<unknown> | { readonly [name: string]: unknown };
+// Declared in the file of its module, `Transport`.
+export type { Params } from "./Transport.ts";
 
 /** A request, ready to be serialized. */
 export interface Request {
