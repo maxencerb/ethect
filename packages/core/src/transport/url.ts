@@ -2,12 +2,10 @@ import { Redacted } from "effect";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import type { Error } from "./service.ts";
+import type { Url } from "./Transport.ts";
 
-/**
- * Where a node is. A plain string says the URL is not a secret. A `Redacted` one (a URL
- * with an API key in it) is never written anywhere: not in a failure, a log or a span.
- */
-export type Url = string | Redacted.Redacted<string>;
+// Declared in the file of its module, `Transport`.
+export type { Url } from "./Transport.ts";
 
 /** The URL itself, for the one place that connects to it. */
 export const reveal = <U extends string | URL>(url: U | Redacted.Redacted<string>): U | string =>

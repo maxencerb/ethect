@@ -1,16 +1,11 @@
-import { Context, type Effect, type Scope, type Stream } from "effect";
+import { Context, type Effect, type Stream } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import { type Rejected, SignerError } from "../../signer/errors.ts";
-import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { Wallet } from "../service.ts";
-import type { Connected, State } from "./state.ts";
+import type { Connected, Session, State } from "../Connection.ts";
 
-/** The wallet an app is connected to, for as long as it is. */
-export interface Session {
-  readonly provider: Eip1193.Provider;
-  /** Closed when the wallet is no longer the connected one: what listens to it listens in here. */
-  readonly scope: Scope.Scope;
-}
+// Declared in the file of its module, `Connection`.
+export type { Session } from "../Connection.ts";
 
 /** The connection of an app. */
 export class Connection extends Context.Service<

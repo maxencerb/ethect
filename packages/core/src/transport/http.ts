@@ -1,33 +1,14 @@
-import {
-  type Duration,
-  Effect,
-  Exit,
-  flow,
-  Layer,
-  Redacted,
-  Request,
-  RequestResolver,
-} from "effect";
+import { Effect, Exit, flow, Layer, Redacted, Request, RequestResolver } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Error, Transport } from "./service.ts";
+import type { HttpOptions as Options } from "./Transport.ts";
 import { named, reveal, sealing, type Url } from "./url.ts";
 
-/** How the HTTP transport sends calls. */
-export interface Options {
-  /**
-   * Sends the calls made within `window` of each other as one JSON-RPC batch,
-   * of at most `maxSize` calls (1000 by default). The default window is the
-   * current tick: calls started together, as by `Effect.all` with
-   * `concurrency: "unbounded"`, share a request.
-   */
-  readonly batch?: {
-    readonly window?: Duration.Input;
-    readonly maxSize?: number;
-  };
-}
+// Declared in the file of its module, `Transport`.
+export type { HttpOptions as Options } from "./Transport.ts";
 
 interface Call extends Request.Request<unknown, Error> {
   readonly method: string;

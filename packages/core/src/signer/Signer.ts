@@ -3,23 +3,98 @@
  * the wallet an app is connected to, each a `Layer` providing {@link Signer}.
  */
 import type { Effect } from "effect";
+import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
-import type { SignerError } from "./errors.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
+import type * as Transport from "../transport/service.ts";
+import type * as Tx from "../tx/Tx.ts";
+import type { Rejected, SignerError } from "./errors.ts";
+import { Nonces as nonces } from "./local/nonces.ts";
 import { Signer } from "./service.ts";
 
 export { connected } from "./connected.ts";
 export { Rejected, SignerError as Error } from "./errors.ts";
 export * as Estimate from "./Estimate.ts";
-export { type Account, make, type Unsigned } from "./local/account.ts";
+export { make } from "./local/account.ts";
 export { all } from "./local/all.ts";
 export { capabilities } from "./local/capabilities.ts";
 export { fromSign } from "./local/fromSign.ts";
-export { type LocalOptions, Nonces } from "./local/nonces.ts";
 export { privateKey } from "./local/privateKey.ts";
 export { address } from "./local/sender.ts";
 export { signMessage, signTransaction, signTypedData } from "./local/signing.ts";
-export { type Capabilities, type Signed, Signer, type TypedData } from "./service.ts";
+export { Signer } from "./service.ts";
 export { wallet } from "./wallet/wallet.ts";
+
+/** What a signer can do for an account on a chain. */
+export interface Capabilities {
+  /** Several calls as one transaction, all or nothing (EIP-5792's `atomic`). */
+  readonly atomic: "supported" | "ready" | "unsupported";
+  /** Signs without asking anyone: a local key. Several transactions can go out at once. */
+  readonly unattended: boolean;
+  /** Every capability a wallet reports for the chain, as it reports them. */
+  readonly all: Readonly<Record<string, unknown>>;
+}
+
+/** EIP-712 typed data, as a wallet takes it. */
+export interface TypedData {
+  readonly domain: Readonly<Record<string, unknown>>;
+  readonly types: Readonly<
+    Record<string, ReadonlyArray<{ readonly name: string; readonly type: string }>>
+  >;
+  readonly primaryType: string;
+  readonly message: Readonly<Record<string, unknown>>;
+}
+
+/** A transaction that is signed and not sent. */
+export interface Signed {
+  readonly raw: Hex.Hex;
+  readonly hash: Hash.Hash;
+  readonly nonce: number;
+  readonly from: Address.Address;
+  readonly chainId: number;
+}
+
+/** A transaction with every field decided, ready to be signed. Flat: the call, then its fields. */
+export interface Unsigned extends Call.Encoded, Omit<Tx.Fields, "nonce" | "gas"> {
+  readonly chainId: number;
+  readonly nonce: number;
+  readonly gas: bigint;
+}
+
+/**
+ * An account that signs here: a hardware wallet, a remote signer. Each of its
+ * three functions gives a signature, `r ‖ s ‖ v` in 65 bytes or `r ‖ s` in 64.
+ */
+export interface Account {
+  readonly address: Address.Address;
+  readonly signTransaction: (
+    transaction: Unsigned,
+  ) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
+  readonly signMessage: (message: Hex.Hex) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
+  readonly signTypedData: (data: TypedData) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
+}
+
+/**
+ * Hands out nonces, and decides how many transactions may be on their way at once.
+ * `use` runs `send` with the next nonce of the account. If `send` fails, the nonce is given back.
+ */
+export interface Nonces {
+  readonly use: <A, E, R>(
+    account: Address.Address,
+    chainId: number,
+    send: (nonce: number) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
+}
+
+// Read when this module loads: the file that makes it imports nothing that leads back here.
+/** The two ways nonces are handed out: one transaction of an account at a time, or several. */
+export const Nonces: typeof nonces = nonces;
+
+/** What a signer that signs here can be told. */
+export interface LocalOptions {
+  readonly nonces?: Nonces;
+}
 
 /** The accounts the signer holds. */
 export const accounts: Effect.Effect<

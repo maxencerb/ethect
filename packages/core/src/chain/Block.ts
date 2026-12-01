@@ -1,13 +1,20 @@
 /** New blocks, as one stream per transport that everyone who watches shares. */
 import { Context, Duration, Effect, Option, Predicate, Scope, Stream, Tracer } from "effect";
 import * as Pushed from "../internal/pushed.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import { newHeads } from "../rpc/namespaces/eth/subscribe.ts";
 import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { inContext } from "../transport/streamContext.ts";
 import { advance, type Chain } from "./follow.ts";
-import { fromBlock, type Head, latest } from "./heads.ts";
+import { fromBlock, latest } from "./heads.ts";
 
-export type { Head } from "./heads.ts";
+/** What a watcher needs of a block: where it is, and what it follows. */
+export interface Head {
+  readonly number: bigint;
+  readonly hash: Hash.Hash;
+  readonly parentHash: Hash.Hash;
+  readonly timestamp: bigint;
+}
 
 /** How often to ask a transport that cannot push. `"auto"`, the default, follows the block time. */
 export const Interval: Context.Reference<Duration.Input | "auto"> = Context.Reference<

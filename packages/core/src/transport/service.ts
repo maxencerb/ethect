@@ -3,12 +3,10 @@
  * `Transport`, and `Subscriptions` too when its connection can push.
  */
 import { Context, type Effect, type Stream } from "effect";
-import type { RpcError } from "../errors/RpcError.ts";
-import type { TransportError } from "../errors/TransportError.ts";
-import type { Params } from "./jsonRpc.ts";
+import type { Error, Opened, Params } from "./Transport.ts";
 
-/** What a transport can fail with. */
-export type Error = RpcError | TransportError;
+// Declared in the file of their module, `Transport`.
+export type { Error, Opened } from "./Transport.ts";
 
 /** Sends JSON-RPC calls to a node or wallet. */
 export class Transport extends Context.Service<
@@ -18,22 +16,6 @@ export class Transport extends Context.Service<
     readonly request: (method: string, params: Params) => Effect.Effect<unknown, Error>;
   }
 >()("@ethect/core/Transport") {}
-
-/**
- * A subscription as the node holds it on one connection: what it answered `eth_subscribe`
- * with, and what it pushes from then on.
- */
-export interface Opened {
-  /** The id the node gave the subscription: its answer to `eth_subscribe`. */
-  readonly id: string;
-  /**
-   * The items the node pushes under that id, for as long as the subscription
-   * is held: until the next one comes. They are listened to from before the
-   * request, so none pushed after the answer is missed, however late this is
-   * read.
-   */
-  readonly items: Stream.Stream<unknown, Error>;
-}
 
 /** Opens `eth_subscribe` subscriptions. Provided by transports that can push. */
 export class Subscriptions extends Context.Service<
