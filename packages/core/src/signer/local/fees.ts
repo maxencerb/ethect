@@ -4,11 +4,11 @@
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
+import { unserved } from "../../internal/unserved.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { gasPrice, maxPriorityFeePerGas } from "../../rpc/namespaces/eth/fees.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { unserved } from "./unserved.ts";
 
 /** The fields that price a transaction. */
 export type Fees = Pick<Tx.Fields, "gasPrice" | "maxFeePerGas" | "maxPriorityFeePerGas">;

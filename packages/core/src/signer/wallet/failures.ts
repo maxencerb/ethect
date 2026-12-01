@@ -22,13 +22,6 @@ const reasons: Partial<Record<Code, SignerError["reason"]>> = {
   ChainDisconnected: "Disconnected",
 };
 
-/** How a wallet says it has no such method: -32601, -32004 or 4200. */
-const missing: ReadonlyArray<Code> = ["MethodNotFound", "MethodNotSupported", "UnsupportedMethod"];
-
-/** Whether the wallet answered that it does not have the method. */
-export const isMissing = (error: Method.Error): boolean =>
-  error._tag === "RpcError" && missing.includes(error.reason._tag);
-
 /**
  * The failure of a request nobody is prompted for. `what` is what the wallet
  * was asked to do, as it reads after "The wallet could not". An answer that is

@@ -8,6 +8,7 @@ import type * as Call from "../../call/Call.ts";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { set } from "../../internal/fields.ts";
+import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
@@ -16,7 +17,6 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
-import { unserved } from "./unserved.ts";
 
 type Request = TransactionRequest.TransactionRequest;
 
