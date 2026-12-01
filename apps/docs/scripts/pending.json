@@ -1,7 +1,4 @@
 [
-  "Abi.parse",
-  "Abi.fromJson",
-  "Fn.parse",
   "Ev.logs",
   "Ev.watch",
   "Ev.pages",

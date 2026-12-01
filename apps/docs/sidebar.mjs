@@ -67,6 +67,8 @@ export const sidebar = [
       { label: "indexed", slug: "reference/abi/indexed" },
       { label: "encode", slug: "reference/abi/encode" },
       { label: "decode", slug: "reference/abi/decode" },
+      { label: "parse", slug: "reference/abi/parse" },
+      { label: "fromJson", slug: "reference/abi/from-json" },
     ],
   },
   {
@@ -75,6 +77,7 @@ export const sidebar = [
     items: [
       { label: "Overview", slug: "reference/fn" },
       { label: "view, pure, nonpayable, payable", slug: "reference/fn/view" },
+      { label: "parse", slug: "reference/fn/parse" },
       { label: "at", slug: "reference/fn/at" },
       { label: "encodeInput", slug: "reference/fn/encode-input" },
       { label: "decodeOutput", slug: "reference/fn/decode-output" },
