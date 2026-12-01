@@ -1,0 +1,89 @@
+---
+// Who is asked what: a program, its two services, and what stands behind each. A tree: the
+// program on top, one lane per service under it. What a lane carries is written beside it,
+// and under it when the frame is narrow.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="TwoServices">
+  <div class="ethect-ts">
+    <span class="ethect-dg-node">your program</span>
+    <div class="ethect-ts-lanes">
+      <div class="ethect-ts-lane">
+        <span class="ethect-dg-node ethect-ts-service">Transport</span>
+        <span class="ethect-dg-wire"></span>
+        <span class="ethect-dg-node ethect-dg-is-node ethect-ts-who">your node</span>
+        <span class="ethect-dg-note ethect-dg-said">reads, simulations, receipts</span>
+      </div>
+      <div class="ethect-ts-lane">
+        <span class="ethect-dg-node ethect-ts-service">Signer</span>
+        <span class="ethect-dg-wire"></span>
+        <span class="ethect-dg-node ethect-dg-is-wallet ethect-ts-who">the wallet, or a key</span>
+        <span class="ethect-dg-note ethect-dg-said">accounts, signatures</span>
+      </div>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-ts-lanes {
+    margin-inline-start: 14px;
+  }
+
+  /* A lane hangs from the trunk: the trunk is its left border, its branch a line to the node. */
+  .ethect-ts-lane {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 0;
+    border-inline-start: 1px solid var(--ethect-dg-stroke);
+    padding: 12px 0 0 18px;
+  }
+
+  .ethect-ts-lane::before {
+    content: '';
+    position: absolute;
+    top: 26px;
+    left: 0;
+    width: 18px;
+    border-top: 1px solid var(--ethect-dg-stroke);
+  }
+
+  /* The trunk stops at the last branch. */
+  .ethect-ts-lane:last-child {
+    border-inline-start-color: transparent;
+  }
+
+  .ethect-ts-lane:last-child::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -1px;
+    height: 26px;
+    border-inline-start: 1px solid var(--ethect-dg-stroke);
+  }
+
+  .ethect-ts-service {
+    min-width: 88px;
+  }
+
+  .ethect-ts-lane > .ethect-dg-wire {
+    flex: 0 1 56px;
+  }
+
+  .ethect-ts-lane > .ethect-dg-note {
+    flex: 1 0 100%;
+  }
+
+  @container ethect-dg (min-width: 520px) {
+    .ethect-ts-who {
+      min-width: 168px;
+    }
+
+    .ethect-ts-lane > .ethect-dg-note {
+      flex: 1 1 0;
+      padding-inline-start: 16px;
+    }
+  }
+</style>

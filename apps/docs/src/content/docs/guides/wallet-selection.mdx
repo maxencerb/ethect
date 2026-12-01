@@ -3,11 +3,14 @@ title: Let the user pick a wallet
 description: A wallet picker in React. The list of installed wallets, a click that connects, and a state that follows the account and the chain as the user changes them in the wallet.
 ---
 
+import { Files, Request, Requests, ThreeLayers } from '~/components/docs';
+
 A wallet picker in React: the list of installed wallets, a click that connects, and a state
 that follows the wallet. There is no React package: the hooks the picker uses are in
 [one file](#the-setup), which you copy into your app. If you come from wagmi,
 [this table](/getting-started/coming-from-viem/#wallets-and-connection) names each piece.
 
+<Files>
 ```tsx title="WalletPicker.tsx"
 import { Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
@@ -39,23 +42,6 @@ export function WalletPicker() {
   );
 }
 ```
-
-## The setup
-
-Three pieces, one after the other. The picker reads the first two and never names the third.
-
-```text
-Wallets      what is installed          [{ id: "io.metamask", name: "MetaMask", icon, provider }, …]
-   │  the user clicks one
-   ▼
-Connection   which one is connected     { status: "connected", wallet: "io.metamask", accounts, chainId }
-   │  every signature goes there
-   ▼
-Signer.connected                        Tx.send and Signer.signMessage use that wallet
-```
-
-Each piece is a layer, built once. A runtime holds them and runs what the components ask for.
-
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
@@ -92,8 +78,18 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 export const useWallets = () => useStream(Wallets.changes, []);
 export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
 ```
+</Files>
 
-That file is the whole of it. If you have never seen Effect, three words are enough here:
+## The setup
+
+Three pieces, one after the other. The picker reads the first two and never names the third.
+
+<ThreeLayers />
+
+Each piece is a layer, built once. A runtime holds them and runs what the components ask for.
+
+`ethect.tsx`, the second tab above, is the whole of it. If you have never seen Effect, three
+words are enough here:
 
 | Word | Is | In this file |
 | --- | --- | --- |
@@ -172,13 +168,14 @@ the state changes, and every component that calls `useConnection` renders again.
 
 ## Under the hood
 
-```text
-the page loads        listens to "eip6963:announceProvider", dispatches "eip6963:requestProvider"
-a click on a wallet   eth_requestAccounts (the prompt), then eth_chainId, to that wallet alone
-                      then listens to accountsChanged, chainChanged and disconnect on it
-a change in a wallet  no request: the event carries the accounts or the chain
-Disconnect            no request: the listeners are removed, and the wallet keeps its permission
-```
+<Requests>
+  <Request to="program">the page loads: listens to `"eip6963:announceProvider"`, dispatches `"eip6963:requestProvider"`</Request>
+  <Request to="wallet" method="eth_requestAccounts">a click on a wallet: the prompt, to that wallet alone</Request>
+  <Request to="wallet" method="eth_chainId">then</Request>
+  <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect` on it</Request>
+  <Request to="program">a change in a wallet: no request, the event carries the accounts or the chain</Request>
+  <Request to="program">Disconnect: no request, the listeners are removed, and the wallet keeps its permission</Request>
+</Requests>
 
 Your node is never asked. See [`Wallets`](/reference/wallets/#under-the-hood),
 [`Connection.connect`](/reference/connection/connect/#under-the-hood) and

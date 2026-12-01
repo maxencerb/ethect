@@ -3,6 +3,8 @@ title: Send fast
 description: A bot that reacts to a block with a transaction in the next one. Set every field so that nothing is asked before the send, sign everything first, and send through a relay.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
@@ -169,20 +171,21 @@ finds "nonce too low", reads the count again and goes on.
 Two services are asked. The `Signer` signs in your program. The `Transport` gives the blocks,
 and takes the bytes unless `Tx.Broadcast` says otherwise.
 
-```text
-Block.watch, over a WebSocket
-  eth_subscribe("newHeads")                  once: then each block is pushed
-  eth_getBlockByNumber("latest", false)      once the node has the subscription: no block is lost
-
-Tx.submit(call, { transaction: { gas, maxFeePerGas, maxPriorityFeePerGas } })
-  eth_chainId                                the first time only
-  eth_getTransactionCount(from, "pending")   the first time only
-  the transaction is signed, in your program
-  eth_sendRawTransaction(raw)                through Tx.Broadcast
-
-Tx.wait(pending)
-  eth_getTransactionReceipt(hash)            at each new block, until it is in one
-```
+<Requests>
+  <Phase when="`Block.watch`, over a WebSocket">
+    <Request to="node" method='eth_subscribe("newHeads")'>once: then each block is pushed</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>
+  </Phase>
+  <Phase when="`Tx.submit(call, { transaction: { gas, maxFeePerGas, maxPriorityFeePerGas } })`">
+    <Request to="node" method="eth_chainId">the first time only</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only</Request>
+    <Request to="program">the transaction is signed, in your program</Request>
+    <Request to="node" method="eth_sendRawTransaction(raw)">through `Tx.Broadcast`</Request>
+  </Phase>
+  <Phase when="`Tx.wait(pending)`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="at each new block, until it is in one" />
+  </Phase>
+</Requests>
 
 Over HTTP the blocks are polled, at half the pace of the chain: set
 [`Block.Interval`](/reference/block/#interval) to ask more often. The fields are on

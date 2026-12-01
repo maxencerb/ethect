@@ -3,9 +3,13 @@ title: How it works
 description: Two services do the work. Transport is the node and Signer is the wallet. Who is asked what, and how a function of a contract becomes a JSON-RPC request.
 ---
 
+import { Phase, Request, Requests, TwoServices } from '~/components/docs';
+
 ethect has two services. `Transport` is the node: it reads, simulates, and says what is in a
 block. `Signer` is the wallet: it holds accounts and makes them sign. Every function of the
 library asks one of them or both, and its type says which.
+
+<TwoServices />
 
 ```ts {10,12}
 import { Abi, Tx, type Address } from "@ethect/core";
@@ -105,15 +109,16 @@ Three layers sit on top of each other, and each is usable alone.
 
 A read goes down through all three:
 
-```text
-token.balanceOf(user)
-  encode        the selector of balanceOf, then the address              no request
-  Call.Reader   merges the reads issued together into one multicall
-  Eth.call      params through a schema: a block number becomes hex      no request
-  Transport     { "jsonrpc": "2.0", "id": 0, "method": "eth_call", "params": [ … ] }
-  Eth.call      the result through a schema: it is hex, or the call fails
-  decode        the bytes as a uint256, or the revert as a typed error   no request
-```
+<Requests>
+  <Phase when="`token.balanceOf(user)`">
+    <Request to="program" label="encode">the selector of `balanceOf`, then the address. No request</Request>
+    <Request to="program" label="Call.Reader">merges the reads issued together into one multicall</Request>
+    <Request to="program" label="Eth.call">params through a schema: a block number becomes hex. No request</Request>
+    <Request to="node" label="Transport" method='{ "jsonrpc": "2.0", "id": 0, "method": "eth_call", "params": [ … ] }' />
+    <Request to="program" label="Eth.call">the result through a schema: it is hex, or the call fails</Request>
+    <Request to="program" label="decode">the bytes as a `uint256`, or the revert as a typed error. No request</Request>
+  </Phase>
+</Requests>
 
 What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a
 value: a wire name and two schemas.

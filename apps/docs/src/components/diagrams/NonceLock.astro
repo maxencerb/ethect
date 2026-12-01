@@ -1,0 +1,107 @@
+---
+// Three sends at once, over time. Six slots from left to right: a send holds the lock for two
+// of them, then waits for its receipt. What a bar means is in the legend under the lanes, so
+// that a bar only has to hold its nonce.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="NonceLock">
+  <div class="ethect-nl">
+    <div class="ethect-nl-lanes">
+      <span class="ethect-dg-title">A</span>
+      <span class="ethect-nl-bar is-lock" style="grid-column: 2 / 4">nonce 7</span>
+      <span class="ethect-nl-bar is-mined" style="grid-column: 4 / 8"></span>
+      <span class="ethect-dg-title">B</span>
+      <span class="ethect-nl-bar is-waits" style="grid-column: 2 / 4"></span>
+      <span class="ethect-nl-bar is-lock" style="grid-column: 4 / 6">nonce 8</span>
+      <span class="ethect-nl-bar is-mined" style="grid-column: 6 / 8"></span>
+      <span class="ethect-dg-title">C</span>
+      <span class="ethect-nl-bar is-waits" style="grid-column: 2 / 6"></span>
+      <span class="ethect-nl-bar is-lock" style="grid-column: 6 / 8">nonce 9</span>
+      <span class="ethect-dg-note ethect-dg-said ethect-nl-time">time</span>
+    </div>
+    <ul class="ethect-nl-legend">
+      <li><i class="ethect-nl-bar is-waits"></i>waits for the lock</li>
+      <li><i class="ethect-nl-bar is-lock"></i>holds the lock: a nonce, a signature, the send</li>
+      <li><i class="ethect-nl-bar is-mined"></i>waits for its receipt</li>
+    </ul>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-nl-lanes {
+    display: grid;
+    grid-template-columns: 16px repeat(6, minmax(0, 1fr));
+    gap: 6px 3px;
+    align-items: center;
+  }
+
+  .ethect-nl-bar {
+    overflow: hidden;
+    height: 26px;
+    border: 1px solid var(--ethect-dg-stroke);
+    border-radius: var(--ethect-radius-sm);
+    padding: 4px 6px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ethect-nl-bar.is-waits {
+    border-style: dashed;
+  }
+
+  /* The signer's own work: the colour of what signs. */
+  .ethect-nl-bar.is-lock {
+    border-color: var(--ethect-dg-wallet);
+    background-color: color-mix(in oklch, var(--ethect-dg-wallet) 16%, var(--ethect-surface));
+    color: var(--ethect-heading);
+  }
+
+  /* With the node: the colour of the node. */
+  .ethect-nl-bar.is-mined {
+    border-color: color-mix(in oklch, var(--ethect-dg-node) 55%, transparent);
+    background-color: color-mix(in oklch, var(--ethect-dg-node) 10%, var(--ethect-surface));
+  }
+
+  /* The axis: a wire under the lanes, with its name at the end. */
+  .ethect-nl-time {
+    position: relative;
+    grid-column: 2 / -1;
+    padding-top: 4px;
+    text-align: end;
+  }
+
+  .ethect-nl-time::before {
+    content: '';
+    position: absolute;
+    top: 11px;
+    right: 36px;
+    left: 0;
+    border-top: 1px solid var(--ethect-dg-stroke);
+  }
+
+  .ethect-nl-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 12px 0 0;
+    padding: 0;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-sans);
+    list-style: none;
+  }
+
+  .ethect-nl-legend li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ethect-nl-legend .ethect-nl-bar {
+    flex: none;
+    width: 22px;
+    height: 12px;
+    padding: 0;
+  }
+</style>

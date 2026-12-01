@@ -1,0 +1,77 @@
+---
+// The three layers of a page in a browser, one over the other: what is installed, which one
+// is connected, and what signs. Each row is a layer with what it holds, and the line between
+// two rows says what takes you from one to the next.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="ThreeLayers">
+  <div class="ethect-tl">
+    <div class="ethect-tl-layer">
+      <span class="ethect-dg-node">Wallets</span>
+      <div>
+        <p class="ethect-dg-said ethect-dg-title">what is installed</p>
+        <p class="ethect-dg-note">{'[{ id: "io.metamask", name: "MetaMask", icon, provider }, …]'}</p>
+      </div>
+    </div>
+    <div class="ethect-tl-step">
+      <span class="ethect-dg-wire is-down"></span>
+      <span class="ethect-dg-note ethect-dg-said">the user clicks one</span>
+    </div>
+    <div class="ethect-tl-layer">
+      <span class="ethect-dg-node">Connection</span>
+      <div>
+        <p class="ethect-dg-said ethect-dg-title">which one is connected</p>
+        <p class="ethect-dg-note">
+          {'{ status: "connected", wallet: "io.metamask", accounts, chainId }'}
+        </p>
+      </div>
+    </div>
+    <div class="ethect-tl-step">
+      <span class="ethect-dg-wire is-down"></span>
+      <span class="ethect-dg-note ethect-dg-said">every signature goes there</span>
+    </div>
+    <div class="ethect-tl-layer">
+      <span class="ethect-dg-node ethect-dg-is-wallet">Signer.connected</span>
+      <div>
+        <p class="ethect-dg-said ethect-dg-title">what signs</p>
+        <p class="ethect-dg-note">Tx.send and Signer.signMessage use that wallet</p>
+      </div>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-tl-layer {
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+  }
+
+  .ethect-tl-layer .ethect-dg-node {
+    min-width: 132px;
+  }
+
+  .ethect-tl-layer .ethect-dg-note {
+    overflow-wrap: anywhere;
+  }
+
+  .ethect-tl-step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0 4px 20px;
+  }
+
+  @container ethect-dg (min-width: 480px) {
+    .ethect-tl-layer {
+      grid-template-columns: 132px minmax(0, 1fr);
+      align-items: center;
+      column-gap: 16px;
+    }
+
+    .ethect-tl-step {
+      padding-inline-start: 65px;
+    }
+  }
+</style>

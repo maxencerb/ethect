@@ -3,6 +3,8 @@ title: Errors
 description: No effect throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 No effect throws. A failure is a value: it has a `_tag` to match on and a `message` to show, and
 the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
@@ -149,21 +151,25 @@ whose `status` is `"reverted"`.
 
 A custom error is the revert data of a call: four bytes that name the error, then its fields.
 
-```text
-a read                 eth_call → the node answers with an error that carries the revert data
-                       the first four bytes are compared with the errors of the function:
-                         a match              → an instance of your error
-                         Error(string)        → Revert
-                         Panic(uint256)       → Panic
-                         anything else, none  → UnknownRevert
-
-a send, with a key     eth_estimateGas, or eth_simulateV1 for several calls, finds the revert
-                       → TxReverted, with the reason read the same way. Nothing is sent
-
-a send, with a wallet  the wallet sends. The receipt says "reverted", and not why:
-                       the call is run again with eth_call at the block before its own
-                       → TxReverted, with the reason
-```
+<Requests>
+  <Phase when="a read">
+    <Request to="node" method="eth_call">the node answers with an error that carries the revert data</Request>
+    <Request to="program">the first four bytes are compared with the errors of the function</Request>
+    <Request to="program">a match: an instance of your error</Request>
+    <Request to="program">`Error(string)`: `Revert`</Request>
+    <Request to="program">`Panic(uint256)`: `Panic`</Request>
+    <Request to="program">anything else, none: `UnknownRevert`</Request>
+  </Phase>
+  <Phase when="a send, with a key">
+    <Request to="node" method="eth_estimateGas">or `eth_simulateV1` for several calls: finds the revert</Request>
+    <Request to="program">`TxReverted`, with the reason read the same way. Nothing is sent</Request>
+  </Phase>
+  <Phase when="a send, with a wallet">
+    <Request to="wallet">the wallet sends. The receipt says "reverted", and not why</Request>
+    <Request to="node" method="eth_call">the call is run again, at the block before its own</Request>
+    <Request to="program">`TxReverted`, with the reason</Request>
+  </Phase>
+</Requests>
 
 - [`Err.decode`](/reference/err/decode/) reads revert data you got another way.
 - [`RpcError`](/reference/errors/rpc-error/#reverts) says how each client reports a revert.

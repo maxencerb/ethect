@@ -1,0 +1,209 @@
+---
+// "Under the hood": what is asked, of whom, in the order it happens.
+//
+//   <Requests>
+//     <Phase when="`Tx.send(call)`, with a wallet">
+//       <Request to="wallet" method="eth_chainId">is it on the chain of your node?</Request>
+//       <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
+//       <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" />
+//     </Phase>
+//   </Requests>
+//
+// A row is one request, or one thing done without a request (`to="program"`). The rows are the
+// data: a page lists them and draws nothing. `Phase` groups the rows of one call or of one
+// case, and is optional: a short sequence is rows alone.
+//
+// Who is asked has a colour and a shape of its own, the same as in the diagrams: your node,
+// the wallet, your own program. The Markdown outputs get the same rows as a list
+// (`src/lib/page-markdown.ts`).
+---
+
+<ol class="ethect-rq not-content"><slot /></ol>
+
+<style is:global>
+  .ethect-rq,
+  .ethect-rq ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* One grid for the whole list, so that the three columns line up from the first row to the
+     last, across phases: who is asked, what, and what for. */
+  .ethect-rq {
+    --ethect-rq-node: var(--ethect-info);
+    --ethect-rq-wallet: var(--ethect-accent);
+    --ethect-rq-rail: var(--ethect-border-strong);
+
+    container: ethect-rq / inline-size;
+    display: grid;
+    grid-template-columns: max-content fit-content(46%) minmax(0, 1fr);
+    column-gap: 1rem;
+    margin-block: 1.5rem;
+    border: 1px solid var(--ethect-border);
+    border-radius: var(--ethect-radius);
+    padding: 0.875rem 1rem;
+    background-color: var(--ethect-code-bg);
+    color: var(--ethect-text);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+
+  .ethect-rq-phase,
+  .ethect-rq-phase > ol,
+  .ethect-rq-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .ethect-rq-phase + .ethect-rq-phase,
+  .ethect-rq-row + .ethect-rq-phase {
+    margin-top: 0.75rem;
+    border-top: 1px solid var(--ethect-border);
+    padding-top: 0.75rem;
+  }
+
+  /* What starts the rows under it: a call of yours, or a case. */
+  .ethect-rq-when {
+    grid-column: 1 / -1;
+    margin: 0 0 0.25rem;
+    color: var(--ethect-heading);
+    font-weight: 500;
+  }
+
+  .ethect-rq code {
+    font-family: var(--ethect-font-mono);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .ethect-rq-when code,
+  .ethect-rq-note code {
+    border-radius: var(--ethect-radius-sm);
+    padding: 0.0625rem 0.25rem;
+    background-color: var(--ethect-surface-2);
+  }
+
+  .ethect-rq-row {
+    position: relative;
+    align-items: baseline;
+    padding-block: 0.25rem;
+  }
+
+  /* Who is asked: a mark on the rail, then the name. The mark has a shape per kind, so the
+     colour is never the only thing that tells them apart. */
+  .ethect-rq-who {
+    position: relative;
+    padding-inline-start: 1.25rem;
+    color: var(--ethect-text-2);
+    white-space: nowrap;
+  }
+
+  .ethect-rq-who::before {
+    content: '';
+    position: absolute;
+    top: 0.375rem;
+    left: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: 1px solid var(--ethect-rq-tone, var(--ethect-text-3));
+    border-radius: 50%;
+    background-color: var(--ethect-code-bg);
+  }
+
+  /* The rail: from each mark down to the next row of the same sequence. */
+  .ethect-rq-row:not(:last-child) > .ethect-rq-who::after {
+    content: '';
+    position: absolute;
+    top: 1rem;
+    bottom: -0.875rem;
+    left: 0.21875rem;
+    width: 1px;
+    background-color: var(--ethect-rq-rail);
+  }
+
+  .ethect-rq-row[data-to='node'] {
+    --ethect-rq-tone: var(--ethect-rq-node);
+  }
+
+  .ethect-rq-row[data-to='wallet'] {
+    --ethect-rq-tone: var(--ethect-rq-wallet);
+  }
+
+  .ethect-rq-row[data-to='node'] > .ethect-rq-who,
+  .ethect-rq-row[data-to='wallet'] > .ethect-rq-who {
+    color: var(--ethect-rq-tone);
+  }
+
+  .ethect-rq-row[data-to='node'] > .ethect-rq-who::before {
+    border-radius: 1px;
+    background-color: var(--ethect-rq-tone);
+  }
+
+  .ethect-rq-row[data-to='wallet'] > .ethect-rq-who::before {
+    background-color: var(--ethect-rq-tone);
+  }
+
+  .ethect-rq-what {
+    min-width: 0;
+    color: var(--ethect-heading);
+  }
+
+  .ethect-rq-note {
+    min-width: 0;
+    color: var(--ethect-text-2);
+  }
+
+  /* A row with no method is something done, not asked: its text takes the place of both. */
+  .ethect-rq-row.is-told > .ethect-rq-note {
+    grid-column: 2 / -1;
+    color: var(--ethect-text);
+  }
+
+  /* What repeats says so: a loop before the words, and a ring around its mark on the rail. */
+  .ethect-rq-repeat {
+    display: block;
+    color: var(--ethect-text);
+  }
+
+  .ethect-rq-repeat svg {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-end: 0.3125rem;
+    vertical-align: -0.0625rem;
+    color: var(--ethect-rq-tone, var(--ethect-text-2));
+  }
+
+  .ethect-rq-row[data-repeat] > .ethect-rq-who::before {
+    box-shadow:
+      0 0 0 2px var(--ethect-code-bg),
+      0 0 0 3px var(--ethect-rq-tone, var(--ethect-text-3));
+  }
+
+  /* Narrow: who is asked on a line of its own, then the request and what it is for. */
+  @container ethect-rq (max-width: 30rem) {
+    .ethect-rq-row {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.0625rem;
+      padding-block: 0.375rem;
+    }
+
+    .ethect-rq-row > * {
+      grid-column: 1 / -1;
+    }
+
+    .ethect-rq-what,
+    .ethect-rq-note,
+    .ethect-rq-row.is-told > .ethect-rq-note {
+      grid-column: 1 / -1;
+      padding-inline-start: 1.25rem;
+    }
+
+    .ethect-rq-row:not(:last-child) > .ethect-rq-who::after {
+      bottom: auto;
+      height: calc(100% + 3.5rem);
+    }
+  }
+</style>

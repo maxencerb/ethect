@@ -3,6 +3,8 @@ title: How nonces are managed
 description: Send twenty transactions at once from one key. The signer keeps one counter per account, asks the node once, and knows what to do with each answer of the node.
 ---
 
+import { NonceLock, Phase, Request, Requests } from '~/components/docs';
+
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
 ```ts title="pay.ts" {18-22}
@@ -51,11 +53,7 @@ asks the node once where the account stands, with
 A lock is held while one transaction is signed and handed to the node. It is not held while
 the transaction is mined.
 
-```text
-A  lock ── nonce 7 ── sent ── unlock ─────────────────────────── waits for its receipt
-B  waits ──────────────────── lock ── nonce 8 ── sent ── unlock ─ waits for its receipt
-C  waits ─────────────────────────────────────────────── lock ── nonce 9 ── sent ── …
-```
+<NonceLock />
 
 - **Fees and gas are estimated before the lock.** Only the signature and the send are inside.
 - **Why a lock.** A node mines the transactions of an account in the order of their nonces.
@@ -170,15 +168,18 @@ Only the node of your `Transport` is asked. A wallet manages its own nonces: all
 for a signer that signs in your program, such as
 [`Signer.privateKey`](/reference/signer/private-key/).
 
-```text
-the first send of an account
-  eth_getTransactionCount(account, "pending")    once: then the counter is the truth
-every send
-  eth_sendRawTransaction(signed)                 one per transaction, under the lock
-after "nonce too low"
-  eth_getTransactionByHash(hash)                 is it our own, mined? Then it succeeded
-  eth_getTransactionCount(account, "pending")    the count again, and one more try
-```
+<Requests>
+  <Phase when="the first send of an account">
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>once: then the counter is the truth</Request>
+  </Phase>
+  <Phase when="every send">
+    <Request to="node" method="eth_sendRawTransaction(signed)" repeat="one per transaction, under the lock" />
+  </Phase>
+  <Phase when='after "nonce too low"'>
+    <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again, and one more try</Request>
+  </Phase>
+</Requests>
 
 The fees, the gas and the receipt are other requests: see
 [`Tx.send`](/reference/tx/send/#under-the-hood). Every answer of every node client, and the

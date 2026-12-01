@@ -1,7 +1,9 @@
 ---
-title: Connection
+title: Wallet connection (Connection)
 description: Which wallet an app is connected to, with which accounts, on which chain. One state, as plain data that can be stored and rendered from.
 ---
+
+import { Phase, Request, Requests, ThreeLayers } from '~/components/docs';
 
 Which wallet an app is connected to, with which accounts, on which chain. It is one state, as
 plain data: it can be stored in a cookie and rendered from on a server.
@@ -48,15 +50,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 
 ## The three pieces
 
-```text
-Wallets      what is installed            [{ id: "io.metamask", name, icon, provider }, …]
-   │  the user clicks one
-   ▼
-Connection   which one is connected       { status: "connected", wallet: "io.metamask", accounts, chainId }
-   │  every signature goes there
-   ▼
-Signer.connected                           what sends and signs uses that wallet
-```
+<ThreeLayers />
 
 Each is a layer, and each needs the one above it:
 [`Wallets`](/reference/wallets/), [`Connection.layer`](/reference/connection/layer/) and
@@ -125,3 +119,30 @@ const watch = (address: Address.Address) =>
 
 - **While the state is `reconnecting`, it waits** for a running `reconnect` to end.
 - **With no wallet connected, it fails** with `SignerError` `"Disconnected"`.
+
+## Under the hood
+
+Only the wallet is asked, and only by what connects or changes chain.
+
+<Requests>
+  <Phase when="`Connection.connect(wallet)`">
+    <Request to="wallet" method="eth_requestAccounts">the prompt</Request>
+    <Request to="wallet" method="eth_chainId" />
+    <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect`</Request>
+  </Phase>
+  <Phase when="`Connection.reconnect`">
+    <Request to="wallet" method="eth_accounts">no prompt</Request>
+    <Request to="wallet" method="eth_chainId" />
+  </Phase>
+  <Phase when="`Connection.switchChain(chain)`">
+    <Request to="wallet" method="wallet_switchEthereumChain">then `wallet_addEthereumChain`, for a `Chain` the wallet does not know</Request>
+    <Request to="wallet" method="eth_chainId">where the wallet is afterwards</Request>
+  </Phase>
+  <Phase when="`Connection.get`, `Connection.changes`, `Connection.disconnect`">
+    <Request to="program">no request: the state is kept, and the wallet's events keep it true</Request>
+  </Phase>
+</Requests>
+
+See [`Connection.connect`](/reference/connection/connect/#under-the-hood),
+[`Connection.switchChain`](/reference/connection/switch-chain/#under-the-hood) and
+[`Connection.State`](/reference/connection/state/#under-the-hood).

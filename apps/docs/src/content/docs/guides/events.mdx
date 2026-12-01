@@ -3,9 +3,12 @@ title: Decode and watch events
 description: The deposits of a vault, three ways. From the past with Ev.logs, from a receipt with Ev.decode, and live with Ev.watch, pushed or polled by the same line.
 ---
 
+import { Files, Request, Requests } from '~/components/docs';
+
 Read the events of a contract: the past ones, those of one transaction, and the new ones as
 they happen. The example follows the deposits of a vault.
 
+<Files>
 ```ts title="deposits.ts" {14,21,28-30}
 import { Effect, Stream } from "effect";
 import { Abi, Call, Ev, Tx, type Address } from "@ethect/core";
@@ -39,7 +42,6 @@ export const program = (vault: Address.Address) =>
     );
   });
 ```
-
 ```ts title="main.ts"
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -54,6 +56,7 @@ await program(VAULT).pipe(
   Effect.runPromise,
 );
 ```
+</Files>
 
 An event is defined by its signature, `indexed` included. `Vault.ev.Deposit` is a class, and
 a decoded event is an instance of it: its fields by name, a `_tag` that is the name of the
@@ -158,14 +161,16 @@ with `deposit.log.removed` set to `true`.
 
 Four requests come before the stream. Then the node is asked again and again, or pushes.
 
-```text
-Call.blockNumber     eth_blockNumber
-Ev.logs              eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })
-Tx.wait(hash)        eth_getBlockByNumber("latest"), then eth_getTransactionReceipt(hash)
-Ev.decode            nothing: the logs are in the receipt
-Ev.watch, HTTP       eth_newFilter, then eth_getFilterChanges at the pace of the blocks
-Ev.watch, WebSocket  eth_subscribe("logs", { address, topics }): the node pushes
-```
+<Requests>
+  <Request to="node" method="eth_blockNumber">`Call.blockNumber`</Request>
+  <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>`Tx.wait(hash)`</Request>
+  <Request to="node" method="eth_getTransactionReceipt(hash)">then</Request>
+  <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>
+  <Request to="node" method="eth_newFilter">`Ev.watch`, HTTP</Request>
+  <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">then</Request>
+  <Request to="node" method='eth_subscribe("logs", { address, topics })'>`Ev.watch`, WebSocket: the node pushes</Request>
+</Requests>
 
 - **Several events are one request.** `Ev.watch([Deposit, Transfer])` asks for both topics as
   alternatives.

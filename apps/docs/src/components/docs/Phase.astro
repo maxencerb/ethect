@@ -1,0 +1,16 @@
+---
+// The rows of one call, or of one case, in a `<Requests>` list. `when` is what starts them:
+// a call written between backticks, a case in plain words, or both.
+import { inline } from './inline.ts';
+
+interface Props {
+  when: string;
+}
+
+const { when } = Astro.props;
+---
+
+<li class="ethect-rq-phase">
+  <p class="ethect-rq-when" set:html={inline(when)} />
+  <ol><slot /></ol>
+</li>

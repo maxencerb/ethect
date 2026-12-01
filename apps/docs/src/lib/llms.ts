@@ -34,6 +34,12 @@ function slugsOf(item: unknown): string[] {
   return [];
 }
 
+/** The name of a group in the index: its label, with the API it documents when it has one. */
+const nameOf = (group: { label: string }): string =>
+  "badge" in group && typeof group.badge === "string"
+    ? `${group.label} (${group.badge})`
+    : group.label;
+
 const isGroup = (item: unknown): item is { label: string; items: unknown[] } =>
   typeof item === "object" &&
   item !== null &&
@@ -55,7 +61,7 @@ function sidebarGroups(): Group[] {
     const own = items.filter((item) => !isGroup(item));
     if (own.length > 0) groups.push({ label: group.label, slugs: own.flatMap(slugsOf) });
     for (const inner of items.filter(isGroup)) {
-      groups.push({ label: `${group.label}: ${inner.label}`, slugs: slugsOf(inner) });
+      groups.push({ label: `${group.label}: ${nameOf(inner)}`, slugs: slugsOf(inner) });
     }
   }
   return groups;

@@ -1,0 +1,43 @@
+---
+// One row of a `<Requests>` list: who is asked, the method, and what for.
+//
+//   to      "node" (your node), "wallet" (the wallet), "program" (nothing is asked: it happens
+//           in your program) or "other" (a gateway, a test node: say which with `label`)
+//   label   the name to show in place of the usual one: "node of 8453", "the server"
+//   method  the request, as it is sent. Left out for what is done without a request
+//   repeat  how often, for what is asked more than once: "at each new block"
+//
+// The text between the tags is what the request is for.
+import { ACTORS, type Actor } from './actors.ts';
+
+interface Props {
+  to: Actor;
+  label?: string;
+  method?: string;
+  repeat?: string;
+}
+
+const { to, label, method, repeat } = Astro.props;
+if (!(to in ACTORS)) {
+  throw new Error(`<Request to="${to}">: to is one of ${Object.keys(ACTORS).join(', ')}.`);
+}
+const told = method === undefined;
+---
+
+<li class:list={['ethect-rq-row', { 'is-told': told }]} data-to={to} data-repeat={repeat === undefined ? undefined : ''}>
+  <span class="ethect-rq-who">{label ?? ACTORS[to]}</span>
+  {!told && <span class="ethect-rq-what"><code>{method}</code></span>}
+  <span class="ethect-rq-note">
+    <slot />{
+      repeat !== undefined && (
+        <span class="ethect-rq-repeat">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+            <path d="M10 6a4 4 0 1 1-1.2-2.85" stroke-linecap="round" />
+            <path d="M10.2 1.6v2.2H8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          {repeat}
+        </span>
+      )
+    }
+  </span>
+</li>

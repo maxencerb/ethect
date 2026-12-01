@@ -1,7 +1,9 @@
 ---
-title: Ev
+title: Events (Ev)
 description: Events of a contract. Each one is a class, decoded from logs, asked for over a range of blocks, or watched as it happens.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 Events of a contract. Each one is a class whose instances are its decoded logs. Events are
 decoded from the logs of a receipt, asked for over a range of blocks, or watched as they
@@ -42,3 +44,28 @@ const transfers = (receipt: Receipt.Receipt) =>
 | [`Ev.Filter<E>`](/reference/ev/logs/#parameters) | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
+
+## Under the hood
+
+Only the node is asked. Each function has its requests on its page.
+
+<Requests>
+  <Phase when="`Ev.logs(events, filter)`">
+    <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })">the range, in pieces when the node refuses it whole</Request>
+  </Phase>
+  <Phase when="`Ev.watch(events)`">
+    <Request to="node" method='eth_subscribe("logs")'>over a transport that pushes</Request>
+    <Request to="node" method="eth_newFilter">otherwise, then `eth_getFilterChanges`</Request>
+    <Request to="node" method="eth_getLogs" repeat="at each block">where the node has no filter</Request>
+  </Phase>
+  <Phase when="`Ev.pages(events, options)`">
+    <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })">the past, range by range</Request>
+    <Request to="node" method="eth_getLogs({ address, topics, blockHash })" repeat="at each new block">the head, block by block</Request>
+  </Phase>
+  <Phase when="`Ev.decode(events, logs)`">
+    <Request to="program">no request: the logs are the ones you give</Request>
+  </Phase>
+</Requests>
+
+See [`Ev.logs`](/reference/ev/logs/#under-the-hood), [`Ev.watch`](/reference/ev/watch/#under-the-hood),
+[`Ev.pages`](/reference/ev/pages/#under-the-hood) and [`Ev.Source`](/reference/ev/source/).
