@@ -1,20 +1,13 @@
 import { Context, Effect, Exit, Option, Predicate, Semaphore } from "effect";
-import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
+import type * as Signer from "../Signer.ts";
 import * as Counter from "./counter.ts";
 import * as Refusals from "./refusals.ts";
 
-/**
- * Hands out nonces, and decides how many transactions may be on their way at once.
- * `use` runs `send` with the next nonce of the account. If `send` fails, the nonce is given back.
- */
-export interface Nonces {
-  readonly use: <A, E, R>(
-    account: Address.Address,
-    chainId: number,
-    send: (nonce: number) => Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
-}
+// Their types are declared in the file of their module, `Signer`, which gives the value
+// `Nonces` under the name of its type.
+export type Nonces = Signer.Nonces;
+export type { LocalOptions } from "../Signer.ts";
 
 /** Sends something at a nonce nothing else will take. */
 type Fill = (nonce: number) => Effect.Effect<unknown, unknown, Transport.Transport>;
@@ -148,8 +141,3 @@ export const Nonces: {
   pipelined: ({ inFlight, gap = "fill" }) =>
     strategy(inFlight >= 1 ? Math.floor(inFlight) : 1, gap),
 };
-
-/** What a signer that signs here can be told. */
-export interface LocalOptions {
-  readonly nonces?: Nonces;
-}

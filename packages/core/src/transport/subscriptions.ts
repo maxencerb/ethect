@@ -1,31 +1,10 @@
 import { Effect, Fiber, PubSub, type Scope, Stream } from "effect";
 import * as JsonRpc from "./jsonRpc.ts";
-import type { Error, Opened, Subscriptions, Transport } from "./service.ts";
+import type { Error, Opened, Subscriptions } from "./service.ts";
+import type { PushConnection as Connection } from "./Transport.ts";
 
-/** An item a node pushed, under the id of the subscription it is for. */
-export interface Item {
-  readonly subscription: string;
-  readonly result: unknown;
-}
-
-/** What a connection that can push offers, from which `eth_subscribe` streams are built. */
-export interface Connection {
-  /** Sends a call over the connection: `eth_subscribe` and `eth_unsubscribe` go through it. */
-  readonly request: Transport["Service"]["request"];
-  /** Every item the connection receives, whatever its subscription. */
-  readonly items: PubSub.PubSub<Item>;
-  /** Where the calls that outlive a stream run: its late `eth_unsubscribe`. */
-  readonly scope: Scope.Scope;
-  /**
-   * For a connection that is replaced when it drops: emits an identifier each
-   * time one is established, and fails when none will be made again.
-   * Subscriptions are issued again on each. Left out, there is one connection,
-   * and losing it fails the subscriptions that were being opened.
-   */
-  readonly connections?: Stream.Stream<number, Error>;
-  /** Whether the connection with this identifier is still the live one. Left out, it is. */
-  readonly isLive?: (connection: number) => boolean;
-}
+// Declared in the file of their module, `Transport`.
+export type { PushConnection as Connection, PushedItem as Item } from "./Transport.ts";
 
 /**
  * Implements {@link Subscriptions} over a connection: what a transport of your

@@ -4,6 +4,7 @@ import { register } from "../internal/chainId.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
+import type { On } from "./Transport.ts";
 
 /** A chain the program has no node for, or a node that is not on the chain it was given for. */
 export class UnknownChain extends Data.TaggedError("UnknownChain")<{
@@ -79,13 +80,8 @@ export const chains = <
     }),
   );
 
-/** An effect or a stream, on one of the chains. */
-export type On<Self> =
-  Self extends Stream.Stream<infer A, infer E, infer R>
-    ? Stream.Stream<A, E | UnknownChain, Exclude<R, Transport> | Chains>
-    : Self extends Effect.Effect<infer A, infer E, infer R>
-      ? Effect.Effect<A, E | UnknownChain, Exclude<R, Transport> | Chains>
-      : never;
+// Declared in the file of its module, `Transport`.
+export type { On } from "./Transport.ts";
 
 // What `on` is given, as its body reads it: something that needs a transport.
 type Inside = Stream.Stream<unknown, unknown, Transport>;

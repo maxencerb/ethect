@@ -18,11 +18,18 @@
  * (TS2883, TS4023). The two that write files, `tsc` and `tsrs`, also emit the declarations: what
  * they wrote must import nothing by a path into a package, and must type-check when it is read
  * back as a dependency reads it (`tsconfig.emitted.json`).
+ *
+ * Then the programs that are alone: each file of `src/exported/alone` is compiled the same way,
+ * as a program of its own. None imports `@ethect/core` itself: one imports another entry point,
+ * another a module by its own path. A type is named through the file that declares it, or
+ * through a module the program has loaded: a public type declared in a private file is found
+ * only if what the program imports loads its module. In one program with the files above, some
+ * file always does. Alone, a program finds out.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,6 +49,10 @@ const DECLARATIONS = "packages/type-tests/tsconfig.declarations.json";
 const EMITTED = "packages/type-tests/tsconfig.emitted.json";
 /** Where it is emitted: the `outDir` of `tsconfig.declarations.json`. */
 const emittedDir = join(packageDir, "dist/declarations");
+/** The programs compiled alone with `declaration: true`: each file of this folder is one. */
+const ALONE = "packages/type-tests/src/exported/alone";
+/** Where the project of each is written: `dist` is ignored. */
+const aloneProjects = join(packageDir, "dist/alone");
 
 type Command = ReadonlyArray<string> | { readonly unavailable: string };
 
@@ -138,6 +149,33 @@ const pathsIn = (directory: string): ReadonlyArray<string> =>
       .map((specifier) => `${relative(repoRoot, file)} imports "${specifier}"`),
   );
 
+/**
+ * The project of one file of `src/exported/alone`: the options of the declarations project,
+ * and that file as the whole program. It is emitted beside the others, to be read back with them.
+ */
+const aloneProject = (file: string): string => {
+  mkdirSync(aloneProjects, { recursive: true });
+  const project = join(aloneProjects, `${basename(file, ".ts")}.json`);
+  const options = { rootDir: join(packageDir, "src"), outDir: emittedDir };
+  writeFileSync(
+    project,
+    JSON.stringify({
+      extends: join(repoRoot, DECLARATIONS),
+      compilerOptions: options,
+      include: [],
+      files: [file],
+    }),
+  );
+  return project;
+};
+
+/** A project for each program that is compiled alone. */
+const aloneProjectsOf = (): ReadonlyArray<string> =>
+  readdirSync(join(repoRoot, ALONE))
+    .filter((name) => name.endsWith(".ts"))
+    .toSorted()
+    .map((name) => aloneProject(join(repoRoot, ALONE, name)));
+
 const main = (): number => {
   if (!existsSync(join(repoRoot, "packages/core/dist/index.d.mts"))) {
     console.error("packages/core/dist is missing: run `vp run -r build` first.");
@@ -148,51 +186,75 @@ const main = (): number => {
   let failures = 0;
   let skipped = 0;
 
-  /** Runs one command of a checker on a project. `then` looks at what it left when it passed. */
+  /**
+   * Runs the commands of a checker on a project, one line for all of them: one command for a
+   * project, one for each program of a folder. `then` looks at what they left when they passed.
+   */
   const run = (
     checker: Checker,
     project: string,
-    command: Command,
+    commands: ReadonlyArray<Command>,
     then: () => ReadonlyArray<string> = () => [],
   ): boolean => {
     const cell = `${checker.label.padEnd(13)} ${project}`;
-    if ("unavailable" in command) {
-      console.log(`${strict ? "FAIL" : "skip"}  ${cell}  (${command.unavailable})`);
+    const unavailable = commands.find((command) => "unavailable" in command);
+    if (unavailable !== undefined && "unavailable" in unavailable) {
+      console.log(`${strict ? "FAIL" : "skip"}  ${cell}  (${unavailable.unavailable})`);
       if (strict) failures += 1;
       else skipped += 1;
       return false;
     }
-    const [bin = "", ...args] = command;
     const started = performance.now();
-    const ran = spawnSync(bin, args, { cwd: repoRoot, encoding: "utf8" });
+    const failed = commands.flatMap((command) => {
+      if ("unavailable" in command) return [];
+      const [bin = "", ...args] = command;
+      const ran = spawnSync(bin, args, { cwd: repoRoot, encoding: "utf8" });
+      return ran.status === 0 ? [] : [{ bin, args, ran }];
+    });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    const found = ran.status === 0 ? then() : [];
-    if (ran.status === 0 && found.length === 0) {
+    const found = failed.length === 0 ? then() : [];
+    if (failed.length === 0 && found.length === 0) {
       console.log(`ok    ${cell}  (${seconds} s)`);
       return true;
     }
     failures += 1;
-    const why = ran.error === undefined ? `exit ${ran.status}` : ran.error.message;
-    console.log(`FAIL  ${cell}  (${found.length > 0 ? "a path in what was emitted" : why})`);
-    console.log(report(`${ran.stdout}${ran.stderr}${found.join("\n")}`));
-    console.log(`    rerun: ${[relative(repoRoot, bin) || bin, ...args].join(" ")}`);
+    if (found.length > 0) {
+      console.log(`FAIL  ${cell}  (a path in what was emitted)`);
+      console.log(report(found.join("\n")));
+    }
+    if (failed.length > 0) {
+      const whys = failed.map(({ ran }) =>
+        ran.error === undefined ? `exit ${ran.status}` : ran.error.message,
+      );
+      const why = commands.length === 1 ? whys[0] : `${failed.length} of ${commands.length} failed`;
+      console.log(`FAIL  ${cell}  (${why})`);
+    }
+    for (const { bin, args, ran } of failed) {
+      console.log(report(`${ran.stdout}${ran.stderr}`));
+      console.log(`    rerun: ${[relative(repoRoot, bin) || bin, ...args].join(" ")}`);
+    }
     return false;
   };
 
+  const alone = aloneProjectsOf();
+  const each = `${ALONE} (${alone.length} programs, each alone)`;
   for (const checker of selectedCheckers(process.argv.slice(2))) {
     for (const project of PROJECTS) {
-      run(checker, project, checker.command(join(repoRoot, project)));
+      run(checker, project, [checker.command(join(repoRoot, project))]);
     }
-    if (checker.emit === undefined) {
-      run(checker, DECLARATIONS, checker.command(join(repoRoot, DECLARATIONS)));
+    const { emit } = checker;
+    if (emit === undefined) {
+      run(checker, DECLARATIONS, [checker.command(join(repoRoot, DECLARATIONS))]);
+      run(checker, each, alone.map(checker.command));
       continue;
     }
     // what an earlier checker emitted is not what this one is asked about
     rmSync(emittedDir, { recursive: true, force: true });
-    const emitted = run(checker, DECLARATIONS, checker.emit(join(repoRoot, DECLARATIONS)), () =>
+    const emitted = run(checker, DECLARATIONS, [emit(join(repoRoot, DECLARATIONS))], () =>
       pathsIn(emittedDir),
     );
-    if (emitted) run(checker, EMITTED, checker.command(join(repoRoot, EMITTED)));
+    const emittedAlone = run(checker, each, alone.map(emit), () => pathsIn(emittedDir));
+    if (emitted && emittedAlone) run(checker, EMITTED, [checker.command(join(repoRoot, EMITTED))]);
   }
   if (skipped > 0) console.log(`\n${skipped} check(s) skipped: not every checker is installed.`);
   if (failures > 0) console.log(`\n${failures} check(s) failed.`);
