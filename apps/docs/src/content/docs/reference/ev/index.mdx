@@ -37,8 +37,8 @@ const transfers = (receipt: Receipt.Receipt) =>
 | [`Ev.Emitted`](/reference/ev/make/#the-log-of-an-event) | type | What every decoded event carries: `log`, where it comes from. |
 | [`Ev.Log`](/reference/ev/make/#the-log-of-an-event) | type | A log that is in a block: its block, its transaction and its index are never `null`. |
 | `Ev.Any` | type | Any event class. |
-| `Ev.Events` | type | One event, or several. |
-| `Ev.Of<E>` | type | What the events decode to: an instance of one of them. |
+| [`Ev.Events`](/reference/ev/logs/#events) | type | One event, or several. |
+| [`Ev.Of<E>`](/reference/ev/logs/#returns) | type | What the events decode to: an instance of one of them. |
 | [`Ev.Filter<E>`](/reference/ev/logs/#parameters) | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |

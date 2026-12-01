@@ -127,7 +127,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
-| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/) |
+| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 
 ## Tx.Partial
 

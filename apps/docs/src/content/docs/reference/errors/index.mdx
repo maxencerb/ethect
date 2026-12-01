@@ -83,6 +83,6 @@ Four more errors exist outside the call path. They never come out of a method.
 | Error | Raised by | When |
 | --- | --- | --- |
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
-| `Address.InvalidAddressError` | [`Address.make`](/reference/primitives/address/#make) | the string is not an address, or its checksum is wrong |
-| `Hex.InvalidHexError` | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
-| `AnvilNode.AnvilError` | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
+| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make) | the string is not an address, or its checksum is wrong |
+| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
+| [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
