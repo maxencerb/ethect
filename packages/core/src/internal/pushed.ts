@@ -1,0 +1,58 @@
+/**
+ * What the watchers of a node that pushes have in common: how a subscription of a kind is
+ * taken on each connection, and what happens when the node does not push or a connection goes.
+ */
+import { Data, Effect, Stream } from "effect";
+import type * as Subscription from "../rpc/Subscription.ts";
+import type { Error, Subscriptions } from "../transport/service.ts";
+import { ask } from "./ask.ts";
+import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
+
+/**
+ * Whether a failure of `eth_subscribe` says that the node does not push: it answered with an
+ * error, or with what is no answer. Most wallets do, behind a provider that takes
+ * subscriptions and has none.
+ */
+export const refusesToPush = (error: Error): boolean =>
+  error._tag === "RpcError" || error.reason._tag === "MalformedResponse";
+
+/** How the subscription of a node that does not push ends: whoever watches asks instead. */
+export class Refused extends Data.TaggedError("Refused") {}
+
+/**
+ * A kind of subscription, each time the node takes it: on the connection that is open, then
+ * on each one that replaces it. One is what the node pushes from its answer on, read as the
+ * kind says. What is read when one comes misses nothing of what it then gives.
+ *
+ * It fails with `Refused` when the node does not take the subscription.
+ */
+export const opened = <Kind extends Subscription.Any>(
+  subscriptions: Subscriptions["Service"],
+  kind: Kind,
+  ...args: Parameters<Kind>
+): Stream.Stream<Stream.Stream<Kind["item"]["Type"], Error>, Error | Refused> => {
+  const encode = encodeParams("eth_subscribe", kind.params);
+  const decode = decodeResult("eth_subscribe", kind.item);
+  return Stream.unwrap(
+    Effect.map(ask(encode(trimEnd(args))), (params: ReadonlyArray<unknown>) =>
+      subscriptions.opened([kind.kind, ...params]).pipe(
+        Stream.catchIf(refusesToPush, () => Stream.fail(new Refused())),
+        // an item that does not read is a failure of the transport, as for a call
+        Stream.map(({ items }) => Stream.mapEffect(items, (item) => ask(decode(item)))),
+      ),
+    ),
+  );
+};
+
+/**
+ * What is done on a connection ends with it. A request the connection failed by going is no
+ * failure of who watches: nothing more comes of this connection, and the next one does it
+ * again.
+ */
+export const untilItGoes = <A, R>(
+  onOneConnection: Stream.Stream<A, Error, R>,
+): Stream.Stream<A, Error, R> =>
+  Stream.catchReasons(onOneConnection, "TransportError", {
+    ConnectionLost: () => Stream.never,
+    Unreachable: () => Stream.never,
+  });

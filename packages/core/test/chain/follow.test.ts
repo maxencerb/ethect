@@ -210,6 +210,45 @@ describe("bringing the blocks seen up to a new head", () => {
     }),
   );
 
+  it.effect(
+    "a head below everything remembered is nothing new while what is remembered stands",
+    () =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 23 });
+        // a watcher that read block 22, then is pushed two blocks the node mined just before
+        const before = seen(node, 22, 22);
+        for (const stale of [node.at(20), node.at(21)]) {
+          const [chain, fresh] = yield* advance(before, stale).pipe(
+            Effect.provideService(Transport.Transport, node.transport),
+          );
+          assert.deepStrictEqual(fresh, []);
+          assert.deepStrictEqual(chain, before);
+        }
+        // the oldest block remembered was asked for, to know that it is still there
+        assert.deepStrictEqual(node.calls, [
+          ["eth_getBlockByNumber", "0x16", false],
+          ["eth_getBlockByNumber", "0x16", false],
+        ]);
+        // and the next block follows the one that was read
+        node.mine();
+        const { steps } = yield* upToHead(node, before);
+        assert.deepStrictEqual(steps, [[node.at(23)]]);
+      }),
+  );
+
+  it.effect("a head below everything remembered starts over when what was remembered is gone", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 23 });
+      const before = seen(node, 22, 22);
+      // the chain now ends two blocks lower, on another block
+      node.reorg(3, 1);
+      const { chain, steps } = yield* upToHead(node, before);
+      assert.deepStrictEqual(steps, [[node.at(20)]]);
+      assert.deepStrictEqual(chain, [node.at(20)]);
+      assert.deepStrictEqual(node.calls, [["eth_getBlockByNumber", "0x16", false]]);
+    }),
+  );
+
   it.effect("fails as the transport does", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 6 });
