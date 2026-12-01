@@ -62,4 +62,5 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | `"UnknownChain"` | the wallet does not know the chain |
 | `"Disconnected"` | no wallet is connected, or it cannot be reached |
 | `"InvalidKey"` | what was given as a key is not one |
+| `"UnknownBatch"` | the wallet does not know the batch it is asked about: it is not the wallet that took it, or it has forgotten it. The batch may still be mined |
 | `"Unknown"` | anything else. `cause` holds what the wallet answered |

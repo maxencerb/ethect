@@ -379,6 +379,25 @@ anvil("Tx.send: one signature per call", (it) => {
     }).pipe(quickly),
   );
 
+  it.effect("waited for step by step, the same call is counted in its step: 0, not 1", () =>
+    Effect.gen(function* () {
+      const { alice, token, vault, vaultAt } = yield* setup;
+      const calls = [token.approve(vaultAt, 1000n), vault.deposit(CAP + 1n, alice)] as const;
+      const transaction = { gas: 300_000n };
+      const stepByStep = Effect.gen(function* () {
+        const [approval, deposit] = yield* Tx.plan(calls, { batch: "never" });
+        yield* Tx.wait(yield* Tx.submit(approval!, { transaction }));
+        // the wait is given the transactions of this step alone: the deposit is its first call
+        const pending = yield* Tx.submit(deposit!, { transaction });
+        return yield* Effect.flip(Tx.wait(pending, { errors: Err.of(deposit!.calls) }));
+      });
+      const error = yield* stepByStep.pipe(Effect.provide(each(alice)));
+      assert.instanceOf(error, Tx.Reverted);
+      assert.strictEqual(error.call, 0);
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+    }).pipe(quickly),
+  );
+
   it.effect("a failure placed among the calls keeps what else it holds: what a node said", () =>
     Effect.gen(function* () {
       const { alice, vaultAt, calls } = yield* depositing();
