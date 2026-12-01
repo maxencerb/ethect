@@ -4,7 +4,7 @@
  */
 import { Data } from "effect";
 import type * as Abi from "../abi/Abi.ts";
-import type { IndexedKeys, Solidity, TypeOf } from "../internal/abi.ts";
+import type { IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
 import * as Internal from "./internal/event.ts";
@@ -72,7 +72,7 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
   readonly signature: string;
   /** The hash of the signature: the first topic of its logs. */
   readonly topic: Hash.Hash;
-  readonly indexed: Pick<TypeOf<F>, IndexedKeys<F>>;
+  readonly indexed: IndexedOf<F>;
 } => {
   const definition = Internal.define(name, fields);
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {

@@ -9,21 +9,29 @@ import type * as Fn from "./Fn.ts";
 import { withErrors } from "./internal/define.ts";
 import { definitionOf as eventOf } from "./internal/event.ts";
 
+// Each of the types below ends with `& {}`, so that it is shown, and written in the declarations
+// a program emits, as the object it is: a contract reads as its functions, its events and its
+// errors, and not as its whole record of definitions under three names.
+
 /** The functions at an address: each one builds calls. */
 export type Bound<Fns> = {
   readonly [K in keyof Fns]: Fns[K] extends Fn.Any ? ReturnType<Fns[K]["at"]> : never;
-};
+} & {};
 
 /** The functions among definitions. */
-export type Functions<D> = { readonly [K in keyof D as D[K] extends Fn.Any ? K : never]: D[K] };
+export type Functions<D> = {
+  readonly [K in keyof D as D[K] extends Fn.Any ? K : never]: D[K];
+} & {};
 
 /** The events among definitions. */
-export type Events<D> = { readonly [K in keyof D as D[K] extends Ev.Any ? K : never]: D[K] };
+export type Events<D> = {
+  readonly [K in keyof D as D[K] extends Ev.Any ? K : never]: D[K];
+} & {};
 
 /** The errors among definitions. */
 export type Errors<D> = {
   readonly [K in keyof D as D[K] extends Fn.Any | Ev.Any ? never : K]: D[K];
-};
+} & {};
 
 /** Functions whose calls can also fail with `E`: the errors of the contract they are reached through. */
 type Failing<Fns, E> = {
@@ -36,7 +44,7 @@ type Failing<Fns, E> = {
   >
     ? Fn.Fn<Name, Args, A, Own | E, M>
     : Fns[K];
-};
+} & {};
 
 /** A contract's definitions, sorted by what they are. */
 export interface Contract<Fns, Evs = {}, Errs = {}> {

@@ -19,8 +19,10 @@ import {
   Deposit,
   ExceededMaxDeposit,
   ExceededMaxWithdraw,
+  Nft,
   NftTransfer,
   NonexistentToken,
+  Token as Minted,
   Transfer,
 } from "./definitions.ts";
 
@@ -61,6 +63,9 @@ const version = Fn.pure()("version", { inputs: [], output: Abi.string });
 
 /** What a read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+
+/** What a call returns. */
+type Returned<C> = C extends Call.Call<infer A, any> ? A : never;
 
 // The assertions are checked by `vp check`: what runs here builds values and reads no node.
 describe("the types of Fn", () => {
@@ -197,6 +202,61 @@ describe("the types of Contract", () => {
     expectTypeOf(Vault.fn.wrap.mutability).toEqualTypeOf<"payable">();
     // @ts-expect-error a contract has the functions it was given
     void (() => vault.withdraw(1n));
+  });
+
+  it("a function that returns nothing returns void, also when it is written in the contract", () => {
+    // Written as an entry, a definition is where a type is expected. What it returns is read
+    // from what it says and never from that type: it would be `any`, and what is typed from
+    // a call, the result of a simulation or of a batch, would be `any` after it.
+    const Token = Contract.make({
+      mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
+      wrap: Fn.payable()("deposit", { inputs: [] }),
+      sync: Fn.view()("sync", { inputs: [] }),
+      pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool }),
+      getReserves: Fn.view()("getReserves", {
+        inputs: [],
+        outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
+      }),
+      supply: Fn.nonpayable<[assets: _]>()("supply", {
+        inputs: [Abi.uint256],
+        outputs: { assets: Abi.uint256, shares: Abi.uint256 },
+      }),
+      position: Fn.view<[id: _]>()("position", { inputs: [Abi.bytes32], output: Position }),
+      ExceededMaxDeposit,
+    });
+    const token = Token.at(VAULT);
+    expectTypeOf(token.mint(user, 1n)).toEqualTypeOf<Call.Call<void, ExceededMaxDeposit>>();
+    expectTypeOf(token.wrap({ value: 1n })).toEqualTypeOf<Call.Call<void, ExceededMaxDeposit>>();
+    expectTypeOf(token.sync()).toEqualTypeOf<Call.View<void, ExceededMaxDeposit>>();
+    expectTypeOf(token.pay(user, { value: 1n })).toEqualTypeOf<
+      Call.Call<boolean, ExceededMaxDeposit>
+    >();
+    expectTypeOf(token.getReserves()).toEqualTypeOf<
+      Call.View<{ readonly reserve0: bigint; readonly reserve1: bigint }, ExceededMaxDeposit>
+    >();
+    expectTypeOf(token.supply(1n)).toEqualTypeOf<
+      Call.Call<{ readonly assets: bigint; readonly shares: bigint }, ExceededMaxDeposit>
+    >();
+    expectTypeOf(token.position(data)).toEqualTypeOf<Call.View<Position, ExceededMaxDeposit>>();
+    expectTypeOf(Token.fn.mint).toEqualTypeOf<
+      Fn.Fn<"mint", [to: Address.Address, value: bigint], void, ExceededMaxDeposit, "nonpayable">
+    >();
+
+    // the same functions defined first and given to the contract by name
+    const Wrapper = Contract.make({ wrap, getReserves, ExceededMaxDeposit });
+    const wrapper = Wrapper.at(VAULT);
+    expectTypeOf(wrapper.wrap()).toEqualTypeOf<Call.Call<void, ExceededMaxDeposit>>();
+    expectTypeOf<Effect.Success<ReturnType<typeof wrapper.getReserves>>>().toEqualTypeOf<{
+      readonly reserve0: bigint;
+      readonly reserve1: bigint;
+      readonly blockTimestampLast: number;
+    }>();
+
+    // and the definitions the tests of the library deploy
+    expectTypeOf<
+      Returned<ReturnType<ReturnType<typeof Minted.fn.mint.at>>>
+    >().toEqualTypeOf<void>();
+    expectTypeOf<Returned<ReturnType<ReturnType<typeof Nft.fn.mint.at>>>>().toEqualTypeOf<void>();
   });
 
   it("a contract without errors adds none", () => {
