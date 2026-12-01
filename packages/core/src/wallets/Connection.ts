@@ -12,6 +12,7 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import { Connection } from "./connection/service.ts";
 import type * as Wallets from "./Wallets.ts";
 
+export { fromCookie, toCookie } from "./connection/cookie.ts";
 export { fromJson, toJson } from "./connection/json.ts";
 export { layer } from "./connection/layer.ts";
 export { Connection } from "./connection/service.ts";

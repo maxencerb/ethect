@@ -3,3 +3,11 @@ import { Connection } from "@ethect/core";
 
 export const layer = Connection.layer();
 export const state = Connection.get;
+
+// The connection in a cookie: what is read is a state of the module, and what is written is text.
+export const read = (cookies: string | null) => Connection.fromCookie(cookies);
+export const write = Connection.toCookie;
+export const named = <const Name extends string>(name: Name) => ({
+  read: (cookies: string | null | undefined) => Connection.fromCookie(cookies, { name }),
+  write: (state: Connection.State) => Connection.toCookie(state, { name }),
+});

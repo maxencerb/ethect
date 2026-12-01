@@ -23,9 +23,9 @@ import { turn } from "./app.ts";
 const ANVIL = 31337;
 
 /** The layers of the pages, with the wallets of a test in place of those of the browser. */
-const App = (wallets: Layer.Layer<Wallets.Wallets>, cookie?: string) =>
+const App = (wallets: Layer.Layer<Wallets.Wallets>, cookies?: string | null) =>
   Signer.connected().pipe(
-    Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
+    Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
     Layer.provideMerge(wallets),
   );
 
@@ -108,20 +108,30 @@ const label = (state: Connection.State): string => {
 const header = (render: (text: string) => void) =>
   Connection.changes.pipe(Stream.runForEach((state) => Effect.sync(() => render(label(state)))));
 
-/** `document`, as far as the pages use it: the cookie of the last write. */
-const document = { cookie: "" };
+/**
+ * `document`, as far as the pages use it: a browser keeps the name and the value of what is
+ * written to `cookie`, drops the attributes, and gives every cookie back as one text.
+ */
+const document = (() => {
+  const jar = new Map<string, string>([["theme", "dark"]]);
+  return {
+    get cookie() {
+      return [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+    },
+    set cookie(written: string) {
+      const [pair = ""] = written.split("; ");
+      jar.set(pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1));
+    },
+  };
+})();
 
 const persist = Connection.changes.pipe(
-  Stream.map((state) => encodeURIComponent(Connection.toJson(state))),
-  Stream.runForEach((value) =>
+  Stream.runForEach((state) =>
     Effect.sync(() => {
-      document.cookie = `connection=${value}; path=/; max-age=31536000; samesite=lax`;
+      document.cookie = Connection.toCookie(state);
     }),
   ),
 );
-
-/** The value of the cookie, as a framework gives it: decoded. */
-const cookieValue = () => decodeURIComponent(/connection=([^;]*)/.exec(document.cookie)![1]!);
 
 const base: Chain.Chain = {
   id: 8453,
@@ -219,19 +229,22 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         yield* Effect.forkScoped(persist);
         yield* Effect.forkScoped(header((text) => labels.push(text)));
         yield* turn;
-        assert.strictEqual(cookieValue(), '{"v":1}');
+        assert.strictEqual(document.cookie, "theme=dark; connection=%7B%22v%22%3A1%7D");
         yield* onPick(wallet.wallet);
         yield* wallet.setAccounts([bob, alice]);
         yield* turn;
         assert.deepStrictEqual(labels, ["Connect a wallet", "Confirm in test.wallet", alice, bob]);
-        assert.strictEqual(
-          cookieValue(),
-          `{"v":1,"wallet":"test.wallet","accounts":["${bob}","${alice}"],"chainId":${ANVIL}}`,
-        );
+        assert.deepStrictEqual(Connection.fromCookie(document.cookie), {
+          status: "reconnecting",
+          wallet: "test.wallet",
+          accounts: [bob, alice],
+          chainId: ANVIL,
+        });
       }).pipe(Effect.provide(App(wallets)));
 
-      // the next visit, on the server: the account of the cookie, a read, and no signature
-      const stored = cookieValue();
+      // the next visit, on the server: the account of the cookie, a read, and no signature.
+      // The `Cookie` header of the request is the text the browser kept.
+      const stored = document.cookie;
       yield* Effect.gen(function* () {
         assert.strictEqual(label(yield* Connection.get), bob);
         assert.strictEqual(yield* Signer.address, bob);

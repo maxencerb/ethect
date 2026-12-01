@@ -6,6 +6,13 @@ import { expectType, type Same } from "./assert.js";
 const made = Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 expectType<Same<typeof made, Effect.Effect<Address.Address, Address.InvalidAddressError>>>();
 
+// A constant at the top of a file: an address at once, with no effect to run.
+export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+expectType<Same<typeof USDC, Address.Address>>();
+expectType<Same<typeof Address.makeUnsafe, (value: string) => Address.Address>>();
+// @ts-expect-error only text is an address
+Address.makeUnsafe(0xa0b8);
+
 // @ts-expect-error a string is not an address until it has been validated
 export const unchecked: Address.Address = "0x0000000000000000000000000000000000000000";
 

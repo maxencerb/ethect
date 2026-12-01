@@ -1,10 +1,12 @@
 ---
 title: Connection.toJson
-description: The state of a connection as text, for a cookie or local storage. Connection.fromJson reads it back, and never fails.
+description: The state of a connection as text, for local storage or any other place that holds text. Connection.fromJson reads it back, and never fails.
 ---
 
-The [state](/reference/connection/state/) of a connection as text, for a cookie or local
-storage. [`Connection.fromJson`](#fromjson) reads it back, and never fails.
+The [state](/reference/connection/state/) of a connection as text, for local storage or any
+other place that holds text. [`Connection.fromJson`](#fromjson) reads it back, and never
+fails. For a cookie, [`Connection.toCookie`](/reference/connection/cookie/) writes this text
+with what a cookie needs.
 
 ## Usage
 
@@ -29,32 +31,26 @@ const app = App(localStorage.getItem("connection"));
 
 ### In a cookie
 
-A cookie is read on the server too, so the page is rendered with the account before any wallet
-answers.
+[`Connection.toCookie`](/reference/connection/cookie/) and
+[`Connection.fromCookie`](/reference/connection/cookie/#fromcookie) are these two functions
+for a cookie: the text is percent-encoded and gets its attributes, and it is read back from
+`document.cookie` or from a `Cookie` header.
 
-```ts {6,16}
-import { Effect, Layer, Stream } from "effect";
+`fromJson` is for a framework that hands you the value of one cookie, already decoded.
+
+```ts {6}
+import { Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// In the browser. The text has quotes and commas: encode it for a cookie.
-const persist = Connection.changes.pipe(
-  Stream.map((state) => encodeURIComponent(Connection.toJson(state))),
-  Stream.runForEach((value) =>
-    Effect.sync(() => {
-      document.cookie = `connection=${value}; path=/; max-age=31536000; samesite=lax`;
-    }),
-  ),
-);
-
-// On the server. `cookie` is the value as your framework gives it: decoded.
+// `cookie` is the value of the `connection` cookie, as your framework gives it: decoded.
 const Server = (cookie: string | undefined) =>
   Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
     Layer.provideMerge(Wallets.of([])),
   );
 ```
 
-`fromJson` reads JSON. A value that is still percent-encoded reads as `disconnected`: decode
-it first when you read `document.cookie` or a raw header yourself.
+`fromJson` reads JSON. A value that is still percent-encoded reads as `disconnected`: that
+one is for `fromCookie`.
 
 ### fromJson
 
