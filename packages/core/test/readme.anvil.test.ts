@@ -3,14 +3,14 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Abi, Address, Block, Call, Ev, Quantity, Signer, Transport, Tx } from "../src/index.ts";
+import { Address, Block, Call, Erc20, Quantity, Signer, Transport, Tx } from "../src/index.ts";
 import { Eth, Method } from "../src/rpc.ts";
 import { AnvilNode, MockProvider } from "../src/testing.ts";
 import { alice, keyOf } from "./signer/local/kit.ts";
 import { setup } from "./tx/kit.ts";
 
-// The examples of the README, run as written against a real node. Only the
-// URLs differ: here they come from the anvil started for the test.
+// The program of the README, run as written against a real node. Only the node, the key and
+// the token differ: an anvil started for the test, its first key, and the fixture token.
 const Anvil = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const withAnvil = <A, E>(
   body: (node: AnvilNode.AnvilNode["Service"]) => Effect.Effect<A, E>,
@@ -21,7 +21,7 @@ const withAnvil = <A, E>(
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-/** The layer of the README's quick start: anvil's first key in place of the one of the environment. */
+/** The layer of the README: anvil's first key in place of the one of the environment. */
 const local = (httpUrl: string) =>
   Layer.merge(Signer.privateKey(keyOf(alice)), Transport.http(httpUrl)).pipe(
     Layer.provide(FetchHttpClient.layer),
@@ -29,6 +29,34 @@ const local = (httpUrl: string) =>
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
 const quickly = Effect.provideService(Block.Interval, "10 millis");
+
+it.live("the program of the README: a balance is read, and half of it is sent", () =>
+  withAnvil(({ httpUrl }) =>
+    Effect.gen(function* () {
+      // the fixture token, of which the first account holds a thousand
+      const { bob, token } = yield* setup;
+      // The README writes both as constants: here they are the token and an account of the test.
+      const usdc = Erc20.at(token.name().to!);
+      const TO = bob;
+
+      const program = Effect.gen(function* () {
+        // A read: the call is the effect of reading it.
+        const balance = yield* usdc.balanceOf(yield* Signer.address);
+        // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
+        const receipt = yield* Tx.send(usdc.transfer(TO, balance / 2n));
+        return { balance, block: receipt.blockNumber };
+      });
+
+      const result = yield* program;
+      assert.deepStrictEqual(result, { balance: 1000n, block: yield* Eth.blockNumber() });
+      assert.strictEqual(yield* token.balanceOf(bob), 500n);
+    }).pipe(Effect.provide(local(httpUrl)), quickly),
+  ),
+);
+
+// What follows was in the README before it became short. The documentation holds these
+// examples now: the quick start, the guides of transports and of errors, the JSON-RPC
+// overview. They stay here as one program run over each transport, as a user would write it.
 
 it.live("quick start: three values in one read, then one ether sent", () =>
   withAnvil(({ httpUrl }) => {
@@ -59,41 +87,6 @@ it.live("quick start: three values in one read, then one ether sent", () =>
         ),
       ),
     );
-  }),
-);
-
-it.live("a contract: a balance is read, half of it is sent, too much fails with its error", () =>
-  withAnvil(({ httpUrl }) => {
-    const Erc20 = Abi.parse([
-      "function balanceOf(address owner) view returns (uint256)",
-      "function transfer(address to, uint256 amount) returns (bool)",
-      "event Transfer(address indexed from, address indexed to, uint256 value)",
-      "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
-    ]);
-
-    const sendHalf = (address: Address.Address, to: Address.Address) =>
-      Effect.gen(function* () {
-        const token = Erc20.at(address);
-        // A read: the call is the effect of reading it.
-        const balance = yield* token.balanceOf(yield* Signer.address);
-        // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
-        const receipt = yield* Tx.send(token.transfer(to, balance / 2n));
-        // The logs of the receipt, decoded with the event of the contract.
-        const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
-        return transfer?.value;
-      }).pipe(
-        // The token reverted with its own error: typed, with its fields.
-        Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
-          Effect.succeed(reason.balance),
-        ),
-      );
-
-    return Effect.gen(function* () {
-      // the fixture token, of which the first account holds a thousand
-      const { bob, token } = yield* setup;
-      assert.strictEqual(yield* sendHalf(token.name().to!, bob), 500n);
-      assert.strictEqual(yield* token.balanceOf(bob), 500n);
-    }).pipe(Effect.provide(local(httpUrl)), quickly);
   }),
 );
 
