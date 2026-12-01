@@ -36,7 +36,8 @@ const twice = (token: Address.Address, user: Address.Address) =>
 ```
 
 `Call.Reader` is a `Context.Reference`: it has a default, so a program that provides none
-still reads.
+still reads. The default merges reads into multicalls:
+[`Call.batching`](/reference/call/batching/) tunes it, or turns it off.
 
 ### In a test
 
@@ -91,7 +92,7 @@ interface Reader {
 | Member | Gives |
 | --- | --- |
 | `call(request)` | the bytes the call returned. A revert is a failure: a [`Revert.Unknown`](/reference/revert/) with the revert data, which `Call.read` then decodes |
-| `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. A reader that batches has it |
+| `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. [`Call.all`](/reference/call/all/) uses it to leave without waiting. Without it, `Call.all` asks `call` for each, concurrently |
 
 ## Request
 
@@ -109,8 +110,9 @@ interface Reader {
 
 ## direct
 
-`Call.direct` is the reader that does not batch: one request per read. It is the default of
-`Call.Reader`.
+`Call.direct` is the reader that does not batch: one request per read.
+[`Call.batching(false)`](/reference/call/batching/#turning-it-off) puts it in place for a
+whole program.
 
 ```ts {4}
 import { Effect } from "effect";
@@ -148,6 +150,7 @@ a request with `state`         → the plain method that gives it
   balance                      → eth_getBalance(account, block)
   timestamp, gasLimit, baseFee → eth_getBlockByNumber(block, false), or eth_getBlockByHash
   blockHash                    → eth_getBlockByNumber(thatBlock, false)
+  any, with an override        → the eth_call above, to its getter: only a contract sees one
 ```
 
 The answer to a request with `state` is given as one word, as a contract would return it, so

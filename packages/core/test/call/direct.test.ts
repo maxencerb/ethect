@@ -230,6 +230,43 @@ describe("Call.direct: the state of the chain", () => {
     }),
   );
 
+  it.effect(
+    "asks the getter with an eth_call when the read has an override: a contract sees it",
+    () =>
+      Effect.gen(function* () {
+        const { call, calls } = node({ eth_call: () => word(7) });
+        const getter = { to: TOKEN, data: "0x4d2301cc" } as const;
+        const balance = { ...getter, ...state({ _tag: "balance", account: alice }, 5n) };
+        const stateOverride = { [alice]: { balance: 7n } };
+        assert.strictEqual(yield* call({ ...balance, stateOverride }), word(7));
+        yield* call({ ...balance, blockOverride: { number: 9n } });
+        yield* call({ ...balance, stateOverride, blockOverride: { number: 9n }, from: alice });
+        assert.deepStrictEqual(calls, [
+          ["eth_call", getter, "0x5", { [alice]: { balance: "0x7" } }],
+          ["eth_call", getter, "0x5", {}, { number: "0x9" }],
+          [
+            "eth_call",
+            { ...getter, from: alice },
+            "0x5",
+            { [alice]: { balance: "0x7" } },
+            { number: "0x9" },
+          ],
+        ]);
+      }),
+  );
+
+  it.effect("keeps the plain method for a read with a sender or a gas limit alone", () =>
+    Effect.gen(function* () {
+      const { call, calls } = node({ eth_getBalance: () => "0x7" });
+      const balance = state({ _tag: "balance", account: alice }, 5n);
+      // neither changes the state of the chain
+      yield* call({ ...balance, from: alice });
+      yield* call({ ...balance, gas: 100_000n });
+      yield* call({ ...balance, from: alice, gas: 100_000n, batch: false });
+      assert.deepStrictEqual(calls, Array(3).fill(["eth_getBalance", alice, "0x5"]));
+    }),
+  );
+
   it.effect("returns each as the word a getter would: what the call's function decodes", () =>
     Effect.gen(function* () {
       const { call } = node();

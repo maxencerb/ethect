@@ -52,6 +52,24 @@ describe("Ev.make", () => {
     assert.instanceOf(event, Transfer);
   });
 
+  it("says what a node knows it by: its signature, and the topic hashed from it", () => {
+    assert.strictEqual(Transfer.signature, "Transfer(address,address,uint256)");
+    assert.strictEqual(
+      Transfer.topic,
+      "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+    );
+    // the names of the fields, and which are indexed, are not in it
+    assert.strictEqual(NftTransfer.signature, Transfer.signature);
+    assert.strictEqual(NftTransfer.topic, Transfer.topic);
+    assert.strictEqual(Deposit.signature, "Deposit(address,address,uint256,uint256)");
+    assert.strictEqual(transfer(5n).topics[0], Transfer.topic);
+    class Ping extends Ev.make("Ping", {}) {}
+    assert.strictEqual(Ping.signature, "Ping()");
+    // a class of one's own on top of an event is known by the same
+    class Mine extends Transfer {}
+    assert.strictEqual(Mine.topic, Transfer.topic);
+  });
+
   it("names its indexed fields, in order", () => {
     assert.deepStrictEqual(Object.keys(Transfer.indexed), ["from", "to"]);
     assert.deepStrictEqual(Object.keys(NftTransfer.indexed), ["from", "to", "tokenId"]);
@@ -254,13 +272,16 @@ describe("an indexed field of a type a topic cannot hold", () => {
   const named = parseAbi([
     "event Named(uint256 indexed id, string indexed name, bytes indexed tag, uint8[] indexed path, string label)",
   ]);
+  // each of the three says itself that a topic holds its hash
   class Named extends Ev.make("Named", {
     id: Abi.indexed(Abi.uint256),
-    name: Abi.indexed(Abi.string, "hash"),
-    tag: Abi.indexed(Abi.bytes, "hash"),
-    path: Abi.indexed(Abi.array(Abi.uint8), "hash"),
+    name: Abi.indexed(Abi.string),
+    tag: Abi.indexed(Abi.bytes),
+    path: Abi.indexed(Abi.array(Abi.uint8)),
     label: Abi.string,
   }) {}
+  // a type of one's own built on one of them no longer says it: the word does
+  const Label = Abi.string.pipe(Schema.brand("Label"));
   // viem hashes a text and bytes for a topic, and refuses a list: its topic is written here, as
   // Solidity hashes it, each item in a word and no length
   const some = emitted(TOKEN, named, "Named", {
@@ -285,18 +306,34 @@ describe("an indexed field of a type a topic cannot hold", () => {
     assert.strictEqual(event!.tag, keccak256("0xdeadbeef"));
     assert.strictEqual(event!.path, path);
     assert.deepStrictEqual(Object.keys(Named.indexed), ["id", "name", "tag", "path"]);
+    assert.strictEqual(Named.signature, "Named(uint256,string,bytes,uint8[],string)");
+    assert.strictEqual(Named.topic, log.topics[0]);
   });
 
-  it("is refused when it is not marked as a hash: no log is an event of it", () => {
-    class Unmarked extends Ev.make("Named", {
+  it("is the same hash for a type of one's own, marked with the word", () => {
+    class Labelled extends Ev.make("Named", {
       id: Abi.indexed(Abi.uint256),
-      name: Abi.indexed(Abi.string),
+      name: Abi.indexed(Label, "hash"),
       tag: Abi.indexed(Abi.bytes, "hash"),
       path: Abi.indexed(Abi.array(Abi.uint8), "hash"),
+      label: Label,
+    }) {}
+    const [event] = Ev.decode(Labelled, [log]);
+    assert.strictEqual(event?.name, log.topics[2]);
+    assert.strictEqual(event?.label, "seven");
+    assert.strictEqual(Labelled.topic, Named.topic);
+  });
+
+  it("is refused for a type of one's own without the word: no log is an event of it", () => {
+    class Unmarked extends Ev.make("Named", {
+      id: Abi.indexed(Abi.uint256),
+      name: Abi.indexed(Label),
+      tag: Abi.indexed(Abi.bytes),
+      path: Abi.indexed(Abi.array(Abi.uint8)),
       label: Abi.string,
     }) {}
     assert.deepStrictEqual(Ev.decode(Unmarked, [log]), []);
-    // and a type a topic does hold is refused when it is marked as one
+    // and a type a topic does hold is refused when it is marked as a hash
     class Marked extends Ev.make("Transfer", {
       from: Abi.indexed(Abi.address, "hash"),
       to: Abi.indexed(Abi.address),
