@@ -125,7 +125,7 @@ reverted.
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is
 `eth_sendRawTransaction` on your node. Replace it to send through a private relay.
 
-```ts title="relay.ts" {9-15}
+```ts title="relay.ts" {9-13}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Transport, Tx } from "@ethect/core";
@@ -136,9 +136,7 @@ const Relay = Transport.http("https://relay.example").pipe(Layer.provide(FetchHt
 /** Signed bytes go to the relay, which is built once. Provide it beside your signer. */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Relay), (relay) => ({
-    send: (raw: Hex.Hex) =>
-      // an answer that is no hash is no answer of a node
-      Eth.sendRawTransaction(raw).pipe(Effect.catchTag("CodecError", Effect.die), Effect.provide(relay)),
+    send: (raw: Hex.Hex) => Eth.sendRawTransaction(raw).pipe(Effect.provide(relay)),
   })),
 );
 ```

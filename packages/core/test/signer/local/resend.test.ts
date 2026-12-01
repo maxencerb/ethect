@@ -2,7 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
-import { type Hex, RpcError, Transport, TransportError } from "../../../src/index.ts";
+import { type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
+import { Eth } from "../../../src/rpc.ts";
 import { written } from "../../harness/leaks.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
 
@@ -166,6 +167,30 @@ describe("a node that does not answer", () => {
 });
 
 describe("a node that answers", () => {
+  it.effect("a broadcast of the JSON-RPC layer as it is: an answer that is no hash is none", () =>
+    Effect.gen(function* () {
+      // The relay takes the bytes and answers with no hash. Sent the same bytes again, it has them.
+      let answers = 0;
+      const relay = node({
+        send: () =>
+          answers++ === 0 ? Effect.succeed("accepted") : Effect.fail(refusal("already known")),
+      });
+      // `Eth.sendRawTransaction` and nothing around it: its `CodecError` is the signer's to read.
+      const plain = Tx.Broadcast.of({ send: (raw) => Eth.sendRawTransaction(raw) });
+      const fiber = yield* Effect.forkChild(
+        send.pipe(Effect.provideService(Tx.Broadcast, plain), relay.provide),
+      );
+      yield* TestClock.adjust("200 millis");
+      const pending = yield* Fiber.join(fiber);
+      assert.deepStrictEqual(
+        relay.sends.map(({ raw }) => raw),
+        [relay.sends[0]!.raw, relay.sends[0]!.raw],
+      );
+      assert.deepStrictEqual(pending.hashes, [keccak256(relay.sends[0]!.raw)]);
+      assert.deepStrictEqual(pending.nonces, [0]);
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect('"already known" is accepted: the hash is the one of the bytes', () =>
     Effect.gen(function* () {
       const has = node({ send: () => Effect.fail(refusal("already known")) });

@@ -5,12 +5,15 @@ import {
   type AbiError,
   Address,
   type Call,
+  type CodecError,
   type Hash,
   type Hex,
   Signer,
   type Transport,
   Tx,
 } from "../../../src/index.ts";
+
+import { Eth } from "../../../src/rpc.ts";
 
 // Values that are never read: the layers and the effects built from them are never run.
 const key = Redacted.make("never read");
@@ -144,8 +147,13 @@ describe("types of the local signers", () => {
   it("how signed bytes go out is a reference: one function, replaced for what is inside", () => {
     expectTypeOf(Tx.Broadcast).toEqualTypeOf<Context.Reference<Tx.Broadcast>>();
     expectTypeOf<Tx.Broadcast["send"]>().toEqualTypeOf<
-      (raw: Hex.Hex) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport>
+      (
+        raw: Hex.Hex,
+      ) => Effect.Effect<Hash.Hash, Transport.Error | CodecError.CodecError, Transport.Transport>
     >();
+    // it fails as a method of the JSON-RPC layer does: such a method is one, as it is
+    const plain: Tx.Broadcast = { send: Eth.sendRawTransaction };
+    void plain;
     const relayed = Signer.signMessage("hello").pipe(
       Effect.provideService(Tx.Broadcast, { send: () => Effect.succeed("0x00") }),
     );

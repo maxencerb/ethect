@@ -243,7 +243,6 @@ anvil("guides/fast-sending", (it) => {
           send: (raw: Hex.Hex) =>
             Eth.sendRawTransaction(raw).pipe(
               Effect.tap(() => Effect.sync(() => taken.push(raw))),
-              Effect.catchTag("CodecError", Effect.die),
               Effect.provide(relay),
             ),
         })),
