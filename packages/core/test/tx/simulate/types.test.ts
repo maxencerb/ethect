@@ -8,6 +8,7 @@ import {
   Fn,
   type Hex,
   type Revert,
+  type RpcError,
   type Transport,
   Tx,
   type _,
@@ -94,6 +95,8 @@ describe("types of Tx.simulate", () => {
       Effect.catchTag("TxReverted", (error) => {
         expectTypeOf(error.reason).toEqualTypeOf<VaultError | Revert.Revert>();
         expectTypeOf(error.call).toEqualTypeOf<number | undefined>();
+        // what the node said of a call that failed and did not revert, when it said something
+        expectTypeOf(error.cause).toEqualTypeOf<RpcError.RpcError | undefined>();
         return Effect.succeed(
           error.reason._tag === "ERC4626ExceededMaxDeposit" ? error.reason.max : 0n,
         );

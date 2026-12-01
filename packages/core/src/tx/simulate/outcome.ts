@@ -1,6 +1,7 @@
 /** What the ways of simulating share: what they are asked, and what they answer. */
 import { Data } from "effect";
 import type * as Call from "../../call/Call.ts";
+import type { RpcError } from "../../errors/RpcError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
@@ -20,6 +21,8 @@ export interface Outcome {
   readonly success: boolean;
   /** What it returned, or what it reverted with. */
   readonly data: Hex.Hex;
+  /** What the node said of a call that failed and did not revert, when it said something. */
+  readonly cause?: RpcError;
 }
 
 /** What a node answered: an outcome per call, up to the first that failed at least. */

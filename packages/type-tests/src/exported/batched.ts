@@ -1,0 +1,33 @@
+/**
+ * Reads made together, and the state of the chain as calls. This file imports `Call` and the
+ * calls of another file. What each read gives, what it fails with and the layer are of modules
+ * it does not import.
+ */
+import { Call } from "@ethect/core";
+import { owner, pooled, read } from "./calls.js";
+import { user } from "./given.js";
+
+// a tuple and a record, at one block
+export const tuple = Call.all([read, owner, pooled]);
+export const record = Call.all({ balance: read, owner }, { block: "finalized" });
+export const outcomes = Call.all([read, owner], { mode: "result" });
+
+// how reads are merged into multicalls
+export const tuned = Call.batching({ window: "10 millis", maxCalls: 500 });
+export const unbatched = Call.batching(false);
+
+// the state of the chain: a call to read beside the others
+export const height = Call.blockNumber;
+export const chain = Call.chainId;
+export const balance = Call.balance(user);
+export const hash = Call.blockHash(1n);
+export const withState = Call.all({ balance: read, height: Call.blockNumber, at: Call.timestamp });
+
+// a function of one's own over any calls: its type is said with the calls it is given
+export const readAll = <const C extends ReadonlyArray<Call.View<any, any>>>(calls: C) =>
+  Call.all(calls);
+export const readEach = <const C extends ReadonlyArray<Call.View<any, any>>>(calls: C) =>
+  Call.all(calls, { mode: "result" });
+export const readRecord = <const C extends Readonly<Record<string, Call.View<any, any>>>>(
+  calls: C,
+) => Call.all(calls);

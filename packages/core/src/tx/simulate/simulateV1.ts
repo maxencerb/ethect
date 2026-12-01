@@ -6,21 +6,25 @@
 import { Effect } from "effect";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { unserved } from "../../internal/unserved.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
-import { unserved } from "../../signer/local/unserved.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
 
 /**
  * What a simulated call did. One that failed says why in its `error`: some
  * nodes have the revert data there only, and others in what it returned too.
+ * An error that is no revert is what the node said of a call that failed
+ * another way, such as out of gas: it is kept as the `cause`.
  */
 const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
   if (status === "success") return { success: true, data: returnData };
-  const reason = error && RpcError.fromWire(error).reason;
-  const data = reason?._tag === "ExecutionReverted" ? reason.data : undefined;
-  return { success: false, data: data ?? returnData };
+  const said = error && RpcError.fromWire(error);
+  if (said?.reason._tag === "ExecutionReverted") {
+    return { success: false, data: said.reason.data ?? returnData };
+  }
+  return { success: false, data: returnData, ...(said && { cause: said }) };
 };
 
 /**

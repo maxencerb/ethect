@@ -3,7 +3,15 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { parseTransaction } from "viem";
-import { type Hex, RpcError, Signer, Transport, TransportError, Tx } from "../../../src/index.ts";
+import {
+  type Hash,
+  type Hex,
+  RpcError,
+  Signer,
+  Transport,
+  TransportError,
+  Tx,
+} from "../../../src/index.ts";
 import { Anvil, Eth, Txpool } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { anvil } from "../../harness/anvil.ts";
@@ -106,15 +114,20 @@ anvil("the nonces of a local signer", (it) => {
 
   it.effect("an answer that is lost: the node has it already, pending or mined", () =>
     Effect.gen(function* () {
-      /** The node gets the bytes, and the first answer never comes back. */
-      const deaf = () => {
+      /**
+       * The node gets the bytes, and the first answer never comes back. It is lost while the
+       * transaction is `"pending"`, or once it is `"mined"`: the bytes are sent again after that.
+       */
+      const deaf = (lostWhen: "pending" | "mined") => {
         let heard = false;
+        const held = (hash: Hash.Hash) =>
+          lostWhen === "mined" ? Effect.orDie(Chain.mined(hash)) : Effect.void;
         return Tx.Broadcast.of({
           send: (raw) =>
-            Effect.flatMap(Effect.result(toNode(raw)), (answer) => {
-              if (heard) return Effect.fromResult(answer);
+            Effect.suspend(() => {
+              if (heard) return toNode(raw);
               heard = true;
-              return Effect.fail(lost);
+              return toNode(raw).pipe(Effect.tap(held), Effect.andThen(Effect.fail(lost)));
             }),
         });
       };
@@ -122,13 +135,13 @@ anvil("the nonces of a local signer", (it) => {
       yield* Effect.gen(function* () {
         // mined before it is sent again: "nonce too low", and the node knows its hash
         const minedOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
-          Effect.provideService(Tx.Broadcast, deaf()),
+          Effect.provideService(Tx.Broadcast, deaf("mined")),
         );
         assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
         // still pending when it is sent again: "already known"
         yield* Chain.automine(false);
         const pendingOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
-          Effect.provideService(Tx.Broadcast, deaf()),
+          Effect.provideService(Tx.Broadcast, deaf("pending")),
         );
         assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
         yield* Chain.mine();
@@ -215,6 +228,9 @@ anvil("the nonces of a local signer", (it) => {
       const there = yield* sent(alice.address, [pay(bob.address)]).pipe(onOther);
       const again = yield* sent(alice.address, [pay(bob.address)]);
       assert.deepStrictEqual([here.nonces, there.nonces, again.nonces], [[0, 1], [0], [2]]);
+      // each node has mined what it was sent before its count is read
+      yield* Effect.forEach([here, again], receipts);
+      yield* receipts(there).pipe(onOther);
       assert.strictEqual(yield* mined(alice.address), 3);
       assert.strictEqual(yield* mined(alice.address).pipe(onOther), 1);
     }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
@@ -240,9 +256,10 @@ anvil("Tx.Broadcast", (it) => {
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
       assert.strictEqual(counter.count("eth_getTransactionCount"), 1);
       assert.strictEqual(yield* mined(alice.address), 0);
+      // the relay has it: mined there, then counted there
       const there = Effect.provide(relay);
+      yield* receipts(pending).pipe(there);
       assert.strictEqual(yield* mined(alice.address).pipe(there), 1);
-      assert.isNotNull(yield* Eth.getTransactionReceipt(pending.hashes[0]!).pipe(there));
     }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
   );
 });
@@ -393,8 +410,9 @@ anvil("pipelined nonces", (it) => {
   it.effect('and left as it is with gap: "leave"', () =>
     Effect.gen(function* () {
       const logs = yield* withHole("leave");
-      // ten are mined, and nine wait behind the nonce that never left
-      assert.strictEqual(yield* mined(alice.address), 10);
+      // ten are mined, once the node got to them, and nine wait behind the nonce that never left
+      const count = yield* Effect.repeat(mined(alice.address), { until: (count) => count >= 10 });
+      assert.strictEqual(count, 10);
       assert.strictEqual((yield* Txpool.status()).queued, 9);
       assert.deepStrictEqual(logs, []);
     }),

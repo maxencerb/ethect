@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { getContractAddress } from "viem";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
-import { Address, Call, Hex, Revert, Transport, Tx } from "../../../src/index.ts";
+import { Address, Call, Hex, Revert, RpcError, Transport, Tx } from "../../../src/index.ts";
 import { runtime } from "../../../src/internal/bytecode/Executor.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { pack } from "../../../src/tx/simulate/pack.ts";
@@ -18,7 +18,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
-import { alice, aliceKey, bob, bobKey, send, Teller } from "./kit.ts";
+import { alice, aliceKey, bob, bobKey, made, placed, send, Teller } from "./kit.ts";
 
 /** Each way of running several calls, and the one the library picks. */
 const ways: ReadonlyArray<Pick<Tx.SimulateOptions, "method">> = [
@@ -133,6 +133,31 @@ anvil("Tx.simulate", (it) => {
       assert.instanceOf(alone, Tx.Reverted);
       assert.strictEqual(alone.call, 0);
       assert.deepStrictEqual(fieldsOf(alone.reason), { _tag: "Failed", sender: bob, value: 0n });
+    }),
+  );
+
+  it.effect("keeps what eth_simulateV1 said of a call that failed without reverting", () =>
+    Effect.gen(function* () {
+      // code that is one invalid opcode: a call to it fails, and reverts with nothing
+      const broken = made(1);
+      const calls = [Call.make({ to: bob, value: 1n }), Call.make({ to: broken })] as const;
+      const options = { from: alice, stateOverride: placed({ [broken]: "0xfe" }) };
+      const said = yield* Effect.flip(Tx.simulate(calls, { ...options, method: "simulateV1" }));
+      assert.instanceOf(said, Tx.Reverted);
+      assert.strictEqual(said.call, 1);
+      assert.instanceOf(said.cause, RpcError.RpcError);
+      assert.strictEqual(said.cause.reason._tag, "ExecutionError");
+      assert.match(said.cause.message, /invalid .*opcode/i);
+      assert.strictEqual(
+        said.message,
+        `The call at index 1 reverted: Reverted without data (the node said: ${said.cause.message})`,
+      );
+      // the executor sees that the call failed, and nothing of why: there is no node to say it
+      const unsaid = yield* Effect.flip(Tx.simulate(calls, { ...options, method: "override" }));
+      assert.instanceOf(unsaid, Tx.Reverted);
+      assert.strictEqual(unsaid.call, 1);
+      assert.isUndefined(unsaid.cause);
+      assert.strictEqual(unsaid.message, "The call at index 1 reverted: Reverted without data");
     }),
   );
 

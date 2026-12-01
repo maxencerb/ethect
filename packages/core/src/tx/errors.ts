@@ -1,5 +1,6 @@
 import { Data, Predicate } from "effect";
 import type * as Revert from "../contract/Revert.ts";
+import type { RpcError } from "../errors/RpcError.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Transactions } from "./Tx.ts";
@@ -19,10 +20,16 @@ export class TxReverted<out E> extends Data.TaggedError("TxReverted")<{
   readonly call?: number;
   /** Empty when nothing was sent. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  /**
+   * What the node said of a call that failed and did not revert, such as one
+   * that ran out of gas. Only a simulation with `eth_simulateV1` has it.
+   */
+  readonly cause?: RpcError;
 }> {
   override get message(): string {
     const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
-    return `${call} reverted: ${named(this.reason)}`;
+    const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
+    return `${call} reverted: ${named(this.reason)}${said}`;
   }
 }
 

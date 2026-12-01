@@ -26,9 +26,9 @@ const balance = (token: Address.Address, owner: Address.Address) =>
 
 | Export | Kind | `_tag` | Description |
 | --- | --- | --- | --- |
-| `Revert.Reason` | error | `"Revert"` | `Error(string)`: a `require` or a `revert` with a message, which is its `message`. |
-| `Revert.Panic` | error | `"Panic"` | `Panic(uint256)`: an assertion, an overflow, a division by zero. `code` says which. |
-| `Revert.Unknown` | error | `"UnknownRevert"` | Revert data that no declared error matches, with its `selector` and its `data`. |
+| [`Revert.Reason`](#properties) | error | `"Revert"` | `Error(string)`: a `require` or a `revert` with a message, which is its `message`. |
+| [`Revert.Panic`](#panic-codes) | error | `"Panic"` | `Panic(uint256)`: an assertion, an overflow, a division by zero. `code` says which. |
+| [`Revert.Unknown`](#what-is-unknown) | error | `"UnknownRevert"` | Revert data that no declared error matches, with its `selector` and its `data`. |
 | `Revert.Revert` | type | | Any of the three. |
 
 ## Properties

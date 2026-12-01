@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
-import { type Address, Call, Signer, Tx } from "../../src/index.ts";
+import { type Address, Call, Err, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
@@ -376,6 +376,37 @@ anvil("Tx.send: one signature per call", (it) => {
       );
       assert.strictEqual(yield* token.allowance(alice, vaultAt), 1000n);
       assert.include(error.message, "The call at index 1 reverted");
+    }).pipe(quickly),
+  );
+
+  it.effect("a failure placed among the calls keeps what else it holds: what a node said", () =>
+    Effect.gen(function* () {
+      const { alice, vaultAt, calls } = yield* depositing();
+      const cause = RpcError.fromWire({ code: -32015, message: "out of gas" });
+      const reason = Err.decode([], "0x");
+      const outOfGas = new Tx.Reverted({ reason, call: 0, receipts: [], cause });
+      // The signer sends the approval, and fails the deposit as one call of its own that a
+      // node spoke of: what send places is the call and the receipts, and the rest is kept.
+      const failing = Effect.updateService(Signer.Signer, (signer) => ({
+        ...signer,
+        submit: (request) =>
+          request.calls[0]?.to === vaultAt
+            ? Effect.fail(outOfGas as never)
+            : signer.submit(request),
+      }));
+      const error = yield* Tx.send(calls).pipe(Effect.flip, failing, Effect.provide(each(alice)));
+      assert.instanceOf(error, Tx.Reverted);
+      assert.strictEqual(error.call, 1);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => receipt.status),
+        ["success"],
+      );
+      assert.strictEqual(error.reason, reason);
+      assert.strictEqual(error.cause, cause);
+      assert.strictEqual(
+        error.message,
+        "The call at index 1 reverted: Reverted without data (the node said: out of gas)",
+      );
     }).pipe(quickly),
   );
 

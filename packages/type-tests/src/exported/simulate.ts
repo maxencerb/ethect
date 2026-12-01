@@ -1,0 +1,19 @@
+/**
+ * Simulation. This file imports `Tx` and the calls of another file. What each call returns, the
+ * errors a revert may be and the transport are of modules it does not import.
+ */
+import { type Call, Tx } from "@ethect/core";
+import { Effect } from "effect";
+import { paid, read, write } from "./calls.js";
+import { user } from "./given.js";
+
+export const simulation = Tx.simulate([write, read], { from: user });
+export const alone = Tx.simulate(write);
+export const measured = Tx.simulate([write, paid], { method: "simulateV1", block: "finalized" });
+
+// a function of one's own over any calls: its type is said with the calls it is given
+export const dryRun = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
+  Tx.simulate(calls, { from: user });
+export const dryRunOne = <A, E>(call: Call.Call<A, E>) => Tx.simulate(call);
+export const resultsOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
+  Effect.map(Tx.simulate(calls), ({ results }) => results);
