@@ -1,12 +1,19 @@
-import type { Effect } from "effect";
+/** `Tx.simulate`: which way the calls are run, and what their outcomes become. */
+import { Effect } from "effect";
+import { type Call, encode } from "../../call/Call.ts";
+import { Block, resultOf } from "../../call/read.ts";
+import * as Err from "../../contract/Err.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import type { AsCalls, Calls, ErrorsOf, Input, Results } from "../../internal/calls.ts";
-import { todo } from "../../internal/todo.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
-import type * as Transport from "../../transport/service.ts";
-import type { TxReverted, TxUnsupported } from "../errors.ts";
+import * as Transport from "../../transport/service.ts";
+import { TxReverted, TxUnsupported } from "../errors.ts";
+import * as Executor from "./executor.ts";
+import type { Answer, NotServed, Outcome, Simulated } from "./outcome.ts";
+import * as SimulateV1 from "./simulateV1.ts";
+import * as Single from "./single.ts";
 
 /** How calls are simulated. */
 export interface SimulateOptions {
@@ -31,12 +38,103 @@ export interface Simulation<C extends Calls> {
   readonly gas: ReadonlyArray<bigint> | undefined;
 }
 
+type Method = NonNullable<SimulateOptions["method"]>;
+
+const ways = { override: Executor.run, simulateV1: SimulateV1.run };
+
+const unsupported = (...reasons: ReadonlyArray<NotServed>) =>
+  new TxUnsupported({
+    reason: "simulation",
+    message: `The calls cannot be simulated: ${reasons.map(({ why }) => why).join(", and ")}`,
+  });
+
+/**
+ * The transports that did not take the executor and then ran the same calls
+ * with `eth_simulateV1`, each with what it said: they are not asked for a
+ * state override again.
+ */
+const refusals = new WeakMap<Transport.Transport["Service"], NotServed>();
+
+/**
+ * Several calls, with the first way the node serves: the executor, then
+ * `eth_simulateV1` for a node that refuses the state override, or for calls
+ * the executor does not run.
+ */
+const several = (simulated: Simulated) =>
+  Transport.Transport.use((transport) => {
+    const otherwise = (reason: NotServed) =>
+      Effect.catchTag(SimulateV1.run(simulated), "NotServed", (other) =>
+        Effect.fail(unsupported(reason, other)),
+      );
+    const refusal = refusals.get(transport);
+    if (refusal !== undefined) return otherwise(refusal);
+    return Effect.catchTag(Executor.run(simulated), "NotServed", (reason) =>
+      // The calls ran the other way: it was the override the node did not take, not them.
+      Effect.tap(otherwise(reason), () =>
+        Effect.sync(() => {
+          if (reason.lasting) refusals.set(transport, reason);
+        }),
+      ),
+    );
+  });
+
+/**
+ * What the node answers for the calls: with the way that was asked for and no
+ * other, or else with the first it serves. A lone call needs neither, and no
+ * call needs no node.
+ */
+const answerOf = (
+  method: Method | undefined,
+  simulated: Simulated,
+): Effect.Effect<Answer, TxUnsupported | Transport.Error, Transport.Transport> => {
+  const [call] = simulated.calls;
+  if (call === undefined) {
+    return Effect.succeed({ outcomes: [], gas: method === "simulateV1" ? [] : undefined });
+  }
+  if (method !== undefined) {
+    return Effect.catchTag(ways[method](simulated), "NotServed", (reason) =>
+      Effect.fail(unsupported(reason)),
+    );
+  }
+  return simulated.calls.length === 1 ? Single.run(call, simulated) : several(simulated);
+};
+
+/**
+ * What each call returned, or the failure of the first that did not succeed.
+ * Its revert is read with the errors of that call first, then with those of
+ * the others: a call often reverts with an error of a contract it calls, such
+ * as the token a vault pulls from.
+ */
+const settle = <E>(calls: ReadonlyArray<Call<unknown, E>>, outcomes: ReadonlyArray<Outcome>) =>
+  Effect.forEach(
+    outcomes,
+    ({ success, data }, index): Effect.Effect<unknown, TxReverted<E> | AbiError> => {
+      const call = calls[index]!;
+      if (success) return Effect.fromResult(resultOf(call, data));
+      const reason = Err.decode(Err.of([call, ...calls]), data);
+      return Effect.fail(new TxReverted({ call: index, reason, receipts: [] }));
+    },
+  );
+
 /** Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer. */
-export const simulate: <const I extends Input>(
+export const simulate = <const I extends Input>(
   calls: I,
-  options?: SimulateOptions,
-) => Effect.Effect<
+  options: SimulateOptions = {},
+): Effect.Effect<
   Simulation<AsCalls<I>>,
   TxReverted<ErrorsOf<AsCalls<I>>> | TxUnsupported | AbiError | Transport.Error,
   Transport.Transport
-> = () => todo("Tx.simulate");
+> =>
+  Effect.gen(function* () {
+    const list = (Array.isArray(calls) ? calls : [calls]) as ReadonlyArray<
+      Call<unknown, ErrorsOf<AsCalls<I>>>
+    >;
+    const answer = yield* answerOf(options.method, {
+      from: options.from ?? Address.zero,
+      calls: yield* Effect.forEach(list, encode),
+      block: options.block ?? (yield* Block) ?? "latest",
+      stateOverride: options.stateOverride,
+    });
+    const results = yield* settle(list, answer.outcomes);
+    return { results: results as Results<AsCalls<I>>, gas: answer.gas };
+  });

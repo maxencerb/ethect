@@ -1,0 +1,493 @@
+import { assert } from "@effect/vitest";
+import { Effect } from "effect";
+import { getContractAddress } from "viem";
+import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
+import * as Signature from "../../../src/crypto/Signature.ts";
+import { Address, Call, Hex, Revert, Transport, Tx } from "../../../src/index.ts";
+import { runtime } from "../../../src/internal/bytecode/Executor.ts";
+import { Eth } from "../../../src/rpc.ts";
+import { pack } from "../../../src/tx/simulate/pack.ts";
+import { Failed, Probe, Token, Vault } from "../../contract/definitions.ts";
+import { fieldsOf } from "../../contract/logs.ts";
+import { ok } from "../../crypto/keys.ts";
+import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
+import * as CompiledTeller from "../../fixtures/contracts/Teller.ts";
+import * as CompiledToken from "../../fixtures/contracts/Token.ts";
+import * as CompiledVault from "../../fixtures/contracts/Vault.ts";
+import { anvil } from "../../harness/anvil.ts";
+import * as Counting from "../../harness/counting.ts";
+import { deploy } from "../../harness/deploy.ts";
+import * as Refusing from "../../harness/refusing.ts";
+import { alice, aliceKey, bob, bobKey, send, Teller } from "./kit.ts";
+
+/** Each way of running several calls, and the one the library picks. */
+const ways: ReadonlyArray<Pick<Tx.SimulateOptions, "method">> = [
+  {},
+  { method: "override" },
+  { method: "simulateV1" },
+];
+
+/** The methods a program called, in order. */
+const methodsOf = (counting: ReturnType<typeof Counting.make>) =>
+  counting.requests.map(({ method }) => method);
+
+anvil("Tx.simulate", (it) => {
+  it.effect("runs one call as a plain eth_call from the sender", () =>
+    Effect.gen(function* () {
+      const address = yield* deploy(CompiledProbe);
+      const probe = Probe.at(address);
+      const counting = Counting.make();
+      const simulation = yield* Tx.simulate(probe.pay({ value: 5n }), { from: bob }).pipe(
+        counting.provide,
+      );
+      assert.deepStrictEqual(simulation, { results: [5n], gas: undefined });
+      const { data } = yield* Call.encode(probe.pay());
+      assert.deepStrictEqual(counting.requests, [
+        { method: "eth_call", params: [{ from: bob, to: address, data, value: "0x5" }, "latest"] },
+      ]);
+      const [who] = (yield* Tx.simulate([probe.who()], { from: bob })).results;
+      assert.deepStrictEqual(who, { sender: bob, origin: bob });
+    }),
+  );
+
+  it.effect("runs several calls as the sender, each seeing the ones before it", () =>
+    Effect.gen(function* () {
+      const address = yield* deploy(CompiledProbe);
+      const probe = Probe.at(address);
+      const calls = [
+        probe.who(),
+        probe.set(7n),
+        probe.set(9n),
+        probe.value(),
+        probe.pay({ value: 5n }),
+      ] as const;
+      const block = yield* Eth.blockNumber();
+      for (const way of ways) {
+        const { results } = yield* Tx.simulate(calls, { from: bob, ...way });
+        assert.deepStrictEqual(results, [{ sender: bob, origin: bob }, 0n, 7n, 9n, 5n], way.method);
+      }
+      // nothing was written to the chain
+      assert.strictEqual(yield* probe.value(), 0n);
+      assert.strictEqual(yield* Eth.getBalance(address, "latest"), 0n);
+      assert.strictEqual(yield* Eth.blockNumber(), block);
+    }),
+  );
+
+  it.effect("is one eth_call for several calls, with the executor as the code of the sender", () =>
+    Effect.gen(function* () {
+      const address = yield* deploy(CompiledProbe);
+      const probe = Probe.at(address);
+      const calls = [probe.set(7n), probe.pay({ value: 5n })] as const;
+      const counting = Counting.make();
+      const { gas } = yield* Tx.simulate(calls, { from: bob }).pipe(counting.provide);
+      assert.isUndefined(gas);
+      const [set, pay] = yield* Effect.forEach(calls, Call.encode);
+      const data = pack([
+        { to: address, value: 0n, data: set!.data },
+        { to: address, value: 5n, data: pay!.data },
+      ]);
+      assert.deepStrictEqual(counting.requests, [
+        {
+          method: "eth_call",
+          params: [{ from: bob, to: bob, data }, "latest", { [bob]: { code: runtime } }],
+        },
+      ]);
+    }),
+  );
+
+  it.effect("uses the zero address as the sender when none is given", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const nobody = { sender: Address.zero, origin: Address.zero };
+      assert.deepStrictEqual((yield* Tx.simulate(probe.who())).results, [nobody]);
+      for (const way of ways) {
+        const { results } = yield* Tx.simulate([probe.who(), probe.set(1n)], way);
+        assert.deepStrictEqual(results, [nobody, 0n], way.method);
+      }
+    }),
+  );
+
+  it.effect("fails with the custom error a call reverts with, and says which call", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const calls = [probe.set(7n), probe.fail(), probe.set(9n)] as const;
+      for (const way of ways) {
+        const failure = yield* Effect.flip(Tx.simulate(calls, { from: bob, ...way }));
+        assert.instanceOf(failure, Tx.Reverted, way.method);
+        assert.strictEqual(failure.call, 1);
+        assert.deepStrictEqual(failure.receipts, []);
+        assert.instanceOf(failure.reason, Failed);
+        // it holds the value the call before it wrote
+        assert.deepStrictEqual(fieldsOf(failure.reason), {
+          _tag: "Failed",
+          sender: bob,
+          value: 7n,
+        });
+        assert.strictEqual(
+          failure.message,
+          `The call at index 1 reverted: Failed(sender: ${bob}, value: 7)`,
+        );
+      }
+      // one call fails the same way
+      const alone = yield* Effect.flip(Tx.simulate(probe.fail(), { from: bob }));
+      assert.instanceOf(alone, Tx.Reverted);
+      assert.strictEqual(alone.call, 0);
+      assert.deepStrictEqual(fieldsOf(alone.reason), { _tag: "Failed", sender: bob, value: 0n });
+    }),
+  );
+
+  it.effect("reads a revert with the errors of the call first, then with those of the others", () =>
+    Effect.gen(function* () {
+      const address = yield* deploy(CompiledProbe);
+      const probe = Probe.at(address);
+      const { data } = yield* Call.encode(probe.fail());
+      // a raw call declares no error
+      const raw = Call.make({ to: address, data });
+      const alone = yield* Effect.flip(Tx.simulate(raw, { from: bob }));
+      assert.instanceOf(alone, Tx.Reverted);
+      assert.instanceOf(alone.reason, Revert.Unknown);
+      // next to a call of the contract, its revert is one of that contract's errors
+      for (const way of ways) {
+        const failure = yield* Effect.flip(
+          Tx.simulate([probe.set(3n), raw], { from: bob, ...way }),
+        );
+        assert.instanceOf(failure, Tx.Reverted);
+        assert.strictEqual(failure.call, 1);
+        assert.deepStrictEqual(fieldsOf(failure.reason), {
+          _tag: "Failed",
+          sender: bob,
+          value: 3n,
+        });
+      }
+    }),
+  );
+
+  it.effect("answers what a contract asks the sender, where the sender has the executor", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const teller = Teller.at(yield* deploy(CompiledTeller));
+      const digest = `0x${"11".repeat(32)}` as const;
+      const own = Signature.toHex(ok(Secp256k1.sign(digest, aliceKey)));
+      const other = Signature.toHex(ok(Secp256k1.sign(digest, bobKey)));
+      const calls = [
+        probe.hook(),
+        probe.signed(digest, own),
+        probe.signed(digest, other),
+        probe.poke(),
+        teller.refund({ value: 5n }),
+        teller.codeSize(),
+      ] as const;
+      const overridden = yield* Tx.simulate(calls, { from: alice, method: "override" });
+      assert.deepStrictEqual(overridden.results, [
+        // the token hooks answer, and the sender's own signature is valid
+        { erc721: true, erc1155: true, erc1155Batch: true },
+        true,
+        // another key's is not
+        false,
+        // an unknown selector gets nothing
+        { ok: true, answer: "0x" },
+        undefined,
+        // and the sender has code, which a contract can see
+        BigInt(Hex.size(runtime)),
+      ]);
+      // with eth_simulateV1 the sender is the account it is: it is asked nothing, and has no code
+      const simulated = yield* Tx.simulate(calls, { from: alice, method: "simulateV1" });
+      assert.deepStrictEqual(simulated.results, [
+        { erc721: false, erc1155: false, erc1155Batch: false },
+        false,
+        false,
+        { ok: true, answer: "0x" },
+        undefined,
+        0n,
+      ]);
+    }),
+  );
+
+  it.effect("runs for a sender that has code and storage of its own, and leaves both", () =>
+    Effect.gen(function* () {
+      const sender = yield* deploy(CompiledProbe);
+      yield* send(alice, Probe.at(sender).set(7n));
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const teller = Teller.at(yield* deploy(CompiledTeller));
+      const calls = [probe.who(), probe.pay({ value: 3n }), teller.codeSize()] as const;
+      const { results } = yield* Tx.simulate(calls, {
+        from: sender,
+        // what else is put on the sender stays next to the executor: the ether it pays with
+        stateOverride: { [sender]: { balance: 3n, stateDiff: { "0x1": "0x2" } } },
+      });
+      assert.deepStrictEqual(results, [{ sender, origin: sender }, 3n, BigInt(Hex.size(runtime))]);
+      // its own code and storage are as they were
+      assert.strictEqual(yield* Eth.getCode(sender, "latest"), CompiledProbe.runtime);
+      assert.strictEqual(yield* Probe.at(sender).value(), 7n);
+    }),
+  );
+
+  it.effect("gives the same results with the executor and with eth_simulateV1", () =>
+    Effect.gen(function* () {
+      const token = Token.at(yield* deploy(CompiledToken));
+      const vaultAddress = yield* deploy(CompiledVault, token.name().to!, 100n);
+      const vault = Vault.at(vaultAddress);
+      const calls = [
+        token.mint(alice, 100n),
+        token.approve(vaultAddress, 100n),
+        vault.deposit(60n, alice),
+        vault.balanceOf(alice),
+        token.balanceOf(alice),
+        vault.maxDeposit(alice),
+      ] as const;
+      const [picked, overridden, simulated] = yield* Effect.forEach(ways, (way) =>
+        Tx.simulate(calls, { from: alice, ...way }),
+      );
+      assert.deepStrictEqual(overridden!.results, [undefined, true, 60n, 60n, 40n, 40n]);
+      assert.deepStrictEqual(simulated!.results, overridden!.results);
+      assert.deepStrictEqual(picked, overridden);
+
+      // and the same failure: the vault takes 100 at most
+      const over = [...calls, vault.deposit(41n, alice)] as const;
+      for (const way of ways) {
+        const failure = yield* Effect.flip(Tx.simulate(over, { from: alice, ...way }));
+        assert.instanceOf(failure, Tx.Reverted);
+        assert.strictEqual(failure.call, 6);
+        assert.deepStrictEqual(fieldsOf(failure.reason), {
+          _tag: "ERC4626ExceededMaxDeposit",
+          receiver: alice,
+          assets: 41n,
+          max: 40n,
+        });
+      }
+    }),
+  );
+
+  it.effect("gives a gas limit per call with eth_simulateV1: enough for each call alone", () =>
+    Effect.gen(function* () {
+      const token = Token.at(yield* deploy(CompiledToken));
+      const calls = [token.mint(alice, 10n), token.transfer(bob, 4n)] as const;
+      const { gas } = yield* Tx.simulate(calls, { from: alice, method: "simulateV1" });
+      // what the node measured, and half as much again
+      const encoded = yield* Effect.forEach(calls, Call.encode);
+      const [block] = yield* Eth.simulateV1({
+        blockStateCalls: [
+          { calls: encoded.map(({ to, data }) => ({ from: alice, to: to!, data })) },
+        ],
+      });
+      assert.deepStrictEqual(
+        gas,
+        block!.calls.map(({ gasUsed }) => (gasUsed * 3n) / 2n),
+      );
+      // each call is mined with its limit, as a transaction of its own
+      for (const [index, { to, data }] of encoded.entries()) {
+        const receipt = yield* Eth.sendTransactionSync({
+          from: alice,
+          to: to!,
+          data,
+          gas: gas![index]!,
+        });
+        assert.strictEqual(receipt.status, "success", `call ${index}`);
+      }
+      assert.strictEqual(yield* token.balanceOf(bob), 4n);
+    }),
+  );
+
+  it.effect("falls back on eth_simulateV1 for a node that refuses overrides, and remembers", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const calls = [probe.set(7n), probe.value()] as const;
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        const first = yield* Tx.simulate(calls, { from: bob });
+        assert.deepStrictEqual(first.results, [0n, 7n]);
+        assert.strictEqual(first.gas?.length, 2);
+        assert.deepStrictEqual(methodsOf(counting), ["eth_call", "eth_simulateV1"]);
+        // the node is not asked for an override again
+        const second = yield* Tx.simulate(calls, { from: bob });
+        assert.deepStrictEqual(second, first);
+        assert.deepStrictEqual(methodsOf(counting), [
+          "eth_call",
+          "eth_simulateV1",
+          "eth_simulateV1",
+        ]);
+        // unless the override is asked for by name: the node refuses it again
+        const forced = yield* Effect.flip(Tx.simulate(calls, { from: bob, method: "override" }));
+        assert.instanceOf(forced, Tx.Unsupported);
+        assert.strictEqual(forced.reason, "simulation");
+        assert.strictEqual(
+          forced.message,
+          "The calls cannot be simulated: the node refused a state override (too many arguments, want at most 2)",
+        );
+        assert.strictEqual(counting.count("eth_call"), 2);
+        // one call needs no override
+        assert.deepStrictEqual((yield* Tx.simulate(probe.value())).results, [0n]);
+      }).pipe(counting.provide, Refusing.over({ stateOverrides: true }));
+    }),
+  );
+
+  it.effect("falls back on eth_simulateV1 for a node that ignores overrides", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const counting = Counting.make();
+      // a node that takes the third param of eth_call and does nothing with it
+      const ignoring = Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            inner.request(
+              method,
+              method === "eth_call" && Array.isArray(params) ? params.slice(0, 2) : params,
+            ),
+        }),
+      );
+      const { results } = yield* Tx.simulate([probe.set(7n), probe.value()], { from: bob }).pipe(
+        counting.provide,
+        ignoring,
+      );
+      // the sender has no code: nothing ran, and that is not read as two successes
+      assert.deepStrictEqual(results, [0n, 7n]);
+      assert.deepStrictEqual(methodsOf(counting), ["eth_call", "eth_simulateV1"]);
+    }),
+  );
+
+  it.effect("fails with TxUnsupported on a node that serves neither way", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const calls = [probe.set(7n), probe.value()] as const;
+      const neither = Refusing.over({ stateOverrides: true, methods: ["eth_simulateV1"] });
+      const failure = yield* Effect.flip(Tx.simulate(calls, { from: bob })).pipe(neither);
+      assert.instanceOf(failure, Tx.Unsupported);
+      assert.strictEqual(failure.reason, "simulation");
+      assert.strictEqual(
+        failure.message,
+        "The calls cannot be simulated: the node refused a state override (too many arguments, want at most 2), and the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",
+      );
+      // a way asked for by name is not replaced by the other
+      const withoutV1 = Refusing.over({ methods: ["eth_simulateV1"] });
+      const forced = yield* Effect.flip(
+        Tx.simulate(calls, { from: bob, method: "simulateV1" }),
+      ).pipe(withoutV1);
+      assert.instanceOf(forced, Tx.Unsupported);
+      assert.strictEqual(
+        forced.message,
+        "The calls cannot be simulated: the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",
+      );
+      // and the executor is enough where it is taken
+      assert.deepStrictEqual((yield* Tx.simulate(calls, { from: bob }).pipe(withoutV1)).results, [
+        0n,
+        7n,
+      ]);
+    }),
+  );
+
+  it.effect("runs a deployment among several calls with eth_simulateV1", () =>
+    Effect.gen(function* () {
+      const nonce = yield* Eth.getTransactionCount(alice, "latest");
+      const created = Probe.at(
+        getContractAddress({ from: alice, nonce: BigInt(nonce) }).toLowerCase() as Address.Address,
+      );
+      const deployment = Call.make({ data: CompiledProbe.creation });
+      const calls = [deployment, created.set(5n), created.value()] as const;
+      const counting = Counting.make();
+      const { results, gas } = yield* Tx.simulate(calls, { from: alice }).pipe(counting.provide);
+      // a deployment returns the code of the contract, which the next calls reach
+      assert.deepStrictEqual(results, [CompiledProbe.runtime, 0n, 5n]);
+      assert.strictEqual(gas?.length, 3);
+      assert.deepStrictEqual(methodsOf(counting), ["eth_simulateV1"]);
+
+      // the executor creates no contract: asked for by name, nothing is sent
+      const forced = yield* Effect.flip(
+        Tx.simulate(calls, { from: alice, method: "override" }),
+      ).pipe(counting.provide);
+      assert.instanceOf(forced, Tx.Unsupported);
+      assert.strictEqual(
+        forced.message,
+        "The calls cannot be simulated: a call creates a contract, which the executor placed on the sender does not do",
+      );
+      assert.strictEqual(counting.requests.length, 1);
+      // a node without eth_simulateV1 is told both reasons, and is still asked for an override later
+      yield* Effect.gen(function* () {
+        const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice }));
+        assert.instanceOf(failure, Tx.Unsupported);
+        assert.strictEqual(
+          failure.message,
+          "The calls cannot be simulated: a call creates a contract, which the executor placed on the sender does not do, and the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",
+        );
+        const { results } = yield* Tx.simulate([created.set(1n), created.value()], {
+          from: alice,
+          stateOverride: { [created.value().to!]: { code: CompiledProbe.runtime } },
+        });
+        assert.deepStrictEqual(results, [0n, 1n]);
+      }).pipe(Refusing.over({ methods: ["eth_simulateV1"] }));
+      // alone, a deployment is a plain eth_call
+      assert.deepStrictEqual((yield* Tx.simulate(deployment, { from: alice })).results, [
+        CompiledProbe.runtime,
+      ]);
+    }),
+  );
+
+  it.effect("runs at the block and over the state the options give", () =>
+    Effect.gen(function* () {
+      const address = yield* deploy(CompiledProbe);
+      const probe = Probe.at(address);
+      const { blockNumber } = yield* send(alice, probe.set(7n));
+      yield* send(alice, probe.set(9n));
+      const calls = [probe.set(1n), probe.value()] as const;
+      for (const way of ways) {
+        const now = yield* Tx.simulate(calls, { from: bob, ...way });
+        assert.deepStrictEqual(now.results, [9n, 1n], way.method);
+        const before = yield* Tx.simulate(calls, { from: bob, block: blockNumber, ...way });
+        assert.deepStrictEqual(before.results, [7n, 1n], way.method);
+        // the block of the program, when the options give none
+        const inside = Tx.simulate(calls, { from: bob, ...way }).pipe(Call.withBlock(blockNumber));
+        assert.deepStrictEqual((yield* inside).results, [7n, 1n], way.method);
+        // `value` is the first slot of the contract
+        const pretended = yield* Tx.simulate(calls, {
+          from: bob,
+          stateOverride: { [address]: { stateDiff: { "0x0": "0x2a" } } },
+          ...way,
+        });
+        assert.deepStrictEqual(pretended.results, [42n, 1n], way.method);
+      }
+      const alone = yield* Tx.simulate(probe.value(), {
+        block: blockNumber,
+        stateOverride: { [address]: { stateDiff: { "0x0": "0x2a" } } },
+      });
+      assert.deepStrictEqual(alone.results, [42n]);
+    }),
+  );
+
+  it.effect("fails with an AbiError for a call that does not encode, before any request", () =>
+    Effect.gen(function* () {
+      const token = Token.at(yield* deploy(CompiledToken));
+      const counting = Counting.make();
+      const calls = [token.mint(alice, 1n), token.transfer(bob, -1n)] as const;
+      const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice })).pipe(
+        counting.provide,
+      );
+      assert.strictEqual(failure._tag, "AbiError");
+      assert.deepStrictEqual(counting.requests, []);
+    }),
+  );
+
+  it.effect("fails with an AbiError for a call that returned what its function does not", () =>
+    Effect.gen(function* () {
+      // an account has no code: the call succeeds and returns nothing
+      const calls = [Token.at(bob).balanceOf(alice), Token.at(bob).totalSupply()] as const;
+      for (const way of ways) {
+        const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice, ...way }));
+        assert.strictEqual(failure._tag, "AbiError", way.method);
+      }
+    }),
+  );
+
+  it.effect("asks nothing for no call", () =>
+    Effect.gen(function* () {
+      const counting = Counting.make();
+      assert.deepStrictEqual(yield* Tx.simulate([]).pipe(counting.provide), {
+        results: [],
+        gas: undefined,
+      });
+      assert.deepStrictEqual(
+        yield* Tx.simulate([], { method: "simulateV1" }).pipe(counting.provide),
+        { results: [], gas: [] },
+      );
+      assert.deepStrictEqual(counting.requests, []);
+    }),
+  );
+});

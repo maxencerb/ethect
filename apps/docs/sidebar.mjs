@@ -134,6 +134,7 @@ export const sidebar = [
     items: [
       { label: "Overview", slug: "reference/tx" },
       { label: "Broadcast", slug: "reference/tx/broadcast" },
+      { label: "simulate", slug: "reference/tx/simulate" },
     ],
   },
   {
