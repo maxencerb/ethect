@@ -3,6 +3,8 @@ title: Call.batching
 description: Reads are merged into multicalls without asking. Call.batching is the layer that tunes how, or turns it off with false.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Reads are merged into multicalls without asking. `Call.batching` is the layer that tunes how,
 or turns it off with `false`.
 
@@ -214,30 +216,30 @@ Tried in order, and remembered for each transport.
 The reader asks the `Transport` of whoever reads. With `calls` the reads of one group, and
 `Multicall3` the aggregator's address:
 
-```text
-a group of one call
-  → the request of that call alone                           see Call.direct
-
-tier 1
-  → eth_call({ to: Multicall3, data: aggregate3(calls) }, block)
-      each call is { target, allowFailure: true, callData }
-    ← (success, returnData) per call: its bytes, or its revert data
-    ← "0x": no code there at that block. Remembered, then tier 2
-
-tier 2
-  → eth_call({ to: Multicall3, data: aggregate3(calls) }, block,
-             { [Multicall3]: { code: <Multicall3's runtime code> } })
-    ← (success, returnData) per call. Remembered: the node takes overrides
-    ← "0x": the node ignored the override. Remembered, then tier 3
-    ← an error, the first time
-        → eth_call({ to: Multicall3, data: aggregate3([getChainId()]) }, block, { … })
-          ← answered: the node takes overrides, the piece was too much. Halve it
-          ← not answered: remembered, then tier 3
-
-tier 3
-  → eth_blockNumber                                          when the block is a tag
-  → one request per call, at that number                     see Call.direct
-```
+<Requests>
+  <Phase when="a group of one call">
+    <Request to="node">the request of that call alone: see `Call.direct`</Request>
+  </Phase>
+  <Phase when="tier 1">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3(calls) }, block)">each call is `{ target, allowFailure: true, callData }`</Request>
+    <Case when="`(success, returnData)` per call">its bytes, or its revert data</Case>
+    <Case when='`"0x"`'>no code there at that block. Remembered, then tier 2</Case>
+  </Phase>
+  <Phase when="tier 2">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3(calls) }, block, { [Multicall3]: { code: the runtime code of Multicall3 } })" />
+    <Case when="`(success, returnData)` per call">remembered: the node takes overrides</Case>
+    <Case when='`"0x"`'>the node ignored the override. Remembered, then tier 3</Case>
+    <Case when="an error, the first time">
+      <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([getChainId()]) }, block, { … })" />
+      <Case when="answered">the node takes overrides, the piece was too much. Halve it</Case>
+      <Case when="not answered">remembered, then tier 3</Case>
+    </Case>
+  </Phase>
+  <Phase when="tier 3">
+    <Request to="node" method="eth_blockNumber">when the block is a tag</Request>
+    <Request to="node">one request per call, at that number: see `Call.direct`</Request>
+  </Phase>
+</Requests>
 
 A group that reads the state of the chain adds calls to its `aggregate3`, and nothing else:
 
@@ -255,34 +257,38 @@ every other value     its getter of Multicall3
 
 What a group has to know of its node for that is asked once per transport:
 
-```text
-is the chain ArbOS?   beside the first group that reads a block number or a hash
-  → eth_getCode(ArbSys, "latest")
-    ← no code: not ArbOS
-    ← code: who is it?
-        → eth_call({ to: ArbSys, data: arbChainID(), gas: 100000 }, "latest")
-          ← the chain id: ArbOS. That one group is asked again, of ArbSys
-          ← anything else, or a revert: not ArbOS
-
-does a fee make the   before the first group that reads the base fee
-base fee true?
-  → eth_call({ to: Multicall3, data: aggregate3([getBasefee()]), maxFeePerGas, … }, block,
-             { [Multicall3]: { code }, [0x0000…0000]: { balance } })
-    ← a base fee: yes
-    ← the fee it offered (zkSync Era), or an error (no state override): no. The base fee is
-      then the node's
-        → eth_getBlockByNumber(block, false)                 its base fee, and its hash H
-        → the group at { blockHash: H }
-```
+<Requests>
+  <Phase when="is the chain ArbOS? Asked beside the first group that reads a block number or a hash">
+    <Request to="node" method='eth_getCode(ArbSys, "latest")' />
+    <Case when="no code">not ArbOS</Case>
+    <Case when="code: who is it?">
+      <Request to="node" method='eth_call({ to: ArbSys, data: arbChainID(), gas: 100000 }, "latest")' />
+      <Case when="the chain id">ArbOS. That one group is asked again, of ArbSys</Case>
+      <Case when="anything else, or a revert">not ArbOS</Case>
+    </Case>
+  </Phase>
+  <Phase when="does a fee make the base fee true? Asked before the first group that reads the base fee">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([getBasefee()]), maxFeePerGas, … }, block, { [Multicall3]: { code }, [0x0000…0000]: { balance } })" />
+    <Case when="a base fee">yes</Case>
+    <Case when="the fee it offered (zkSync Era), or an error (no state override): no. The base fee is then the node's">
+      <Request to="node" method="eth_getBlockByNumber(block, false)">its base fee, and its hash H</Request>
+      <Request to="node">the group at `{ blockHash: H }`</Request>
+    </Case>
+  </Phase>
+</Requests>
 
 When a group needs the number of its block (it is cut, or a piece of it is halved) and its
 block is a tag:
 
-```text
-"latest"              → eth_blockNumber
-"safe", "finalized"   → eth_getBlockByNumber(tag, false)
-then every request of the group at that number
-```
+<Requests>
+  <Case when='`"latest"`'>
+    <Request to="node" method="eth_blockNumber" />
+  </Case>
+  <Case when='`"safe"`, `"finalized"`'>
+    <Request to="node" method="eth_getBlockByNumber(tag, false)" />
+  </Case>
+  <Request to="node">then every request of the group at that number</Request>
+</Requests>
 
 A page of fifty reads at `"latest"`, as requests:
 

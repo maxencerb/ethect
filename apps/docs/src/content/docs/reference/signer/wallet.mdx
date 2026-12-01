@@ -3,6 +3,8 @@ title: Signer.wallet
 description: A signer over an EIP-1193 wallet. One call is one eth_sendTransaction, and several calls are one EIP-5792 batch.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 A [signer](/reference/signer/) over an EIP-1193 wallet. One call is one `eth_sendTransaction`,
 and several calls are one EIP-5792 batch.
 
@@ -72,7 +74,7 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id?: string
     // `id` is yours, to ask about the batch after a reload
     const pending = yield* Tx.submit(calls, id === undefined ? {} : { id });
     // { _tag: "Handle", kind: "eip5792", id, from, chainId }
-    return yield* Tx.wait(pending); // asks the wallet where the batch stands, at each block
+    return yield* Tx.wait(pending); // asks the wallet about the batch: first, then at each block
   });
 ```
 
@@ -290,33 +292,47 @@ Every failure has a `message` that says what the wallet was asked and what it an
 Only the wallet is asked. The `Transport` in context is asked one thing: its chain id, by
 `signTransaction`.
 
-```text
-building the layer
-  listens to accountsChanged, chainChanged and message. No request
-
-accounts
-  eth_accounts                                 every time: the wallet does not prompt
-
-capabilities(account, chainId)
-  wallet_getCapabilities(account, [chainId])   once per account and chain, until
-                                               accountsChanged or chainChanged
-
-submit, signTransaction, and signTypedData with a chainId in its domain: before the signature
-  eth_chainId                                  every time: nothing is kept
-  the wallet is on another chain
-    "switch"  wallet_switchEthereumChain({ chainId })
-              eth_chainId                      again: the wallet has to be there
-    "fail"    no request: SignerError "ChainMismatch"
-
-submit
-  one call, no capability                      eth_sendTransaction
-  several calls, or a capability               wallet_sendCalls
-
-status(handle)                                 wallet_getCallsStatus(id)
-signMessage                                    personal_sign
-signTypedData                                  eth_signTypedData_v4
-signTransaction                                eth_signTransaction
-
-the layer's scope closes
-  the listeners are removed
-```
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">listens to `accountsChanged`, `chainChanged` and `message`. No request</Request>
+  </Phase>
+  <Phase when="`accounts`">
+    <Request to="wallet" method="eth_accounts">every time: the wallet does not prompt</Request>
+  </Phase>
+  <Phase when="`capabilities(account, chainId)`">
+    <Request to="wallet" method="wallet_getCapabilities(account, [chainId])">once per account and chain, until `accountsChanged` or `chainChanged`</Request>
+  </Phase>
+  <Phase when="`submit`, `signTransaction`, and `signTypedData` with a `chainId` in its domain: before the signature">
+    <Request to="wallet" method="eth_chainId">every time: nothing is kept</Request>
+    <Case when="the wallet is on another chain">
+      <Case when='`"switch"`'>
+        <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
+        <Request to="wallet" method="eth_chainId">again: the wallet has to be there</Request>
+      </Case>
+      <Case when='`"fail"`' fails='`SignerError` `"ChainMismatch"`'>no request</Case>
+    </Case>
+  </Phase>
+  <Phase when="`submit`">
+    <Case when="one call, no capability">
+      <Request to="wallet" method="eth_sendTransaction" />
+    </Case>
+    <Case when="several calls, or a capability">
+      <Request to="wallet" method="wallet_sendCalls" />
+    </Case>
+  </Phase>
+  <Phase when="`status(handle)`">
+    <Request to="wallet" method="wallet_getCallsStatus(id)" />
+  </Phase>
+  <Phase when="`signMessage`">
+    <Request to="wallet" method="personal_sign" />
+  </Phase>
+  <Phase when="`signTypedData`">
+    <Request to="wallet" method="eth_signTypedData_v4" />
+  </Phase>
+  <Phase when="`signTransaction`">
+    <Request to="wallet" method="eth_signTransaction" />
+  </Phase>
+  <Phase when="the layer's scope closes">
+    <Request to="program">the listeners are removed</Request>
+  </Phase>
+</Requests>

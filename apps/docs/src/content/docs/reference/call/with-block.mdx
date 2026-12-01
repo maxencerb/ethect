@@ -3,6 +3,8 @@ title: Call.withBlock
 description: Makes every read inside an effect at one block. A program reads a consistent state, without passing the block to each read.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Makes every read inside an effect at one block. A program reads a consistent state, without
 passing the block to each read.
 
@@ -84,6 +86,6 @@ an object that names the block by its hash.
 Nothing is sent by `Call.withBlock` itself. It sets a value that `Call.read` looks up when it
 builds its request:
 
-```text
-block of the request = the `block` option, else the block of Call.withBlock, else "latest"
-```
+<Requests>
+  <Request to="program">the block of the request is the `block` option, else the block of `Call.withBlock`, else `"latest"`</Request>
+</Requests>

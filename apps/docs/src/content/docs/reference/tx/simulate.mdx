@@ -3,6 +3,8 @@ title: Tx.simulate
 description: Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is sent, and no signer is needed.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is
 sent, and no signer is needed.
 
@@ -310,25 +312,27 @@ contracts take one from an account.
 One service is asked: the `Transport`. No [`Call.Reader`](/reference/call/reader/) is used, so
 a simulation is never batched with reads.
 
-```text
-Tx.simulate(calls, { from, block, stateOverride, method })
-
-every call is encoded                                                  no request
-
-one call, no method named
-  eth_call({ from, to, data, value }, block, stateOverride?)
-
-several calls, no method named
-  1. "override", unless a call creates a contract, or the transport refused it before
-       eth_call({ from, to: from, data: packed }, block,
-                { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } })
-  2. "simulateV1", when the node refused the override or ignored it
-       eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, calls }] }, block)
-  3. the node serves neither                                            → Tx.Unsupported
-
-a method named
-  that request alone. Not served                                        → Tx.Unsupported
-```
+<Requests>
+  <Phase when="`Tx.simulate(calls, { from, block, stateOverride, method })`">
+    <Request to="program">every call is encoded. No request</Request>
+  </Phase>
+  <Phase when="one call, no method named">
+    <Request to="node" method="eth_call({ from, to, data, value }, block, stateOverride?)" />
+  </Phase>
+  <Phase when="several calls, no method named">
+    <Case when='1. `"override"`, unless a call creates a contract, or the transport refused it before'>
+      <Request to="node" method="eth_call({ from, to: from, data: packed }, block, { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } })" />
+    </Case>
+    <Case when='2. `"simulateV1"`, when the node refused the override or ignored it'>
+      <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, calls }] }, block)" />
+    </Case>
+    <Case when="3. the node serves neither" fails="`Tx.Unsupported`" />
+  </Phase>
+  <Phase when="a method named">
+    <Request to="node">that request alone</Request>
+    <Case when="not served" fails="`Tx.Unsupported`" />
+  </Phase>
+</Requests>
 
 `packed` is the calls one after the other, and what comes back is one outcome per call:
 

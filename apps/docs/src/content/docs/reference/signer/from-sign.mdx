@@ -3,6 +3,8 @@ title: Signer.fromSign
 description: A signer over anything that signs a digest, such as a KMS or an HSM. The key never enters the program.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 A signer over anything that signs a digest, such as a KMS or an HSM. The key never enters the
 program.
 
@@ -124,12 +126,13 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
 
 ## Under the hood
 
-```text
-submit, signTransaction
-  the fees, the gas, the nonce      asked of the Transport, as Signer.privateKey does
-  sign(digest)                      one call, to what holds the key
-  eth_sendRawTransaction(raw)       for submit only, through Tx.Broadcast
-
-signMessage, signTypedData
-  sign(digest)                      one call. No node is asked
-```
+<Requests>
+  <Phase when="`submit`, `signTransaction`">
+    <Request to="node">the fees, the gas, the nonce: asked of the `Transport`, as `Signer.privateKey` does</Request>
+    <Request to="other" label="what holds the key" method="sign(digest)">one call</Request>
+    <Request to="node" method="eth_sendRawTransaction(raw)">for `submit` only, through `Tx.Broadcast`</Request>
+  </Phase>
+  <Phase when="`signMessage`, `signTypedData`">
+    <Request to="other" label="what holds the key" method="sign(digest)">one call. No node is asked</Request>
+  </Phase>
+</Requests>

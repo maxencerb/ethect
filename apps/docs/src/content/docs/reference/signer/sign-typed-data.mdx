@@ -3,6 +3,8 @@ title: Signer.signTypedData
 description: Signs EIP-712 typed data with an account of the signer, such as a permit or an order. Nothing is sent.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Signs EIP-712 typed data with an account of the signer, such as a permit or an order. Nothing
 is sent.
 
@@ -98,9 +100,9 @@ The account that signs.
 
 ## Under the hood
 
-```text
-a local key                 signed in the process: no request
-Signer.fromSign             one call of your `sign`, with the EIP-712 digest
-Signer.make                 one call of the account's `signTypedData`, with the data
-a wallet                    eth_signTypedData_v4(account, data as JSON)
-```
+<Requests apart>
+  <Request to="program" label="a local key">signed in the process: no request</Request>
+  <Request to="other" label="Signer.fromSign">one call of your `sign`, with the EIP-712 digest</Request>
+  <Request to="other" label="Signer.make">one call of the account's `signTypedData`, with the data</Request>
+  <Request to="wallet" label="a wallet" method="eth_signTypedData_v4(account, data as JSON)" />
+</Requests>

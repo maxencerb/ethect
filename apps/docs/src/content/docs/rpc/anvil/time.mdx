@@ -80,7 +80,8 @@ const later = Effect.gen(function* () {
 - **Parameters:** `seconds` (`bigint`).
 - **Returns:** `number`. How many seconds the chain's clock is now ahead of the real one,
   negative when it is behind. It is `3600` after the first call on a fresh node and `7200`
-  after a second one.
+  after a second one, or [one second less](/rpc/evm/#increasetime) on a node that has just
+  started.
 
 ## setTime
 

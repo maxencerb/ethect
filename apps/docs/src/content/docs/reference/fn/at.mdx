@@ -3,6 +3,8 @@ title: fn.at
 description: Gives a function at a contract. Calling the result with the arguments builds a call, a plain value that nothing has encoded yet.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Gives a function at a contract. Calling the result with the arguments builds a call: a plain
 value that nothing has encoded yet.
 
@@ -152,8 +154,8 @@ const paid = (token: Address.Address) => approve.at(token)(token, { value: 1n })
 
 Building a call sends nothing. Running a call of a view is one read:
 
-```text
-Call.Reader → eth_call({ to, data }, "latest")
-```
+<Requests>
+  <Request to="node" label="Call.Reader" method='eth_call({ to, data }, "latest")' />
+</Requests>
 
 [`Call.read`](/reference/call/read/#under-the-hood) says what is sent with each option.

@@ -3,6 +3,8 @@ title: Signer.connected
 description: A signer that follows the connection of an app. It signs with the wallet that is connected, whichever it is at the time.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 A [signer](/reference/signer/) that follows the [connection](/reference/connection/) of an
 app. It signs with the wallet that is connected, whichever it is at the time.
 
@@ -164,21 +166,21 @@ What happens when a signature is for another chain than the one the wallet is on
 The `Connection` is asked which wallet is connected. The wallet is asked the rest, as
 [`Signer.wallet`](/reference/signer/wallet/#under-the-hood) does.
 
-```text
-building the layer
-  nothing: no wallet is asked, no listener
-
-accounts
-  the accounts of a `connected` or `reconnecting` state. No request
-  anything else                 → SignerError "Disconnected"
-
-capabilities, submit, status, signMessage, signTypedData, signTransaction
-  the state is `connected`      → the signer of that wallet, built once for its provider:
-                                  what it sends is on the page of Signer.wallet
-  the state is `reconnecting`   → waits for the reconnect that runs, then as above
-                                  none runs → SignerError "Disconnected"
-  anything else                 → SignerError "Disconnected"
-
-the wallet is disconnected, or another one is connected
-  the listeners of its signer are removed, with those of the connection
-```
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">nothing: no wallet is asked, no listener</Request>
+  </Phase>
+  <Phase when="`accounts`">
+    <Request to="program">the accounts of a `connected` or `reconnecting` state. No request</Request>
+    <Case when="anything else" fails='`SignerError` `"Disconnected"`' />
+  </Phase>
+  <Phase when="`capabilities`, `submit`, `status`, `signMessage`, `signTypedData`, `signTransaction`">
+    <Case when="the state is `connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
+    <Case when="the state is `reconnecting`">waits for the reconnect that runs, then as above</Case>
+    <Case when="the state is `reconnecting`, and none runs" fails='`SignerError` `"Disconnected"`' />
+    <Case when="anything else" fails='`SignerError` `"Disconnected"`' />
+  </Phase>
+  <Phase when="the wallet is disconnected, or another one is connected">
+    <Request to="program">the listeners of its signer are removed, with those of the connection</Request>
+  </Phase>
+</Requests>

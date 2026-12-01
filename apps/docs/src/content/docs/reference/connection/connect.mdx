@@ -3,6 +3,8 @@ title: Connection.connect
 description: Connects the app to a wallet. connect asks the wallet for its accounts with a prompt, reconnect confirms a stored connection without one, and disconnect ends it.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Connects the app to a wallet. `connect` asks the wallet for its accounts with a prompt,
 [`reconnect`](#reconnect) confirms a stored connection without one, and
 [`disconnect`](#disconnect) ends it.
@@ -152,31 +154,33 @@ for now: a wallet that loads an SDK does it at this point.
 
 Only the wallet is asked. The `Transport` of your program is never used.
 
-```text
-connect(wallet)
-  state → connecting
-  the wallet's provider
-  eth_requestAccounts                  the user sees a prompt
-    4001                               → the state it had, and the failure Rejected
-    no account                         → the state it had, and SignerError "Unauthorized"
-  eth_chainId
-  state → connected
-  listens to accountsChanged, chainChanged and disconnect on that provider
-  the wallet before, if any, is no longer listened to
-
-reconnect
-  the state is not `reconnecting`      → the state, unchanged. Nothing is asked
-  looks for a wallet with the remembered id among Wallets
-    the list may still grow            waits for it, up to reconnectTimeout (2 s)
-    the list cannot grow, and lacks it → disconnected, at once
-  then, up to reconnectTimeout again for the three together:
-    the wallet's provider
-    eth_accounts                       no prompt
-    eth_chainId
-  accounts                             → connected, with what the wallet says now, and listened to
-  none, no such wallet, or too late    → disconnected
-
-disconnect
-  no request
-  the listeners are removed, state → disconnected
-```
+<Requests>
+  <Phase when="`connect(wallet)`">
+    <Request to="program" gives="`connecting`">the state</Request>
+    <Request to="program">the wallet's provider</Request>
+    <Request to="wallet" method="eth_requestAccounts">the user sees a prompt</Request>
+    <Case when="4001" gives="the state it had" fails="`Rejected`" />
+    <Case when="no account" gives="the state it had" fails='`SignerError` `"Unauthorized"`' />
+    <Request to="wallet" method="eth_chainId" />
+    <Request to="program" gives="`connected`">the state</Request>
+    <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
+    <Request to="program">the wallet before, if any, is no longer listened to</Request>
+  </Phase>
+  <Phase when="`reconnect`">
+    <Case when="the state is not `reconnecting`" gives="the state, unchanged">nothing is asked</Case>
+    <Request to="program">looks for a wallet with the remembered id among `Wallets`</Request>
+    <Case when="the list may still grow">waits for it, up to `reconnectTimeout` (2 s)</Case>
+    <Case when="the list cannot grow, and lacks it" gives="`disconnected`, at once" />
+    <Case when="then, up to `reconnectTimeout` again for the three together">
+      <Request to="program">the wallet's provider</Request>
+      <Request to="wallet" method="eth_accounts">no prompt</Request>
+      <Request to="wallet" method="eth_chainId" />
+    </Case>
+    <Case when="accounts" gives="`connected`, with what the wallet says now, and listened to" />
+    <Case when="none, no such wallet, or too late" gives="`disconnected`" />
+  </Phase>
+  <Phase when="`disconnect`">
+    <Request to="program">no request: the listeners are removed</Request>
+    <Request to="program" gives="`disconnected`">the state</Request>
+  </Phase>
+</Requests>

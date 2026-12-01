@@ -3,6 +3,8 @@ title: Connection.layer
 description: The connection of an app, as a layer over its wallets. It starts from what storage held, and asks no wallet anything until you connect.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 The [connection](/reference/connection/) of an app, as a layer over its
 [wallets](/reference/wallets/). It starts from what storage held, and asks no wallet anything
 until you connect.
@@ -152,17 +154,18 @@ wallet that is not listed ends the reconnection at once.
 
 ## Under the hood
 
-```text
-building the layer
-  the state is `initial`, read as above. No wallet is asked
-
-while a wallet is connected
-  listens to accountsChanged, chainChanged and disconnect on its provider
-  a disconnect asks eth_accounts, once: the connection stays if the wallet still has accounts
-
-the layer's scope closes
-  the listeners are removed
-```
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">the state is `initial`, read as above. No wallet is asked</Request>
+  </Phase>
+  <Phase when="while a wallet is connected">
+    <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on its provider</Request>
+    <Request to="wallet" method="eth_accounts">a `disconnect` asks it, once: the connection stays if the wallet still has accounts</Request>
+  </Phase>
+  <Phase when="the layer's scope closes">
+    <Request to="program">the listeners are removed</Request>
+  </Phase>
+</Requests>
 
 The requests are sent by [`connect` and `reconnect`](/reference/connection/connect/) and by
 [`switchChain`](/reference/connection/switch-chain/).

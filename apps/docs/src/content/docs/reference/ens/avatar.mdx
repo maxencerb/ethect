@@ -3,6 +3,8 @@ title: Ens.avatar
 description: The avatar record of a name, turned into a URL an image can be loaded from.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 The `avatar` record of a name, turned into a URL an image can be loaded from.
 
 ## Usage
@@ -116,18 +118,18 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 [`Call.Reader`](/reference/call/reader/), and the `HttpClient` when the avatar is an NFT whose
 metadata is on a server.
 
-```text
-Ens.avatar(name)
-
-1. the record    Ens.text(name, "avatar")                     one eth_call, as Ens.text makes it
-2. a URI         https, ipfs, ipns, ar, data → a URL          no request
-
-The record names a token: eip155:<chain>/<erc721|erc1155>:<contract>/<id>
-2a. Transport    eth_chainId, once for the transport          to know which chain the names are on
-2b. Call.Reader  eth_call({ to: contract, data }, "latest")   tokenURI(id), or uri(id) for ERC-1155
-2c. HttpClient   GET of the metadata, unless it is onchain    {id} replaced in an ERC-1155 template
-2d. a URI        the image the metadata names → a URL         no request
-```
+<Requests>
+  <Phase when="`Ens.avatar(name)`">
+    <Request to="node" label="the record" method='Ens.text(name, "avatar")'>one `eth_call`, as `Ens.text` makes it</Request>
+    <Request to="program" label="a URI">`https`, `ipfs`, `ipns`, `ar`, `data` → a URL. No request</Request>
+  </Phase>
+  <Phase when="the record names a token: `eip155:<chain>/<erc721|erc1155>:<contract>/<id>`">
+    <Request to="node" label="Transport" method="eth_chainId">once for the transport: to know which chain the names are on</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: contract, data }, "latest")'>`tokenURI(id)`, or `uri(id)` for ERC-1155</Request>
+    <Request to="other" label="HttpClient" method="GET">of the metadata, unless it is onchain. `{id}` replaced in an ERC-1155 template</Request>
+    <Request to="program" label="a URI">the image the metadata names → a URL. No request</Request>
+  </Phase>
+</Requests>
 
 The `eth_call`s are those viem's `getEnsAvatar` sends for the same name. It sends one request
 more, the `HEAD` of the URL, and none for the chain.

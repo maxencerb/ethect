@@ -183,7 +183,7 @@ a node.
   <Request to="node">`Tx.send(token.transfer(…))`: the fees</Request>
   <Request to="node" method="eth_estimateGas" />
   <Request to="node" method="eth_sendRawTransaction" />
-  <Request to="node" method="eth_getTransactionReceipt" repeat="at each block until it is mined" />
+  <Request to="node" method="eth_getTransactionReceipt" repeat="then at each block until it is mined">asked first</Request>
   <Request to="program">`Effect.catchTag`: nothing, it runs only when the send has failed</Request>
 </Requests>
 

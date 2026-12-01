@@ -3,6 +3,8 @@ title: Call.all
 description: Reads several calls together, in one request and at one block. A tuple of calls gives a tuple, a record a record, an array an array.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 Reads several calls together, in one request and at one block. A tuple of calls gives a tuple,
 a record a record, an array an array.
 
@@ -236,15 +238,14 @@ with the last two only.
 One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
 With the reader of this package, on a chain that has Multicall3:
 
-```text
-Call.all([a, b, c])
-
-1. encode          each call: selector + arguments                     no request
-2. Call.Reader     callMany([a, b, c]): all of them, at once
-                   → eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)
-3. decode          each answer as what its function returns,
-                   each revert with the errors of its function         no request
-```
+<Requests>
+  <Phase when="`Call.all([a, b, c])`">
+    <Request to="program" label="encode">each call: selector + arguments. No request</Request>
+    <Request to="program" label="Call.Reader" method="callMany([a, b, c])">all of them, at once</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)" />
+    <Request to="program" label="decode">each answer as what its function returns, each revert with the errors of its function. No request</Request>
+  </Phase>
+</Requests>
 
 | Calls | Requests |
 | --- | --- |

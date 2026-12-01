@@ -85,7 +85,7 @@ No function chooses between the node and the wallet. Each need has one home.
 | Signing, with a key | `Signer`, in the process | no request |
 | Nonce, fees and gas for a key | `Transport` | `eth_getTransactionCount`, `eth_maxPriorityFeePerGas`, `eth_estimateGas` |
 | Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |
-| Where a transaction hash stands | `Transport` | `eth_getTransactionReceipt`, at each new block |
+| Where a transaction hash stands | `Transport` | `eth_getTransactionReceipt`: once, then at each new block while it is in no block |
 | Where a wallet batch stands | `Signer` | `wallet_getCallsStatus` |
 | The same chain on both | both | `eth_chainId`, asked once each and compared before a signature |
 

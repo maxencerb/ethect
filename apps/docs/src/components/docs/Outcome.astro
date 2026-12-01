@@ -1,0 +1,35 @@
+---
+// What a row or a case ends with: what it gives, or the failure it ends in. Each has a sign of
+// its own before the words, an arrow or a cross, so the colour is not what tells them apart.
+import { inline } from './inline.ts';
+
+interface Props {
+  gives?: string | undefined;
+  fails?: string | undefined;
+}
+
+const { gives, fails } = Astro.props;
+---
+
+{
+  gives !== undefined && (
+    <span class="ethect-rq-gives">
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+        <path d="M1.5 6h8.5M7 3l3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span class="ethect-rq-sr">gives </span>
+      <Fragment set:html={inline(gives)} />
+    </span>
+  )
+}
+{
+  fails !== undefined && (
+    <span class="ethect-rq-fails">
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+        <path d="M3 3l6 6M9 3l-6 6" stroke-linecap="round" />
+      </svg>
+      <span class="ethect-rq-sr">fails with </span>
+      <Fragment set:html={inline(fails)} />
+    </span>
+  )
+}

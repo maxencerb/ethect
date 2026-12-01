@@ -41,7 +41,7 @@ const managers = [
 const site = Astro.site?.href.replace(/\/$/, '') ?? SITE_URL;
 const agentPrompt = `I want to use ${PACKAGE_NAME} ("ethect") in this project.
 
-ethect is a TypeScript library for Ethereum built on Effect v4, meant to replace viem. The package has four entry points:
+ethect is a TypeScript library for Ethereum built on Effect v4: a viem alternative, with a near zero-dependency state of mind. The package has four entry points:
 - "${PACKAGE_NAME}": the main APIs. Abi, Fn, Err, Ev and Contract define a contract: Abi.parse([...signatures]) is the short way. Call reads: a call of a view function is an Effect, and Call.all reads several at one block. Tx sends: Tx.send(call) signs, sends and waits for the receipt. Signer is who signs (Signer.privateKey, Signer.wallet, Signer.connected). Signature checks what was signed: Signature.verifyMessage says whether an account signed, Signature.recoverMessage gives the address of the key. Wallets and Connection are for a browser. Also here: Transport (a transport is a Layer: Transport.http, Transport.webSocket, Transport.ipc, Transport.eip1193), Block, Chain, the tagged errors and the primitives (Address, Hex, Hash, Quantity).
 - "${PACKAGE_NAME}/ens": Ens, for ENS names.
 - "${PACKAGE_NAME}/rpc": the JSON-RPC layer. Every method (Eth, Wallet, Anvil, Evm, Debug, Txpool, Net, Web3) is a typed function that returns an Effect, for example Eth.getBalance(address, "latest"). The wire types (Block, Transaction, Receipt, Log, …), Method and Subscription are here too.

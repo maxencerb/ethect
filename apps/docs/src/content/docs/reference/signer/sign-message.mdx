@@ -3,6 +3,8 @@ title: Signer.signMessage
 description: Signs a message with an account of the signer, as personal_sign does (EIP-191). Nothing is sent.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Signs a message with an account of the signer, as `personal_sign` does (EIP-191). Nothing is
 sent.
 
@@ -93,9 +95,9 @@ The account that signs.
 
 ## Under the hood
 
-```text
-a local key                 signed in the process: no request
-Signer.fromSign             one call of your `sign`, with the EIP-191 digest
-Signer.make                 one call of the account's `signMessage`, with the bytes
-a wallet                    personal_sign(message, account)
-```
+<Requests apart>
+  <Request to="program" label="a local key">signed in the process: no request</Request>
+  <Request to="other" label="Signer.fromSign">one call of your `sign`, with the EIP-191 digest</Request>
+  <Request to="other" label="Signer.make">one call of the account's `signMessage`, with the bytes</Request>
+  <Request to="wallet" label="a wallet" method="personal_sign(message, account)" />
+</Requests>

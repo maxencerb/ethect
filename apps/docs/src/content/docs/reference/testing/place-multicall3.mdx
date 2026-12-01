@@ -3,6 +3,8 @@ title: AnvilNode.placeMulticall3
 description: Puts the code of Multicall3 on an anvil chain, where every chain has it. Reads that are merged are then one plain eth_call, as on a real chain.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Puts the code of Multicall3 on an anvil chain, where every chain has it. Reads that are merged
 are then one plain `eth_call`, as on a real chain.
 
@@ -76,6 +78,6 @@ Where to put the code. Another address is for a program that names its aggregato
 
 One request to the node of the `Transport` in context.
 
-```text
-anvil_setCode(at, the runtime code of Multicall3)
-```
+<Requests>
+  <Request to="node" method="anvil_setCode(at, the runtime code of Multicall3)" />
+</Requests>

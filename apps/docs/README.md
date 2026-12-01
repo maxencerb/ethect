@@ -204,29 +204,60 @@ import { deposits } from "./deposits";
 
 ### The requests, under the hood
 
-One row per request, in the order they are sent. Each row says who is asked.
+One row per request, in the order they are sent. Each row says who is asked. Every guide and
+every page of the reference lists its requests this way.
 
 ```text
 <Requests>
   <Phase when="a click, `Tx.submit`">
     <Request to="wallet" method="eth_chainId">which chain the wallet is on</Request>
-    <Request to="wallet" method="eth_sendTransaction">the prompt, then a hash</Request>
+    <Request to="wallet" method="eth_sendTransaction" gives="a hash">the prompt</Request>
+    <Case when="4001" fails="`Rejected`" />
   </Phase>
   <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">the new logs</Request>
   <Request to="program">nothing is sent: the hash is plain data</Request>
 </Requests>
 ```
 
-| Tag       | Prop     | Is                                                                                                                                   |
-| --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `Request` | `to`     | who is asked: `node` (your node), `wallet` (the wallet), `program` (no request: something your program does), `other` with a `label` |
-|           | `method` | the wire name, with its parameters when they matter                                                                                  |
-|           | `repeat` | when the request is sent again: `at each new block`                                                                                  |
-|           | the text | what the request is for. A row is one line of source                                                                                 |
-| `Phase`   | `when`   | what starts the requests it holds. Backticks make code                                                                               |
+| Tag        | Prop     | Is                                                                                        |
+| ---------- | -------- | ----------------------------------------------------------------------------------------- |
+| `Request`  | `to`     | who is asked: `node`, `wallet`, `signer`, `program`, or `other` with a `label`. See below |
+|            | `label`  | a name in place of the usual one: `Call.Reader`, `node of 8453`, `encode`                 |
+|            | `method` | the request as it is sent, with its parameters when they matter                           |
+|            | `repeat` | when the request is sent again: `at each new block`                                       |
+|            | `gives`  | what the row ends with, when the list ends there: `its hash`                              |
+|            | `fails`  | the failure the row ends in: `` `TxReverted` ``                                           |
+|            | the text | what the request is for. A row is one line of source                                      |
+| `Phase`    | `when`   | what starts the rows it holds: a call, or a situation. Backticks make code                |
+|            | `apart`  | the rows are not a sequence, one per kind or per value: no rail between them              |
+| `Case`     | `when`   | a branch: what follows when the answer above is this one. It hangs from the row before it |
+|            | `gives`  | what the branch ends with                                                                 |
+|            | `fails`  | the failure the branch ends in                                                            |
+|            | inside   | rows and other cases, each on its line, or one line of text when nothing is asked         |
+| `Requests` | `apart`  | as on `Phase`, for a list without phases                                                  |
+
+- **Who is asked.** `node` is your node, `wallet` the wallet, and `signer` whoever signs when
+  the page does not say which: a wallet, or a key held by your program. `program` is a step
+  with no request. `other` is anyone else, named by its `label`: a gateway, an account in a
+  KMS.
+- **A branch is a `Case`, not a sentence.** `4902, and a Chain was given` is a case that holds
+  the two requests it leads to. `4001` is a case that `fails`. Cases nest as deep as the facts
+  do: [`Tx.wait`](src/content/docs/reference/tx/wait.mdx) has three levels.
+- **An outcome is `gives` or `fails`.** On a case that holds rows it is written after them, as
+  it happens after them.
+- **A long request takes the width of the list.** Past 64 characters the request is set on a
+  line of its own, and what it is for goes under it. Nothing to write: the row measures itself.
+- **Keep both quotes out of one attribute.** An attribute is between `"` or between `'`, so a
+  value holds one kind only: write `the runtime code of Multicall3`, not `Multicall3's`.
 
 The colours and the marks are the ones of the diagrams: blue and square for your node, sand
-and round for the wallet. In Markdown a row is ``- **your node** `eth_call`: what for``.
+and round for the wallet, sand and hollow for the signer. An outcome has an arrow before it and
+a failure a cross, so the colour is never the only sign. In Markdown a row is
+``- **your node** `eth_call`: what for → what it gives``, and a case is an item under the row
+before it, with what it holds under it.
+
+What is not a list of requests stays a ` ```text ` fence: a layout of bytes, the shape of a
+value, a message as it prints, a drawing of blocks.
 
 ### Diagrams
 

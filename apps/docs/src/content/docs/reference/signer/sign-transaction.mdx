@@ -3,6 +3,8 @@ title: Signer.signTransaction
 description: Signs a call as a transaction and sends nothing. It gives the signed bytes, their hash and the nonce they carry.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Signs a call as a transaction and sends nothing. It gives the signed bytes, their hash and the
 nonce they carry.
 
@@ -162,13 +164,13 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 
 For a signer that signs here. Each line is skipped when `transaction` sets what it is for.
 
-```text
-eth_chainId                                  once per transport. Not asked under Transport.on
-eth_getBlockByNumber("latest")               the base fee
-eth_maxPriorityFeePerGas                     the tip. The cap is twice the base fee plus the tip
-eth_estimateGas(call)                        the gas
-eth_getTransactionCount(from, "pending")     the nonce, when the signer has sent nothing yet
-the transaction is signed, in the process    nothing is sent
-```
+<Requests>
+  <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
+  <Request to="node" method="eth_estimateGas(call)">the gas</Request>
+  <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, when the signer has sent nothing yet</Request>
+  <Request to="program">the transaction is signed, in the process: nothing is sent</Request>
+</Requests>
 
 A wallet is asked `eth_signTransaction`.

@@ -3,6 +3,8 @@ title: Connection.State
 description: The state of a connection. Plain data that says which wallet the app is connected to, with which accounts, on which chain, in one of four cases.
 ---
 
+import { Case, Request, Requests } from '~/components/docs';
+
 The state of a [connection](/reference/connection/): plain data that says which wallet the app
 is connected to, with which accounts, on which chain, in one of four cases.
 
@@ -132,11 +134,13 @@ nothing.
 No request is sent to read the state: it is kept, and the connected wallet's events keep it
 true. One event asks the wallet something: `disconnect`.
 
-```text
-accountsChanged(list)   → the accounts, the first being the active one
-accountsChanged([])     → disconnected, and the wallet is no longer listened to
-chainChanged(id)        → the chain
-disconnect              eth_accounts, once, whatever the code of the event
-                          accounts            → the accounts
-                          none, or a failure  → disconnected, and the wallet is no longer listened to
-```
+<Requests>
+  <Case when="`accountsChanged(list)`" gives="the accounts, the first being the active one" />
+  <Case when="`accountsChanged([])`" gives="`disconnected`, and the wallet is no longer listened to" />
+  <Case when="`chainChanged(id)`" gives="the chain" />
+  <Case when="`disconnect`">
+    <Request to="wallet" method="eth_accounts">once, whatever the code of the event</Request>
+    <Case when="accounts" gives="the accounts" />
+    <Case when="none, or a failure" gives="`disconnected`, and the wallet is no longer listened to" />
+  </Case>
+</Requests>

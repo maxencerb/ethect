@@ -3,6 +3,8 @@ title: Signature.verify
 description: Says whether an account signed a digest. A key's signature is checked with no request. Any other is asked of the node in one eth_call, which covers a contract account, deployed or not yet.
 ---
 
+import { Case, Request, Requests } from '~/components/docs';
+
 Says whether an account signed a digest: 32 bytes, hashed the way the signer hashed them. For
 a message or typed data, [`verifyMessage`](/reference/signature/verify-message/) and
 [`verifyTypedData`](/reference/signature/verify-typed-data/) hash for you.
@@ -119,22 +121,20 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 
 ## Under the hood
 
-```text
-the signature recovers to the address     true, and no request
-
-otherwise                                 eth_call({ data }, block), with no `to`
-                                            data = the validator's code ‖ abi(address, digest, signature)
-
-  the validator runs as a deployment that is never made, and returns one byte:
-    the signature ends in 6492…6492       unwrap it: (factory, calldata, signature)
-                                          no code at the address: call the factory, which deploys it
-    there is code at the address          isValidSignature(digest, signature) on it (ERC-1271)
-    there is none                         ecrecover, which the first line already tried
-
-0x01                                      true
-0x00, or the call reverts                 false
-anything else, or no answer               a failure
-```
+<Requests>
+  <Case when="the signature recovers to the address" gives="`true`">no request</Case>
+  <Case when="otherwise">
+    <Request to="node" method="eth_call({ data }, block)">with no `to`. `data` is the validator's code ‖ `abi(address, digest, signature)`</Request>
+    <Case when="the validator runs as a deployment that is never made, and returns one byte">
+      <Case when="the signature ends in `6492…6492`">unwrap it: `(factory, calldata, signature)`. No code at the address: call the factory, which deploys it</Case>
+      <Case when="there is code at the address">`isValidSignature(digest, signature)` on it (ERC-1271)</Case>
+      <Case when="there is none">`ecrecover`, which the first line already tried</Case>
+    </Case>
+    <Case when="`0x01`" gives="`true`" />
+    <Case when="`0x00`, or the call reverts" gives="`false`" />
+    <Case when="anything else, or no answer" fails="a failure" />
+  </Case>
+</Requests>
 
 The validator is the reference implementation of
 [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492), from the text of the standard, compiled
