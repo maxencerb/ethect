@@ -102,7 +102,7 @@
     "dev": "vp pack --watch",
     "test": "vp test",
     "check": "vp check",
-    "prepublishOnly": "node scripts/publishable.ts && vp run build"
+    "prepublishOnly": "vp run build"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

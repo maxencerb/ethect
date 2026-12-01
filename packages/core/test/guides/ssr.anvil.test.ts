@@ -257,6 +257,35 @@ anvil("guide: render on the server", (it) => {
     }),
   );
 
+  it.effect(
+    "with no server: the picker starts disconnected, and a reload keeps the connection",
+    () =>
+      Effect.gen(function* () {
+        const { alice, wallet, document } = yield* visited;
+        const before = (yield* asked(wallet)).length;
+        // A reload of a page that only the browser renders: the same file, and no `initial`
+        // from a server. The picker of `guides/wallet-selection` starts as it always does.
+        const app = yield* loaded(document, Wallets.of([wallet.wallet]));
+        const connection = app.useConnection({ status: "disconnected" });
+        yield* eventually(() => last(connection.renders).status === "connected");
+        assert.deepStrictEqual(
+          connection.renders.map((state) => state.status),
+          ["disconnected", "reconnecting", "connected"],
+        );
+        assert.deepStrictEqual(last(connection.renders), {
+          status: "connected",
+          wallet: "test.wallet",
+          accounts: [alice],
+          chainId: ANVIL,
+        });
+        // The cookie and `Connection.reconnect` did it: the wallet was asked, without a prompt.
+        assert.deepStrictEqual((yield* asked(wallet)).slice(before), [
+          "eth_accounts",
+          "eth_chainId",
+        ]);
+      }),
+  );
+
   it.effect("a wallet that announces itself after the page loaded is waited for", () =>
     Effect.gen(function* () {
       const { alice, wallet, document } = yield* visited;

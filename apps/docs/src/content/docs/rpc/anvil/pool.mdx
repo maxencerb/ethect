@@ -75,7 +75,7 @@ const cleared = Effect.gen(function* () {
   yield* Anvil.setAutomine(false);
   yield* Eth.sendTransaction({ from: first, to: second, value: 1n });
   yield* Eth.sendTransaction({ from: second, to: first, value: 1n });
-  yield* Anvil.removePoolTransactions(first);
+  yield* Anvil.removePoolTransactions(first!); // anvil always has a first account
   return yield* Txpool.status(); // { pending: 1, queued: 0 }
 });
 ```
