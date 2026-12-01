@@ -75,16 +75,21 @@ describe("names nobody wrote", () => {
     assert.deepStrictEqual(wrong, []);
   });
 
-  it("every code point, alone and between two letters: the same answer as the reference", () => {
-    const wrong: Array<string> = [];
-    for (let codePoint = 0; codePoint < 0x110000; codePoint++) {
-      const character = String.fromCodePoint(codePoint);
-      for (const name of [character, `a${character}b`]) {
-        if (!agrees(name)) wrong.push(codePoint.toString(16));
+  // 2.2 million names through both: eight seconds on a laptop, three times that on a CI runner
+  it(
+    "every code point, alone and between two letters: the same answer as the reference",
+    { timeout: 120_000 },
+    () => {
+      const wrong: Array<string> = [];
+      for (let codePoint = 0; codePoint < 0x110000; codePoint++) {
+        const character = String.fromCodePoint(codePoint);
+        for (const name of [character, `a${character}b`]) {
+          if (!agrees(name)) wrong.push(codePoint.toString(16));
+        }
       }
-    }
-    assert.deepStrictEqual(wrong, []);
-  });
+      assert.deepStrictEqual(wrong, []);
+    },
+  );
 
   it("every emoji, as it is and without its selectors: the same answer as the reference", () => {
     const emoji = ens_emoji();

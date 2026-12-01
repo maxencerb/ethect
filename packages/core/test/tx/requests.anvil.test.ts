@@ -40,7 +40,11 @@ const overTheCap = Effect.gen(function* () {
   const pending = yield* Tx.submit(vault.deposit(CAP + 1n, alice), {
     transaction: { gas: 200_000n },
   });
-  return { hash: (pending as Tx.Transactions).hashes[0]! };
+  const hash = (pending as Tx.Transactions).hashes[0]!;
+  // anvil answers `eth_sendTransaction` before it mines: a wait that is counted has to find
+  // the transaction in its block, whatever the pace of the machine
+  yield* Chain.mined(hash);
+  return { hash };
 }).pipe(Effect.provide(TestSigner.layer()));
 
 const handle = (from: Tx.Handle["from"]): Tx.Handle => ({
