@@ -101,13 +101,14 @@ jobs:
 
       # packages/core/scripts/publish.ts: `bun pm pack` (which writes the ranges that
       # `catalog:` stands for) → `npm publish <tarball>` (OIDC, no token) → `changeset git-tag`.
-      # The action reads the tag it reports (CHANGESETS_OUTPUT, passed through `vp run`),
-      # pushes it and creates the GitHub release.
+      # The action reads the tag it reports through CHANGESETS_OUTPUT, pushes it and creates the
+      # GitHub release. The script is run by node itself, and not through `vp run`: a task of
+      # `vp run` is given the variables Vite Task knows, and CHANGESETS_OUTPUT is not one.
       - id: publish
         if: steps.plan.outputs.todo == 'true'
         uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          script: vp run changeset:publish
+          script: node packages/core/scripts/publish.ts
           create-github-releases: true
         env:
           NODE_AUTH_TOKEN: "" # nothing takes the place of OIDC
