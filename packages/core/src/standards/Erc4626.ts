@@ -13,7 +13,6 @@ import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
-import { extending } from "./internal/extending.ts";
 import * as Erc20 from "./Erc20.ts";
 
 const contract = Contract.make({
@@ -91,8 +90,8 @@ export const err = contract.err;
 export const at = contract.at;
 
 /**
- * ERC-4626 and more, in one contract: what a vault adds to the standard, and the
- * errors it reverts with. It takes signatures, read as `Abi.parse` reads
- * them, or a contract.
+ * ERC-4626 and another contract, in one: what a vault adds to the standard, and
+ * the errors it reverts with. It is the `extend` of any contract, which takes
+ * a contract: signatures go through `Abi.parse`.
  */
-export const extend = extending(contract);
+export const extend = contract.extend;

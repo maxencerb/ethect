@@ -222,9 +222,10 @@ const read = (address: Address.Address, user: Address.Address) => {
 };
 ```
 
-A [built-in contract](/reference/standards/erc20/#extend) also takes signatures:
-`Erc20.extend(["function permit(…)"])`. A contract takes a contract, and its signatures go
-through [`Abi.parse`](/reference/abi/parse/), as above.
+`extend` takes a contract, and nothing else. Signatures go through
+[`Abi.parse`](/reference/abi/parse/) first, as above, and a JSON ABI through
+[`Abi.fromJson`](/reference/abi/from-json/). A [built-in contract](/reference/standards/erc20/#extend)
+has the same `extend`: `Erc20.extend(Abi.parse(["error …"]))`.
 
 ### A name both declare
 
@@ -273,7 +274,7 @@ const calls = (token: Address.Address, to: Address.Address) => [
 - **A JSON ABI that declares a standard again extends it without doubles.**
   `Erc4626.extend(Abi.fromJson(vaultAbi))` holds each function once: the one of the ABI.
 - **That is also how a function is corrected.** A token whose `transfer` returns nothing is
-  `Erc20.extend(["function transfer(address to, uint256 value)"])`.
+  `Erc20.extend(Abi.parse(["function transfer(address to, uint256 value)"]))`.
 
 ### Returns
 

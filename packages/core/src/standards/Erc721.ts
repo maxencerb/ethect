@@ -20,7 +20,6 @@ import * as Fn from "../contract/Fn.ts";
 import { make } from "../contract/internal/contract.ts";
 import { overload } from "../contract/internal/overload.ts";
 import type { _ } from "../internal/names.ts";
-import { extending } from "./internal/extending.ts";
 
 // The four functions that move or approve a token are payable in the EIP.
 const safeTransferFrom = Fn.payable<[from: _, to: _, tokenId: _]>()("safeTransferFrom", {
@@ -103,8 +102,8 @@ export const err = contract.err;
 export const at = contract.at;
 
 /**
- * ERC-721 and more, in one contract: what a token adds to the standard, and the
- * errors it reverts with. It takes signatures, read as `Abi.parse` reads
- * them, or a contract.
+ * ERC-721 and another contract, in one: what a token adds to the standard, and
+ * the errors it reverts with. It is the `extend` of any contract, which takes
+ * a contract: signatures go through `Abi.parse`.
  */
-export const extend = extending(contract);
+export const extend = contract.extend;

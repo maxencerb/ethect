@@ -247,33 +247,36 @@ describe("extend", () => {
     expectTypeOf(pausable(Parsed).fn.f).toExtend<Fn.Any>();
   });
 
-  it("takes signatures on a built-in contract, typed as the contract they parse to", () => {
-    const Written = Erc20.extend([permit, insufficient]);
-    expectTypeOf(Written).toEqualTypeOf(Token);
-    expectTypeOf(Written.at(USDC).permit).toEqualTypeOf(Token.at(USDC).permit);
-    // a struct declared in the list is used by name
-    const Market = Erc4626.extend([
-      "struct Fee { uint16 bps; address receiver; }",
-      "function fee() view returns (Fee)",
-    ]);
+  it("is, on a built-in contract, the `extend` of a contract", () => {
+    const Parsed = Abi.parse([permit, insufficient]);
+    // the same merge, typed the same, whichever of the two is extended first
+    expectTypeOf(Erc20.extend(Parsed)).toEqualTypeOf(Token);
+    expectTypeOf<Contract.Extended<typeof Erc20, typeof Parsed>>().toEqualTypeOf<typeof Token>();
+    // a struct declared in the list is used by name, as in any `Abi.parse`
+    const Market = Erc4626.extend(
+      Abi.parse([
+        "struct Fee { uint16 bps; address receiver; }",
+        "function fee() view returns (Fee)",
+      ]),
+    );
     expectTypeOf(Market.at(USDC).fee()).toEqualTypeOf<
       Call.View<{ readonly bps: number; readonly receiver: Address.Address }, never>
     >();
     expectTypeOf(Market.at(USDC).deposit(1n, me)).toEqualTypeOf<Call.Call<bigint, never>>();
     // signatures that are only known when the program runs: a loose contract
     const loaded: ReadonlyArray<string> = [];
-    expectTypeOf(Erc20.extend(loaded).fn["anything"]).not.toBeNever();
+    expectTypeOf(Erc20.extend(Abi.parse(loaded)).fn["anything"]).not.toBeNever();
   });
 
-  it("refuses what is neither, and a signature that does not parse", () => {
+  it("refuses what is no contract, and a signature that does not parse", () => {
     const Parsed = Abi.parse(["function f() view returns (bool)"]);
-    // @ts-expect-error a contract is extended with a contract: its signatures go through `Abi.parse`
+    // @ts-expect-error a contract is extended with a contract: signatures go through `Abi.parse`
     Parsed.extend(["function g()"]);
-    // @ts-expect-error adress is not a type
-    Erc20.extend(["function g(adress to)"]);
+    // @ts-expect-error and so is a built-in one
+    Erc20.extend(["function g()"]);
     // @ts-expect-error adress is not a type
     Erc20.extend(Abi.parse(["function g(adress to)"]));
-    // @ts-expect-error a number is neither signatures nor a contract
+    // @ts-expect-error a number is no contract
     Erc20.extend(1);
   });
 });

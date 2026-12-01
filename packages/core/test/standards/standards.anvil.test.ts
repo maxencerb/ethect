@@ -1,6 +1,16 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, Call, Erc20, Erc4626, Erc721, Ev, Signer, Tx } from "../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  Call,
+  Erc20,
+  Erc4626,
+  Erc721,
+  Ev,
+  Signer,
+  Tx,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -31,9 +41,9 @@ const transfer = (TOKEN: Address.Address, TO: Address.Address) => {
 // --- `guides/transactions`, `deposit.ts` --------------------------------------------------------
 
 // The standard, and the error this vault reverts with.
-const Vault = Erc4626.extend([
-  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-]);
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -169,10 +179,12 @@ anvil("the built-in contracts, on a node", (it) => {
       const [alice, bob] = (yield* Eth.accounts()) as [Address.Address, Address.Address];
       const at = yield* deploy(NftCode);
       // the standard, what this token adds, and the error it reverts with
-      const Nft = Erc721.extend([
-        "function mint(address to, uint256 tokenId)",
-        "error ERC721NonexistentToken(uint256 tokenId)",
-      ]);
+      const Nft = Erc721.extend(
+        Abi.parse([
+          "function mint(address to, uint256 tokenId)",
+          "error ERC721NonexistentToken(uint256 tokenId)",
+        ]),
+      );
       const nft = Nft.at(at);
       for (const id of [1n, 2n, 3n]) yield* sendNow(alice, nft.mint(alice, id));
       assert.strictEqual(yield* nft.ownerOf(1n), alice);

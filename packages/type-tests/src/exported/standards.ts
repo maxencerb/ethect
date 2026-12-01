@@ -10,11 +10,13 @@ import { Abi, type Contract, Erc20, Erc4626, Erc721 } from "@ethect/core";
 import { Effect } from "effect";
 
 // --- declared ---------------------------------------------------------------------
-export const Token = Erc20.extend([
-  "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
-  "event Paused(address indexed by)",
-  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
-]);
+export const Token = Erc20.extend(
+  Abi.parse([
+    "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+    "event Paused(address indexed by)",
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
+);
 export const MyVault = Erc4626.extend(
   Abi.fromJson([
     { type: "function", name: "harvest", stateMutability: "nonpayable", inputs: [], outputs: [] },
@@ -23,14 +25,14 @@ export const MyVault = Erc4626.extend(
 );
 export const Pool = Abi.parse(["function swap(uint256 amountIn) returns (uint256)"]).extend(Token);
 // an overloaded name whose calls revert with the error of the extension
-export const Nft = Erc721.extend(["error ERC721NonexistentToken(uint256 tokenId)"]);
+export const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 // a function of the same name, and an event of the same name with another shape
-export const Usdt = Erc20.extend([
-  "function transfer(address to, uint256 value)",
-  "event Transfer(address indexed from, address indexed to, uint256 indexed id)",
-]);
-// signatures as the contract they parse to
-export const Wrapped = Erc20.extend(Abi.parse(["function deposit() payable", "event Deposit()"]));
+export const Usdt = Erc20.extend(
+  Abi.parse([
+    "function transfer(address to, uint256 value)",
+    "event Transfer(address indexed from, address indexed to, uint256 indexed id)",
+  ]),
+);
 // a module is a contract
 export const Shares = Pool.extend(Erc4626);
 
@@ -39,6 +41,8 @@ export const functions = Erc20.fn;
 export const events = Erc4626.ev;
 export const errors = Erc20.err;
 export const bind = Erc20.at;
+// `extend` of a built-in contract is the member of a contract: a program can export it as it is
+export const extend = Erc4626.extend;
 export const Transfer = Erc20.ev.Transfer;
 export const overloaded = Erc721.fn.safeTransferFrom;
 

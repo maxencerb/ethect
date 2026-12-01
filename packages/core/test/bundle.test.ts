@@ -92,7 +92,7 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.deepStrictEqual(holds(await using("Erc4626")), ["Erc20", "Erc4626"]);
   });
 
-  it("a program ships the reader of signatures when it parses some or extends a standard contract", async () => {
+  it("a program ships the reader of signatures when it parses signatures, and only then", async () => {
     // a message of the reader of signatures
     const reader = "A struct has one member or more";
     const made = `Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) })`;
@@ -100,19 +100,20 @@ describe("bundle", { timeout: 60_000 }, () => {
       // the calls and the events of a token and of a vault
       `import { Erc20, Erc4626 } from ${entry("index")};
        console.log(Erc20.at, Erc4626.at, Erc20.ev.Transfer, Erc4626.fn.deposit);`,
-      // a contract extended with another: `extend` of a contract takes a contract
-      `import { Contract, Fn } from ${entry("index")}; console.log(${made}.extend(${made}));`,
+      // a built-in contract extended with one made by hand
+      `import { Contract, Erc20, Fn } from ${entry("index")}; console.log(Erc20.extend(${made}));`,
+      // a contract extended with a built-in one: its module is passed whole, `extend` and all
+      `import { Contract, Erc721, Fn } from ${entry("index")}; console.log(${made}.extend(Erc721));`,
+      // a built-in contract extended with another
+      `import { Erc1155, Erc4626 } from ${entry("index")}; console.log(Erc4626.extend(Erc1155));`,
     ];
     for (const program of without) assert.notInclude(await bundled(program), reader);
-    const withIt = [
-      // `extend` of a standard contract takes signatures: it holds what reads them
-      `import { Erc20 } from ${entry("index")}; console.log(Erc20.extend(["error Paused()"]));`,
-      // whatever it is given
-      `import { Contract, Erc20, Fn } from ${entry("index")}; console.log(Erc20.extend(${made}));`,
-      // and a module passed whole is all of it, its `extend` too
-      `import { Contract, Erc721, Fn } from ${entry("index")}; console.log(${made}.extend(Erc721));`,
-    ];
-    for (const program of withIt) assert.include(await bundled(program), reader);
+    // signatures are parsed in the open: the program that writes some names `Abi.parse`
+    const parsing = await bundled(
+      `import { Abi, Erc20 } from ${entry("index")};
+       console.log(Erc20.extend(Abi.parse(["error Paused()"])));`,
+    );
+    assert.include(parsing, reader);
   });
 
   it("a program that asks who signed ships no validator, and none of the reads", async () => {

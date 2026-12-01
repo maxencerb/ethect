@@ -157,20 +157,22 @@ Erc4626.ev.Transfer === Erc20.ev.Transfer; // true
 
 ## extend
 
-Gives ERC-4626 and what a vault adds to it, in one contract. It takes signatures, read as
-[`Abi.parse`](/reference/abi/parse/) reads them, or a contract.
+Gives ERC-4626 and what a vault adds to it, in one contract. It is the
+[`extend` of any contract](/reference/contract/#extend), and takes a contract.
 
-```ts {5-8,14,18}
+```ts {5-10,16,20}
 import { Effect } from "effect";
 import { Abi, Erc4626, type Address } from "@ethect/core";
 
-// signatures
-const Vault = Erc4626.extend([
-  "function fee() view returns (uint96)",
-  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-]);
+// from signatures
+const Vault = Erc4626.extend(
+  Abi.parse([
+    "function fee() view returns (uint96)",
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
+);
 
-// or the JSON ABI of the vault, which declares the standard again: one item each
+// or from the JSON ABI of the vault, which declares the standard again: one item each
 declare const vaultAbi: readonly [
   { type: "function"; name: "skim"; stateMutability: "nonpayable"; inputs: []; outputs: [] },
 ];
@@ -194,9 +196,11 @@ an error of a name the standard has takes its place: see
 
 #### more
 
-- **Type:** `ReadonlyArray<string>` or [`Contract.Contract`](/reference/contract/)
+- **Type:** [`Contract.Contract`](/reference/contract/)
 
-Signatures, as [`Abi.parse`](/reference/abi/parse/#the-grammar) takes them, or a contract.
+The contract to add: one that [`Abi.parse`](/reference/abi/parse/),
+[`Abi.fromJson`](/reference/abi/from-json/) or [`Contract.make`](/reference/contract/#make)
+gave, or another built-in one.
 
 ## Compared with viem's `erc4626Abi`
 
@@ -228,7 +232,7 @@ of `maxMint` is `receiver` here, and `caller` in viem's ABI.
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | using a function added with `extend` whose signature does not parse |
+| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `extend`, when its signature did not parse |
 
 ## Under the hood
 

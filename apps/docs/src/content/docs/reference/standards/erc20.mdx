@@ -130,19 +130,21 @@ Erc20.ev.Approval.topic;
 
 ## extend
 
-Gives ERC-20 and what a token adds to it, in one contract. It takes signatures, read as
-[`Abi.parse`](/reference/abi/parse/) reads them, or a contract.
+Gives ERC-20 and what a token adds to it, in one contract. It is the
+[`extend` of any contract](/reference/contract/#extend), and takes a contract.
 
-```ts {5-9,15,17-19}
+```ts {5-11,17,19-21}
 import { Effect } from "effect";
-import { Address, Erc20 } from "@ethect/core";
+import { Abi, Address, Erc20 } from "@ethect/core";
 
 // What USDC adds to the standard, and an error it reverts with.
-const Usdc = Erc20.extend([
-  "function nonces(address owner) view returns (uint256)",
-  "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
-  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
-]);
+const Usdc = Erc20.extend(
+  Abi.parse([
+    "function nonces(address owner) view returns (uint256)",
+    "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
+);
 
 const usdc = Usdc.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 
@@ -157,9 +159,9 @@ const read = (owner: Address.Address) =>
   });
 ```
 
-### With a contract
+### With a JSON ABI, or definitions made by hand
 
-A JSON ABI, or a contract made by hand, extends it the same way.
+Any contract extends it: the one of a JSON ABI, or one made by hand.
 
 ```ts {11,13}
 import { Abi, Contract, Erc20, Err } from "@ethect/core";
@@ -177,22 +179,23 @@ const Pausable = Erc20.extend(Abi.fromJson(abi));
 const Token = Pausable.extend(Contract.make({ Frozen }));
 ```
 
-What `extend` returns is a [contract](/reference/contract/#extend): its own `extend` takes a
-contract.
+What `extend` returns is a contract, extended again the same way.
 
 ### A function the token declares another way
 
 A function of the same name takes the place of the standard's. That is how a token that
 does not follow the EIP is described, such as one whose `transfer` returns nothing.
 
-```ts {4,5,6}
-import { Erc20 } from "@ethect/core";
+```ts {5,6,7}
+import { Abi, Erc20 } from "@ethect/core";
 
-const Token = Erc20.extend([
-  "function transfer(address to, uint256 value)",
-  "function approve(address spender, uint256 value)",
-  "function transferFrom(address from, address to, uint256 value)",
-]);
+const Token = Erc20.extend(
+  Abi.parse([
+    "function transfer(address to, uint256 value)",
+    "function approve(address spender, uint256 value)",
+    "function transferFrom(address from, address to, uint256 value)",
+  ]),
+);
 ```
 
 [`contract.extend`](/reference/contract/#extend) has every case: a function of the same name,
@@ -202,16 +205,18 @@ an event or an error of the same name, and how a name is overloaded.
 
 [`Contract.Contract<Fns, Evs, Errs>`](/reference/contract/#extend)
 
-The contract of both: the functions and the events of ERC-20, those you gave, and your errors
-as failures of every function.
+The contract of both: the functions and the events of ERC-20, those of the contract you gave,
+and its errors as failures of every function.
 
 ### Parameters
 
 #### more
 
-- **Type:** `ReadonlyArray<string>` or [`Contract.Contract`](/reference/contract/)
+- **Type:** [`Contract.Contract`](/reference/contract/)
 
-Signatures, as [`Abi.parse`](/reference/abi/parse/#the-grammar) takes them, or a contract.
+The contract to add: one that [`Abi.parse`](/reference/abi/parse/),
+[`Abi.fromJson`](/reference/abi/from-json/) or [`Contract.make`](/reference/contract/#make)
+gave, or another built-in one.
 
 ## Compared with viem's `erc20Abi`
 
@@ -238,7 +243,8 @@ Erc20.fn.transfer.selector === FromViem.fn.transfer.selector; // true
   `Call.View<bigint>`.
 - **`extend` changes nothing of `Erc20`.** It gives a new contract.
 - **A program ships what it uses.** One that does not import `Erc20` holds nothing of it. One
-  that reads a token holds no reader of signatures: only `extend` does, since it takes them.
+  that reads a token, or extends `Erc20` with a contract made by hand, holds no reader of
+  signatures: that comes with `Abi.parse`, in the program that calls it.
 
 ## Errors
 
@@ -247,7 +253,7 @@ Erc20.fn.transfer.selector === FromViem.fn.transfer.selector; // true
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | using a function added with `extend` whose signature does not parse |
+| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `extend`, when its signature did not parse |
 
 A revert of a token is a [`Revert`](/reference/revert/): `Revert.Reason` for a
 `require(…, "message")`, `Revert.Unknown` for a custom error that the contract does not
@@ -267,7 +273,7 @@ is read or sent.
     <Request to="node" method="eth_call({ to: USDC, data: 0x70a08231 + owner })">the read, merged with the reads issued beside it</Request>
   </Phase>
   <Phase when="`Erc20.extend(more)`">
-    <Request to="program">no request: signatures are read as `Abi.parse` reads them</Request>
+    <Request to="program">no request: the definitions of both, in a new contract</Request>
   </Phase>
 </Requests>
 

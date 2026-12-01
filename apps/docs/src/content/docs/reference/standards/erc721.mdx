@@ -136,18 +136,20 @@ const moved = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Erc721.ev.Transfer, lo
 
 ## extend
 
-Gives ERC-721 and what a token adds to it, in one contract. It takes signatures, read as
-[`Abi.parse`](/reference/abi/parse/) reads them, or a contract.
+Gives ERC-721 and what a token adds to it, in one contract. It is the
+[`extend` of any contract](/reference/contract/#extend), and takes a contract.
 
-```ts {5,6,7,12}
+```ts {4-10,14}
 import { Effect } from "effect";
-import { Erc721, type Address } from "@ethect/core";
+import { Abi, Erc721, type Address } from "@ethect/core";
 
-const Collection = Erc721.extend([
-  "function mint(address to) payable returns (uint256)",
-  "function royaltyInfo(uint256 tokenId, uint256 salePrice) view returns (address receiver, uint256 amount)",
-  "error ERC721NonexistentToken(uint256 tokenId)",
-]);
+const Collection = Erc721.extend(
+  Abi.parse([
+    "function mint(address to) payable returns (uint256)",
+    "function royaltyInfo(uint256 tokenId, uint256 salePrice) view returns (address receiver, uint256 amount)",
+    "error ERC721NonexistentToken(uint256 tokenId)",
+  ]),
+);
 
 const ownerOf = (collection: Address.Address, tokenId: bigint) =>
   Collection.at(collection).ownerOf(tokenId).pipe(
@@ -168,9 +170,11 @@ event or an error of a name the standard has takes its place: see
 
 #### more
 
-- **Type:** `ReadonlyArray<string>` or [`Contract.Contract`](/reference/contract/)
+- **Type:** [`Contract.Contract`](/reference/contract/)
 
-Signatures, as [`Abi.parse`](/reference/abi/parse/#the-grammar) takes them, or a contract.
+The contract to add: one that [`Abi.parse`](/reference/abi/parse/),
+[`Abi.fromJson`](/reference/abi/from-json/) or [`Contract.make`](/reference/contract/#make)
+gave, or another built-in one.
 
 ## Compared with viem's `erc721Abi`
 
@@ -203,7 +207,7 @@ The field is the key a decoded event holds: `approval.approved`.
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
 | [`AbiError`](/reference/errors/abi-error/) | encoding a `safeTransferFrom` whose arguments are those of neither function |
-| `AbiError` | using a function added with `extend` whose signature does not parse |
+| `AbiError` | using a function of a contract given to `extend`, when its signature did not parse |
 
 ## Under the hood
 
