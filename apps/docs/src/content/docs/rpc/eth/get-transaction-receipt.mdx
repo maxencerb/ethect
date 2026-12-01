@@ -49,8 +49,9 @@ const outcome = Effect.gen(function* () {
 
 ### Wait for a receipt
 
-ethect has no helper that waits for a transaction yet. Ask again until the result is not
-`null`.
+[`Tx.wait(hash)`](/reference/tx/wait/) waits for a transaction: it looks once per block,
+follows a replacement, and fails when the transaction reverted. With this method alone, ask
+again until the result is not `null`.
 
 ```ts {7-8}
 import { Effect } from "effect";
@@ -146,7 +147,7 @@ const receipt = Eth.getTransactionReceipt(
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The case specific to this
+The three [errors](/reference/errors/) every method can fail with. The case specific to this
 method:
 
 | Error | Reason | When |

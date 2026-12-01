@@ -53,9 +53,8 @@ const targets = (list: Authorization.List) =>
 
 ## Behavior
 
-- **Already signed.** An authorization holds a signature. ethect has no local signing yet, so
-  it cannot produce one: the `r`, `s` and `yParity` of a request come from a wallet or from a
-  signer of your own.
+- **Already signed.** An authorization holds a signature, and nothing in ethect signs one:
+  the `r`, `s` and `yParity` of a request come from a wallet or from a signer of your own.
 - **`address` is the contract, not the signer.** The account that signed is not a field. It is
   recovered from the signature.
 - **A `chainId` of `0` is valid on every chain.**

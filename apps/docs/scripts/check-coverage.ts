@@ -31,8 +31,6 @@
  *   the code span `Header`, or as a heading: a word in a sentence does not count. Two entry
  *   points may each export a module of one name (`Block`): each has its page, under its own
  *   part of the site;
- * - an export that is still a stub is listed in `scripts/pending.json` (`Tx.simulate`) and is
- *   not asked for a page yet. A name in that list that the package no longer exports fails;
  * - a type an entry point exports on its own (`_`) is named, as a code span, on a page of that
  *   entry point;
  * - a module has a path of its own when it exports types, and only then. The path is the one
@@ -346,11 +344,6 @@ for (const value of Object.values(runtime.get("./rpc")?.["Eth"] ?? {})) {
   if (wireName(value, "method") !== undefined) definedIn.set(value, "Eth");
 }
 
-/** The exports that are still stubs, as `Module.export`: each is built and documented later. */
-const pending = new Set(
-  JSON.parse(await readFile(join(docsRoot, "scripts/pending.json"), "utf8")) as string[],
-);
-
 let moduleCount = 0;
 let named = 0;
 let methods = 0;
@@ -398,7 +391,6 @@ function checkModule(
     );
   }
   for (const member of exported) {
-    if (pending.has(`${name}.${member}`)) continue;
     const value = values[member];
     const wire = wireName(value, "method");
     if (wire !== undefined) {
@@ -457,9 +449,6 @@ for (const entry of entries) {
   }
   summary.push(`${entry.specifier}: ${modules.size} modules`);
 }
-for (const name of pending) {
-  if (!symbols.has(name)) fail(`scripts/pending.json lists ${name}, which is not exported`);
-}
 
 // --- the paths of single modules -------------------------------------------
 
@@ -512,7 +501,6 @@ console.log(
     `${moduleCount} modules, ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
-    `${pending.size} exports still to build (scripts/pending.json)`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),
 );

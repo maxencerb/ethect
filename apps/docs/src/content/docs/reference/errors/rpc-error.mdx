@@ -146,13 +146,15 @@ const outcome = Effect.gen(function* () {
 });
 ```
 
-- **The data is hex.** ethect has no ABI decoding yet: the four-byte selector and the encoded
-  arguments are yours to read.
+- **The data is hex.** [`Err.decode`](/reference/err/decode/) reads it as a custom error, a
+  message or a panic. A read through a contract does it for you: it fails with the error
+  itself.
 - **`code` and `message` stay as sent.** For an error a wallet relayed, they are the outer
   ones (`-32603`), while `reason` is the inner revert.
-- **A reverted transaction is not an error.** A transaction that reverts once mined has a
-  receipt with `status: "reverted"`. Only `Eth.call`, `Eth.estimateGas` and the other methods
-  that execute before answering fail with `ExecutionReverted`.
+- **A reverted transaction is not an error of this kind.** A transaction that reverts once
+  mined has a receipt with `status: "reverted"`. Only `Eth.call`, `Eth.estimateGas` and the
+  other methods that execute before answering fail with `ExecutionReverted`.
+  [`Tx.wait`](/reference/tx/wait/) turns such a receipt into a failure, `TxReverted`.
 - **Not every `-32000` is a revert.** `nonce too low` is `InvalidInput`.
 - **Not every `-32015` is a revert.** Without the word `reverted` in its message, or `data`
   that starts with `Reverted `, it is `ExecutionError`.

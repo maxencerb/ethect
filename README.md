@@ -1,11 +1,12 @@
 # ethect
 
-A [viem](https://viem.sh) replacement built on [Effect](https://effect.website) v4: typed
-Ethereum JSON-RPC, errors as values, transports as layers, subscriptions as streams.
+A [viem](https://viem.sh) replacement built on [Effect](https://effect.website) v4: contracts,
+calls, transactions, events and wallets, with errors as values, transports as layers, and
+every JSON-RPC method as a typed function.
 
-| Package                         | What it is                                                                  |
-| ------------------------------- | --------------------------------------------------------------------------- |
-| [`@ethect/core`](packages/core) | Typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
+| Package                         | What it is                                                                                                                         |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`@ethect/core`](packages/core) | Contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
 
 ## Development
 

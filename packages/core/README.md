@@ -1,21 +1,27 @@
 # @ethect/core
 
-A [viem](https://viem.sh) replacement built on [Effect](https://effect.website) v4.
+A [viem](https://viem.sh) replacement built on [Effect](https://effect.website) v4: contracts,
+calls, transactions, events and wallets, on typed Ethereum JSON-RPC over HTTP, WebSocket, IPC
+and EIP-1193.
 
-> **Status: early.** What works today is the base layer: typed Ethereum JSON-RPC over HTTP,
-> WebSocket, IPC and EIP-1193. Contracts, calls, events, transactions and wallets are being
-> built on top of it: their modules and their types are there, and a function that is not built
-> yet fails with `not implemented yet`.
+> **Status: early.** The API can still change. There is no React package, no WalletConnect
+> connector, nothing public that checks a signature, and no unit helpers: Effect's `BigDecimal`
+> does that.
 
-- **Every method is a typed function.** `Eth.getBalance(address, "latest")` is an
+- **A contract from its signatures.** `Abi.parse([…])` gives typed functions, events and errors.
+  A call is a value: `token.balanceOf(owner)` is read, `token.transfer(to, amount)` is sent.
+- **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
+- **One line sends.** `Tx.send(call)` signs with a key or with a wallet, sends, and waits for
+  the receipt. Several calls are one prompt on a wallet that batches.
+- **Errors are values.** Nothing throws. A node's error, a user who refuses and the custom
+  error of a contract are tagged errors in the error channel.
+- **One program, every transport.** A transport is a `Layer`: HTTP, WebSocket, IPC or an
+  injected wallet.
+- **Every JSON-RPC method is a typed function** too. `Eth.getBalance(address, "latest")` is an
   `Effect<bigint, …, Transport>`. Params and results go through `Schema`: hex on the wire,
   `bigint`, `number` and branded addresses in code.
-- **One definition, every transport.** A method is written once and works over HTTP, WebSocket,
-  IPC and an injected wallet. A transport is a `Layer`.
-- **Errors are values.** Nothing throws. A node's error, a transport failure and an answer of the
-  wrong shape are three tagged errors in the error channel.
-- **Subscriptions are streams.** `Eth.subscribe.newHeads()` is a `Stream` that unsubscribes when
-  it ends and subscribes again after a reconnection.
+- **Events and subscriptions are streams.** `Ev.watch(Transfer)` is pushed over a WebSocket and
+  polled over HTTP.
 - **Plain JSON-RPC 2.0 on the wire**, as strict nodes require.
 
 ## Install
@@ -36,14 +42,85 @@ comes from the layers you provide: an `HttpClient`, a WebSocket constructor, a s
 | `@ethect/core/rpc`     | The JSON-RPC layer: `Method` and `Subscription`, the namespaces (`Eth`, `Wallet`, `Anvil`, …) and the shapes they take and return                 |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet` and `TestSigner`                                                                                        |
 
-The main entry is where the library's higher-level APIs live. The methods are the low level, and
-have an entry of their own.
+The main entry is where most programs import from. The methods are the low level, and have an
+entry of their own.
 
 Each entry gathers its modules as ES namespaces, so a bundler that follows them (Rolldown, and
 so Vite) keeps only what a program uses: calling one method bundles that method, not its
 namespace.
 
 ## Quick start
+
+Against a local [anvil](https://getfoundry.sh): three values in one read, then one ether sent.
+The key is the first one anvil prints, read from the environment: it is never a plain string.
+
+```ts
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  // Three values, read together at one block.
+  const before = yield* Call.all({
+    chainId: Call.chainId,
+    block: Call.blockNumber,
+    balance: Call.balance(to),
+  });
+  // One ether: signed with the key, sent, and waited for until it is in a block.
+  const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
+  return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(to) };
+});
+
+// A signer and a node.
+const Local = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Layer.merge(Signer.privateKey(key), Transport.http("http://127.0.0.1:8545")),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+program.pipe(Effect.provide(Local), Effect.runPromise);
+```
+
+## A contract
+
+```ts
+import { Effect } from "effect";
+import { Abi, Address, Ev, Signer, Tx } from "@ethect/core";
+
+const Erc20 = Abi.parse([
+  "function balanceOf(address owner) view returns (uint256)",
+  "function transfer(address to, uint256 amount) returns (bool)",
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+]);
+
+const sendHalf = (address: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const token = Erc20.at(address);
+    // A read: the call is the effect of reading it.
+    const balance = yield* token.balanceOf(yield* Signer.address);
+    // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
+    const receipt = yield* Tx.send(token.transfer(to, balance / 2n));
+    // The logs of the receipt, decoded with the event of the contract.
+    const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
+    return transfer?.value;
+  }).pipe(
+    // The token reverted with its own error: typed, with its fields.
+    Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
+      Effect.succeed(reason.balance),
+    ),
+  );
+```
+
+The documentation has a guide for each of these: contracts, reads, transactions, events,
+errors, wallets in a browser, and testing.
+
+## The JSON-RPC layer
+
+Every method a node or a wallet serves is a typed function of `@ethect/core/rpc`: one call is
+one request, and nothing is added. The rest of this file is about that layer and the transports
+under it.
 
 ```ts
 import { Effect } from "effect";
@@ -262,6 +339,10 @@ const provider = MockProvider.make([
 
 `AnvilNode` needs [Foundry](https://getfoundry.sh) on the `PATH` and a POSIX shell.
 
+`TestWallet` is a wallet over that node whose user is the test: it approves, refuses, changes
+account or chain as the test says. `TestSigner` is a `Signer` over the accounts the node has
+unlocked, for a test of sending that needs no key.
+
 ## Development
 
 This project uses [Vite+](https://viteplus.dev) (`vp`), and its tests need `anvil`.
@@ -273,9 +354,11 @@ vp test      # run the tests: anvil and recorded exchanges, never the network
 vp pack      # build the library
 ```
 
-`src/` is laid out as the package is imported: `primitives/`, `transport/` and `errors/` are the
-main entry, `rpc/` is `@ethect/core/rpc` (the definitions, `namespaces/`, and `shapes/` grouped by
-what they describe), `testing/` is `@ethect/core/testing`.
+`src/` is laid out as the package is imported. The main entry is `abi/`, `contract/`, `call/`,
+`tx/`, `signer/`, `events/`, `wallets/` and `chain/`, with `primitives/`, `transport/` and
+`errors/` under them. `rpc/` is `@ethect/core/rpc` (the definitions, `namespaces/`, and
+`shapes/` grouped by what they describe), `ens/` is `@ethect/core/ens`, and `testing/` is
+`@ethect/core/testing`.
 
 ### Type checkers
 

@@ -33,7 +33,7 @@ const raw = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
 For a relayer, a bundle, or a machine that signs and never sends. To sign and send, use
-[`Tx.send`](/reference/tx/). The examples below leave the signer and the transport out.
+[`Tx.send`](/reference/tx/send/). The examples below leave the signer and the transport out.
 
 ### Send it later, or elsewhere
 
@@ -110,7 +110,7 @@ const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>) =>
 
 ### call
 
-- **Type:** [`Call.Call`](/reference/call/)
+- **Type:** [`Call.Call`](/reference/call/#what-a-call-holds)
 
 The call to sign: of a function, a raw one, or a deployment.
 
@@ -123,7 +123,7 @@ The account that signs.
 
 ### options.transaction (optional)
 
-- **Type:** [`Tx.Fields`](/reference/tx/)
+- **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields)
 
 Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, `accessList`,
 `type`.

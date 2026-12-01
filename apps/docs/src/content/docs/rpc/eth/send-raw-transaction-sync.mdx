@@ -34,9 +34,10 @@ const result = await program.pipe(
 One call sends the bytes and returns the [`Receipt`](/rpc/types/receipt/): there is
 nothing to poll.
 
-ethect does not sign or encode transactions yet. The bytes come from
-[`Eth.signTransaction`](/rpc/eth/sign-transaction/) on a node that holds the key, or from
-a signer of your own.
+The bytes are a signed transaction.
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) gives them for a key your
+program holds, and [`Eth.signTransaction`](/rpc/eth/sign-transaction/) for a key the node
+holds. [`Tx.send`](/reference/tx/send/) signs and sends in one step.
 
 The examples below leave the transport out.
 
@@ -119,7 +120,7 @@ Left out, the param is not sent and the node applies its own limit.
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |

@@ -100,7 +100,7 @@ const depths = (hash: Hash.Hash) => [
 A receipt says that a transaction reverted, and not why. `errors` gives the custom errors to
 read the reason with: [`Err.of(calls)`](/reference/err/of/) gives those of the calls.
 
-```ts {8,10-11}
+```ts {8,10-12}
 import { Effect } from "effect";
 import { type Address, Err, Tx } from "@ethect/core";
 import { Token } from "./token";
@@ -110,8 +110,8 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
     const call = Token.at(usdc).transfer(to, 1_000_000n);
     const pending = yield* Tx.submit(call, { transaction: { gas: 80_000n } });
     return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
-      Effect.catchTag("TxReverted", ({ reason }) =>
-        Effect.succeed(reason._tag === "ERC20InsufficientBalance" ? reason.needed : reason.message),
+      Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
+        Effect.succeed(reason.needed),
       ),
     );
   });

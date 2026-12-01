@@ -35,8 +35,9 @@ const logs = await program.pipe(
 The result is every `Transfer` event the contract emitted, oldest first, as
 [`Log`](/rpc/types/log/) objects. The examples below leave the transport out.
 
-ethect has no ABI decoding yet: the `topics` and the `data` of a log are hex, and reading the
-event's arguments out of them is up to the caller.
+The `topics` and the `data` of a log are hex. [`Ev.decode`](/reference/ev/decode/) reads them
+as the events of a contract, and [`Ev.logs`](/reference/ev/logs/) asks for the logs and
+decodes them in one step.
 
 ### By topics
 
@@ -154,7 +155,7 @@ const logs = Effect.gen(function* () {
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |

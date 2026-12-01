@@ -38,8 +38,9 @@ const result = await program.pipe(
 The request names the contract in `to` and carries the calldata in `data`. The result is the 32
 bytes the contract returned: here a `uint256` of `1000000000000000000`.
 
-ethect has no ABI encoding or decoding yet. The calldata is hex you write, and the result is hex
-you read.
+This method takes calldata as hex and gives the return data as hex. To call a function by its
+name and get typed values, read through a contract: see
+[Read and write a contract](/guides/contracts/).
 
 The call works over every [transport](/guides/transports/). The examples below leave the
 transport out.
@@ -70,7 +71,9 @@ left.
 
 ### Decoding the result
 
-Decoding is up to the caller for now. A single `uint256` is one 32-byte word, which `BigInt`
+The result is the bytes the function returned.
+[`Fn.decodeOutput`](/reference/fn/decode-output/) and [`Abi.decode`](/reference/abi/decode/)
+read them as typed values. By hand, a single `uint256` is one 32-byte word, which `BigInt`
 reads.
 
 ```ts {12-14}
@@ -234,8 +237,9 @@ The call runs code planted by the state override, in a block whose timestamp is
 
 ## Behavior
 
-- **No ABI coding.** `data` goes out as you wrote it and the result comes back as the node sent
-  it. Encoding the arguments and decoding the result are up to the caller for now.
+- **No ABI coding here.** `data` goes out as you wrote it and the result comes back as the
+  node sent it. [`Call.read`](/reference/call/read/) is the read that encodes the arguments,
+  decodes the result and types the revert.
 - **No default block.** Left out, the param is not sent and the node chooses the block:
   see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **Any `from`.** Nothing is signed, so `from` can be an account you hold no key for.
@@ -245,7 +249,7 @@ The call runs code planted by the state override, in a block whose timestamp is
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |
