@@ -16,7 +16,7 @@ type Types = ReadonlyArray<Type<any>>;
 
 export { fromJson } from "./json/fromJson.ts";
 export { parse } from "./parse/abi.ts";
-export type { Indexed, Type } from "./Type.ts";
+export type { Indexed, Reference, Type } from "./Type.ts";
 export { array } from "./types/array.ts";
 export { Class } from "./types/Class.ts";
 export { bool, string } from "./types/elementary.ts";

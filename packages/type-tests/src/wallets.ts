@@ -1,0 +1,153 @@
+/** Wallets, the connection and the signer that follows it, as an application puts them together. */
+import {
+  type Address,
+  type Chain,
+  Connection,
+  type Eip1193,
+  Signer,
+  Transport,
+  Wallets,
+} from "@ethect/core";
+import { Effect, Layer, Stream } from "effect";
+import type { HttpClient } from "effect/http";
+import { expectType, type Same } from "./assert.js";
+
+declare const provider: Eip1193.Provider;
+
+// --- the wallets ---------------------------------------------------------------
+
+// A wallet of your own: its provider is an effect, run when the user picks it.
+export const ledger: Wallets.Wallet = {
+  id: "com.ledger",
+  name: "Ledger",
+  provider: Effect.succeed(provider),
+};
+export const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
+expectType<Same<typeof Sources, Layer.Layer<Wallets.Wallets>>>();
+expectType<Same<typeof Wallets.browser, Layer.Layer<Wallets.Wallets>>>();
+expectType<
+  Same<typeof Wallets.get, Effect.Effect<ReadonlyArray<Wallets.Wallet>, never, Wallets.Wallets>>
+>();
+expectType<
+  Same<typeof Wallets.changes, Stream.Stream<ReadonlyArray<Wallets.Wallet>, never, Wallets.Wallets>>
+>();
+expectType<Same<Wallets.Wallet["provider"], Effect.Effect<Eip1193.Provider, Signer.Error>>>();
+
+// @ts-expect-error a source is a layer of wallets, not a list
+Wallets.all([ledger]);
+// @ts-expect-error a wallet has a name to show
+export const nameless: Wallets.Wallet = { id: "com.ledger", provider: ledger.provider };
+
+// --- the app -------------------------------------------------------------------
+
+export const App = (cookie: string | undefined) =>
+  Signer.connected({ onWrongChain: "switch" }).pipe(
+    Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
+    Layer.provideMerge(Sources),
+    Layer.provideMerge(
+      Transport.chains({
+        1: Transport.http("https://mainnet.example"),
+        8453: Transport.http("https://base.example"),
+      }),
+    ),
+  );
+expectType<
+  Same<
+    ReturnType<typeof App>,
+    Layer.Layer<
+      Signer.Signer | Connection.Connection | Wallets.Wallets | Transport.Chains,
+      never,
+      HttpClient.HttpClient
+    >
+  >
+>();
+expectType<
+  Same<
+    ReturnType<typeof Signer.connected>,
+    Layer.Layer<Signer.Signer, never, Connection.Connection>
+  >
+>();
+expectType<
+  Same<
+    ReturnType<typeof Connection.layer>,
+    Layer.Layer<Connection.Connection, never, Wallets.Wallets>
+  >
+>();
+
+// @ts-expect-error a wallet switches or fails: it does not ignore the chain
+Signer.connected({ onWrongChain: "ignore" });
+// @ts-expect-error what storage held is read with `Connection.fromJson` first
+Connection.layer({ initial: '{"v":1}' });
+
+// --- the connection --------------------------------------------------------------
+
+// A click on a wallet. A refusal is a value, and so is every other failure.
+export const picked = (wallet: Wallets.Wallet) =>
+  Connection.connect(wallet).pipe(
+    Effect.catchTag("Rejected", () => Connection.get),
+    Effect.catchTag("SignerError", (error) => Effect.succeed(error.reason)),
+  );
+expectType<
+  Same<
+    ReturnType<typeof picked>,
+    Effect.Effect<Connection.State | Signer.Error["reason"], never, Connection.Connection>
+  >
+>();
+
+// What a page shows: the four states, told apart by `status`.
+export const shown = (state: Connection.State): Address.Address | string => {
+  switch (state.status) {
+    case "disconnected":
+      return "Connect";
+    case "connecting":
+      return `Confirm in ${state.wallet}`;
+    case "reconnecting":
+      // what storage held may have no account
+      expectType<Same<typeof state.accounts, ReadonlyArray<Address.Address>>>();
+      return state.accounts[0] ?? "Connect";
+    case "connected":
+      // a connection has one: the first needs no check
+      expectType<
+        Same<typeof state.accounts, readonly [Address.Address, ...Array<Address.Address>]>
+      >();
+      return state.accounts[0];
+  }
+};
+
+declare const base: Chain.Chain;
+export const switched = [Connection.switchChain(8453), Connection.switchChain(base)] as const;
+expectType<
+  Same<
+    (typeof switched)[number],
+    Effect.Effect<void, Signer.Rejected | Signer.Error, Connection.Connection>
+  >
+>();
+expectType<
+  Same<typeof Connection.reconnect, Effect.Effect<Connection.State, never, Connection.Connection>>
+>();
+expectType<Same<typeof Connection.disconnect, Effect.Effect<void, never, Connection.Connection>>>();
+
+// @ts-expect-error a wallet of the list, not its id
+Connection.connect("io.metamask");
+// @ts-expect-error a chain id is a number
+Connection.switchChain("0x2105");
+
+// --- storage ---------------------------------------------------------------------
+
+// The state is plain data: whatever changes, what is stored follows.
+export const persisted = (store: (text: string) => void) =>
+  Connection.changes.pipe(
+    Stream.runForEach((state) => Effect.sync(() => store(Connection.toJson(state)))),
+  );
+expectType<Same<ReturnType<typeof Connection.toJson>, string>>();
+expectType<
+  Same<ReturnType<typeof Connection.fromJson>, Connection.Disconnected | Connection.Reconnecting>
+>();
+
+// --- a signer of your own that follows the connection ------------------------------
+
+// The wallet to sign with, and the scope that lasts as long as it is connected.
+export const session = Connection.Connection.use((connection) => connection.session);
+expectType<
+  Same<typeof session, Effect.Effect<Connection.Session, Signer.Error, Connection.Connection>>
+>();

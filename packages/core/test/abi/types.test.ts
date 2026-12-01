@@ -37,18 +37,18 @@ describe("the types of Abi", () => {
   });
 
   it("an array is a readonly array, of a fixed length or not", () => {
-    expectTypeOf(Abi.array(Abi.uint256)).toEqualTypeOf<Abi.Type<ReadonlyArray<bigint>>>();
+    expectTypeOf(Abi.array(Abi.uint256)).toEqualTypeOf<Abi.Reference<ReadonlyArray<bigint>>>();
     expectTypeOf(Abi.array(Abi.address, 3)).toEqualTypeOf<
-      Abi.Type<ReadonlyArray<Address.Address>>
+      Abi.Reference<ReadonlyArray<Address.Address>>
     >();
     expectTypeOf(Abi.array(Abi.array(Abi.bool))).toEqualTypeOf<
-      Abi.Type<ReadonlyArray<ReadonlyArray<boolean>>>
+      Abi.Reference<ReadonlyArray<ReadonlyArray<boolean>>>
     >();
   });
 
   it("a tuple is a readonly tuple, and a struct a readonly object", () => {
     expectTypeOf(Abi.tuple([Abi.address, Abi.uint8])).toEqualTypeOf<
-      Abi.Type<readonly [Address.Address, number]>
+      Abi.Reference<readonly [Address.Address, number]>
     >();
     const Market = Abi.struct({
       loanToken: Abi.address,
@@ -76,7 +76,7 @@ describe("the types of Abi", () => {
     expectTypeOf(position.supplyShares).toEqualTypeOf<bigint>();
     expectTypeOf(position.isEmpty).toEqualTypeOf<boolean>();
     expectTypeOf(Position).toExtend<Abi.Type<Position>>();
-    expectTypeOf(Abi.array(Position)).toEqualTypeOf<Abi.Type<ReadonlyArray<Position>>>();
+    expectTypeOf(Abi.array(Position)).toEqualTypeOf<Abi.Reference<ReadonlyArray<Position>>>();
     // @ts-expect-error a field is missing
     void (() => new Position({ supplyShares: 1n }));
     // @ts-expect-error a field of the wrong type
@@ -97,6 +97,50 @@ describe("the types of Abi", () => {
     expectTypeOf(owner).toEqualTypeOf<Abi.Indexed<Address.Address>>();
     expectTypeOf(owner.indexed).toEqualTypeOf<true>();
     expectTypeOf(owner).toExtend<Abi.Type<Address.Address>>();
+  });
+
+  it("a type a topic cannot hold says so, and is a type like any other", () => {
+    expectTypeOf(Abi.string).toEqualTypeOf<Abi.Reference<string>>();
+    expectTypeOf(Abi.bytes).toEqualTypeOf<Abi.Reference<Hex.Hex>>();
+    expectTypeOf(Abi.string.reference).toEqualTypeOf<true>();
+    expectTypeOf(Abi.string).toExtend<Abi.Type<string>>();
+    expectTypeOf(Position).toExtend<Abi.Reference<Position>>();
+    expectTypeOf(Abi.struct({ shares: Abi.uint256 })).toExtend<
+      Abi.Type<{ readonly shares: bigint }>
+    >();
+    // a type a topic holds does not say it
+    expectTypeOf(Abi.bytes32).toEqualTypeOf<Abi.Type<Hex.Hex>>();
+    expectTypeOf(Abi.address).not.toExtend<Abi.Reference<Address.Address>>();
+    // nor does a type of one's own built on one that does: a transformation is a new type
+    expectTypeOf(Abi.string.pipe(Schema.brand("Label"))).not.toExtend<Abi.Reference<any>>();
+    expectTypeOf(Abi.string.annotate({ title: "a name" })).not.toExtend<Abi.Reference<any>>();
+    expectTypeOf(Abi.array(Abi.uint8).check(Schema.isMinLength(1))).not.toExtend<
+      Abi.Reference<any>
+    >();
+  });
+
+  it("indexed, a type a topic cannot hold is the hash the topic holds", () => {
+    expectTypeOf(Abi.indexed(Abi.string)).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    expectTypeOf(Abi.indexed(Abi.bytes)).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    expectTypeOf(Abi.indexed(Abi.array(Abi.uint256))).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    expectTypeOf(Abi.indexed(Abi.array(Abi.address, 2))).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    expectTypeOf(Abi.indexed(Abi.tuple([Abi.bool, Abi.int24]))).toEqualTypeOf<
+      Abi.Indexed<Hex.Hex>
+    >();
+    expectTypeOf(Abi.indexed(Abi.struct({ shares: Abi.uint256 }))).toEqualTypeOf<
+      Abi.Indexed<Hex.Hex>
+    >();
+    expectTypeOf(Abi.indexed(Position)).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    // the word says the same, and is what a type of one's own needs
+    expectTypeOf(Abi.indexed(Abi.string, "hash")).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    const Label = Abi.string.pipe(Schema.brand("Label"));
+    expectTypeOf(Abi.indexed(Label, "hash")).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    // without it, such a type is typed as its values: it fails where it is used
+    expectTypeOf(Abi.indexed(Label)).toEqualTypeOf<Abi.Indexed<string & Brand.Brand<"Label">>>();
+    // a type a topic holds is the value, whatever it is in code
+    expectTypeOf(Abi.indexed(Abi.bytes32)).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
+    expectTypeOf(Abi.indexed(Abi.uint8)).toEqualTypeOf<Abi.Indexed<number>>();
+    expectTypeOf(Abi.indexed(Abi.bool)).toEqualTypeOf<Abi.Indexed<boolean>>();
   });
 
   it("encoding takes a value of the type, and decoding gives one", () => {
@@ -159,7 +203,7 @@ describe("the types of Abi", () => {
       Effect.Effect<Amount, AbiError.AbiError>
     >();
     expectTypeOf(Abi.struct({ amount: Amount })).toEqualTypeOf<
-      Abi.Type<{ readonly amount: Amount }>
+      Abi.Reference<{ readonly amount: Amount }>
     >();
     // @ts-expect-error a plain bigint is not an Amount
     void (() => Abi.encode(Amount, 1n));

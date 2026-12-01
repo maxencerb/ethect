@@ -21,12 +21,12 @@ expectType<Same<typeof Abi.int256.Type, bigint>>();
 
 // --- arrays, tuples and structs -----------------------------------------------
 const amounts = Abi.array(Abi.uint256);
-expectType<Same<typeof amounts, Abi.Type<ReadonlyArray<bigint>>>>();
+expectType<Same<typeof amounts, Abi.Reference<ReadonlyArray<bigint>>>>();
 const pair = Abi.array(Abi.address, 2);
-expectType<Same<typeof pair, Abi.Type<ReadonlyArray<Address.Address>>>>();
+expectType<Same<typeof pair, Abi.Reference<ReadonlyArray<Address.Address>>>>();
 
 const reserves = Abi.tuple([Abi.uint112, Abi.uint112, Abi.uint32]);
-expectType<Same<typeof reserves, Abi.Type<readonly [bigint, bigint, number]>>>();
+expectType<Same<typeof reserves, Abi.Reference<readonly [bigint, bigint, number]>>>();
 
 export const MarketParams = Abi.struct({
   loanToken: Abi.address,
@@ -36,7 +36,7 @@ export const MarketParams = Abi.struct({
 expectType<
   Same<
     typeof MarketParams,
-    Abi.Type<{
+    Abi.Reference<{
       readonly loanToken: Address.Address;
       readonly lltv: bigint;
       readonly fees: ReadonlyArray<number>;
@@ -61,7 +61,7 @@ expectType<Same<typeof position.supplyShares, bigint>>();
 expectType<Same<typeof position.isEmpty, boolean>>();
 export const asType: Abi.Type<Position> = Position;
 const positions = Abi.array(Position);
-expectType<Same<typeof positions, Abi.Type<ReadonlyArray<Position>>>>();
+expectType<Same<typeof positions, Abi.Reference<ReadonlyArray<Position>>>>();
 
 // @ts-expect-error a field is missing
 export const partial = () => new Position({ supplyShares: 1n });

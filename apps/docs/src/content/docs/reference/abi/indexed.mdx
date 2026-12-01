@@ -27,39 +27,60 @@ A topic is one word, 32 bytes. An address, a number, a `bool` or a `bytesN` fits
 the topic holds it. A `string`, `bytes`, an array, a tuple or a struct does not: Solidity
 stores the hash of its value, and the value itself is not in the log.
 
-Mark such a field with `"hash"`. It is then the hash, typed as hex.
+`Abi` knows which of its types those are, so you write the same thing. The field is then the
+hash, typed as hex.
 
 ```ts {5,6,9}
 import { Abi, Ev, type Hex } from "@ethect/core";
 
 // event Posted(string indexed topic, uint256[] indexed ids, string text)
 class Posted extends Ev.make("Posted", {
-  topic: Abi.indexed(Abi.string, "hash"),
-  ids: Abi.indexed(Abi.array(Abi.uint256), "hash"),
+  topic: Abi.indexed(Abi.string),
+  ids: Abi.indexed(Abi.array(Abi.uint256)),
   text: Abi.string,
 }) {}
 const hashes = (post: Posted): readonly [Hex.Hex, Hex.Hex] => [post.topic, post.ids];
 ```
 
-| The type is | A topic holds | Mark it | The field is |
-| --- | --- | --- | --- |
-| `address`, `bool`, `uintN`, `intN`, `bytesN` | the value | `Abi.indexed(type)` | the value |
-| `string`, `bytes` | `keccak256` of the text or the bytes | `Abi.indexed(type, "hash")` | that hash, a `Hex.Hex` |
-| an array, a tuple, a struct | `keccak256` of its items, each in whole words | `Abi.indexed(type, "hash")` | that hash, a `Hex.Hex` |
+| The type is | A topic holds | The field is |
+| --- | --- | --- |
+| `address`, `bool`, `uintN`, `intN`, `bytesN` | the value | the value |
+| `string`, `bytes` | `keccak256` of the text or the bytes | that hash, a `Hex.Hex` |
+| an array, a tuple, a struct | `keccak256` of its items, each in whole words | that hash, a `Hex.Hex` |
 
-The word is needed because the TypeScript type of a Solidity type does not say which kind it
-is: `Abi.bytes` and `Abi.bytes32` are both hex. `"hash"` is what lets the type of the field
-say that it is a hash and not the value.
+### A type of your own
+
+A transformation of a type is a new type, and it no longer says that it is a
+[reference type](/reference/abi/#reference-types). For a type of your own built on a
+`string`, `bytes`, an array, a tuple or a struct, say `"hash"`.
+
+```ts {4,8}
+import { Schema } from "effect";
+import { Abi, Ev } from "@ethect/core";
+
+const Label = Abi.string.pipe(Schema.brand("Label"));
+
+// event Tagged(string indexed label, address by)
+class Tagged extends Ev.make("Tagged", {
+  label: Abi.indexed(Label, "hash"),
+  by: Abi.address,
+}) {}
+```
+
+A type of your own built on a type a topic holds needs nothing: a `uint256` you read as a date
+is stored as it is, and `Abi.indexed(When)` is the date.
 
 ## Returns
 
 [`Abi.Indexed<T>`](/reference/abi/#a-type-is-a-schema)
 
-A type with `indexed: true`. It is an `Abi.Type<T>`, where `T` is what a topic gives:
+A type with `indexed: true`. It is an `Abi.Type<T>`, where `T` is what a topic gives.
 
-- without `"hash"`, the type you gave. It encodes and decodes as that type;
-- with `"hash"`, the 32 bytes of a hash, as a `Hex.Hex`. Its `hashed` is the type you gave,
-  which the signature of the event names.
+| Given | Returns | It is |
+| --- | --- | --- |
+| a type a topic holds | `Abi.Indexed<T>` | the type you gave. It encodes and decodes as that type |
+| one of `Abi`'s reference types | `Abi.Indexed<Hex.Hex>` | the 32 bytes of a hash. Its `hashed` is the type you gave, which the signature of the event names |
+| any type, with `"hash"` | `Abi.Indexed<Hex.Hex>` | the same |
 
 ## Parameters
 
@@ -81,20 +102,21 @@ const untouched = "indexed" in Abi.address; // false: the type you gave is not c
 
 - **Type:** `"hash"`
 
-Says that the topic holds the hash of the value: for a `string`, `bytes`, an array, a tuple or
-a struct.
+Says that the topic holds the hash of the value. A reference type of `Abi` does not need it.
+A type of your own built on one does.
 
 ## Behavior
 
-- **A type marked the wrong way is not a type.** `Abi.indexed(Abi.string)` and
-  `Abi.indexed(Abi.address, "hash")` do not throw. Every use fails with an
-  [`AbiError`](/reference/errors/abi-error/) that says which way to mark it, and an event with
-  such a field decodes no log.
+- **A type marked the wrong way is not a type.** A type of your own built on a `string`,
+  marked without `"hash"`, is typed as its values, which no topic holds. `Abi.indexed` does
+  not throw: every use of such a type fails with an
+  [`AbiError`](/reference/errors/abi-error/) that says how to mark it, and an event with such
+  a field decodes no log. The same goes for `Abi.indexed(Abi.address, "hash")`.
+- **A filter takes what the topic holds.** For a field stored as its hash, that is the hash:
+  hash the text yourself to match it.
 - **A value type encodes the same.** `Abi.encode(Abi.indexed(Abi.address), owner)` gives the
   bytes of `Abi.encode(Abi.address, owner)`.
 - **The mark is on the value returned.** A transformation of an indexed type is a new type,
   and is not indexed: mark it last.
-- **A type of your own is stored as the type it is built on.** A `uint256` you read as a date
-  is stored as it is. A `string` under a brand is stored as its hash.
 - **It is for the fields of an event.** Leave the inputs of a function and the fields of a
   struct unmarked.
