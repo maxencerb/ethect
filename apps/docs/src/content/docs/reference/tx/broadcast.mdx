@@ -14,7 +14,7 @@ import { FetchHttpClient } from "effect/http";
 import { type Hex, Signer, Transport, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** `eth_sendRawTransaction` on the transport in context: a method of the JSON-RPC layer, as it is. */
+/** `eth_sendRawTransaction` on the transport in context: the method of the JSON-RPC layer. */
 export const send = (raw: Hex.Hex) => Eth.sendRawTransaction(raw);
 
 const Relay = Transport.http("https://relay.example").pipe(Layer.provide(FetchHttpClient.layer));
