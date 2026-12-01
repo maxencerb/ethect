@@ -112,13 +112,17 @@ The node pushes each log as its block is added: `eth_subscribe("logs")`.
   the past, on the first connection, and what was mined while there was no connection, on each
   one that replaces it. The read starts 64 blocks before the last log given: the events of a
   reorg that happened meanwhile are in it.
-- **The first log the node pushes is preceded by one more read.** Nothing says when a node
-  took a subscription, and a block can be mined before it has. A pushed log shows that it
-  has, so what was mined until then is read once more, and given first.
+- **The read comes once the node has the subscription.** The node is subscribed to first, and
+  read when it has answered `eth_subscribe`: no log is mined between the two without being
+  read or pushed, so none waits for the next one.
 - **No log is given twice**, whether it was read or pushed.
 - **A reorg is the node's to tell**: it pushes the lost logs again with `removed`. Only a log
-  that was given is taken back. One lost while there was no connection is not: the node had
-  nobody to tell.
+  that was given is taken back.
+- **A reorg while there was no connection is found by asking.** The node had nobody to tell.
+  On each new connection, every block that held a log given is asked for by its number, the
+  last 64 blocks at most. The logs of a block that is no longer there are given again with
+  `removed`, before the logs that replaced them.
+- **A connection that goes during that read leaves it to the next one.**
 - **A transport that cannot push is asked through `Ev.filter`**, and so is a node that answers
   `eth_subscribe` with an error, as most wallets do.
 
@@ -135,8 +139,10 @@ The node collects the logs in a filter, and is asked for them at every interval:
   says when one is set. The `interval` of `Ev.watch` sets it.
 - **A filter the node forgot is replaced.** A node drops a filter that is not asked for a few
   minutes, and loses them all when it restarts. A new one is installed, and the logs are read
-  from 64 blocks before the last one given. A log lost between the two filters is not taken
-  back.
+  from 64 blocks before the last one given.
+- **A reorg between two filters is found by asking**, as between two connections of a
+  subscription: every block that held a log given is asked for, and the logs of one that is
+  no longer there are given again with `removed`.
 - **The filter is removed when the stream ends**: `eth_uninstallFilter`. The stream does not
   wait for the answer.
 - **A reorg is the node's to tell**: the lost logs come again with `removed` among the
@@ -174,13 +180,15 @@ The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
 ```text
 Ev.subscription, on each connection
   eth_subscribe("logs", { address, topics })
-  eth_getBlockByNumber("latest", false)                        the range to read ends at the head
-  eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })
-  before the first log the node pushes: the two reads again
+  when the node has answered:
+    eth_getBlockByNumber(n, false)                             each block that held a log given: 64 at most
+    eth_getBlockByNumber("latest", false)                      the range to read ends at the head
+    eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })
   the stream ends: eth_unsubscribe(id)
 
 Ev.filter
   eth_newFilter({ address, topics })
+  eth_getBlockByNumber(n, false)                               each block that held a log given: 64 at most
   eth_getBlockByNumber("latest", false)
   eth_getLogs({ address, topics, fromBlock: last, toBlock: "latest" })
   eth_getFilterChanges(id)                                     with each new block, or at every interval

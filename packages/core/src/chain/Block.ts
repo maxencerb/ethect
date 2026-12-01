@@ -1,6 +1,6 @@
 /** New blocks, as one stream per transport that everyone who watches shares. */
 import { Context, Duration, Effect, Option, Predicate, Scope, Stream, Tracer } from "effect";
-import { ask } from "../internal/ask.ts";
+import * as Pushed from "../internal/pushed.ts";
 import { newHeads } from "../rpc/namespaces/eth/subscribe.ts";
 import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { inContext } from "../transport/streamContext.ts";
@@ -31,31 +31,6 @@ const polled = (pause: Effect.Effect<void>) =>
     Effect.map(Effect.andThen(wait, latest), (tip) => [tip, pause] as const),
   );
 
-// A node that answers `eth_subscribe` with an error, or with what is no answer, does not push:
-// most wallets, behind a provider that takes subscriptions and has none.
-const refusesToPush = (error: Error) =>
-  error._tag === "RpcError" || error.reason._tag === "MalformedResponse";
-
-/**
- * The heads a node pushes, with the latest block of each connection: of the first one, so that
- * a watcher has a block at once, and of each one that replaces it, for what was missed while
- * there was none.
- */
-const pushed = (
-  subscriptions: Subscriptions["Service"],
-  otherwise: Stream.Stream<Head | undefined, Error, Transport>,
-) =>
-  Stream.merge(
-    Stream.mapEffect(subscriptions.connections, () => latest),
-    newHeads().pipe(
-      Stream.map(fromBlock),
-      Stream.provideService(Subscriptions, subscriptions),
-      // a header that does not read is a failure of the transport, as for a call
-      Stream.catch((error) => Stream.fromEffect(ask(Effect.fail(error)))),
-      Stream.catchIf(refusesToPush, () => otherwise),
-    ),
-  );
-
 /**
  * Every block of a transport, from the latest one on: none is skipped while the head is within
  * what is remembered, and after a reorg the new blocks are emitted from where the chain left
@@ -69,22 +44,44 @@ const heads = Stream.unwrap(
     const pause = Effect.suspend(() =>
       Effect.sleep(every === "auto" ? halfBlockTime(chain) : every),
     );
-    const tips = Option.match(pushes, {
-      onNone: () => polled(pause),
-      onSome: (subscriptions) => pushed(subscriptions, polled(pause)),
-    });
-    return tips.pipe(
-      Stream.filter(Predicate.isNotUndefined),
-      // One step at a time towards each head the node shows, until it is reached.
-      Stream.flatMap((tip) =>
-        Stream.paginate(undefined, () =>
-          Effect.map(advance(chain, tip), ([next, fresh]) => {
-            chain = next;
-            const reached = fresh.length === 0 || next.at(-1)?.hash === tip.hash;
-            return [fresh, reached ? Option.none() : Option.some(undefined)] as const;
-          }),
+
+    /** One step at a time towards each head the node shows, until it is reached. */
+    const upTo = <E, R>(tips: Stream.Stream<Head | undefined, E, R>) =>
+      tips.pipe(
+        Stream.filter(Predicate.isNotUndefined),
+        Stream.flatMap((tip) =>
+          Stream.paginate(undefined, () =>
+            Effect.map(advance(chain, tip), ([next, fresh]) => {
+              chain = next;
+              const reached = fresh.length === 0 || next.at(-1)?.hash === tip.hash;
+              return [fresh, reached ? Option.none() : Option.some(undefined)] as const;
+            }),
+          ),
         ),
-      ),
+      );
+
+    const asked = upTo(polled(pause));
+
+    /**
+     * What a node that pushes gives, connection after connection. On each one, the first one
+     * too, the latest block is read once the node has the subscription: no block is mined
+     * between the two without being read or pushed, and what was mined while there was no
+     * connection is walked up to. Then come the heads the node pushes.
+     */
+    const pushed = (subscriptions: Subscriptions["Service"]) =>
+      Pushed.opened(subscriptions, newHeads).pipe(
+        Stream.switchMap((headers) =>
+          Stream.fromEffect(latest).pipe(
+            Stream.concat(Stream.map(headers, fromBlock)),
+            upTo,
+            Pushed.untilItGoes,
+          ),
+        ),
+        // a node that does not push is asked instead
+        Stream.catchTag("Refused", () => asked),
+      );
+
+    return Option.match(pushes, { onNone: () => asked, onSome: pushed }).pipe(
       // one block at a time, so that the one kept for a new watcher is the latest alone
       Stream.rechunk(1),
     );

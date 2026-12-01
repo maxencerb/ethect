@@ -22,6 +22,11 @@ const watching = Effect.gen(function* () {
 
 const numbers = (heads: ReadonlyArray<Block.Head>) => heads.map((head) => Number(head.number));
 
+/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
+const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
+  discard: true,
+});
+
 /** Runs over a node that cannot push, asked every second unless told otherwise. */
 const polling = (node: MockChain.MockChain, every: Duration.Input | "auto" = "1 second") =>
   Effect.provide(
@@ -287,20 +292,35 @@ describe("Block.watch, over a transport that cannot push", () => {
 /** A node that pushes its new heads over a socket, when a test says so. */
 const pushing = (
   node: MockChain.MockChain,
-  options: { readonly refuses?: boolean; readonly socket?: Transport.SocketOptions } = {},
+  options: {
+    readonly refuses?: boolean;
+    /** The node answers `eth_subscribe` when the test says so, and not before. */
+    readonly holds?: boolean;
+    readonly socket?: Transport.SocketOptions;
+  } = {},
 ) => {
   let subscriptions = 0;
+  const held: Array<{ readonly id: unknown }> = [];
   const socket = MockSocket.make((message) => {
     const answer = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result });
     if (message.method === "eth_unsubscribe") return answer(true);
     if (message.method !== "eth_subscribe")
       return answer(node.answer(message.method, message.params));
+    if (options.holds === true) return void held.push(message);
     return options.refuses === true
       ? { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }
       : answer(`0xsub${++subscriptions}`);
   });
   return {
     socket,
+    /** Answers the `eth_subscribe` that waits: from then on the node has the subscription. */
+    answer: () =>
+      socket.push({ jsonrpc: "2.0", id: held.shift()!.id, result: `0xsub${++subscriptions}` }),
+    /** What the watcher sent, in order: the methods, and the block of a request for one. */
+    asked: () =>
+      socket.sent.map(({ method, params }) =>
+        method === "eth_getBlockByNumber" ? `${method}(${params[0]})` : method,
+      ),
     /** Pushes the head of the chain, or the block at a height, to the subscription of the moment. */
     push: (number?: number) =>
       socket.push({
@@ -418,6 +438,121 @@ describe("Block.watch, over a transport that pushes", () => {
         push();
         yield* until(() => heads.length === 5);
         assert.deepStrictEqual(heads[4], node.at(8));
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("reads the latest block once the node has the subscription, and not before", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { socket, push, sent, answer, asked, run } = pushing(node, { holds: true });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => sent("eth_subscribe") === 1);
+        // The node has the request and has not answered. A block read now could be followed
+        // by one that is neither read nor pushed: nothing is read, and no block is given.
+        yield* settled;
+        assert.deepStrictEqual(asked(), ["eth_subscribe"]);
+        assert.deepStrictEqual(heads, []);
+        // mined before the answer: it is the block that is read
+        node.mine();
+        answer();
+        yield* until(() => heads.length === 1);
+        assert.deepStrictEqual(heads, [node.at(5)]);
+        assert.deepStrictEqual(asked(), ["eth_subscribe", "eth_getBlockByNumber(latest)"]);
+
+        // The same on the connection that replaces it.
+        yield* TestClock.adjust("5 seconds");
+        socket.drop();
+        node.mine(2);
+        yield* until(() => sent("eth_subscribe") === 2);
+        yield* settled;
+        assert.deepStrictEqual(asked().slice(2), ["eth_subscribe"]);
+        assert.strictEqual(heads.length, 1);
+        node.mine();
+        answer();
+        yield* until(() => heads.length === 4);
+        assert.deepStrictEqual(heads.slice(1), [node.at(6), node.at(7), node.at(8)]);
+        assert.deepStrictEqual(asked().slice(2), [
+          "eth_subscribe",
+          "eth_getBlockByNumber(latest)",
+          "eth_getBlockByNumber(0x6)",
+          "eth_getBlockByNumber(0x7)",
+        ]);
+        // and what the node pushes from then on follows
+        node.mine();
+        push();
+        yield* until(() => heads.length === 5);
+        assert.deepStrictEqual(heads[4], node.at(9));
+      }).pipe(run);
+    }),
+  );
+
+  it.effect(
+    "gives a block mined between the answer and the read once, and no older one after it",
+    () =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 5 });
+        const { push, sent, answer, run } = pushing(node, { holds: true });
+        yield* Effect.gen(function* () {
+          const { heads } = yield* watching;
+          yield* until(() => sent("eth_subscribe") === 1);
+          // The node answers, then mines two blocks and pushes them, before it is read: the
+          // latest block is the second, and both pushes are behind it when they are taken.
+          answer();
+          node.mine();
+          push();
+          node.mine();
+          push();
+          yield* until(() => heads.length === 1);
+          yield* settled;
+          // the stream starts at the block that was read: the pushes are not blocks after it
+          assert.deepStrictEqual(heads, [node.at(6)]);
+          node.mine();
+          push();
+          yield* until(() => heads.length === 2);
+          assert.deepStrictEqual(heads, [node.at(6), node.at(7)]);
+        }).pipe(run);
+      }),
+  );
+
+  it.effect("leaves what a connection could not finish to the next one", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { socket, push, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { heads, fiber } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        // The node pushes a head three blocks ahead, and the connection goes while the blocks
+        // in between are asked for: the request fails, and the watcher does not.
+        yield* TestClock.adjust("5 seconds");
+        node.mine(3);
+        push();
+        socket.drop();
+        yield* until(() => heads.length === 4 && sent("eth_subscribe") === 2);
+        assert.deepStrictEqual(numbers(heads), [4, 5, 6, 7]);
+        assert.isUndefined(fiber.pollUnsafe());
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("fails as a transport does on a head the node pushes that does not read", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { socket, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { heads, fiber } = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        socket.push({
+          jsonrpc: "2.0",
+          method: "eth_subscription",
+          params: { subscription: "0xsub1", result: { number: "five" } },
+        });
+        const error = yield* Effect.flip(Fiber.join(fiber));
+        assert.isTrue(error._tag === "TransportError" && error.reason._tag === "MalformedResponse");
+        // the node does push: it is not polled for that
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(latestAsked(node), 1);
       }).pipe(run);
     }),
   );

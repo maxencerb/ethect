@@ -78,16 +78,13 @@ export const collecting = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
   });
 
 /**
- * Starts the stream of blocks and returns once a block mined from then on reaches it. Over a
- * transport that pushes, a block mined before the node took the subscription comes with the
- * next one: a test that mines one block and waits would wait for ever.
+ * Starts the stream of blocks and returns once it gave its first block. A block mined from
+ * then on reaches it: over a transport that pushes, that block was read once the node had the
+ * subscription.
  */
 export const blocksLive = Effect.gen(function* () {
-  const { seen, until } = yield* collecting(Block.watch);
+  const { until } = yield* collecting(Block.watch);
   yield* until(1);
-  yield* Effect.repeat(Effect.andThen(Chain.mine(), Effect.sleep("20 millis")), {
-    until: () => seen.length > 1,
-  });
 });
 
 /**

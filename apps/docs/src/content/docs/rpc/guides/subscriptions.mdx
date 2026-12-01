@@ -140,25 +140,32 @@ On WebSocket and IPC, a subscription outlives the connection it was opened on. A
 reconnection it is issued again and the stream carries on. What the node emitted in between
 is not replayed, and the stream itself does not say that there was a gap.
 
-The transport does: `connections`, on the `Subscriptions` service, emits each time a
-connection is established. Read what you missed when it does.
+The transport does: [`opened`](/reference/transport/#opened), on the `Subscriptions` service,
+says each time the node takes the subscription, on the first connection and on each one that
+replaces it. Read what you missed when it does, then take what the node pushes.
 
-```ts {6-11}
+```ts {9-12}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** The head of the chain, read again each time the connection is replaced. */
-const headAfterReconnection = Stream.unwrap(
-  Effect.map(Transport.Subscriptions, ({ connections }) =>
-    // the first one is the connection that is open
-    connections.pipe(Stream.drop(1), Stream.mapEffect(() => Eth.blockNumber())),
+/** The height of the chain each time the node takes the subscription, then its raw headers. */
+const headsWithCatchUp = Stream.unwrap(
+  Effect.map(Transport.Subscriptions, ({ opened }) =>
+    opened(["newHeads"]).pipe(
+      Stream.switchMap(({ items }) =>
+        // the node pushes from its answer on: no block falls between this read and the items
+        Stream.concat(Stream.fromEffect(Eth.blockNumber()), items),
+      ),
+    ),
   ),
 );
-// Stream<bigint, Method.Error, Subscriptions | Transport>
+// Stream<unknown, Method.Error, Subscriptions | Transport>
 ```
 
-A subscription opened while the node is away waits for the connection, then is issued once.
+The read comes once the node has answered `eth_subscribe`, never before: a block mined between
+a read and a subscription that is not in place yet would be in neither. A subscription opened
+while the node is away waits for the connection, then is issued once.
 
 For new blocks, [`Block.watch`](/reference/block/) does this for you: it gives the blocks
 mined while there was no connection, in order, up to 256 of them. [Connection lifecycle](/concepts/connection-lifecycle/)

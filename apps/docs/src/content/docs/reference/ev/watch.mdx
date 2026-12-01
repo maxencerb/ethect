@@ -182,10 +182,12 @@ How often a transport that cannot push is asked. It sets
 - **How events arrive is picked from the transport**: pushed, collected by a filter of the
   node, or read block by block. [`Ev.Source`](/reference/ev/source/) says which, and how to
   force one.
-- **Over a transport that pushes, an event can come with the next one.** Nothing says when a
-  node took a subscription. An event of a block mined in that time is read when the node
-  pushes its first log, and given before it. [`Ev.pages`](/reference/ev/pages/) has no such
-  wait.
+- **No event waits for the next one.** Over a transport that pushes, the past is read once
+  the node has the subscription: an event of that instant is read or pushed, and given at
+  once.
+- **An event lost while there was no connection is taken back.** On a new connection the
+  blocks of the events given are asked for: one that a reorg replaced meanwhile comes again
+  with `log.removed`, then the events of the new blocks.
 - **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
   event, and the node is not asked.
 - **A value its field does not take fails the stream** with an `AbiError`, before anything is

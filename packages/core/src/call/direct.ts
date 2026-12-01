@@ -4,9 +4,9 @@
  */
 import { Effect } from "effect";
 import { unknown } from "../contract/internal/revert.ts";
-import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
 import { chainId } from "../internal/chainId.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getBlockByHash, getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
@@ -20,13 +20,6 @@ const word = (value: bigint | number): Hex.Hex => `0x${value.toString(16).padSta
 
 /** What `blockhash` gives for a block the chain does not have. */
 const noHash = word(0);
-
-/** What a read fails with when the node does not have the block it is at. */
-const noBlock = (block: BlockId.BlockId) =>
-  new TransportError({
-    reason: { _tag: "MalformedResponse", body: null },
-    message: `The node has no block ${typeof block === "object" ? Object.values(block).join(" ") : block}`,
-  });
 
 /** The block a read is at: `eth_getBlockByNumber`, or `eth_getBlockByHash` for one named by its hash. */
 const blockAt = (block: BlockId.BlockId) =>
