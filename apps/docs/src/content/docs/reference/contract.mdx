@@ -163,3 +163,7 @@ The address of the contract.
   event, any other class is an error, and an object is a function.
 - **Two functions of one name need two keys.** An overloaded name is one key for each
   definition.
+- **A parsed contract is a contract.** What [`Abi.parse`](/reference/abi/parse/) and
+  [`Abi.fromJson`](/reference/abi/from-json/) return is a `Contract.Contract`: a function that
+  takes a contract takes it. A name that several of its functions share is
+  [one key](/reference/abi/from-json/#overloads), and `at` binds it as it binds a function.

@@ -270,6 +270,119 @@ describe("the types of Contract", () => {
   });
 });
 
+// A contract is one however it was made: written by hand, parsed from signatures, read from a
+// JSON ABI. A parsed one can hold a name that several functions share, which is no function.
+describe("the types of a parsed contract", () => {
+  /** Takes any contract, and gives its functions at an address. */
+  const bind = <Fns, Evs, Errs>(
+    contract: Contract.Contract<Fns, Evs, Errs>,
+    to: Address.Address,
+  ): Contract.Bound<Fns> => contract.at(to);
+  /** Takes any contract, whatever its three parts. */
+  const names = (contract: Contract.Contract<object, object, object>): ReadonlyArray<string> =>
+    Object.keys(contract.fn);
+
+  const byHand = Contract.make({ ownerOf, deposit, Transfer, NonexistentToken });
+  const parsed = Abi.parse([
+    "function ownerOf(uint256 tokenId) view returns (address)",
+    "function safeTransferFrom(address from, address to, uint256 tokenId)",
+    "function safeTransferFrom(address from, address to, uint256 tokenId, bytes data)",
+    "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
+    "error ERC721NonexistentToken(uint256 tokenId)",
+  ]);
+  const from = { name: "from", type: "address" } as const;
+  const to = { name: "to", type: "address" } as const;
+  const tokenId = { name: "tokenId", type: "uint256" } as const;
+  const read = Abi.fromJson([
+    {
+      type: "function",
+      name: "ownerOf",
+      stateMutability: "view",
+      inputs: [tokenId],
+      outputs: [{ name: "", type: "address" }],
+    },
+    {
+      type: "function",
+      name: "safeTransferFrom",
+      stateMutability: "nonpayable",
+      inputs: [from, to, tokenId],
+      outputs: [],
+    },
+    {
+      type: "function",
+      name: "safeTransferFrom",
+      stateMutability: "nonpayable",
+      inputs: [from, to, tokenId, { name: "data", type: "bytes" }],
+      outputs: [],
+    },
+    { type: "error", name: "ERC721NonexistentToken", inputs: [tokenId] },
+  ]);
+  const abi: ReadonlyArray<unknown> = [];
+  const loose = Abi.fromJson(abi);
+
+  /** The two argument lists of `safeTransferFrom`. */
+  type Transfers =
+    | [Address.Address, Address.Address, bigint]
+    | [Address.Address, Address.Address, bigint, Hex.Hex];
+
+  it("each is a Contract.Contract of its functions, its events and its errors", () => {
+    type Parts<C extends { fn: unknown; ev: unknown; err: unknown }> = Contract.Contract<
+      C["fn"],
+      C["ev"],
+      C["err"]
+    >;
+    expectTypeOf(byHand).toEqualTypeOf<Parts<typeof byHand>>();
+    expectTypeOf(parsed).toEqualTypeOf<Parts<typeof parsed>>();
+    expectTypeOf(read).toEqualTypeOf<Parts<typeof read>>();
+    expectTypeOf(loose).toEqualTypeOf<Parts<typeof loose>>();
+  });
+
+  it("a function that takes a contract takes each of them", () => {
+    expectTypeOf(bind(byHand, VAULT)).toEqualTypeOf<ReturnType<typeof byHand.at>>();
+    expectTypeOf(bind(parsed, VAULT)).toEqualTypeOf<ReturnType<typeof parsed.at>>();
+    expectTypeOf(bind(read, VAULT)).toEqualTypeOf<ReturnType<typeof read.at>>();
+    expectTypeOf(bind(loose, VAULT)).toEqualTypeOf<ReturnType<typeof loose.at>>();
+    expectTypeOf(names(byHand)).toEqualTypeOf<ReadonlyArray<string>>();
+    expectTypeOf(names(parsed)).toEqualTypeOf<ReadonlyArray<string>>();
+    expectTypeOf(names(read)).toEqualTypeOf<ReadonlyArray<string>>();
+    expectTypeOf(names(loose)).toEqualTypeOf<ReadonlyArray<string>>();
+    // what it is given keeps its types: a function by hand has the names of its arguments
+    expectTypeOf(bind(byHand, VAULT).deposit).parameters.toEqualTypeOf<
+      [assets: bigint, receiver: Address.Address]
+    >();
+  });
+
+  it("a name several functions share is bound as a function is", () => {
+    // the name is no function: it has no signature of its own, and it has an `at`
+    expectTypeOf(parsed.fn.safeTransferFrom).not.toExtend<Fn.Any>();
+    expectTypeOf(parsed.fn.safeTransferFrom.signature).toEqualTypeOf<undefined>();
+    expectTypeOf<Contract.Bound<typeof parsed.fn>["safeTransferFrom"]>().not.toBeNever();
+    expectTypeOf<Contract.Bound<typeof read.fn>["safeTransferFrom"]>().not.toBeNever();
+
+    for (const nft of [bind(parsed, VAULT), bind(read, VAULT)]) {
+      expectTypeOf(nft.safeTransferFrom).parameters.toEqualTypeOf<Transfers>();
+      expectTypeOf<Returned<ReturnType<typeof nft.safeTransferFrom>>>().toEqualTypeOf<void>();
+      // each of the functions is bound under its signature too
+      expectTypeOf(nft["safeTransferFrom(address,address,uint256,bytes)"]).parameters.toEqualTypeOf<
+        [Address.Address, Address.Address, bigint, Hex.Hex]
+      >();
+      expectTypeOf<
+        Effect.Success<ReturnType<typeof nft.ownerOf>>
+      >().toEqualTypeOf<Address.Address>();
+    }
+    // @ts-expect-error neither of the two argument lists
+    void (() => bind(parsed, VAULT).safeTransferFrom(user, user));
+  });
+
+  it("the errors of a parsed contract are failures of its functions, as those of one by hand", () => {
+    type Failure<C> = C extends Call.Call<any, infer E> ? E : never;
+    const parsedOwner = bind(parsed, VAULT).ownerOf(1n);
+    const handOwner = bind(byHand, VAULT).ownerOf(1n);
+    expectTypeOf<Failure<typeof parsedOwner>["_tag"]>().toEqualTypeOf<"ERC721NonexistentToken">();
+    expectTypeOf<Failure<typeof handOwner>>().toEqualTypeOf<NonexistentToken>();
+  });
+});
+
 describe("the types of Err", () => {
   it("an error is its fields, its tag, and a failure that can be yielded", () => {
     const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
