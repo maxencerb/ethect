@@ -6,7 +6,6 @@
 import { Context, type Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
-import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type * as Transport from "../transport/service.ts";
@@ -14,35 +13,10 @@ import type { TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import type { Rejected, SignerError } from "./errors.ts";
 import type * as Estimate from "./Estimate.ts";
+import type { Capabilities, Signed, TypedData } from "./Signer.ts";
 
-/** What a signer can do for an account on a chain. */
-export interface Capabilities {
-  /** Several calls as one transaction, all or nothing (EIP-5792's `atomic`). */
-  readonly atomic: "supported" | "ready" | "unsupported";
-  /** Signs without asking anyone: a local key. Several transactions can go out at once. */
-  readonly unattended: boolean;
-  /** Every capability a wallet reports for the chain, as it reports them. */
-  readonly all: Readonly<Record<string, unknown>>;
-}
-
-/** EIP-712 typed data, as a wallet takes it. */
-export interface TypedData {
-  readonly domain: Readonly<Record<string, unknown>>;
-  readonly types: Readonly<
-    Record<string, ReadonlyArray<{ readonly name: string; readonly type: string }>>
-  >;
-  readonly primaryType: string;
-  readonly message: Readonly<Record<string, unknown>>;
-}
-
-/** A transaction that is signed and not sent. */
-export interface Signed {
-  readonly raw: Hex.Hex;
-  readonly hash: Hash.Hash;
-  readonly nonce: number;
-  readonly from: Address.Address;
-  readonly chainId: number;
-}
+// Declared in the file of their module, `Signer`.
+export type { Capabilities, Signed, TypedData } from "./Signer.ts";
 
 /** A wallet: one or several accounts, and the way to make them sign. */
 export class Signer extends Context.Service<

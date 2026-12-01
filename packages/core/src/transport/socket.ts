@@ -17,23 +17,10 @@ import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
+import type { SocketOptions as Options } from "./Transport.ts";
 
-/** How a socket transport behaves over the life of its connection. */
-export interface Options {
-  /**
-   * The pauses between attempts to connect, after one fails or a connection
-   * ends within 5 seconds of opening. Defaults to an exponential backoff
-   * capped at 5 seconds, forever. A connection that lasted longer is replaced
-   * at once, and the schedule starts over. When the schedule ends, the
-   * transport gives up: calls and subscriptions fail from then on.
-   */
-  readonly reconnect?: Schedule.Schedule<unknown, TransportError>;
-  /**
-   * Calls `net_version` this often to keep the connection open, and reconnects
-   * when the node does not answer before the next one is due.
-   */
-  readonly keepAlive?: Duration.Input | false;
-}
+// Declared in the file of its module, `Transport`.
+export type { SocketOptions as Options } from "./Transport.ts";
 
 const defaultReconnect = Schedule.min([Schedule.exponential(500, 1.5), Schedule.spaced(5000)]);
 

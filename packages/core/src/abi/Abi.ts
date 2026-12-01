@@ -4,19 +4,17 @@
  * A type is an Effect `Schema`: a custom one is a transformation of the type
  * it is stored as, declared where it is used.
  */
-import { Effect, Result } from "effect";
+import { Effect, Result, type Schema } from "effect";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Values } from "../internal/abi.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { bytesOf } from "./codec/hex.ts";
 import { decodeParameters, encodeParameters } from "./codec/parameters.ts";
-import type { Type } from "./Type.ts";
 
 type Types = ReadonlyArray<Type<any>>;
 
 export { fromJson } from "./json/fromJson.ts";
 export { parse } from "./parse/abi.ts";
-export type { Indexed, Reference, Type, Value } from "./Type.ts";
 export { array } from "./types/array.ts";
 export { Class } from "./types/Class.ts";
 export { bool, string } from "./types/elementary.ts";
@@ -24,8 +22,44 @@ export * from "./types/fixedBytes.ts";
 export { address, bytes } from "./types/hex.ts";
 export { indexed } from "./types/indexed.ts";
 export * from "./types/integers.ts";
-export { type Fields, struct } from "./types/struct.ts";
+export { struct } from "./types/struct.ts";
 export { tuple } from "./types/tuple.ts";
+
+/** What every ABI value is, before a schema gives it a nicer type. */
+export type Value =
+  | bigint
+  | boolean
+  | string // an address, bytes as hex, or text
+  | ReadonlyArray<Value>
+  | { readonly [name: string]: Value };
+
+/** A Solidity type. A schema from the type you use to the plain ABI value. */
+export interface Type<out T> extends Schema.Codec<T, Value> {}
+
+/**
+ * A type whose values a topic cannot hold: a `string`, `bytes`, an array, a
+ * tuple or a struct, which Solidity calls reference types. As an indexed field
+ * of an event, a topic holds the hash of its value.
+ *
+ * `Abi` gives its own with the mark. A transformation of one is a new type,
+ * which does not have it.
+ */
+export interface Reference<out T> extends Type<T> {
+  readonly reference: true;
+}
+
+/**
+ * An event field stored in a topic: it can be filtered on. `T` is what the
+ * topic gives: the value of the field, or its hash where Solidity stores no more.
+ */
+export interface Indexed<out T> extends Type<T> {
+  readonly indexed: true;
+  /** The type Solidity declares, where the topic holds the hash of its value: the event's signature names it. */
+  readonly hashed?: Type<any>;
+}
+
+/** The fields of a struct, an error or an event, by name and in order. */
+export type Fields = { readonly [name: string]: Type<any> };
 
 /** One type, or a list of them. A type is a schema, never an array. */
 const isList = (types: Type<any> | Types): types is Types => Array.isArray(types);

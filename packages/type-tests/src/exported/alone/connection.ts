@@ -1,0 +1,8 @@
+/** The connection of a wallet alone: the module `Connection` by its own path, and never `@ethect/core`. */
+import * as Connection from "@ethect/core/Connection";
+
+type Wallet = Parameters<typeof Connection.connect>[0];
+
+export const layer = Connection.layer();
+export const state = Connection.get;
+export const connect = (wallet: Wallet) => Connection.connect(wallet);

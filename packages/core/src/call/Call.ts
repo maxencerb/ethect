@@ -3,7 +3,7 @@
  * A call of a view function is also the effect of reading it, and any call
  * can be sent as a transaction.
  */
-import { Effect } from "effect";
+import { type Context, type Duration, Effect, type Result } from "effect";
 import type * as Fn from "../contract/Fn.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { written } from "../contract/internal/text.ts";
@@ -16,12 +16,12 @@ import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../transport/service.ts";
 import { Block } from "./read.ts";
+import { Reader as reader } from "./Reader.ts";
 
 export { all } from "./all.ts";
-export { type Batching, batching } from "./batching/batching.ts";
+export { batching } from "./batching/batching.ts";
 export { direct } from "./direct.ts";
 export { read } from "./read.ts";
-export { Reader, type Request } from "./Reader.ts";
 export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp } from "./state.ts";
 
 /** The key under which a call holds what reading it gives and fails with. */
@@ -66,6 +66,57 @@ export interface ReadOptions {
   /** `false` sends the call as its own `eth_call`. Default `true`. */
   readonly batch?: boolean;
 }
+
+/** How reads are merged into multicalls. */
+export interface Batching {
+  /** How long a group waits for more calls. Default 5 ms. */
+  readonly window?: Duration.Input;
+  /** The most calls one `eth_call` carries. Default 1,000. */
+  readonly maxCalls?: number;
+  /** The most calldata one `eth_call` carries, in bytes. Default 256 KiB, which a thousand calls fit in. */
+  readonly maxBytes?: number;
+  /** The aggregator to call. Default Multicall3 at its usual address, deployless without it. */
+  readonly multicall?: Address.Address | "deployless";
+}
+
+/** One read as a reader gets it: encoded, with its block decided. */
+export interface Request {
+  readonly to: Address.Address | undefined;
+  readonly data: Hex.Hex;
+  /** Already resolved: `"latest"` when nothing was said. */
+  readonly block: BlockId.BlockId;
+  readonly from?: Address.Address;
+  readonly gas?: bigint;
+  readonly stateOverride?: StateOverride.StateOverride;
+  readonly blockOverride?: BlockOverride.BlockOverride;
+  /** Whether the read may share an `eth_call` with others. */
+  readonly batch: boolean;
+  /** Set for `Call.blockNumber` and its kind: lets a reader use the plain `eth_` method. */
+  readonly state?:
+    | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }
+    | { readonly _tag: "balance"; readonly account: Address.Address }
+    | { readonly _tag: "blockHash"; readonly block: bigint };
+}
+
+/** Runs `eth_call`s. Replace it to change how reads reach the node. */
+export interface Reader {
+  /** The returned bytes, or the revert data as a failure. */
+  readonly call: (
+    request: Request,
+  ) => Effect.Effect<Hex.Hex, Revert.Unknown | Transport.Error, Transport.Transport>;
+  /** Several at once, each with its own outcome. Optional: `Call.all` uses it to leave without waiting. */
+  readonly callMany?: (
+    requests: ReadonlyArray<Request>,
+  ) => Effect.Effect<
+    ReadonlyArray<Result.Result<Hex.Hex, Revert.Unknown>>,
+    Transport.Error,
+    Transport.Transport
+  >;
+}
+
+// Read when this module loads: the file that makes it imports nothing that leads back here.
+/** The reader reads go through: a reference, whose default is the one that batches them. */
+export const Reader: Context.Reference<Reader> = reader;
 
 /** A raw call: no ABI, the bytes as they are. Without `to`, a deployment. */
 export const make = (call: {

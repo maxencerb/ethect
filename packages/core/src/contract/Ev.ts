@@ -2,19 +2,22 @@
  * Events: each one a class, decoded from logs, asked for over a range of
  * blocks or watched as they happen.
  */
-import { Data } from "effect";
+import { type Context, Data, type Duration, type Stream } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import type { IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
+import type * as Transport from "../transport/service.ts";
+import { type Asked, Source as source } from "../events/Source.ts";
 import * as Internal from "./internal/event.ts";
 import { named } from "./internal/fields.ts";
 
-export { type Filter, logs } from "../events/logs.ts";
-export { type Page, pages } from "../events/pages.ts";
-export { Source } from "../events/Source.ts";
+export { logs } from "../events/logs.ts";
+export { pages } from "../events/pages.ts";
 export { filter, polling, subscription } from "../events/sources.ts";
-export { watch, type WatchOptions } from "../events/watch.ts";
+export { watch } from "../events/watch.ts";
 
 /**
  * A log that is in a block: its place in the chain is known, where the log a
@@ -54,6 +57,47 @@ export type Of<E> =
     : E extends Any
       ? InstanceType<E>
       : never;
+
+/** Which logs to ask for. */
+export interface Filter<E extends Events> {
+  readonly address?: Address.Address | ReadonlyArray<Address.Address>;
+  /** Indexed fields to match, each one value or several. For one event. */
+  readonly args?: E extends Any
+    ? { readonly [K in keyof E["indexed"]]?: E["indexed"][K] | ReadonlyArray<E["indexed"][K]> }
+    : never;
+  readonly fromBlock?: BlockId.BlockId;
+  readonly toBlock?: BlockId.BlockId;
+}
+
+/** The events of a range of blocks, with where the range ends: a cursor to resume from. */
+export interface Page<E extends Events> {
+  readonly fromBlock: bigint;
+  readonly toBlock: bigint;
+  /** The hash of `toBlock`. A later page that does not follow it means a reorg. */
+  readonly hash: Hash.Hash;
+  readonly events: ReadonlyArray<Of<E>>;
+}
+
+/** Which events to watch, and how. */
+export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock"> {
+  /** Only events this deep. Default `0`: at once, and a reorg may take one back (`log.removed`). */
+  readonly confirmations?: number;
+  /** How often to ask a transport that cannot push. Default: the block time. */
+  readonly interval?: Duration.Input;
+}
+
+/** How logs arrive. The default picks from what the transport can do. */
+export interface Source {
+  readonly logs: (filter: Asked) => Stream.Stream<Wire.Log, Transport.Error, Transport.Transport>;
+}
+
+// Read when this module loads: the file that makes it imports nothing that leads back here.
+/**
+ * The source `Ev.watch` reads. Its default is `Ev.subscription`, which is
+ * `Ev.filter` on a transport that cannot push, which is `Ev.polling` on a node
+ * that has no filters.
+ */
+export const Source: Context.Reference<Source> = source;
 
 /**
  * An event: a class whose instances are its decoded logs.
