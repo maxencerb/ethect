@@ -11,7 +11,7 @@ export type { Deep };
 
 type Values = "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call";
-type Sending = "Tx" | "Signer" | "Wallets" | "Connection";
+type Sending = "Tx" | "Signer" | "Signature" | "Wallets" | "Connection";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
 expectType<Same<keyof typeof Core, Values | Contracts | Sending | Nodes | Errors>>();

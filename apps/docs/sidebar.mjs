@@ -195,6 +195,20 @@ export const sidebar = [
     ],
   },
   {
+    label: "Signature",
+    collapsed: true,
+    items: [
+      { label: "Overview", slug: "reference/signature" },
+      { label: "verifyMessage", slug: "reference/signature/verify-message" },
+      { label: "verifyTypedData", slug: "reference/signature/verify-typed-data" },
+      { label: "verify", slug: "reference/signature/verify" },
+      { label: "recoverMessage", slug: "reference/signature/recover-message" },
+      { label: "recoverTypedData", slug: "reference/signature/recover-typed-data" },
+      { label: "recover", slug: "reference/signature/recover" },
+      { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
+    ],
+  },
+  {
     label: "Wallets",
     collapsed: true,
     items: [{ label: "Overview", slug: "reference/wallets" }],

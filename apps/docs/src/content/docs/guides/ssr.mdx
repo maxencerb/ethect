@@ -115,7 +115,8 @@ never fails: anything it does not know reads as `disconnected`.
 :::caution[A hint, never an identity]
 Anyone can write a cookie with any address in it. Render with it: a balance, a name, a
 portfolio are public anyway. Decide nothing from it. What an account may see or do is proved
-by a signature that your server checks, and the cookie is not one.
+by a signature that your server checks, with
+[`Signature.verifyMessage`](/reference/signature/verify-message/), and the cookie is not one.
 :::
 
 That is why a stored connection reads as `reconnecting`, and never as `connected`: only the

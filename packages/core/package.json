@@ -36,6 +36,7 @@
     "./Call": "./dist/call/Call.mjs",
     "./Tx": "./dist/tx/Tx.mjs",
     "./Signer": "./dist/signer/Signer.mjs",
+    "./Signature": "./dist/crypto/Signature.mjs",
     "./Wallets": "./dist/wallets/Wallets.mjs",
     "./Connection": "./dist/wallets/Connection.mjs",
     "./Block": "./dist/chain/Block.mjs",
