@@ -165,8 +165,9 @@ named by the name's resolver.
   [does not](#on-a-server).
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
-  lookups followed on top of it. Provide another to the layer to change how its reads reach
-  the node.
+  lookups followed on top of it. By default that reader merges the lookups made together into
+  one `eth_call`. Provide [`Call.batching(…)`](/reference/call/batching/) to the layer to tune
+  that for the names, or to turn it off.
 - **A lookup is read at the latest block of its own chain.** A block set with
   [`Call.withBlock`](/reference/call/with-block/) is a block of your app's chain: it does not
   apply.

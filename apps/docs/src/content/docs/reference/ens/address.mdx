@@ -163,5 +163,8 @@ An offchain name: step 3 reverts with OffchainLookup
 | `Ens.address(name, { chainId })` | `addr(bytes32 node, uint256 coinType)`, with the coin type of the chain |
 
 This is the `eth_call` viem's `getEnsAddress` sends for the same name, once normalised.
-Lookups made together are separate reads: a reader that
-[batches](/reference/call/reader/) sends them as one request.
+
+Lookups made together are merged, as any reads are: ten names are one `eth_call` to Multicall3
+on the transport of the names. An offchain name among them is still followed: its lookup comes
+back as the failure of its call alone. [`Call.batching(false)`](/reference/call/batching/),
+provided to the layer, sends each lookup on its own.

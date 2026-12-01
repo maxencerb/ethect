@@ -31,7 +31,8 @@ The examples below leave the layer out: see [`Ens.layer`](/reference/ens/layer/)
 
 ### A profile
 
-Each record is one read. Ask for them together.
+Each record is one read. Asked for together, they are
+[merged](/reference/call/batching/) into one request.
 
 ```ts {7-10}
 import { Effect } from "effect";

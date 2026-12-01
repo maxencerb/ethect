@@ -46,7 +46,8 @@ const onBase = (user: Address.Address) => Ens.name(user, { chainId: BASE });
 
 ### Many accounts
 
-Each lookup is one read. Make them together.
+Each lookup is one read. Made together, they are [merged](/reference/call/batching/) into one
+request.
 
 ```ts {6}
 import { Effect } from "effect";

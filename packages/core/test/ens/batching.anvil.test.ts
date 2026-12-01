@@ -9,10 +9,8 @@ import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 
-// Lookups made together, through the reader that merges reads into multicalls. These tests run
-// once that reader is the default of `Call.Reader`: until then a read is one `eth_call`, and
-// `lookups.test.ts` only says that each lookup is one read a reader may merge.
-const batches = typeof Call.Reader.defaultValue().callMany === "function";
+// Lookups made together, through the reader that merges reads into multicalls: the default of
+// `Call.Reader`, which the layer of the names keeps.
 
 const configure = Fn.nonpayable<[urls: _, hops: _, sender: _, batched: _]>()("configure", {
   inputs: [Abi.array(Abi.string), Abi.uint256, Abi.address, Abi.bool],
@@ -38,7 +36,7 @@ const resolverWith = (hops: number) =>
 const merging = () => Call.batching({ multicall: "deployless" });
 
 anvil("lookups made together", (it) => {
-  it.effect.skipIf(!batches)("ten lookups are one eth_call", () =>
+  it.effect("ten lookups are one eth_call", () =>
     Effect.gen(function* () {
       const names = Ens.layer({ resolver: yield* resolverWith(0) }).pipe(
         Layer.provide(FakeHttp.none.layer),
@@ -61,7 +59,7 @@ anvil("lookups made together", (it) => {
     }),
   );
 
-  it.effect.skipIf(!batches)(
+  it.effect(
     "an offchain name read next to others is followed: its lookup is the failure of its call alone",
     () =>
       Effect.gen(function* () {
