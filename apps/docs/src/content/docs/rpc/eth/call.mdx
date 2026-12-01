@@ -14,18 +14,17 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const holder = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Eth.call(
-    {
-      to: token,
-      // balanceOf(address): the selector, then the address padded to 32 bytes
-      data: `0x70a08231${holder.slice(2).padStart(64, "0")}`,
-    },
-    "latest",
-  );
-});
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const HOLDER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const program = Eth.call(
+  {
+    to: TOKEN,
+    // balanceOf(address): the selector, then the address padded to 32 bytes
+    data: `0x70a08231${HOLDER.slice(2).padStart(64, "0")}`,
+  },
+  "latest",
+);
 
 const result = await program.pipe(
   Effect.provide(Transport.http("http://127.0.0.1:8545")),
@@ -50,19 +49,20 @@ transport out.
 A selector is the first four bytes of the Keccak-256 hash of the function signature, and
 [`Hash.keccak256Utf8`](/reference/primitives/hash/) hashes a string.
 
-```ts {9-11}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address, Hash, type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const HOLDER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const balanceOf = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const holder = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   // "0x70a08231"
   const selector = Hash.keccak256Utf8("balanceOf(address)").slice(0, 10);
-  const argument = holder.slice(2).padStart(64, "0");
+  const argument = HOLDER.slice(2).padStart(64, "0");
   const data: Hex.Hex = `0x${selector.slice(2)}${argument}`;
-  return yield* Eth.call({ to: token, data }, "latest");
+  return yield* Eth.call({ to: TOKEN, data }, "latest");
 });
 ```
 
@@ -76,16 +76,17 @@ The result is the bytes the function returned.
 read them as typed values. By hand, a single `uint256` is one 32-byte word, which `BigInt`
 reads.
 
-```ts {12-14}
+```ts {13-15}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const HOLDER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const balance = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const holder = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   const result = yield* Eth.call(
-    { to: token, data: `0x70a08231${holder.slice(2).padStart(64, "0")}` },
+    { to: TOKEN, data: `0x70a08231${HOLDER.slice(2).padStart(64, "0")}` },
     "latest",
   );
   // no contract at this address: there is nothing to decode
@@ -102,15 +103,16 @@ test for it first.
 A call that reverts fails with an [`RpcError`](/reference/errors/rpc-error/#reasons) whose
 reason is `ExecutionReverted`.
 
-```ts {10-12}
+```ts {11-13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const outcome = Effect.gen(function* () {
   // a contract that reverts with the custom error 0xdeadbeef when it gets no calldata
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.call({ to: contract }, "latest").pipe(
+  return yield* Eth.call({ to: CONTRACT }, "latest").pipe(
     Effect.map((data) => ({ reverted: false as const, data })),
     Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
       Effect.succeed({ reverted: true as const, data: reason.data }),
@@ -146,16 +148,17 @@ The call to run. Every field is optional, and a call uses these:
 | `value` | `bigint` | wei sent with the call |
 | `gas` | `bigint` | a gas limit for the call |
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const supply = Effect.gen(function* () {
-  const from = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
   // totalSupply(): a selector and no argument
-  return yield* Eth.call({ from, to: token, data: "0x18160ddd" }, "latest");
+  return yield* Eth.call({ from: FROM, to: TOKEN, data: "0x18160ddd" }, "latest");
 });
 ```
 
@@ -169,15 +172,16 @@ passed back: see [`TransactionRequest`](/rpc/types/transaction-request/#a-transa
 The block whose state the call runs on: a number, a tag (`"latest"`, `"earliest"`, `"pending"`,
 `"safe"`, `"finalized"`), or an object that names the block by hash.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const supplyThen = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
   // totalSupply()
-  return yield* Eth.call({ to: token, data: "0x18160ddd" }, 19_000_000n);
+  return yield* Eth.call({ to: TOKEN, data: "0x18160ddd" }, 19_000_000n);
 });
 ```
 
@@ -188,20 +192,18 @@ const supplyThen = Effect.gen(function* () {
 State the call pretends is on chain, per account: a balance, a nonce, code or storage slots.
 Nothing is written to the chain.
 
-```ts {11}
-import { Effect } from "effect";
+```ts {10}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const funded = Effect.gen(function* () {
-  const from = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.call(
-    { from, to, value: 10n ** 18n },
-    "latest",
-    { [from]: { balance: 10n ** 19n } },
-  );
-});
+const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const funded = Eth.call(
+  { from: FROM, to: TO, value: 10n ** 18n },
+  "latest",
+  { [FROM]: { balance: 10n ** 19n } },
+);
 ```
 
 Without the override, the same call fails on an account that does not hold the `value`.
@@ -213,19 +215,20 @@ Without the override, the same call fails on an account that does not hold the `
 Header fields the call pretends its block has: its number, its timestamp, its base fee and
 others.
 
-```ts {12-13}
+```ts {13-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const at = Effect.gen(function* () {
-  const address = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // TIMESTAMP PUSH0 MSTORE PUSH1 32 PUSH0 RETURN: returns the block's timestamp
   const code = "0x425f5260205ff3";
   return yield* Eth.call(
-    { to: address },
+    { to: ADDRESS },
     "latest",
-    { [address]: { code } },
+    { [ADDRESS]: { code } },
     { time: 2_000_000_000n },
   );
 });

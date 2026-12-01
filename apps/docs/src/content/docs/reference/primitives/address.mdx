@@ -6,19 +6,15 @@ description: A 20-byte account address. An Address is a branded string that is a
 A 20-byte account address. An `Address` is a branded string that is always lowercase, so two
 addresses compare with `===`.
 
-```ts {5-6}
-import { Effect } from "effect";
+```ts {3-4}
 import { Address } from "@ethect/core";
 
-const program = Effect.gen(function* () {
-  const a = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const b = yield* Address.make("0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266");
-  return {
-    address: a, // "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
-    same: a === b, // true
-    display: Address.checksum(a), // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-  };
-});
+const A = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const B = Address.makeUnsafe("0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266");
+
+const address = A; // "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+const same = A === B; // true
+const display = Address.checksum(A); // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ```
 
 Every method that takes an account takes an `Address.Address`, and every address in a result is
@@ -64,17 +60,20 @@ checks no checksum.
 
 ## make
 
-Validates a string and returns it as an `Address`, in lowercase.
+Validates a string and returns it as an `Address`, in lowercase. It is for an address your
+program is given: what a user typed, what a request carries, what a file holds.
 
-```ts {6}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const balance = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Eth.getBalance(address, "latest");
-});
+// On a server: the account is whatever the request says.
+const balanceOf = (request: Request) =>
+  Effect.gen(function* () {
+    const address = yield* Address.make(new URL(request.url).searchParams.get("account") ?? "");
+    return yield* Eth.getBalance(address, "latest");
+  });
 ```
 
 - **Parameters:** `value` (`string`).
@@ -101,12 +100,15 @@ const result = parse("0x1234"); // succeeds with "not an address: 0x1234"
 
 The same validation as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4}
+```ts {6}
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
-const result = Address.makeResult("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const address = Result.isSuccess(result) ? result.success : Address.zero;
+/** What a form field holds, in a handler that runs no effect. */
+const recipient = (typed: string) => {
+  const result = Address.makeResult(typed);
+  return Result.isSuccess(result) ? result.success : undefined;
+};
 ```
 
 - **Parameters:** `value` (`string`).
@@ -181,14 +183,11 @@ const typo = Address.isAddress("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266"); //
 
 Returns the EIP-55 form of an address: the mixed-case form to show to a user.
 
-```ts {6}
-import { Effect } from "effect";
+```ts {4}
 import { Address } from "@ethect/core";
 
-const display = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
-  return Address.checksum(address); // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-});
+const ACCOUNT = Address.makeUnsafe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
+const display = Address.checksum(ACCOUNT); // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ```
 
 - **Parameters:** `address` (`Address.Address`).
@@ -198,15 +197,12 @@ const display = Effect.gen(function* () {
 
 Tells whether two addresses are the same account.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {5}
 import { Address } from "@ethect/core";
 
-const same = Effect.gen(function* () {
-  const a = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const b = yield* Address.make("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
-  return Address.equals(a, b); // true
-});
+const A = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const B = Address.makeUnsafe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
+const same = Address.equals(A, B); // true
 ```
 
 - **Parameters:** `self` (`Address.Address`), then `that` (`Address.Address`).

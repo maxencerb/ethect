@@ -8,7 +8,7 @@ touches, and the gas it uses when sent with that list.
 
 ## Usage
 
-```ts {13-21}
+```ts {14-22}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -16,17 +16,18 @@ import { Eth } from "@ethect/core/rpc";
 
 const word = (hex: string) => hex.padStart(64, "0");
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const RECIPIENT = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const recipient = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const amount = 10n ** 18n;
   return yield* Eth.createAccessList(
     {
-      from,
-      to: token,
+      from: FROM,
+      to: TOKEN,
       // transfer(address,uint256): the selector, then one 32-byte word per argument
-      data: `0xa9059cbb${word(recipient.slice(2))}${word(amount.toString(16))}`,
+      data: `0xa9059cbb${word(RECIPIENT.slice(2))}${word(amount.toString(16))}`,
     },
     "latest",
   );
@@ -49,16 +50,17 @@ The examples below leave the transport out.
 Add the list to the request you send. The transaction then declares what it touches
 (EIP-2930).
 
-```ts {10-11}
+```ts {11-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const sent = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // a contract that stores the 32-byte word it is called with
-  const to = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  const request = { from, to, data: `0x${"00".repeat(31)}05` as const };
+  const request = { from: FROM, to: TO, data: `0x${"00".repeat(31)}05` as const };
   const { accessList } = yield* Eth.createAccessList(request, "latest");
   return yield* Eth.sendTransaction({ ...request, accessList });
 });
@@ -68,16 +70,17 @@ const sent = Effect.gen(function* () {
 
 The call still succeeds, and the result carries an `error`.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const checked = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // a contract that reverts when it gets no calldata
-  const to = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  const result = yield* Eth.createAccessList({ from, to }, "latest");
+  const result = yield* Eth.createAccessList({ from: FROM, to: TO }, "latest");
   return result.error ?? "would succeed";
 });
 // "execution reverted"
@@ -106,16 +109,14 @@ A transfer of ether to an account without code gives `{ accessList: [], gasUsed:
 The transaction to run. The fields are those of
 [`Eth.estimateGas`](/rpc/eth/estimate-gas/#request).
 
-```ts {8}
-import { Effect } from "effect";
+```ts {7}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const list = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.createAccessList({ from, to, value: 1n }, "latest");
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const list = Eth.createAccessList({ from: FROM, to: TO, value: 1n }, "latest");
 // { accessList: [], gasUsed: 21000n }
 ```
 
@@ -126,16 +127,14 @@ const list = Effect.gen(function* () {
 The block whose state the transaction runs on: a number, a tag, or an object that names the
 block by hash.
 
-```ts {8}
-import { Effect } from "effect";
+```ts {7}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const list = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.createAccessList({ from, to, value: 1n }, "pending");
-});
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const list = Eth.createAccessList({ from: FROM, to: TO, value: 1n }, "pending");
 ```
 
 ## Behavior

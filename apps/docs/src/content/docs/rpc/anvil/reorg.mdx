@@ -8,18 +8,19 @@ the new blocks you name.
 
 ## Usage
 
-```ts {10-12}
+```ts {11-13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   yield* Anvil.mine(4);
   // replace blocks 3 and 4, with one transfer in the new block 3
-  yield* Anvil.reorg(2, [[{ from, to, value: 1n }, 0]]);
+  yield* Anvil.reorg(2, [[{ from: FROM, to: TO, value: 1n }, 0]]);
   const block = yield* Eth.getBlockByNumber(3n, false);
   return { head: yield* Eth.blockNumber(), transactions: block?.transactions.length };
 });

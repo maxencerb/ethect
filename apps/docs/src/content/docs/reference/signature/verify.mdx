@@ -14,14 +14,13 @@ import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport } from "@ethect/core";
 
-const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Signature.verify({
-    address,
-    digest: "0x5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
-    signature:
-      "0x563bf02d856c1151500e047d2dd047a9b80a7f9d6a0337c82b641574145dc8514bc0bb75aabf368dbaeb97619c5888a069ad2d297f19c3ac7d75422fe1960d1b1b",
-  });
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Signature.verify({
+  address: ADDRESS,
+  digest: "0x5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+  signature:
+    "0x563bf02d856c1151500e047d2dd047a9b80a7f9d6a0337c82b641574145dc8514bc0bb75aabf368dbaeb97619c5888a069ad2d297f19c3ac7d75422fe1960d1b1b",
 });
 
 const signed = await program.pipe(

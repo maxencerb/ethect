@@ -6,18 +6,19 @@ description: State a call pretends is on chain, per account. It can replace a ba
 State a call pretends is on chain, per account: a balance, a nonce, the code or storage slots,
 for the time of one call. Nothing is written to the chain.
 
-```ts {8-10}
+```ts {9-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type StateOverride } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const gas = Effect.gen(function* () {
-  const from = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const stateOverride: StateOverride.StateOverride = {
-    [from]: { balance: 10n ** 19n },
+    [FROM]: { balance: 10n ** 19n },
   };
-  const request = { from, to, value: 10n ** 18n };
+  const request = { from: FROM, to: TO, value: 10n ** 18n };
   return yield* Eth.estimateGas(request, "latest", stateOverride);
 });
 // 21000n
@@ -33,7 +34,7 @@ The account holds nothing on a local anvil, and the estimate runs as if it held 
 | `StateOverride.accountSchema` | `StateOverride.Account` | what to override on one account | the values of a `StateOverride` |
 
 `StateOverride.StateOverride` is a `Record<Address, StateOverride.Account>`: the keys are
-addresses validated with [`Address.make`](/reference/primitives/address/#make).
+addresses, built as [any address](/reference/primitives/address/) is.
 
 ## Account fields
 
@@ -53,20 +54,18 @@ Every field of `StateOverride.Account` is optional.
 A storage override maps a slot to a value. Both are words of at most 32 bytes: written short,
 they are sent as 32 bytes.
 
-```ts {11}
-import { Effect } from "effect";
+```ts {10}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const owner = Effect.gen(function* () {
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  const me = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.call(
-    { to: contract, data: "0x8da5cb5b" }, // owner()
-    "latest",
-    { [contract]: { stateDiff: { "0x0": me } } },
-  );
-});
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const owner = Eth.call(
+  { to: CONTRACT, data: "0x8da5cb5b" }, // owner()
+  "latest",
+  { [CONTRACT]: { stateDiff: { "0x0": ME } } },
+);
 ```
 
 For a contract that keeps its owner in its first storage slot, the call answers as if `me` were

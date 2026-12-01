@@ -13,24 +13,24 @@ import { quickly } from "../tx/kit.ts";
 // --- the page ---------------------------------------------------------------------------------
 
 // `read.ts`
-const read = Effect.gen(function* () {
-  // anvil's first account
-  const account = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  // Three values, read together at one block.
-  return yield* Call.all({
-    chainId: Call.chainId,
-    block: Call.blockNumber,
-    balance: Call.balance(account),
-  });
+// anvil's first account
+const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+// Three values, read together at one block.
+const read = Call.all({
+  chainId: Call.chainId,
+  block: Call.blockNumber,
+  balance: Call.balance(ACCOUNT),
 });
 
 // `send.ts`
+// anvil's second account
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const send = Effect.gen(function* () {
-  // anvil's second account
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
-  return { block: receipt.blockNumber, balance: yield* Call.balance(to) };
+  const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
+  return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
 });
 
 // "When it fails"

@@ -8,7 +8,7 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {6-9,15}
+```ts {6-9,16}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
@@ -19,11 +19,12 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // balanceOf.at(usdc)(owner: Address): the name comes from the type argument
-  return yield* balanceOf.at(usdc)(user);
+  return yield* balanceOf.at(USDC)(USER);
 });
 
 const balance = await program.pipe(
@@ -40,7 +41,7 @@ argument, then with the name and the definition. The examples below leave the tr
 
 `outputs` takes the values a function returns by name. The result is an object of them.
 
-```ts {6-9,13}
+```ts {6-9,14}
 import { Effect } from "effect";
 import { Abi, Address, Fn } from "@ethect/core";
 
@@ -51,9 +52,10 @@ const getReserves = Fn.view()("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 
+const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc");
+
 const price = Effect.gen(function* () {
-  const pair = yield* Address.make("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc");
-  const { reserve0, reserve1 } = yield* getReserves.at(pair)();
+  const { reserve0, reserve1 } = yield* getReserves.at(PAIR)();
   return reserve1 / reserve0;
 });
 ```
@@ -63,7 +65,7 @@ const price = Effect.gen(function* () {
 A struct is one value. Give it as `output`, or among the `inputs`: a plain struct is an object,
 and an [`Abi.Class`](/reference/abi/class/) comes back as an instance of the class.
 
-```ts {4-12,15-18,24}
+```ts {4-12,15-18,25}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type Hex, type _ } from "@ethect/core";
 
@@ -83,11 +85,12 @@ const position = Fn.view<[id: _, user: _]>()("position", {
   output: Position,
 });
 
+const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const isEmpty = (market: Hex.Hex) =>
   Effect.gen(function* () {
-    const morpho = yield* Address.make("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
-    const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-    return (yield* position.at(morpho)(market, user)).isEmpty;
+    return (yield* position.at(MORPHO)(market, USER)).isEmpty;
   });
 ```
 

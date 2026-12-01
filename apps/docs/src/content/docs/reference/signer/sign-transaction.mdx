@@ -8,7 +8,7 @@ nonce they carry.
 
 ## Usage
 
-```ts {17-18}
+```ts {18-19}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport } from "@ethect/core";
@@ -21,9 +21,10 @@ const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const transfer = Call.make({ to, value: 10n ** 15n });
+  const transfer = Call.make({ to: TO, value: 10n ** 15n });
   // { raw, hash, nonce, from, chainId }
   const signed = yield* Signer.signTransaction(transfer);
   return signed.raw;

@@ -23,21 +23,15 @@ const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address
     return { block, balances };
   });
 
-const program = Effect.gen(function* () {
-  const user = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const tokens = yield* Effect.forEach(
-    [
-      "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", // USDC
-      "0xdAC17F958D2ee523a2206206994597C13D831ec7", // USDT
-      "0x6B175474E89094C44Da98b954EedeAC495271d0F", // DAI
-      // … and seventeen more
-    ],
-    Address.make,
-  );
-  return yield* portfolio(tokens, user);
-});
+const USER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const TOKENS = [
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", // USDC
+  "0xdAC17F958D2ee523a2206206994597C13D831ec7", // USDT
+  "0x6B175474E89094C44Da98b954EedeAC495271d0F", // DAI
+  // … and seventeen more
+].map(Address.makeUnsafe);
 
-const result = await program.pipe(
+const result = await portfolio(TOKENS, USER).pipe(
   Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,

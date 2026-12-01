@@ -14,16 +14,15 @@ import { Socket } from "effect/socket";
 import { Address, Hash, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  return yield* Eth.subscribe
-    .logs({
-      address: token,
-      // the first topic of an event is the hash of its signature
-      topics: [Hash.keccak256Utf8("Transfer(address,address,uint256)")],
-    })
-    .pipe(Stream.take(5), Stream.runCollect);
-});
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
+const program = Eth.subscribe
+  .logs({
+    address: TOKEN,
+    // the first topic of an event is the hash of its signature
+    topics: [Hash.keccak256Utf8("Transfer(address,address,uint256)")],
+  })
+  .pipe(Stream.take(5), Stream.runCollect);
 
 const logs = await program.pipe(
   Effect.provide(Transport.webSocket("ws://127.0.0.1:8545")),
@@ -46,14 +45,15 @@ the decoding done.
 
 `Stream.runForEach` runs an effect per log, for as long as the stream lives.
 
-```ts {8-10}
+```ts {9-11}
 import { Effect, Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const watch = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  yield* Eth.subscribe.logs({ address: token }).pipe(
+  yield* Eth.subscribe.logs({ address: TOKEN }).pipe(
     Stream.runForEach((log) =>
       Effect.log(`${log.transactionHash} emitted ${log.topics[0]}`),
     ),
@@ -77,16 +77,17 @@ const firstLog = Eth.subscribe.logs().pipe(Stream.take(1), Stream.runCollect);
 When a block is dropped, the node pushes its logs again with `removed` set. Undo what you did
 with them.
 
-```ts {12-14}
+```ts {13-15}
 import { Effect, Stream } from "effect";
 import { Address, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const seen = new Set<Hash.Hash>();
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const track = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  yield* Eth.subscribe.logs({ address: token }).pipe(
+  yield* Eth.subscribe.logs({ address: TOKEN }).pipe(
     Stream.runForEach((log) =>
       Effect.sync(() => {
         if (log.transactionHash === null) return;
@@ -117,21 +118,22 @@ Which logs to push. Both fields are optional.
 | `address` | `Address` or `ReadonlyArray<Address>` | the contract or contracts that emit the log |
 | `topics` | `Filter.Topics` | the topics to match, by position: a hash, an array of alternatives, or `null` for any value |
 
-```ts {10-15}
+```ts {11-16}
 import { Effect, Stream } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const RECIPIENT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const received = Effect.gen(function* () {
-  const weth = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const recipient = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   return Eth.subscribe.logs({
-    address: [weth, usdc],
+    address: [WETH, USDC],
     topics: [
       Hash.keccak256Utf8("Transfer(address,address,uint256)"),
       null, // from: anyone
-      `0x${recipient.slice(2).padStart(64, "0")}`, // to: padded to 32 bytes
+      `0x${RECIPIENT.slice(2).padStart(64, "0")}`, // to: padded to 32 bytes
     ],
   });
 }).pipe(Stream.unwrap);

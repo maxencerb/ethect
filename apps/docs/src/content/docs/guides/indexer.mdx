@@ -6,10 +6,13 @@ description: Save every deposit of a vault into a store, stop, and start again w
 Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
 want: it starts again where it stopped.
 
-```ts title="indexer.ts" {17-20,26-28}
+```ts title="indexer.ts" {20-23,27-29}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Ev, Transport } from "@ethect/core";
+
+// The vault whose deposits are kept.
+const VAULT = Address.makeUnsafe("0x83F20F44975D03b1b09e64809B757c47f942BEeA");
 
 // event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)
 export class Deposit extends Ev.make("Deposit", {
@@ -29,13 +32,10 @@ export const store = {
   },
 };
 
-const indexer = Effect.gen(function* () {
-  const vault = yield* Address.make("0x83F20F44975D03b1b09e64809B757c47f942BEeA");
-  // The past from the cursor on, then each new block once 64 blocks follow it.
-  yield* Ev.pages(Deposit, { address: vault, fromBlock: store.cursor, confirmations: 64 }).pipe(
-    Stream.runForEach((page) => Effect.sync(() => store.save(page))),
-  );
-});
+// The past from the cursor on, then each new block once 64 blocks follow it.
+const indexer = Ev.pages(Deposit, { address: VAULT, fromBlock: store.cursor, confirmations: 64 }).pipe(
+  Stream.runForEach((page) => Effect.sync(() => store.save(page))),
+);
 
 await indexer.pipe(
   Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),

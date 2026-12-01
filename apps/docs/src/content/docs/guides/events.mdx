@@ -46,11 +46,9 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { program } from "./deposits";
 
-const main = Effect.gen(function* () {
-  yield* program(yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"));
-});
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
-await main.pipe(
+await program(VAULT).pipe(
   Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -141,11 +139,9 @@ const Pushed = Transport.webSocket("wss://ethereum-rpc.publicnode.com").pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
-const main = Effect.gen(function* () {
-  yield* program(yield* Address.make("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"));
-});
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
-await main.pipe(Effect.provide(Pushed), Effect.runPromise);
+await program(VAULT).pipe(Effect.provide(Pushed), Effect.runPromise);
 ```
 
 | Option | What it changes |

@@ -8,7 +8,7 @@ asked.
 
 ## Usage
 
-```ts {12}
+```ts {13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -17,10 +17,11 @@ import { Eth } from "@ethect/core/rpc";
 const slot0 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const slot1 = "0x0000000000000000000000000000000000000000000000000000000000000001";
 
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const program = Effect.gen(function* () {
   // a contract deployed on the local node, with 7 stored in slot 0
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getStorageValues({ [contract]: [slot0, slot1] }, "latest");
+  return yield* Eth.getStorageValues({ [CONTRACT]: [slot0, slot1] }, "latest");
 });
 
 const values = await program.pipe(
@@ -43,21 +44,19 @@ transport out.
 
 Give one entry per contract. The result has the same keys.
 
-```ts {10-13}
-import { Effect } from "effect";
+```ts {9-12}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const slot0 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
-const values = Effect.gen(function* () {
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  const account = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.getStorageValues(
-    { [contract]: [slot0], [account]: [slot0] },
-    "latest",
-  );
-});
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const values = Eth.getStorageValues(
+  { [CONTRACT]: [slot0], [ACCOUNT]: [slot0] },
+  "latest",
+);
 ```
 
 ### Read one value back
@@ -65,17 +64,18 @@ const values = Effect.gen(function* () {
 An `Address` is lowercase, and so are the keys of the result: index with the address you
 asked with.
 
-```ts {10-11}
+```ts {11-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const slot0 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const stored = Effect.gen(function* () {
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  const values = yield* Eth.getStorageValues({ [contract]: [slot0] }, "latest");
-  const word = values[contract]?.[0];
+  const values = yield* Eth.getStorageValues({ [CONTRACT]: [slot0] }, "latest");
+  const word = values[CONTRACT]?.[0];
   return word === undefined ? null : BigInt(word); // 7n
 });
 ```
@@ -96,15 +96,13 @@ For each address asked, the values of its slots as 32-byte
 The slots to read, by contract. A slot may be written short: `"0x1"` is sent as the 32-byte
 word of slot 1.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const values = Effect.gen(function* () {
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getStorageValues({ [contract]: ["0x0", "0x1"] }, "latest");
-});
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const values = Eth.getStorageValues({ [CONTRACT]: ["0x0", "0x1"] }, "latest");
 ```
 
 ### block (optional)
@@ -114,17 +112,15 @@ const values = Effect.gen(function* () {
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {9}
-import { Effect } from "effect";
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const slot0 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
-const before = Effect.gen(function* () {
-  const contract = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getStorageValues({ [contract]: [slot0] }, 1n);
-});
+const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const before = Eth.getStorageValues({ [CONTRACT]: [slot0] }, 1n);
 ```
 
 ## Behavior

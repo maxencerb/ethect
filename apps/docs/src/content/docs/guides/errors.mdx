@@ -1,9 +1,9 @@
 ---
 title: Errors
-description: Nothing throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
+description: No effect throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
 ---
 
-Nothing throws. A failure is a value: it has a `_tag` to match on and a `message` to show, and
+No effect throws. A failure is a value: it has a `_tag` to match on and a `message` to show, and
 the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
 
@@ -103,6 +103,10 @@ failure as a value.
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
+
+The one function that throws is
+[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
+wrote in your source, when the file loads, so a typo stops the program before it runs anything.
 
 ## The node, not the contract
 

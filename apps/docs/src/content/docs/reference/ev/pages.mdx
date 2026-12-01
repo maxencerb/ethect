@@ -19,17 +19,18 @@ export class Transfer extends Ev.make("Transfer", {
 }) {}
 ```
 
-```ts {10-17}
+```ts {11-18}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Ev, Transport } from "@ethect/core";
 import { Transfer } from "./events";
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
   let transfers = 0;
   // every transfer since a block, then each new one once it is twelve blocks deep
-  yield* Ev.pages(Transfer, { address: usdc, fromBlock: 19_000_000n, confirmations: 12 }).pipe(
+  yield* Ev.pages(Transfer, { address: USDC, fromBlock: 19_000_000n, confirmations: 12 }).pipe(
     Stream.runForEach((page) =>
       Effect.sync(() => {
         transfers += page.events.length;

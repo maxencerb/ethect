@@ -8,7 +8,7 @@ EIP-1186.
 
 ## Usage
 
-```ts {11}
+```ts {12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -16,10 +16,11 @@ import { Eth } from "@ethect/core/rpc";
 
 const slot0 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
 const program = Effect.gen(function* () {
   // a contract deployed on the local node, with 7 stored in slot 0
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getProof(address, [slot0], "latest");
+  return yield* Eth.getProof(ADDRESS, [slot0], "latest");
 });
 
 const proof = await program.pipe(
@@ -39,14 +40,15 @@ transport out.
 
 Pass no slot to prove the account without any of its storage.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const account = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const proof = yield* Eth.getProof(address, [], "latest");
+  const proof = yield* Eth.getProof(ADDRESS, [], "latest");
   return { balance: proof.balance, nodes: proof.accountProof.length };
 });
 ```
@@ -58,16 +60,17 @@ const account = Effect.gen(function* () {
 A proof is checked against the state root of a block. Name that block by hash, so that the
 proof and the root belong together.
 
-```ts {8-9}
+```ts {9-10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const proven = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   const block = yield* Eth.getBlockByNumber("finalized", false);
   if (block === null || block.hash === null) return null;
-  const proof = yield* Eth.getProof(address, [], { blockHash: block.hash });
+  const proof = yield* Eth.getProof(ADDRESS, [], { blockHash: block.hash });
   return { stateRoot: block.stateRoot, proof };
 });
 ```
@@ -85,18 +88,17 @@ root, the trie nodes that prove them, and one storage proof per slot asked.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The account to prove. A plain string is not accepted: validate it with
-[`Address.make`](/reference/primitives/address/#make) first.
+The account to prove. A plain string is not accepted: build it with
+[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
+comes from outside.
 
-```ts {6,7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const proof = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Eth.getProof(address, [], "latest");
-});
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const proof = Eth.getProof(ADDRESS, [], "latest");
 ```
 
 ### slots
@@ -106,15 +108,13 @@ const proof = Effect.gen(function* () {
 The storage slots to prove, as [`Hex`](/reference/primitives/hex/). A slot may be written
 short: `"0x1"` is sent as the 32-byte word of slot 1.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const proof = Effect.gen(function* () {
-  const address = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.getProof(address, ["0x0", "0x1"], "latest");
-});
+const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const proof = Eth.getProof(ADDRESS, ["0x0", "0x1"], "latest");
 ```
 
 ### block (optional)
@@ -129,14 +129,13 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const proofs = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Effect.all([
-    Eth.getProof(address, [], "finalized"),
-    Eth.getProof(address, [], 19_000_000n),
-    Eth.getProof(address, [], { blockHash: `0x${"ab".repeat(32)}` }),
-  ]);
-});
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const proofs = Effect.all([
+  Eth.getProof(ADDRESS, [], "finalized"),
+  Eth.getProof(ADDRESS, [], 19_000_000n),
+  Eth.getProof(ADDRESS, [], { blockHash: `0x${"ab".repeat(32)}` }),
+]);
 ```
 
 ## Behavior

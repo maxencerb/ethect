@@ -9,7 +9,7 @@ alone, or beside others at the same block.
 
 ## Usage
 
-```ts {14,16-21}
+```ts {15,17-22}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
@@ -19,17 +19,18 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   // alone: the plain method, here eth_blockNumber
   const head = yield* Call.blockNumber;
   // beside others: the ether, the tokens and the time are of one block, and `block` is its number
   const position = yield* Call.all({
     block: Call.blockNumber,
     time: Call.timestamp,
-    ether: Call.balance(user),
-    tokens: balanceOf.at(usdc)(user),
+    ether: Call.balance(USER),
+    tokens: balanceOf.at(USDC)(USER),
   });
   return { head, ...position };
 });

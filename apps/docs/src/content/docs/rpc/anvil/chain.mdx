@@ -43,14 +43,15 @@ const chainId = Effect.gen(function* () {
 
 Sets the address that receives block rewards: the `miner` of the blocks to come.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const coinbase = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  yield* Anvil.setCoinbase(address);
+  yield* Anvil.setCoinbase(ADDRESS);
   return yield* Eth.coinbase(); // "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
 });
 ```

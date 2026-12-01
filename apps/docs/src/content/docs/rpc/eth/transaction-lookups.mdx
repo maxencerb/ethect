@@ -64,14 +64,15 @@ const first = Eth.getTransactionByBlockHashAndIndex(
 
 Returns the transaction an account sent with a given nonce.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const firstSent = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const transaction = yield* Eth.getTransactionBySenderAndNonce(address, 0);
+  const transaction = yield* Eth.getTransactionBySenderAndNonce(ADDRESS, 0);
   return transaction?.hash;
 });
 // "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3"

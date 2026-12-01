@@ -8,7 +8,7 @@ a type of your own is a transformation of the type it is stored as. Functions, e
 errors are defined with these types, and a whole contract can come from signatures or from a
 JSON ABI.
 
-```ts {5-10,18,19}
+```ts {5-10,16-17}
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -20,13 +20,10 @@ const Order = Abi.struct({
   proof: Abi.array(Abi.bytes32),
 });
 
+const MAKER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const order = {
-    maker: yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"),
-    amount: 10n ** 18n,
-    deadline: 1_900_000_000,
-    proof: [],
-  };
+  const order = { maker: MAKER, amount: 10n ** 18n, deadline: 1_900_000_000, proof: [] };
   const data = yield* Abi.encode(Order, order); // "0x0000…": the bytes `abi.encode` gives
   return yield* Abi.decode(Order, data); // the same order
 });

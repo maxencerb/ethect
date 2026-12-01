@@ -32,34 +32,26 @@ const browser = () => {
 };
 type Document = ReturnType<typeof browser>;
 
-/** The value of the `connection` cookie as a framework gives it to a server: decoded. */
+/** What the `connection` cookie holds: its value, decoded. */
 const cookieOf = (document: Document) =>
   decodeURIComponent(/(?:^|; )connection=([^;]*)/.exec(document.cookie)![1]!);
 
 // --- `ethect.tsx`: its three additions, for a `document` or for none ---------------------------
 
 const additions = (document: Document | undefined) => {
-  // 1. The value of the `connection` cookie. A server has no `document`: it reads nothing here.
-  const stored = (cookies = document === undefined ? "" : document.cookie) => {
-    const value = /(?:^|; )connection=([^;]*)/.exec(cookies)?.[1] ?? "";
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      return undefined;
-    }
-  };
+  // 1. The cookies of the page. A server has no `document`: it reads nothing.
+  const cookies = document === undefined ? undefined : document.cookie;
 
   // 2. Whatever changes (account, chain, wallet, disconnection), the cookie follows.
   const persist = Connection.changes.pipe(
-    Stream.map((state) => encodeURIComponent(Connection.toJson(state))),
-    Stream.runForEach((value) =>
+    Stream.runForEach((state) =>
       Effect.sync(() => {
-        document!.cookie = `connection=${value}; path=/; max-age=31536000; samesite=lax`;
+        document!.cookie = Connection.toCookie(state);
       }),
     ),
   );
 
-  return { stored, persist };
+  return { cookies, persist };
 };
 
 /**
@@ -72,9 +64,9 @@ const loaded = (
   reconnectTimeout?: "100 millis",
 ) =>
   Effect.gen(function* () {
-    const { stored, persist } = additions(document);
+    const { cookies, persist } = additions(document);
     const app = yield* ethect(wallets, {
-      initial: Connection.fromJson(stored()),
+      initial: Connection.fromCookie(cookies),
       ...(reconnectTimeout && { reconnectTimeout }),
     });
     // 3. In the browser, once: the remembered wallet is asked for its accounts. No prompt.
@@ -99,8 +91,18 @@ const shown = (connection: Connection.State) => {
   }
 };
 
-/** `Page`, on the server: what `Account` renders with first, there and in the browser. */
-const initialOf = (cookie: string | undefined) => Connection.fromJson(cookie);
+/**
+ * `Page`, on the server: what `Account` renders with first, there and in the browser.
+ * `cookies` is the `Cookie` header of the request, or `null` when it has none.
+ */
+const initialOf = (cookies: string | null) => Connection.fromCookie(cookies);
+
+/** The request a browser sends with the cookies it holds. */
+const requestOf = (cookies: string | undefined) =>
+  new Request(
+    "http://example.test/",
+    cookies === undefined ? {} : { headers: { cookie: cookies } },
+  );
 
 /** `Account`, mounted in a browser: every render of it, as text. */
 const account = (app: Ethect, initial: Connection.State) => {
@@ -112,8 +114,8 @@ const account = (app: Ethect, initial: Connection.State) => {
 
 const server = (url: string) => {
   // The layers of one request: the cookie is the state, and there is no wallet.
-  const Server = (cookie: string | undefined) =>
-    Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
+  const Server = (cookies: string | null) =>
+    Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
       Layer.provideMerge(Wallets.of([])),
       Layer.provideMerge(Transport.http(url)),
       Layer.provide(FetchHttpClient.layer),
@@ -126,10 +128,10 @@ const server = (url: string) => {
     return account && { account, balance: yield* Call.balance(account) };
   });
 
-  return (cookie: string | undefined) =>
+  return (request: Request) =>
     Effect.runPromise(
       header.pipe(
-        Effect.provide(Server(cookie)),
+        Effect.provide(Server(request.headers.get("cookie"))),
         Effect.orElseSucceed(() => undefined), // the node did not answer: render without it
       ),
     );
@@ -180,7 +182,7 @@ anvil("guide: render on the server", (it) => {
       // A disconnection is stored too: the next visit does not connect behind the user's back.
       yield* app.click(Connection.disconnect);
       yield* eventually(() => cookieOf(document) === '{"v":1}');
-      assert.deepStrictEqual(Connection.fromJson(cookieOf(document)), { status: "disconnected" });
+      assert.deepStrictEqual(Connection.fromCookie(document.cookie), { status: "disconnected" });
     }),
   );
 
@@ -190,7 +192,7 @@ anvil("guide: render on the server", (it) => {
       const before = yield* asked(wallet);
 
       // `Page`: the first render comes from the cookie alone.
-      const initial = initialOf(cookieOf(document));
+      const initial = initialOf(document.cookie);
       assert.deepStrictEqual(initial, {
         status: "reconnecting",
         wallet: "test.wallet",
@@ -238,7 +240,7 @@ anvil("guide: render on the server", (it) => {
       const before = (yield* asked(wallet)).length;
 
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
-      const { connection, texts } = account(app, initialOf(cookie));
+      const { connection, texts } = account(app, initialOf(document.cookie));
       yield* eventually(() => last(connection.renders).status === "connected");
       // The server's address first, twice: from `initial`, then from the runtime. Then the wallet's.
       assert.deepStrictEqual(texts(), [alice, alice, bob]);
@@ -293,7 +295,7 @@ anvil("guide: render on the server", (it) => {
       // A browser whose wallets have not announced themselves yet.
       const source = yield* announcing;
       const app = yield* loaded(document, source.layer);
-      const { connection, texts } = account(app, initialOf(cookieOf(document)));
+      const { connection, texts } = account(app, initialOf(document.cookie));
       yield* Effect.sleep("100 millis");
       // Still what the cookie said, and the cookie was written again as it was.
       assert.deepStrictEqual(texts(), [alice, alice]);
@@ -311,7 +313,7 @@ anvil("guide: render on the server", (it) => {
       const { alice, document } = yield* visited;
       const source = yield* announcing;
       const app = yield* loaded(document, source.layer, "100 millis");
-      const { connection, texts } = account(app, initialOf(cookieOf(document)));
+      const { connection, texts } = account(app, initialOf(document.cookie));
       yield* eventually(() => last(connection.renders).status === "disconnected");
       assert.deepStrictEqual(texts(), [alice, alice, "Not connected"]);
       yield* eventually(() => cookieOf(document) === '{"v":1}');
@@ -324,7 +326,7 @@ anvil("guide: render on the server", (it) => {
       yield* wallet.setAccounts([]);
       const before = (yield* asked(wallet)).length;
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
-      const connection = app.useConnection(initialOf(cookieOf(document)));
+      const connection = app.useConnection(initialOf(document.cookie));
       yield* eventually(() => last(connection.renders).status === "disconnected");
       assert.notInclude((yield* asked(wallet)).slice(before), "eth_requestAccounts");
       yield* eventually(() => cookieOf(document) === '{"v":1}');
@@ -341,7 +343,7 @@ anvil("guide: render on the server", (it) => {
       document.cookie = `connection=${encodeURIComponent(forged)}; path=/`;
 
       // The server renders with it, and can do nothing in its name.
-      const initial = initialOf(cookieOf(document));
+      const initial = initialOf(document.cookie);
       assert.strictEqual(initial.status, "reconnecting");
       assert.strictEqual(shown(initial), bob);
       const onServer = yield* loaded(undefined, Wallets.browser);
@@ -358,24 +360,40 @@ anvil("guide: render on the server", (it) => {
     }),
   );
 
-  it.effect("stored: our cookie among others, and what is not ours reads as disconnected", () =>
+  it.effect("the cookie: ours among others, and what is not ours reads as disconnected", () =>
     Effect.sync(() => {
-      const { stored } = additions(undefined);
-      const text = '{"v":1,"wallet":"io.metamask","accounts":[],"chainId":1}';
-      const encoded = encodeURIComponent(text);
-      assert.strictEqual(stored(`connection=${encoded}`), text);
-      assert.strictEqual(stored(`theme=dark; connection=${encoded}; lang=en`), text);
-      // another cookie whose name ends the same way is not ours
-      assert.strictEqual(stored(`myconnection=${encoded}`), "");
-      // no cookie, on a server or on a first visit
-      assert.strictEqual(stored(), "");
-      assert.strictEqual(stored("theme=dark"), "");
-      // a value that does not decode
-      assert.isUndefined(stored("connection=%E0%A4%A"));
-      for (const value of ["", undefined, "%7B", encoded]) {
-        assert.deepStrictEqual(Connection.fromJson(value), { status: "disconnected" });
+      const stored: Connection.State = {
+        status: "reconnecting",
+        wallet: "io.metamask",
+        accounts: [],
+        chainId: 1,
+      };
+      const encoded = encodeURIComponent(
+        '{"v":1,"wallet":"io.metamask","accounts":[],"chainId":1}',
+      );
+      assert.deepStrictEqual(Connection.fromCookie(`connection=${encoded}`), stored);
+      assert.deepStrictEqual(
+        Connection.fromCookie(`theme=dark; connection=${encoded}; lang=en`),
+        stored,
+      );
+      for (const cookies of [
+        // another cookie whose name ends the same way is not ours
+        `myconnection=${encoded}`,
+        // no cookie, on a server or on a first visit
+        undefined,
+        null,
+        "",
+        "theme=dark",
+        // a value that does not decode, and one that is cut
+        "connection=%E0%A4%A",
+        "connection=%7B",
+      ]) {
+        assert.deepStrictEqual(Connection.fromCookie(cookies), { status: "disconnected" });
       }
-      assert.strictEqual(Connection.fromJson(text).status, "reconnecting");
+      // What the page writes is the whole cookie, kept for a year, and it reads it back.
+      const written = Connection.toCookie(stored);
+      assert.strictEqual(written, `connection=${encoded}; Path=/; Max-Age=31536000; SameSite=Lax`);
+      assert.deepStrictEqual(Connection.fromCookie(written), stored);
     }),
   );
 
@@ -383,7 +401,7 @@ anvil("guide: render on the server", (it) => {
     Effect.gen(function* () {
       const { alice, bob, document } = yield* visited;
       const load = server((yield* AnvilNode.AnvilNode).httpUrl);
-      const first = yield* Effect.promise(() => load(cookieOf(document)));
+      const first = yield* Effect.promise(() => load(requestOf(document.cookie)));
       assert.deepStrictEqual(first, {
         account: alice,
         balance: yield* Eth.getBalance(alice, "latest"),
@@ -391,7 +409,12 @@ anvil("guide: render on the server", (it) => {
       // Another visitor, at the same time: the layers of a request are its own.
       const other = `{"v":1,"wallet":"io.metamask","accounts":["${bob}"],"chainId":1}`;
       const [mine, theirs, nobody] = yield* Effect.promise(() =>
-        Promise.all([load(cookieOf(document)), load(other), load(undefined)]),
+        Promise.all([
+          load(requestOf(document.cookie)),
+          load(requestOf(`connection=${encodeURIComponent(other)}`)),
+          // a request with no cookie has no header
+          load(requestOf(undefined)),
+        ]),
       );
       assert.deepStrictEqual(
         [mine && mine.account, theirs && theirs.account, nobody],
@@ -399,7 +422,7 @@ anvil("guide: render on the server", (it) => {
       );
       // A node that does not answer: the page renders without the balance.
       const down = server("http://127.0.0.1:1");
-      assert.isUndefined(yield* Effect.promise(() => down(cookieOf(document))));
+      assert.isUndefined(yield* Effect.promise(() => down(requestOf(document.cookie))));
     }),
   );
 });

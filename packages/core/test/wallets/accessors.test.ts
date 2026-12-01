@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Scope, Stream } from "effect";
 import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
-import { todo } from "../../src/internal/todo.ts";
 
-const wallet = (id: string): Wallets.Wallet => ({ id, name: id, provider: todo("provider") });
+/** The provider of a wallet this test never asks: reaching it is a defect. */
+const unused = Effect.die(new Error("The provider is not asked by this test"));
+
+const wallet = (id: string): Wallets.Wallet => ({ id, name: id, provider: unused });
 const metamask = wallet("io.metamask");
 const rabby = wallet("io.rabby");
 

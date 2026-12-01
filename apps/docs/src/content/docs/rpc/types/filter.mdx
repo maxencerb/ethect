@@ -6,15 +6,16 @@ description: A log filter. It says which logs to match by contract and by topics
 A log filter: which logs to match, by contract and by topics, over a range of blocks or in one
 block.
 
-```ts {7-12}
+```ts {8-13}
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth, type Filter } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const logs = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
   const filter: Filter.Filter = {
-    address: token,
+    address: TOKEN,
     topics: [Hash.keccak256Utf8("Transfer(address,address,uint256)")],
     fromBlock: 19_000_000n,
     toBlock: 19_000_100n,
@@ -59,20 +60,21 @@ position constrains the topic of the log at that position.
 | an array of hashes | any one of them |
 | `null` | any topic |
 
-```ts {10-14}
+```ts {11-15}
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { type Filter } from "@ethect/core/rpc";
 
+const ALICE = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const topics = Effect.gen(function* () {
-  const alice = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const bob = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const pad = (address: Address.Address): Hash.Hash =>
     `0x${address.slice(2).padStart(64, "0")}`;
   const topics: Filter.Topics = [
     Hash.keccak256Utf8("Transfer(address,address,uint256)"),
     null, // from: anyone
-    [pad(alice), pad(bob)], // to: one or the other
+    [pad(ALICE), pad(BOB)], // to: one or the other
   ];
   return topics;
 });

@@ -24,9 +24,9 @@ export function Account({ initial }: { initial: Connection.State }) {
   }
 }
 
-// On the server. `cookie` is the value of the `connection` cookie, as your framework has it.
-export const Page = ({ cookie }: { cookie: string | undefined }) => (
-  <Account initial={Connection.fromJson(cookie)} />
+// On the server. `cookies` is the `Cookie` header of the request, or `null` when it has none.
+export const Page = ({ cookies }: { cookies: string | null }) => (
+  <Account initial={Connection.fromCookie(cookies)} />
 );
 ```
 
@@ -39,20 +39,17 @@ its own that starts with `"use client"`.
 with three additions: it starts from the cookie, it keeps the cookie in step, and it asks the
 remembered wallet once.
 
-```tsx title="ethect.tsx" {6-10,13,38-46,48-52}
+```tsx title="ethect.tsx" {6-7,10,35-42,44-48}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 
-// 1. The value of the `connection` cookie. A server has no `document`: it reads nothing.
-const stored = (cookies = typeof document === "undefined" ? "" : document.cookie) => {
-  const value = /(?:^|; )connection=([^;]*)/.exec(cookies)?.[1] ?? "";
-  try { return decodeURIComponent(value); } catch { return undefined; }
-};
+// 1. The cookies of the page. A server has no `document`: it reads nothing.
+const cookies = typeof document === "undefined" ? undefined : document.cookie;
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(stored()) })),
+  Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")),
   Layer.provide(FetchHttpClient.layer),
@@ -79,10 +76,9 @@ export const useConnection = (initial: Connection.State) => useStream(Connection
 
 // 2. Whatever changes (account, chain, wallet, disconnection), the cookie follows.
 const persist = Connection.changes.pipe(
-  Stream.map((state) => encodeURIComponent(Connection.toJson(state))),
-  Stream.runForEach((value) =>
+  Stream.runForEach((state) =>
     Effect.sync(() => {
-      document.cookie = `connection=${value}; path=/; max-age=31536000; samesite=lax`;
+      document.cookie = Connection.toCookie(state);
     }),
   ),
 );
@@ -103,14 +99,16 @@ None of the three needs a server. In a page that only the browser renders, the c
 
 ## What the cookie holds
 
-| The state | The cookie |
+| The state | The value of the `connection` cookie |
 | --- | --- |
 | `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
 | `disconnected`, `connecting` | `{"v":1}` |
 
 The `id` of the wallet, its accounts and its chain. No provider, no permission, no key and no
-signature. [`Connection.fromJson`](/reference/connection/json/#fromjson) reads it back and
-never fails: anything it does not know reads as `disconnected`.
+signature. [`Connection.toCookie`](/reference/connection/cookie/) writes it percent-encoded,
+for the whole site and for a year.
+[`Connection.fromCookie`](/reference/connection/cookie/#fromcookie) finds it among the other
+cookies and never fails: anything it does not know reads as `disconnected`.
 
 :::caution[A hint, never an identity]
 Anyone can write a cookie with any address in it. Render with it: a balance, a name, a
@@ -153,8 +151,8 @@ import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport, Wallets } from "@ethect/core";
 
 // The layers of one request: the cookie is the state, and there is no wallet.
-const Server = (cookie: string | undefined) =>
-  Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
+const Server = (cookies: string | null) =>
+  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
     Layer.provideMerge(Wallets.of([])),
     Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")),
     Layer.provide(FetchHttpClient.layer),
@@ -167,9 +165,9 @@ const header = Effect.gen(function* () {
   return account && { account, balance: yield* Call.balance(account) };
 });
 
-export const load = (cookie: string | undefined) =>
+export const load = (request: Request) =>
   header.pipe(
-    Effect.provide(Server(cookie)),
+    Effect.provide(Server(request.headers.get("cookie"))),
     Effect.orElseSucceed(() => undefined), // the node did not answer: render without it
     Effect.runPromise,
   );
@@ -187,5 +185,5 @@ each change     the cookie is written again. No request
 
 `eth_requestAccounts`, the request that prompts, is never sent here: only a click on a wallet
 sends it. See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
-[`Connection.toJson`](/reference/connection/json/) and
+[`Connection.toCookie`](/reference/connection/cookie/) and
 [`Signer.connected`](/reference/signer/connected/#on-a-server).

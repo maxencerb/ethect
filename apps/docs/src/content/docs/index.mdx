@@ -26,7 +26,7 @@ Read two values of a token in one request, and decide what a failure means.
 
 <Tabs syncKey="example">
   <TabItem label="program.ts">
-    ```ts title="program.ts" {4-7,13-16,19-21}
+    ```ts title="program.ts" {4-7,13-16,18-20}
     import { Effect } from "effect";
     import { Abi, Address, Call } from "@ethect/core";
 
@@ -35,14 +35,13 @@ Read two values of a token in one request, and decide what a failure means.
       "function balanceOf(address owner) view returns (uint256)",
     ]);
 
-    export const holding = Effect.gen(function* () {
-      const usdc = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-      const owner = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-      // two reads, one request, one block
-      return yield* Call.all({
-        symbol: usdc.symbol(), // string
-        balance: usdc.balanceOf(owner), // bigint
-      });
+    const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+    const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+    // two reads, one request, one block
+    export const holding = Call.all({
+      symbol: usdc.symbol(), // string
+      balance: usdc.balanceOf(OWNER), // bigint
     }).pipe(
       // the node is down: a value, not an exception
       Effect.catchReason("TransportError", "Unreachable", () =>

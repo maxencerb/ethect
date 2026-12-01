@@ -6,14 +6,22 @@ description: An app on two chains. One node per chain, each part of the program 
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
 
-```ts title="app.ts" {12-15,26-27,32}
+```ts title="app.ts" {13-14,20-23,30,34}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
-import { Usdc } from "./usdc";
+import { Abi, Address, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
 
 // The wallet: `window.ethereum`, or the provider a wallet SDK returns.
 declare const provider: Eip1193.Provider;
+
+const Usdc = Abi.parse([
+  "function balanceOf(address owner) view returns (uint256)",
+  "function transfer(address to, uint256 amount) returns (bool)",
+]);
+// A token has one address per chain.
+const onMainnet = Usdc.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const onBase = Usdc.at(Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"));
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 // One node per chain the app is on. The key is the chain id. The wallet signs.
 const App = Layer.merge(
@@ -25,43 +33,25 @@ const App = Layer.merge(
 );
 
 const program = Effect.gen(function* () {
-  const onMainnet = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const onBase = yield* Address.make("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const me = yield* Signer.address;
   // A balance on each chain: each read says which chain it is on.
   const [mainnet, base] = yield* Effect.all(
-    [
-      Usdc.at(onMainnet).balanceOf(me).pipe(Transport.on(1)),
-      Usdc.at(onBase).balanceOf(me).pipe(Transport.on(8453)),
-    ],
+    [onMainnet.balanceOf(me).pipe(Transport.on(1)), onBase.balanceOf(me).pipe(Transport.on(8453))],
     { concurrency: "unbounded" },
   );
   // A send on one: a transaction for Base, whatever chain the wallet is on.
-  const receipt = yield* Tx.send(Usdc.at(onBase).transfer(to, 1_000_000n)).pipe(Transport.on(8453));
+  const receipt = yield* Tx.send(onBase.transfer(TO, 1_000_000n)).pipe(Transport.on(8453));
   return { mainnet, base, receipt };
 });
 
 const result = await program.pipe(Effect.provide(App), Effect.runPromise);
 ```
 
-```ts title="usdc.ts"
-import { Abi, Contract, Fn, type _ } from "@ethect/core";
-
-export const Usdc = Contract.make({
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-});
-```
-
 - **`Effect.all` with `concurrency: "unbounded"`** is `Promise.all`. `.pipe(f)` applies `f` to
   the value on its left.
 - **`App`** is what the program runs with: the nodes it reads, and the wallet that signs.
-- **A token has one address per chain.** The contract definition is the same, and
-  `Usdc.at(address)` says where.
+- **`Usdc.at(address)` is an address, and no chain.** The definition is the same on both
+  chains. What puts a read on a chain is `Transport.on`.
 
 With viem you make one client per chain and pass the right one around. Here the chain is
 said once, around a part of the program.
@@ -89,8 +79,7 @@ const Chains = Transport.chains({
 Effect.runPromise(Eth.blockNumber().pipe(Effect.provide(Chains)));
 ```
 
-**A program that does not say its chain does not compile.** A read can never go to the wrong
-chain by default.
+**A program that does not say its chain does not compile.**
 
 ## Say the chain
 
@@ -100,10 +89,29 @@ the node of that chain, and sends for that chain.
 - **Put it around a whole part, not around each call.** A function that reads five things on
   Base takes one `Transport.on(8453)`, at the end.
 - **The chain can come from anywhere**: a route, a form, the wallet. It is a number.
-- **`Transport.chainId` gives the chain of where you are.** Under `Transport.on(8453)` it is
-  8453, and the node is not asked.
 - **Each chain has its own blocks and its own nonces.** A key that signs on two chains has a
   counter on each.
+- **Inside it, the node is on that chain.** The node you gave for 8453 is asked its chain id
+  once. One that is on another chain fails with `UnknownChain`, before anything is read.
+
+**A contract carries no chain.** With one `Transport` and no `Transport.on`, an address is
+read on whatever node the program is given, and nothing checks which. A program that must be
+on one chain checks it itself, with an error of its own:
+
+```ts title="only-on.ts" {7-10}
+import { Data, Effect } from "effect";
+import { Call } from "@ethect/core";
+
+class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actual: number }> {}
+
+/** Fails unless the node this runs on is on `expected`. Put it first in the program. */
+export const onlyOn = (expected: number) =>
+  Effect.flatMap(Call.chainId, (actual) =>
+    actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
+  );
+```
+
+`Call.chainId` asks the node once and keeps the answer. Under `Transport.on` it asks nothing.
 
 ## The wallet is on a chain too
 
@@ -139,8 +147,6 @@ export const send = (call: Call.Call<unknown, unknown>) =>
   on.
 - **A switch is a prompt.** The user can refuse it: the send fails with `Rejected`. A wallet
   that does not know the chain fails with `SignerError` `"UnknownChain"`.
-- **A key has no chain of its own.** With [`Signer.privateKey`](/reference/signer/private-key/)
-  in a script, the same key signs for the chain of each part of the program.
 - **In an app with a wallet picker**, [`Signer.connected`](/reference/signer/connected/) takes
   the same option.
 
@@ -165,8 +171,7 @@ export const heightOf = (chainId: number) =>
 ```
 
 Show the chains you support, and offer to switch:
-[`Connection.switchChain`](/reference/connection/switch-chain/) asks the wallet. A node given
-for the wrong chain fails the same way: `The transport given for chain 1 is on chain 8453`.
+[`Connection.switchChain`](/reference/connection/switch-chain/) asks the wallet.
 
 ## Under the hood
 

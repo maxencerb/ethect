@@ -27,7 +27,7 @@ const facts = [
   { term: 'A contract from its signatures', detail: 'Functions, events and errors, typed. A call is a value: it is read, or sent.' },
   { term: 'Reads merge by themselves', detail: 'Reads issued together leave as one multicall, at one block.' },
   { term: 'One line sends', detail: 'With a key or a wallet: signed, sent and waited for. One prompt where the wallet batches.' },
-  { term: 'Errors are values', detail: 'Tagged failures, the custom errors of a contract among them. Nothing throws.' },
+  { term: 'Errors are values', detail: 'Tagged failures, the custom errors of a contract among them. No effect throws.' },
 ];
 
 const managers = [
@@ -54,7 +54,7 @@ Read the documentation before writing code:
 - Index: ${site}/llms.txt
 - Full text: ${site}/llms-full.txt
 
-Rules that matter: an address is a branded value, so build it with Address.make(string) inside the Effect, never pass a plain string. A private key is a Redacted: read it with Config.Redacted("PRIVATE_KEY"), never write it. Quantities such as wei, gas and block numbers are bigint, while chain ids, nonces and indexes are number. Nothing throws: handle failures with Effect.catchTag and Effect.catchReason. Provide a transport with Effect.provide, plus the platform layer it needs (FetchHttpClient.layer for HTTP, Socket.layerWebSocketConstructorGlobal for WebSocket), and a Signer for a program that sends.
+Rules that matter: an address is a branded value, never a plain string. One written in the source is a constant at the top of the file, Address.makeUnsafe("0x…"), checked when the file loads. One a user typed, a request carried or a file holds goes through Address.make(text), an Effect that fails with InvalidAddressError. A private key is a Redacted: read it with Config.Redacted("PRIVATE_KEY"), never write it. Quantities such as wei, gas and block numbers are bigint, while chain ids, nonces and indexes are number. No effect throws: handle failures with Effect.catchTag and Effect.catchReason. Provide a transport with Effect.provide, plus the platform layer it needs (FetchHttpClient.layer for HTTP, Socket.layerWebSocketConstructorGlobal for WebSocket), and a Signer for a program that sends.
 `;
 ---
 

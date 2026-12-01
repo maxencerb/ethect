@@ -6,7 +6,7 @@ description: Define an ERC-20 from four signatures, read a balance from it and s
 Define a contract from its signatures, read from it, and send it a transaction. The example is
 an ERC-20: it reads your balance and sends half of it to someone.
 
-```ts title="transfer.ts" {5-10,17,19}
+```ts title="transfer.ts" {5-10,13-15,20,22}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Ev, Signer, Transport, Tx } from "@ethect/core";
@@ -18,14 +18,17 @@ const Erc20 = Abi.parse([
   "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
 ]);
 
+// The addresses you wrote are checked when the file loads. A typo stops the program there.
+const TOKEN = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const token = Erc20.at(TOKEN);
+
 const program = Effect.gen(function* () {
-  const token = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const me = yield* Signer.address;
   // A read: the call is the effect of reading it.
   const balance = yield* token.balanceOf(me);
   // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
-  const receipt = yield* Tx.send(token.transfer(to, balance / 2n));
+  const receipt = yield* Tx.send(token.transfer(TO, balance / 2n));
   // The logs of the receipt, decoded with the event of the contract.
   const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
   return { balance, sent: transfer?.value, block: receipt.blockNumber };
@@ -53,6 +56,7 @@ Three things here come from [Effect](/guides/effect-essentials/), and are all yo
 
 `Abi.parse` reads signatures as you would write them in Solidity. The result is a contract:
 its functions under `fn`, its events under `ev`, its errors under `err`, and `at(address)`.
+`Erc20.at(TOKEN)` is that contract at an address: its functions build calls.
 
 There are three ways to define a contract. They give the same contract.
 
@@ -140,8 +144,8 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
 ```
 
 - **A receipt is always a success.** A transaction that reverts is a failure, `TxReverted`.
-- **Nothing throws.** `Effect.catchReason` handles one reason of one failure, and the others
-  stay in the type of the program. See [Errors](/guides/errors/).
+- **The failure is a value.** `Effect.catchReason` handles one reason of one failure, and the
+  others stay in the type of the program. See [Errors](/guides/errors/).
 - **A token may revert with a message instead.** USDC does: the reason then has the tag
   `"Revert"`, and its `message` is the text.
 - **A write needs a signer.** Without `Signer.privateKey` in the layer, the program does not

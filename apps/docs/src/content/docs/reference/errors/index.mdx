@@ -5,7 +5,7 @@ description: The three tagged errors a call can fail with. RpcError when the nod
 
 A call fails with one of three tagged errors: `RpcError` when the node answered with an error,
 `TransportError` when no answer came back, `CodecError` when a value does not match its schema.
-They are values in the error channel of the `Effect`. Nothing throws.
+They are values in the error channel of the `Effect`. No effect throws.
 
 ```ts {6-10}
 import { Effect } from "effect";
@@ -79,14 +79,13 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const result = Effect.gen(function* () {
-  const to = yield* Address.make("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-  return yield* Eth.call({ to }, "latest").pipe(
-    Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
-      Effect.succeed(reason.data ?? "0x"),
-    ),
-  );
-});
+const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const result = Eth.call({ to: TO }, "latest").pipe(
+  Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
+    Effect.succeed(reason.data ?? "0x"),
+  ),
+);
 ```
 
 ## Other tagged errors
@@ -101,3 +100,7 @@ layer. These four belong to the base. The main APIs have their own, such as `TxR
 | [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make) | the string is not an address, or its checksum is wrong |
 | [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
 | [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
+
+The one function that throws is
+[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
+wrote in your source, when the file loads, so a typo stops the program before it runs anything.

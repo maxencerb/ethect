@@ -16,10 +16,9 @@ import { Wallet } from "@ethect/core/rpc";
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Wallet.personalSign(Hex.fromUtf8("hello"), address);
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS);
 
 const signature = await program.pipe(
   Effect.provide(Transport.eip1193(provider)),
@@ -57,29 +56,29 @@ import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Wallet.personalSign(Hex.fromUtf8("hello"), address).pipe(
-    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
-      Effect.succeed(undefined),
-    ),
-  );
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS).pipe(
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(undefined),
+  ),
+);
 ```
 
 ### Raw bytes
 
 The message is bytes. Encode a `Uint8Array` with `Hex.fromBytes`.
 
-```ts {7-8}
+```ts {8-9}
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   const digest = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
-  return yield* Wallet.personalSign(Hex.fromBytes(digest), address);
+  return yield* Wallet.personalSign(Hex.fromBytes(digest), ADDRESS);
 });
 ```
 
@@ -97,15 +96,16 @@ The signature, as [hex](/reference/primitives/hex/). anvil answers with 65 bytes
 
 The bytes to sign, as hex. For a text, encode it as UTF-8 with `Hex.fromUtf8`.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
-  return yield* Wallet.personalSign(message, address);
+  return yield* Wallet.personalSign(message, ADDRESS);
 });
 ```
 
@@ -115,15 +115,13 @@ const signature = Effect.gen(function* () {
 
 The account to sign with. The wallet must hold its key.
 
-```ts {6,7}
-import { Effect } from "effect";
+```ts {6}
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const signature = Effect.gen(function* () {
-  const address = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Wallet.personalSign(Hex.fromUtf8("hello"), address);
-});
+const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS);
 ```
 
 ## Behavior
@@ -136,8 +134,7 @@ const signature = Effect.gen(function* () {
   `"\x19Ethereum Signed Message:\n"` followed by its length. Against anvil 1.9, the two return
   the same signature for the same account and message.
 - **Pass the bytes, not their hash.** The signer adds the prefix and hashes the result itself.
-- **Lowercase address.** The address is sent in lowercase, whatever case you gave to
-  `Address.make`.
+- **Lowercase address.** The address is sent in lowercase, whatever case you wrote it in.
 - **A node answers too.** anvil signs with its development accounts, with no prompt.
 
 The request of the first example, as the provider receives it:

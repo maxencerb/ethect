@@ -5,7 +5,7 @@ description: Send twenty transactions at once from one key. The signer keeps one
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
-```ts title="pay.ts" {17-21}
+```ts title="pay.ts" {18-22}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
@@ -19,11 +19,12 @@ const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // Twenty transfers, all at once.
   const receipts = yield* Effect.forEach(
-    Array.from({ length: 20 }, () => Call.make({ to, value: 10n ** 15n })),
+    Array.from({ length: 20 }, () => Call.make({ to: TO, value: 10n ** 15n })),
     (transfer) => Tx.send(transfer),
     { concurrency: 20 },
   );

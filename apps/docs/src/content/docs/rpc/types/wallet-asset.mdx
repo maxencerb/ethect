@@ -6,14 +6,15 @@ description: An asset a wallet holds for an account, as wallet_getAssets reports
 An asset a wallet holds for an account, as `wallet_getAssets` reports it (ERC-7811, a draft).
 The module also holds the filter that selects assets, and the result by chain.
 
-```ts {7-10}
+```ts {8-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
 const tokens = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const byChain = yield* Wallet.getAssets({ account, chainFilter: [1] });
+  const byChain = yield* Wallet.getAssets({ account: ACCOUNT, chainFilter: [1] });
   // byChain: WalletAsset.ByChain
   const assets = byChain[1] ?? [];
   return assets.filter((asset) => asset.type === "erc20");
@@ -52,18 +53,19 @@ const tokens = Effect.gen(function* () {
 
 Build one to name the assets you want.
 
-```ts {8-13}
+```ts {9-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type WalletAsset } from "@ethect/core/rpc";
 
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
 const filter = Effect.gen(function* () {
-  const account = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
   const named: WalletAsset.Filter = {
-    account,
+    account: ACCOUNT,
     assetFilter: {
-      1: [{ address: "native", type: "native" }, { address: usdc, type: "erc20" }],
+      1: [{ address: "native", type: "native" }, { address: USDC, type: "erc20" }],
     },
   };
   return named;

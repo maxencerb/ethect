@@ -12,7 +12,7 @@ and EIP-1193.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends.** `Tx.send(call)` signs with a key or with a wallet, sends, and waits for
   the receipt. Several calls are one prompt on a wallet that batches.
-- **Errors are values.** Nothing throws. A node's error, a user who refuses and the custom
+- **Errors are values.** No effect throws. A node's error, a user who refuses and the custom
   error of a contract are tagged errors in the error channel.
 - **One program, every transport.** A transport is a `Layer`: HTTP, WebSocket, IPC or an
   injected wallet.
@@ -58,17 +58,19 @@ import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
 
+// anvil's second account. An address written in the source is checked when the file loads.
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // Three values, read together at one block.
   const before = yield* Call.all({
     chainId: Call.chainId,
     block: Call.blockNumber,
-    balance: Call.balance(to),
+    balance: Call.balance(TO),
   });
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send(Call.make({ to, value: 10n ** 18n }));
-  return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(to) };
+  const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
+  return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(TO) };
 });
 
 // A signer and a node.
@@ -127,12 +129,13 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
   const [chainId, block, balance] = yield* Effect.all([
     Eth.chainId(),
     Eth.blockNumber(),
-    Eth.getBalance(address, "latest"),
+    Eth.getBalance(ACCOUNT, "latest"),
   ]);
   return { chainId, block, balance }; // { chainId: number, block: bigint, balance: bigint }
 });
@@ -301,8 +304,9 @@ const setBalance = Method.make<[address: unknown, balance: unknown]>()(
 | hashes and other bytes                           | `Hash.Hash`, `Hex.Hex`: lowercase once decoded |
 | transaction type `"0x2"`, receipt status `"0x1"` | `"eip1559"`, `"success"`                       |
 
-- An address a person wrote goes through `Address.make` or `Address.schema`, which check its
-  EIP-55 checksum. What a node or a wallet answers is read with `Address.wireSchema`, in any case
+- An address written in the source is a constant, `Address.makeUnsafe("0x…")`: it is checked
+  when the file loads. One a person typed goes through `Address.make` or `Address.schema`. All
+  three check its EIP-55 checksum. What a node or a wallet answers is read with `Address.wireSchema`, in any case
   and without that check: use it in the definitions of your own methods.
 - A storage slot may be written short (`"0x0"`) wherever a method takes one, and is sent as 32
   bytes.

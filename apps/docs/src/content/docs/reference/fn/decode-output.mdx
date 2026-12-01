@@ -7,7 +7,7 @@ Decodes what a function returned, from the bytes a node answered a call with.
 
 ## Usage
 
-```ts {16}
+```ts {17}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -18,12 +18,13 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   output: Abi.uint256,
 });
 
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 // a read written out by hand
 const balance = Effect.gen(function* () {
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  const user = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const data = yield* Fn.encodeInput(balanceOf, user);
-  return yield* Fn.decodeOutput(balanceOf, yield* Eth.call({ to: usdc, data }, "latest"));
+  const data = yield* Fn.encodeInput(balanceOf, USER);
+  return yield* Fn.decodeOutput(balanceOf, yield* Eth.call({ to: USDC, data }, "latest"));
 });
 ```
 

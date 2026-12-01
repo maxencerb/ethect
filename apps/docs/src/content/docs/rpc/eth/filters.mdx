@@ -27,15 +27,13 @@ For logs that are already on chain, use [`Eth.getLogs`](/rpc/eth/get-logs/).
 
 Installs a log filter on the node and returns its id.
 
-```ts {7}
-import { Effect } from "effect";
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const id = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  return yield* Eth.newFilter({ address: token });
-});
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
+const id = Eth.newFilter({ address: TOKEN });
 ```
 
 - **JSON-RPC:** `eth_newFilter`
@@ -88,14 +86,15 @@ const pending = Effect.gen(function* () {
 Returns what a filter collected since it was last polled: logs for a log filter, hashes for a
 block filter or a pending transaction filter.
 
-```ts {8-14}
+```ts {9-15}
 import { Effect, Schedule } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const watch = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const id = yield* Eth.newFilter({ address: token });
+  const id = yield* Eth.newFilter({ address: TOKEN });
   yield* Eth.getFilterChanges(id).pipe(
     Effect.tap((changes) =>
       Effect.forEach(changes, (change) =>
@@ -119,14 +118,15 @@ const watch = Effect.gen(function* () {
 
 Returns every log matching a log filter, whatever was polled before.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
 const all = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const id = yield* Eth.newFilter({ address: token, fromBlock: 0n });
+  const id = yield* Eth.newFilter({ address: TOKEN, fromBlock: 0n });
   return yield* Eth.getFilterLogs(id);
 });
 ```

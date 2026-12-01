@@ -8,7 +8,7 @@ written anywhere.
 
 ## Usage
 
-```ts title="script.ts" {9-10,16-17}
+```ts title="script.ts" {9-10,17-18}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
@@ -22,10 +22,11 @@ const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // Signed with the key, sent, and waited for: the receipt of the transfer.
-  return yield* Tx.send(Call.make({ to, value: 10n ** 15n }));
+  return yield* Tx.send(Call.make({ to: TO, value: 10n ** 15n }));
 });
 
 const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);

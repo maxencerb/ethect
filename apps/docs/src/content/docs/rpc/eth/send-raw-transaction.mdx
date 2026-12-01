@@ -7,17 +7,18 @@ Sends a transaction that is already signed and encoded. Returns its hash.
 
 ## Usage
 
-```ts {9-11}
+```ts {10-12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const program = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   // signed by the node, which holds the key of this account
-  const transaction = yield* Eth.signTransaction({ from, to, value: 10n ** 18n });
+  const transaction = yield* Eth.signTransaction({ from: FROM, to: TO, value: 10n ** 18n });
   return yield* Eth.sendRawTransaction(transaction);
 });
 

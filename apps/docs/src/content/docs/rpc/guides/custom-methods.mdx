@@ -8,7 +8,7 @@ A method the library does not define is one definition with
 the params, the schema of the result. The definition is the function you call.
 
 ```ts {6-10}
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { Address } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
 
@@ -19,10 +19,9 @@ const hasCode = Method.make<[address: unknown, block: unknown]>()(
   Schema.Boolean,
 );
 
-const isContract = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* hasCode(address, "latest"); // false
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const isContract = hasCode(ADDRESS, "latest"); // false
 ```
 
 `hasCode` behaves like a built-in method: it works over every transport, fails with the same

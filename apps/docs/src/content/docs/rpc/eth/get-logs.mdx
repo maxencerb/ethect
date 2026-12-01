@@ -14,15 +14,14 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Hash, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  return yield* Eth.getLogs({
-    address: token,
-    // the first topic of an event is the hash of its signature
-    topics: [Hash.keccak256Utf8("Transfer(address,address,uint256)")],
-    fromBlock: 0n,
-    toBlock: "latest",
-  });
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
+const program = Eth.getLogs({
+  address: TOKEN,
+  // the first topic of an event is the hash of its signature
+  topics: [Hash.keccak256Utf8("Transfer(address,address,uint256)")],
+  fromBlock: 0n,
+  toBlock: "latest",
 });
 
 const logs = await program.pipe(
@@ -44,24 +43,22 @@ decodes them in one step.
 Topics match by position. A position takes one hash, an array of alternatives, or `null` for
 any value.
 
-```ts {12-16}
-import { Effect } from "effect";
+```ts {11-15}
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const received = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const recipient = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  return yield* Eth.getLogs({
-    address: token,
-    fromBlock: 19_000_000n,
-    toBlock: 19_000_100n,
-    topics: [
-      Hash.keccak256Utf8("Transfer(address,address,uint256)"),
-      null, // from: anyone
-      `0x${recipient.slice(2).padStart(64, "0")}`, // to: padded to 32 bytes
-    ],
-  });
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const RECIPIENT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const received = Eth.getLogs({
+  address: TOKEN,
+  fromBlock: 19_000_000n,
+  toBlock: 19_000_100n,
+  topics: [
+    Hash.keccak256Utf8("Transfer(address,address,uint256)"),
+    null, // from: anyone
+    `0x${RECIPIENT.slice(2).padStart(64, "0")}`, // to: padded to 32 bytes
+  ],
 });
 ```
 
@@ -87,19 +84,17 @@ A block hash names one block for good, where a number can name another block aft
 
 `address` takes one address or an array.
 
-```ts {9}
-import { Effect } from "effect";
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const logs = Effect.gen(function* () {
-  const weth = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const usdc = yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-  return yield* Eth.getLogs({
-    address: [weth, usdc],
-    fromBlock: 19_000_000n,
-    toBlock: 19_000_100n,
-  });
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const logs = Eth.getLogs({
+  address: [WETH, USDC],
+  fromBlock: 19_000_000n,
+  toBlock: 19_000_100n,
 });
 ```
 
@@ -125,18 +120,16 @@ Which logs to match. Every field is optional.
 | `toBlock` | `bigint` or a tag | the last block of the range |
 | `blockHash` | `Hash` | the one block to search, instead of a range |
 
-```ts {7-11}
-import { Effect } from "effect";
+```ts {6-10}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const logs = Effect.gen(function* () {
-  const token = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  return yield* Eth.getLogs({
-    address: token,
-    fromBlock: "finalized",
-    toBlock: "latest",
-  });
+const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+
+const logs = Eth.getLogs({
+  address: TOKEN,
+  fromBlock: "finalized",
+  toBlock: "latest",
 });
 ```
 

@@ -57,22 +57,19 @@ const receiptOf = (hash: `0x${string}`) =>
 An address in code is always lowercase, and it is a branded type: a plain string is not
 accepted where an address is expected.
 
-```ts {5-6}
-import { Effect } from "effect";
+```ts {3-4}
 import { Address } from "@ethect/core";
 
-const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  // "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
-  return Address.checksum(address); // "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
-});
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+// "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
+const display = Address.checksum(ADDRESS); // "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
 ```
 
 | Rule | Why |
 | --- | --- |
 | stored lowercase | two addresses are the same account exactly when they are `===` |
 | branded | an unvalidated string cannot reach a method by mistake |
-| any letter case is accepted by `Address.make` | nodes and users write addresses in every case |
+| any letter case is accepted when an address is built | nodes and users write addresses in every case |
 | a mixed-case string must have a valid EIP-55 checksum | a typo in a checksummed address is caught |
 | `Address.checksum(address)` for display | the EIP-55 form is for people, not for comparison |
 

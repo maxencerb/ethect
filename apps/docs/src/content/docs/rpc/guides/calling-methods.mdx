@@ -11,10 +11,9 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const nonce = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.getTransactionCount(address, "pending");
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const nonce = Eth.getTransactionCount(ADDRESS, "pending");
 // Effect<number, …>
 ```
 
@@ -44,34 +43,33 @@ import { Debug, Eth, Wallet } from "@ethect/core/rpc";
 Params are positional, in the order the JSON-RPC method takes them. Their types are native:
 you never write hex for a number.
 
-```ts {8-12}
-import { Effect } from "effect";
+```ts {7-11}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const estimate = Effect.gen(function* () {
-  const from = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  return yield* Eth.estimateGas({
-    from, // an Address
-    to,
-    value: 10n ** 18n, // wei, a bigint
-    nonce: 0, // a counter, a number
-  });
+const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const estimate = Eth.estimateGas({
+  from: FROM, // an Address
+  to: TO,
+  value: 10n ** 18n, // wei, a bigint
+  nonce: 0, // a counter, a number
 });
 ```
 
 | A param that is | Is typed | Written |
 | --- | --- | --- |
-| an address | [`Address.Address`](/reference/primitives/address/) | `yield* Address.make("0x…")` |
+| an address | [`Address.Address`](/reference/primitives/address/) | `Address.makeUnsafe("0x…")` |
 | wei, gas, a block number, a timestamp | `bigint` | `1_000_000n` |
 | a chain id, a nonce, an index, a count | `number` | `1` |
 | a hash, calldata, any other bytes | `` `0x${string}` `` | `"0xa9059cbb…"` |
 | a transaction type, a block tag | a string literal | `"eip1559"`, `"latest"` |
 
-An address is the one value you cannot write as a literal: `Address.make` checks it and
-returns the lowercase form the library uses everywhere. See
-[Values on the wire](/rpc/guides/values/).
+An address is the one value you cannot write as a bare literal. `Address.makeUnsafe` checks
+one you wrote, when the file loads. [`Address.make`](/reference/primitives/address/#make) checks
+one you were given, as an effect. Both return the lowercase form the library uses everywhere.
+See [Values on the wire](/rpc/guides/values/).
 
 ## Naming a block
 
@@ -83,15 +81,14 @@ import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const balances = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Effect.all([
-    Eth.getBalance(address, "latest"),
-    Eth.getBalance(address, "finalized"),
-    Eth.getBalance(address, 19_000_000n),
-    Eth.getBalance(address, { blockHash: `0x${"ab".repeat(32)}` }),
-  ]);
-});
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const balances = Effect.all([
+  Eth.getBalance(ADDRESS, "latest"),
+  Eth.getBalance(ADDRESS, "finalized"),
+  Eth.getBalance(ADDRESS, 19_000_000n),
+  Eth.getBalance(ADDRESS, { blockHash: `0x${"ab".repeat(32)}` }),
+]);
 ```
 
 The param is optional, and it has no default. Left out, it is not sent and the node decides,

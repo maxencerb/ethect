@@ -31,7 +31,10 @@ const simple = (first: bigint) => ({
   },
 });
 
-/** The indexer of the page: the past from the cursor on, then each block once 64 follow it. */
+/**
+ * The indexer of the page: the past from the cursor on, then each block once 64 follow it.
+ * The page writes the vault as a constant, `VAULT`: here it is the one the test deployed.
+ */
 const index = (vault: Address.Address, store: ReturnType<typeof simple>) =>
   Ev.pages(Deposit, { address: vault, fromBlock: store.cursor, confirmations: 64 }).pipe(
     Stream.runForEach((page) => Effect.sync(() => store.save(page))),

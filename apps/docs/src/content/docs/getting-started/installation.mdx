@@ -67,17 +67,16 @@ when you want them instead of the globals.
 
 ```ts
 import { Effect } from "effect";
-import { Address } from "@ethect/core";
+import { Abi, Address } from "@ethect/core";
 
-const program = Address.make("0xd8da6bf26964af9d7eed9e03e53415d37aa96045").pipe(
-  Effect.map(Address.checksum),
-);
+const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
-console.log(await Effect.runPromise(program));
-// 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
+// `abi.encode(address)`, as an effect
+console.log(await Effect.runPromise(Abi.encode(Abi.address, ACCOUNT)));
+// 0x000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa96045
 ```
 
-This runs without a network. If it typechecks and prints the checksummed address, continue
+This runs without a network. If it typechecks and prints the address as 32 bytes, continue
 with the [quick start](/getting-started/quick-start/).
 
 ## Entry points

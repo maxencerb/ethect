@@ -21,10 +21,11 @@ const setBalance = Method.make<[address: unknown, balance: unknown]>()(
   Schema.Null,
 );
 
+const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
 const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  yield* setBalance(address, 1n);
-  return yield* Eth.getBalance(address, "latest");
+  yield* setBalance(ADDRESS, 1n);
+  return yield* Eth.getBalance(ADDRESS, "latest");
 });
 
 const balance = await program.pipe(

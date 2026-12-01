@@ -6,23 +6,24 @@ description: A batch of calls for a wallet to send in order on one chain, and wh
 A batch of calls for a wallet to send in order on one chain, and what the wallet answers
 (EIP-5792).
 
-```ts {8-18}
+```ts {9-19}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type Calls, Wallet } from "@ethect/core/rpc";
 
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const FRIEND = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
 const send = Effect.gen(function* () {
-  const weth = yield* Address.make("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-  const friend = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
   const batch: Calls.Calls = {
     version: "2.0.0",
     chainId: 1,
     atomicRequired: true,
     calls: [
       // deposit() on the WETH contract, with one ether
-      { to: weth, value: 10n ** 18n, data: "0xd0e30db0" },
+      { to: WETH, value: 10n ** 18n, data: "0xd0e30db0" },
       // then one ether to another account
-      { to: friend, value: 10n ** 18n },
+      { to: FRIEND, value: 10n ** 18n },
     ],
   };
   const result = yield* Wallet.sendCalls(batch);
