@@ -309,6 +309,17 @@ describe("Erc721", () => {
     assert.strictEqual(nft[four](alice, bob, 1n, "0x").fn, Erc721.fn[four]);
   });
 
+  it("tells its transfers from those of ERC-20, though the two have one signature", () => {
+    assert.strictEqual(Erc721.ev.Transfer.topic, Erc20.ev.Transfer.topic);
+    const fungible = emitted(TOKEN, erc20Abi, "Transfer", { from: alice, to: bob, value: 5n });
+    const token = emitted(TOKEN, erc721Abi, "Transfer", { from: alice, to: bob, tokenId: 5n }, 1);
+    // the token id is in a topic, the value in the data: a log of one is no log of the other
+    const [value, ...others] = Ev.decode(Erc20.ev.Transfer, [fungible, token]);
+    assert.deepStrictEqual([value?.value, others.length], [5n, 0]);
+    const [moved, ...rest] = Ev.decode(Erc721.ev.Transfer, [fungible, token]);
+    assert.deepStrictEqual([moved?.tokenId, rest.length], [5n, 0]);
+  });
+
   it("takes a value with the four functions the EIP declares payable", () => {
     assert.strictEqual(nft.safeTransferFrom(alice, bob, 1n, { value: 3n }).value, 3n);
     assert.strictEqual(nft.safeTransferFrom(alice, bob, 1n, "0x12", { value: 4n }).value, 4n);
@@ -331,21 +342,43 @@ describe("extend, of a built-in contract", () => {
   const insufficient =
     "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)";
 
-  it("takes the contract `Abi.parse` gives for signatures", () => {
-    const Token = Erc20.extend(Abi.parse([permit, insufficient]));
+  it("takes signatures, read as `Abi.parse` reads them", () => {
+    const Token = Erc20.extend([permit, insufficient]);
     const Parsed = Abi.parse([permit, insufficient]);
     assert.deepStrictEqual(Object.keys(Token.fn), [...Object.keys(Erc20.fn), "permit"]);
     assert.strictEqual(Token.fn.permit.selector, Parsed.fn.permit.selector);
+    assert.strictEqual(Token.fn.permit.signature, Parsed.fn.permit.signature);
     assert.deepStrictEqual(Object.keys(Token.err), ["ERC20InsufficientBalance"]);
+    assert.strictEqual(
+      Token.err.ERC20InsufficientBalance.selector,
+      Parsed.err.ERC20InsufficientBalance.selector,
+    );
     assert.strictEqual(Token.ev.Transfer, Erc20.ev.Transfer);
     // the standard is left as it is
     assert.deepStrictEqual(Erc20.err, {});
     assert.isFalse("permit" in Erc20.fn);
   });
 
+  it("gives with signatures what it gives with the contract they parse to", () => {
+    const Parsed = Abi.parse([permit, insufficient]);
+    const [Written, Given] = [Erc20.extend([permit, insufficient]), Erc20.extend(Parsed)];
+    assert.deepStrictEqual(Object.keys(Written.fn), Object.keys(Given.fn));
+    assert.deepStrictEqual(Object.keys(Written.err), Object.keys(Given.err));
+    assert.strictEqual(Given.fn.permit.selector, Written.fn.permit.selector);
+    // given the contract, its error is the class that contract holds
+    assert.strictEqual(Given.err.ERC20InsufficientBalance, Parsed.err.ERC20InsufficientBalance);
+    // a struct declared in the list is used by name, as in `Abi.parse`
+    const Market = Erc4626.extend([
+      "struct Fee { uint16 bps; address receiver; }",
+      "function fee() view returns (Fee)",
+    ]);
+    assert.strictEqual(Market.fn.fee.signature, "fee()");
+    assert.strictEqual(Market.fn.deposit, Erc4626.fn.deposit);
+  });
+
   it.effect("makes the errors it is given those of every function of the standard", () =>
     Effect.gen(function* () {
-      const Token = Erc20.extend(Abi.parse([insufficient]));
+      const Token = Erc20.extend([insufficient]);
       const data = encodeErrorResult({
         abi: parseAbi([insufficient]),
         args: [alice, 1n, 2n],
@@ -382,7 +415,7 @@ describe("extend, of a built-in contract", () => {
   it.effect("corrects a function the token does not declare as the standard does", () =>
     Effect.gen(function* () {
       // a `transfer` that returns nothing: the one of the extension is the one there is
-      const Usdt = Erc20.extend(Abi.parse(["function transfer(address to, uint256 value)"]));
+      const Usdt = Erc20.extend(["function transfer(address to, uint256 value)"]);
       assert.strictEqual(Usdt.fn.transfer.signature, Erc20.fn.transfer.signature);
       assert.isUndefined(yield* Fn.decodeOutput(Usdt.fn.transfer, "0x"));
       // which the standard's cannot read: it waits for a `bool`
@@ -393,16 +426,30 @@ describe("extend, of a built-in contract", () => {
     }),
   );
 
-  it("never throws: what is no contract adds nothing, and signatures go through `Abi.parse`", () => {
+  it("never throws: what is neither signatures nor a contract adds nothing", () => {
     // the types refuse each of these
     const extend = Erc20.extend as unknown as (more: unknown) => typeof Erc20;
-    for (const more of [undefined, null, 1, {}, ["function burn(uint256 value)"]]) {
+    for (const more of [undefined, null, 1, {}, "function burn(uint256 value)", [1, null]]) {
       assert.deepStrictEqual(Object.keys(extend(more).fn), Object.keys(Erc20.fn));
     }
     // a signature that does not parse gives a definition that fails where it is used
     const signatures: ReadonlyArray<string> = ["function broken(adress to)", "not a signature"];
-    const Broken = Erc20.extend(Abi.parse(signatures));
+    const Broken = Erc20.extend(signatures);
     assert.strictEqual<unknown>(Broken.fn["balanceOf"], Erc20.fn.balanceOf);
     assert.isTrue("broken" in Broken.fn);
+    assert.lengthOf(Object.keys(Broken.fn), Object.keys(Erc20.fn).length + 1);
   });
+
+  it.effect("fails where a function whose signature does not parse is used, and says why", () =>
+    Effect.gen(function* () {
+      const signatures: ReadonlyArray<string> = ["function broken(adress to)"];
+      const Broken = Erc20.extend(signatures);
+      const call = Broken.at(TOKEN)["broken"]!(alice);
+      const failure = yield* Effect.flip(Call.encode(call as Call.Call<unknown, never>));
+      assert.instanceOf(failure, AbiError.AbiError);
+      assert.include(failure.message, "adress");
+      // the functions of the standard are not touched
+      assert.strictEqual(Broken.at(TOKEN)["balanceOf"]!(alice).fn, Erc20.fn.balanceOf);
+    }),
+  );
 });

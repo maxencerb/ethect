@@ -154,6 +154,16 @@ export const sidebar = [
     items: [{ label: "Overview", slug: "reference/contract" }],
   },
   {
+    label: "Standard contracts",
+    collapsed: true,
+    items: [
+      { label: "Erc20", slug: "reference/standards/erc20" },
+      { label: "Erc721", slug: "reference/standards/erc721" },
+      { label: "Erc1155", slug: "reference/standards/erc1155" },
+      { label: "Erc4626", slug: "reference/standards/erc4626" },
+    ],
+  },
+  {
     label: "Call",
     collapsed: true,
     items: [

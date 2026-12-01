@@ -87,12 +87,10 @@ expectType<Same<keyof typeof Erc20.err, never>>();
 expectType<Same<keyof typeof Erc1155.err, never>>();
 
 // --- extend: what a token adds, and the errors it reverts with -----------------
-export const Token = Erc20.extend(
-  Abi.parse([
-    "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
-    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
-  ]),
-);
+export const Token = Erc20.extend([
+  "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+]);
 type Insufficient = InstanceType<typeof Token.err.ERC20InsufficientBalance>;
 const token = Token.at(USDC);
 expectType<Same<ReturnType<typeof token.balanceOf>, Call.View<bigint, Insufficient>>>();
@@ -123,15 +121,21 @@ expectType<Same<ReturnType<typeof pool.swap>, Call.Call<bigint, Insufficient>>>(
 expectType<Same<ReturnType<typeof pool.balanceOf>, Call.View<bigint, Insufficient>>>();
 
 // a function of the same name takes the place of the standard's
-const Usdt = Erc20.extend(Abi.parse(["function transfer(address to, uint256 value)"]));
+const Usdt = Erc20.extend(["function transfer(address to, uint256 value)"]);
 expectType<Same<ReturnType<ReturnType<typeof Usdt.at>["transfer"]>, Call.Call<void, never>>>();
 expectType<Same<ReturnType<ReturnType<typeof Usdt.at>["approve"]>, Call.Call<boolean, never>>>();
 
 // the errors of an extension are failures of an overloaded name too
-const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Erc721.extend(["error ERC721NonexistentToken(uint256 tokenId)"]);
 type Nonexistent = InstanceType<typeof Nft.err.ERC721NonexistentToken>;
 const sent = Nft.at(USDC).safeTransferFrom(me, me, 1n);
 expectType<Same<typeof sent, Call.Call<void, Nonexistent>>>();
 
-// @ts-expect-error signatures go through `Abi.parse`: `extend` takes a contract
-Erc20.extend(["function permit(address owner)"]);
+// signatures, or the contract they parse to: the same contract
+const Parsed = Erc20.extend(Abi.parse(["function transfer(address to, uint256 value)"]));
+expectType<Same<typeof Parsed, typeof Usdt>>();
+
+// @ts-expect-error adress is not a type: it is no Solidity type, and no struct of that name is declared
+Erc20.extend(["function permit(adress owner)"]);
+// @ts-expect-error a contract's own `extend` takes a contract: its signatures go through `Abi.parse`
+Pool.extend(["function permit(address owner)"]);

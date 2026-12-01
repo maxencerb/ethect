@@ -13,6 +13,7 @@ import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
+import { extending } from "./internal/extending.ts";
 
 const contract = Contract.make({
   name: Fn.view()("name", { inputs: [], output: string }),
@@ -61,7 +62,8 @@ export const err = contract.err;
 export const at = contract.at;
 
 /**
- * ERC-20 and another contract, in one: what a token adds to the standard, and
- * the errors it reverts with. `Erc20.extend(Abi.parse([…]))` for signatures.
+ * ERC-20 and more, in one contract: what a token adds to the standard, and the
+ * errors it reverts with. It takes signatures, read as `Abi.parse` reads
+ * them, or a contract.
  */
-export const extend = contract.extend;
+export const extend = extending(contract);
