@@ -1,7 +1,4 @@
 [
-  "Abi.parse",
-  "Abi.fromJson",
-  "Fn.parse",
   "Tx.plan",
   "Tx.submit",
   "Tx.wait",
