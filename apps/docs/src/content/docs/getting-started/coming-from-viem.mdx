@@ -1,156 +1,177 @@
 ---
 title: Coming from viem
-description: What changes when you move from viem to ethect. A client becomes a program plus a transport, each action has a method, and several things viem does are not there yet.
+description: Each viem and wagmi function you know and its counterpart in ethect, for contracts, transactions, events, wallets, units and names. What works differently, and what has no counterpart yet.
 ---
 
-ethect covers viem's JSON-RPC layer and nothing above it yet. This page maps what you know to
-its counterpart, and lists what has none.
+This page maps what you know to its counterpart. The names of viem were checked against viem
+2.58. The names of wagmi are from memory: wagmi is not installed in the repository of ethect.
 
-The methods named here are those of ethect's [JSON-RPC layer](/rpc/), imported from
-`@ethect/core/rpc`. The transports and `Address` come from `@ethect/core`.
+## A client becomes a program and its layers
 
-## A client becomes a program and a transport
-
-In viem a client holds the transport, and each action is a method of the client that runs when
-you call it.
+In viem a client holds the transport and the account, and an action runs when you call it.
 
 ```ts
-import { createPublicClient, http } from "viem";
+import { createPublicClient, createWalletClient, erc20Abi, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { mainnet } from "viem/chains";
 
-const client = createPublicClient({ transport: http("http://127.0.0.1:8545") });
+declare const key: `0x${string}`;
+declare const url: string;
 
-const balance = await client.getBalance({
-  address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+const account = privateKeyToAccount(key);
+const reader = createPublicClient({ chain: mainnet, transport: http(url) });
+const wallet = createWalletClient({ account, chain: mainnet, transport: http(url) });
+
+const usdc = { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", abi: erc20Abi } as const;
+const to = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+const balance = await reader.readContract({
+  ...usdc,
+  functionName: "balanceOf",
+  args: [account.address],
 });
+const hash = await wallet.writeContract({
+  ...usdc,
+  functionName: "transfer",
+  args: [to, balance / 2n],
+});
+const receipt = await reader.waitForTransactionReceipt({ hash });
 ```
 
-In ethect the call is a description that needs a transport, and the transport is provided
-where the program runs.
+In ethect a program describes the calls. What it needs is provided where it runs: a node, and
+a signer when it sends.
 
-```ts
-import { Effect } from "effect";
+```ts {6,12,13}
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { erc20Abi } from "viem";
+import { Abi, Address, Signer, Transport, Tx } from "@ethect/core";
+
+const Erc20 = Abi.fromJson(erc20Abi); // the ABI you already have works as it is
 
 const program = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.getBalance(address, "latest");
+  const usdc = Erc20.at(yield* Address.make("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  const me = yield* Signer.address;
+  const balance = yield* usdc.balanceOf(me);
+  return yield* Tx.send(usdc.transfer(to, balance / 2n)); // the receipt
 });
 
-const balance = await program.pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+const Script = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    const key = yield* Config.Redacted("PRIVATE_KEY");
+    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
 | In viem | In ethect |
 | --- | --- |
-| `createPublicClient`, `createWalletClient`, `createTestClient` | no client: one transport serves every namespace |
-| an action takes one object: `getBalance({ address, blockTag })` | a method takes the JSON-RPC params in order: `getBalance(address, "latest")` |
-| `blockNumber`, `blockTag`, `blockHash` options | one [block](/rpc/guides/calling-methods/#naming-a-block) param: a `bigint`, a tag, or a hash object |
-| an address is any `` `0x${string}` `` | an address is validated once with `Address.make` |
+| `createPublicClient`, `createWalletClient` | no client: a [`Transport`](/reference/transport/) layer, and a [`Signer`](/reference/signer/) layer to send |
+| an action runs when you call it | a function returns an `Effect`: a description, run where the program ends |
 | `await` | `yield*` inside `Effect.gen`, and `Effect.runPromise` at the edge |
+| `{ address, abi, functionName, args }` | `Erc20.at(address).balanceOf(owner)`: a [call](/reference/call/), which is a value |
+| a failure is thrown | a failure is a value with a `_tag`, in the type of the program |
+| `chain: mainnet` | the chain is the one of the node. There is no list of chains |
+| an address is any `` `0x${string}` `` | an [`Address`](/reference/primitives/address/) is checked once, and lowercase |
 
-[Effect essentials](/guides/effect-essentials/) covers the last row.
+[Effect essentials](/guides/effect-essentials/) covers `Effect.gen`, `yield*` and layers.
 
-## Transports
+## Contracts
 
-| viem | ethect | Differences |
+| viem | ethect | What differs |
 | --- | --- | --- |
-| `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | No default timeout and no automatic retry. Headers and retries are set on the `HttpClient`. |
-| `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | Reconnects forever by default. |
-| `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer. |
-| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | |
-| `fallback([…])` | none | [Write the wrapper](/guides/custom-transports/#fall-back-to-a-second-endpoint). |
+| `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract: `fn`, `ev`, `err` and `at(address)` |
+| a JSON ABI `as const` | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | The same object works |
+| `getContract` | [`contract.at(address)`](/reference/contract/#at) | It holds no client: it builds calls |
+| `readContract` | `yield* token.balanceOf(owner)` | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
+| `readContract` with `blockNumber`, `account`, `stateOverride` | [`Call.read(call, { block, from, stateOverride })`](/reference/call/read/) | |
+| `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
+| `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Read in the same request, at the same block |
+| `writeContract` | [`Tx.send(token.transfer(to, amount))`](/reference/tx/send/) | It waits for the block and gives the receipt |
+| `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it |
+| `deployContract` | [`Call.make({ data })`](/reference/call/make/) without `to`, given to `Tx.send` | |
+| `encodeFunctionData` | [`Call.encode(call)`](/reference/call/encode/), [`Fn.encodeInput`](/reference/fn/encode-input/) | |
+| `decodeFunctionResult` | [`Fn.decodeOutput`](/reference/fn/decode-output/) | |
+| `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
+| `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is an `UnknownRevert` |
+| `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
 
-viem retries a failed request three times and times out after ten seconds unless told
-otherwise. ethect does neither: add `Effect.retry` and `Effect.timeout` to the calls that
-should have them.
+See [Read and write a contract](/guides/contracts/).
 
-## Reading the chain
+## Transactions
 
-| viem action | ethect method |
+| viem | ethect | What differs |
+| --- | --- | --- |
+| `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
+| `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
+| `sendTransaction({ to, value })` | `Tx.send(Call.make({ to, value }))` | |
+| `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
+| `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`. viem gives a receipt with `status: "reverted"` |
+| its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |
+| `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`transaction`](/reference/tx/submit/#txfields) |
+| `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |
+| `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | |
+| `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | |
+| `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
+| `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
+| `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
+
+See [Send transactions](/guides/transactions/).
+
+## Events
+
+| viem | ethect | What differs |
+| --- | --- | --- |
+| `parseEventLogs` | [`Ev.decode(events, logs)`](/reference/ev/decode/) | One event, an array, or a record that sorts them |
+| `decodeEventLog` | `Ev.decode(event, [log])` | A log that does not match is left out, and nothing throws |
+| `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/) | A range the node refuses is read in pieces |
+| `watchContractEvent`, `watchEvent` | [`Ev.watch`](/reference/ev/watch/) | A `Stream`. `fromBlock` gives the past first, `confirmations` waits for depth |
+| `watchBlocks`, `watchBlockNumber` | [`Block.watch`](/reference/block/) | One per transport, shared by everyone who watches |
+| the `unwatch` function | stop reading the stream | |
+
+Like viem, `Ev.watch` and `Block.watch` poll over HTTP and are pushed over a WebSocket. See
+[Decode and watch events](/guides/events/).
+
+## Wallets and connection
+
+The wagmi names are from memory.
+
+| viem or wagmi | ethect |
 | --- | --- |
-| `getChainId()` | [`Eth.chainId()`](/rpc/eth/chain-id/) |
-| `getBlockNumber()` | [`Eth.blockNumber()`](/rpc/eth/block-number/) |
-| `getBlock({ blockNumber, includeTransactions })` | [`Eth.getBlockByNumber(number, full)`](/rpc/eth/get-block-by-number/) |
-| `getBlock({ blockHash })` | [`Eth.getBlockByHash(hash, full)`](/rpc/eth/get-block-by-hash/) |
-| `getBlockTransactionCount` | [`Eth.getBlockTransactionCountByNumber`](/rpc/eth/block-details/#getblocktransactioncountbynumber), [`ByHash`](/rpc/eth/block-details/#getblocktransactioncountbyhash) |
-| `getBlockReceipts` | [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/) |
-| `getBalance` | [`Eth.getBalance`](/rpc/eth/get-balance/) |
-| `getTransactionCount` | [`Eth.getTransactionCount`](/rpc/eth/get-transaction-count/) |
-| `getCode` | [`Eth.getCode`](/rpc/eth/get-code/) |
-| `getStorageAt` | [`Eth.getStorageAt`](/rpc/eth/get-storage-at/) |
-| `getStorageValues` | [`Eth.getStorageValues`](/rpc/eth/get-storage-values/) |
-| `getProof` | [`Eth.getProof`](/rpc/eth/get-proof/) |
-| `getTransaction({ hash })` | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) |
-| `getTransaction` by block and index, or sender and nonce | the [other lookups](/rpc/eth/transaction-lookups/) |
-| `getTransactionReceipt` | [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
-| `getGasPrice`, `getBlobBaseFee` | [`Eth.gasPrice`](/rpc/eth/fees/#gasprice), [`Eth.blobBaseFee`](/rpc/eth/fees/#blobbasefee) |
-| `getFeeHistory` | [`Eth.feeHistory`](/rpc/eth/fee-history/) |
-| `estimateGas` | [`Eth.estimateGas`](/rpc/eth/estimate-gas/) |
-| `call` | [`Eth.call`](/rpc/eth/call/) |
-| `createAccessList` | [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
-| `simulateBlocks` | [`Eth.simulateV1`](/rpc/eth/simulate-v1/) |
-| `getLogs` | [`Eth.getLogs`](/rpc/eth/get-logs/) |
-| `createEventFilter`, `getFilterChanges`, `uninstallFilter` | the [filter methods](/rpc/eth/filters/) |
+| wagmi `createConfig({ chains, transports, connectors })` | layers: [`Transport.chains`](/reference/transport/chains/), [`Wallets.browser`](/reference/wallets/), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/) |
+| wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
+| wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
+| wagmi `useAccount`, `watchAccount` | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
+| wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
+| wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
+| wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
+| wagmi `cookieToInitialState` | [`Connection.fromJson`](/reference/connection/json/#fromjson), given to `Connection.layer({ initial })` |
+| viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
+| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it |
+| wagmi `useReadContract`, `useWriteContract` and the other hooks | none: there is no React package. A stream becomes state in a few lines |
 
-Three differences hold for all of them:
-
-- **Not found is `null`.** viem throws `BlockNotFoundError` or `TransactionNotFoundError`.
-  ethect returns `null`, as the node does.
-- **No prepared defaults.** viem's `estimateGas` fills a request in first, and its `getBalance`
-  can go through multicall. An ethect method sends exactly its JSON-RPC call.
-- **No decoding beyond the wire types.** `getLogs` returns logs with hex topics and data, not
-  decoded events.
-
-## Watching
+## Units, names and values
 
 | viem | ethect |
 | --- | --- |
-| `watchBlocks`, `watchBlockNumber` | [`Eth.subscribe.newHeads()`](/rpc/eth/subscribe/new-heads/) |
-| `watchEvent`, `watchContractEvent` | [`Eth.subscribe.logs(filter)`](/rpc/eth/subscribe/logs/) |
-| `watchPendingTransactions` | [`Eth.subscribe.newPendingTransactions()`](/rpc/eth/subscribe/new-pending-transactions/) |
-| `unwatch()` | end the stream |
+| `formatUnits(1500000n, 6)`, `formatEther` | `BigDecimal.format(BigDecimal.make(1_500_000n, 6))`, from `effect` |
+| `parseUnits("1.5", 6)`, `parseEther` | `BigDecimal.scale(amount, 6).value`, after `BigDecimal.fromString("1.5")` |
+| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/), from `@ethect/core/ens` |
+| `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) |
+| `getAddress`, `isAddress` | [`Address.checksum`](/reference/primitives/address/#checksum), [`Address.isAddress`](/reference/primitives/address/#isaddress) |
+| `keccak256` | [`Hash.keccak256`](/reference/primitives/hash/#keccak256) |
 
-viem's watchers poll when the transport cannot push. ethect's subscriptions need a transport
-that can: over HTTP, [poll on a schedule](/rpc/guides/subscriptions/#polling-over-http).
-
-## Wallets
-
-| viem action | ethect method |
-| --- | --- |
-| `requestAddresses` | [`Wallet.requestAccounts`](/rpc/wallet/request-accounts/) |
-| `getAddresses` | [`Eth.accounts`](/rpc/eth/accounts/) |
-| `switchChain`, `addChain` | [`Wallet.switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/), [`Wallet.addEthereumChain`](/rpc/wallet/add-ethereum-chain/) |
-| `watchAsset` | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/) |
-| `getPermissions`, `requestPermissions` | the [permission methods](/rpc/wallet/permissions/) |
-| `sendTransaction` through a wallet | [`Eth.sendTransaction`](/rpc/eth/send-transaction/) |
-| `signMessage` through a wallet | [`Wallet.personalSign`](/rpc/wallet/personal-sign/), with the message as hex |
-| `signTypedData` through a wallet | [`Eth.signTypedDataV4`](/rpc/eth/sign-typed-data-v4/), with the typed data as JSON text |
-| `sendCalls`, `getCallsStatus`, `getCapabilities` | [`Wallet.sendCalls`](/rpc/wallet/send-calls/), [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus), [`Wallet.getCapabilities`](/rpc/wallet/get-capabilities/) |
-
-viem's wallet actions also work with a local account. ethect has no local accounts: every
-signature comes from the wallet or the node.
-
-## Test nodes
-
-viem's test client picks a method prefix from its `mode`. ethect has the namespaces
-themselves, and anvil is the test node they are written for and tested against.
-
-| viem test action | ethect method |
-| --- | --- |
-| `setBalance`, `setCode`, `setNonce`, `setStorageAt` | [`Anvil.setBalance`](/rpc/anvil/state/#setbalance) and the other [state methods](/rpc/anvil/state/) |
-| `impersonateAccount`, `stopImpersonatingAccount` | [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount) |
-| `mine`, `setAutomine`, `setIntervalMining` | the [mining methods](/rpc/anvil/mining/) |
-| `increaseTime`, `setNextBlockTimestamp` | the [time methods](/rpc/anvil/time/) |
-| `snapshot`, `revert`, `dumpState`, `loadState` | the [history methods](/rpc/anvil/history/) |
-| `reset` | [`Anvil.reset`](/rpc/anvil/fork/#reset) |
-| `getTxpoolContent`, `getTxpoolStatus`, `inspectTxpool` | [`Txpool`](/rpc/txpool/) |
-
-To start a node for a test, see [`AnvilNode`](/guides/testing/).
+- **There are no unit helpers.** [Amounts and decimals](/guides/amounts/) shows both
+  directions, and two traps.
+- **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
+- **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and
+  nonces are `number`. A receipt has `status: "success"`, a transaction `type: "eip1559"`.
+- **An ethect address is accepted wherever viem wants a `` `0x${string}` ``.** The other way,
+  pass a viem address through `Address.make`.
 
 ## Errors
 
@@ -162,90 +183,93 @@ import { BaseError, ContractFunctionRevertedError } from "viem";
 const describe = (error: unknown) => {
   if (!(error instanceof BaseError)) return "unknown";
   const revert = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
-  return revert === null ? error.shortMessage : "reverted";
+  return revert instanceof ContractFunctionRevertedError ? revert.data?.errorName : error.shortMessage;
 };
 ```
 
-ethect fails with a value, and you match its tag and its reason.
+ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
 
-```ts
+```ts {13-15}
 import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Abi, type Address } from "@ethect/core";
 
-const outcome = (to: Address.Address) =>
-  Eth.call({ to }, "latest").pipe(
-    Effect.catchReason("RpcError", "ExecutionReverted", () =>
-      Effect.succeed("reverted"),
-    ),
-    Effect.catchTag("RpcError", (error) => Effect.succeed(error.message)),
-  );
+const Nft = Abi.parse([
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "error ERC721NonexistentToken(uint256 tokenId)",
+]);
+
+const owner = (nft: Address.Address, tokenId: bigint) =>
+  Nft.at(nft)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.catchTag("ERC721NonexistentToken", (error) => Effect.succeed(`no token ${error.tokenId}`)),
+      Effect.catchTag("TransportError", () => Effect.succeed("no answer from the node")),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    );
 ```
 
 | viem | ethect |
 | --- | --- |
+| `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields. `TxReverted` with a `reason` in a send |
+| `UserRejectedRequestError` | [`Rejected`](/reference/signer/) |
 | `RpcRequestError`, and a class per code | [`RpcError`](/reference/errors/rpc-error/), with a `reason` per code |
 | `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
-| `UserRejectedRequestError` | `RpcError` with the reason `UserRejectedRequest` |
-| a decoded revert reason | `reason.data`, as hex |
+| `BlockNotFoundError`, `TransactionNotFoundError` | not an error: `null` |
 
-## Values
+[Errors](/guides/errors/) has every failure of the library in one table.
 
-| | viem | ethect |
+## Transports
+
+| viem | ethect | What differs |
 | --- | --- | --- |
-| Wei, gas, block numbers | `bigint` | `bigint` |
-| Chain ids, nonces, indexes | `number` | `number` |
-| Transaction `type` | `"legacy"`, `"eip1559"`, … | the same names |
-| Receipt `status` | `"success"`, `"reverted"` | the same names |
-| An address | a `` `0x${string}` `` | [`Address.Address`](/reference/primitives/address/): lowercase and branded |
-| Request calldata | `data` | `data` |
+| `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | No timeout and no retry by default. viem times out after 10 seconds and retries |
+| `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
+| `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |
+| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | |
+| a client per chain | [`Transport.chains({ 1: …, 8453: … })`](/reference/transport/chains/) | A part of the program says its chain with `Transport.on(8453)` |
+| `fallback([…])` | none | [Write the wrapper](/guides/custom-transports/#fall-back-to-a-second-endpoint) |
 
-An ethect address is accepted wherever viem wants a `` `0x${string}` ``. The other way, pass a
-viem address through `Address.make`.
+## Plain JSON-RPC
 
-## Using viem's ABI coding with ethect
+An action of viem that is one request has a method in the [JSON-RPC layer](/rpc/), imported
+from `@ethect/core/rpc`. A method takes the params of the request in order, and sends exactly
+that request.
 
-ethect has no ABI layer yet, and viem's is a set of pure functions. They work together: encode
-with viem, call with ethect, decode with viem.
+| viem action | ethect method |
+| --- | --- |
+| `getChainId`, `getBlockNumber` | [`Eth.chainId`](/rpc/eth/chain-id/), [`Eth.blockNumber`](/rpc/eth/block-number/) |
+| `getBlock` | [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/), [`Eth.getBlockByHash`](/rpc/eth/get-block-by-hash/) |
+| `getBalance`, `getTransactionCount`, `getCode` | [`Eth.getBalance`](/rpc/eth/get-balance/), [`Eth.getTransactionCount`](/rpc/eth/get-transaction-count/), [`Eth.getCode`](/rpc/eth/get-code/) |
+| `getStorageAt`, `getProof` | [`Eth.getStorageAt`](/rpc/eth/get-storage-at/), [`Eth.getProof`](/rpc/eth/get-proof/) |
+| `getTransaction`, `getTransactionReceipt` | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/), [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
+| `call`, `estimateGas`, `createAccessList` | [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
+| `simulateBlocks` | [`Eth.simulateV1`](/rpc/eth/simulate-v1/) |
+| `getGasPrice`, `getFeeHistory` | [`Eth.gasPrice`](/rpc/eth/fees/#gasprice), [`Eth.feeHistory`](/rpc/eth/fee-history/) |
+| `getLogs`, `createEventFilter`, `getFilterChanges` | [`Eth.getLogs`](/rpc/eth/get-logs/), the [filter methods](/rpc/eth/filters/) |
+| `sendRawTransaction` | [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) |
+| `watchPendingTransactions` | [`Eth.subscribe.newPendingTransactions`](/rpc/eth/subscribe/new-pending-transactions/) |
+| `watchAsset`, `getPermissions`, `requestPermissions` | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/), the [permission methods](/rpc/wallet/permissions/) |
+| the test actions: `setBalance`, `mine`, `impersonateAccount`, `snapshot`… | the [`Anvil`](/rpc/anvil/) namespace |
 
-```ts {9-11}
-import { Effect } from "effect";
-import { decodeFunctionResult, encodeFunctionData, erc20Abi } from "viem";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const balanceOf = (token: Address.Address, owner: Address.Address) =>
-  Effect.gen(function* () {
-    const read = { abi: erc20Abi, functionName: "balanceOf" } as const;
-    const data = encodeFunctionData({ ...read, args: [owner] });
-    const returned = yield* Eth.call({ to: token, data }, "latest");
-    return decodeFunctionResult({ ...read, data: returned });
-  });
-// Effect<bigint, …>
-```
-
-`decodeFunctionResult` throws when the data does not match the ABI. Wrap it in `Effect.try` to
-keep that failure a value.
+- **Not found is `null`.** viem throws `BlockNotFoundError` or `TransactionNotFoundError`.
+- **No prepared defaults.** `Eth.estimateGas` sends what you give it, and fills nothing in.
+- **To start a node for a test**, see [`AnvilNode`](/guides/testing/).
 
 ## What has no counterpart yet
 
-| viem | Status in ethect |
+| viem or wagmi | Status in ethect |
 | --- | --- |
-| `readContract`, `writeContract`, `simulateContract`, `multicall`, `getContract` | none: [`Eth.call`](/rpc/eth/call/) with hex |
-| `encodeFunctionData`, `decodeEventLog` and the other ABI utilities | none |
-| `privateKeyToAccount`, `mnemonicToAccount`, local signing | none |
-| `prepareTransactionRequest`, `serializeTransaction`, `parseTransaction` | none: [`Eth.fillTransaction`](/rpc/eth/fill-transaction/) asks the node |
-| `waitForTransactionReceipt`, `getTransactionConfirmations` | none: poll [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
-| `estimateFeesPerGas`, `estimateMaxPriorityFeePerGas` | the raw [fee methods](/rpc/eth/fees/) |
-| `parseEther`, `formatUnits` | none: `bigint` arithmetic |
-| `viem/chains` | none: you give the URL |
-| ENS, SIWE, `verifyMessage` | none |
+| `fallback`, and the retries of a transport | none: `Effect.retry` on a call, or [a wrapper you write](/guides/custom-transports/) |
+| `viem/chains` | none: a [`Chain`](/reference/chain/) is data you write, and you give the URL |
+| `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
+| blob and EIP-7702 transactions signed with a key | none: `TxUnsupported`, with the reason `"signing"` |
+| `verifyMessage`, `recoverMessageAddress`, SIWE | none |
 | account abstraction, OP Stack and ZKsync extensions | none |
+| wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps
 
 - [Quick start](/getting-started/quick-start/): a first program.
+- [Read and write a contract](/guides/contracts/): the first guide.
 - [Effect essentials](/guides/effect-essentials/): the ideas behind `yield*` and `provide`.
-- [Calling methods](/rpc/guides/calling-methods/), in the JSON-RPC layer: params, blocks and
-  results.
-- [Why ethect](/getting-started/why-ethect/): what the library covers today.
+- [How it works](/concepts/how-it-works/): the two services, and who is asked what.

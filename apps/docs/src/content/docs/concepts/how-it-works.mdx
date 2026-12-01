@@ -1,24 +1,122 @@
 ---
 title: How it works
-description: Every call ethect makes is a JSON-RPC method sent through a transport. A method is a definition, a transport is a service, and a schema sits on each side of every call.
+description: Two services do the work. Transport is the node and Signer is the wallet. Who is asked what, and how a function of a contract becomes a JSON-RPC request.
 ---
 
-Every call ethect makes is a JSON-RPC method sent through a transport. Three pieces do that:
-a method is a definition, a transport is a service, and a schema sits on each side of every
-call. Knowing them explains everything else the library does.
+ethect has two services. `Transport` is the node: it reads, simulates, and says what is in a
+block. `Signer` is the wallet: it holds accounts and makes them sign. Every function of the
+library asks one of them or both, and its type says which.
 
-| Piece | Lives in | Imported from |
+```ts {10,12}
+import { Abi, Tx, type Address } from "@ethect/core";
+
+const Erc20 = Abi.parse([
+  "function balanceOf(address owner) view returns (uint256)",
+  "function transfer(address to, uint256 amount) returns (bool)",
+]);
+
+const both = (token: Address.Address, user: Address.Address) => ({
+  // Effect<bigint, …, Transport>: a read asks the node
+  balance: Erc20.at(token).balanceOf(user),
+  // Effect<Receipt, …, Signer | Transport>: a send asks the wallet, then the node
+  sent: Tx.send(Erc20.at(token).transfer(user, 1n)),
+});
+```
+
+The third type of an `Effect` is what it needs. A program runs once everything it needs is
+provided, and does not compile before.
+
+## The two services
+
+Each service is provided by a `Layer`, once, where the program runs.
+
+| Service | Is | Provided by |
 | --- | --- | --- |
-| the method definitions and the wire types | the [JSON-RPC layer](/rpc/) | `@ethect/core/rpc` |
-| the transports, the errors, the primitives | the base | `@ethect/core` |
+| [`Transport`](/reference/transport/) | a node | `Transport.http`, `Transport.webSocket`, `Transport.ipc`, `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/) |
+| [`Signer`](/reference/signer/) | what signs | `Signer.privateKey` and `Signer.fromSign` for a key, `Signer.wallet` and `Signer.connected` for a wallet |
 
-The higher-level APIs, when they are written, will be built from the same pieces. Today a
-program calls the definitions directly.
+```ts {6,9,18}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 
-## A method is a definition
+// Reads only: a program that sends does not compile against it.
+const ReadOnly = Transport.http("https://ethereum-rpc.publicnode.com");
 
-A method is a value: a wire name and two schemas. It is also a function, so you call it
-directly.
+// A script: a key and a node, both read from the environment as secrets.
+const Script = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    const key = yield* Config.Redacted("PRIVATE_KEY");
+    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+// A page in a browser, read from the bottom up.
+const App = Signer.connected().pipe( // 4. signs with the connected wallet
+  Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
+  Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
+  Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")), // 1. the node
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+- **The chain is the transport's.** A read goes to the node of its transport, and a
+  transaction is for the chain of that node. Nothing else names a chain.
+- **A program never names a node or a wallet.** The same program runs with a key in a script,
+  with a wallet in a browser, and with [`TestSigner`](/reference/testing/test-signer/) in a
+  test.
+- **A wallet is not where you read from.** In a browser, reads go to your node, and the wallet
+  is asked only for what a wallet alone can do.
+
+## Who is asked what
+
+No function chooses between the node and the wallet. Each need has one home.
+
+| Need | Asked to | With |
+| --- | --- | --- |
+| Reads, simulations, logs, blocks | `Transport` | `eth_call`, `eth_getLogs`, `eth_subscribe` |
+| Accounts, and what the wallet can batch | `Signer` | `eth_accounts`, `wallet_getCapabilities` |
+| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls |
+| Signing, with a key | `Signer`, in the process | no request |
+| Nonce, fees and gas for a key | `Transport` | `eth_getTransactionCount`, `eth_maxPriorityFeePerGas`, `eth_estimateGas` |
+| Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |
+| Where a transaction hash stands | `Transport` | `eth_getTransactionReceipt`, at each new block |
+| Where a wallet batch stands | `Signer` | `wallet_getCallsStatus` |
+| The same chain on both | both | `eth_chainId`, asked once each and compared before a signature |
+
+What [`Tx.submit`](/reference/tx/submit/) returns decides where [`Tx.wait`](/reference/tx/wait/)
+asks. Transaction hashes are known to any node, so your node is asked. The id of a wallet
+batch is known to that wallet only, so the wallet is asked.
+
+A key has no node of its own. `Signer.privateKey` uses the `Transport` of whoever calls it:
+the nonce is read and the receipt awaited on the same node, and one key works on several
+chains.
+
+## From a function to a request
+
+Three layers sit on top of each other, and each is usable alone.
+
+| Layer | You write | It is |
+| --- | --- | --- |
+| The main APIs | `token.balanceOf(user)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
+| The [JSON-RPC layer](/rpc/) | `Eth.call({ to, data }, "latest")` | one typed function per method. From `@ethect/core/rpc` |
+| The transport | `transport.request("eth_call", […])` | one function that sends, and returns what the node answered |
+
+A read goes down through all three:
+
+```text
+token.balanceOf(user)
+  encode        the selector of balanceOf, then the address              no request
+  Call.Reader   merges the reads issued together into one multicall
+  Eth.call      params through a schema: a block number becomes hex      no request
+  Transport     { "jsonrpc": "2.0", "id": 0, "method": "eth_call", "params": [ … ] }
+  Eth.call      the result through a schema: it is hex, or the call fails
+  decode        the bytes as a uint256, or the revert as a typed error   no request
+```
+
+What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a
+value: a wire name and two schemas.
 
 ```ts
 import { Eth } from "@ethect/core/rpc";
@@ -28,113 +126,29 @@ Eth.getBalance.params; // schema: [address, block?]
 Eth.getBalance.result; // schema: a hex quantity, decoded to bigint
 ```
 
-The whole `Eth` namespace is a list of such definitions, one line each. There is no client
-object that holds them, and no method knows about HTTP or WebSocket.
+The same schema runs both ways, so a test can answer in place of a node with typed values: see
+[`MockProvider`](/reference/testing/mock-provider/). A definition is a pure value, so a
+bundler drops the ones a program does not call: see
+[bundle size](/getting-started/installation/#bundle-size).
 
-## A call has three steps
+## The parts you can replace
 
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+Five decisions have a default and one place to change it. Each is a service with a default
+value: a program provides one only to replace it.
 
-const balance = Effect.gen(function* () {
-  const address = yield* Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-  return yield* Eth.getBalance(address, 255n);
-});
-```
-
-| Step | What happens | Can fail with |
+| Part | Decides | Default |
 | --- | --- | --- |
-| 1. Encode | the arguments go through the `params` schema: `255n` becomes `"0xff"` | `CodecError` on the params. Nothing is sent. |
-| 2. Request | the transport sends the wire name and the encoded params, and returns the raw `result` | `RpcError`, `TransportError` |
-| 3. Decode | the `result` goes through the `result` schema: `"0x21e19e0c9bab2400000"` becomes a `bigint` | `CodecError` on the result |
-
-What travels is plain JSON-RPC 2.0, with nothing added:
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 0,
-  "method": "eth_getBalance",
-  "params": ["0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "0xff"]
-}
-```
-
-## A transport is a service
-
-Step 2 is a call to a service named `Transport`, which has one function.
-
-```ts
-import type { Effect } from "effect";
-import type { Transport } from "@ethect/core";
-
-type Request = (
-  method: string,
-  params: Transport.Params,
-) => Effect.Effect<unknown, Transport.Error>;
-```
-
-A method requires that service, and a transport is a `Layer` that provides it. That is the
-whole link between the two: the type of `Eth.getBalance(…)` says it needs a `Transport`, and
-`Effect.provide(Transport.http(url))` gives it one.
-
-| Because a method only needs the service | You can |
-| --- | --- |
-| it does not depend on a transport | run one program over HTTP, a socket or a wallet |
-| the service is one function | [write a transport](/guides/custom-transports/) in a few lines |
-| a test can provide another | run the program against [`MockProvider`](/reference/testing/mock-provider/) |
-
-Subscriptions use a second service, `Subscriptions`, which only the transports that can push
-provide. A program that subscribes asks for it in its type, so providing HTTP alone to it does
-not compile.
-
-## Schemas on both sides
-
-The same schema decodes what comes in and encodes what goes out, and one definition is used in
-both directions.
-
-```ts {7-9}
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-import { MockProvider } from "@ethect/core/testing";
-
-// A mock runs the schemas the other way round:
-// it decodes the params and encodes the result.
-const handler = MockProvider.handler(Eth.getBalance, (address, block) =>
-  Effect.succeed(7n),
-);
-```
-
-| What the schemas give | Where it shows |
-| --- | --- |
-| native types in your code | `bigint` and `number`, never hex strings for numbers |
-| a checked boundary | a node that answers in another shape is a `CodecError`, not a wrong value later |
-| typed mocks | a handler receives decoded arguments and returns a decoded result |
-| tolerance | fields a chain adds are dropped, fields a client omits are optional |
-
-See [Values on the wire](/rpc/guides/values/) for the conventions.
+| [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls |
+| [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
+| [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
+| [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |
+| [`Block.Interval`](/reference/block/#interval) | how often a transport that cannot push is asked | the pace of the blocks |
 
 ## Errors are part of the result
 
-Each step fails with a value, never an exception, and the three kinds stay apart: the node said
-no (`RpcError`), nobody answered (`TransportError`), or the data is not what was promised
-(`CodecError`). A program's type lists the ones it has not handled.
-
-See [Errors](/guides/errors/).
-
-## Definitions shake out of a bundle
-
-Because a definition is a pure value, a bundler can drop the ones a program does not call.
-Naming a namespace does not keep it whole.
-
-```ts
-// with Rolldown, a program that calls Eth.getBalance bundles that one definition
-import { Eth } from "@ethect/core/rpc";
-```
-
-The sizes, and what esbuild does instead, are on the
-[Installation](/getting-started/installation/#bundle-size) page.
+Each step fails with a value, never an exception. A contract that reverts, a user who
+refuses, a node that does not answer: each has its own tag, and the type of a program lists
+the ones it has not handled. See [Errors](/guides/errors/).
 
 ## Why its own JSON-RPC layer
 
@@ -153,9 +167,9 @@ connections, `Schema` for the boundary, `Stream` for subscriptions, `Layer` for 
 
 ## Next steps
 
+- [Read and write a contract](/guides/contracts/): the two services at work.
+- [Send transactions](/guides/transactions/): every request of a send, in order.
 - [The JSON-RPC layer](/rpc/): the definitions, by namespace.
-- [Values on the wire](/rpc/guides/values/): how each kind of value is typed.
 - [Connection lifecycle](/concepts/connection-lifecycle/): what a socket transport does over
   time.
-- [`Method`](/rpc/method/): the definition type and its three constructors.
-- [`Transport`](/reference/transport/): the two services.
+- [`Transport`](/reference/transport/) and [`Signer`](/reference/signer/): the two services.
