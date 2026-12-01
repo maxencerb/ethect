@@ -3,6 +3,8 @@ title: Ev.pages
 description: Past then live events, one range of blocks at a time. Each page says where it ends, so an indexer can stop and start again.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Past then live events, one range of blocks at a time. Each page says where it ends, so an
 indexer can stop and start again without missing or repeating an event.
 
@@ -243,19 +245,25 @@ A failure ends the stream. Start again from your cursor.
 One service is asked: the `Transport`. The blocks come from
 [`Block.watch`](/reference/block/#under-the-hood), which every watcher of a transport shares.
 
-```text
-Ev.pages(events, { fromBlock, confirmations })
-
-cursor = fromBlock
-on every head of Block.watch
-  target = head.number - confirmations
-  while cursor <= target
-    one block     eth_getLogs({ address, topics, blockHash })
-    several       eth_getLogs({ address, topics, fromBlock: cursor, toBlock: end })
-                  eth_getBlockByNumber(end, false)          its hash, when the stream of blocks did not give it
-    emit { fromBlock: cursor, toBlock: end, hash, events }
-    cursor = end + 1
-```
+<Requests>
+  <Phase when="`Ev.pages(events, { fromBlock, confirmations })`">
+    <Request to="program">`cursor = fromBlock`</Request>
+  </Phase>
+  <Phase when="on every head of `Block.watch`">
+    <Request to="program">`target = head.number - confirmations`</Request>
+    <Case when="while `cursor <= target`">
+      <Case when="one block">
+        <Request to="node" method="eth_getLogs({ address, topics, blockHash })" />
+      </Case>
+      <Case when="several">
+        <Request to="node" method="eth_getLogs({ address, topics, fromBlock: cursor, toBlock: end })" />
+        <Request to="node" method="eth_getBlockByNumber(end, false)">its hash, when the stream of blocks did not give it</Request>
+      </Case>
+      <Request to="program">emits `{ fromBlock: cursor, toBlock: end, hash, events }`</Request>
+      <Request to="program">`cursor = end + 1`</Request>
+    </Case>
+  </Phase>
+</Requests>
 
 | The head | What the pages do |
 | --- | --- |

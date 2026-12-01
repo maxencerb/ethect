@@ -3,6 +3,8 @@ title: Signer.Nonces
 description: How a local signer hands out nonces, and how many transactions of an account may be on their way at once.
 ---
 
+import { NonceLock, Phase, Request, Requests } from '~/components/docs';
+
 How a local signer hands out nonces, and how many transactions of an account may be on their
 way at once.
 
@@ -81,11 +83,7 @@ Any other answer is a refusal: the nonce is given back.
 One transaction of an account is signed and sent at a time. The lock is held while a
 transaction is signed and handed to the node, and not while it is mined.
 
-```text
-A  lock ── nonce 7 ── sent ── unlock ─────────────────────────── waits for its receipt
-B  waits ──────────────────── lock ── nonce 8 ── sent ── unlock ─ waits for its receipt
-C  waits ─────────────────────────────────────────────── lock ── nonce 9 ── sent ── …
-```
+<NonceLock />
 
 - All three are pending together. Only the sending is one at a time.
 - If B left before A was accepted and A was then refused, B would wait behind a nonce nobody
@@ -208,27 +206,25 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   and twice both fees replace it. Nothing, sent to yourself, cancels it.
   [How nonces are managed](/guides/nonces/) has both.
 
-```ts {14-21}
+```ts {12-18}
 import { type Call, Tx } from "@ethect/core";
 
-/** What a transaction was sent with: enough to send another one in its place. */
-interface Sent {
-  readonly nonce: number;
-  readonly gas: bigint;
-  readonly maxFeePerGas: bigint;
-  readonly maxPriorityFeePerGas: bigint;
-}
+const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
-/** Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. */
-const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
+/**
+ * Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. `sent`
+ * is what the transaction went out with: `Tx.submit` gave it, in the `fields` of its pending.
+ */
+const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
   Tx.submit(call, {
     transaction: {
-      nonce: sent.nonce,
-      // its gas too: a node may measure the call on top of the transaction it replaces
-      gas: sent.gas,
+      // its nonce, and its gas too: a node may measure the call on top of the transaction it
+      // replaces
+      ...sent,
       // most nodes replace a transaction only when both fees are at least a tenth higher
-      maxFeePerGas: sent.maxFeePerGas * 2n,
-      maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
+      maxFeePerGas: twice(sent.maxFeePerGas),
+      maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
+      gasPrice: twice(sent.gasPrice), // a transaction priced the old way has this one alone
     },
   });
 ```
@@ -244,20 +240,21 @@ const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
 
 Only the `Transport` in context is asked.
 
-```text
-use(account, chainId, send), the first time for this transport, chain and account
-  eth_getTransactionCount(account, "pending")    where the account stands
-  send(nonce)
-
-use(account, chainId, send), every other time
-  send(nonce)                                    nothing is asked: the counter is the truth
-
-after "nonce too low"
-  eth_getTransactionByHash(hash)                 is it our own, mined? Then it succeeded
-  eth_getTransactionCount(account, "pending")    the count again
-  send(nonce)                                    once more
-
-pipelined, a hole nothing came to take
-  eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas     the fees
-  eth_sendRawTransaction(an empty transaction to self)         through Tx.Broadcast
-```
+<Requests>
+  <Phase when="`use(account, chainId, send)`, the first time for this transport, chain and account">
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>where the account stands</Request>
+    <Request to="program" method="send(nonce)" />
+  </Phase>
+  <Phase when="`use(account, chainId, send)`, every other time">
+    <Request to="program" method="send(nonce)">nothing is asked: the counter is the truth</Request>
+  </Phase>
+  <Phase when='after "nonce too low"'>
+    <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again</Request>
+    <Request to="program" method="send(nonce)">once more</Request>
+  </Phase>
+  <Phase when="pipelined, a hole nothing came to take">
+    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+    <Request to="node" method="eth_sendRawTransaction(an empty transaction to self)">through `Tx.Broadcast`</Request>
+  </Phase>
+</Requests>

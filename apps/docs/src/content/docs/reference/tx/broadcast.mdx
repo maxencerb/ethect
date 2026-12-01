@@ -3,6 +3,8 @@ title: Tx.Broadcast
 description: How the bytes a local signer signed reach the network. The default is eth_sendRawTransaction on the transport, and one function replaces it.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 How the bytes a local signer signed reach the network. The default is `eth_sendRawTransaction`
 on the transport, and one function replaces it.
 
@@ -114,6 +116,6 @@ The signer that sends fails with a [`Transport.Error`](/reference/transport/#typ
 
 The default, on the `Transport` in context:
 
-```text
-eth_sendRawTransaction(raw)        → the hash of the transaction
-```
+<Requests>
+  <Request to="node" method="eth_sendRawTransaction(raw)" gives="the hash of the transaction" />
+</Requests>

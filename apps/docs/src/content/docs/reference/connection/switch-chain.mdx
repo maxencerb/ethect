@@ -3,6 +3,8 @@ title: Connection.switchChain
 description: Asks the connected wallet to change chain. Given a Chain, a wallet that does not know the chain is offered to add it.
 ---
 
+import { Case, Request, Requests } from '~/components/docs';
+
 Asks the connected wallet to change chain. Given a [`Chain`](/reference/chain/), a wallet that
 does not know the chain is offered to add it.
 
@@ -105,13 +107,14 @@ enough for a wallet to add it.
 
 Only the wallet is asked.
 
-```text
-wallet_switchEthereumChain({ chainId })
-  4902, and a Chain was given   → wallet_addEthereumChain({ chainId, chainName, nativeCurrency,
-                                    rpcUrls, blockExplorerUrls }), then
-                                  wallet_switchEthereumChain({ chainId }) again
-  4902, and only an id          → SignerError "UnknownChain"
-  4001                          → Rejected
-eth_chainId                     where the wallet is now: the state has it
-  another chain than asked      → SignerError "ChainMismatch"
-```
+<Requests>
+  <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
+  <Case when="4902, and a `Chain` was given">
+    <Request to="wallet" method="wallet_addEthereumChain({ chainId, chainName, nativeCurrency, rpcUrls, blockExplorerUrls })" />
+    <Request to="wallet" method="wallet_switchEthereumChain({ chainId })">again</Request>
+  </Case>
+  <Case when="4902, and only an id" fails='`SignerError` `"UnknownChain"`' />
+  <Case when="4001" fails="`Rejected`" />
+  <Request to="wallet" method="eth_chainId">where the wallet is now: the state has it</Request>
+  <Case when="another chain than asked" fails='`SignerError` `"ChainMismatch"`' />
+</Requests>

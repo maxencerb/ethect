@@ -3,6 +3,8 @@ title: Ens.name
 description: The primary name of an address, only if it resolves back to that address.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 The primary name of an address, only if it resolves back to that address.
 
 ## Usage
@@ -109,20 +111,17 @@ type a resolver knows the chain by: `60` for Ethereum, `0x80000000 + chainId` fo
 The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 [`Call.Reader`](/reference/call/reader/).
 
-```text
-Ens.name(address)
-
-1. Call.Reader   eth_call({ to: UniversalResolver, data }, "latest")
-                 data: reverseWithGateways(address, 60, ["x-batch-gateway:true"])
-                 60 is Ethereum's coin type: another chain's is 0x80000000 + chainId
-                 the contract reads the primary name, resolves it, and compares
-2. decode        (string name, address resolver, address reverseResolver)   no request
-3. normalise     the name is kept when it is its own normal form            no request
-
-A name kept on another chain: step 1 reverts with OffchainLookup
-1a. HttpClient   GET or POST to the gateway the resolver names
-1b. Call.Reader  eth_call({ to: UniversalResolver, data: the call back }, "latest")
-```
+<Requests>
+  <Phase when="`Ens.name(address)`">
+    <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data }, "latest")'>data: `reverseWithGateways(address, 60, ["x-batch-gateway:true"])`. 60 is Ethereum's coin type: another chain's is `0x80000000 + chainId`. The contract reads the primary name, resolves it, and compares</Request>
+    <Request to="program" label="decode">`(string name, address resolver, address reverseResolver)`. No request</Request>
+    <Request to="program" label="normalise">the name is kept when it is its own normal form. No request</Request>
+  </Phase>
+  <Phase when="a name kept on another chain: the `eth_call` reverts with `OffchainLookup`">
+    <Request to="other" label="HttpClient" method="GET or POST">to the gateway the resolver names</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data: the call back }, "latest")' />
+  </Phase>
+</Requests>
 
 This is the `eth_call` viem's `getEnsName` sends for the same address. See
 [offchain names](/reference/ens/#offchain-names) for what a gateway is sent.

@@ -3,6 +3,8 @@ title: Blocks (Block)
 description: New blocks, as one stream per transport that everyone who watches shares.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 New blocks, as one stream per transport that everyone who watches shares. A block is pushed
 when the transport can push, and polled otherwise: the line you write is the same. This module
 is the one of `@ethect/core`: the shape of a block on the wire is
@@ -143,32 +145,30 @@ making when the connection went: the stream waits, then reads what it missed. Se
 
 The `Transport` is asked, and its `Subscriptions` when the transport has one.
 
-```text
-The transport pushes: WebSocket, IPC, a provider that serves eth_subscribe
-  eth_subscribe("newHeads")                 once per connection, for all who watch
-  eth_getBlockByNumber("latest", false)     when the node has answered eth_subscribe:
-                                            on the first connection, and on each one after
-
-It does not, or the node refuses eth_subscribe
-  eth_getBlockByNumber("latest", false)     at once, then at every interval
-
-The head is more than one block ahead, and 256 at most
-  eth_getBlockByNumber(n, false)            the blocks in between, 16 at a time, together
-
-The head is more than 256 blocks ahead
-  nothing                                   the head is given alone: the stream starts over
-
-The head does not follow the last block given: a reorg
-  eth_getBlockByHash(parentHash, false)     its parents, back to a block that was given,
-                                            and no further back than 256 blocks
-
-The head is below every block remembered
-  eth_getBlockByNumber(oldest, false)       the oldest block remembered. Still there: the
-                                            head is an older block, and nothing new
-
-The last watcher stops
-  eth_unsubscribe(id)
-```
+<Requests>
+  <Phase when="the transport pushes: WebSocket, IPC, a provider that serves `eth_subscribe`">
+    <Request to="node" method='eth_subscribe("newHeads")'>once per connection, for all who watch</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest", false)'>when the node has answered `eth_subscribe`: on the first connection, and on each one after</Request>
+  </Phase>
+  <Phase when="it does not, or the node refuses `eth_subscribe`">
+    <Request to="node" method='eth_getBlockByNumber("latest", false)' repeat="then at every interval">at once</Request>
+  </Phase>
+  <Phase when="the head is more than one block ahead, and 256 at most">
+    <Request to="node" method="eth_getBlockByNumber(n, false)">the blocks in between, 16 at a time, together</Request>
+  </Phase>
+  <Phase when="the head is more than 256 blocks ahead">
+    <Request to="program">nothing is asked: the head is given alone, and the stream starts over</Request>
+  </Phase>
+  <Phase when="the head does not follow the last block given: a reorg">
+    <Request to="node" method="eth_getBlockByHash(parentHash, false)">its parents, back to a block that was given, and no further back than 256 blocks</Request>
+  </Phase>
+  <Phase when="the head is below every block remembered">
+    <Request to="node" method="eth_getBlockByNumber(oldest, false)">the oldest block remembered. Still there: the head is an older block, and nothing new</Request>
+  </Phase>
+  <Phase when="the last watcher stops">
+    <Request to="node" method="eth_unsubscribe(id)" />
+  </Phase>
+</Requests>
 
 ## Head
 

@@ -3,6 +3,8 @@ title: Ev.watch
 description: Events as they happen, as a stream. With a block to start from, the past ones first.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Events as they happen, as a stream. With a block to start from, the past ones first.
 
 ## Usage
@@ -209,17 +211,19 @@ waits, then reads what it missed.
 
 One service is asked: the `Transport`, and its `Subscriptions` when the transport has one.
 
-```text
-Ev.watch(events, options)
-
-1. the filter        topics from the events and args                   no request
-2. where to start    eth_getBlockByNumber("latest", false)             without fromBlock: the next block
-                     nothing                                           for a block number
-
-confirmations: 0     Ev.Source, from that block on
-                     eth_subscribe("logs"), or eth_newFilter, or eth_getLogs per block
-confirmations > 0    Ev.pages, from that block on
-```
+<Requests>
+  <Phase when="`Ev.watch(events, options)`">
+    <Request to="program" label="the filter">topics from the events and `args`. No request</Request>
+    <Request to="node" label="where to start" method='eth_getBlockByNumber("latest", false)'>without `fromBlock`: the next block</Request>
+    <Case when="for a block number">nothing is asked</Case>
+    <Case when="`confirmations: 0`">
+      <Request to="node" label="Ev.Source">from that block on: `eth_subscribe("logs")`, or `eth_newFilter`, or `eth_getLogs` per block</Request>
+    </Case>
+    <Case when="`confirmations > 0`">
+      <Request to="node" label="Ev.pages">from that block on</Request>
+    </Case>
+  </Phase>
+</Requests>
 
 The requests of each source are on [`Ev.Source`](/reference/ev/source/#under-the-hood), and
 those of the pages on [`Ev.pages`](/reference/ev/pages/#under-the-hood).

@@ -3,6 +3,8 @@ title: AnvilNode.reorg
 description: Replaces the last blocks of an anvil chain by empty ones, as a reorg does. What they held is gone, neither mined nor pending.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 Replaces the last blocks of an anvil chain by empty ones, as a reorg does. What they held is
 gone, neither mined nor pending.
 
@@ -87,9 +89,9 @@ How many blocks to replace, counted from the head.
 
 Four requests to the node of the `Transport` in context, in this order.
 
-```text
-eth_getBlockByNumber("latest", false)             the time of the head
-anvil_rollback(depth)                             the chain, without its last blocks
-anvil_setNextBlockTimestamp(that time + 1)        one second later than the head was
-anvil_mine(depth)                                 as many blocks, empty
-```
+<Requests>
+  <Request to="node" method='eth_getBlockByNumber("latest", false)'>the time of the head</Request>
+  <Request to="node" method="anvil_rollback(depth)">the chain, without its last blocks</Request>
+  <Request to="node" method="anvil_setNextBlockTimestamp(that time + 1)">one second later than the head was</Request>
+  <Request to="node" method="anvil_mine(depth)">as many blocks, empty</Request>
+</Requests>

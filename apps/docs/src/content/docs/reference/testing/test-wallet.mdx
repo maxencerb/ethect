@@ -3,6 +3,8 @@ title: TestWallet
 description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what its user answers and which account and chain it is on set by the test.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 A wallet a test controls, over a node: an EIP-1193 provider that behaves as a browser wallet
 does. The test says what the user answers to each prompt, and changes the account or the chain
 as a user would. It holds no key: it uses the accounts the node has unlocked.
@@ -295,23 +297,52 @@ An error of the node, for a request passed on to it, comes back as the node gave
 
 Every request is answered by the wallet or passed to the node of its transport.
 
-```text
-eth_requestAccounts, eth_accounts     the wallet: no request
-eth_chainId                           the wallet. Given no chains: eth_chainId, once
-eth_sendTransaction                   approve, then eth_sendTransaction
-personal_sign, eth_signTypedData_v4   approve, then the same request
-wallet_sendCalls                      approve, then
-                                        eth_getCode(account)             its own code, kept
-                                        anvil_setCode(account, batch)    the code that runs them
-                                        eth_sendTransaction({ from: account, to: account, data })
-wallet_getCallsStatus                 eth_getTransactionReceipt(hash)
-                                      none: eth_getTransactionByHash(hash), pending or dropped
-before any request, a batch being out the same two requests. Mined or dropped:
-                                        anvil_setCode(account, its own code)
-when the scope closes                 anvil_setCode(account, its own code), for each account left
-eth_subscribe, eth_unsubscribe        the wallet: refused
-anything else                         the same request
-```
+<Requests>
+  <Phase when="`eth_requestAccounts`, `eth_accounts`">
+    <Request to="wallet">answers, with no request</Request>
+  </Phase>
+  <Phase when="`eth_chainId`">
+    <Request to="wallet">answers</Request>
+    <Case when="given no chains">
+      <Request to="node" method="eth_chainId">once</Request>
+    </Case>
+  </Phase>
+  <Phase when="`eth_sendTransaction`">
+    <Request to="program" method="approve" />
+    <Request to="node" method="eth_sendTransaction">then</Request>
+  </Phase>
+  <Phase when="`personal_sign`, `eth_signTypedData_v4`">
+    <Request to="program" method="approve" />
+    <Request to="node">then the same request</Request>
+  </Phase>
+  <Phase when="`wallet_sendCalls`">
+    <Request to="program" method="approve">then</Request>
+    <Request to="node" method="eth_getCode(account)">its own code, kept</Request>
+    <Request to="node" method="anvil_setCode(account, batch)">the code that runs them</Request>
+    <Request to="node" method="eth_sendTransaction({ from: account, to: account, data })" />
+  </Phase>
+  <Phase when="`wallet_getCallsStatus`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)" />
+    <Case when="none">
+      <Request to="node" method="eth_getTransactionByHash(hash)">pending or dropped</Request>
+    </Case>
+  </Phase>
+  <Phase when="before any request, a batch being out">
+    <Request to="node">the same two requests</Request>
+    <Case when="mined or dropped">
+      <Request to="node" method="anvil_setCode(account, its own code)" />
+    </Case>
+  </Phase>
+  <Phase when="when the scope closes">
+    <Request to="node" method="anvil_setCode(account, its own code)">for each account left</Request>
+  </Phase>
+  <Phase when="`eth_subscribe`, `eth_unsubscribe`">
+    <Request to="wallet">refuses</Request>
+  </Phase>
+  <Phase when="anything else">
+    <Request to="node">the same request</Request>
+  </Phase>
+</Requests>
 
 The calls of a batch are packed one after the other in the data of its transaction:
 `[to (20 bytes) | value (32) | length of data (4) | data]`.

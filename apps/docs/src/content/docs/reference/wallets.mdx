@@ -3,6 +3,8 @@ title: Installed wallets (Wallets)
 description: The wallets a page can talk to. A list, and a stream of that list which tells when a wallet announces itself.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 The wallets a page can talk to: a list, and a stream of that list which tells when a wallet
 announces itself. `Wallets` is a service, so the list comes from the browser, from a fixed
 list in a test or on a server, or from several sources at once. Connecting to one of them is
@@ -176,21 +178,21 @@ const Sources = Wallets.all(Wallets.browser, Paired);
 
 No request is sent to any wallet: listing wallets asks them nothing.
 
-```text
-Wallets.browser, when the layer is built
-  no `window`                            → an empty list, for good
-  listens to "eip6963:announceProvider" on window
-  dispatches "eip6963:requestProvider"   the wallets that are there answer at once
-
-each announcement { info: { uuid, name, icon, rdns }, provider }
-  a wallet { id: rdns, name, icon, provider }. The same id again replaces it
-  what is not an announcement is left out
-
-one turn of the event loop later
-  window.ethereum exists, and no announced wallet has that object as its provider
-    → one more wallet: { id: "injected", name: "Browser wallet", provider }
-  a wallet later announces that object   → "injected" is removed
-
-the layer's scope closes
-  the listener is removed
-```
+<Requests>
+  <Phase when="`Wallets.browser`, when the layer is built">
+    <Case when="no `window`" gives="an empty list, for good" />
+    <Request to="program">listens to `"eip6963:announceProvider"` on `window`</Request>
+    <Request to="program">dispatches `"eip6963:requestProvider"`: the wallets that are there answer at once</Request>
+  </Phase>
+  <Phase when="each announcement `{ info: { uuid, name, icon, rdns }, provider }`">
+    <Request to="program">a wallet `{ id: rdns, name, icon, provider }`. The same id again replaces it</Request>
+    <Request to="program">what is not an announcement is left out</Request>
+  </Phase>
+  <Phase when="one turn of the event loop later">
+    <Case when="`window.ethereum` exists, and no announced wallet has that object as its provider" gives='one more wallet: `{ id: "injected", name: "Browser wallet", provider }`' />
+    <Case when="a wallet later announces that object" gives='`"injected"` is removed' />
+  </Phase>
+  <Phase when="the layer's scope closes">
+    <Request to="program">the listener is removed</Request>
+  </Phase>
+</Requests>

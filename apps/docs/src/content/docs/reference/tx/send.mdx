@@ -3,6 +3,8 @@ title: Tx.send
 description: Sends calls and waits for them to be in a block. One call gives its receipt, several give their receipts in order.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 Sends calls and waits for them to be in a block. One call gives its receipt, several give
 their receipts in order.
 
@@ -326,43 +328,51 @@ requests are those of [`Tx.plan`](/reference/tx/plan/#under-the-hood),
 One call, with a local key. Seven requests when it is mined at once, as on a development
 node, and four when every field is set:
 
-```text
-eth_chainId                                  once per transport
-eth_getBlockByNumber("latest")               the base fee
-eth_maxPriorityFeePerGas                     the tip
-eth_estimateGas                              the gas. A revert here fails the send: nothing is sent
-eth_getTransactionCount(from, "pending")     once per account: then the signer counts
-eth_sendRawTransaction                       through Tx.Broadcast
-eth_getTransactionReceipt                    asked first: in a block already, the send is over
-```
+<Requests>
+  <Request to="node" method="eth_chainId">once per transport</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+  <Request to="node" method="eth_estimateGas">the gas. A revert here fails the send: nothing is sent</Request>
+  <Request to="node" method='eth_getTransactionCount(from, "pending")'>once per account: then the signer counts</Request>
+  <Request to="node" method="eth_sendRawTransaction">through `Tx.Broadcast`</Request>
+  <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already, the send is over</Request>
+</Requests>
 
 On a chain with a block time, the receipt is not there yet. The wait goes on at the heads:
 
-```text
-eth_getBlockByNumber("latest")               the head: pushed over a WebSocket, shared by every wait
-eth_getTransactionCount(from, "latest")      at each head with no receipt: was its nonce taken?
-eth_getTransactionReceipt                    at each head after the first, until it is in a block
-```
+<Requests>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the head: pushed over a WebSocket, shared by every wait</Request>
+  <Request to="node" method='eth_getTransactionCount(from, "latest")' repeat="at each head with no receipt">was its nonce taken?</Request>
+  <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first, until it is in a block" />
+</Requests>
 
 One call, with a wallet. Three requests to the wallet and two to your node, then the heads as
 above while it is in no block:
 
-```text
-wallet   eth_accounts                        the sender, unless `from` is given
-node     eth_chainId                         once per transport
-wallet   eth_chainId                         is the wallet on that chain?
-wallet   eth_sendTransaction                 the prompt
-node     eth_getTransactionReceipt           asked first, then at each head until it is in a block
-```
+<Requests>
+  <Request to="wallet" method="eth_accounts">the sender, unless `from` is given</Request>
+  <Request to="node" method="eth_chainId">once per transport</Request>
+  <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
+  <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
+  <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>
+</Requests>
 
 Several calls:
 
-```text
-a local key          eth_simulateV1 in place of eth_estimateGas, then one eth_sendRawTransaction
-                     and one eth_getTransactionReceipt per call
-a wallet that        wallet_getCapabilities, wallet_sendCalls, then wallet_getCallsStatus: once,
-batches              then at each head while the batch is pending. One eth_getTransactionReceipt
-                     on your node for the receipt
-a wallet that        wallet_getCapabilities, then the requests of one call, once per call
-does not
-```
+<Requests>
+  <Phase when="a local key">
+    <Request to="node" method="eth_simulateV1">in place of `eth_estimateGas`</Request>
+    <Request to="node" method="eth_sendRawTransaction" repeat="one per call">then</Request>
+    <Request to="node" method="eth_getTransactionReceipt" repeat="one per call" />
+  </Phase>
+  <Phase when="a wallet that batches">
+    <Request to="wallet" method="wallet_getCapabilities" />
+    <Request to="wallet" method="wallet_sendCalls" />
+    <Request to="wallet" method="wallet_getCallsStatus" repeat="then at each head while the batch is pending">then, once</Request>
+    <Request to="node" method="eth_getTransactionReceipt">one, for the receipt</Request>
+  </Phase>
+  <Phase when="a wallet that does not">
+    <Request to="wallet" method="wallet_getCapabilities" />
+    <Request to="other" label="the wallet and your node">then the requests of one call, once per call</Request>
+  </Phase>
+</Requests>

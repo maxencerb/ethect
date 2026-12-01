@@ -3,6 +3,8 @@ title: Signer.make
 description: A signer over an account that signs transactions, messages and typed data itself, such as a hardware wallet.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 A signer over an account that signs transactions, messages and typed data itself, such as a
 hardware wallet.
 
@@ -134,12 +136,13 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
 
 ## Under the hood
 
-```text
-submit, signTransaction
-  the fees, the gas, the nonce      asked of the Transport, as Signer.privateKey does
-  account.signTransaction(unsigned) one call, to the account
-  eth_sendRawTransaction(raw)       for submit only, through Tx.Broadcast
-
-signMessage, signTypedData
-  account.signMessage(bytes), account.signTypedData(data)      one call. No node is asked
-```
+<Requests>
+  <Phase when="`submit`, `signTransaction`">
+    <Request to="node">the fees, the gas, the nonce: asked of the `Transport`, as `Signer.privateKey` does</Request>
+    <Request to="other" label="the account" method="account.signTransaction(unsigned)">one call</Request>
+    <Request to="node" method="eth_sendRawTransaction(raw)">for `submit` only, through `Tx.Broadcast`</Request>
+  </Phase>
+  <Phase when="`signMessage`, `signTypedData`">
+    <Request to="other" label="the account" method="account.signMessage(bytes), account.signTypedData(data)">one call. No node is asked</Request>
+  </Phase>
+</Requests>

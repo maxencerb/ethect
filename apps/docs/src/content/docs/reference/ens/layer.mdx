@@ -3,6 +3,8 @@ title: Ens.layer
 description: ENS through its Universal Resolver, on the chain of the transport it is given.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 ENS through its Universal Resolver, on the chain of the transport it is given.
 
 ## Usage
@@ -179,21 +181,23 @@ named by the name's resolver.
 Two services are asked: the [`Transport`](/reference/transport/) the layer was given, through
 [`Call.Reader`](/reference/call/reader/), and the `HttpClient`.
 
-```text
-Ens.layer(options)               no request
-
-a lookup                         Call.Reader → Transport
-  eth_call({ to: resolver, data }, "latest")
-
-an offchain name                 HttpClient, then Call.Reader → Transport
-  GET or POST to the gateway the name's resolver names
-  eth_call({ to: resolver, data: the call back }, "latest")
-
-an avatar that is an NFT         Transport, Call.Reader → Transport, HttpClient
-  eth_chainId, once for the transport
-  eth_call({ to: the token's contract, data }, "latest")
-  GET of the token's metadata
-```
+<Requests>
+  <Phase when="`Ens.layer(options)`">
+    <Request to="program">no request</Request>
+  </Phase>
+  <Phase when="a lookup">
+    <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>through the `Transport`</Request>
+  </Phase>
+  <Phase when="an offchain name">
+    <Request to="other" label="HttpClient" method="GET or POST">to the gateway the name's resolver names</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data: the call back }, "latest")'>through the `Transport`</Request>
+  </Phase>
+  <Phase when="an avatar that is an NFT">
+    <Request to="node" label="Transport" method="eth_chainId">once for the transport</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: the contract of the token, data }, "latest")'>through the `Transport`</Request>
+    <Request to="other" label="HttpClient" method="GET">of the token's metadata</Request>
+  </Phase>
+</Requests>
 
 Each page says which of these its lookup makes: [`address`](/reference/ens/address/#under-the-hood),
 [`name`](/reference/ens/name/#under-the-hood), [`text`](/reference/ens/text/#under-the-hood),

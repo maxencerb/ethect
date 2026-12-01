@@ -3,6 +3,8 @@ title: Signer.privateKey
 description: A signer over a private key the program holds. The key is always a Redacted, and is never written anywhere.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 A signer over a private key the program holds. The key is always a `Redacted`, and is never
 written anywhere.
 
@@ -161,21 +163,29 @@ once.
 
 Signing happens in the process. Everything else is asked of the `Transport` in context.
 
-```text
-submit({ calls, from, chainId, transaction })
-  eth_chainId                       once per transport. Not asked under Transport.on
-  the fees, unless set              one estimate for all the calls
-    eth_getBlockByNumber("latest")    its base fee. None: eth_gasPrice, and a legacy transaction
-    eth_maxPriorityFeePerGas          the tip. The cap is twice the base fee plus the tip
-      a node without that method      eth_gasPrice less the base fee, and never less than zero
-  the gas, unless set
-    one call      eth_estimateGas
-    several       eth_simulateV1 of the sequence: what each call used, and half as much again
-  then for each call, in order
-    eth_getTransactionCount(from, "pending")   the first time only: then the counter is the truth
-    the transaction is signed, here
-    eth_sendRawTransaction(raw)                through Tx.Broadcast            → its hash
-```
+<Requests>
+  <Phase when="`submit({ calls, from, chainId, transaction })`">
+    <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+    <Case when="the fees, unless set: one estimate for all the calls">
+      <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction</Request>
+      <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
+      <Case when="a node without that method">`eth_gasPrice` less the base fee, and never less than zero</Case>
+    </Case>
+    <Case when="the gas, unless set">
+      <Case when="one call">
+        <Request to="node" method="eth_estimateGas" />
+      </Case>
+      <Case when="several">
+        <Request to="node" method="eth_simulateV1">of the sequence: what each call used, and half as much again</Request>
+      </Case>
+    </Case>
+    <Case when="then for each call, in order">
+      <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only: then the counter is the truth</Request>
+      <Request to="program">the transaction is signed, here</Request>
+      <Request to="node" method="eth_sendRawTransaction(raw)" gives="its hash">through `Tx.Broadcast`</Request>
+    </Case>
+  </Phase>
+</Requests>
 
 What happens when the node refuses a transaction, or does not answer, is on
 [`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered). How the bytes go out is

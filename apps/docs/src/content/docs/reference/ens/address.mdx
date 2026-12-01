@@ -3,6 +3,8 @@ title: Ens.address
 description: The address a name points to, or none when the name has no resolver or no address.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 The address a name points to, or none when the name has no resolver or no address.
 
 ## Usage
@@ -143,19 +145,18 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 [`Call.Reader`](/reference/call/reader/).
 
-```text
-Ens.address("Vitalik.ETH")
-
-1. normalise     "vitalik.eth"                                          no request
-2. encode        addr(namehash("vitalik.eth")), and the name as DNS     no request
-3. Call.Reader   eth_call({ to: UniversalResolver, data }, "latest")
-                 data: resolveWithGateways(name, addr(node), ["x-batch-gateway:true"])
-4. decode        (bytes result, address resolver) → the address         no request
-
-An offchain name: step 3 reverts with OffchainLookup
-3a. HttpClient   GET or POST to the gateway its resolver names
-3b. Call.Reader  eth_call({ to: UniversalResolver, data: the call back }, "latest")
-```
+<Requests>
+  <Phase when='`Ens.address("Vitalik.ETH")`'>
+    <Request to="program" label="normalise">`"vitalik.eth"`. No request</Request>
+    <Request to="program" label="encode">`addr(namehash("vitalik.eth"))`, and the name as DNS. No request</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data }, "latest")'>data: `resolveWithGateways(name, addr(node), ["x-batch-gateway:true"])`</Request>
+    <Request to="program" label="decode">`(bytes result, address resolver)` → the address. No request</Request>
+  </Phase>
+  <Phase when="an offchain name: the `eth_call` reverts with `OffchainLookup`">
+    <Request to="other" label="HttpClient" method="GET or POST">to the gateway its resolver names</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data: the call back }, "latest")' />
+  </Phase>
+</Requests>
 
 | Call | The resolver is asked |
 | --- | --- |

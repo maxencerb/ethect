@@ -3,6 +3,8 @@ title: Signature.verifyMessage
 description: Says whether an account signed a message, as Signer.signMessage and personal_sign sign it. The account can be a key or a contract, deployed or not yet.
 ---
 
+import { Case, Request, Requests } from '~/components/docs';
+
 Says whether an account signed a message, as
 [`Signer.signMessage`](/reference/signer/sign-message/) and `personal_sign` sign it (EIP-191).
 The account can be a key or a contract, deployed or not yet.
@@ -135,11 +137,12 @@ asked, what a contract account is asked, and the zero address.
 
 ## Under the hood
 
-```text
-the signature recovers to the address     true, and no request
-otherwise                                 one eth_call with no `to`: the code of the ERC-6492
-                                          validator, with (address, digest, signature)
-```
+<Requests>
+  <Case when="the signature recovers to the address" gives="`true`">no request</Case>
+  <Case when="otherwise">
+    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`</Request>
+  </Case>
+</Requests>
 
 The digest is the EIP-191 hash of the message. The call is the one of
 [`Signature.verify`](/reference/signature/verify/#under-the-hood).

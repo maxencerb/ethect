@@ -3,6 +3,8 @@ title: Call.read
 description: Reads a call of a view function. It gives what the function returns, or fails with the error it reverts with.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Reads a call of a view function. It gives what the function returns, or fails with the error
 it reverts with.
 
@@ -214,15 +216,14 @@ one than take a state override.
 One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
 For a read that nothing joined, or with [`Call.direct`](/reference/call/reader/#direct):
 
-```text
-Call.read(call, options)
-
-1. encode        selector + arguments                          no request
-2. Call.Reader   eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)
-3. a revert      the node answers an error with the revert data
-                 → decoded with the errors of the function     no request
-4. decode        what the function returns                     no request
-```
+<Requests>
+  <Phase when="`Call.read(call, options)`">
+    <Request to="program" label="encode">selector + arguments. No request</Request>
+    <Request to="node" label="Call.Reader" method="eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)" />
+    <Case when="a revert: the node answers an error with the revert data">decoded with the errors of the function. No request</Case>
+    <Request to="program" label="decode">what the function returns. No request</Request>
+  </Phase>
+</Requests>
 
 | Options | Request |
 | --- | --- |

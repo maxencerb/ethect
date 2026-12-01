@@ -3,6 +3,8 @@ title: Tx.wait
 description: Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails if a transaction reverted or was dropped.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails
 if a transaction reverted or was dropped.
 
@@ -376,69 +378,84 @@ submitted may still be mined: wait again, and do not sign again. See
 
 For transaction hashes, only the `Transport` is asked.
 
-```text
-Tx.wait(pending, { confirmations, errors })
-
-what a signer answered                    eth_chainId, once per transport. Not asked under
-                                          Transport.on. Another chain → UnknownChain
-
-first, before any head
-  eth_getTransactionReceipt(hash)         one per transaction, together
-  each has a receipt: how deep?
-    1, the default                        no request: a receipt is a block
-    a number                              eth_blockNumber
-    "safe", "finalized"                   eth_getBlockByNumber(tag)
-  all are deep enough                     judged, as below. No head was read
-
-one is in no block, or not deep enough
-  Block.watch                             one stream of heads per transport, shared
-
-at the first head, when one had no receipt: what was read a moment ago stands
-  a receipt that is deep enough           no request
-  no receipt                              not asked for again, unless
-    eth_getTransactionByHash(hash)        says it is in a block
-    eth_getTransactionCount(sender, "latest")       is past its nonce
-
-at each head after it, for a transaction with no receipt
-  eth_getTransactionReceipt(hash)         or eth_getBlockReceipts(head), once for every wait,
-                                          when more than eight transactions are waited for
-  none, and nobody said who sent it
-    eth_getTransactionByHash(hash)        once: its sender, its nonce, what it carries
-    unknown to the node at three heads in a row,
-    two minutes into the wait                                        → TxDropped
-  none, and its sender is known
-    eth_getTransactionCount(sender, "latest")       once per sender and head
-    past its nonce at two heads in a row
-      eth_getBlockByNumber(n, true)       the blocks since the nonce was last free, 256 at most
-        the same call under another hash  the new hash is followed
-        anything else, or nothing         → TxDropped { transaction, replacedBy }
-
-at each head, for a transaction with a receipt
-  a number                                no request: the head says how deep it is
-  "safe", "finalized"                     eth_getBlockByNumber(tag), once per head
-  deep enough                             eth_getTransactionReceipt(hash), once more
-  a head that does not follow the last    eth_getTransactionReceipt(hash): a reorg
-
-every transaction is deep enough
-  one reverted                            eth_getTransactionByHash(hash)
-                                          eth_call({ from, to, data, value, gas }, block - 1)
-                                                                      → TxReverted
-  otherwise                               → the receipts
-```
+<Requests>
+  <Phase when="`Tx.wait(pending, { confirmations, errors })`: what a signer answered">
+    <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+    <Case when="another chain" fails="`UnknownChain`" />
+  </Phase>
+  <Phase when="first, before any head">
+    <Request to="node" method="eth_getTransactionReceipt(hash)">one per transaction, together</Request>
+    <Case when="each has a receipt: how deep?">
+      <Case when="1, the default">no request: a receipt is a block</Case>
+      <Case when="a number">
+        <Request to="node" method="eth_blockNumber" />
+      </Case>
+      <Case when='`"safe"`, `"finalized"`'>
+        <Request to="node" method="eth_getBlockByNumber(tag)" />
+      </Case>
+    </Case>
+    <Case when="all are deep enough">judged, as below. No head was read</Case>
+  </Phase>
+  <Phase when="one is in no block, or not deep enough">
+    <Request to="program" method="Block.watch">one stream of heads per transport, shared</Request>
+  </Phase>
+  <Phase when="at the first head, when one had no receipt: what was read a moment ago stands">
+    <Case when="a receipt that is deep enough">no request</Case>
+    <Case when="no receipt: not asked for again, unless">
+      <Request to="node" method="eth_getTransactionByHash(hash)">says it is in a block</Request>
+      <Request to="node" method='eth_getTransactionCount(sender, "latest")'>is past its nonce</Request>
+    </Case>
+  </Phase>
+  <Phase when="at each head after it, for a transaction with no receipt">
+    <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
+    <Case when="none, and nobody said who sent it">
+      <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
+      <Case when="unknown to the node at three heads in a row, two minutes into the wait" fails="`TxDropped`" />
+    </Case>
+    <Case when="none, and its sender is known">
+      <Request to="node" method='eth_getTransactionCount(sender, "latest")'>once per sender and head</Request>
+      <Case when="past its nonce at two heads in a row">
+        <Request to="node" method="eth_getBlockByNumber(n, true)">the blocks since the nonce was last free, 256 at most</Request>
+        <Case when="the same call under another hash">the new hash is followed</Case>
+        <Case when="anything else, or nothing" fails="`TxDropped { transaction, replacedBy }`" />
+      </Case>
+    </Case>
+  </Phase>
+  <Phase when="at each head, for a transaction with a receipt">
+    <Case when="a number">no request: the head says how deep it is</Case>
+    <Case when='`"safe"`, `"finalized"`'>
+      <Request to="node" method="eth_getBlockByNumber(tag)">once per head</Request>
+    </Case>
+    <Case when="deep enough">
+      <Request to="node" method="eth_getTransactionReceipt(hash)">once more</Request>
+    </Case>
+    <Case when="a head that does not follow the last">
+      <Request to="node" method="eth_getTransactionReceipt(hash)">a reorg</Request>
+    </Case>
+  </Phase>
+  <Phase when="every transaction is deep enough">
+    <Case when="one reverted" fails="`TxReverted`">
+      <Request to="node" method="eth_getTransactionByHash(hash)" />
+      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1)" />
+    </Case>
+    <Case when="otherwise" gives="the receipts" />
+  </Phase>
+</Requests>
 
 For a handle, the `Signer` is asked first.
 
-```text
-first            Signer.status(handle)    a wallet: wallet_getCallsStatus(id)
-  included       its hashes are waited for on the node, as above: their receipts first
-  reverted       the same, then TxReverted
-  dropped        → TxDropped
-  the signer does not know the handle, as a wallet that answers 5730
-                 → SignerError "UnknownBatch": not dropped, it may still be mined
-
-  pending, or included with no transaction named
-                 Block.watch, then at each head, the first one too:
-                 Signer.status(handle)    as above
-                   pending                the wait goes on
-                   none named             asked again. At three heads in a row → SignerError
-```
+<Requests>
+  <Phase when="first">
+    <Request to="signer" method="status(handle)">a wallet: `wallet_getCallsStatus(id)`</Request>
+    <Case when="included">its hashes are waited for on the node, as above: their receipts first</Case>
+    <Case when="reverted" fails="`TxReverted`">the same, then</Case>
+    <Case when="dropped" fails="`TxDropped`" />
+    <Case when="the signer does not know the handle, as a wallet that answers 5730" fails='`SignerError` `"UnknownBatch"`'>not dropped, it may still be mined</Case>
+    <Case when="pending, or included with no transaction named">
+      <Request to="program" method="Block.watch" />
+      <Request to="signer" method="status(handle)" repeat="at each head, the first one too">as above</Request>
+      <Case when="pending">the wait goes on</Case>
+      <Case when="none named" fails="`SignerError`">asked again. At three heads in a row</Case>
+    </Case>
+  </Phase>
+</Requests>

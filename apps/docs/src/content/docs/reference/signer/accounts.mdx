@@ -3,6 +3,8 @@ title: Signer.accounts
 description: The accounts the signer in context holds, the first of them, and what the signer can do for an account on a chain.
 ---
 
+import { Request, Requests } from '~/components/docs';
+
 The accounts the signer in context holds, the first of them, and what the signer can do for
 an account on a chain.
 
@@ -123,8 +125,8 @@ every chain.
 
 ## Under the hood
 
-```text
-a local signer        nothing is asked: it knows its account, and what it can do
-a wallet              eth_accounts, wallet_getCapabilities
-capabilities()        Transport.chainId first: eth_chainId once per transport, nothing under Transport.on
-```
+<Requests apart>
+  <Request to="program" label="a local signer">nothing is asked: it knows its account, and what it can do</Request>
+  <Request to="wallet" label="a wallet" method="eth_accounts, wallet_getCapabilities" />
+  <Request to="node" label="capabilities()" method="eth_chainId">`Transport.chainId` first: once per transport, nothing under `Transport.on`</Request>
+</Requests>

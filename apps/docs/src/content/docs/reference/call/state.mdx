@@ -3,6 +3,8 @@ title: Call.blockNumber
 description: The state of the chain, as calls. Call.blockNumber, Call.timestamp, Call.chainId, Call.baseFee, Call.gasLimit, Call.balance and Call.blockHash are read like any call. Beside others, they are read inside the same eth_call, so they are of the same block.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 The state of the chain, as calls. `Call.blockNumber`, `Call.timestamp`, `Call.chainId`,
 `Call.baseFee`, `Call.gasLimit`, `Call.balance` and `Call.blockHash` are read like any call.
 Beside others, they are read inside the same `eth_call`, so they are of the same block.
@@ -248,82 +250,83 @@ As [any read](/reference/call/#what-a-read-fails-with). None declares an error o
 Alone, each is one request to the `Transport`, made by
 [`Call.direct`](/reference/call/reader/#under-the-hood):
 
-```text
-Call.blockNumber      → eth_blockNumber. Nothing at a block named by its number
-Call.timestamp        → eth_getBlockByNumber(block, false), or eth_getBlockByHash
-Call.chainId          → eth_chainId, asked once per transport
-Call.baseFee          → eth_getBlockByNumber(block, false), or eth_getBlockByHash
-Call.gasLimit         → eth_getBlockByNumber(block, false), or eth_getBlockByHash
-Call.balance(a)       → eth_getBalance(a, block)
-Call.blockHash(n)     → eth_getBlockByNumber(n, false)
-```
+<Requests apart>
+  <Request to="node" label="Call.blockNumber" method="eth_blockNumber">nothing at a block named by its number</Request>
+  <Request to="node" label="Call.timestamp" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
+  <Request to="node" label="Call.chainId" method="eth_chainId">asked once per transport</Request>
+  <Request to="node" label="Call.baseFee" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
+  <Request to="node" label="Call.gasLimit" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
+  <Request to="node" label="Call.balance(a)" method="eth_getBalance(a, block)" />
+  <Request to="node" label="Call.blockHash(n)" method="eth_getBlockByNumber(n, false)" />
+</Requests>
 
 With a `stateOverride` or a `blockOverride`, each is asked of the contract a group asks, in
 requests of its own:
 
-```text
-Call.read(Call.balance(a), { stateOverride })
-  → eth_call({ to: Multicall3, data: getEthBalance(a) }, block, stateOverride)
-
-Call.read(Call.blockNumber, { stateOverride })
-  → eth_call({ to: Multicall3, data: getBlockNumber() }, block, stateOverride)
-  on ArbOS
-  → eth_call({ to: ArbSys, data: arbBlockNumber() }, block, stateOverride)
-
-Call.read(Call.baseFee, { stateOverride })
-  → eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1,
-               maxPriorityFeePerGas: 0 }, block,
-             { …stateOverride, [the sender]: { balance: 2^200 } })
-
-Call.read(Call.blockHash(n), { stateOverride })
-  → eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)
-  → eth_call({ to: Multicall3, data: getBlockHash(n) }, block, stateOverride)
-    neither holds it  → eth_getBlockByNumber(n, false)
-```
+<Requests>
+  <Phase when="`Call.read(Call.balance(a), { stateOverride })`">
+    <Request to="node" method="eth_call({ to: Multicall3, data: getEthBalance(a) }, block, stateOverride)" />
+  </Phase>
+  <Phase when="`Call.read(Call.blockNumber, { stateOverride })`">
+    <Request to="node" method="eth_call({ to: Multicall3, data: getBlockNumber() }, block, stateOverride)" />
+    <Case when="on ArbOS">
+      <Request to="node" method="eth_call({ to: ArbSys, data: arbBlockNumber() }, block, stateOverride)" />
+    </Case>
+  </Phase>
+  <Phase when="`Call.read(Call.baseFee, { stateOverride })`">
+    <Request to="node" method="eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, block, { …stateOverride, [the sender]: { balance: 2^200 } })" />
+  </Phase>
+  <Phase when="`Call.read(Call.blockHash(n), { stateOverride })`">
+    <Request to="node" method="eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)" />
+    <Request to="node" method="eth_call({ to: Multicall3, data: getBlockHash(n) }, block, stateOverride)" />
+    <Case when="neither holds it">
+      <Request to="node" method="eth_getBlockByNumber(n, false)" />
+    </Case>
+  </Phase>
+</Requests>
 
 In a group, each is one more call of the `aggregate3` that carries the reads:
 
-```text
-Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), token.balanceOf(a)])
-  → eth_call({ to: Multicall3, data: aggregate3([
-      getBlockNumber(), getCurrentBlockTimestamp(), getEthBalance(a), balanceOf(a) ]) }, "latest")
-
-on ArbOS, the first call is
-      { target: ArbSys, callData: arbBlockNumber() }
-
-Call.all([Call.baseFee, token.balanceOf(a)])
-  → eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]),
-               maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest",
-             { [0x0000…0000]: { balance: 2^200 } })
-
-Call.all([Call.blockHash(n), token.balanceOf(a)])
-  → eth_call({ to: Multicall3, data: aggregate3([
-      { target: 0x0000F908…2935, callData: n },   the contract of EIP-2935
-      getBlockHash(n),                             on ArbOS: ArbSys.arbBlockHash(n)
-      balanceOf(a) ]) }, "latest")
-    neither holds it  → eth_getBlockByNumber(n, false)
-```
+<Requests>
+  <Phase when="`Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), token.balanceOf(a)])`">
+    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBlockNumber(), getCurrentBlockTimestamp(), getEthBalance(a), balanceOf(a) ]) }, "latest")' />
+    <Case when="on ArbOS">the first call is `{ target: ArbSys, callData: arbBlockNumber() }`</Case>
+  </Phase>
+  <Phase when="`Call.all([Call.baseFee, token.balanceOf(a)])`">
+    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^200 } })' />
+  </Phase>
+  <Phase when="`Call.all([Call.blockHash(n), token.balanceOf(a)])`">
+    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ { target: 0x0000F908…2935, callData: n }, getBlockHash(n), balanceOf(a) ]) }, "latest")'>the first call is to the contract of EIP-2935. On ArbOS the second is `ArbSys.arbBlockHash(n)`</Request>
+    <Case when="neither holds it">
+      <Request to="node" method="eth_getBlockByNumber(n, false)" />
+    </Case>
+  </Phase>
+</Requests>
 
 Where the base fee is the node's:
 
-```text
-Call.all([Call.baseFee, token.balanceOf(a)])
-  → eth_getBlockByNumber("latest", false)                    its base fee, and its hash H
-  → eth_call({ to: token, data: balanceOf(a) }, { blockHash: H })
-```
+<Requests>
+  <Phase when="`Call.all([Call.baseFee, token.balanceOf(a)])`">
+    <Request to="node" method='eth_getBlockByNumber("latest", false)'>its base fee, and its hash H</Request>
+    <Request to="node" method="eth_call({ to: token, data: balanceOf(a) }, { blockHash: H })" />
+  </Phase>
+</Requests>
 
 What a group has to know of its node is asked once, and kept with the transport:
 
-```text
-is the chain ArbOS?        asked beside the first group that reads a block number or a hash
-  → eth_getCode(ArbSys, "latest")
-    no code: no. Code:
-      → eth_call({ to: ArbSys, data: arbChainID(), gas: 100000 }, "latest")
-        the chain id: yes. Anything else, or a revert: no
-
-does a fee make the base    asked before the first group that reads the base fee
-fee true?
-  → eth_call({ to: Multicall3, data: aggregate3([ getBasefee() ]), maxFeePerGas, … }, block,
-             { [Multicall3]: { code }, [0x0000…0000]: { balance } })
-    the fee it offered, or an error: no. Anything else: yes
-```
+<Requests>
+  <Phase when="is the chain ArbOS? Asked beside the first group that reads a block number or a hash">
+    <Request to="node" method='eth_getCode(ArbSys, "latest")' />
+    <Case when="no code">no</Case>
+    <Case when="code">
+      <Request to="node" method='eth_call({ to: ArbSys, data: arbChainID(), gas: 100000 }, "latest")' />
+      <Case when="the chain id">yes</Case>
+      <Case when="anything else, or a revert">no</Case>
+    </Case>
+  </Phase>
+  <Phase when="does a fee make the base fee true? Asked before the first group that reads the base fee">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([ getBasefee() ]), maxFeePerGas, … }, block, { [Multicall3]: { code }, [0x0000…0000]: { balance } })" />
+    <Case when="the fee it offered, or an error">no</Case>
+    <Case when="anything else">yes</Case>
+  </Phase>
+</Requests>
