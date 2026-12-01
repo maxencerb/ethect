@@ -89,7 +89,7 @@ const amount = Option.getOrUndefined(BigDecimal.fromString("1.5"));
 const units = amount === undefined ? undefined : BigDecimal.scale(amount, 6).value;
 ```
 
-A form sends more than numbers. `parse` above refuses each of these:
+A form sends more than numbers. This is what `parse` above makes of each:
 
 | The user typed | `BigDecimal.fromString` gives | `parse` gives |
 | --- | --- | --- |
