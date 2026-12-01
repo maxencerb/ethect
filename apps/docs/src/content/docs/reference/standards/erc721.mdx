@@ -1,7 +1,9 @@
 ---
-title: Erc721
+title: ERC-721 token (Erc721)
 description: The ERC-721 non-fungible token, built in. Its functions and its events at any address, the two safeTransferFrom under one name, and what a token adds to them.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 The ERC-721 non-fungible token, built in: the functions and the events of
 [EIP-721](https://eips.ethereum.org/EIPS/eip-721), with no ABI to write. It is a
@@ -206,13 +208,21 @@ The field is the key a decoded event holds: `approval.approved`.
 ## Under the hood
 
 `Erc721` asks no node. Its definitions are built once, when its module is loaded, with the
-[definers](/reference/fn/view/) a contract made by hand uses.
+[definers](/reference/fn/view/) a contract made by hand uses. A request is sent when a call
+is read or sent.
 
-```text
-Erc721.at(NFT).safeTransferFrom(from, to, 1n, "0x")
+<Requests>
+  <Phase when="`Erc721.at(NFT).safeTransferFrom(from, to, 1n, data)`">
+    <Request to="program">no request: four arguments, the fourth is bytes, so the function is `safeTransferFrom(address,address,uint256,bytes)`</Request>
+  </Phase>
+  <Phase when="`Tx.send` of that call">
+    <Request to="node" method="eth_sendRawTransaction">with a key</Request>
+    <Request to="wallet" method="eth_sendTransaction">with a wallet</Request>
+  </Phase>
+  <Phase when="`yield* Erc721.at(NFT).ownerOf(1n)`">
+    <Request to="node" method="eth_call({ to: NFT, data: 0x6352211e + tokenId })">the read</Request>
+  </Phase>
+</Requests>
 
-1. the function     four arguments, the fourth is bytes
-                    → safeTransferFrom(address,address,uint256,bytes)          no request
-2. the call         { to: NFT, fn, args: [from, to, 1n, "0x"], value: 0n }     no request
-3. send it          Tx.send(call)                                              the Signer
-```
+A read goes through [`Call.Reader`](/reference/call/reader/).
+[`Tx.send`](/reference/tx/send/#under-the-hood) has every request of a send.

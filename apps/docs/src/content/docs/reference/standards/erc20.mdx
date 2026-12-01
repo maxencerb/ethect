@@ -1,7 +1,9 @@
 ---
-title: Erc20
+title: ERC-20 token (Erc20)
 description: The ERC-20 token, built in. Its functions and its events at any address, with no ABI to write, and what a token adds to them.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 The ERC-20 token, built in: the functions and the events of
 [EIP-20](https://eips.ethereum.org/EIPS/eip-20), with no ABI to write. It is a
@@ -254,12 +256,20 @@ declare. Give the errors of the token to [`extend`](#extend) to have them typed.
 ## Under the hood
 
 `Erc20` asks no node. Its definitions are built once, when its module is loaded, with the
-[definers](/reference/fn/view/) a contract made by hand uses:
+[definers](/reference/fn/view/) a contract made by hand uses. A request is sent when a call
+is read or sent.
 
-```text
-Erc20.at(USDC).balanceOf(owner)
+<Requests>
+  <Phase when="`Erc20.at(USDC).balanceOf(owner)`">
+    <Request to="program">no request: the call is plain data, `{ to: USDC, fn: balanceOf, args: [owner] }`</Request>
+  </Phase>
+  <Phase when="`yield*` that call">
+    <Request to="node" method="eth_call({ to: USDC, data: 0x70a08231 + owner })">the read, merged with the reads issued beside it</Request>
+  </Phase>
+  <Phase when="`Erc20.extend(more)`">
+    <Request to="program">no request: signatures are read as `Abi.parse` reads them</Request>
+  </Phase>
+</Requests>
 
-1. the function     Fn.view<[owner]>()("balanceOf", { inputs: [address], output: uint256 })
-2. the call         { to: USDC, fn: balanceOf, args: [owner] }                 no request
-3. read it          → eth_call({ to: USDC, data: 0x70a08231 + owner })         Call.Reader
-```
+A read goes through [`Call.Reader`](/reference/call/reader/), and a call that is sent through
+[`Tx.send`](/reference/tx/send/#under-the-hood).

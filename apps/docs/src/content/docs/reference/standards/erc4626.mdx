@@ -1,7 +1,9 @@
 ---
-title: Erc4626
+title: ERC-4626 vault (Erc4626)
 description: The ERC-4626 tokenized vault, built in. Its functions and its events at any address, those of the ERC-20 of its shares included, and what a vault adds to them.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 The ERC-4626 tokenized vault, built in: the functions and the events of
 [EIP-4626](https://eips.ethereum.org/EIPS/eip-4626), with no ABI to write. A vault is the
@@ -231,13 +233,21 @@ of `maxMint` is `receiver` here, and `caller` in viem's ABI.
 ## Under the hood
 
 `Erc4626` asks no node. Its definitions are built once, when its module is loaded, with the
-[definers](/reference/fn/view/) a contract made by hand uses, beside those of `Erc20`.
+[definers](/reference/fn/view/) a contract made by hand uses, beside those of `Erc20`. A
+request is sent when a call is read or sent.
 
-```text
-Tx.send([usdc.approve(VAULT, amount), vault.deposit(amount, me)])
+<Requests>
+  <Phase when="`Call.all({ symbol, decimals, balance })`">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([symbol(), decimals(), balanceOf(me)]) })">the three reads, in one request</Request>
+  </Phase>
+  <Phase when="`Tx.send([usdc.approve(VAULT, balance), vault.deposit(balance, me)])`">
+    <Request to="node" method="eth_sendRawTransaction">with a key: once per call</Request>
+    <Request to="wallet" method="wallet_sendCalls">with a wallet that batches: the two calls, in one prompt</Request>
+  </Phase>
+  <Phase when="`Ev.decode(Erc20.ev.Transfer, logs)`">
+    <Request to="program">no request: the logs are those of the receipts</Request>
+  </Phase>
+</Requests>
 
-1. the calls        { to: USDC, fn: approve, … }, { to: VAULT, fn: deposit, … }    no request
-2. send them        the Signer: two transactions with a key, one batch
-                    with a wallet that batches                                    Tx.send
-3. the receipts     their logs decode with Erc20.ev.Transfer and Erc4626.ev.Deposit
-```
+[`Call.all`](/reference/call/all/#under-the-hood) and
+[`Tx.send`](/reference/tx/send/#under-the-hood) have every request of a read and of a send.

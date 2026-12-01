@@ -1,7 +1,9 @@
 ---
-title: Erc1155
+title: ERC-1155 token (Erc1155)
 description: The ERC-1155 multi-token, built in. Its functions and its events at any address, with no ABI to write, and what a token adds to them.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 The ERC-1155 multi-token, built in: the functions and the events of
 [EIP-1155](https://eips.ethereum.org/EIPS/eip-1155), with no ABI to write. It is a
@@ -181,12 +183,17 @@ ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 ## Under the hood
 
 `Erc1155` asks no node. Its definitions are built once, when its module is loaded, with the
-[definers](/reference/fn/view/) a contract made by hand uses.
+[definers](/reference/fn/view/) a contract made by hand uses. A request is sent when a call
+is read or sent.
 
-```text
-Erc1155.at(ITEMS).balanceOfBatch(owners, ids)
+<Requests>
+  <Phase when="`Erc1155.at(ITEMS).balanceOfBatch(owners, ids)`">
+    <Request to="program">no request: the call is plain data, `{ to: ITEMS, fn: balanceOfBatch, args: [owners, ids] }`</Request>
+  </Phase>
+  <Phase when="`yield*` that call">
+    <Request to="node" method="eth_call({ to: ITEMS, data: 0x4e1273f4 + owners + ids })">the read</Request>
+  </Phase>
+</Requests>
 
-1. the function     Fn.view<[owners, ids]>()("balanceOfBatch", …)
-2. the call         { to: ITEMS, fn: balanceOfBatch, args: [owners, ids] }     no request
-3. read it          → eth_call({ to: ITEMS, data: 0x4e1273f4 + owners + ids }) Call.Reader
-```
+A read goes through [`Call.Reader`](/reference/call/reader/), and a call that is sent through
+[`Tx.send`](/reference/tx/send/#under-the-hood).
