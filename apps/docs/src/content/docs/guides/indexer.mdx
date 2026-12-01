@@ -3,6 +3,8 @@ title: An indexer that survives reorgs
 description: Save every deposit of a vault into a store, stop, and start again where you stopped. Reorgs are handled by waiting for blocks to be deep, or by one rule in the function that saves.
 ---
 
+import { IndexerPages, Phase, Request, Requests } from '~/components/docs';
+
 Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
 want: it starts again where it stopped.
 
@@ -100,6 +102,8 @@ covers it:
 **a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
 `fromBlock` on.**
 
+<IndexerPages />
+
 ```ts title="store.ts" {9-11}
 import type { Ev, Hash } from "@ethect/core";
 import type { Deposit } from "./indexer";
@@ -158,19 +162,20 @@ starts earlier replaces what follows, like any other.
 One service is asked: the `Transport`. The pages are driven by the blocks of
 [`Block.watch`](/reference/block/), which every watcher of a transport shares.
 
-```text
-the past, from the cursor to the head less the confirmations
-  eth_getLogs({ address, topics, fromBlock, toBlock })      one request per range the node accepts
-  eth_getBlockByNumber(toBlock, false)                      the hash of the page
-
-at the head: one page per block
-  eth_getBlockByNumber("latest", false)                     a new head, polled. Pushed over a WebSocket
-  eth_getLogs({ address, topics, blockHash })               by hash: one version of the block, no other
-
-a head that does not follow the last one: a reorg
-  eth_getBlockByHash(parentHash, false)                     back to a block that was given
-  the next page starts at the first block that changed
-```
+<Requests>
+  <Phase when="the past, from the cursor to the head less the confirmations">
+    <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })" repeat="one request per range the node accepts" />
+    <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the hash of the page</Request>
+  </Phase>
+  <Phase when="at the head: one page per block">
+    <Request to="node" method='eth_getBlockByNumber("latest", false)'>a new head, polled. Pushed over a WebSocket</Request>
+    <Request to="node" method="eth_getLogs({ address, topics, blockHash })">by hash: one version of the block, no other</Request>
+  </Phase>
+  <Phase when="a head that does not follow the last one: a reorg">
+    <Request to="node" method="eth_getBlockByHash(parentHash, false)">back to a block that was given</Request>
+    <Request to="program">the next page starts at the first block that changed</Request>
+  </Phase>
+</Requests>
 
 - **The last 64 blocks the pages covered are remembered.** A reorg deeper than that is not
   followed to its start: the page starts 64 blocks before the oldest one remembered.

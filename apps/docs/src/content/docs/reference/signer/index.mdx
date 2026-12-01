@@ -1,7 +1,9 @@
 ---
-title: Signer
+title: Signers (Signer)
 description: A signer holds accounts and makes them sign. A local key, a wallet, or the wallet an app is connected to, each a Layer that provides the Signer service.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 A signer holds accounts and makes them sign: a local key, a wallet, or the wallet an app is
 connected to. Each one is a `Layer` that provides the `Signer` service, which
@@ -64,3 +66,24 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | `"InvalidKey"` | what was given as a key is not one |
 | `"UnknownBatch"` | the wallet does not know the batch it is asked about: it is not the wallet that took it, or it has forgotten it. The batch may still be mined |
 | `"Unknown"` | anything else. `cause` holds what the wallet answered |
+
+## Under the hood
+
+A local key signs in your program and sends through your node. A wallet is asked for everything.
+
+<Requests>
+  <Phase when="a local key: `Signer.privateKey`, `Signer.fromSign`">
+    <Request to="program">the accounts and every signature. No request</Request>
+    <Request to="node" method="eth_sendRawTransaction">to send, after the fees, the gas and the nonce</Request>
+  </Phase>
+  <Phase when="a wallet: `Signer.wallet`, `Signer.connected`">
+    <Request to="wallet" method="eth_accounts">the accounts. `Signer.connected` has them from the connection, with no request</Request>
+    <Request to="wallet" method="eth_chainId">before every signature that is for a chain</Request>
+    <Request to="wallet" method="eth_sendTransaction">one call. Several calls: `wallet_sendCalls`</Request>
+    <Request to="wallet" method="personal_sign">a message. Typed data: `eth_signTypedData_v4`</Request>
+  </Phase>
+</Requests>
+
+See [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood),
+[`Signer.wallet`](/reference/signer/wallet/#under-the-hood) and
+[`Signer.connected`](/reference/signer/connected/#under-the-hood).

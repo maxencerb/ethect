@@ -3,6 +3,8 @@ title: Resolve ENS names
 description: A form field that takes a name or an address. The names get a mainnet node of their own, and a name that has no address is an answer, not a failure.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 A recipient field that takes `vitalik.eth` or `0xd8dA…6045`, and gives the address to send
 to.
 
@@ -160,18 +162,19 @@ apply, and there is nothing to do.
 
 Two services are asked: the `Transport` the layer was given, and the `HttpClient`.
 
-```text
-Ens.address("Vitalik.ETH")
-  normalise       "vitalik.eth"                                   no request
-  mainnet node    eth_call({ to: UniversalResolver, data })       one read: the resolver is found and asked
-
-a name kept outside mainnet: the read reverts with OffchainLookup
-  gateway         GET or POST, to the URL the name's resolver gives
-  mainnet node    eth_call({ to: UniversalResolver, data })       the gateway's answer, checked on chain
-
-Ens.name(address)
-  mainnet node    eth_call({ to: UniversalResolver, data })       the name, resolved forward and compared
-```
+<Requests>
+  <Phase when='`Ens.address("Vitalik.ETH")`'>
+    <Request to="program">normalise: `"vitalik.eth"`. No request</Request>
+    <Request to="node" label="mainnet node" method="eth_call({ to: UniversalResolver, data })">one read: the resolver is found and asked</Request>
+  </Phase>
+  <Phase when="a name kept outside mainnet: the read reverts with `OffchainLookup`">
+    <Request to="other" label="gateway" method="GET or POST">to the URL the name's resolver gives</Request>
+    <Request to="node" label="mainnet node" method="eth_call({ to: UniversalResolver, data })">the gateway's answer, checked on chain</Request>
+  </Phase>
+  <Phase when="`Ens.name(address)`">
+    <Request to="node" label="mainnet node" method="eth_call({ to: UniversalResolver, data })">the name, resolved forward and compared</Request>
+  </Phase>
+</Requests>
 
 What a gateway is sent, the bounds on what it may answer, text records and avatars are on
 [`Ens`](/reference/ens/). The rules a name is normalised by are

@@ -1,7 +1,9 @@
 ---
-title: Call
+title: Calls and reads (Call)
 description: A call is a message to a contract, as a plain value. A call of a view function is also the effect of reading it, and any call can be sent as a transaction.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 A call is a message to a contract, as a plain value: building one does nothing. A call of a
 view function is also the effect of reading it, and any call can be sent as a transaction with
@@ -82,3 +84,21 @@ A call is built by [`fn.at(address)(...args)`](/reference/fn/at/), or by
 | [`Revert.Revert`](/reference/revert/) | the call reverted with something else |
 | [`AbiError`](/reference/errors/abi-error/) | the arguments could not be encoded, or the answer could not be decoded |
 | [`Transport.Error`](/reference/transport/#types) | the node answered with an error, or did not answer |
+
+## Under the hood
+
+Only the node is asked. Each function has its requests on its page.
+
+<Requests>
+  <Phase when="`Call.read(call)`, and a view call that is yielded">
+    <Request to="program">the selector and the arguments are encoded. No request</Request>
+    <Request to="node" method="eth_call({ to, data }, block)" />
+    <Request to="program">what the function returns is decoded, or its revert with the errors it declares. No request</Request>
+  </Phase>
+  <Phase when="`Call.all([a, b, c])`, and reads issued together">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)">all of them, in one request</Request>
+  </Phase>
+</Requests>
+
+See [`Call.read`](/reference/call/read/#under-the-hood), [`Call.all`](/reference/call/all/#under-the-hood)
+and [`Call.batching`](/reference/call/batching/).

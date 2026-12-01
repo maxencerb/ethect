@@ -3,6 +3,8 @@ title: Read many things at once
 description: Twenty token balances and the number of their block, in one eth_call. What merges into one request, what does not, and what a read sees inside a multicall.
 ---
 
+import { MergedReads, Phase, Request, Requests } from '~/components/docs';
+
 Read many values in one request, all at the same block. The example is a portfolio: the
 balances of twenty tokens, with the number of the block they are read at.
 
@@ -46,6 +48,8 @@ read needs nothing else.
 
 [`Call.all`](/reference/call/all/) takes calls and reads them together. Every answer comes
 from the same block, so the balances are consistent with each other.
+
+<MergedReads />
 
 | You give | You get |
 | --- | --- |
@@ -167,11 +171,11 @@ Reads that merged on their own already behave this way: each fails alone.
 
 The portfolio is one request, for twenty tokens as for five hundred.
 
-```text
-Call.all([Call.blockNumber, balanceOf × 20])
-
-eth_call({ to: Multicall3, data: aggregate3([getBlockNumber(), balanceOf × 20]) }, "latest")
-```
+<Requests>
+  <Phase when="`Call.all([Call.blockNumber, balanceOf × 20])`">
+    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([getBlockNumber(), balanceOf × 20]) }, "latest")' />
+  </Phase>
+</Requests>
 
 - **The block number is read inside the call**, so it is the number of the block the balances
   are of. Nothing is asked before, and one question beside the first request of a node:

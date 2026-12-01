@@ -1,0 +1,52 @@
+---
+// The files of one example as one block, with a tab per file.
+//
+//   <Files>
+//   ```ts title="deposits.ts"
+//   …
+//   ```
+//   ```ts title="main.ts"
+//   …
+//   ```
+//   </Files>
+//
+// Each fence keeps its `title`: it names the tab, it is the file name the snippet gate writes
+// (so one file can import another) and it is what the Markdown outputs keep. The first fence is
+// the tab that shows, so it is the file the page is about.
+//
+// The tabs are Starlight's own (`Tabs` / `TabItem`): the same keyboard behaviour as on the
+// installation page, and no script of ours. The theme draws the tab strip as the title bar of
+// the code frame, and hides the title each frame would repeat under it.
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+const html = await Astro.slots.render('default');
+// Expressive Code renders each fence as one `<div class="expressive-code">`, never nested.
+const blocks = html
+  .split(/(?=<div class="expressive-code")/)
+  .filter((block) => block.includes('class="expressive-code"'));
+const files = blocks.map((block) => ({
+  name: /<span class="title">([^<]*)<\/span>/.exec(block)?.[1]?.trim() ?? '',
+  html: block,
+}));
+
+const untitled = files.findIndex((file) => file.name === '');
+if (files.length === 0 || untitled !== -1) {
+  throw new Error(
+    files.length === 0
+      ? '<Files> holds no code fence.'
+      : `<Files>: its fence number ${untitled + 1} has no title="…": the title is the name of the tab.`,
+  );
+}
+---
+
+<div class="ethect-files">
+  <Tabs>
+    {
+      files.map((file) => (
+        <TabItem label={file.name}>
+          <Fragment set:html={file.html} />
+        </TabItem>
+      ))
+    }
+  </Tabs>
+</div>

@@ -3,6 +3,8 @@ title: Read and write a contract
 description: Define an ERC-20 from four signatures, read a balance from it and send a transfer to it. The three ways to define a contract, and what a call is.
 ---
 
+import { Phase, Request, Requests } from '~/components/docs';
+
 Define a contract from its signatures, read from it, and send it a transaction. The example is
 an ERC-20: it reads your balance and sends half of it to someone.
 
@@ -156,13 +158,18 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
 Only the lines that reach a node send something. A definition, a call and
 [`Ev.decode`](/reference/ev/decode/) send nothing.
 
-```text
-token.balanceOf(me)     eth_call({ to, data }, "latest")          to the node
-Tx.send(call)           the fees and eth_estimateGas              to the node
-                        the signature                             in the process, with the key
-                        eth_sendRawTransaction                    to the node
-                        eth_getTransactionReceipt                 at each new block, until mined
-```
+<Requests>
+  <Phase when="`token.balanceOf(me)`">
+    <Request to="node" method='eth_call({ to, data }, "latest")' />
+  </Phase>
+  <Phase when="`Tx.send(call)`">
+    <Request to="node">the fees</Request>
+    <Request to="node" method="eth_estimateGas" />
+    <Request to="program">the signature, in the process, with the key</Request>
+    <Request to="node" method="eth_sendRawTransaction" />
+    <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block, until mined" />
+  </Phase>
+</Requests>
 
 - [`Call.read`](/reference/call/read/#under-the-hood) has the request of a read, option by
   option.

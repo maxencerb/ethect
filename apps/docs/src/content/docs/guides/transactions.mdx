@@ -3,9 +3,12 @@ title: Send transactions
 description: Approve a token then deposit it in a vault, from a script. What comes back, every failure and what to do about it, and when to use plan, submit and wait.
 ---
 
+import { Files, Phase, Request, Requests, SendPlan } from '~/components/docs';
+
 Send one transaction or several, and wait for them. The example is a script that approves a
 token, then deposits it in a vault.
 
+<Files>
 ```ts title="deposit.ts" {15-18}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -37,7 +40,6 @@ export const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
-
 ```ts title="main.ts"
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
@@ -51,6 +53,7 @@ const program = deposit(USDC, VAULT, 100_000_000n);
 
 const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
+</Files>
 
 `Erc20.at(usdc).approve(vault, amount)` builds a call, which is plain data.
 [`Tx.send`](/reference/tx/send/) is what sends. It needs two things, both given by `Script`: a
@@ -122,6 +125,8 @@ an `UnknownRevert` that holds raw data. [Failures](/reference/tx/failures/) has 
 
 `Tx.send` is three functions in a loop. Call them yourself when you need what is between them.
 
+<SendPlan />
+
 ```ts {7,10,13}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
@@ -155,21 +160,21 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 With a key, the script above signs in the process and sends nine requests to the node, when
 both transactions are in a block by the time it asks for their receipts.
 
-```text
-eth_chainId                              once per node
-eth_getBlockByNumber("latest")           the base fee
-eth_simulateV1                           the gas of both calls. A revert here fails the send
-eth_maxPriorityFeePerGas                 the tip
-eth_getTransactionCount(me, "pending")   the nonce, once: then the signer counts
-eth_sendRawTransaction                   the approval
-eth_sendRawTransaction                   the deposit
-eth_getTransactionReceipt × 2            asked first. Both in a block: the send is over
-
-one is in no block yet: the blocks are watched
-eth_getBlockByNumber("latest")           each new block
-eth_getTransactionCount(me, "latest")    was its nonce taken by another transaction?
-eth_getTransactionReceipt × 2            at each new block, until both are in one
-```
+<Requests>
+  <Request to="node" method="eth_chainId">once per node</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+  <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
+  <Request to="node" method="eth_sendRawTransaction">the approval</Request>
+  <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
+  <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
+  <Phase when="one is in no block yet: the blocks are watched">
+    <Request to="node" method='eth_getBlockByNumber("latest")'>each new block</Request>
+    <Request to="node" method='eth_getTransactionCount(me, "latest")'>was its nonce taken by another transaction?</Request>
+    <Request to="node" method="eth_getTransactionReceipt × 2" repeat="at each new block, until both are in one" />
+  </Phase>
+</Requests>
 
 - **One call uses `eth_estimateGas`.** Several use `eth_simulateV1`, since the deposit only
   works after the approval.

@@ -1,7 +1,9 @@
 ---
-title: Tx
+title: Transactions (Tx)
 description: Sending calls as transactions, in four functions. plan says how many signatures the calls take, submit asks for one, wait follows it into a block, and send is the three together. receipt says where one transaction stands now.
 ---
+
+import { Phase, Request, Requests } from '~/components/docs';
 
 Sending [calls](/reference/call/) as transactions, in four functions. `plan` says how many
 signatures the calls take, `submit` asks for one, `wait` follows what was submitted into a
@@ -68,3 +70,37 @@ Sending also fails with [`Signer.Rejected`](/reference/signer/),
 `Transport.Error` only. `Tx.wait` alone fails with
 [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain), for what was submitted on another chain. Each is on the page of the
 [failures](/reference/tx/failures/).
+
+## Under the hood
+
+The signer signs, and the node says what is in a block. Each function has its requests on its
+page.
+
+<Requests>
+  <Phase when="`Tx.plan(calls)`">
+    <Request to="wallet" method="wallet_getCapabilities">for several calls: whether the wallet runs them as one. A local key is asked nothing</Request>
+  </Phase>
+  <Phase when="`Tx.submit(step)`, with a wallet">
+    <Request to="wallet" method="eth_chainId">is the wallet on the chain of the step?</Request>
+    <Request to="wallet" method="eth_sendTransaction">one call: a hash</Request>
+    <Request to="wallet" method="wallet_sendCalls">several calls: the id of a batch</Request>
+  </Phase>
+  <Phase when="`Tx.submit(step)`, with a local key">
+    <Request to="node">the fees and the gas that are not set</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only</Request>
+    <Request to="program">the transaction is signed</Request>
+    <Request to="node" method="eth_sendRawTransaction" repeat="once per call" />
+  </Phase>
+  <Phase when="`Tx.wait(pending)`">
+    <Request to="node" method="eth_getTransactionReceipt">asked first, one per transaction. All in a block: no block is watched</Request>
+    <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first">for a transaction that is in no block yet</Request>
+    <Request to="wallet" method="wallet_getCallsStatus" repeat="at each head while the batch is pending">for a batch, asked first: only its wallet knows the id</Request>
+  </Phase>
+  <Phase when="`Tx.receipt(hash)`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)">once: the receipt, or none. Nothing is waited for</Request>
+  </Phase>
+</Requests>
+
+See [`Tx.plan`](/reference/tx/plan/#under-the-hood), [`Tx.submit`](/reference/tx/submit/#under-the-hood),
+[`Tx.wait`](/reference/tx/wait/#under-the-hood), [`Tx.receipt`](/reference/tx/receipt/#under-the-hood)
+and [`Tx.send`](/reference/tx/send/#under-the-hood).

@@ -8,19 +8,23 @@ coverage check fails when a public module or method has no page.
 
 The site follows the package, which has one entry point per part of the library.
 
-| Part of the site                                         | URL prefix                                    | Documents                                                                 |
-| -------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------- |
-| Introduction, Guides, Concepts                           | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do |
-| Abi, Fn, Err, Ev, Contract, Call, Tx, Signer, Wallets, … | `/reference/<module>/`                        | the main APIs of `@ethect/core`, and `Ens` of `@ethect/core/ens`          |
-| Transport, Errors, Primitives, Testing                   | `/reference/`                                 | the rest of `@ethect/core`, and `@ethect/core/testing`                    |
-| JSON-RPC                                                 | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                      |
+| Part of the sidebar                                                                                              | URL prefix                                    | Documents                                                                   |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+| Introduction, Guides, Concepts                                                                                   | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do   |
+| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens` and `@ethect/core/testing` |
+| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                        |
 
-- **A main API is one sidebar group per module.** The group starts with the overview of the
-  module, and a page added to a module goes inside its group. Nothing that exists has to move.
-- **The low-level layer is one bounded section.** Its guides (`/rpc/guides/`), its definitions,
-  its namespaces and its wire types are all under `/rpc/`, in one sidebar group.
-- **The guides are in three groups**: Start here, In a browser, Scripts and bots. The header of
-  `sidebar.mjs` says where a new page goes.
+- **The sidebar is in three parts**, in the order a reader needs them. `Reference` and
+  `JSON-RPC` start under a separator that names the entry point they document.
+- **A section of the reference is what a program does**, and a row of it is a module: a plain
+  name with the name of the API as its badge, `Functions` + `Fn`. The badge is what is typed.
+- **A module is one row.** A module of one page is a link. A module of several is a group that
+  starts with its overview, and a page added to a module goes inside its group. Nothing that
+  exists has to move.
+- **The low-level layer is one bounded part.** Its guides (`/rpc/guides/`), its namespaces,
+  its definitions and its wire types are all under `/rpc/`, after the last separator.
+- **The guides are in four groups**: Start here, Effect and transports, In a browser, Scripts
+  and bots. The header of `sidebar.mjs` says where a new page goes.
 - **A general page may call the low-level layer in its examples**, as long as its subject is
   general: connecting, handling errors, testing.
 - **No placeholder pages.** A page appears when its export does. The landing page, Why ethect
@@ -58,11 +62,14 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | Path                        | What                                                                                         |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
 | `site.mjs`                  | the site URL, the repository and npm links, the title and description: change them here only |
-| `sidebar.mjs`               | the sidebar tree: a new page must be added here. Its header says where a new section goes    |
+| `sidebar.mjs`               | the sidebar tree, in parts: a new page must be added here. Its header says where it goes     |
 | `src/content/docs/**`       | the pages: `getting-started/`, `guides/`, `concepts/`, `reference/`, `rpc/`                  |
 | `src/styles/tokens.css`     | design tokens (`--ethect-*`), dark by default, light under `data-theme="light"`              |
 | `src/styles/theme.css`      | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
 | `src/components/*.astro`    | Starlight overrides (header, sidebar, page title, right column, hero), listed in the config  |
+| `src/components/docs.ts`    | what a page imports: `Files`, `Requests`, `Phase`, `Request` and the diagrams                |
+| `src/components/docs/`      | the components a page writes: files as tabs, and the list of requests                        |
+| `src/components/diagrams/`  | one component per diagram, the frame they share, and `captions.ts`                           |
 | `src/pages/[...slug].md.ts` | serves every page as Markdown at `<path>.md` (the conversion is `src/lib/page-markdown.ts`)  |
 | `src/pages/llms*.txt.ts`    | `/llms.txt`, `/llms-full.txt` and `/llms-small.txt`, assembled from that Markdown            |
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
@@ -102,9 +109,10 @@ what they need. Open the nearest existing page next to yours and match it.
   anything else.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
-- **A guide ends with `## Under the hood`**: what is sent, in order, with links to the
-  reference pages. The three older guides (`effect-essentials`, `transports`,
-  `custom-transports`) and the concept pages end with `## Next steps`.
+- **A guide ends with `## Under the hood`**: what is sent, in order, as a
+  [list of requests](#the-requests-under-the-hood), with links to the reference pages. The
+  three older guides (`effect-essentials`, `transports`, `custom-transports`) and the concept
+  pages end with `## Next steps`.
 
 ## Page shapes
 
@@ -119,7 +127,9 @@ what they need. Open the nearest existing page next to yours and match it.
   one heading each.
 - **Module overview** (`reference/tx/index.mdx`): what the module is for, its smallest
   complete example, a table of every export linked to its page or heading, then one short
-  section per idea a reader needs before the pages.
+  section per idea a reader needs before the pages. Its title is plain words, then the name of
+  the module in parentheses: `Transactions (Tx)`. A tab or a search result then says what the
+  page is about, and the coverage gate finds the module by the name in parentheses.
 - **Family page** (`rpc/eth/fees.mdx`): a summary table, then one `##` per method named
   exactly as the export, each with an example and its JSON-RPC name, parameters and result.
 - **Type page** (`rpc/types/block.mdx`): what the type is, `## Schemas` listing every
@@ -130,7 +140,8 @@ what they need. Open the nearest existing page next to yours and match it.
 - **Guide** (`guides/contracts.mdx`): one thing a reader wants to do. It opens with the
   finished code, forty lines at most, then explains it piece by piece. At most five headings
   and two hundred lines, the last heading being `## Under the hood`. Its main example runs in
-  a test of the package, `packages/core/test/guides/<slug>.anvil.test.ts`.
+  a test of the package, `packages/core/test/guides/<slug>.anvil.test.ts`. When the finished
+  code is several files, they are [one block with a tab per file](#files-as-tabs).
 
 Frontmatter is `title` and a single-line `description`, the page's first sentence. Quote it
 when it contains `: `.
@@ -155,6 +166,84 @@ the options of a strict project: `strict` and `noUncheckedIndexedAccess`.
   show code that must not compile, mark the line with `// @ts-expect-error`.
 - ` ```txt ` holds what a terminal prints, copied from a real run.
 - `{` starts an expression in MDX prose: keep braces inside a code span or a fence.
+
+## Components
+
+A page that uses one imports it on the line after its frontmatter, followed by an empty line:
+
+```text
+import { Files, Request, Requests } from '~/components/docs';
+```
+
+No script is loaded for any of them. The Markdown outputs (`<path>.md`, `llms-full.txt`) are
+written by `src/lib/page-markdown.ts`, which knows each one: a new component needs a rule
+there, or its tag is dropped and its text is kept.
+
+### Files as tabs
+
+The files of one example are one block, with a tab per file. The tab is the title of the fence.
+
+````text
+<Files>
+```ts title="deposits.ts"
+export const deposits = 1;
+```
+```ts title="main.ts"
+import { deposits } from "./deposits";
+```
+</Files>
+````
+
+- **The first file is the one the page is about.** The files it imports and the file that
+  runs it come after.
+- **Only the files of one example.** A file that has a section of its own stays in that
+  section, and a file per numbered step stays in its step.
+- **Every fence has a title.** The build fails on one that has none.
+- **The gates read the fences as they are written**: titles, `uses=`, focus lines. In
+  Markdown the tags are dropped and every file is there, with its name.
+
+### The requests, under the hood
+
+One row per request, in the order they are sent. Each row says who is asked.
+
+```text
+<Requests>
+  <Phase when="a click, `Tx.submit`">
+    <Request to="wallet" method="eth_chainId">which chain the wallet is on</Request>
+    <Request to="wallet" method="eth_sendTransaction">the prompt, then a hash</Request>
+  </Phase>
+  <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">the new logs</Request>
+  <Request to="program">nothing is sent: the hash is plain data</Request>
+</Requests>
+```
+
+| Tag       | Prop     | Is                                                                                                                                   |
+| --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `Request` | `to`     | who is asked: `node` (your node), `wallet` (the wallet), `program` (no request: something your program does), `other` with a `label` |
+|           | `method` | the wire name, with its parameters when they matter                                                                                  |
+|           | `repeat` | when the request is sent again: `at each new block`                                                                                  |
+|           | the text | what the request is for. A row is one line of source                                                                                 |
+| `Phase`   | `when`   | what starts the requests it holds. Backticks make code                                                                               |
+
+The colours and the marks are the ones of the diagrams: blue and square for your node, sand
+and round for the wallet. In Markdown a row is ``- **your node** `eth_call`: what for``.
+
+### Diagrams
+
+A diagram is a component of `src/components/diagrams/`, drawn with HTML and CSS inside
+`DiagramFrame.astro`: no image, no library, no script, nothing that moves. A page writes its
+tag on a line of its own, `<SendPlan />`.
+
+- **A diagram shows a mechanism**: what is merged, what is replaced, who waits for whom. A
+  short list stays a list.
+- **The caption is in `captions.ts`**, one sentence or two that say the same as the drawing.
+  It is the `figcaption`, the label a screen reader reads in place of the stage, and what the
+  Markdown outputs print.
+- **Both themes and a phone's width.** Colours are tokens, and a drawing that is wide stacks
+  under a container query. Look at it at 390 pixels before you push.
+- **A new one** is three things: the component, its caption in `captions.ts` under the name
+  of its tag, and its export in `docs.ts`. The Markdown outputs print the caption of any tag
+  named in `captions.ts`.
 
 ## Stack notes
 

@@ -3,12 +3,14 @@ title: A button with steps
 description: An approval and a deposit behind one button in React. One row and one click on a wallet that batches, one row per call otherwise. A refused signature, a declined upgrade and a reload are handled.
 ---
 
+import { Files, Request, Requests } from '~/components/docs';
+
 An approval and a deposit behind one button, each signature shown as a row. A wallet that
 batches gets one row and one click. Any other wallet gets one row per call. The component does
-not know which wallet it has. It uses the `ethect.tsx` of
-[Let the user pick a wallet](/guides/wallet-selection/#the-setup), unchanged: the runtime of
-the app, `run` and `useConnection`.
+not know which wallet it has. It uses the `ethect.tsx` of [Let the user pick a wallet](/guides/wallet-selection/#the-setup),
+unchanged: the runtime of the app, `run` and `useConnection`.
 
+<Files>
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useMemo } from "react";
 import { Abi, type Address } from "@ethect/core";
@@ -51,16 +53,6 @@ export function DepositButton({ usdc, vault, amount }: Props) {
   );
 }
 ```
-
-If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
-for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
-
-## The hook
-
-`useFlow` is the three functions `Tx.send` is made of, with a state between them. The plan
-gives one step per signature and asks the user nothing: the steps are the rows. A click
-submits the first row that is not done, then waits for its block.
-
 ```tsx title="flow.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber } from "effect";
@@ -121,28 +113,6 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
   return { rows, row, next, busy };
 }
 ```
-
-## What the user can do
-
-| The user | The rows | The button |
-| --- | --- | --- |
-| has a wallet that batches | one, `approve + deposit`: all or nothing | one click |
-| has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
-| refuses a signature | that row is `failed`, with `Rejected` | asks again for the same row |
-| declines the upgrade a batch needs, or has a wallet that refuses the batch | planned again: two rows, and no error shown | one click each |
-| sees a call revert | that row is `failed`, with the reason | asks again for the same row |
-| changes account in the wallet | planned again, for that account | starts over |
-| comes back with a wallet that does not know their batch | `failed`, with what the wallet said | asks that wallet again, and signs nothing |
-
-A revert reads as a sentence when its error is declared:
-`ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
-what the wallet's own code reverted with, which may be raw data.
-
-## A reload
-
-What the wallet answers is a [`Tx.Pending`](/reference/tx/wait/#txpending): plain data. `sign`
-stores it under its account, and that account's next visit waits for it before it plans.
-
 ```ts title="settled.ts"
 import { Effect, Option, Schedule } from "effect";
 import { type Address, type Call, Err, Tx } from "@ethect/core";
@@ -178,6 +148,37 @@ export const resume = (account: Address.Address | undefined) =>
     return Effect.catchIf(settled(stored.value), over, () => Effect.void);
   });
 ```
+</Files>
+
+If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
+for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
+
+## The hook
+
+`useFlow` is the three functions `Tx.send` is made of, with a state between them. The plan
+gives one step per signature and asks the user nothing: the steps are the rows. A click
+submits the first row that is not done, then waits for its block.
+
+## What the user can do
+
+| The user | The rows | The button |
+| --- | --- | --- |
+| has a wallet that batches | one, `approve + deposit`: all or nothing | one click |
+| has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
+| refuses a signature | that row is `failed`, with `Rejected` | asks again for the same row |
+| declines the upgrade a batch needs, or has a wallet that refuses the batch | planned again: two rows, and no error shown | one click each |
+| sees a call revert | that row is `failed`, with the reason | asks again for the same row |
+| changes account in the wallet | planned again, for that account | starts over |
+| comes back with a wallet that does not know their batch | `failed`, with what the wallet said | asks that wallet again, and signs nothing |
+
+A revert reads as a sentence when its error is declared:
+`ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
+what the wallet's own code reverted with, which may be raw data.
+
+## A reload
+
+What the wallet answers is a [`Tx.Pending`](/reference/tx/wait/#txpending): plain data. `sign`
+stores it under its account, and that account's next visit waits for it before it plans.
 
 Hashes are followed on your node, and the id of a batch by the wallet that took it. Receipts,
 `TxReverted` and `TxDropped` end a wait for good, and a `failed` row can be signed again. Any
@@ -188,13 +189,12 @@ Anything else means nobody could say yet: `settled` asks again, and the button s
 
 ## Under the hood
 
-```text
-the rows   Tx.plan     wallet_getCapabilities, once per account and chain. No prompt
-a click    Tx.submit   eth_chainId, then eth_sendTransaction for one call: a hash
-                       or wallet_sendCalls for several: the id of a batch
-then       Tx.wait     eth_getTransactionReceipt on your node, at each new block
-                       for a batch, wallet_getCallsStatus on the wallet first
-```
+<Requests>
+  <Request to="wallet" method="wallet_getCapabilities">the rows, `Tx.plan`: once per account and chain. No prompt</Request>
+  <Request to="wallet" method="eth_chainId">a click, `Tx.submit`</Request>
+  <Request to="wallet" method="eth_sendTransaction, or wallet_sendCalls">then: a hash for one call, the id of a batch for several</Request>
+  <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block">then, `Tx.wait`</Request>
+  <Request to="wallet" method="wallet_getCallsStatus">for a batch, on the wallet first</Request>
+</Requests>
 
-See [`Tx.plan`](/reference/tx/plan/#under-the-hood),
-[`Tx.submit`](/reference/tx/submit/#under-the-hood) and [`Tx.wait`](/reference/tx/wait/#under-the-hood).
+See [`Tx.plan`](/reference/tx/plan/#under-the-hood), [`Tx.submit`](/reference/tx/submit/#under-the-hood) and [`Tx.wait`](/reference/tx/wait/#under-the-hood).

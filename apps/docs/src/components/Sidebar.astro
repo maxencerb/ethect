@@ -1,18 +1,43 @@
 ---
-// Starlight's sidebar tree, followed by a footer pinned to the bottom of the pane: social links
-// on the left, the theme switch on the right. The stock sidebar only renders such a footer in
-// the mobile menu; this one is the same on every viewport.
+// Starlight's sidebar tree, in the parts `sidebar.mjs` gives it, followed by a footer pinned to
+// the bottom of the pane: social links on the left, the theme switch on the right. The stock
+// sidebar only renders such a footer in the mobile menu; this one is the same on every viewport.
+//
+// A part that has a title starts under a separator: a hairline, the title, and the entry point
+// the part documents. Starlight has no such row, so the tree is rendered one part at a time,
+// each with Starlight's own list. The groups are the ones Starlight resolved (current page,
+// open or closed), taken in the order of the parts.
 import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.astro';
 import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
 import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
 
+import { parts } from '../../sidebar.mjs';
 import ThemeSelect from './ThemeSelect.astro';
 
 const { sidebar } = Astro.locals.starlightRoute;
+
+let taken = 0;
+const sections = parts.map((part) => {
+  const entries = sidebar.slice(taken, taken + part.groups.length);
+  taken += part.groups.length;
+  return { title: part.title, note: part.note, entries };
+});
 ---
 
 <SidebarPersister>
-  <SidebarSublist sublist={sidebar} />
+  {
+    sections.map((section) => (
+      <>
+        {section.title !== undefined && (
+          <div class="part">
+            <span class="part-title">{section.title}</span>
+            {section.note !== undefined && <code class="part-note">{section.note}</code>}
+          </div>
+        )}
+        <SidebarSublist sublist={section.entries} />
+      </>
+    ))
+  }
 </SidebarPersister>
 
 {
@@ -41,6 +66,30 @@ const { sidebar } = Astro.locals.starlightRoute;
 </div>
 
 <style>
+  /* The separator of a part: a hairline over its title, with the entry point it documents. */
+  .part {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin: 0.875rem 0 0.375rem;
+    border-top: 1px solid var(--ethect-border);
+    padding: 0.875rem 0.25rem 0 0;
+  }
+
+  .part-title {
+    color: var(--ethect-heading);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .part-note {
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-mono);
+    font-size: 0.6875rem;
+  }
+
   .footer {
     position: sticky;
     bottom: 0;
