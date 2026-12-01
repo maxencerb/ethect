@@ -37,7 +37,9 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Asks the remembered wallet for its accounts, without a prompt. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
-| [`Connection.toJson(state)`](/reference/connection/json/) | function | The state as text, for a cookie or local storage. |
+| [`Connection.toCookie(state, options?)`](/reference/connection/cookie/) | function | The state as a cookie: the text to give to `document.cookie`, or to send as `Set-Cookie`. |
+| [`Connection.fromCookie(cookies, options?)`](/reference/connection/cookie/#fromcookie) | function | Reads it back from `document.cookie` or a `Cookie` header. It never fails. |
+| [`Connection.toJson(state)`](/reference/connection/json/) | function | The state as text, for local storage or a framework that holds the cookie. |
 | [`Connection.fromJson(text)`](/reference/connection/json/#fromjson) | function | Reads it back. It never fails. |
 | [`Connection.Connection`](#the-service) | service | The connection: what the functions above go to. |
 | [`Connection.State`](/reference/connection/state/) | type | Any of the four states below. |

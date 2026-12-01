@@ -84,6 +84,17 @@ export const make = (value: string): Effect.Effect<Address, InvalidAddressError>
   Effect.fromResult(makeResult(value));
 
 /**
+ * The address of a constant written in the source: validated as {@link make}
+ * validates it, and in lowercase. What is no address **throws** the
+ * {@link InvalidAddressError}, so that a typo stops the program when the module
+ * loads, before anything is sent to it.
+ *
+ * It is the one function that throws, and only for that: an address a user
+ * typed, a server sent or a file holds goes through {@link make}.
+ */
+export const makeUnsafe = (value: string): Address => Result.getOrThrow(makeResult(value));
+
+/**
  * EIP-55 checksummed form of an already-validated address. Cannot fail: obtain
  * an {@link Address} through {@link make} or {@link schema}.
  */

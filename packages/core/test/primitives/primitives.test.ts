@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { Address, Hash, Hex, Quantity } from "../../src/index.ts";
 
 // EIP-55 test vectors.
@@ -110,6 +110,103 @@ describe("Address", () => {
       assert.strictEqual(yield* Address.make(hex.toUpperCase().replace("0X", "0x")), address);
     }),
   );
+});
+
+describe("Address.makeUnsafe", () => {
+  /** What it throws, or `undefined` when it returns. */
+  const thrownBy = (value: string): unknown => {
+    try {
+      Address.makeUnsafe(value);
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it.each(checksummed)("gives %s in lowercase, as make does", (value) => {
+    const address = Address.makeUnsafe(value);
+    assert.strictEqual<string>(address, value.toLowerCase());
+    assert.strictEqual<string>(Address.checksum(address), value);
+    // lowercase and uppercase carry no checksum: both are the same address
+    assert.strictEqual(Address.makeUnsafe(value.toLowerCase()), address);
+    assert.strictEqual(Address.makeUnsafe(`0x${value.slice(2).toUpperCase()}`), address);
+  });
+
+  it("throws the tagged error of make, with its value and its message", () => {
+    const refused = [
+      // a wrong checksum: the last letter of the first vector, in the other case
+      "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD",
+      // a wrong length, a wrong prefix, no hex
+      "0x1234",
+      `${checksummed[0]}00`,
+      checksummed[0].slice(2),
+      "0xnope",
+      "",
+    ];
+    for (const value of refused) {
+      const error = thrownBy(value);
+      assert.instanceOf(error, Address.InvalidAddressError);
+      assert.instanceOf(error, Error);
+      assert.strictEqual(error._tag, "InvalidAddressError");
+      assert.strictEqual(error.value, value);
+      // the very failure of `make`: one validation, said in one way
+      const failure = Result.getOrThrow(Result.flip(Address.makeResult(value)));
+      assert.strictEqual(error.message, failure.message);
+      assert.isAbove(error.message.length, 0);
+    }
+    assert.include(Reflect.get(thrownBy(refused[0]!) as object, "message"), "EIP-55");
+  });
+
+  it("throws the same error for what is no text, forced through a cast", () => {
+    const refusing = () => {
+      throw new Error("not to be read");
+    };
+    const values: ReadonlyArray<unknown> = [
+      null,
+      undefined,
+      0x5aae,
+      5n,
+      [checksummed[0]],
+      { toString: () => checksummed[0] },
+      { toString: refusing },
+      new Proxy({}, { get: refusing, has: refusing, ownKeys: refusing }),
+      Symbol("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"),
+    ];
+    for (const value of values) {
+      const error = thrownBy(value as never);
+      assert.instanceOf(error, Address.InvalidAddressError);
+      assert.include(error.message, `got a value of type ${typeof value}`);
+    }
+  });
+
+  it.prop("returns what make gives, or throws what make fails with", [Schema.String], ([text]) => {
+    const result = Address.makeResult(text);
+    const error = thrownBy(text);
+    if (Result.isSuccess(result)) {
+      assert.isUndefined(error);
+      assert.strictEqual(Address.makeUnsafe(text), result.success);
+    } else {
+      assert.deepStrictEqual(error, result.failure);
+    }
+  });
+
+  it.prop("takes any 20 bytes, in any letter case", [Hex.sized(20)], ([hex]) => {
+    const address = Address.makeUnsafe(hex.toLowerCase());
+    assert.strictEqual<string>(address, hex.toLowerCase());
+    assert.strictEqual(Address.makeUnsafe(Address.checksum(address)), address);
+  });
+
+  it("is an Address, for a constant at the top of a file", () => {
+    const USDC: Address.Address = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+    assert.strictEqual<string>(USDC, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
+    // the other constant of its page: a checksum that holds
+    assert.strictEqual<string>(
+      Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"),
+      "0xbeef01735c132ada46aa9aa4c54623caa92a64cb",
+    );
+    // @ts-expect-error only text is an address: a number does not compile
+    assert.throws(() => Address.makeUnsafe(0xa0b8));
+  });
 });
 
 describe("Hex", () => {

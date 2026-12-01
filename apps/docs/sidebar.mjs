@@ -208,6 +208,7 @@ export const sidebar = [
       { label: "State", slug: "reference/connection/state" },
       { label: "connect", slug: "reference/connection/connect" },
       { label: "switchChain", slug: "reference/connection/switch-chain" },
+      { label: "toCookie", slug: "reference/connection/cookie" },
       { label: "toJson", slug: "reference/connection/json" },
     ],
   },
