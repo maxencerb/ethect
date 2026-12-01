@@ -6,7 +6,8 @@
 import { Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Message from "../../crypto/Message.ts";
-import * as Signature from "../../crypto/Signature.ts";
+import { toHex } from "../../crypto/signature/hex.ts";
+import { recoverable } from "../../crypto/signature/recoverable.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import { required } from "../../internal/capability.ts";
@@ -81,7 +82,7 @@ export const service = (
    * has to recover the account. A wrong key fails here, before a node sees it.
    */
   const ours = (signature: Hex.Hex, digest: Hash.Hash) =>
-    Effect.mapError(Effect.fromResult(Signature.recoverable(signature, digest, address)), (error) =>
+    Effect.mapError(Effect.fromResult(recoverable(signature, digest, address)), (error) =>
       failed("InvalidKey", error.message),
     );
 
@@ -230,13 +231,13 @@ export const service = (
       Effect.gen(function* () {
         yield* holds(asked);
         const digest = yield* hashed(Message.digest({ raw: message }));
-        return Signature.toHex(yield* ours(yield* account.signMessage(message), digest));
+        return toHex(yield* ours(yield* account.signMessage(message), digest));
       }),
     signTypedData: (asked, data) =>
       Effect.gen(function* () {
         yield* holds(asked);
         const digest = yield* hashed(TypedData.digest(data));
-        return Signature.toHex(yield* ours(yield* account.signTypedData(data), digest));
+        return toHex(yield* ours(yield* account.signTypedData(data), digest));
       }),
     signTransaction: (asked, call, fields) =>
       Effect.gen(function* () {

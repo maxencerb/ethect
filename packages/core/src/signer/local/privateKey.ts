@@ -1,6 +1,6 @@
 import { Effect, Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
-import * as Signature from "../../crypto/Signature.ts";
+import { toHex } from "../../crypto/signature/hex.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { SignerError } from "../errors.ts";
 import { Signer } from "../service.ts";
@@ -49,7 +49,7 @@ export const privateKey = (
       Effect.map((address) => {
         const sign = (digest: Hex.Hex) =>
           Effect.fromResult(
-            withKey(key, (bytes) => Result.map(Secp256k1.sign(digest, bytes), Signature.toHex)),
+            withKey(key, (bytes) => Result.map(Secp256k1.sign(digest, bytes), toHex)),
           );
         return service(account({ address, sign }), options);
       }),

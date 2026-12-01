@@ -16,7 +16,11 @@ export class InvalidKeyError extends Data.TaggedError("InvalidKeyError") {
   }
 }
 
-/** Bytes that are not a signature, or a signature that no key gave for the digest. */
+/**
+ * What recovering a signer fails with: bytes that are no signature, a
+ * signature that no key gave for the digest, or a message or typed data that
+ * cannot be hashed. `message` says which.
+ */
 export class SignatureError extends Data.TaggedError("SignatureError")<{
   readonly message: string;
 }> {}
