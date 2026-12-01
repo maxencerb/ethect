@@ -40,6 +40,9 @@ const everyV = (signature: Hex.Hex) => {
   return (odd ? ["01", "1c", "1C"] : ["00", "1b", "1B"]).map((v) => withV(signature, v));
 };
 
+/** For a property that signs several times a key: a quarter of the keys of the others. */
+const few = { arbitrary: { runs: 25 } };
+
 const failure = (result: Result.Result<unknown, Signature.Error>) => ok(Result.flip(result));
 
 const [alice, bob] = accounts;
@@ -80,21 +83,26 @@ describe("Signature.recover", () => {
     }),
   );
 
-  it.effect.prop("gives who signed typed data, nested or not, as viem does", [Key], ([key]) =>
-    Effect.gen(function* () {
-      const account = accountOf(key);
-      if (account === undefined) return;
-      for (const data of Object.values(Fixtures.all)) {
-        const typed = data as never;
-        const signature = yield* Effect.promise(() => account.signTypedData(typed));
-        const signer = yield* Signature.recoverTypedData(data, signature);
-        assert.strictEqual(signer, lower(account.address));
-        const viem = yield* Effect.promise(() =>
-          recoverTypedDataAddress({ ...(typed as object), signature } as never),
-        );
-        assert.strictEqual(signer, lower(viem));
-      }
-    }),
+  it.effect.prop(
+    "gives who signed typed data, nested or not, as viem does",
+    [Key],
+    ([key]) =>
+      Effect.gen(function* () {
+        const account = accountOf(key);
+        if (account === undefined) return;
+        for (const data of Object.values(Fixtures.all)) {
+          const typed = data as never;
+          const signature = yield* Effect.promise(() => account.signTypedData(typed));
+          const signer = yield* Signature.recoverTypedData(data, signature);
+          assert.strictEqual(signer, lower(account.address));
+          const viem = yield* Effect.promise(() =>
+            recoverTypedDataAddress({ ...(typed as object), signature } as never),
+          );
+          assert.strictEqual(signer, lower(viem));
+        }
+      }),
+    // six fixtures a key: fewer keys keep it as long as the others
+    few,
   );
 
   it.effect.prop("gives who signed a digest, as viem does", [Key, Digest], ([key, hash]) =>
@@ -128,6 +136,7 @@ describe("Signature.recover", () => {
           );
         }
       }),
+    few,
   );
 
   it.effect.prop(
