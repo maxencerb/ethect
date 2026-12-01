@@ -33,10 +33,11 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: ${{ env.FOUNDRY_VERSION }}
-      # Half of the test files, against anvil and recorded exchanges, never the network. Four
-      # workers on two cores: a test mostly waits for the anvil it started.
+      # Half of the test files, against anvil and recorded exchanges, never the network. One
+      # worker per core, as vitest picks: with more, a test that counts on the pace of its
+      # anvil is too slow for it.
       - name: Tests
-        run: vp run -r test -- --shard=${{ matrix.shard }}/2 --maxWorkers=4
+        run: vp run -r test -- --shard=${{ matrix.shard }}/2
 
   # In this order: the type checkers and the docs gates read the built package.
   checks:
