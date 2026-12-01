@@ -1,19 +1,29 @@
 /**
  * Snippet typecheck gate for the docs site.
  *
- * Extracts every ```ts / ```typescript fence from src/content/docs into .snippets/, one
+ * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs into .snippets/, one
  * directory per page and one module per fence (an `export {}` is appended so identifiers never
  * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`, `effect`,
- * `@effect/platform-node`, `@effect/vitest` and `viem` (for the pages that compare the two
- * libraries) resolvable.
+ * `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
+ * libraries) and `react` (for the components of the browser guides) resolvable.
  *
  * Conventions enforced on doc authors:
- * - every ts fence must typecheck STANDALONE (own imports included): that keeps examples
+ * - every ts or tsx fence must typecheck STANDALONE (own imports included): that keeps examples
  *   copy-pasteable;
- * - a fence titled with a file name (`title="transport.ts"`) is written under that name, so the
- *   other fences of the SAME page can import it (`import { Http } from "./transport"`): that is
- *   how a tabbed `program.ts` / `transport.ts` example typechecks. When a title repeats on a
- *   page, the first fence owns the name;
+ * - a tsx fence is a `.tsx` module: its JSX is compiled against `@types/react`, with the
+ *   automatic runtime, so a component needs no `import React`. Nothing is rendered;
+ * - a fence titled with a file name (`title="transport.ts"`, `title="ethect.tsx"`) is written
+ *   under that name, so the other fences of the SAME page can import it
+ *   (`import { Http } from "./transport"`): that is how a tabbed `program.ts` / `transport.ts`
+ *   example typechecks, and how a component uses the hooks of the page. The title has the
+ *   extension of its fence: JSX in a file named `.ts` does not compile. When a title repeats
+ *   on a page, the first fence owns the name;
+ * - a fence can use a titled file that ANOTHER page shows, by naming it in its meta:
+ *   `uses="guides/wallet-selection/ethect.tsx"` is the fence titled `ethect.tsx` of the page
+ *   `guides/wallet-selection`, copied next to the fences of this page so that
+ *   `import { run } from "./ethect"` resolves. That is how a file is shown once and used by the
+ *   guides that follow. The copy is alone: what it imports from its own page does not come
+ *   with it. A page cannot borrow a file it also defines;
  * - a fence that imports something this app cannot resolve opts out with a `nocheck` word in
  *   the fence meta: ```ts nocheck. It is never used to hide a type error: to show code that
  *   must not compile, mark the line with `// @ts-expect-error`, which the gate then enforces.
@@ -52,6 +62,8 @@ interface Snippet {
   code: string;
   meta: string;
   checked: boolean;
+  /** The extension of the module the fence is written as: `tsx` for a fence with JSX. */
+  extension: "ts" | "tsx";
 }
 
 async function collectPages(dir: string): Promise<string[]> {
@@ -69,12 +81,13 @@ function extractSnippets(page: string, source: string): Snippet[] {
   const lines = source.split("\n");
   let i = 0;
   while (i < lines.length) {
-    const open = /^(\s*)```(ts|typescript)\b(.*)$/.exec(lines[i] ?? "");
+    // `tsx` before `ts`: the longer name first, so that `\b` is not what tells them apart
+    const open = /^(\s*)```(tsx|typescript|ts)\b(.*)$/.exec(lines[i] ?? "");
     if (open === null) {
       i += 1;
       continue;
     }
-    const [, indent = "", , meta = ""] = open;
+    const [, indent = "", language, meta = ""] = open;
     const fenceLine = i + 1; // 1-based line of the opening fence
     const body: string[] = [];
     i += 1;
@@ -90,9 +103,38 @@ function extractSnippets(page: string, source: string): Snippet[] {
       code: body.join("\n"),
       meta,
       checked: !/\bnocheck\b/.test(meta),
+      extension: language === "tsx" ? "tsx" : "ts",
     });
   }
   return snippets;
+}
+
+/** The files of other pages a fence names in its meta: `uses="guides/wallet-selection/ethect.tsx"`. */
+function usedFiles(meta: string): string[] {
+  return [...meta.matchAll(/\buses=(["'])([^"']+)\1/g)].flatMap((use) =>
+    (use[2] ?? "").split(",").map((file) => file.trim()),
+  );
+}
+
+/** The fence of the page `<page>/<title>` names, read from that page. An error says what is missing. */
+async function fenceOf(file: string): Promise<Snippet | string> {
+  const [, slug, title] = /^(.+)\/([\w.-]+\.tsx?)$/.exec(file) ?? [];
+  if (slug === undefined) return `that is not <page>/<file>.ts or <page>/<file>.tsx`;
+  for (const candidate of [`${slug}.mdx`, `${slug}.md`, `${slug}/index.mdx`, `${slug}/index.md`]) {
+    const page = join(contentDir, candidate);
+    const source = await readFile(page, "utf8").catch(() => undefined);
+    if (source === undefined) continue;
+    const fence = extractSnippets(page, source).find(
+      (snippet) => snippet.checked && titleOf(snippet.meta) === title,
+    );
+    return fence ?? `the page ${candidate} has no checked fence titled "${title}"`;
+  }
+  return `there is no page ${slug}`;
+}
+
+/** The file name a fence is titled with, when it names a .ts or .tsx file. */
+function titleOf(meta: string): string | undefined {
+  return /\btitle=(["'])([\w.-]+\.tsx?)\1/.exec(meta)?.[2];
 }
 
 /** Every line number named by a `{…}` group of the fence meta (`collapse={1-8}`, `{12}`, `{3-5, 9}`). */
@@ -113,11 +155,28 @@ if (pages.length === 0) {
 }
 
 const all: Array<Snippet & { file: string }> = [];
+// The files borrowed from other pages, by where they are written. They are copies: the fence
+// itself is counted, and reported, on the page that shows it.
+const copies = new Map<string, Snippet>();
 const rangeErrors: string[] = [];
+const useErrors: string[] = [];
 for (const page of pages) {
   const source = await readFile(page, "utf8");
   const rel = relative(contentDir, page);
-  for (const snippet of extractSnippets(page, source)) {
+  const dir = rel.replace(/\.mdx?$/, "").replaceAll("/", "__");
+  const fences = extractSnippets(page, source);
+  for (const snippet of fences) {
+    for (const used of usedFiles(snippet.meta)) {
+      const name = used.slice(used.lastIndexOf("/") + 1);
+      const fence = fences.some((own) => titleOf(own.meta) === name)
+        ? `the page shows a file of that name itself`
+        : await fenceOf(used);
+      if (typeof fence === "string") {
+        useErrors.push(`${rel}:${snippet.line} uses "${used}", but ${fence}`);
+      } else copies.set(`${dir}/${name}`, fence);
+    }
+  }
+  for (const snippet of fences) {
     const length = snippet.code.split("\n").length;
     const past = metaLines(snippet.meta).filter((n) => n < 1 || n > length);
     if (past.length > 0) {
@@ -126,15 +185,15 @@ for (const page of pages) {
       );
     }
     if (!snippet.checked) continue;
-    // one directory per page; the file is the fence's title when it names a .ts file (so sibling
-    // fences can import it), else its line: a tsc error then reads as page + file or fence line
-    const dir = rel.replace(/\.mdx?$/, "").replaceAll("/", "__");
-    const title = /\btitle=(["'])([\w.-]+\.ts)\1/.exec(snippet.meta)?.[2];
+    // one directory per page; the file is the fence's title when it names a .ts or .tsx file (so
+    // sibling fences can import it), else its line: a tsc error then reads as page + file or
+    // fence line
+    const title = titleOf(snippet.meta);
     const named = title === undefined ? undefined : `${dir}/${title}`;
     const file =
       named !== undefined && !all.some((s) => s.file === named)
         ? named
-        : `${dir}/L${snippet.line}.ts`;
+        : `${dir}/L${snippet.line}.${snippet.extension}`;
     all.push({ ...snippet, file });
   }
 }
@@ -143,11 +202,16 @@ if (rangeErrors.length > 0) {
   console.error(`fence meta line range(s) out of bounds:\n  ${rangeErrors.join("\n  ")}`);
   process.exit(1);
 }
+if (useErrors.length > 0) {
+  console.error(`fence meta uses a file that cannot be borrowed:\n  ${useErrors.join("\n  ")}`);
+  process.exit(1);
+}
 
 await rm(scratchDir, { recursive: true, force: true });
 await mkdir(scratchDir, { recursive: true });
 
-for (const { file, page, line, code } of all) {
+const written = [...all, ...[...copies].map(([file, snippet]) => ({ ...snippet, file }))];
+for (const { file, page, line, code } of written) {
   const header = `// from ${relative(docsRoot, page)}:${line}\n`;
   await mkdir(dirname(join(scratchDir, file)), { recursive: true });
   await writeFile(join(scratchDir, file), `${header}${code}\n\nexport {};\n`);
@@ -166,16 +230,20 @@ await writeFile(
         lib: ["es2023", "dom"],
         module: "esnext",
         moduleResolution: "bundler",
+        // The JSX of a tsx fence, typed by `@types/react`: `react/jsx-runtime` is resolved from
+        // this app like any other import.
+        jsx: "react-jsx",
         types: [],
       },
-      include: ["**/*.ts"],
+      include: ["**/*.ts", "**/*.tsx"],
     },
     null,
     2,
   )}\n`,
 );
 
-console.log(`checking ${all.length} snippet(s) from ${pages.length} page(s)…`);
+const tsx = all.filter((snippet) => snippet.extension === "tsx").length;
+console.log(`checking ${all.length} snippet(s), ${tsx} of them tsx, from ${pages.length} page(s)…`);
 
 // The workspace's TypeScript 7, run on the current Node (no package-manager executor needed).
 // Its `exports` map only opens `package.json`, so the binary is found next to it.
@@ -190,7 +258,7 @@ const tsc = spawnSync(
 );
 if (tsc.status !== 0) {
   console.error(
-    `\nsnippet typecheck FAILED — files are <page>/L<fence line>.ts or <page>/<fence title> (kept in ${relative(docsRoot, scratchDir)}/).`,
+    `\nsnippet typecheck FAILED — files are <page>/L<fence line>.ts (.tsx for a tsx fence) or <page>/<fence title> (kept in ${relative(docsRoot, scratchDir)}/).`,
   );
   process.exit(tsc.status ?? 1);
 }

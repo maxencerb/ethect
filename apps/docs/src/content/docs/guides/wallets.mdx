@@ -1,33 +1,60 @@
 ---
-title: Wallets
-description: A wallet is reached through its EIP-1193 provider. Connect accounts, read and switch the chain, send and sign through the wallet, and follow its events as streams.
+title: Talk to a wallet directly
+description: The low-level way to a wallet. One EIP-1193 provider as a transport, and each wallet method as a typed function, for what Connection and Tx do not cover.
 ---
 
-A wallet is reached through its EIP-1193 provider, the object a browser extension injects or a
-wallet SDK hands out. [`Transport.eip1193`](/reference/transport/eip1193/) turns it into a
-transport, and the [`Wallet`](/rpc/wallet/) namespace holds what a wallet serves.
+Most apps do not need this page. To list the installed wallets, connect to one and send
+through it, read [Let the user pick a wallet](/guides/wallet-selection/): `Connection` and `Tx`
+do what follows for you, and keep a state. This page is the layer underneath: one provider
+you already hold, and each wallet method as a function.
 
-```ts {8,10-11}
+```ts title="sign-in.ts"
 import { Effect } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
+import { type Eip1193, Hex, Transport } from "@ethect/core";
+import { Eth, Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const Injected = Transport.eip1193(provider);
+const optimism = {
+  chainId: 10,
+  chainName: "OP Mainnet",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: ["https://mainnet.optimism.io"],
+};
 
-const connect = Wallet.requestAccounts().pipe(
-  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed([])),
-  Effect.provide(Injected),
+const signIn = Effect.gen(function* () {
+  const [account] = yield* Wallet.requestAccounts(); // the wallet prompts
+  if (account === undefined) return undefined;
+  if ((yield* Eth.chainId()) !== optimism.chainId) {
+    yield* Wallet.switchEthereumChain({ chainId: optimism.chainId }).pipe(
+      // the wallet does not know the chain: offer it, then switch
+      Effect.catchReason("RpcError", "UnrecognizedChain", () =>
+        Effect.andThen(
+          Wallet.addEthereumChain(optimism),
+          Wallet.switchEthereumChain({ chainId: optimism.chainId }),
+        ),
+      ),
+    );
+  }
+  // the message as bytes, then the account
+  const signature = yield* Wallet.personalSign(Hex.fromUtf8("Sign in to Example"), account);
+  return { account, signature };
+}).pipe(
+  // the user closed a prompt: that is an answer, not a failure of the program
+  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(undefined)),
+  Effect.provide(Transport.eip1193(provider)),
 );
-// Effect<ReadonlyArray<Address>, …>: empty when the user refused
 ```
+
+[`Transport.eip1193`](/reference/transport/eip1193/) turns the provider into a transport, and
+every function of [`Wallet`](/rpc/wallet/) and [`Eth`](/rpc/eth/) then goes to the wallet.
+Nothing is kept between two calls: no state, no listener, no account.
 
 ## Getting the provider
 
-An injected wallet is at `window.ethereum`. TypeScript's DOM types do not declare it, so declare
-it once in your project.
+An injected wallet is at `window.ethereum`. TypeScript's DOM types do not declare it, so
+declare it once in your project.
 
 ```ts title="provider.ts"
 import type { Eip1193 } from "@ethect/core";
@@ -43,107 +70,46 @@ export const injected = (): Eip1193.Provider | undefined => window.ethereum;
 ```
 
 Any object with `request`, `on` and `removeListener` is a
-[provider](/reference/eip1193/#provider), so the one a wallet SDK returns works the same way.
+[provider](/reference/eip1193/#provider): the one a wallet SDK returns works the same way.
+Several installed wallets compete for that one name. To list them all, each with its own
+provider, use [`Wallets`](/reference/wallets/).
 
-To list the wallets a browser has (EIP-6963) and let the user pick one, see
-[`Wallets`](/reference/wallets/) and [`Connection`](/reference/connection/). Here, pass the
-provider you obtained.
+## What the layers above do for you
 
-## Connect
+Each line of `sign-in.ts` has a function above it that does more. Use this page for the last
+row, and when you hold one provider and want no state.
 
-`Wallet.requestAccounts` asks the user to connect accounts to your app. `Eth.accounts` reads
-the ones already connected, without a prompt.
+| You want | Here, one request | Above |
+| --- | --- | --- |
+| to connect | [`Wallet.requestAccounts()`](/rpc/wallet/request-accounts/) | [`Connection.connect(wallet)`](/reference/connection/connect/), which keeps a state and listens to the wallet |
+| the accounts, without a prompt | [`Eth.accounts()`](/rpc/eth/accounts/) | [`Connection.get`](/reference/connection/state/#get), with no request |
+| another chain | [`Wallet.switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/), then [`addEthereumChain`](/rpc/wallet/add-ethereum-chain/) on `UnrecognizedChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/), which does both and checks the result |
+| to send | [`Eth.sendTransaction`](/rpc/eth/send-transaction/): a hash, as soon as the wallet sent it | [`Tx.send`](/reference/tx/send/): the receipt, once it is in a block |
+| several calls in one prompt | [`Wallet.sendCalls`](/rpc/wallet/send-calls/), then [`getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) until it is included | `Tx.send([a, b])`, on any wallet |
+| a signature | [`Wallet.personalSign`](/rpc/wallet/personal-sign/), [`Eth.signTypedDataV4`](/rpc/eth/sign-typed-data-v4/) | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
+| to follow the user | the streams of [`Eip1193`](/reference/eip1193/) | [`Connection.changes`](/reference/connection/state/#changes) |
+| a token in the wallet's list, permissions, the wallet's assets | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/), [`getPermissions`](/rpc/wallet/permissions/), [`getAssets`](/rpc/wallet/get-assets/) | nothing: only here |
 
-```ts {4-9}
+The two layers work on the same wallet. An app that connects with `Connection` asks for the
+provider of the connected wallet, and uses it for the last row.
+
+```ts {7,9}
 import { Effect } from "effect";
-import { Eth, Wallet } from "@ethect/core/rpc";
-
-const account = Effect.gen(function* () {
-  const [connected] = yield* Eth.accounts(); // no prompt
-  if (connected !== undefined) return connected;
-  const [chosen] = yield* Wallet.requestAccounts(); // prompts
-  return chosen;
-});
-// Effect<Address | undefined, …, Transport>
-```
-
-| The user | You get |
-| --- | --- |
-| picks accounts | the addresses, lowercase |
-| closes the prompt | `RpcError` with the reason `UserRejectedRequest` |
-
-## Read and switch the chain
-
-A wallet is on one chain at a time. `Eth.chainId` reads it, and
-`Wallet.switchEthereumChain` asks the wallet to change.
-
-```ts {5-6,8-15}
-import { Effect } from "effect";
-import { Eth, Wallet } from "@ethect/core/rpc";
-
-const ensureOptimism = Effect.gen(function* () {
-  if ((yield* Eth.chainId()) === 10) return;
-  yield* Wallet.switchEthereumChain({ chainId: 10 }).pipe(
-    // the wallet does not know the chain: suggest it, then switch
-    Effect.catchReason("RpcError", "UnrecognizedChain", () =>
-      Wallet.addEthereumChain({
-        chainId: 10,
-        chainName: "OP Mainnet",
-        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-        rpcUrls: ["https://mainnet.optimism.io"],
-      }).pipe(Effect.andThen(Wallet.switchEthereumChain({ chainId: 10 }))),
-    ),
-  );
-});
-```
-
-Chain ids are plain numbers. They are written as the hex the wallet expects.
-
-## Send a transaction
-
-ethect has no local accounts or signing yet. To send, hand a
-[request](/rpc/types/transaction-request/) to the wallet, which fills in what is missing,
-asks the user and signs.
-
-```ts {5-8}
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const pay = (from: Address.Address, to: Address.Address, wei: bigint) =>
-  Eth.sendTransaction({ from, to, value: wei }).pipe(
-    Effect.map((hash) => ({ sent: true as const, hash })),
-    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
-      Effect.succeed({ sent: false as const }),
-    ),
-  );
-```
-
-The result is the transaction hash, returned as soon as the wallet has broadcast it. Poll
-[`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) to know when it is
-mined: it is `null` until then.
-
-## Sign a message
-
-```ts {6-7}
-import { Effect } from "effect";
-import { Address, Hex } from "@ethect/core";
+import { type Address, Connection, Transport } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const signIn = (account: Address.Address) =>
-  // the message as bytes, then the account
-  Wallet.personalSign(Hex.fromUtf8("Sign in to Example"), account);
-// Effect<Hex, …>: the signature
+const watch = (address: Address.Address) =>
+  Effect.gen(function* () {
+    const { provider } = yield* Connection.Connection.use((connection) => connection.session);
+    const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
+    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Transport.eip1193(provider)));
+  });
 ```
 
-The message is bytes, given as hex: `Hex.fromUtf8` encodes text. Typed data goes through
-[`Eth.signTypedDataV4`](/rpc/eth/sign-typed-data-v4/). Verifying a signature is not part
-of the library yet.
+## Following the wallet
 
-## Follow the wallet's events
-
-The user can change account or chain in the wallet at any time. The provider's events are
-streams in the [`Eip1193`](/reference/eip1193/) module.
+The user changes account or chain in the wallet at any time. The provider's events are
+streams, and each one registers its listener when it starts to run.
 
 ```ts {7-10}
 import { Effect, Stream } from "effect";
@@ -160,85 +126,44 @@ const followWallet = Stream.merge(
 
 | Stream | Emits | When |
 | --- | --- | --- |
-| `Eip1193.accountsChanged(provider)` | the accounts, an empty list when none | the user switches account, locks the wallet or disconnects the app |
+| `Eip1193.accountsChanged(provider)` | the accounts, an empty list when none | the user switches account, locks the wallet or removes the app |
 | `Eip1193.chainChanged(provider)` | the chain id, a `number` | the wallet changes chain |
 | `Eip1193.connect(provider)` | the chain id | the provider becomes able to reach a chain |
 | `Eip1193.disconnect(provider)` | an `RpcError` | the provider loses every chain |
 
 The streams emit changes only. Read the starting state with `Eth.accounts` and `Eth.chainId`.
 
-## Several calls in one prompt
-
-A wallet that supports EIP-5792 takes a batch of calls and shows the user one prompt.
-
-```ts {6-14}
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const payBoth = (first: Address.Address, second: Address.Address, wei: bigint) =>
-  Wallet.sendCalls({
-    version: "2.0.0",
-    chainId: 1,
-    atomicRequired: true, // both transfers, or neither
-    calls: [
-      { to: first, value: wei },
-      { to: second, value: wei },
-    ],
-  }).pipe(
-    Effect.catchReason("RpcError", "AtomicityNotSupported", () =>
-      Effect.fail("this wallet cannot run the two calls atomically" as const),
-    ),
-  );
-```
-
-`Wallet.sendCalls` returns the id of the batch, which
-[`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) reads.
-[`Wallet.getCapabilities`](/rpc/wallet/get-capabilities/) says beforehand what the wallet
-can do.
-
 ## What a wallet refuses
 
-| Reason of the `RpcError` | Code | Means |
+A wallet answers with an error code, which is the `reason` of an
+[`RpcError`](/reference/errors/rpc-error/). `Effect.catchReason` handles one and lets the
+others through.
+
+| Reason | Code | Means |
 | --- | --- | --- |
 | `UserRejectedRequest` | `4001` | the user closed or refused the prompt |
-| `Unauthorized` | `4100` | the app is not connected, or not allowed the method or account |
+| `Unauthorized` | `4100` | the app is not connected, or not allowed the method or the account |
 | `UnsupportedMethod` | `4200` | the wallet does not serve the method |
 | `Disconnected` | `4900` | the wallet reaches no chain |
 | `ChainDisconnected` | `4901` | the wallet does not reach the requested chain |
 | `UnrecognizedChain` | `4902` | the wallet does not know the chain |
 | `MethodNotFound` | `-32601` | the wallet, or the node behind it, does not know the method |
 
-A wallet forwards most `Eth` calls to its node, so the node's own errors reach you too. A
-revert that a wallet wrapped in an internal error still has the reason `ExecutionReverted`.
+A wallet forwards most `Eth` calls to its node, so the node's own errors reach you too. To
+test a refusal without a browser, see [`TestWallet`](/reference/testing/test-wallet/).
 
-## Test without a wallet
+## Under the hood
 
-[`MockProvider`](/reference/testing/mock-provider/) is a provider that answers from handlers.
-The program under test does not change.
+One function is one request to the provider, and nothing else.
 
-```ts {6-10}
-import { Effect } from "effect";
-import { Transport } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-import { MockProvider } from "@ethect/core/testing";
-
-const refusing = MockProvider.make([
-  MockProvider.handler(Wallet.requestAccounts, () =>
-    Effect.fail({ code: 4001, message: "User rejected the request." }),
-  ),
-]);
-
-const outcome = Wallet.requestAccounts().pipe(
-  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed([])),
-  Effect.provide(Transport.eip1193(refusing)),
-);
-// []: the refusal path, exercised without a browser
+```text
+Wallet.requestAccounts()        request({ method: "eth_requestAccounts" })
+Wallet.switchEthereumChain(…)   request({ method: "wallet_switchEthereumChain",
+                                          params: [{ chainId: "0xa" }] })
+Wallet.personalSign(…)          request({ method: "personal_sign", params: [bytes, account] })
+a stream of Eip1193             on(event, listener), and removeListener when it ends
 ```
 
-## Next steps
-
-- [`Wallet`](/rpc/wallet/): every wallet method, with the EIP that defines it.
-- [`Eip1193`](/reference/eip1193/): the provider type and its event streams.
-- [Errors](/guides/errors/): handling a reason, a revert and a timeout.
-- [Testing](/guides/testing/): `MockProvider` in a test file.
+Chain ids are numbers in your code and hex on the wire. Your node is never asked: a program
+that also reads from a node gives that transport to its reads, as
+[`Signer.wallet`](/reference/signer/wallet/) does.

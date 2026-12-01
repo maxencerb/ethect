@@ -1,0 +1,200 @@
+---
+title: A button with steps
+description: An approval and a deposit behind one button in React. One row and one click on a wallet that batches, one row per call otherwise. A refused signature, a declined upgrade and a reload are handled.
+---
+
+An approval and a deposit behind one button, each signature shown as a row. A wallet that
+batches gets one row and one click. Any other wallet gets one row per call. The component does
+not know which wallet it has. It uses the `ethect.tsx` of
+[Let the user pick a wallet](/guides/wallet-selection/#the-setup), unchanged: the runtime of
+the app, `run` and `useConnection`.
+
+```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
+import { useMemo } from "react";
+import { Abi, type Address } from "@ethect/core";
+import { useConnection } from "./ethect";
+import { label, useFlow } from "./flow";
+
+const Token = Abi.parse(["function approve(address spender, uint256 amount) returns (bool)"]);
+const Vault = Abi.parse([
+  "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+]);
+
+type Props = { usdc: Address.Address; vault: Address.Address; amount: bigint };
+
+export function DepositButton({ usdc, vault, amount }: Props) {
+  const connection = useConnection({ status: "disconnected" });
+  const account = connection.status === "connected" ? connection.accounts[0] : undefined;
+  // Calls are plain data: building them sends nothing. The same array until an input changes.
+  const calls = useMemo(() => {
+    if (!account) return [];
+    return [Token.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
+  }, [usdc, vault, amount, account]);
+  const flow = useFlow(calls, account);
+
+  if (!account) return <button disabled>Connect a wallet</button>;
+  if (!flow.rows) return <button disabled>…</button>;
+  return (
+    <>
+      <ol>
+        {flow.rows.map((row, i) => (
+          <li key={i}>
+            {label(row)}: {row.status} {row.error?.message}
+          </li>
+        ))}
+      </ol>
+      <button onClick={flow.next} disabled={flow.busy || !flow.row}>
+        {flow.row ? label(flow.row) : "Done"}
+      </button>
+    </>
+  );
+}
+```
+
+If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
+for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
+
+## The hook
+
+`useFlow` is the three functions `Tx.send` is made of, with a state between them. The plan
+gives one step per signature and asks the user nothing: the steps are the rows. A click
+submits the first row that is not done, then waits for its block.
+
+```tsx title="flow.tsx" uses="guides/wallet-selection/ethect.tsx"
+import { useEffect, useState } from "react";
+import { Effect, Fiber } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { run, runtime } from "./ethect";
+import { type Calls, key, resume, settled } from "./settled";
+
+// What the page shows for one signature.
+export interface Row {
+  readonly step: Tx.Step; // the calls, whether they are atomic, the account, the chain
+  readonly status: "todo" | "signing" | "pending" | "done" | "failed";
+  readonly error?: { readonly _tag: string; readonly message: string };
+}
+
+// "approve + deposit": the calls name themselves.
+export const label = ({ step }: Row) =>
+  step.calls.map((call) => call.fn?.name ?? "transfer").join(" + ");
+
+// One click: one signature, then its block. `update` is the `setState` of that row.
+const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
+  Effect.gen(function* () {
+    update({ status: "signing" });
+    const pending = yield* Tx.submit(step); // the wallet prompts
+    localStorage.setItem(key(step.from), JSON.stringify(pending)); // plain data, for a reload
+    update({ status: "pending" });
+    yield* settled(pending, step.calls);
+    update({ status: "done" });
+  }).pipe(Effect.catch((error) => Effect.sync(() => update({ status: "failed", error }))));
+
+export function useFlow(calls: Calls, account: Address.Address | undefined) {
+  const [batch, setBatch] = useState<"auto" | "never">("auto");
+  const [rows, setRows] = useState<ReadonlyArray<Row>>();
+
+  // One row on a wallet that batches, one per call otherwise. Planned again for another account.
+  useEffect(() => {
+    setRows(undefined);
+    const planned = Effect.andThen(resume(account), Tx.plan(calls, { batch })).pipe(
+      Effect.map((steps) => setRows(steps.map((step) => ({ step, status: "todo" })))),
+      Effect.ignore, // no wallet is connected: no row
+    );
+    const fiber = runtime.runFork(planned);
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [calls, batch, account]);
+
+  const row = rows?.find((row) => row.status !== "done"); // the one the button is for
+  const next = () => {
+    const { step } = row!;
+    const update = (change: Partial<Row>) => {
+      // The wallet will not take the calls as one after all: plan again, one row per call.
+      if (change.error?._tag === "TxUnsupported") setBatch("never");
+      setRows((rows) => rows?.map((row) => (row.step === step ? { ...row, ...change } : row)));
+    };
+    void run(sign(step, update));
+  };
+  const busy = rows?.some(({ status }) => status === "signing" || status === "pending") ?? true;
+
+  return { rows, row, next, busy };
+}
+```
+
+## What the user can do
+
+| The user | The rows | The button |
+| --- | --- | --- |
+| has a wallet that batches | one, `approve + deposit`: all or nothing | one click |
+| has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
+| refuses a signature | that row is `failed`, with `Rejected` | asks again for the same row |
+| declines the upgrade a batch needs | planned again: two rows | one click each |
+| sees a call revert | that row is `failed`, with the reason | asks again for the same row |
+| changes account in the wallet | planned again, for that account | starts over |
+
+- **A declined upgrade is not shown as an error.** A wallet that is `ready` to batch first asks
+  its user to upgrade the account. A no fails the submit with `TxUnsupported`, and the hook
+  plans again with `batch: "never"`. A wallet that refuses the batch itself goes the same way.
+- **A revert reads as a sentence when its error is declared**:
+  `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
+  what the wallet's own code reverted with, which may be raw data.
+
+## A reload
+
+What the wallet answers is a [`Tx.Pending`](/reference/tx/wait/#txpending): plain data. `sign`
+stores it under its account, and that account's next visit waits for it before it plans.
+
+```ts title="settled.ts"
+import { Effect, Schedule } from "effect";
+import { type Address, type Call, Err, Tx } from "@ethect/core";
+
+export type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
+
+// One pending per account: a batch is only known to the wallet of the account that sent it.
+export const key = (account: Address.Address) => `pending:${account}`;
+
+// In a block, or failed for good. Anything else means nobody could say: it is asked again.
+export const settled = (pending: Tx.Pending, calls: Calls = []) => {
+  const forget = () => Effect.sync(() => localStorage.removeItem(key(pending.from)));
+  return Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+    Effect.retry({
+      while: (error) => error._tag !== "TxReverted" && error._tag !== "TxDropped",
+      schedule: Schedule.spaced("5 seconds"),
+    }),
+    Effect.tap(forget),
+    Effect.tapError(forget),
+  );
+};
+
+// What this account left pending is waited for, whatever becomes of it.
+export const resume = (account: Address.Address | undefined) =>
+  Effect.suspend(() => {
+    const stored = account && localStorage.getItem(key(account));
+    if (!stored) return Effect.void;
+    return Effect.ignore(settled(JSON.parse(stored) as Tx.Pending));
+  });
+```
+
+| What was stored | Who says where it stands |
+| --- | --- |
+| transaction hashes, for a row of one call | your node |
+| the id of a batch, for a row of several calls | the wallet that took it. Another wallet does not know the id, and says the batch was dropped |
+
+A wait ends in three ways: receipts, `TxReverted` or `TxDropped`. Anything else means that
+nobody could say where the transaction stands: `settled` asks again and the button stays
+disabled, so a deposit that may still be mined is not offered again. A `failed` row can be
+signed again: nothing of it is still on its way.
+
+## Under the hood
+
+```text
+the rows   Tx.plan     wallet_getCapabilities, once per account and chain. No prompt
+a click    Tx.submit   eth_chainId, then eth_sendTransaction for one call: a hash
+                       or wallet_sendCalls for several: the id of a batch
+then       Tx.wait     eth_getTransactionReceipt on your node, at each new block
+                       for a batch, wallet_getCallsStatus on the wallet first
+```
+
+The wallet signs, and your node says what is in a block. See
+[`Tx.plan`](/reference/tx/plan/#under-the-hood), [`Tx.submit`](/reference/tx/submit/#under-the-hood)
+and [`Tx.wait`](/reference/tx/wait/#under-the-hood).
