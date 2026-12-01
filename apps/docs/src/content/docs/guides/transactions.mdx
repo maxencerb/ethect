@@ -3,7 +3,7 @@ title: Send transactions
 description: Approve a token then deposit it in a vault, from a script. What comes back, every failure and what to do about it, and when to use plan, submit and wait.
 ---
 
-import { Files, Request, Requests, SendPlan } from '~/components/docs';
+import { Files, Phase, Request, Requests, SendPlan } from '~/components/docs';
 
 Send one transaction or several, and wait for them. The example is a script that approves a
 token, then deposits it in a vault.
@@ -138,7 +138,7 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     for (const step of plan) {
       // One signature. It returns as soon as the transactions are sent.
       const pending = yield* Tx.submit(step);
-      yield* Effect.log(`Sent: ${JSON.stringify(pending)}`); // plain data: it can be stored
+      yield* Effect.log(`Sent: ${Tx.toJson(pending)}`); // plain data: it can be stored
       // In a block, three deep.
       yield* Tx.wait(pending, { confirmations: 3 });
     }
@@ -157,8 +157,8 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ## Under the hood
 
-With a key, the script above signs in the process and sends ten requests to the node, when
-both transactions are in the first block it looks at.
+With a key, the script above signs in the process and sends nine requests to the node, when
+both transactions are in a block by the time it asks for their receipts.
 
 <Requests>
   <Request to="node" method="eth_chainId">once per node</Request>
@@ -168,8 +168,12 @@ both transactions are in the first block it looks at.
   <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
   <Request to="node" method="eth_sendRawTransaction">the approval</Request>
   <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest")'>the new block</Request>
-  <Request to="node" method="eth_getTransactionReceipt × 2" repeat="at each new block, until both are in one" />
+  <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
+  <Phase when="one is in no block yet: the blocks are watched">
+    <Request to="node" method='eth_getBlockByNumber("latest")'>each new block</Request>
+    <Request to="node" method='eth_getTransactionCount(me, "latest")'>was its nonce taken by another transaction?</Request>
+    <Request to="node" method="eth_getTransactionReceipt × 2" repeat="at each new block, until both are in one" />
+  </Phase>
 </Requests>
 
 - **One call uses `eth_estimateGas`.** Several use `eth_simulateV1`, since the deposit only

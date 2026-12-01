@@ -2,6 +2,7 @@
  * Sending calls as transactions, in four functions: {@link plan} says how many
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
+ * {@link receipt} says where one transaction stands now, without waiting.
  */
 import type { Context, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -26,7 +27,9 @@ export {
   TxReverted as Reverted,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
+export { fromJson, toJson } from "./json.ts";
 export { plan } from "./plan.ts";
+export { receipt } from "./receipt.ts";
 export { send } from "./send.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
@@ -82,6 +85,12 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly errors?: Errors;
 }
 
+/** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
+export interface ReceiptOptions<Errors extends Constructors = readonly []> {
+  /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
+  readonly errors?: Errors;
+}
+
 /** The options of {@link plan}, {@link submit} and {@link wait}, for all three at once. */
 export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
   readonly confirmations?: number | "safe" | "finalized";
@@ -101,7 +110,10 @@ export declare namespace Step {
   }
 }
 
-/** What a signer answered. Plain data: it can be stored, and waited for later. */
+/**
+ * What a signer answered. Plain data: it can be stored, and waited for later.
+ * {@link toJson} writes it as text and {@link fromJson} reads it back.
+ */
 export type Pending = Transactions | Handle;
 
 /** Transaction hashes: any node knows where they stand. */
@@ -110,6 +122,15 @@ export interface Transactions {
   /** One per call, in order. */
   readonly hashes: ReadonlyArray<Hash.Hash>;
   readonly nonces?: ReadonlyArray<number>;
+  /**
+   * What each transaction went out with, one per hash, in order: its nonce, its
+   * gas, its fees, and what else was set. Given back as the `transaction` of a
+   * submit, with more fees, it sends another one in its place.
+   *
+   * Only a signer that signs in the program knows them. A wallet says the hash
+   * and nothing else: what is not known is absent, never guessed.
+   */
+  readonly fields?: ReadonlyArray<Fields>;
   readonly from: Address.Address;
   readonly chainId: number;
 }

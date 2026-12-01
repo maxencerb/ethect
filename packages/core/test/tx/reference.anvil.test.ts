@@ -3,10 +3,11 @@ import { Effect, Fiber, Schedule } from "effect";
 import { Abi, type Address, Call, Contract, Err, Fn, Signer, Tx, type _ } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import type { Receipt } from "../../src/rpc.ts";
+import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { CAP, fees, quickly, setup } from "./kit.ts";
+import { CAP, quickly, setup } from "./kit.ts";
 
 // The examples of the pages under `reference/tx/`, run as the pages have them. Only what
 // surrounds them differs: the node is the one of the harness, the key is anvil's first, and
@@ -184,72 +185,111 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  /** What a transaction was sent with: enough to send another one in its place. */
-  interface Sent {
-    readonly nonce: number;
-    readonly gas: bigint;
-    readonly maxFeePerGas: bigint;
-    readonly maxPriorityFeePerGas: bigint;
-  }
+  // --- `stuck.ts`, as the page has it --------------------------------------------------------
 
-  /** The same call at the same nonce, with twice the fees: it takes the place of the first. */
-  const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
-    Tx.submit(call, {
-      transaction: {
-        nonce: sent.nonce,
-        // Its gas too: a node may measure the call on top of the transaction it replaces.
-        gas: sent.gas,
-        // Most nodes replace a transaction only when both fees are at least a tenth higher.
-        maxFeePerGas: sent.maxFeePerGas * 2n,
-        maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
-      },
-    });
+  const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
-  /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-  const cancel = (me: Address.Address, sent: Sent) =>
-    bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
-
-  const again = (usdc: Address.Address, to: Address.Address, sent: Sent) =>
-    bump(Token.at(usdc).transfer(to, 1n), sent);
-
-  /** A transfer that stays in the pool: no block is mined until the test mines one. */
-  const stuckTransfer = Effect.gen(function* () {
-    const kit = yield* addresses;
-    yield* Chain.automine(false);
-    const stuck: Sent = {
-      nonce: yield* Eth.getTransactionCount(kit.me, "pending"),
-      gas: 80_000n,
-      ...fees,
-    };
-    const pending = yield* Tx.submit(Token.at(kit.usdc).transfer(kit.to, 1n), {
-      transaction: { nonce: stuck.nonce, gas: stuck.gas, ...fees },
-    });
-    return { ...kit, stuck, pending };
+  /** Twice the fees it went out with: most nodes replace a transaction only a tenth above. */
+  const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
+    maxFeePerGas: twice(maxFeePerGas),
+    maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
+    // a transaction priced the old way has this one, and neither of the two above
+    gasPrice: twice(gasPrice),
   });
 
-  it.effect("a stuck transaction: bumped, and the wait on the first one names the second", () =>
+  /** The same call at the same nonce and gas, with more fees: it takes the place of the first. */
+  const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
+    Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+
+  /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
+  const cancel = (me: Address.Address, sent: Tx.Fields) =>
+    Tx.submit(Call.make({ to: me }), {
+      transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    });
+
+  /** What the first transaction of a pending went out with, when its signer said. */
+  const sentOf = (pending: Tx.Pending) =>
+    pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
+
+  // -------------------------------------------------------------------------------------------
+
+  /** A transfer that stays in the pool: no block is mined until the test mines one. */
+  const stuckTransfer = (fields: Tx.Fields = {}) =>
     Effect.gen(function* () {
-      const { usdc, to, balance, stuck, pending } = yield* stuckTransfer;
+      const kit = yield* addresses;
+      yield* Chain.automine(false);
+      const call = Token.at(kit.usdc).transfer(kit.to, 1n);
+      const pending = yield* Tx.submit(call, { transaction: fields });
+      // nothing was kept aside: what it went out with is in what `Tx.submit` gave
+      return { ...kit, call, pending, sent: sentOf(pending)! };
+    });
+
+  const hashOf = (pending: Tx.Pending) => (pending as Tx.Transactions).hashes[0]!;
+
+  it.effect("a stuck transaction: bumped with what Tx.submit gave, and the first names it", () =>
+    Effect.gen(function* () {
+      const { to, balance, call, pending, sent } = yield* stuckTransfer();
       const waiting = yield* Effect.forkChild(Tx.wait(pending));
-      const bumped = yield* again(usdc, to, stuck);
+      const bumped = yield* bump(call, sent);
       const done = yield* Effect.forkChild(Tx.wait(bumped));
       yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
       assert.strictEqual((yield* Fiber.join(done)).length, 1);
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.replacedBy, (bumped as Tx.Transactions).hashes[0]);
+      assert.strictEqual(error.replacedBy, hashOf(bumped));
       assert.strictEqual(yield* balance(to), 1n);
+      // the same nonce and the same gas, and twice both fees
+      const [first, second] = [sent, sentOf(bumped)!];
+      assert.deepStrictEqual(second, {
+        nonce: first.nonce,
+        gas: first.gas,
+        maxFeePerGas: first.maxFeePerGas! * 2n,
+        maxPriorityFeePerGas: first.maxPriorityFeePerGas! * 2n,
+      });
     }).pipe(Effect.provide(Alice), quickly),
   );
 
   it.effect("a stuck transaction: cancelled with nothing, sent to yourself", () =>
     Effect.gen(function* () {
-      const { me, to, balance, stuck } = yield* stuckTransfer;
-      const cancelled = yield* cancel(me, stuck);
-      yield* Chain.mine();
-      yield* Tx.wait(cancelled);
+      const { me, to, balance, pending, sent } = yield* stuckTransfer();
+      const waiting = yield* Effect.forkChild(Tx.wait(pending));
+      const cancelled = yield* cancel(me, sent);
+      const done = yield* Effect.forkChild(Tx.wait(cancelled));
+      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
+      const [receipt] = yield* Fiber.join(done);
+      assert.deepStrictEqual([receipt?.to, receipt?.status], [me, "success"]);
+      const error = yield* Effect.flip(Fiber.join(waiting));
+      assert.instanceOf(error, Tx.Dropped);
+      assert.strictEqual(error.replacedBy, hashOf(cancelled));
       assert.strictEqual(yield* balance(to), 0n);
     }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a stuck transaction priced by its gas price: that is the fee that is raised", () =>
+    Effect.gen(function* () {
+      const { to, balance, call, sent } = yield* stuckTransfer({ type: "legacy" });
+      assert.deepStrictEqual(Object.keys(sent).sort(), ["gas", "gasPrice", "nonce", "type"]);
+      const bumped = yield* bump(call, sent);
+      yield* Chain.mine();
+      const [receipt] = yield* Tx.wait(bumped);
+      assert.strictEqual(receipt?.transactionHash, hashOf(bumped));
+      const mined = yield* Eth.getTransactionByHash(hashOf(bumped));
+      assert.strictEqual(mined?.type === "legacy" && mined.gasPrice, sent.gasPrice! * 2n);
+      assert.strictEqual(yield* balance(to), 1n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a wallet says the hash alone: there is nothing to bump with", () =>
+    Effect.gen(function* () {
+      const { me, usdc, to } = yield* addresses;
+      const wallet = yield* TestWallet.make({ accounts: [me] });
+      const pending = yield* Tx.submit(Token.at(usdc).transfer(to, 1n)).pipe(
+        Effect.provide(Signer.wallet(wallet.provider)),
+      );
+      assert.strictEqual(pending._tag, "Transactions");
+      assert.isUndefined(sentOf(pending));
+      assert.notProperty(pending, "fields");
+    }),
   );
 });
 

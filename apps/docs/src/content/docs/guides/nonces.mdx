@@ -123,34 +123,35 @@ a database implements it. See [`Signer.Nonces`](/reference/signer/nonces/#use).
 
 **A stuck transaction.** A transaction whose fees are too low stays pending, and every later
 nonce waits behind it. Send another one at its nonce: with more fees to replace it, or with
-nothing in it to cancel it. [`Tx.submit`](/reference/tx/submit/) gives the nonce of what it
-sent, in `nonces`.
+nothing in it to cancel it. [`Tx.submit`](/reference/tx/submit/) gives what it sent each
+transaction with, in `fields`: its nonce, its gas and its fees. Nothing is kept aside.
 
-```ts title="stuck.ts" {15-18,24}
+```ts title="stuck.ts" {15,19-21,25}
 import { type Address, Call, Tx } from "@ethect/core";
 
-/** What a transaction was sent with: enough to send another one in its place. */
-interface Sent {
-  readonly nonce: number;
-  readonly gas: bigint;
-  readonly maxFeePerGas: bigint;
-  readonly maxPriorityFeePerGas: bigint;
-}
+const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
-/** The same call at the same nonce, with twice the fees: it takes the place of the first. */
-export const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
-  Tx.submit(call, {
-    transaction: {
-      nonce: sent.nonce,
-      gas: sent.gas, // set it with the nonce: see below
-      maxFeePerGas: sent.maxFeePerGas * 2n,
-      maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
-    },
-  });
+/** Twice the fees it went out with. */
+const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
+  maxFeePerGas: twice(maxFeePerGas),
+  maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
+  gasPrice: twice(gasPrice), // a transaction priced the old way has this one alone
+});
+
+/** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
+export const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
+  // `sent` has its gas with its nonce: see below
+  Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
 
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-export const cancel = (me: Address.Address, sent: Sent) =>
-  bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
+export const cancel = (me: Address.Address, sent: Tx.Fields) =>
+  Tx.submit(Call.make({ to: me }), {
+    transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+  });
+
+/** What the first transaction of a pending went out with. A wallet does not say: undefined. */
+export const sentWith = (pending: Tx.Pending) =>
+  pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
 ```
 
 - **Set `gas` with the `nonce`.** A field you leave out is estimated, and a node may estimate

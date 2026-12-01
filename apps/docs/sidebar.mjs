@@ -204,6 +204,7 @@ export const parts = [
               { label: "plan", slug: "reference/tx/plan" },
               { label: "submit", slug: "reference/tx/submit" },
               { label: "wait", slug: "reference/tx/wait" },
+              { label: "receipt", slug: "reference/tx/receipt" },
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
               { label: "simulate", slug: "reference/tx/simulate" },

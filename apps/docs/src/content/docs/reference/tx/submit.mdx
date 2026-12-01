@@ -76,23 +76,24 @@ const both = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ### Sign now, wait later
 
-A pending is JSON: it survives a reload. It says its chain, and is
+A pending is plain data: [written as text](/reference/tx/wait/#storing-a-pending), it survives
+a reload. It says its chain, and is
 [waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
-```ts {7,13}
-import { Effect } from "effect";
+```ts {7,12}
+import { Effect, Option } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Token } from "./token";
 
 const start = (usdc: Address.Address, to: Address.Address) =>
   Tx.submit(Token.at(usdc).transfer(to, 1n)).pipe(
-    Effect.map((pending) => localStorage.setItem("transfer", JSON.stringify(pending))),
+    Effect.map((pending) => localStorage.setItem("transfer", Tx.toJson(pending))),
   );
 
-// After a reload, with the same wallet connected.
+// After a reload, with the same wallet connected. None: nothing was stored.
 const resume = Effect.gen(function* () {
-  const stored = localStorage.getItem("transfer");
-  return stored === null ? [] : yield* Tx.wait(JSON.parse(stored) as Tx.Pending);
+  const pending = Tx.fromJson(localStorage.getItem("transfer"));
+  return Option.isSome(pending) ? yield* Tx.wait(pending.value) : [];
 });
 ```
 
@@ -127,44 +128,49 @@ const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigi
 
 ### A stuck transaction
 
-The same nonce, the same gas and twice both fees replace a transaction that is stuck. To
-cancel it: nothing, sent to yourself, at that nonce.
+The same nonce, the same gas and twice the fees replace a transaction that is stuck. To cancel
+it: nothing, sent to yourself, at that nonce. What the transaction went out with is in what
+`Tx.submit` gave, as [`fields`](/reference/tx/wait/#txtransactions): nothing is kept aside.
 
-```ts {15-22,27}
+```ts title="stuck.ts" {17,21-23,30,32}
+import { Effect } from "effect";
 import { type Address, Call, Tx } from "@ethect/core";
 import { Token } from "./token";
 
-/** What a transaction was sent with: enough to send another one in its place. */
-interface Sent {
-  readonly nonce: number;
-  readonly gas: bigint;
-  readonly maxFeePerGas: bigint;
-  readonly maxPriorityFeePerGas: bigint;
-}
+const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
-/** The same call at the same nonce, with twice the fees: it takes the place of the first. */
-const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
-  Tx.submit(call, {
-    transaction: {
-      nonce: sent.nonce,
-      // Its gas too: a node may measure the call on top of the transaction it replaces.
-      gas: sent.gas,
-      // Most nodes replace a transaction only when both fees are at least a tenth higher.
-      maxFeePerGas: sent.maxFeePerGas * 2n,
-      maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
-    },
-  });
+/** Twice the fees it went out with: most nodes replace a transaction only a tenth above. */
+const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
+  maxFeePerGas: twice(maxFeePerGas),
+  maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
+  // a transaction priced the old way has this one, and neither of the two above
+  gasPrice: twice(gasPrice),
+});
+
+/** The same call at the same nonce and gas, with more fees: it takes the place of the first. */
+const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
+  Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
 
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-const cancel = (me: Address.Address, sent: Sent) =>
-  bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
+const cancel = (me: Address.Address, sent: Tx.Fields) =>
+  Tx.submit(Call.make({ to: me }), {
+    transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+  });
 
-const again = (usdc: Address.Address, to: Address.Address, sent: Sent) =>
-  bump(Token.at(usdc).transfer(to, 1n), sent);
+const transfer = (usdc: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const call = Token.at(usdc).transfer(to, 1n);
+    const pending = yield* Tx.submit(call);
+    // … and it is stuck. What it went out with is in what `Tx.submit` gave.
+    const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
+    // A wallet says the hash alone: its user speeds the transaction up in the wallet.
+    return sent === undefined ? pending : yield* bump(call, sent);
+  });
 ```
 
 A [wait](/reference/tx/wait/#a-transaction-that-is-replaced) on the first transaction then
-fails with `TxDropped`, and names the one that took its nonce.
+fails with `TxDropped`, and names the one that took its nonce. A pending read back
+[from storage](/reference/tx/wait/#storing-a-pending) has its `fields` too.
 
 ## Returns
 
@@ -175,8 +181,8 @@ signer can resolve. `E` is the errors the calls declare.
 
 | The signer | One call | Several calls |
 | --- | --- | --- |
-| a local key | `Tx.Transactions`, with its nonce | `Tx.Transactions`: one hash and one nonce per call |
-| a wallet | `Tx.Transactions`: one hash | `Tx.Handle`: the id of the batch |
+| a local key | `Tx.Transactions`, with its nonce and [what it went out with](/reference/tx/wait/#txtransactions): its gas and its fees | `Tx.Transactions`: one hash per call, each with its nonce, its gas and its fees |
+| a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch |
 
 ## Parameters
 
@@ -266,7 +272,11 @@ optional, and one left `undefined` is not set.
 - **A wallet estimates nothing.** Its revert shows later, in [`Tx.wait`](/reference/tx/wait/).
 - **What is not set is estimated as the node sees it.** Some nodes measure a call on their
   pending state, where a transaction that is stuck has already run. A replacement measured
-  there can get less gas than it needs alone: set `gas` with the `nonce`.
+  there can get less gas than it needs alone: set `gas` with the `nonce`. The `fields` of what
+  was submitted have both.
+- **A local signer says what it sent each transaction with.** The `fields` of a
+  `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
+  set. A wallet decides them itself and says only the hash: its pending has no `fields`.
 - **Fields on a wallet batch are refused.** EIP-5792 has no place for a nonce, a gas limit or
   fees: several calls with `transaction` set fail with `TxUnsupported` `"atomic"` on a wallet.
 - **No call is nothing to sign.** A list of no call gives a `Tx.Transactions` with no hash,

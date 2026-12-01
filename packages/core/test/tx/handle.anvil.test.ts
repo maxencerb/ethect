@@ -6,6 +6,7 @@ import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
 import { aLook, ANVIL, CAP, eventually, quickly, scripted, setup } from "./kit.ts";
 
 const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
@@ -153,29 +154,39 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
     chainId: ANVIL,
   } as Tx.Handle;
 
-  it.effect("is asked at every head, until it is no longer pending", () =>
+  it.effect("is asked first, then at every head, until it is no longer pending", () =>
     Effect.gen(function* () {
+      const requests = Counting.make();
       const mined = yield* Chain.transfer;
       let asked = 0;
       const signer = scripted({
         status: () =>
           Effect.sync(() =>
-            ++asked < 3
+            ++asked < 4
               ? { _tag: "pending" as const }
               : { _tag: "included" as const, hashes: [mined.transactionHash] },
           ),
       });
-      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      yield* eventually(() => asked === 1);
-      yield* aLook;
-      assert.strictEqual(asked, 1);
-      yield* Chain.mine();
+      const waiting = yield* Effect.forkChild(
+        Tx.wait(handle).pipe(signer.provide, requests.provide),
+      );
+      // once before any head, then once at the head the chain is at
       yield* eventually(() => asked === 2);
       yield* aLook;
       assert.strictEqual(asked, 2);
+      // nothing was asked of the node but its chain and its heads: the wallet alone knows
+      assert.deepStrictEqual(
+        [...new Set(requests.requests.map((request) => request.method))],
+        ["eth_chainId", "eth_getBlockByNumber"],
+      );
+      yield* Chain.mine();
+      yield* eventually(() => asked === 3);
+      yield* aLook;
+      assert.strictEqual(asked, 3);
       yield* Chain.mine();
       assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
-      assert.strictEqual(asked, 3);
+      assert.strictEqual(asked, 4);
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 1);
     }).pipe(quickly),
   );
 
@@ -215,8 +226,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
           })),
       });
       const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      yield* eventually(() => asked === 1);
-      yield* Chain.mine();
+      // before any head, then at the head the chain is at
       yield* eventually(() => asked === 2);
       yield* aLook;
       assert.isUndefined(waiting.pollUnsafe());
@@ -233,9 +243,10 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
         status: () => Effect.sync(() => (asked++, { _tag: "included" as const, hashes: [] })),
       });
       const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      yield* eventually(() => asked === 1);
-      yield* Chain.mine();
+      // The first answer came before any head, and is not one of the three.
       yield* eventually(() => asked === 2);
+      yield* Chain.mine();
+      yield* eventually(() => asked === 3);
       yield* aLook;
       assert.isUndefined(waiting.pollUnsafe());
       yield* Chain.mine();
@@ -243,30 +254,32 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       assert.instanceOf(error, Signer.Error);
       assert.strictEqual(error.reason, "Unknown");
       assert.include(error.message, "0xb47c");
-      assert.strictEqual(asked, 3);
+      assert.strictEqual(asked, 4);
     }).pipe(quickly),
   );
 
   it.effect("the three heads are in a row: a status that is pending again starts them over", () =>
     Effect.gen(function* () {
-      const answers = ["included", "included", "pending", "included", "included"] as const;
+      // the first is the answer before any head
+      const answers = ["included", "included", "included", "pending", "included", "included"];
       let asked = 0;
       const signer = scripted({
         status: () =>
-          Effect.sync(() => {
-            const answer = answers[asked++] ?? "included";
-            return answer === "pending" ? { _tag: answer } : { _tag: answer, hashes: [] };
-          }),
+          Effect.sync(() =>
+            answers[asked++] === "pending"
+              ? { _tag: "pending" as const }
+              : { _tag: "included" as const, hashes: [] },
+          ),
       });
       const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      for (let look = 1; look <= 5; look++) {
+      for (let look = 2; look <= 6; look++) {
         yield* eventually(() => asked === look);
         yield* aLook;
         assert.isUndefined(waiting.pollUnsafe());
         yield* Chain.mine();
       }
       assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Signer.Error);
-      assert.strictEqual(asked, 6);
+      assert.strictEqual(asked, 7);
     }).pipe(quickly),
   );
 

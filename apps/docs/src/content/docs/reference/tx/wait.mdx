@@ -56,6 +56,23 @@ signer knows its id.
 | [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
 | [`Tx.Handle`](#txhandle) | the signer, then the node | `Signer` and `Transport` | the receipts of the transactions the signer names |
 
+### It asks first
+
+Whoever knows where things stand is asked first. Blocks are watched only when the answer says
+it is not over: a transaction mined long ago costs its one request.
+
+| Given | Sent |
+| --- | --- |
+| a hash, in a block | `eth_getTransactionReceipt`, and that is all |
+| the same, with `confirmations: 3` or `"finalized"` | one more request, for how deep it is |
+| the same, and it reverted | the receipt, then [what finds the reason](#under-the-hood) |
+| a hash, in no block yet | the receipt, then the heads of [`Block.watch`](/reference/block/): pushed over a transport that pushes, polled otherwise |
+| several hashes | their receipts first, together. The heads only if one is missing, or not deep enough |
+| a handle | the signer first, once. The heads only if it says the batch is pending |
+
+To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/): it gives none for
+a transaction that is in no block yet.
+
 ### On the chain it was submitted on
 
 What a signer answered says its chain, and is waited for on a transport of that chain. On
@@ -63,15 +80,12 @@ another one, the wait fails with `UnknownChain` and asks nothing: a node of anot
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
-```ts {6,10}
+```ts {5,9}
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 
 // With several chains: the pending says which one it is on.
-const resume = (stored: string) => {
-  const pending = JSON.parse(stored) as Tx.Pending;
-  return Tx.wait(pending).pipe(Transport.on(pending.chainId));
-};
+const resume = (pending: Tx.Pending) => Tx.wait(pending).pipe(Transport.on(pending.chainId));
 
 // With one transport: a pending of another chain is a failure to show, not a wait.
 const onThisChain = (pending: Tx.Pending) =>
@@ -146,9 +160,9 @@ const followed = (hash: Hash.Hash) =>
 ```
 
 A fee bump is told from a cancellation by what the first transaction carried, which the node
-is asked once. A [`Tx.Transactions`](#txtransactions) with `nonces`, as a local signer gives,
-saves that request: any replacement then drops it, and `replacedBy` is what to wait for
-instead.
+is asked once. A [`Tx.Transactions`](#txtransactions) that says the nonce of each transaction,
+as a local signer gives, saves that request: any replacement then drops it, and `replacedBy` is
+what to wait for instead.
 
 ## Returns
 
@@ -196,8 +210,50 @@ the `reason` of a `TxReverted`. This type and the one above are `Tx.WaitOptions`
 
 - **Type:** `Tx.Transactions | Tx.Handle`
 
-What a signer answered. Plain data, told apart by `_tag`: it can be stored as JSON and waited
-for later.
+What a signer answered. Plain data, told apart by `_tag`: it can be stored and waited for
+later.
+
+### Storing a pending
+
+[`Tx.toJson`](#txtojson) writes a pending as text, and [`Tx.fromJson`](#txfromjson) reads it
+back: for local storage, a cookie, a row of a database.
+
+```ts {4,8}
+import { Effect, Option } from "effect";
+import { Tx } from "@ethect/core";
+
+const remember = (pending: Tx.Pending) => localStorage.setItem("transfer", Tx.toJson(pending));
+
+// After a reload. None when nothing was stored, or when what is there is no pending.
+const resume = Effect.gen(function* () {
+  const pending = Tx.fromJson(localStorage.getItem("transfer"));
+  return Option.isSome(pending) ? yield* Tx.wait(pending.value) : [];
+});
+```
+
+### Tx.toJson
+
+- **Type:** `(pending: Tx.Pending) => string`
+
+A pending as text. It is the pending as it is, with each `bigint` written as the hex quantity
+a node writes:
+
+```json
+{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"from":"0xf39F…","chainId":1}
+```
+
+`JSON.stringify(pending)` throws on a pending of a local signer, whose fees are `bigint`s. Use
+`Tx.toJson`.
+
+### Tx.fromJson
+
+- **Type:** `(text: string | null | undefined) => Option<Tx.Pending>`
+
+The pending a text holds. It never throws: nothing stored, text that is not JSON and JSON that
+is no pending all give none. A field it does not know is left out.
+
+It reads what `Tx.toJson` wrote. It also reads what `JSON.stringify` wrote of a pending before
+a pending held its fees, so what an app has stored is still read.
 
 ### Tx.Transactions
 
@@ -208,8 +264,19 @@ Transaction hashes: any node knows where they stand.
 | `_tag` | `"Transactions"` | |
 | `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order |
 | `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, when the signer knows them: a local key does |
+| `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what each transaction went out with, one per hash, when the signer knows it |
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that sent them |
 | `chainId` | `number` | the chain they are on |
+
+`fields` is what [replaces a stuck transaction](/reference/tx/submit/#a-stuck-transaction):
+given back as the `transaction` of a submit, with more fees, nothing has to be kept aside.
+What a signer does not know is absent, and never guessed.
+
+| The signer | `nonces` | `fields`, per transaction |
+| --- | --- | --- |
+| a local key | its nonce | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set |
+| a wallet, one call | absent | absent. A wallet answers the hash, and decides the rest itself, also when `transaction` set some |
+| [`TestSigner`](/reference/testing/test-signer/) | absent | absent: the node signs |
 
 ### Tx.Handle
 
@@ -227,8 +294,8 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 
 | Status | The wait |
 | --- | --- |
-| `{ _tag: "pending" }` | goes on, and asks again at the next head |
-| `{ _tag: "included", hashes }` | follows the hashes on the node, for the receipts and the depth. With no hash, it asks again at the next head |
+| `{ _tag: "pending" }` | goes on, and asks again at each head |
+| `{ _tag: "included", hashes }` | asks the node for the receipts of the hashes, and waits for the depth. With no hash, it asks the signer again at the next head |
 | `{ _tag: "reverted", hashes }` | reads the receipts, and fails with `TxReverted` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` |
 
@@ -239,8 +306,14 @@ still be mined.
 
 ## Behavior
 
-- **It looks once per block.** Every wait follows [`Block.watch`](/reference/block/): pushed
-  over a WebSocket, polled over HTTP. Nothing else is polled.
+- **It asks before it watches.** The receipts, or the signer of a handle, are asked before any
+  block is read. When every transaction is in a block, as deep as asked, that is the whole
+  wait: nothing is subscribed to and no head is read.
+- **Then it looks once per block.** What is left follows [`Block.watch`](/reference/block/):
+  pushed over a WebSocket, polled over HTTP. Nothing else is polled.
+- **The first head asks for no receipt again.** What was read a moment before stands. A block
+  may have come in between: the node is asked whether the transaction is in one, or its nonce
+  taken, and its receipt is asked for at that head when it says so.
 - **A wait that is slower than the blocks looks at the latest one.** It never queues behind
   blocks it has not looked at.
 - **A receipt that is deep enough is asked for once more.** Gone, or in another block: a reorg
@@ -260,7 +333,8 @@ still be mined.
   whose `chainId` is not the transport's fails with `UnknownChain`, before anything is asked.
 - **A handle that is included and names no transaction is asked again.** A wallet may list the
   receipts of a batch a moment after it says the batch is in. With none named at three heads
-  in a row, the wait fails with `SignerError` `"Unknown"`: there is no receipt to give.
+  in a row, the wait fails with `SignerError` `"Unknown"`: there is no receipt to give. The
+  answer before any head is not one of the three.
 - **Every transaction is waited for before the wait judges.** When all are as deep as asked,
   one that reverted fails the wait, with all the receipts.
 - **The reason of a revert is found by running the transaction again**, with `eth_call` on the
@@ -278,7 +352,8 @@ still be mined.
   says so, with a status from 400 to 499. One that answers 5730 fails the wait with
   `SignerError` `"UnknownBatch"`: wait again with the wallet that took the batch.
 - **Many waits share their requests.** Waits on one transport follow the same heads. What one
-  asks at a head, the others do not ask again: the nonce of a sender, the block of a tag. With
+  asks at a head, the others do not ask again: the nonce of a sender, the block of a tag. What
+  each asks first, before any head, is its own. With
   more than eight transactions waited for, the receipts of each new block are asked for in one
   request, `eth_getBlockReceipts`, in place of one request per transaction.
 - **It has no timeout.** Compose one: `Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`.
@@ -306,8 +381,25 @@ Tx.wait(pending, { confirmations, errors })
 
 what a signer answered                    eth_chainId, once per transport. Not asked under
                                           Transport.on. Another chain → UnknownChain
-Block.watch                               one stream of heads per transport, shared
-at each head, for a transaction with no receipt
+
+first, before any head
+  eth_getTransactionReceipt(hash)         one per transaction, together
+  each has a receipt: how deep?
+    1, the default                        no request: a receipt is a block
+    a number                              eth_blockNumber
+    "safe", "finalized"                   eth_getBlockByNumber(tag)
+  all are deep enough                     judged, as below. No head was read
+
+one is in no block, or not deep enough
+  Block.watch                             one stream of heads per transport, shared
+
+at the first head, when one had no receipt: what was read a moment ago stands
+  a receipt that is deep enough           no request
+  no receipt                              not asked for again, unless
+    eth_getTransactionByHash(hash)        says it is in a block
+    eth_getTransactionCount(sender, "latest")       is past its nonce
+
+at each head after it, for a transaction with no receipt
   eth_getTransactionReceipt(hash)         or eth_getBlockReceipts(head), once for every wait,
                                           when more than eight transactions are waited for
   none, and nobody said who sent it
@@ -337,12 +429,16 @@ every transaction is deep enough
 For a handle, the `Signer` is asked first.
 
 ```text
-at each head     Signer.status(handle)    a wallet: wallet_getCallsStatus(id)
-  pending        the wait goes on
-  included       the hashes are followed on the node, as above
-                 none named: asked again. At three heads in a row → SignerError
+first            Signer.status(handle)    a wallet: wallet_getCallsStatus(id)
+  included       its hashes are waited for on the node, as above: their receipts first
   reverted       the same, then TxReverted
   dropped        → TxDropped
   the signer does not know the handle, as a wallet that answers 5730
                  → SignerError "UnknownBatch": not dropped, it may still be mined
+
+  pending, or included with no transaction named
+                 Block.watch, then at each head, the first one too:
+                 Signer.status(handle)    as above
+                   pending                the wait goes on
+                   none named             asked again. At three heads in a row → SignerError
 ```

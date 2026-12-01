@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, type Option } from "effect";
 import {
   type AbiError,
   type Address,
@@ -217,5 +217,51 @@ describe("types of Tx.wait", () => {
   it("refuses what is no depth", () => {
     // @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
     void Tx.wait(hash, { confirmations: "latest" });
+  });
+});
+
+describe("types of Tx.receipt", () => {
+  it("a receipt or none, from a node alone: it cannot be dropped, and is on no chain it says", () => {
+    expectTypeOf(Tx.receipt(hash)).toEqualTypeOf<
+      Effect.Effect<Option.Option<Receipt.Receipt>, Tx.Reverted<never> | Node, Transport.Transport>
+    >();
+  });
+
+  it("the errors given type the reason of a revert, as for a wait", () => {
+    const found = Tx.receipt(hash, { errors: Err.of([approve, deposit]) });
+    expectTypeOf(found).toEqualTypeOf<
+      Effect.Effect<
+        Option.Option<Receipt.Receipt>,
+        Tx.Reverted<OfVault> | Node,
+        Transport.Transport
+      >
+    >();
+    expectTypeOf<Tx.ReceiptOptions<[]>>().toEqualTypeOf<Pick<Tx.WaitOptions<[]>, "errors">>();
+  });
+
+  it("takes a hash, and waits for no depth", () => {
+    // @ts-expect-error what was submitted is waited for: a receipt is of one hash
+    void Tx.receipt(transactions);
+    // @ts-expect-error nothing is waited for: there is no depth to ask
+    void Tx.receipt(hash, { confirmations: 3 });
+  });
+});
+
+describe("types of what is pending", () => {
+  it("is written as text, and read back as a pending or none", () => {
+    expectTypeOf(Tx.toJson).toEqualTypeOf<(pending: Tx.Pending) => string>();
+    expectTypeOf(Tx.fromJson).toEqualTypeOf<
+      (text: string | null | undefined) => Option.Option<Tx.Pending>
+    >();
+    // what local storage gives, and what a cookie gives
+    expectTypeOf(Tx.fromJson).toBeCallableWith(null);
+    expectTypeOf(Tx.fromJson).toBeCallableWith(undefined);
+  });
+
+  it("holds what each transaction went out with as the fields of a submit", () => {
+    expectTypeOf<Tx.Transactions["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.Fields> | undefined>();
+    const [sent] = transactions.fields ?? [];
+    // given back as it is: no cast, nothing to rebuild
+    if (sent !== undefined) expectTypeOf(Tx.submit).toBeCallableWith(pay, { transaction: sent });
   });
 });
