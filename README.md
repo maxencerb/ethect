@@ -56,6 +56,9 @@ Publishing uses npm's trusted publishing, so no token is stored anywhere. It nee
 publisher of `@ethect/core` to be set once on npmjs.com: the repository `maxencerb/ethect` and
 the workflow `release.yml`. Nothing is published while the version is `0.0.0`.
 
+The versions are alphas for now, such as `0.1.0-alpha.0`, published under the `alpha` tag of
+npm: `.changeset/pre.json` holds that mode, and `vp exec changeset pre exit` ends it.
+
 ## License
 
 [MIT](LICENSE)

@@ -59,9 +59,15 @@ if (
 const { name, version } = manifest;
 const tag = `${name}@${version}`;
 
+/**
+ * Where npm is run: a folder that is no project. Inside this one it refuses every command,
+ * since `devEngines` of the root names bun (`EBADDEVENGINES`).
+ */
+const outside = mkdtempSync(join(tmpdir(), "ethect-npm-"));
+
 /** Whether this version is on npm. A version that is not there makes `npm view` fail, or print nothing. */
 const published = (): boolean => {
-  const view = spawnSync("npm", ["view", tag, "version"], { encoding: "utf8" });
+  const view = spawnSync("npm", ["view", tag, "version"], { cwd: outside, encoding: "utf8" });
   return view.status === 0 && view.stdout.trim() === version;
 };
 
@@ -90,7 +96,7 @@ if (process.argv.includes("--plan")) {
 }
 
 if (todo.publish) {
-  const npm = run("npm", ["--version"], root).trim();
+  const npm = run("npm", ["--version"], outside).trim();
   const [major = 0, minor = 0, patch = 0] = npm.split(".").map(Number);
   const [needMajor, needMinor, needPatch] = NPM_WITH_OIDC;
   const recent =
@@ -113,11 +119,13 @@ if (todo.publish) {
     throw new Error("the manifest of the tarball still holds a `catalog:` or `workspace:` range");
   }
 
-  // a version with a suffix (1.2.3-beta.1) goes to the `next` tag of npm, any other to `latest`
-  const distTag = version.includes("-") ? "next" : "latest";
+  // A prerelease goes to the npm tag it names (0.1.0-alpha.0 to `alpha`), as changesets does
+  // in its prerelease mode, and any other version to `latest`.
+  const distTag = /-([a-z]+)/i.exec(version)?.[1] ?? "latest";
   // no `--provenance`: with trusted publishing npm attaches one by itself when the repository
   // is public, and a private repository gets none
-  run("npm", ["publish", join(destination, tarball), "--access", "public", "--tag", distTag], root);
+  const upload = ["publish", join(destination, tarball), "--access", "public", "--tag", distTag];
+  run("npm", upload, outside);
   console.log(`Published ${tag} with the npm tag ${distTag}.`);
 }
 

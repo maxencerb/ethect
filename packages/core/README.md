@@ -28,7 +28,7 @@ runs.
 ## Install
 
 ```bash
-npm install @ethect/core effect
+npm install @ethect/core@alpha effect
 ```
 
 It needs `effect` 4.1.7 or later, and it is ESM only. The library uses no Node API: what
@@ -97,9 +97,9 @@ of every module, and a page per JSON-RPC method. Four pages to start with:
 
 ## Status
 
-Version 0.0.0: not released on npm yet, and the API can still change. Everything is tested
-against anvil, and the reads of the JSON-RPC layer have also been run against Geth, reth,
-Erigon and Nethermind.
+Alpha: the versions are published under the `alpha` tag of npm, and the API can still change
+from one to the next. Everything is tested against anvil, and the reads of the JSON-RPC layer
+have also been run against Geth, reth, Erigon and Nethermind.
 
 It has no React package, no WalletConnect connector, no list of chains, and no unit helpers:
 Effect's `BigDecimal` does that. "Why ethect" has the whole list.
