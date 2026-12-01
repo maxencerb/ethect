@@ -28,7 +28,7 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Block.watch`](#watch) | stream | The latest block at once, then every new one. |
-| [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`. |
+| [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
 | [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
 
 ## watch
@@ -174,7 +174,7 @@ The last watcher stops
 
 - **Type:** `Block.Head`
 
-What a watcher gets of a block: where it is, and what it follows.
+What a watcher gets of a block: where it is, what it follows, and what its gas costs.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -182,6 +182,9 @@ What a watcher gets of a block: where it is, and what it follows.
 | `hash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of the block |
 | `parentHash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of the block it follows |
 | `timestamp` | `bigint` | when it was mined, in seconds since the Unix epoch |
+| `baseFeePerGas` | `bigint`, optional | the base fee of the block, in wei per gas. Absent where a header has none: a chain before London |
+
+The base fee is read from the header, pushed or polled: it costs no request.
 
 For the rest of a block, read it by its hash with
 [`Eth.getBlockByHash`](/rpc/eth/get-block-by-hash/).

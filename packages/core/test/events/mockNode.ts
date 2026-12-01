@@ -47,6 +47,8 @@ export interface Limits {
   refusal: string;
   /** `"none"`: the node has no filter method. `"lost"`: it takes a filter and never answers for it. */
   filters: "kept" | "lost" | "none";
+  /** What a node that has no filter method answers with: -32601, unless a test says otherwise. */
+  noMethod: number;
   /** Whether the node still answers for a block a reorg left behind, as Geth does. Otherwise it does not know it. */
   orphans: boolean;
 }
@@ -82,6 +84,7 @@ export const make = (options: { readonly length?: number } = {}): MockNode => {
     maxRange: undefined,
     refusal: "limit exceeded",
     filters: "kept",
+    noMethod: -32601,
     orphans: true,
   };
   const calls: MockNode["calls"] = [];
@@ -145,7 +148,7 @@ export const make = (options: { readonly length?: number } = {}): MockNode => {
     calls.push([method, ...params]);
     const filtering = method.includes("Filter");
     if (filtering && limits.filters === "none") {
-      refuse(-32601, `the method ${method} does not exist/is not available`);
+      refuse(limits.noMethod, `the method ${method} does not exist/is not available`);
     }
     switch (method) {
       case "eth_getLogs":

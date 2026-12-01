@@ -31,7 +31,7 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
 | [`Signer.Rejected`](/reference/signer/) | `"Rejected"` | `submit`, `send` | nothing: the user refused |
-| [`Signer.Error`](/reference/signer/) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing |
+| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing from `plan` and `submit`. From a wait, [nobody could say](#after-a-failure) |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | nothing: a call did not encode |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"UnknownChain"` | `wait` | not this wait's to say: what was submitted is on another chain |
 | [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | see below |
@@ -47,6 +47,24 @@ signer has then given its nonce back, or sent the same bytes again for two minut
 node could not say where the transaction stands, and the transaction may still be mined: wait
 again.
 
+## After a failure
+
+Whether to sign again depends on what the failure says of what was sent.
+
+| Failure | What it says | Then |
+| --- | --- | --- |
+| `Tx.Reverted`, `Tx.Dropped` | it is over: in a block and reverted, or never to be in one. Nothing is still on its way | sign again, if it is still wanted |
+| `Signer.Rejected`, `Tx.Unsupported` | nothing was sent | sign again, or another way |
+| `Tx.Partial` | a part was sent: the transactions in `sent` | wait for `sent`, then send the calls from `failedAt` on |
+| `RpcError`, `TransportError`, `Transport.UnknownChain`, `Signer.Error`, from a wait | nobody could say where it stands. It may still be mined | wait again. Do not sign again |
+
+A wallet that does not know a batch is of the last kind: `Signer.Error` `"UnknownBatch"`. It is
+not the wallet that took the batch, or it has forgotten it, and neither says the batch is over.
+
+`Tx.send` submits and waits. An `RpcError`, a `TransportError` or a `Signer.Error` from it does
+not say which half failed. A program that must not sign twice keeps the `Tx.Pending` of
+[`Tx.submit`](/reference/tx/submit/) and [waits](/reference/tx/wait/) for it itself.
+
 ## Tx.Reverted
 
 A call reverted: in its block, or before anything was sent.
@@ -54,7 +72,7 @@ A call reverted: in its block, or before anything was sent.
 | Field | Type | Holds |
 | --- | --- | --- |
 | `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
-| `call` | `number`, optional | which call, counted from the first one given, when it is known |
+| `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas |
 | `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
@@ -80,6 +98,17 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | `Tx.wait`, on a hash or a handle | the same | none | every receipt of the wait |
 | `Tx.send` | either of the two | its index among the calls sent | those of the signatures before, then the above |
 | `Tx.simulate` | a call fails as the calls are run | its index | empty |
+
+`call` counts among the calls given to the function that failed. `Tx.wait(pending)` is given
+the transactions of one signature: its `call` is an index among the calls of that step.
+`Tx.send` is given every call: its `call` is an index in that list, whatever the steps were. A
+program that plans and waits step by step adds the calls of the steps before.
+
+The reason of a batch is the wallet's. A wallet runs several calls as one with code of its own,
+and a batch that reverts reverts with what that code gives. So the `reason` may be a
+[`Revert.Unknown`](/reference/revert/#what-is-unknown) even when the error of the contract is
+declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
+that failed, as 32 bytes, followed by what that call reverted with.
 
 A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`
 alone: there the node answers for each call, and says why one failed when it did not revert.
@@ -111,6 +140,10 @@ A transaction left the mempool, another one took its nonce, or a wallet gave up 
 A fee bump is not a failure: the same call under another hash is
 [followed](/reference/tx/wait/#a-transaction-that-is-replaced).
 
+A wallet says a batch is dropped with a status from 400 to 499. A wallet that does not know
+the batch, error 5730, says nothing of it: that is `Signer.Error` `"UnknownBatch"`, and the
+batch [may still be mined](#after-a-failure).
+
 ## Tx.Unsupported
 
 The signer, or the node, cannot do what was asked. Nothing was sent.
@@ -140,7 +173,7 @@ several transactions fails this way: a local key.
 | `failedAt` | `number` | the first call that did not |
 | `message` | `string` | given by the signer, with what the node answered |
 
-```ts {7-8}
+```ts {7-11}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -148,7 +181,10 @@ const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.send(calls).pipe(
     Effect.catchTag("TxPartial", (error) =>
       // the calls before `failedAt` are on their way: their receipts, then what is left to send
-      Effect.map(Tx.wait(error.sent), (receipts) => [receipts, calls.slice(error.failedAt)] as const),
+      Effect.map(
+        Tx.wait(error.sent),
+        (receipts) => [receipts, calls.slice(error.failedAt)] as const,
+      ),
     ),
   );
 ```

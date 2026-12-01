@@ -8,16 +8,14 @@ on the transport, and one function replaces it.
 
 ## Usage
 
-```ts title="relay.ts" {8-9,14-18,21}
+```ts title="relay.ts" {7,12-16,19}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Signer, Transport, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** `eth_sendRawTransaction` on the transport in context. */
-export const send = (raw: Hex.Hex) =>
-  // an answer that is no hash is no answer of a node: it is not a failure to handle
-  Eth.sendRawTransaction(raw).pipe(Effect.catchTag("CodecError", Effect.die));
+/** `eth_sendRawTransaction` on the transport in context: the method of the JSON-RPC layer. */
+export const send = (raw: Hex.Hex) => Eth.sendRawTransaction(raw);
 
 const Relay = Transport.http("https://relay.example").pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -79,7 +77,7 @@ export const ToBoth = Layer.effect(Tx.Broadcast)(
 
 | Member | Type | Does |
 | --- | --- | --- |
-| `send` | `(raw: Hex) => Effect<Hash, Transport.Error, Transport.Transport>` | hands signed bytes to the network, and gives the hash of the transaction |
+| `send` | `(raw: Hex) => Effect<Hash, Transport.Error \| CodecError, Transport.Transport>` | hands signed bytes to the network, and gives the hash of the transaction |
 
 `send` runs with the `Transport` of whoever sends, and may use it or not.
 
@@ -94,6 +92,8 @@ What `send` answers is what the signer acts on. The whole table is on
 - **A `TransportError` means no answer.** `send` is called again with the same bytes: 200 ms
   later, then twice as long each time up to 5 s, for 2 minutes. Make `send` safe to call twice
   with the same bytes: a node answers "already known", which is fine.
+- **A `CodecError` is read as a `TransportError`.** An answer that is no hash is no answer:
+  the same bytes are sent again. Bytes that could not be written never left, and are not.
 - **The account's count and its transactions are still read from the node of the program.** A
   relay only gets the bytes. After "nonce too low", the signer asks its own node whether it
   has the transaction.
@@ -101,9 +101,14 @@ What `send` answers is what the signer acts on. The whole table is on
 
 ## Errors
 
-`send` fails with a [`Transport.Error`](/reference/transport/#types), and nothing else: an
-`RpcError` when the transaction is refused, a `TransportError` when nobody answered. What a
-relay says in another way has to be turned into one of the two.
+`send` fails with what a method of the JSON-RPC layer fails with: an `RpcError` when the
+transaction is refused, a `TransportError` when nobody answered, a
+[`CodecError`](/reference/errors/codec-error/) when the answer is no hash. So
+[`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) is a `send` as it is. What a relay
+says in another way has to be turned into one of the three.
+
+The signer that sends fails with a [`Transport.Error`](/reference/transport/#types) alone: a
+`CodecError` reaches you as a `TransportError`, with the `CodecError` as its `cause`.
 
 ## Under the hood
 

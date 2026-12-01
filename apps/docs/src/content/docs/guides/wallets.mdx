@@ -100,7 +100,7 @@ import { Wallet } from "@ethect/core/rpc";
 
 const watch = (address: Address.Address) =>
   Effect.gen(function* () {
-    const { provider } = yield* Connection.Connection.use((connection) => connection.session);
+    const { provider } = yield* Connection.session;
     const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
     return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Transport.eip1193(provider)));
   });

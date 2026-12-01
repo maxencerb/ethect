@@ -17,6 +17,8 @@ describe("types of blocks and chains", () => {
       readonly hash: `0x${string}`;
       readonly parentHash: `0x${string}`;
       readonly timestamp: bigint;
+      // a header before London has none
+      readonly baseFeePerGas?: bigint;
     }>();
     expectTypeOf(Block.Interval).toEqualTypeOf<Context.Reference<Duration.Input | "auto">>();
   });

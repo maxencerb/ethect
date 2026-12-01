@@ -77,7 +77,7 @@ leave the node out.
 A wallet that batches takes [`wallet_sendCalls`](/rpc/wallet/send-calls/). The calls run as
 one transaction: all of them, or none.
 
-```ts {10-15,17}
+```ts {12-17,19}
 import { Effect } from "effect";
 import { type Address, type Hex, Transport } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
@@ -87,14 +87,16 @@ const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly dat
   Effect.gen(function* () {
     const [alice] = yield* Eth.accounts();
     const wallet = yield* TestWallet.make({ accounts: [alice!], atomic: "supported" });
+    // the app talks to the wallet, as it does to `window.ethereum`
+    const asked = Effect.provide(Transport.eip1193(wallet.provider));
     const { id } = yield* Wallet.sendCalls({
       version: "2.0.0",
       chainId: 31337,
       atomicRequired: true,
       calls,
-    }).pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+    }).pipe(asked);
     // 100 until a block is mined. Then 200 with one receipt, or 500 when a call reverted.
-    return yield* Wallet.getCallsStatus(id).pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+    return yield* Wallet.getCallsStatus(id).pipe(asked);
   });
 ```
 
@@ -300,8 +302,8 @@ eth_sendTransaction                   approve, then eth_sendTransaction
 personal_sign, eth_signTypedData_v4   approve, then the same request
 wallet_sendCalls                      approve, then
                                         eth_getCode(account)             its own code, kept
-                                        anvil_setCode(account, batch)    the code that runs the calls
-                                        eth_sendTransaction({ from: account, to: account, data: calls })
+                                        anvil_setCode(account, batch)    the code that runs them
+                                        eth_sendTransaction({ from: account, to: account, data })
 wallet_getCallsStatus                 eth_getTransactionReceipt(hash)
                                       none: eth_getTransactionByHash(hash), pending or dropped
 before any request, a batch being out the same two requests. Mined or dropped:

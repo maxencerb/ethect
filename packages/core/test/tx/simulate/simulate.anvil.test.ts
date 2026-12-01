@@ -283,6 +283,36 @@ anvil("Tx.simulate", (it) => {
     }),
   );
 
+  it.effect("one reason of its revert is caught by name, as the page does: the rest goes on", () =>
+    Effect.gen(function* () {
+      const token = Token.at(yield* deploy(CompiledToken));
+      const vaultAddress = yield* deploy(CompiledVault, token.name().to!, 100n);
+      const vault = Vault.at(vaultAddress);
+      // `sharesOrMax` of `reference/tx/simulate`, with the fixtures: the shares, or what is left
+      const sharesOrMax = (assets: bigint, approved: bigint) =>
+        Tx.simulate(
+          [
+            token.mint(alice, 200n),
+            token.approve(vaultAddress, approved),
+            vault.deposit(assets, alice),
+          ],
+          { from: alice },
+        ).pipe(
+          Effect.map(({ results }) => results[2]),
+          Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+            Effect.succeed(reason.max),
+          ),
+        );
+      assert.strictEqual(yield* sharesOrMax(60n, 60n), 60n);
+      assert.strictEqual(yield* sharesOrMax(101n, 101n), 100n);
+      // another revert is not that reason: it is still the failure, with which call it was
+      const other = yield* Effect.flip(sharesOrMax(60n, 0n));
+      assert.instanceOf(other, Tx.Reverted);
+      assert.strictEqual(other.call, 2);
+      assert.strictEqual(other.reason._tag, "ERC20InsufficientAllowance");
+    }),
+  );
+
   it.effect("gives a gas limit per call with eth_simulateV1: enough for each call alone", () =>
     Effect.gen(function* () {
       const token = Token.at(yield* deploy(CompiledToken));
@@ -305,7 +335,8 @@ anvil("Tx.simulate", (it) => {
           from: alice,
           to: to!,
           data,
-          gas: gas![index]!,
+          // the method was named: the limits are a list, with nothing to check
+          gas: gas[index]!,
         });
         assert.strictEqual(receipt.status, "success", `call ${index}`);
       }

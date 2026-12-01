@@ -73,19 +73,20 @@ const addresses = Effect.map(setup, ({ alice, token, vault, vaultAt }) => ({
 }));
 
 anvil("guides/transactions", (it) => {
-  it.effect("deposit.ts: an approval and a deposit, two transactions and ten requests", () =>
-    Effect.gen(function* () {
-      const { alice, usdc, vault, shares } = yield* addresses;
-      const before = yield* Eth.getTransactionCount(alice, "latest");
-      const counting = Counting.make();
-      const hashes = yield* deposit(usdc, vault, 40n).pipe(counting.provide);
-      assert.lengthOf(hashes, 2);
-      assert.strictEqual(yield* shares, 40n);
-      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before + 2);
-      // the requests of "Under the hood", in the order the page lists them
-      assert.deepStrictEqual(
-        counting.requests.map((request) => request.method),
-        [
+  it.effect(
+    "deposit.ts: an approval and a deposit, two transactions, the requests of the page",
+    () =>
+      Effect.gen(function* () {
+        const { alice, usdc, vault, shares } = yield* addresses;
+        const before = yield* Eth.getTransactionCount(alice, "latest");
+        const counting = Counting.make();
+        const hashes = yield* deposit(usdc, vault, 40n).pipe(counting.provide);
+        assert.lengthOf(hashes, 2);
+        assert.strictEqual(yield* shares, 40n);
+        assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before + 2);
+        // The requests of "Under the hood", in the order the page lists them. First what sends:
+        const methods = counting.requests.map((request) => request.method);
+        assert.deepStrictEqual(methods.slice(0, 7), [
           "eth_chainId",
           "eth_getBlockByNumber",
           "eth_simulateV1",
@@ -93,12 +94,21 @@ anvil("guides/transactions", (it) => {
           "eth_getTransactionCount",
           "eth_sendRawTransaction",
           "eth_sendRawTransaction",
+        ]);
+        // Then the wait: the head, and the receipt of each transaction. Ten requests on a machine
+        // that is not busy. A poll of the head that comes before the block, or once the wait is
+        // over, is one more of the same request: how many there are is not what the page says.
+        const waiting = counting.requests.slice(7);
+        assert.strictEqual(waiting[0]?.method, "eth_getBlockByNumber");
+        assert.deepStrictEqual([...new Set(waiting.map((request) => request.method))].sort(), [
           "eth_getBlockByNumber",
           "eth_getTransactionReceipt",
-          "eth_getTransactionReceipt",
-        ],
-      );
-    }).pipe(Effect.provide(Alice), quickly),
+        ]);
+        const receiptsOf = waiting
+          .filter((request) => request.method === "eth_getTransactionReceipt")
+          .map((request) => (request.params as ReadonlyArray<unknown>)[0]);
+        assert.sameMembers([...new Set(receiptsOf)], [...hashes]);
+      }).pipe(Effect.provide(Alice), quickly),
   );
 
   it.effect("a deposit above the cap fails with the vault's error, and nothing is sent", () =>

@@ -4,6 +4,7 @@
  * a nonce is never used twice on a guess.
  */
 import { Duration, Effect, Schedule } from "effect";
+import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import * as Transport from "../../transport/service.ts";
@@ -38,7 +39,8 @@ const known = (hash: Hash.Hash) =>
  * Sends signed bytes through `Tx.Broadcast` until a node answers, and gives
  * the hash of the transaction once a node has it.
  *
- * - No answer: the same bytes again, for two minutes.
+ * - No answer: the same bytes again, for two minutes. An answer that is no
+ *   hash is no answer: the `CodecError` of a broadcast is read as one.
  * - "already known": the node has it, which is what was asked.
  * - "nonce too low": after an answer that was lost, this very transaction may
  *   be the one that used the nonce. The node is asked for it by its hash, and
@@ -51,7 +53,7 @@ export const deliver = (signed: {
 }): Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> =>
   Effect.gen(function* () {
     const { send } = yield* Broadcast;
-    return yield* send(signed.raw).pipe(
+    return yield* ask(send(signed.raw)).pipe(
       Effect.retry({ while: unanswered, schedule: again }),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);

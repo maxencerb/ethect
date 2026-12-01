@@ -10,6 +10,8 @@ import { user } from "./given.js";
 export const simulation = Tx.simulate([write, read], { from: user });
 export const alone = Tx.simulate(write);
 export const measured = Tx.simulate([write, paid], { method: "simulateV1", block: "finalized" });
+// named in the call, the method gives a gas limit per call: a list, with nothing to check
+export const limits = Effect.map(measured, ({ gas }) => gas.map((limit) => ({ gas: limit })));
 
 // a function of one's own over any calls: its type is said with the calls it is given
 export const dryRun = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>

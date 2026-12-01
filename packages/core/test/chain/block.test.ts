@@ -62,6 +62,15 @@ describe("Block.watch, over a transport that cannot push", () => {
     }),
   );
 
+  it.effect("gives no base fee for a header that has none, as on a chain before London", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 1 });
+      const head = yield* Stream.runHead(Block.watch).pipe(polling(node));
+      assert.deepStrictEqual(head, Option.some(node.at(0)));
+      assert.notProperty(Option.getOrThrow(head), "baseFeePerGas");
+    }),
+  );
+
   it.effect("skips no block: three mined between two polls are three heads, in order", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 5 });

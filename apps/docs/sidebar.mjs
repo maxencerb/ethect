@@ -289,6 +289,8 @@ export const sidebar = [
     items: [
       { label: "Overview", slug: "reference/testing" },
       { label: "AnvilNode", slug: "reference/testing/anvil-node" },
+      { label: "AnvilNode.reorg", slug: "reference/testing/reorg" },
+      { label: "AnvilNode.placeMulticall3", slug: "reference/testing/place-multicall3" },
       { label: "MockProvider", slug: "reference/testing/mock-provider" },
       { label: "TestWallet", slug: "reference/testing/test-wallet" },
       { label: "TestSigner", slug: "reference/testing/test-signer" },

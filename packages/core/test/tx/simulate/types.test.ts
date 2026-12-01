@@ -68,9 +68,23 @@ describe("types of Tx.simulate", () => {
     >();
   });
 
-  it("gives the gas limits as a list that may not be there", () => {
-    const simulation = Tx.simulate([usdc.approve(user, 1n)], { method: "simulateV1" });
-    expectTypeOf<Effect.Success<typeof simulation>["gas"]>().toEqualTypeOf<
+  it("gives the gas limits as a list that may not be there, unless simulateV1 is named", () => {
+    type Gas<T> = Effect.Success<T>["gas" & keyof Effect.Success<T>];
+    const calls = [usdc.approve(user, 1n)] as const;
+    // named: the node measures every call, and a program needs no check to read the limits
+    const measured = Tx.simulate(calls, { from: user, method: "simulateV1" });
+    expectTypeOf<Gas<typeof measured>>().toEqualTypeOf<ReadonlyArray<bigint>>();
+    expectTypeOf<Effect.Success<typeof measured>>().toExtend<Tx.Simulation<typeof calls>>();
+    const one = Tx.simulate(usdc.approve(user, 1n), { method: "simulateV1" });
+    expectTypeOf<Gas<typeof one>>().toEqualTypeOf<ReadonlyArray<bigint>>();
+    // not named, the other one, or one that is known only when the program runs: maybe none
+    const unnamed = Tx.simulate(calls, { from: user });
+    expectTypeOf<Gas<typeof unnamed>>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    const override = Tx.simulate(calls, { method: "override" });
+    expectTypeOf<Gas<typeof override>>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    const either = (method: Tx.SimulateOptions["method"]) =>
+      Tx.simulate(calls, method === undefined ? {} : { method });
+    expectTypeOf<Gas<ReturnType<typeof either>>>().toEqualTypeOf<
       ReadonlyArray<bigint> | undefined
     >();
     expectTypeOf<Tx.Simulation<[]>["gas"]>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();

@@ -1,8 +1,9 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { type Hash, Signer, Tx } from "../../src/index.ts";
+import { Err, type Hash, Revert, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { TestSigner } from "../../src/testing.ts";
+import { TestSigner, TestWallet } from "../../src/testing.ts";
+import { ExceededMaxDeposit } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { aLook, ANVIL, CAP, eventually, quickly, scripted, setup } from "./kit.ts";
@@ -89,6 +90,57 @@ anvil("Tx.wait: a handle", (it) => {
       const error = yield* Tx.wait({ ...pending, kind: "eip5792" }).pipe(Effect.flip);
       assert.instanceOf(error, Signer.Error);
     }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("of a wallet, reverted: the reason is the wallet's, an index and then the error", () =>
+    Effect.gen(function* () {
+      const { alice, token, vault, vaultAt } = yield* setup;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const signed = Effect.provide(Signer.wallet(wallet.provider));
+      const calls = [token.approve(vaultAt, CAP + 1n), vault.deposit(CAP + 1n, alice)] as const;
+      const pending = yield* Tx.submit(calls).pipe(signed);
+      const error = yield* Tx.wait(pending, { errors: Err.of(calls) }).pipe(Effect.flip, signed);
+      assert.instanceOf(error, Tx.Reverted);
+      // The error of the vault is declared, and the reason is not it: the code the wallet runs
+      // a batch with reverted, with the index of the call that failed and then with its error.
+      assert.instanceOf(error.reason, Revert.Unknown);
+      const { data } = error.reason;
+      assert.strictEqual(BigInt(data.slice(0, 66)), 1n);
+      const inner = Err.decode(Err.of(calls), `0x${data.slice(66)}`);
+      assert.instanceOf(inner, ExceededMaxDeposit);
+      assert.strictEqual(inner.max, CAP);
+    }).pipe(quickly),
+  );
+
+  it.effect("asked of a wallet that did not take it: not dropped, and it is mined after", () =>
+    Effect.gen(function* () {
+      const { alice, token, vault, vaultAt } = yield* setup;
+      const taker = yield* TestWallet.make({ accounts: [alice] });
+      const other = yield* TestWallet.make({ accounts: [alice] });
+      const through = (wallet: TestWallet.TestWallet) =>
+        Effect.provide(Signer.wallet(wallet.provider));
+      yield* Chain.automine(false);
+      const calls = [token.approve(vaultAt, 40n), vault.deposit(40n, alice)] as const;
+      const pending = yield* Tx.submit(calls).pipe(through(taker));
+      assert.strictEqual(pending._tag, "Handle");
+
+      // The other wallet answers 5730. That is no word on the batch: the wait says so, and
+      // does not say that the batch is over.
+      const error = yield* Tx.wait(pending).pipe(Effect.flip, through(other));
+      assert.instanceOf(error, Signer.Error);
+      assert.strictEqual(error.reason, "UnknownBatch");
+      assert.strictEqual(error.cause?.code, 5730);
+      assert.include(error.message, "may still be mined");
+
+      // And it is: the wallet that took it says so, one block later.
+      yield* Chain.mine();
+      const receipts = yield* Tx.wait(pending).pipe(through(taker));
+      assert.deepStrictEqual(
+        receipts.map((receipt) => receipt.status),
+        ["success"],
+      );
+      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+    }).pipe(quickly),
   );
 });
 

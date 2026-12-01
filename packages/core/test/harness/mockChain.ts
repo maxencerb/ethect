@@ -35,7 +35,7 @@ const block = (number: number, fork: number, parentHash: Hash.Hash, timestamp: n
   transactions: [],
 });
 
-/** A block of the chain as `Block.watch` gives it. */
+/** A block of the chain as `Block.watch` gives it. Its header has no base fee, as before London. */
 export const head = (wire: WireBlock): Block.Head => ({
   number: BigInt(wire.number),
   hash: wire.hash,

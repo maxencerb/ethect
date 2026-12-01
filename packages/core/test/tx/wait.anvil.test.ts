@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Err, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Block, Err, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
@@ -44,7 +44,10 @@ anvil("Tx.wait: a transaction hash", (it) => {
     Effect.gen(function* () {
       const requests = Counting.make();
       const mined = yield* Chain.transfer;
-      const receipt = yield* Tx.wait(mined.transactionHash).pipe(requests.provide, quickly);
+      // The head is asked for at once, and not again within the test: however slow the machine
+      // is, the requests are those of the wait, with no second poll of the blocks among them.
+      const once = Effect.provideService(Block.Interval, "1 hour");
+      const receipt = yield* Tx.wait(mined.transactionHash).pipe(requests.provide, once);
       assert.deepStrictEqual(receipt, mined);
       assert.deepStrictEqual(
         requests.requests.map((request) => request.method),

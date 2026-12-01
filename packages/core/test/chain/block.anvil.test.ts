@@ -10,13 +10,14 @@ const quickly = Effect.provideService(Block.Interval, "20 millis");
 const waitUntil = (condition: () => boolean) =>
   Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
 
-/** The block at a height, as a watcher gets it. */
+/** The block at a height, as a watcher gets it: with its base fee, which anvil's headers have. */
 const blockAt = (number: bigint | "latest") =>
   Effect.map(Eth.getBlockByNumber(number, false), (block) => ({
     number: block!.number!,
     hash: block!.hash!,
     parentHash: block!.parentHash,
     timestamp: block!.timestamp,
+    baseFeePerGas: block!.baseFeePerGas!,
   }));
 
 /**
@@ -55,6 +56,16 @@ everyTransport("Block.watch", (it) => {
       // nothing is mined while it watches: the block it gives is the one that is there
       const head = yield* Stream.runHead(Block.watch);
       assert.deepStrictEqual(head, Option.some(yield* blockAt(2n)));
+    }).pipe(quickly),
+  );
+
+  it.effect("gives the base fee of a block, as its header has it", () =>
+    Effect.gen(function* () {
+      const { heads, caughtUp } = yield* watching;
+      yield* Anvil.setNextBlockBaseFeePerGas(123_456_789n);
+      yield* Anvil.mine();
+      yield* caughtUp;
+      assert.strictEqual(heads.at(-1)?.baseFeePerGas, 123_456_789n);
     }).pipe(quickly),
   );
 

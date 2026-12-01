@@ -9,6 +9,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | "UnknownChain"
     | "Disconnected"
     | "InvalidKey"
+    | "UnknownBatch"
     | "Unknown";
   readonly message: string;
   /** What the wallet answered, when it answered. */
