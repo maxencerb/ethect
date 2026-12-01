@@ -1,0 +1,119 @@
+import { describe, expectTypeOf, it } from "@effect/vitest";
+import { type Context, type Effect, Stream } from "effect";
+import {
+  Abi,
+  type AbiError,
+  type Address,
+  Block,
+  Ev,
+  type Hash,
+  type Hex,
+  type Transport,
+} from "../../src/index.ts";
+import type { Log } from "../../src/rpc.ts";
+import { Approval, Transfer } from "../contract/definitions.ts";
+
+const alice = `0x${"a1".repeat(20)}` as Address.Address;
+const bob = `0x${"b0".repeat(20)}` as Address.Address;
+const hash: Hash.Hash = `0x${"c0".repeat(32)}`;
+
+class Named extends Ev.make("Named", {
+  owner: Abi.indexed(Abi.address),
+  name: Abi.indexed(Abi.string, "hash"),
+  text: Abi.string,
+}) {}
+
+type Failure = Transport.Error | AbiError.AbiError;
+
+// The assertions are checked by `vp check`: the effects and streams built here are never run.
+describe("types of the events of a chain", () => {
+  it("past events are the instances of the events asked for", () => {
+    expectTypeOf(Ev.logs(Transfer)).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Transfer>, Failure, Transport.Transport>
+    >();
+    expectTypeOf(Ev.logs([Transfer, Approval], { fromBlock: 0n })).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Transfer | Approval>, Failure, Transport.Transport>
+    >();
+  });
+
+  it("a filter takes the indexed fields of one event, each as a value or as several", () => {
+    const filter: Ev.Filter<typeof Transfer> = {
+      address: [alice, bob],
+      args: { from: alice, to: [alice, bob] },
+      fromBlock: "finalized",
+      toBlock: { blockHash: hash },
+    };
+    expectTypeOf(filter.args).toEqualTypeOf<
+      | {
+          readonly from?: Address.Address | ReadonlyArray<Address.Address>;
+          readonly to?: Address.Address | ReadonlyArray<Address.Address>;
+        }
+      | undefined
+    >();
+    // a field whose topic is a hash is matched by the hash
+    expectTypeOf<NonNullable<Ev.Filter<typeof Named>["args"]>["name"]>().toEqualTypeOf<
+      Hex.Hex | ReadonlyArray<Hex.Hex> | undefined
+    >();
+    // never called: a filter is only written to say that it cannot be
+    const refused = () => {
+      // @ts-expect-error `value` is in the data of a log: no node can be asked to match it
+      void Ev.logs(Transfer, { args: { value: 1n } });
+      // @ts-expect-error a field takes the values of its type
+      void Ev.logs(Transfer, { args: { from: 1n } });
+      // @ts-expect-error fields are matched for one event
+      void Ev.logs([Transfer, Approval], { args: { from: alice } });
+    };
+    expectTypeOf(refused).toBeFunction();
+  });
+
+  it("events as they happen are a stream that needs the transport and nothing else", () => {
+    expectTypeOf(Ev.watch(Transfer, { address: alice, confirmations: 5 })).toEqualTypeOf<
+      Stream.Stream<Transfer, Failure, Transport.Transport>
+    >();
+    expectTypeOf(Ev.watch([Transfer, Approval], { interval: "2 seconds" })).toEqualTypeOf<
+      Stream.Stream<Transfer | Approval, Failure, Transport.Transport>
+    >();
+    const refused = () =>
+      // @ts-expect-error a watch has no last block: `Ev.pages` has one
+      Ev.watch(Transfer, { toBlock: 10n });
+    expectTypeOf(refused).toBeFunction();
+  });
+
+  it("a page is a range of blocks, the hash of its last one, and its events", () => {
+    const pages = Ev.pages(Transfer, { fromBlock: 0n, toBlock: 100n, confirmations: 12 });
+    expectTypeOf(pages).toEqualTypeOf<
+      Stream.Stream<Ev.Page<typeof Transfer>, Failure, Transport.Transport>
+    >();
+    expectTypeOf<Ev.Page<typeof Transfer>>().toEqualTypeOf<{
+      readonly fromBlock: bigint;
+      readonly toBlock: bigint;
+      readonly hash: Hash.Hash;
+      readonly events: ReadonlyArray<Transfer>;
+    }>();
+    const refused = () =>
+      // @ts-expect-error the pages end at a block that has a number
+      Ev.pages(Transfer, { toBlock: "latest" });
+    expectTypeOf(refused).toBeFunction();
+  });
+
+  it("how logs arrive is a reference, replaced for what is inside", () => {
+    expectTypeOf(Ev.Source).toEqualTypeOf<Context.Reference<Ev.Source>>();
+    expectTypeOf(Ev.subscription).toEqualTypeOf<Ev.Source>();
+    expectTypeOf(Ev.filter).toEqualTypeOf<Ev.Source>();
+    expectTypeOf(Ev.polling).toEqualTypeOf<Ev.Source>();
+    expectTypeOf<Ev.Source["logs"]>().toEqualTypeOf<
+      (filter: {
+        readonly address?: Address.Address | ReadonlyArray<Address.Address>;
+        readonly topics: ReadonlyArray<Hex.Hex | ReadonlyArray<Hex.Hex> | null>;
+        readonly fromBlock: bigint;
+      }) => Stream.Stream<Log.Log, Transport.Error, Transport.Transport>
+    >();
+    const forced = Ev.watch(Transfer).pipe(Stream.provideService(Ev.Source, Ev.polling));
+    expectTypeOf(forced).toEqualTypeOf<Stream.Stream<Transfer, Failure, Transport.Transport>>();
+    // the pace of what asks a node is the one of the blocks
+    const paced = Ev.pages(Transfer).pipe(Stream.provideService(Block.Interval, "1 second"));
+    expectTypeOf(paced).toEqualTypeOf<
+      Stream.Stream<Ev.Page<typeof Transfer>, Failure, Transport.Transport>
+    >();
+  });
+});

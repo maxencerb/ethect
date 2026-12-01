@@ -1,11 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../scripts/publishable.ts", import.meta.url));
+
+/** The list the script reads when it is given none: the one of the repository. */
+const repositoryList = fileURLToPath(
+  new URL("../../../apps/docs/scripts/pending.json", import.meta.url),
+);
 
 /** Runs the script `prepublishOnly` runs, on a list that holds `content`, or on none. */
 const publishable = (content?: string) => {
@@ -37,9 +42,20 @@ describe("publishing", { timeout: 30_000 }, () => {
     assert.include(said, "is not a list of names");
   });
 
-  it("is refused today: the list of the repository has names in it", () => {
+  it("does what the list of the repository says: refused with the count while it holds names, going on once it is empty", () => {
+    const names: ReadonlyArray<string> = existsSync(repositoryList)
+      ? JSON.parse(readFileSync(repositoryList, "utf8"))
+      : [];
+    const still = names.length === 1 ? "1 name is" : `${names.length} names are`;
     const run = spawnSync(process.execPath, [script], { encoding: "utf8" });
-    assert.strictEqual(run.status, 1);
-    assert.match(run.stderr, /\d+ names are still pending in apps\/docs\/scripts\/pending\.json/);
+    assert.deepStrictEqual(
+      { status: run.status, said: run.stderr.trim() },
+      names.length === 0
+        ? { status: 0, said: "" }
+        : {
+            status: 1,
+            said: `@ethect/core is not published: ${still} still pending in apps/docs/scripts/pending.json: each is a function that is not built yet.`,
+          },
+    );
   });
 });

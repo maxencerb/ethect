@@ -27,18 +27,18 @@ const transfers = (receipt: Receipt.Receipt) =>
 | --- | --- | --- |
 | [`Ev.make(name, fields)`](/reference/ev/make/) | function | An event: a class to extend. Its `indexed` fields are those marked with `Abi.indexed`. |
 | [`Ev.decode(events, logs)`](/reference/ev/decode/) | function | Decodes logs in one pass: as one list in the order of the logs, or sorted by event when given a record. |
-| `Ev.logs(events, filter?)` | function | Past events, in one array. |
-| `Ev.watch(events, options?)` | function | Events as they happen, as a `Stream`. With `fromBlock`, the past ones first. |
-| `Ev.pages(events, options?)` | function | Past then live, one range of blocks at a time. Each page says where it ends. |
-| `Ev.Source` | reference | How logs arrive. The default picks from what the transport can do. |
-| `Ev.subscription` | source | `eth_subscribe`: pushed by the node. |
-| `Ev.filter` | source | `eth_newFilter`, then `eth_getFilterChanges` at every interval. |
-| `Ev.polling` | source | `eth_getLogs` over the new blocks, at every interval. |
+| [`Ev.logs(events, filter?)`](/reference/ev/logs/) | function | Past events, in one array. |
+| [`Ev.watch(events, options?)`](/reference/ev/watch/) | function | Events as they happen, as a `Stream`. With `fromBlock`, the past ones first. |
+| [`Ev.pages(events, options?)`](/reference/ev/pages/) | function | Past then live, one range of blocks at a time. Each page says where it ends. |
+| [`Ev.Source`](/reference/ev/source/#source) | reference | How logs arrive. The default picks from what the transport can do. |
+| [`Ev.subscription`](/reference/ev/source/#subscription) | source | `eth_subscribe`: pushed by the node. |
+| [`Ev.filter`](/reference/ev/source/#filter) | source | `eth_newFilter`, then `eth_getFilterChanges` at every interval. |
+| [`Ev.polling`](/reference/ev/source/#polling) | source | `eth_getLogs` for each new block, by its hash. |
 | [`Ev.Emitted`](/reference/ev/make/#the-log-of-an-event) | type | What every decoded event carries: `log`, where it comes from. |
 | [`Ev.Log`](/reference/ev/make/#the-log-of-an-event) | type | A log that is in a block: its block, its transaction and its index are never `null`. |
 | `Ev.Any` | type | Any event class. |
 | `Ev.Events` | type | One event, or several. |
 | `Ev.Of<E>` | type | What the events decode to: an instance of one of them. |
-| `Ev.Filter<E>` | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
-| `Ev.WatchOptions<E>` | type | A filter without `toBlock`, with `confirmations` and `interval`. |
-| `Ev.Page<E>` | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
+| [`Ev.Filter<E>`](/reference/ev/logs/#parameters) | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
+| [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
+| [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |

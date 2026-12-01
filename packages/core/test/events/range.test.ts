@@ -1,0 +1,235 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { RpcError, type Transport, TransportError } from "../../src/index.ts";
+import * as Range from "../../src/events/range.ts";
+
+/** A node that reads `limit` blocks at once, and says so with these words when asked for more. */
+const limited = (limit: bigint, message: string, code = -32000) => {
+  const asked: Array<readonly [from: bigint, to: bigint]> = [];
+  return {
+    asked,
+    /** Gives the blocks it read, as a range. */
+    read: (from: bigint, to: bigint): Effect.Effect<string, Transport.Error> =>
+      Effect.suspend(() => {
+        asked.push([from, to]);
+        return to - from + 1n > limit
+          ? Effect.fail(RpcError.fromWire({ code, message }))
+          : Effect.succeed(`${from}-${to}`);
+      }),
+  };
+};
+
+/** Reads `from..to` a piece at a time, as `Ev.logs` and `Ev.pages` do. */
+const all = <R>(
+  read: (from: bigint, to: bigint) => Effect.Effect<string, Transport.Error, R>,
+  from: bigint,
+  to: bigint,
+) =>
+  Effect.gen(function* () {
+    const pieces: Array<string> = [];
+    let pace = Range.unknown;
+    for (let cursor = from; cursor <= to;) {
+      const piece = yield* Range.piece(read, cursor, to, pace);
+      pieces.push(piece.value);
+      cursor = piece.toBlock + 1n;
+      pace = piece.pace;
+    }
+    return pieces;
+  });
+
+const widths = (asked: ReadonlyArray<readonly [bigint, bigint]>) =>
+  asked.map(([from, to]) => Number(to - from + 1n));
+
+/**
+ * What a scan cost with the rule there was before: twice as wide after every piece. Kept to
+ * compare with: a node that reads `limit` blocks at once, and does not say so.
+ */
+const doubling = (limit: number, blocks: number) => {
+  const count = { refused: 0, read: 0 };
+  let width = blocks;
+  for (let cursor = 0; cursor < blocks;) {
+    const asked = Math.min(width, blocks - cursor);
+    if (asked > limit) {
+      count.refused++;
+      width = Math.floor(asked / 2);
+    } else {
+      count.read++;
+      cursor += asked;
+      width *= 2;
+    }
+  }
+  return count;
+};
+
+describe("a range read in pieces", () => {
+  it.effect("is asked for at once when the node reads it", () =>
+    Effect.gen(function* () {
+      const node = limited(100n, "limit exceeded");
+      assert.deepStrictEqual(yield* all(node.read, 0n, 49n), ["0-49"]);
+      assert.deepStrictEqual(node.asked, [[0n, 49n]]);
+    }),
+  );
+
+  it.effect("is halved when the node refuses it, down to what the node reads", () =>
+    Effect.gen(function* () {
+      const node = limited(5n, "limit exceeded", -32005);
+      const pieces = yield* all(node.read, 0n, 19n);
+      // every block once, in order
+      assert.deepStrictEqual(pieces, ["0-4", "5-7", "8-11", "12-16", "17-19"]);
+      // 20 and 10 are refused, 5 is read
+      assert.deepStrictEqual(widths(node.asked).slice(0, 3), [20, 10, 5]);
+    }),
+  );
+
+  it.effect("grows with care after a refusal: an eighth wider from the width that worked", () =>
+    Effect.gen(function* () {
+      // words no client has: nothing says the refusal is for the number of blocks
+      const node = limited(1000n, "limit exceeded");
+      yield* all(node.read, 0n, 15_999n);
+      assert.deepStrictEqual(
+        widths(node.asked).slice(0, 13),
+        [
+          // halved until the node reads it: 1000 is the threshold
+          16_000, 8000, 4000, 2000, 1000,
+          // an eighth wider is refused: half of it is the threshold now
+          1125, 562,
+          // and from there an eighth wider each time, up to the next refusal
+          632, 711, 799, 898, 1010, 505,
+        ],
+      );
+    }),
+  );
+
+  it.effect("is refused far less often by a node that does not say its limit", () =>
+    Effect.gen(function* () {
+      // a scan of a million blocks on a node that reads 10,000 at once
+      const node = limited(10_000n, "limit exceeded");
+      yield* all(node.read, 0n, 999_999n);
+      const refused = node.asked.filter(([from, to]) => to - from + 1n > 10_000n).length;
+      const read = node.asked.length - refused;
+      // Twice as wide after every piece, as it was before, asked again for what was just
+      // refused: one request in two.
+      assert.deepStrictEqual(doubling(10_000, 1_000_000), { refused: 133, read: 128 });
+      // An eighth wider: seven refusals on the way down, then one for six pieces read.
+      assert.deepStrictEqual({ refused, read }, { refused: 30, read: 139 });
+    }),
+  );
+
+  it.effect("is refused once by a node that says its limit, whatever the range", () =>
+    Effect.gen(function* () {
+      const node = limited(10_000n, "eth_getLogs is limited to a 10,000 range");
+      yield* all(node.read, 0n, 999_999n);
+      assert.deepStrictEqual(widths(node.asked).slice(0, 3), [1_000_000, 10_000, 10_000]);
+      assert.strictEqual(node.asked.length, 101);
+    }),
+  );
+
+  it.effect("does not grow after a piece the end of the range cut short", () =>
+    Effect.gen(function* () {
+      const node = limited(10n, "limit exceeded");
+      // 15 blocks are refused, 7 are read: the threshold
+      const first = yield* Range.piece(node.read, 0n, 14n, Range.unknown);
+      assert.deepStrictEqual([first.toBlock, first.pace.width], [6n, 8n]);
+      // three blocks are all there is: nothing says the node reads eight
+      const short = yield* Range.piece(node.read, 7n, 9n, first.pace);
+      assert.deepStrictEqual([short.toBlock, short.pace.width], [9n, 8n]);
+      // eight blocks are read: the next piece may be one wider
+      const full = yield* Range.piece(node.read, 10n, 99n, short.pace);
+      assert.deepStrictEqual([full.toBlock, full.pace.width], [17n, 9n]);
+    }),
+  );
+
+  it.effect("never asks again for as many blocks as a node refused for their number", () =>
+    Effect.gen(function* () {
+      // Besu's words: a limit on blocks, which it does not say in its message
+      const node = limited(5n, "Requested range exceeds maximum RPC range limit");
+      yield* all(node.read, 0n, 19n);
+      assert.deepStrictEqual(widths(node.asked), [20, 10, 5, 5, 5, 5]);
+    }),
+  );
+
+  it.effect("asks for as many blocks as the node says it reads, from the first refusal on", () =>
+    Effect.gen(function* () {
+      const node = limited(5n, "query exceeds max block range 5");
+      const pieces = yield* all(node.read, 0n, 21n);
+      assert.deepStrictEqual(pieces, ["0-4", "5-9", "10-14", "15-19", "20-21"]);
+      assert.deepStrictEqual(widths(node.asked), [22, 5, 5, 5, 5, 2]);
+    }),
+  );
+
+  it.effect("halves when the limit a node says is not one it keeps", () =>
+    Effect.gen(function* () {
+      const node = limited(3n, "query exceeds max block range 8");
+      yield* all(node.read, 0n, 15n);
+      // 8 is refused as 16 was: from then on the node is asked for half of what it refused
+      assert.deepStrictEqual(widths(node.asked), [16, 8, 4, 2, 2, 2, 2, 2, 2, 2, 2]);
+    }),
+  );
+
+  it.effect("fails with the node's error when one block is refused", () =>
+    Effect.gen(function* () {
+      const node = limited(0n, "pruned history unavailable", 4444);
+      const error = yield* Effect.flip(all(node.read, 0n, 7n));
+      assert.strictEqual(
+        error._tag === "RpcError" && error.reason._tag,
+        "PrunedHistoryUnavailable",
+      );
+      assert.deepStrictEqual(widths(node.asked), [8, 4, 2, 1]);
+    }),
+  );
+
+  it.effect("does not halve when the node could not be asked", () =>
+    Effect.gen(function* () {
+      const down = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The node is down",
+      });
+      let asked = 0;
+      const read = () =>
+        Effect.suspend(() => {
+          asked++;
+          return Effect.fail(down);
+        });
+      assert.strictEqual(yield* Effect.flip(all(read, 0n, 99n)), down);
+      assert.strictEqual(asked, 1);
+    }),
+  );
+
+  it.effect("narrows the pieces that hold too many logs, and grows back after them", () =>
+    Effect.gen(function* () {
+      // blocks 8 to 11 hold too many logs to be read with any other
+      const asked: Array<number> = [];
+      const read = (from: bigint, to: bigint) =>
+        Effect.suspend(() => {
+          asked.push(Number(to - from + 1n));
+          const busy = from <= 11n && to >= 8n;
+          return busy && to > from
+            ? Effect.fail(
+                RpcError.fromWire({
+                  code: -32005,
+                  message: "query returned more than 10000 results",
+                }),
+              )
+            : Effect.succeed(`${from}-${to}`);
+        });
+      const pieces = yield* all(read, 0n, 99n);
+      // The pieces around the busy blocks are one block wide. What follows them is wider with
+      // each piece: a block with too many logs narrows what is next to it, and not the rest.
+      assert.deepStrictEqual(pieces.slice(0, 12), [
+        "0-5",
+        "6-6",
+        "7-7",
+        "8-8",
+        "9-9",
+        "10-10",
+        "11-11",
+        "12-13",
+        "14-16",
+        "17-20",
+        "21-25",
+        "26-31",
+      ]);
+      assert.strictEqual(pieces.at(-1)!.split("-")[1], "99");
+    }),
+  );
+});

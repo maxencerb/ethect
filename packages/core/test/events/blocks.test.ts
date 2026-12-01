@@ -1,0 +1,239 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { RpcError, Transport } from "../../src/index.ts";
+import * as Blocks from "../../src/events/blocks.ts";
+import * as MockChain from "../harness/mockChain.ts";
+
+const over = (node: MockChain.MockChain) =>
+  Effect.provideService(Transport.Transport, node.transport);
+
+/** The blocks of a chain, as a watcher remembers them. */
+const blocks = (node: MockChain.MockChain, ...numbers: ReadonlyArray<number>): Blocks.Blocks =>
+  numbers.map((number) => {
+    const { hash } = node.at(number);
+    return { number: BigInt(number), hash };
+  });
+
+const asked = (node: MockChain.MockChain) => node.calls.map(([, block]) => block);
+
+describe("the blocks a watcher of events remembers", () => {
+  it("are kept in order, and a height keeps the block it has", () => {
+    const node = MockChain.make({ length: 6 });
+    const block = (number: number) => blocks(node, number)[0]!;
+    const [two, three, four] = [block(2), block(3), block(4)];
+    assert.deepStrictEqual(Blocks.remember([two], four), [two, four]);
+    assert.deepStrictEqual(Blocks.remember([two, four], three), [two, three, four]);
+    assert.deepStrictEqual(Blocks.remember([three], two), [two, three]);
+    const other = { number: 3n, hash: MockChain.hashOf(3, 9) };
+    assert.deepStrictEqual(Blocks.remember([two, three], other), [two, three]);
+  });
+
+  it.effect("all stand when a head follows the last one, and nothing is asked", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const known = blocks(node, 3, 4);
+      assert.deepStrictEqual(yield* Blocks.settle(known, node.at(5)).pipe(over(node)), {
+        standing: known,
+        replacedFrom: undefined,
+      });
+      assert.deepStrictEqual(node.calls, []);
+    }),
+  );
+
+  it.effect("those after its parent are replaced when a head follows an earlier one", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const known = blocks(node, 2, 3, 4, 5);
+      node.reorg(2);
+      // the first block of the new chain follows block 3
+      assert.deepStrictEqual(yield* Blocks.settle(known, node.at(4)).pipe(over(node)), {
+        standing: known.slice(0, 2),
+        replacedFrom: 4n,
+      });
+      assert.deepStrictEqual(node.calls, []);
+    }),
+  );
+
+  it.effect("change nothing for a head that is one of them", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const known = blocks(node, 2, 3, 4, 5);
+      assert.deepStrictEqual(yield* Blocks.settle(known, node.at(3)).pipe(over(node)), {
+        standing: known,
+        replacedFrom: undefined,
+      });
+    }),
+  );
+
+  it.effect(
+    "are asked for again, from the last one back, when the parent of a head was never given",
+    () =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 6 });
+        const known = blocks(node, 2, 3, 4, 5);
+        // the stream of blocks started over far ahead: the last block remembered is still there
+        node.mine(300);
+        assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
+          standing: known,
+          replacedFrom: undefined,
+        });
+        assert.deepStrictEqual(asked(node), ["0x5"]);
+      }),
+  );
+
+  it.effect(
+    "stand up to the first one that changed, when the chain did while nothing was given",
+    () =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 6 });
+        const known = blocks(node, 2, 3, 4, 5);
+        node.reorg(2);
+        node.mine(300);
+        assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
+          standing: known.slice(0, 2),
+          replacedFrom: 4n,
+        });
+        assert.deepStrictEqual(asked(node), ["0x5", "0x4", "0x3"]);
+      }),
+  );
+
+  it.effect("when none is on the chain, are replaced from as far back as a reorg is followed", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 103 });
+      const known = blocks(node, 100, 101, 102);
+      node.reorg(4);
+      node.mine(300);
+      // nothing says where the chain changed: 64 blocks, counted from the oldest one remembered
+      assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
+        standing: [],
+        replacedFrom: 37n,
+      });
+    }),
+  );
+
+  it.effect("are replaced from the first block when the chain is shorter than that", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const known = blocks(node, 5);
+      node.reorg(2);
+      node.mine();
+      assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
+        standing: [],
+        replacedFrom: 0n,
+      });
+    }),
+  );
+
+  it.effect("are none for the first head, and nothing is asked", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      assert.deepStrictEqual(yield* Blocks.settle([], node.at()).pipe(over(node)), {
+        standing: [],
+        replacedFrom: undefined,
+      });
+      assert.deepStrictEqual(node.calls, []);
+    }),
+  );
+
+  it.effect(
+    "say where a page that ended far back changed: at the block after the last that stands",
+    () =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 40 });
+        // the ends of two pages of the past: what is between them is not remembered
+        const known = blocks(node, 9, 39);
+        node.reorg(5);
+        node.mine(300);
+        assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
+          standing: known.slice(0, 1),
+          replacedFrom: 10n,
+        });
+      }),
+  );
+});
+
+describe("a block read by its hash", () => {
+  const refusal = RpcError.fromWire({ code: -32000, message: "unknown block" });
+
+  it.effect("is not read when the chain replaced it: the refusal of the node is no failure", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [gone] = blocks(node, 5);
+      node.reorg(1);
+      const read = yield* Blocks.onChain(gone!, Effect.fail(refusal)).pipe(over(node));
+      assert.isUndefined(read);
+    }),
+  );
+
+  it.effect("fails with the refusal when the block is still on the chain", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      const error = yield* Blocks.onChain(last!, Effect.fail(refusal)).pipe(
+        Effect.flip,
+        over(node),
+      );
+      assert.strictEqual(error, refusal);
+    }),
+  );
+
+  it.effect("asks nothing more when the block is read", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      assert.strictEqual(
+        yield* Blocks.onChain(last!, Effect.succeed("logs")).pipe(over(node)),
+        "logs",
+      );
+      assert.deepStrictEqual(node.calls, []);
+    }),
+  );
+});
+
+describe("the number of a block", () => {
+  it.effect("is known without asking for a number", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const numbers = yield* Effect.all([
+        Blocks.numberOf(4n),
+        Blocks.numberOf({ blockNumber: 3n }),
+      ]).pipe(over(node));
+      assert.deepStrictEqual(numbers, [4n, 3n]);
+      assert.deepStrictEqual(node.calls, []);
+    }),
+  );
+
+  it.effect("is read for a tag and for a hash", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const { hash } = node.at(2);
+      const numbers = yield* Effect.all([
+        Blocks.numberOf("latest"),
+        Blocks.numberOf({ blockHash: hash }),
+      ]).pipe(over(node));
+      assert.deepStrictEqual(numbers, [5n, 2n]);
+      assert.deepStrictEqual(node.calls, [
+        ["eth_getBlockByNumber", "latest", false],
+        ["eth_getBlockByHash", hash, false],
+      ]);
+    }),
+  );
+
+  it.effect("fails when the node does not have the block", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const unknown = MockChain.hashOf(3, 7);
+      const errors = yield* Effect.all([
+        Effect.flip(Blocks.numberOf({ blockHash: unknown })),
+        Effect.flip(Blocks.hashAt(99n)),
+      ]).pipe(over(node));
+      assert.deepStrictEqual(
+        errors.map((error) => [error._tag, error.message]),
+        [
+          ["TransportError", `The node has no block ${unknown}`],
+          ["TransportError", "The node has no block 99"],
+        ],
+      );
+    }),
+  );
+});

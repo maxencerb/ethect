@@ -1,0 +1,58 @@
+/** Which logs a filter asks a node for: the contracts they come from, and their topics. */
+import { Effect, Result } from "effect";
+import type * as Ev from "../contract/Ev.ts";
+import { type Args, type Topics, topicsOf } from "../contract/internal/topics.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import { ask } from "../internal/ask.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import { getLogs } from "../rpc/namespaces/eth/filters.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
+import type * as Log from "../rpc/shapes/chain/Log.ts";
+import type { Error, Transport } from "../transport/service.ts";
+
+/** What every request for logs carries, whatever the blocks it is about. */
+export interface Criteria {
+  readonly address?: Address.Address | ReadonlyArray<Address.Address>;
+  readonly topics: Topics;
+}
+
+/** The part of a filter that says which logs. */
+export interface Matching {
+  readonly address?: Address.Address | ReadonlyArray<Address.Address> | undefined;
+  readonly args?: object | undefined;
+}
+
+const isEmptyList = (value: unknown) => Array.isArray(value) && value.length === 0;
+
+/**
+ * The criteria of the logs of `events` that a filter matches.
+ *
+ * None when no log can match: no event, no address, or a field given a list of
+ * no value. A node reads an empty list as "any", so the node is not asked. It
+ * fails where a value is not one its field takes.
+ */
+export const criteriaOf = (
+  events: Ev.Events,
+  { address, args = {} }: Matching,
+): Result.Result<Criteria | undefined, AbiError> =>
+  isEmptyList(events) || isEmptyList(address) || Object.values(args).some(isEmptyList)
+    ? Result.succeed(undefined)
+    : Result.map(topicsOf(events, args as Args), (topics) =>
+        address === undefined ? { topics } : { address, topics },
+      );
+
+/** The blocks a request for logs is about: a range, or the one block of a hash. */
+export type Blocks =
+  | {
+      readonly fromBlock?: bigint | BlockId.Tag;
+      readonly toBlock?: bigint | BlockId.Tag;
+    }
+  | { readonly blockHash: Hash.Hash };
+
+/** `eth_getLogs` for these criteria and blocks. Nothing is asked when no log can match. */
+export const logsIn = (
+  criteria: Criteria | undefined,
+  blocks: Blocks,
+): Effect.Effect<ReadonlyArray<Log.Log>, Error, Transport> =>
+  criteria === undefined ? Effect.succeed([]) : ask(getLogs({ ...criteria, ...blocks }));

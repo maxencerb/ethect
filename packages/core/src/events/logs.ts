@@ -1,9 +1,12 @@
-import type { Effect } from "effect";
-import type * as Ev from "../contract/Ev.ts";
-import { todo } from "../internal/todo.ts";
+import { Effect } from "effect";
+import * as Ev from "../contract/Ev.ts";
+import type { AbiError } from "../errors/AbiError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
+import { bound } from "./blocks.ts";
+import { criteriaOf } from "./criteria.ts";
+import { between } from "./range.ts";
 
 /** Which logs to ask for. */
 export interface Filter<E extends Ev.Events> {
@@ -20,5 +23,16 @@ export interface Filter<E extends Ev.Events> {
 export const logs: <const E extends Ev.Events>(
   events: E,
   filter?: Filter<E>,
-) => Effect.Effect<ReadonlyArray<Ev.Of<E>>, Transport.Error, Transport.Transport> = () =>
-  todo("Ev.logs");
+) => Effect.Effect<ReadonlyArray<Ev.Of<E>>, Transport.Error | AbiError, Transport.Transport> = (
+  events,
+  filter = {},
+) =>
+  Effect.gen(function* () {
+    const criteria = yield* Effect.fromResult(criteriaOf(events, filter));
+    if (criteria === undefined) return [];
+    const [fromBlock, toBlock] = yield* Effect.all([
+      bound(filter.fromBlock),
+      bound(filter.toBlock),
+    ]);
+    return Ev.decode(events, yield* between(criteria, fromBlock, toBlock));
+  });
