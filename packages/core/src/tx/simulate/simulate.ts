@@ -108,11 +108,13 @@ const answerOf = (
 const settle = <E>(calls: ReadonlyArray<Call<unknown, E>>, outcomes: ReadonlyArray<Outcome>) =>
   Effect.forEach(
     outcomes,
-    ({ success, data }, index): Effect.Effect<unknown, TxReverted<E> | AbiError> => {
+    ({ success, data, cause }, index): Effect.Effect<unknown, TxReverted<E> | AbiError> => {
       const call = calls[index]!;
       if (success) return Effect.fromResult(resultOf(call, data));
       const reason = Err.decode(Err.of([call, ...calls]), data);
-      return Effect.fail(new TxReverted({ call: index, reason, receipts: [] }));
+      return Effect.fail(
+        new TxReverted({ call: index, reason, receipts: [], ...(cause && { cause }) }),
+      );
     },
   );
 

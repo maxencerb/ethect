@@ -52,7 +52,7 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 | Failure | `_tag` | Its `message` |
 | --- | --- | --- |
-| `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused` |
+| `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused`. What the node said follows, when there is a `cause` |
 | `Tx.Dropped` | `"TxDropped"` | built from `transaction` and `replacedBy` |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
 | `Tx.Partial` | `"TxPartial"` | given by the signer |
