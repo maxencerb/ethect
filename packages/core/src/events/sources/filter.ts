@@ -38,8 +38,10 @@ const hasNoFilters = (error: Error) =>
 /**
  * The logs a filter of the node collects, asked for at every tick.
  *
- * - Each filter starts with what it did not see: the logs of the last blocks
- *   read and of every block since, asked for once the node has the filter.
+ * - Each filter starts with what it did not see, asked for once the node has
+ *   the filter: the logs that were given and that the chain replaced
+ *   meanwhile, taken back, then the logs of the last blocks read and of every
+ *   block since.
  * - A filter the node forgets is replaced by a new one.
  * - A node that has no filters, or that forgets one before answering for it
  *   once, is polled from then on.

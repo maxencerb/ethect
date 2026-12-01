@@ -5,7 +5,8 @@ import { Ev, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
-import { setup, watching } from "./kit.ts";
+import * as Chain from "../harness/chain.ts";
+import { setup, told, watching } from "./kit.ts";
 
 /**
  * A WebSocket transport to the node of the test whose connection a test takes away, and
@@ -68,5 +69,35 @@ anvil("Ev.watch over a WebSocket that drops", (it) => {
       );
       assert.isAtLeast(socket.connections(), 2);
     }),
+  );
+
+  it.effect(
+    "takes back an event whose block was replaced while there was no connection, then gives the new one",
+    () =>
+      Effect.gen(function* () {
+        const { address, bob, mint, probe } = yield* setup;
+        const socket = yield* droppable;
+        const { real, until } = yield* watching(Ev.watch(Transfer, { address }), probe).pipe(
+          Effect.provide(socket.transport),
+        );
+        const { blockNumber } = yield* mint(bob, 1n);
+        yield* until(1);
+
+        socket.drop();
+        // Over HTTP, while the socket is down: the block of the event is replaced by one that
+        // holds nothing, and another event is emitted. No subscription is there to be told.
+        yield* Chain.reorg(1);
+        yield* mint(bob, 2n);
+        yield* Effect.sleep("100 millis");
+        assert.strictEqual(real().length, 1);
+        socket.restore();
+
+        // with the new connection: the event that is gone, as removed, then the one that is there
+        assert.deepStrictEqual((yield* until(3)).map(told), [
+          `+1@${blockNumber}`,
+          `-1@${blockNumber}`,
+          `+2@${blockNumber + 1n}`,
+        ]);
+      }),
   );
 });
