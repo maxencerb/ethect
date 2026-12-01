@@ -153,7 +153,9 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 
 A group larger than `maxCalls` or `maxBytes` is cut in pieces, one `eth_call` each, sent
 together. Every piece is read at the same block: when the block is a tag, its number is asked
-first and the pieces run at that number.
+first and the pieces run at that number. The pieces are tied by that number, not by a hash:
+if the chain reorganises that block between two pieces, they read the two blocks that had
+that number.
 
 The defaults are far below what nodes take. Measured with calls of `balanceOf`:
 

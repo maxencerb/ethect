@@ -117,7 +117,10 @@ export const make = (options: Batching = {}): Reader => {
             Waiting({ read }),
             Effect.map(node, ({ resolver }) => resolver),
           )
-        : direct.call(Multicall3.aimedAt(settings.address, read)),
+        : // what cannot join is a group of one: it leaves at once
+          Effect.flatMap(node, ({ group }) =>
+            Effect.flatMap(group([read]), ([outcome]) => outcome ?? direct.call(read)),
+          ),
     // complete when called: nothing more can join, so nothing is waited for
     callMany: (reads) =>
       Effect.gen(function* () {

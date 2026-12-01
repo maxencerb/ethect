@@ -14,6 +14,7 @@ import type { CodecError } from "../../errors/CodecError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { Request } from "../Reader.ts";
 import * as Multicall3 from "./multicall3.ts";
@@ -46,11 +47,21 @@ export const unreached = (error: Failure): error is Transport.Error => {
  */
 export const FEE_CAP = 2n ** 64n - 1n;
 
-/** Who a call is from when nobody is named: the address that pays for a call that offers a fee. */
+/** What a call that reads the base fee offers for its gas: any base fee, and no tip. */
+export const FEE = { maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: 0n };
+
+/** Who a call is from when nobody is named. */
 const SENDER = "0x0000000000000000000000000000000000000000" as Address.Address;
 
-/** A balance that pays any gas at any fee, for the length of one call. */
-const funded = { [SENDER]: { balance: 2n ** 200n } };
+/**
+ * The override that pays for a call that offers a fee: its sender has a balance
+ * that pays any gas at any fee, for the length of that call. Whatever else
+ * `under` says of that account stays.
+ */
+export const funding = (
+  from: Address.Address = SENDER,
+  under: StateOverride.StateOverride = {},
+): StateOverride.StateOverride => ({ ...under, [from]: { ...under[from], balance: 2n ** 200n } });
 
 /** Whether a call reads the base fee: the call that carries it has to offer a fee. */
 export const readsFee = ({ state }: Request) => state?._tag === "baseFee";
@@ -63,10 +74,9 @@ export const aggregateOf =
     Effect.gen(function* () {
       const data = yield* Effect.fromResult(Multicall3.aggregate(requests));
       const paying = requests.some(readsFee);
-      const fee = paying ? { maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: 0n } : {};
-      const override = { ...(placed && Multicall3.placedAt(address)), ...(paying && funded) };
+      const override = { ...(placed && Multicall3.placedAt(address)), ...(paying && funding()) };
       const answer = yield* call(
-        { to: address, data, ...fee },
+        { to: address, data, ...(paying && FEE) },
         block,
         placed || paying ? override : undefined,
       );

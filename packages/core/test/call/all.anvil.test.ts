@@ -177,21 +177,19 @@ anvil("Call.all on a node", (it) => {
         Call.read(Call.baseFee, { stateOverride }),
         Call.balance(alice!),
       ]).pipe(counting.provide);
-      // the balance the override says, and the block number a contract sees
+      // the balance the override says, and the number and the base fee of the block
       assert.deepStrictEqual([ether, number], [123n, head.number!]);
-      // inside an eth_call a node runs with a base fee of zero: that is what the getter sees
-      assert.strictEqual(fee, 0n);
+      // the base fee the header has, not the zero of a call that offers nothing
+      assert.strictEqual(fee, head.baseFeePerGas);
       assert.notStrictEqual(head.baseFeePerGas, 0n);
       assert.strictEqual(real, yield* Eth.getBalance(alice!));
-      assert.deepStrictEqual(
-        counting.requests.map(({ method, params }) => [method, params.length]),
-        [
-          ["eth_call", 3],
-          ["eth_call", 3],
-          ["eth_call", 3],
-          ["eth_getBalance", 2],
-        ],
-      );
+      // each read under the override is an eth_call that carries it
+      const carried = counting.requests.filter(({ method, params }) => {
+        const [, , override] = params as ReadonlyArray<{ [address: string]: unknown } | undefined>;
+        return method === "eth_call" && override?.[alice!] !== undefined;
+      });
+      assert.lengthOf(carried, 3);
+      assert.strictEqual(counting.count("eth_getBalance"), 1);
       // in Call.all too: an override sends each call alone, to its getter
       assert.deepStrictEqual(
         yield* Call.all([Call.balance(alice!), Call.chainId], { stateOverride }),

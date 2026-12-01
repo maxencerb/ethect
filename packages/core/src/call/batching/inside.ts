@@ -15,7 +15,6 @@ import { Exit } from "effect";
 import { selectorOf } from "../../contract/internal/signature.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type { Request } from "../Reader.ts";
 import type { Outcome } from "./outcome.ts";
 
@@ -48,8 +47,12 @@ const itself = (request: Request): Asked => ({
   answer: ([outcome]) => outcome,
 });
 
-/** The number of a block that is named by it. */
-const numberOf = (block: BlockId.BlockId): bigint | undefined => {
+/**
+ * The number of the block a read is at, when it is named by it. Under a block
+ * override a contract may see another: there, it is asked.
+ */
+const numberOf = ({ block, blockOverride }: Request): bigint | undefined => {
+  if (blockOverride !== undefined) return undefined;
   if (typeof block === "bigint") return block;
   return typeof block === "object" && "blockNumber" in block ? block.blockNumber : undefined;
 };
@@ -64,20 +67,25 @@ const hashIn = (outcome: Outcome | undefined): Outcome | undefined =>
     : undefined;
 
 /** Whether the calls that carry a read depend on the chain being ArbOS. */
-export const dependsOnArbos = ({ state, block }: Request): boolean =>
-  state?._tag === "blockHash" || (state?._tag === "blockNumber" && numberOf(block) === undefined);
+export const dependsOnArbos = (request: Request): boolean =>
+  request.state?._tag === "blockHash" ||
+  (request.state?._tag === "blockNumber" && numberOf(request) === undefined);
 
-/** How `request` is asked inside a call, on a chain that is ArbOS or is not. */
+/**
+ * How `request` is asked inside a call, on a chain that is ArbOS or is not.
+ * The calls that carry it are like it: at its block, with its override when it
+ * has one.
+ */
 export const askedOf = (request: Request, arbos: boolean): Asked => {
-  const { state, block } = request;
+  const { state, ...call } = request;
   if (state?._tag === "blockNumber") {
-    const number = numberOf(block);
+    const number = numberOf(request);
     if (number !== undefined) return { entries: [], answer: () => Exit.succeed(word(number)) };
     return itself(arbos ? { ...request, to: ARBSYS, data: ARB_BLOCK_NUMBER } : request);
   }
   if (state?._tag === "blockHash") {
     const number = word(state.block);
-    const kept: Request = { to: HISTORY, data: number, block, batch: true };
+    const kept: Request = { ...call, to: HISTORY, data: number };
     const recent = arbos
       ? { ...request, to: ARBSYS, data: Hex.concat(ARB_BLOCK_HASH, number) }
       : request;

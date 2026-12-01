@@ -78,6 +78,24 @@ describe.skipIf(httpUrl === undefined)("batched reads on a real node", () => {
           }),
       );
 
+      it.effect("gives the block number the node gives, also under an override", () =>
+        Effect.gen(function* () {
+          const head = yield* read(Eth.blockNumber)();
+          // an override that changes nothing a block number depends on
+          const under = yield* Effect.result(
+            Call.read(Call.blockNumber, { stateOverride: { [MULTICALL3]: { balance: 1n } } }),
+          );
+          const after = yield* read(Eth.blockNumber)();
+          if (Result.isFailure(under)) {
+            report.notes.add(`a read with a state override is refused: ${under.failure.message}`);
+            return;
+          }
+          const number = under.success;
+          // on ArbOS, Multicall3 would have said the number of an L1 block: ArbSys is asked
+          assert.isTrue(head <= number && number <= after, `${head} <= ${number} <= ${after}`);
+        }),
+      );
+
       it.effect(
         "reads the hash of a block inside the call, and asks the node for one out of reach",
         () =>

@@ -81,8 +81,9 @@ const then = (user: Address.Address) => [
 ## Under an override
 
 Only a contract sees a `stateOverride` or a `blockOverride`. A state call read with one is
-therefore an `eth_call` to its getter of Multicall3, with the override, and not the plain
-method.
+therefore asked of a contract, with the override, and not of the plain method. It is the
+contract a group asks, so the value is the one a group gives and the node gives, as the
+override leaves it.
 
 ```ts {6}
 import { Call, type Address } from "@ethect/core";
@@ -94,15 +95,15 @@ const funded = (user: Address.Address) =>
   });
 ```
 
-The answer is then what a contract sees, which is not always what the node says:
-
-| Call | Under an override |
+| Call | Under an override, asked of |
 | --- | --- |
-| `Call.balance`, `Call.timestamp`, `Call.gasLimit`, `Call.chainId` | as the override makes them |
-| `Call.blockNumber` | the number a contract sees. On Arbitrum, the number of an L1 block |
-| `Call.baseFee` | the base fee a contract sees inside an `eth_call`: zero on most nodes |
-| `Call.blockHash(block)` | `blockhash(block)`: 32 zero bytes beyond the last 256 blocks |
+| `Call.balance`, `Call.timestamp`, `Call.gasLimit`, `Call.chainId` | its getter of Multicall3 |
+| `Call.blockNumber` | Multicall3's getter, and ArbSys on ArbOS. Also at a block named by its number, when the override is of the block: a contract may then see another |
+| `Call.baseFee` | Multicall3's getter, in a call that offers a fee. The same override pays for it |
+| `Call.blockHash(block)` | the contract of EIP-2935 and `blockhash`, or ArbSys on ArbOS. A block neither holds is the node's |
 
+- **Each call is a request of its own that carries the override**: one for most, two for a
+  hash.
 - **The getter needs Multicall3 at that block.** Where it is not deployed, the read fails with
   an [`AbiError`](/reference/errors/abi-error/): it returned no data.
 - **`from` and `gas` alone change nothing of the chain.** A read with only those keeps the
@@ -193,6 +194,10 @@ The gas limit of the block.
 
 The ether `account` holds, in wei.
 
+One account is not what it holds on the chain in one case: the zero address, in a group that
+also reads [`Call.baseFee`](#basefee). That group's call is paid from a balance set at that
+address, and that balance is what it reads there.
+
 ## blockHash
 
 `(block: bigint) => Call.View<Hash.Hash>`
@@ -253,11 +258,27 @@ Call.balance(a)       → eth_getBalance(a, block)
 Call.blockHash(n)     → eth_getBlockByNumber(n, false)
 ```
 
-With a `stateOverride` or a `blockOverride`, each is the call of its getter:
+With a `stateOverride` or a `blockOverride`, each is asked of the contract a group asks, in
+requests of its own:
 
 ```text
 Call.read(Call.balance(a), { stateOverride })
   → eth_call({ to: Multicall3, data: getEthBalance(a) }, block, stateOverride)
+
+Call.read(Call.blockNumber, { stateOverride })
+  → eth_call({ to: Multicall3, data: getBlockNumber() }, block, stateOverride)
+  on ArbOS
+  → eth_call({ to: ArbSys, data: arbBlockNumber() }, block, stateOverride)
+
+Call.read(Call.baseFee, { stateOverride })
+  → eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1,
+               maxPriorityFeePerGas: 0 }, block,
+             { …stateOverride, [the sender]: { balance: 2^200 } })
+
+Call.read(Call.blockHash(n), { stateOverride })
+  → eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)
+  → eth_call({ to: Multicall3, data: getBlockHash(n) }, block, stateOverride)
+    neither holds it  → eth_getBlockByNumber(n, false)
 ```
 
 In a group, each is one more call of the `aggregate3` that carries the reads:

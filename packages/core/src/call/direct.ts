@@ -84,11 +84,17 @@ const state = ({ block }: Request, asked: NonNullable<Request["state"]>) => {
   }
 };
 
-/** `eth_call`. A revert is the failure of the read, with the data the node gave for it. */
-const execute = ({ to, data, block, from, gas, stateOverride, blockOverride }: Request) =>
+/**
+ * `eth_call`. A revert is the failure of the read, with the data the node gave
+ * for it. `fee` is what the call offers for its gas, when it has to offer some.
+ */
+export const execute = (
+  { to, data, block, from, gas, stateOverride, blockOverride }: Request,
+  fee: { readonly maxFeePerGas?: bigint; readonly maxPriorityFeePerGas?: bigint } = {},
+) =>
   ask(
     call(
-      { data, ...(to && { to }), ...(from && { from }), ...(gas !== undefined && { gas }) },
+      { data, ...(to && { to }), ...(from && { from }), ...(gas !== undefined && { gas }), ...fee },
       block,
       // a block override is the fourth param: the third is then sent, with nothing in it
       blockOverride === undefined ? stateOverride : (stateOverride ?? {}),

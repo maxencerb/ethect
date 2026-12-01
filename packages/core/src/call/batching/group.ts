@@ -8,15 +8,17 @@
  * cannot be paid inside a call  that block
  * more than the limits          cut in pieces, all at one block
  * a read alone                  the request it would be without batching
+ * a value of the chain under    asked of the contract a group asks, in requests of its own
+ * an override                   that carry the override
  * ```
  */
 import { Effect, Exit } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as Transport from "../../transport/service.ts";
-import { baseFeeOf, blockAt, direct } from "../direct.ts";
+import { baseFeeOf, blockAt, direct, execute } from "../direct.ts";
 import type { Request } from "../Reader.ts";
-import { readsFee } from "./aggregate.ts";
+import { FEE, funding, readsFee } from "./aggregate.ts";
 import { cut, type Limits } from "./cut.ts";
 import { type Asked, askedOf, dependsOnArbos } from "./inside.ts";
 import type { Known } from "./known.ts";
@@ -109,13 +111,45 @@ export const groupOf = (
       return found.value ? yield* inside(reads, block, true) : outcomes;
     });
 
+  /**
+   * A read of the state of the chain that has an override: what a contract
+   * sees under it. It is asked of the contract a group asks, so that it is the
+   * same value: each call that carries it is a request of its own, with the
+   * override, and the one of the base fee offers a fee.
+   */
+  const underOverride = (read: Request): Effect.Effect<Outcome, never, Transport.Transport> =>
+    Effect.gen(function* () {
+      const arbos = dependsOnArbos(read) ? yield* Effect.exit(known.arbos) : Exit.succeed(false);
+      if (Exit.isFailure(arbos)) return Exit.failCause(arbos.cause);
+      const paying = readsFee(read) && (yield* known.paid(read));
+      /** The call offers a fee, and the override that it carries also pays for it. */
+      const paid = (entry: Request) =>
+        execute({ ...entry, stateOverride: funding(entry.from, entry.stateOverride) }, FEE);
+      const { entries, answer } = askedOf(read, arbos.value);
+      const outcomes = yield* Effect.forEach(
+        entries,
+        (entry) => Effect.exit(paying ? paid(entry) : direct.call(entry)),
+        { concurrency: "unbounded" },
+      );
+      // what the chain does not hold is the node's to give, whatever the override
+      const { stateOverride: _state, blockOverride: _block, ...plain } = read;
+      return answer(outcomes) ?? (yield* Effect.exit(direct.call(plain)));
+    });
+
+  /** A read alone: the request it would be without batching. */
+  const alone = (read: Request): Outcomes =>
+    read.state !== undefined &&
+    (read.stateOverride !== undefined || read.blockOverride !== undefined)
+      ? Effect.map(underOverride(read), (outcome) => [outcome])
+      : piece([read], read.block);
+
   return (requests) => {
     const asked = requests.map((request) => Multicall3.aimedAt(address, request));
     const reads = distinct(asked);
     const [first] = reads;
     if (first === undefined) return Effect.succeed([]);
     return Effect.map(
-      reads.length === 1 ? piece(reads, first.block) : together(reads, first.block),
+      reads.length === 1 ? alone(first) : together(reads, first.block),
       (outcomes) => {
         const answers = new Map(reads.map((read, index) => [keyOf(read), outcomes[index]!]));
         return asked.map((request) => answers.get(keyOf(request))!);

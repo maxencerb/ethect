@@ -2,8 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Result, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  Abi,
   type Address,
   Call,
+  Fn,
   type Hex,
   Revert,
   RpcError,
@@ -462,6 +464,10 @@ describe("the tiers, remembered", () => {
   );
 });
 
+/** A getter of Multicall3 as any contract function: what it says in a call of its own. */
+const seenByMulticall3 = (getter: string) =>
+  Fn.view()(getter, { inputs: [], output: Abi.uint256 }).at(MULTICALL3)();
+
 /** The methods a node was asked, from the `from`-th request on. */
 const methodsOf = (node: ReturnType<typeof FakeNode.make>, from = 0) =>
   node.requests.slice(from).map(({ method }) => method);
@@ -566,7 +572,9 @@ describe("the state of the chain, in a group", () => {
       assert.deepStrictEqual(yield* read.pipe(node.provide), [head, head]);
       assert.deepStrictEqual(callsOf(node).at(-1)?.calls, [ARBSYS, FakeNode.HEIGHT]);
       // what Multicall3 would have said is the number of another chain
-      const l1 = yield* Call.read(Call.blockNumber, { stateOverride: {} }).pipe(node.provide);
+      const l1 = yield* Call.read(seenByMulticall3("getBlockNumber"), { batch: false }).pipe(
+        node.provide,
+      );
       assert.strictEqual(l1, node.chain.at().number - 1n + BigInt(FakeNode.L1));
       // and alone, the plain method says the same number as inside a group
       const before = node.requests.length;
@@ -614,7 +622,9 @@ describe("the base fee, in a group", () => {
         ],
       );
       // a call that offers no fee is run with a base fee of zero
-      const unpaid = yield* Call.read(Call.baseFee, { stateOverride: {} }).pipe(node.provide);
+      const unpaid = yield* Call.read(seenByMulticall3("getBasefee"), { batch: false }).pipe(
+        node.provide,
+      );
       assert.strictEqual(unpaid, 0n);
       assert.strictEqual(callsOf(node).at(-1)?.fee, undefined);
     }),
@@ -808,6 +818,130 @@ describe("a state call read with an override", () => {
         `getChainId: it returned no data: there may be no contract at ${MULTICALL3}`,
       );
     }),
+  );
+
+  it.effect("gives the block number ArbSys says on ArbOS, as a group and the node do", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: true });
+      const stateOverride = { [TOKEN]: { balance: 1n } };
+      const read = Call.read(Call.blockNumber, { stateOverride });
+      // not the number of an L1 block, which is what Multicall3 would say
+      assert.strictEqual(yield* read.pipe(node.provide), 9n);
+      // the question was never asked of this node: it is, before the read
+      assert.deepStrictEqual(methodsOf(node).slice(0, 1), ["eth_getCode"]);
+      const asked = node.requests.length;
+      assert.strictEqual(yield* read.pipe(node.provide), 9n);
+      const { data } = yield* Call.encode(Call.blockNumber);
+      assert.notStrictEqual(data, "0xa3b1b31d");
+      assert.deepStrictEqual(node.requests.slice(asked), [
+        {
+          method: "eth_call",
+          params: [{ to: ARBSYS, data: "0xa3b1b31d" }, "latest", { [TOKEN]: { balance: "0x1" } }],
+        },
+      ]);
+      // on a chain that is not ArbOS, it is the getter of Multicall3
+      const other = FakeNode.make();
+      assert.strictEqual(yield* read.pipe(other.provide), 9n);
+      assert.deepStrictEqual(
+        callsOf(other).map(({ to }) => to),
+        [MULTICALL3],
+      );
+    }),
+  );
+
+  it.effect(
+    "asks the block number under a block override, also at a block named by its number",
+    () =>
+      Effect.gen(function* () {
+        const node = FakeNode.make();
+        const read = Call.read(Call.blockNumber, { block: 5n, blockOverride: { number: 7n } });
+        // the scripted node does nothing of a block override: a real one would say 7
+        assert.strictEqual(yield* read.pipe(node.provide), 5n);
+        // the number is asked, of the contract that says it as the node does: under a block
+        // override, the one in the name of the block is not the one a contract sees
+        assert.deepStrictEqual(
+          node.requests
+            .filter(({ method }) => method === "eth_call")
+            .map(({ params }) => params.slice(1)),
+          [["0x5", {}, { number: "0x7" }]],
+        );
+      }),
+  );
+
+  it.effect("gives the hash of a block ArbSys says on ArbOS, where blockhash knows none", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: true, history: false });
+      const stateOverride = { [TOKEN]: { balance: 1n } };
+      const read = Call.read(Call.blockHash(4n), { stateOverride });
+      assert.strictEqual(yield* read.pipe(node.provide), node.chain.at(4).hash);
+      // each call that carries it is a request of its own, with the override
+      assert.sameDeepMembers(
+        node.requests
+          .filter(({ params }) => params.length === 3)
+          .map(({ params }) => [(params[0] as { to: string }).to, params[2]]),
+        [
+          [HISTORY, { [TOKEN]: { balance: "0x1" } }],
+          [ARBSYS, { [TOKEN]: { balance: "0x1" } }],
+        ],
+      );
+    }),
+  );
+
+  it.effect("gives the hash the node has for a block no contract holds, as a group does", () =>
+    Effect.gen(function* () {
+      // no contract of EIP-2935, and a block further back than blockhash reaches
+      const node = FakeNode.make({ length: 400, history: false });
+      const stateOverride = { [TOKEN]: { balance: 1n } };
+      const read = Call.read(Call.blockHash(5n), { stateOverride });
+      assert.strictEqual(yield* read.pipe(node.provide), node.chain.at(5).hash);
+      assert.deepStrictEqual(node.requests.at(-1), {
+        method: "eth_getBlockByNumber",
+        params: ["0x5", false],
+      });
+      // and the one a contract does hold comes from it
+      const recent = Call.read(Call.blockHash(390n), { stateOverride });
+      assert.strictEqual(yield* recent.pipe(node.provide), node.chain.at(390).hash);
+      assert.strictEqual(node.count("eth_getBlockByNumber"), 1);
+    }),
+  );
+
+  it.effect(
+    "gives the base fee of the block: its call offers a fee, and the override pays it",
+    () =>
+      Effect.gen(function* () {
+        const node = FakeNode.make({ baseFee: 7n });
+        const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
+        const stateOverride = { [TOKEN]: { balance: 1n } };
+        assert.strictEqual(
+          yield* Call.read(Call.baseFee, { stateOverride }).pipe(node.provide),
+          7n,
+        );
+        assert.strictEqual(
+          yield* Call.read(Call.baseFee, { stateOverride, from: alice }).pipe(node.provide),
+          7n,
+        );
+        // not the zero a call that offers nothing is run with
+        const sent = callsOf(node).filter(({ calls }) => calls === undefined);
+        assert.deepStrictEqual(
+          sent.map(({ to, fee, funded }) => [to, fee, funded]),
+          [
+            [
+              MULTICALL3,
+              "0xffffffffffffffff",
+              [TOKEN, "0x0000000000000000000000000000000000000000"],
+            ],
+            // the sender that was named is the one that pays
+            [MULTICALL3, "0xffffffffffffffff", [TOKEN, alice]],
+          ],
+        );
+        // a node that answers the fee it is offered is asked without one
+        const echoing = FakeNode.make({ baseFee: 7n, fee: "echoed" });
+        assert.strictEqual(
+          yield* Call.read(Call.baseFee, { stateOverride }).pipe(echoing.provide),
+          7n,
+        );
+        assert.strictEqual(callsOf(echoing).at(-1)?.fee, undefined);
+      }),
   );
 
   it.effect("keeps the plain method with a sender or a gas limit alone", () =>
