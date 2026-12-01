@@ -14,10 +14,10 @@ import ThemeSelect from './ThemeSelect.astro';
 const { hasSidebar } = Astro.locals.starlightRoute;
 
 // `prefix` decides which link is marked current; `href` is the section's first page.
-// The low-level layer has a link of its own: today it is where most of the library is.
+// The low-level layer has a link of its own: it is a part of the site of its own.
 const sections = [
-  { label: 'Guides', href: '/guides/transports/', prefix: '/guides/' },
-  { label: 'Reference', href: '/reference/transport/', prefix: '/reference/' },
+  { label: 'Guides', href: '/guides/contracts/', prefix: '/guides/' },
+  { label: 'Reference', href: '/reference/abi/', prefix: '/reference/' },
   { label: 'JSON-RPC', href: '/rpc/', prefix: '/rpc/' },
 ];
 const path = Astro.url.pathname;

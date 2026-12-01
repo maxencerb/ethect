@@ -24,17 +24,19 @@ decodes its answer. Nothing is added, combined or retried.
 
 ## Where it sits
 
-| Layer | Entry point | Holds | Status |
+| Layer | Entry point | Holds | Documented |
 | --- | --- | --- | --- |
-| The main APIs | | sending a transaction and waiting for it, reading a contract | not written yet |
-| JSON-RPC | `@ethect/core/rpc` | a function per method, a stream per subscription kind, the wire types | this section |
-| The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [primitives](/reference/primitives/address/) | documented under Reference |
+| The main APIs | `@ethect/core` | contracts, reads, transactions, events, wallets | in the [guides](/guides/contracts/) and under Reference |
+| JSON-RPC | `@ethect/core/rpc` | a function per method, a stream per subscription kind, the wire types | in this section |
+| The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [primitives](/reference/primitives/address/) | under Reference |
 
-- **Today this layer is how you talk to a node.** The APIs above it do not exist yet, so a
-  program calls the methods directly.
-- **Later it is the layer underneath.** The main APIs will be built from these definitions,
-  and this section stays where it is for what they do not cover: a method of one client, a
-  test node, exact control over a request.
+- **It is the layer underneath.** The main APIs are built from these definitions: a read of a
+  contract ends as `Eth.call`, a send as `Eth.sendRawTransaction` or `Eth.sendTransaction`.
+  See [How it works](/concepts/how-it-works/#from-a-function-to-a-request).
+- **Most programs do not call it.** [Read and write a contract](/guides/contracts/) is where
+  to start.
+- **Call it for what the main APIs do not cover**: a method of one client, a test node, exact
+  control over one request.
 
 ## What it holds
 
@@ -60,7 +62,7 @@ program calls and drops the rest: see [Installation](/getting-started/installati
 ## What it needs
 
 A method returns an `Effect` that needs a [transport](/guides/transports/), and fails with one
-of the three [errors](/guides/errors/). Both come from `@ethect/core`, and they are the same
+of the three [errors](/reference/errors/). Both come from `@ethect/core`, and they are the same
 whichever layer makes the call.
 
 ```ts {7-8}

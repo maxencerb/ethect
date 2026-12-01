@@ -171,7 +171,7 @@ const waiting = Eth.pendingTransactions().pipe(
   give the object [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) gives.
 - **Positions and nonces are `number`.** An `index` and a `nonce` are not `bigint`. See
   [values on the wire](/rpc/guides/values/).
-- **The raw form is not decoded.** ethect has no transaction serialisation yet: the hex is
-  returned as the node sent it.
+- **The raw form is not decoded.** The hex is returned as the node sent it, and nothing public
+  in ethect parses a signed transaction.
 - **A development node mines at once.** On anvil the pool is empty unless automine is off:
   see [`Anvil.setAutomine`](/rpc/anvil/mining/#setautomine).

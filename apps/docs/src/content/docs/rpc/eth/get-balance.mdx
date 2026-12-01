@@ -48,7 +48,8 @@ A node keeps old state for a limited number of blocks unless it is an archive no
 
 ### In ether
 
-The result is a `bigint` of wei. ethect has no unit helpers yet, so divide by hand.
+The result is a `bigint` of wei. ethect has no unit helpers: Effect's `BigDecimal` turns wei
+into text, as [Amounts and decimals](/guides/amounts/) shows. By hand, it is a division.
 
 ```ts {8-9}
 import { Effect } from "effect";
@@ -123,7 +124,7 @@ const balances = Effect.gen(function* () {
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |

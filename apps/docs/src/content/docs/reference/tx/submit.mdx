@@ -127,29 +127,40 @@ const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigi
 
 ### A stuck transaction
 
-The same nonce with more fees replaces a transaction that is stuck. To cancel it: nothing,
-sent to yourself, at that nonce.
+The same nonce, the same gas and twice both fees replace a transaction that is stuck. To
+cancel it: nothing, sent to yourself, at that nonce.
 
-```ts {15,19}
+```ts {15-22,27}
 import { type Address, Call, Tx } from "@ethect/core";
 import { Token } from "./token";
 
-/** What the stuck transaction was sent with. */
-interface Stuck {
+/** What a transaction was sent with: enough to send another one in its place. */
+interface Sent {
   readonly nonce: number;
   readonly gas: bigint;
-  readonly fee: bigint;
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
 }
 
-const bump = (usdc: Address.Address, to: Address.Address, { nonce, gas, fee }: Stuck) =>
-  Tx.submit(Token.at(usdc).transfer(to, 1n), {
-    // Its gas too: a node may measure the call on top of the transaction it replaces.
-    // Most nodes replace a transaction only when its fees are at least a tenth higher.
-    transaction: { nonce, gas, maxFeePerGas: fee * 2n },
+/** The same call at the same nonce, with twice the fees: it takes the place of the first. */
+const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
+  Tx.submit(call, {
+    transaction: {
+      nonce: sent.nonce,
+      // Its gas too: a node may measure the call on top of the transaction it replaces.
+      gas: sent.gas,
+      // Most nodes replace a transaction only when both fees are at least a tenth higher.
+      maxFeePerGas: sent.maxFeePerGas * 2n,
+      maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
+    },
   });
 
-const cancel = (me: Address.Address, { nonce, fee }: Stuck) =>
-  Tx.submit(Call.make({ to: me }), { transaction: { nonce, maxFeePerGas: fee * 2n } });
+/** Nothing, sent to yourself at that nonce: the first transaction never runs. */
+const cancel = (me: Address.Address, sent: Sent) =>
+  bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
+
+const again = (usdc: Address.Address, to: Address.Address, sent: Sent) =>
+  bump(Token.at(usdc).transfer(to, 1n), sent);
 ```
 
 A [wait](/reference/tx/wait/#a-transaction-that-is-replaced) on the first transaction then

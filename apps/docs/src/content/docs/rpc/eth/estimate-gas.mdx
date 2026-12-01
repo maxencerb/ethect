@@ -33,7 +33,8 @@ transport out.
 
 ### A contract call
 
-Put the calldata in `data`. ethect has no ABI encoding yet, so it is hex you write.
+Put the calldata in `data`, as hex. [`Call.encode`](/reference/call/encode/) builds it from
+a call of a contract.
 
 ```ts {15-16}
 import { Effect } from "effect";
@@ -194,7 +195,7 @@ const gas = Effect.gen(function* () {
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |

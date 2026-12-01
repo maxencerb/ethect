@@ -204,20 +204,31 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   and again only after a doubt: no answer, "nonce too low", or a send that was interrupted.
 - **A nonce that is set does not go through the strategy.** `transaction: { nonce }` is used
   as it is. Once the node accepted it, the counter is at least that nonce plus one.
-- **A stuck transaction is replaced by sending at its nonce.** The same nonce and more fees
-  replaces it. Nothing, sent to yourself, cancels it.
+- **A stuck transaction is replaced by sending at its nonce.** The same nonce, the same gas
+  and twice both fees replace it. Nothing, sent to yourself, cancels it.
+  [How nonces are managed](/guides/nonces/) has both.
 
-```ts {6-11}
+```ts {14-21}
 import { type Call, Tx } from "@ethect/core";
 
+/** What a transaction was sent with: enough to send another one in its place. */
+interface Sent {
+  readonly nonce: number;
+  readonly gas: bigint;
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
+}
+
 /** Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. */
-const bump = (call: Call.Call<unknown, unknown>, nonce: number, fees: { cap: bigint; tip: bigint }) =>
+const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
   Tx.submit(call, {
     transaction: {
-      nonce,
-      // most nodes replace a transaction only when both are at least a tenth higher
-      maxFeePerGas: fees.cap * 2n,
-      maxPriorityFeePerGas: fees.tip * 2n,
+      nonce: sent.nonce,
+      // its gas too: a node may measure the call on top of the transaction it replaces
+      gas: sent.gas,
+      // most nodes replace a transaction only when both fees are at least a tenth higher
+      maxFeePerGas: sent.maxFeePerGas * 2n,
+      maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
     },
   });
 ```

@@ -101,5 +101,5 @@ const selector = Hash.keccak256Utf8("transfer(address,uint256)").slice(0, 10);
   hex string, so a literal works where one is expected.
 - **Lowercase from a node.** A hash in a result is lowercase, as is one from `keccak256`. Only
   a hash you wrote by hand can be in another case: lowercase it before comparing.
-- **No ABI coding.** The two functions hash. They do not encode arguments: ethect has no ABI
-  encoder yet.
+- **No ABI coding.** The two functions hash. They do not encode arguments:
+  [`Abi.encode`](/reference/abi/encode/) does.

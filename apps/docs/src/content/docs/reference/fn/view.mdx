@@ -123,7 +123,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 ## view
 
 A function that reads the chain: `view` in Solidity. A call of it is a
-[`Call.View`](/reference/call/): plain data, and the effect of reading it.
+[`Call.View`](/reference/call/#what-a-call-holds): plain data, and the effect of reading it.
 
 ```ts
 import { Abi, Fn } from "@ethect/core";
@@ -150,7 +150,7 @@ const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
 ## nonpayable
 
 A function that writes, and takes no ether: neither `view` nor `payable` in Solidity. A call of
-it is a [`Call.Call`](/reference/call/): plain data, to send as a transaction. It is not an
+it is a [`Call.Call`](/reference/call/#what-a-call-holds): plain data, to send as a transaction. It is not an
 effect.
 
 ```ts

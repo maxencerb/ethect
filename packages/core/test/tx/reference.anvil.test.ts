@@ -63,12 +63,12 @@ anvil("reference: Tx.send", (it) => {
         const me = yield* Signer.address;
         const amount = 100n;
 
-        // Signed, sent, and waited for: one receipt per call.
-        const [approved, deposited] = yield* Tx.send([
+        // Signed, sent, and waited for. With a key: one receipt per call.
+        const receipts = yield* Tx.send([
           Token.at(usdc).approve(vault, amount),
           Vault.at(vault).deposit(amount, me),
         ]);
-        return [approved!.blockNumber, deposited!.blockNumber];
+        return receipts.map((receipt) => receipt.blockNumber);
       });
       const blocks = yield* program;
       assert.strictEqual(blocks.length, 2);
@@ -107,12 +107,9 @@ anvil("reference: Tx.send", (it) => {
       const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
         Tx.send(Vault.at(vault).deposit(amount, me)).pipe(
           Effect.catchTag("Rejected", () => Effect.succeed("You refused the transaction" as const)),
-          Effect.catchTag("TxReverted", (error) =>
-            Effect.succeed(
-              error.reason._tag === "ERC4626ExceededMaxDeposit"
-                ? (`The vault takes ${error.reason.max} more` as const) // the vault's own error
-                : error.message,
-            ),
+          // the vault's own error: its fields are typed
+          Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+            Effect.succeed(`The vault takes ${reason.max} more` as const),
           ),
         );
       assert.strictEqual(yield* deposit(vault, CAP + 1n, me), "The vault takes 100 more");
@@ -187,21 +184,42 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  /** What the stuck transaction was sent with. */
-  interface Stuck {
+  /** What a transaction was sent with: enough to send another one in its place. */
+  interface Sent {
     readonly nonce: number;
     readonly gas: bigint;
-    readonly fee: bigint;
+    readonly maxFeePerGas: bigint;
+    readonly maxPriorityFeePerGas: bigint;
   }
+
+  /** The same call at the same nonce, with twice the fees: it takes the place of the first. */
+  const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
+    Tx.submit(call, {
+      transaction: {
+        nonce: sent.nonce,
+        // Its gas too: a node may measure the call on top of the transaction it replaces.
+        gas: sent.gas,
+        // Most nodes replace a transaction only when both fees are at least a tenth higher.
+        maxFeePerGas: sent.maxFeePerGas * 2n,
+        maxPriorityFeePerGas: sent.maxPriorityFeePerGas * 2n,
+      },
+    });
+
+  /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
+  const cancel = (me: Address.Address, sent: Sent) =>
+    bump(Call.make({ to: me }), { ...sent, gas: 21_000n });
+
+  const again = (usdc: Address.Address, to: Address.Address, sent: Sent) =>
+    bump(Token.at(usdc).transfer(to, 1n), sent);
 
   /** A transfer that stays in the pool: no block is mined until the test mines one. */
   const stuckTransfer = Effect.gen(function* () {
     const kit = yield* addresses;
     yield* Chain.automine(false);
-    const stuck: Stuck = {
+    const stuck: Sent = {
       nonce: yield* Eth.getTransactionCount(kit.me, "pending"),
       gas: 80_000n,
-      fee: fees.maxFeePerGas,
+      ...fees,
     };
     const pending = yield* Tx.submit(Token.at(kit.usdc).transfer(kit.to, 1n), {
       transaction: { nonce: stuck.nonce, gas: stuck.gas, ...fees },
@@ -212,13 +230,8 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
   it.effect("a stuck transaction: bumped, and the wait on the first one names the second", () =>
     Effect.gen(function* () {
       const { usdc, to, balance, stuck, pending } = yield* stuckTransfer;
-      const bump = (usdc: Address.Address, to: Address.Address, { nonce, gas, fee }: Stuck) =>
-        Tx.submit(Token.at(usdc).transfer(to, 1n), {
-          // Its gas too: a node may measure the call on top of the transaction it replaces.
-          transaction: { nonce, gas, maxFeePerGas: fee * 2n },
-        });
       const waiting = yield* Effect.forkChild(Tx.wait(pending));
-      const bumped = yield* bump(usdc, to, stuck);
+      const bumped = yield* again(usdc, to, stuck);
       const done = yield* Effect.forkChild(Tx.wait(bumped));
       yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
       assert.strictEqual((yield* Fiber.join(done)).length, 1);
@@ -232,8 +245,6 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
   it.effect("a stuck transaction: cancelled with nothing, sent to yourself", () =>
     Effect.gen(function* () {
       const { me, to, balance, stuck } = yield* stuckTransfer;
-      const cancel = (me: Address.Address, { nonce, fee }: Stuck) =>
-        Tx.submit(Call.make({ to: me }), { transaction: { nonce, maxFeePerGas: fee * 2n } });
       const cancelled = yield* cancel(me, stuck);
       yield* Chain.mine();
       yield* Tx.wait(cancelled);

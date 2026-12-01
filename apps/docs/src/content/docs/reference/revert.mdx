@@ -5,7 +5,7 @@ description: What a call reverts with when it is none of the errors its function
 
 What a call reverts with when it is none of the errors its function declares: a message, a
 panic, or data that nothing reads. Each is a tagged error with a `message`. A read fails with
-one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference/tx/).
+one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference/tx/failures/#txreverted).
 
 ```ts {11,12,13}
 import { Effect } from "effect";

@@ -31,8 +31,10 @@ const transaction = await program.pipe(
 The result is the bytes a node accepts in
 [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/). Nothing is sent.
 
-ethect does not sign: there are no local accounts yet. The key stays in the node or in the
-wallet, and `from` must be an account it can sign for.
+This method asks the node or the wallet to sign: the key stays there, and `from` must be an
+account it can sign for. To sign with a key your program holds, use
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) with
+[`Signer.privateKey`](/reference/signer/private-key/).
 
 The examples below leave the transport out.
 
@@ -113,11 +115,11 @@ const transaction = Effect.gen(function* () {
   signed, as [`Eth.fillTransaction`](/rpc/eth/fill-transaction/) does.
 - **The hash is known.** The hash of the transaction is the Keccak-256 of the result. See
   [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/#the-hash-before-sending).
-- **No local signing.** A node that holds no key for `from` refuses the request.
+- **The key is the node's.** A node that holds no key for `from` refuses the request.
 
 ## Errors
 
-The three [errors](/guides/errors/) every method can fail with. The cases specific to this
+The three [errors](/reference/errors/) every method can fail with. The cases specific to this
 method, as anvil 1.9 reports them:
 
 | Error | Reason | When |
