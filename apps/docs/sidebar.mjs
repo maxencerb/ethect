@@ -140,6 +140,7 @@ export const sidebar = [
       { label: "make", slug: "reference/signer/make" },
       { label: "all", slug: "reference/signer/all" },
       { label: "wallet", slug: "reference/signer/wallet" },
+      { label: "connected", slug: "reference/signer/connected" },
       { label: "Nonces", slug: "reference/signer/nonces" },
       { label: "accounts", slug: "reference/signer/accounts" },
       { label: "signMessage", slug: "reference/signer/sign-message" },
@@ -155,7 +156,14 @@ export const sidebar = [
   {
     label: "Connection",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/connection" }],
+    items: [
+      { label: "Overview", slug: "reference/connection" },
+      { label: "layer", slug: "reference/connection/layer" },
+      { label: "State", slug: "reference/connection/state" },
+      { label: "connect", slug: "reference/connection/connect" },
+      { label: "switchChain", slug: "reference/connection/switch-chain" },
+      { label: "toJson", slug: "reference/connection/json" },
+    ],
   },
   {
     label: "Block",

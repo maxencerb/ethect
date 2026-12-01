@@ -1,0 +1,143 @@
+---
+title: Connection.toJson
+description: The state of a connection as text, for a cookie or local storage. Connection.fromJson reads it back, and never fails.
+---
+
+The [state](/reference/connection/state/) of a connection as text, for a cookie or local
+storage. [`Connection.fromJson`](#fromjson) reads it back, and never fails.
+
+## Usage
+
+```ts {6,12}
+import { Effect, Layer, Stream } from "effect";
+import { Connection, Wallets } from "@ethect/core";
+
+// Whatever changes (account, chain, wallet, disconnection), what is stored follows.
+const persist = Connection.changes.pipe(
+  Stream.map(Connection.toJson),
+  Stream.runForEach((text) => Effect.sync(() => localStorage.setItem("connection", text))),
+);
+
+// On the next visit, the app starts from it.
+const App = (stored: string | null) =>
+  Connection.layer({ initial: Connection.fromJson(stored ?? undefined) }).pipe(
+    Layer.provideMerge(Wallets.browser),
+  );
+
+const app = App(localStorage.getItem("connection"));
+```
+
+### In a cookie
+
+A cookie is read on the server too, so the page is rendered with the account before any wallet
+answers.
+
+```ts {6,16}
+import { Effect, Layer, Stream } from "effect";
+import { Connection, Wallets } from "@ethect/core";
+
+// In the browser. The text has quotes and commas: encode it for a cookie.
+const persist = Connection.changes.pipe(
+  Stream.map((state) => encodeURIComponent(Connection.toJson(state))),
+  Stream.runForEach((value) =>
+    Effect.sync(() => {
+      document.cookie = `connection=${value}; path=/; max-age=31536000; samesite=lax`;
+    }),
+  ),
+);
+
+// On the server. `cookie` is the value as your framework gives it: decoded.
+const Server = (cookie: string | undefined) =>
+  Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
+    Layer.provideMerge(Wallets.of([])),
+  );
+```
+
+`fromJson` reads JSON. A value that is still percent-encoded reads as `disconnected`: decode
+it first when you read `document.cookie` or a raw header yourself.
+
+### fromJson
+
+Reads what `toJson` wrote. The result is a state to start from: pass it to
+[`Connection.layer`](/reference/connection/layer/) as `initial`.
+
+```ts
+import { Connection } from "@ethect/core";
+
+Connection.fromJson('{"v":1,"wallet":"io.metamask","accounts":["0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"],"chainId":1}');
+// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39f…2266"], chainId: 1 }
+
+Connection.fromJson('{"v":1}'); // { status: "disconnected" }
+Connection.fromJson(undefined); // { status: "disconnected" }: no cookie
+Connection.fromJson("not json"); // { status: "disconnected" }
+```
+
+## What is stored
+
+| The state | `toJson` gives |
+| --- | --- |
+| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
+| `disconnected`, `connecting` | `{"v":1}` |
+
+| What is read | `fromJson` gives |
+| --- | --- |
+| a stored connection | `reconnecting`, with its wallet, accounts and chain |
+| `{"v":1}` | `disconnected` |
+| anything else: no text, text that is not JSON, another version, a field that is missing or of another type, an account that is not an address | `disconnected` |
+
+- **Storing `disconnected` matters.** After the user disconnects, what is stored says so. The
+  next visit starts `disconnected`, and
+  [`reconnect`](/reference/connection/connect/#reconnect) does nothing: the user is not
+  connected again behind their back.
+- **The id of the wallet is what is remembered.** `reconnect` looks for a wallet with that id
+  among the [`Wallets`](/reference/wallets/). No provider, no permission and no key is stored.
+
+## Returns
+
+| Function | Type |
+| --- | --- |
+| `toJson(state)` | `string` |
+| `fromJson(text)` | `Connection.Disconnected \| Connection.Reconnecting` |
+
+## Parameters
+
+### state
+
+- **Type:** [`Connection.State`](/reference/connection/state/)
+
+The state to store: usually each one that [`Connection.changes`](/reference/connection/state/#changes)
+gives.
+
+### text
+
+- **Type:** `string | undefined`
+
+What storage holds, or `undefined` when it holds nothing.
+
+## Behavior
+
+- **`fromJson` never fails and never throws**, whatever it is given.
+- **A stored connection reads as `reconnecting`, never as `connected`.** Only the wallet can
+  say that it is connected: [`reconnect`](/reference/connection/connect/#reconnect) asks it.
+- **A cookie is a hint, never an identity.** Anyone can write a cookie with any address in
+  it. Render with it, and decide nothing from it: what an account may see or do is proved by
+  a signature, on the server.
+- **Addresses are read as addresses.** An account in any case is read as the lowercase
+  address. One that is not 20 bytes of hex makes the whole text read as `disconnected`.
+- **The version is checked.** Text with another `v` than `1` reads as `disconnected`.
+- **What it does not know is left out.** Other fields in the text are ignored.
+
+## Under the hood
+
+Nothing is sent, and nothing is asked of a wallet: these are two pure functions.
+
+```text
+toJson(state)
+  connected, reconnecting   → {"v":1,"wallet":…,"accounts":[…],"chainId":…}
+  anything else             → {"v":1}
+
+fromJson(text)
+  JSON with v 1, a wallet, accounts that are addresses and a chain id
+                            → { status: "reconnecting", wallet, accounts, chainId }
+  anything else             → { status: "disconnected" }
+```
