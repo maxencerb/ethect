@@ -50,9 +50,16 @@ export const sidebar = [
           { label: "Amounts and decimals", slug: "guides/amounts" },
         ],
       },
-      { label: "Effect essentials", slug: "guides/effect-essentials" },
-      { label: "Transports", slug: "guides/transports" },
-      { label: "Custom transports", slug: "guides/custom-transports" },
+      // What every guide stands on: how a program is written and run, and what it runs on.
+      // "Effect essentials" is linked from the first lines of each guide above and below.
+      {
+        label: "Effect and transports",
+        items: [
+          { label: "Effect essentials", slug: "guides/effect-essentials" },
+          { label: "Transports", slug: "guides/transports" },
+          { label: "Custom transports", slug: "guides/custom-transports" },
+        ],
+      },
       {
         label: "In a browser",
         items: [

@@ -4,7 +4,31 @@ description: A transport carries the calls of a program to a node or a wallet. C
 ---
 
 A transport carries the calls of a program to a node or a wallet. There are four, each a
-`Layer`, and a program does not change when you swap one for another.
+`Layer`, and a program does not change when you swap one for another. The example reads a
+contract over HTTP.
+
+```ts title="supply.ts" {7}
+import { Abi, Address } from "@ethect/core";
+
+const Erc20 = Abi.parse(["function totalSupply() view returns (uint256)"]);
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+/** A read of a contract. It names no node: it runs over any transport. */
+export const supply = Erc20.at(USDC).totalSupply();
+```
+
+```ts title="main.ts" {6-8,10}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { supply } from "./supply";
+
+const Http = Transport.http("https://ethereum-rpc.publicnode.com").pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const total = await supply.pipe(Effect.provide(Http), Effect.runPromise);
+```
 
 ## Choosing one
 
@@ -15,46 +39,29 @@ A transport carries the calls of a program to a node or a wallet. There are four
 | a node on the same machine | [`Transport.ipc`](#ipc) | yes |
 | a wallet in the browser | [`Transport.eip1193`](#a-wallet) | yes, where the wallet serves them |
 
-Start with HTTP. Move to a socket when you need a
+Start with HTTP. Move to a socket when you need events pushed, or a
 [subscription](/rpc/guides/subscriptions/).
 
-## HTTP
+### HTTP
 
-```ts {6-8}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+`main.ts` above. The transport POSTs each call with the `HttpClient` you give it, and
+`FetchHttpClient.layer` uses the global `fetch`. Headers, retries and
+[batching](/rpc/guides/batching/) are on the [`Transport.http`](/reference/transport/http/)
+page.
 
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
-
-const block = await Eth.blockNumber().pipe(Effect.provide(Http), Effect.runPromise);
-```
-
-The transport POSTs each call with the `HttpClient` you give it. `FetchHttpClient.layer` uses
-the global `fetch`.
-
-Headers, retries and [batching](/rpc/guides/batching/) are on the
-[`Transport.http`](/reference/transport/http/) page.
-
-## WebSocket
+### WebSocket
 
 ```ts {6-8}
 import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { supply } from "./supply";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
+const WebSocket = Transport.webSocket("wss://ethereum-rpc.publicnode.com").pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
-const block = await Eth.blockNumber().pipe(
-  Effect.provide(WebSocket),
-  Effect.runPromise,
-);
+const total = await supply.pipe(Effect.provide(WebSocket), Effect.runPromise);
 ```
 
 One connection serves every call and every subscription. It reconnects when it drops: see
@@ -64,40 +71,38 @@ One connection serves every call and every subscription. It reconnects when it d
 later, Bun and Deno. [`Transport.webSocket`](/reference/transport/web-socket/) lists the
 options.
 
-## IPC
+### IPC
 
 ```ts {6-8}
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { supply } from "./supply";
 
 const Ipc = Transport.ipc().pipe(
   Layer.provide(NodeSocket.layerNet({ path: "/tmp/anvil.ipc" })),
 );
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Ipc), Effect.runPromise);
+const total = await supply.pipe(Effect.provide(Ipc), Effect.runPromise);
 ```
 
 The socket comes from the platform package, here `@effect/platform-node`. See
 [`Transport.ipc`](/reference/transport/ipc/).
 
-## A wallet
+### A wallet
 
-```ts {8}
+```ts {8,11}
 import { Effect } from "effect";
 import { type Eip1193, Transport } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
+import { supply } from "./supply";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const Injected = Transport.eip1193(provider);
 
-const accounts = await Wallet.requestAccounts().pipe(
-  Effect.provide(Injected),
-  Effect.runPromise,
-);
+// The read goes through the wallet, to the node of the chain it is on.
+const total = await supply.pipe(Effect.provide(Injected), Effect.runPromise);
 ```
 
 The provider is the connection, so this transport needs no platform layer.
@@ -106,35 +111,26 @@ The provider is the connection, so this transport needs no platform layer.
 
 ## The program does not change
 
-A program names methods, not a transport. Write it once and decide where it runs at the edge.
+`supply` names a contract and a function, and no transport. It is written once, and where it
+runs is decided at the edge: the four examples above run the same value.
 
-```ts {7-10,16-17}
-import { Effect, Layer } from "effect";
+The type of a program says what it needs. A read needs a `Transport`. A program that
+subscribes needs `Subscriptions` as well, and providing HTTP alone to it is a compile error.
+
+```ts {11-12}
+import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
-import { Address, Transport } from "@ethect/core";
+import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const balanceOf = (account: string) =>
-  Effect.gen(function* () {
-    const address = yield* Address.make(account);
-    return yield* Eth.getBalance(address, "latest");
-  });
-
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
+const Http = Transport.http("https://ethereum-rpc.publicnode.com").pipe(
   Layer.provide(FetchHttpClient.layer),
 );
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const heads = Stream.runDrain(Eth.subscribe.newHeads());
 
-const account = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
-const overHttp = balanceOf(account).pipe(Effect.provide(Http));
-const overWebSocket = balanceOf(account).pipe(Effect.provide(WebSocket));
+// @ts-expect-error HTTP cannot push: the program still needs Subscriptions
+Effect.runPromise(heads.pipe(Effect.provide(Http)));
 ```
-
-The type of a program says what it needs. One that subscribes needs `Subscriptions` as well as
-`Transport`, and providing HTTP alone to it is a compile error.
 
 ## Provide it once
 
@@ -142,20 +138,20 @@ A layer is built where it is provided. Two runs that each provide the transport 
 transports: two WebSocket connections, or two HTTP batchers that cannot share a batch.
 
 ```ts {11-12}
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Layer, ManagedRuntime } from "effect";
 import { Socket } from "effect/socket";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Call, Transport } from "@ethect/core";
+import { supply } from "./supply";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
+const WebSocket = Transport.webSocket("wss://ethereum-rpc.publicnode.com").pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
 // One runtime, one connection, for as long as the app lives.
 const runtime = ManagedRuntime.make(WebSocket);
 
-const chainId = await runtime.runPromise(Eth.chainId());
-const block = await runtime.runPromise(Eth.blockNumber());
+const total = await runtime.runPromise(supply);
+const block = await runtime.runPromise(Call.blockNumber);
 
 // when the app shuts down: closes the connection
 await runtime.dispose();
@@ -174,9 +170,9 @@ where you know whether repeating is safe.
 
 ```ts {6-10}
 import { Effect, Schedule } from "effect";
-import { Eth } from "@ethect/core/rpc";
+import { supply } from "./supply";
 
-const head = Eth.blockNumber().pipe(
+const patient = supply.pipe(
   // a read: safe to repeat
   Effect.retry({
     while: (error) => error._tag === "TransportError",
