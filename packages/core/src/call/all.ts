@@ -2,11 +2,10 @@
 import { Effect, Result } from "effect";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { ErrorsOf, Results } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import { settled } from "./batching/outcome.ts";
-import type { Error, ReadOptions, View } from "./Call.ts";
+import type { Call, Error, ReadOptions, View } from "./Call.ts";
 import { failureOf, requestOf, resultOf } from "./read.ts";
 import { Reader } from "./Reader.ts";
 
@@ -45,7 +44,12 @@ const outcomesOf = (calls: Views, options: ReadOptions) =>
     );
   });
 
-/** Reads several calls together, at one block: a tuple or a record of them. */
+/**
+ * Reads several calls together, at one block: a tuple or a record of them.
+ *
+ * Its types are written with public names alone, no helper of `src/internal/`:
+ * a program that exports what this gives has to be able to name it.
+ */
 export const all: {
   /** `mode: "result"`: each call has its own outcome, and one that reverts fails nothing. */
   <const C extends ReadonlyArray<View<any, any>>>(
@@ -63,7 +67,11 @@ export const all: {
   <const C extends ReadonlyArray<View<any, any>>>(
     calls: C,
     options?: ReadOptions,
-  ): Effect.Effect<Results<C>, ErrorsOf<C> | Error, Transport.Transport>;
+  ): Effect.Effect<
+    { readonly [I in keyof C]: C[I] extends Call<infer A, any> ? A : never },
+    (C extends ReadonlyArray<Call<any, infer E>> ? E : never) | Error,
+    Transport.Transport
+  >;
   <const C extends Readonly<Record<string, View<any, any>>>>(
     calls: C,
     options?: ReadOptions,

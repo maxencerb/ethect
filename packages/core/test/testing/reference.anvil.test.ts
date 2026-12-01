@@ -5,8 +5,12 @@ import { Anvil, Eth, Wallet } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 
-// The usage examples of `reference/testing/test-wallet` and `reference/testing/test-signer`,
-// run as the pages have them. Only the node differs: here it is the one of the harness.
+// `reference/testing/test-wallet`: its transfer and what the app sent, run as the page has
+// them. Only the node differs: here it is the one of the harness.
+//
+// `reference/testing/test-signer`: what its examples ask of the signer, driven through the
+// `Signer` service itself. The page sends with `Tx`, and its examples run as it has them in
+// `test/tx/reference.signer.anvil.test.ts`.
 
 anvil("reference: TestWallet", (it) => {
   it.effect("is sent when the user approves", () =>

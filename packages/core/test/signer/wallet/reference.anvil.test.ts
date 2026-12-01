@@ -7,10 +7,11 @@ import * as fixtures from "../../crypto/typedData.fixtures.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 
-// What the examples of `reference/signer/wallet` ask of the wallet, driven through the
-// `Signer` service itself: the page sends with `Tx` since sending was built, and its examples
-// run as it has them in `test/tx/reference.signer.anvil.test.ts`. Here the wallet is a
-// `TestWallet` over the node of the harness.
+// `reference/signer/wallet`. Its two examples that send nothing run as the page has them: the
+// wallet beside a node, and signing without sending. Its examples that send use `Tx`, and
+// run as the page has them in `test/tx/reference.signer.anvil.test.ts`: here, what they ask
+// of the wallet is driven through the `Signer` service itself. The wallet is a `TestWallet`
+// over the node of the harness.
 
 /** The layer of the page: the signer, beside a transport that stays the node. */
 const Dapp = Layer.unwrap(

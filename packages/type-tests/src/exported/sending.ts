@@ -1,0 +1,43 @@
+/**
+ * Sending. This file imports `Tx`, `Err` for the errors a wait reads a revert with, and the
+ * calls of another file. The steps, what is pending, the receipts and every failure are of
+ * modules it does not import.
+ */
+import { type Call, Err, Tx } from "@ethect/core";
+import { Effect } from "effect";
+import { paid, write } from "./calls.js";
+import { user } from "./given.js";
+
+type Calls = ReadonlyArray<Call.Call<any, any>>;
+
+// how many signatures the calls take, and what is in each
+export const steps = Tx.plan([write, paid]);
+export const stepOfOne = Tx.plan(write, { batch: "never", from: user });
+
+// one signature: calls, or a step
+export const submitted = Tx.submit(write);
+export const together = Tx.submit([write, paid], { id: "0x1d" });
+export const stepByStep = Effect.gen(function* () {
+  const [first] = yield* Tx.plan([write, paid]);
+  return first === undefined ? undefined : yield* Tx.submit(first);
+});
+
+// what a signer answered, as it is stored, and the wait for it
+export const pending: Tx.Pending = { _tag: "Transactions", hashes: [], from: user, chainId: 1 };
+export const receipts = Tx.wait(pending);
+export const deep = Tx.wait(pending, {
+  confirmations: "finalized",
+  errors: Err.of([write, paid]),
+});
+
+// all of it: one call gives a receipt, several give the receipts
+export const sent = Tx.send(write);
+export const sentAll = Tx.send([write, paid], { batch: "atomic", transaction: { gas: 1n } });
+
+// a function of one's own over any calls: its type is said with the calls it is given
+export const planAll = <const C extends Calls>(calls: C) => Tx.plan(calls);
+export const submitAll = <const C extends Calls>(calls: C) => Tx.submit(calls);
+export const waitFor = <const C extends Calls>(awaited: Tx.Pending, calls: C) =>
+  Tx.wait(awaited, { errors: Err.of(calls) });
+export const sendOne = <A, E>(call: Call.Call<A, E>) => Tx.send(call);
+export const sendAll = <const C extends Calls>(calls: C) => Tx.send(calls);

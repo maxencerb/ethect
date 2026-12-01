@@ -1,4 +1,5 @@
 /** The contract a list of declarations makes: what `Abi.fromJson` and `Abi.parse` give. */
+import type * as Contract from "../../contract/Contract.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
@@ -7,7 +8,7 @@ import { definitionOf as eventOf } from "../../contract/internal/event.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type { Declared } from "./item.ts";
 import { overload } from "./overload.ts";
-import type { Contract, Overloaded } from "./types.ts";
+import type { Overloaded } from "./types.ts";
 
 /** What a definition is known by. */
 interface Named {
@@ -50,7 +51,11 @@ type Functions = Readonly<Record<string, Fn.Any | Overloaded<string, Fn.Any>>>;
  */
 export const contractOf = (
   declarations: ReadonlyArray<Declared>,
-): Contract<Functions, Readonly<Record<string, Ev.Any>>, Readonly<Record<string, Err.Any>>> => {
+): Contract.Contract<
+  Functions,
+  Readonly<Record<string, Ev.Any>>,
+  Readonly<Record<string, Err.Any>>
+> => {
   const only = <Kind extends Declared["kind"]>(kind: Kind) =>
     declarations.filter(
       (declaration): declaration is Extract<Declared, { kind: Kind }> => declaration.kind === kind,

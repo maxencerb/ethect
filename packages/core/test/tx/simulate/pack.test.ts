@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { type Address, Hex } from "../../../src/index.ts";
-import * as Batch from "../../../src/testing/batch.ts";
 import { pack, unpack, type Unpacked } from "../../../src/tx/simulate/pack.ts";
 
 const sender = `0x${"a1".repeat(20)}` as Address.Address;
@@ -39,8 +38,6 @@ describe("what the executor reads and writes", () => {
         "00000000",
       ].join("")}`,
     );
-    // the batch of the testing kit reads the same bytes
-    assert.strictEqual(pack(calls), Batch.request(sender, calls).data);
     assert.strictEqual(pack([]), "0x");
   });
 

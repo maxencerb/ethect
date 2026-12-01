@@ -27,12 +27,12 @@ import { Signer } from "@ethect/core";
 | [`Signer.signTypedData(data, options?)`](/reference/signer/sign-typed-data/) | function | Signs EIP-712 typed data. |
 | [`Signer.signTransaction(call, options?)`](/reference/signer/sign-transaction/) | function | Signs a call as a transaction, and sends nothing. |
 | [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
-| `Signer.Signer` | service | What every signer provides. |
-| `Signer.Error` | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
+| [`Signer.Signer`](#the-service) | service | What every signer provides. |
+| [`Signer.Error`](#failures) | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
 | `Signer.Rejected` | error | The user refused what the wallet asked: to connect, to sign, to switch chain. |
 | `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
-| `Signer.Capabilities` | type | `atomic`, `unattended`, and `all` that a wallet reports. |
-| `Signer.TypedData` | type | EIP-712 typed data: `domain`, `types`, `primaryType`, `message`. |
+| [`Signer.Capabilities`](/reference/signer/accounts/#capabilities) | type | `atomic`, `unattended`, and `all` that a wallet reports. |
+| [`Signer.TypedData`](/reference/signer/sign-typed-data/#data) | type | EIP-712 typed data: `domain`, `types`, `primaryType`, `message`. |
 | [`Signer.Signed`](/reference/signer/sign-transaction/#signed) | type | A transaction that is signed and not sent: `raw`, `hash`, `nonce`, `from`, `chainId`. |
 | [`Signer.Account`](/reference/signer/make/#account) | type | What `Signer.make` takes: an `address` and the three functions that sign. |
 | [`Signer.Unsigned`](/reference/signer/make/#unsigned) | type | A transaction with every field decided, as an `Account` signs it. |

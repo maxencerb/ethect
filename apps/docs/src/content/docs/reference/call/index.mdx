@@ -44,10 +44,10 @@ const program = Effect.gen(function* () {
 | [`Call.direct`](/reference/call/reader/#direct) | reader | One `eth_call` per read. |
 | `Call.TypeId` | constant | The key under which a call holds what reading it gives and fails with. |
 | [`Call.Call<A, E>`](#what-a-call-holds) | type | A call: `fn`, `to`, `args`, `value`, and `data` for a raw call. |
-| `Call.View<A, E>` | type | A call of a view or pure function: also an `Effect`. |
-| `Call.Encoded` | type | A call as a transaction carries it: `to`, `data`, `value`. |
-| `Call.ReadOptions` | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`. |
-| `Call.Error` | type | What any read can fail with, beyond the errors its function declares. |
+| [`Call.View<A, E>`](#what-a-call-holds) | type | A call of a view or pure function: also an `Effect`. |
+| [`Call.Encoded`](/reference/call/encode/#returns) | type | A call as a transaction carries it: `to`, `data`, `value`. |
+| [`Call.ReadOptions`](/reference/call/read/#parameters) | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`. |
+| [`Call.Error`](#what-a-read-fails-with) | type | What any read can fail with, beyond the errors its function declares. |
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
 | [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
 

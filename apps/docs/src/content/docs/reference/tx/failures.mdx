@@ -56,7 +56,8 @@ A call reverted: in its block, or before anything was sent.
 | `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
 | `call` | `number`, optional | which call, counted from the first one given, when it is known |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
-| `message` | `string` | `The call at index 1 reverted: ` and the message of the reason |
+| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas |
+| `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
 import { Effect } from "effect";
@@ -78,6 +79,16 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
 | `Tx.wait`, on a hash or a handle | the same | none | every receipt of the wait |
 | `Tx.send` | either of the two | its index among the calls sent | those of the signatures before, then the above |
+| `Tx.simulate` | a call fails as the calls are run | its index | empty |
+
+A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`
+alone: there the node answers for each call, and says why one failed when it did not revert.
+A revert has no `cause`: its `reason` holds what the node said. What the node said ends the
+`message`:
+
+```text
+The call at index 1 reverted: Reverted without data (the node said: out of gas)
+```
 
 ## Tx.Dropped
 
@@ -116,7 +127,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
-| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/) |
+| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 
 ## Tx.Partial
 

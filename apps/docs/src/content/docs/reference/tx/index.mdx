@@ -29,7 +29,7 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One signature: a step, or calls to sign as one. Hands them to the network and does not wait. |
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
-| `Tx.simulate(calls, options?)` | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
+| [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
@@ -45,14 +45,14 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `transaction`. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, and the `errors` a revert may be. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
-| `Tx.SimulateOptions` | type | `from`, `block`, `stateOverride` and `method`. |
-| `Tx.Simulation` | type | What simulated calls did: `results`, and `gas` when the node gave it. |
+| [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride` and `method`. |
+| [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 
 ## Failures
 
 | Failure | `_tag` | Its `message` |
 | --- | --- | --- |
-| `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused` |
+| `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused`. What the node said follows, when there is a `cause` |
 | `Tx.Dropped` | `"TxDropped"` | built from `transaction` and `replacedBy` |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
 | `Tx.Partial` | `"TxPartial"` | given by the signer |

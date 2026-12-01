@@ -48,13 +48,13 @@ const program = Effect.gen(function* () {
 | [`Abi.indexed(type, stored?)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. A reference type is stored as its hash. |
 | [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
-| `Abi.parse(signatures)` | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
-| `Abi.fromJson(abi)` | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
-| `Abi.Type<T>` | type | A Solidity type whose values are a `T` in TypeScript. |
+| [`Abi.parse(signatures)`](/reference/abi/parse/) | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
+| [`Abi.fromJson(abi)`](/reference/abi/from-json/) | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
+| [`Abi.Type<T>`](#a-type-is-a-schema) | type | A Solidity type whose values are a `T` in TypeScript. |
 | [`Abi.Reference<T>`](#reference-types) | type | A type that says it is a reference type: a `string`, `bytes`, an array, a tuple or a struct. |
-| `Abi.Indexed<T>` | type | A type marked with `Abi.indexed`. |
+| [`Abi.Indexed<T>`](/reference/abi/indexed/#returns) | type | A type marked with `Abi.indexed`. |
 | [`Abi.Value`](#a-type-is-a-schema) | type | The plain value the ABI stores, which every type encodes to: a `bigint`, a `boolean`, a `string`, or a list or an object of them. |
-| `Abi.Fields` | type | Types by name: the fields of a struct, an event or an error. |
+| [`Abi.Fields`](/reference/abi/struct/#fields) | type | Types by name: the fields of a struct, an event or an error. |
 
 Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value.
 Nothing here throws, and nothing here asks a node.

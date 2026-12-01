@@ -149,7 +149,7 @@ part of the program says which chain it is on.
 | [`Transport.chains(transports)`](/reference/transport/chains/) | layer | Every chain of an app, each with its node, by chain id. Each transport is built the first time it is used, and kept. |
 | [`Transport.on(chainId)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on: the node of that chain is its `Transport`. |
 | [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. Under `Transport.on` it is the id given. For a transport alone, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
-| `Transport.Chains` | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
+| [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
 
 ## Types
