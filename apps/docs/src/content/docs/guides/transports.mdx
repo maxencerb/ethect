@@ -10,10 +10,9 @@ A transport carries the calls of a program to a node or a wallet. There are four
 contract over HTTP.
 
 <Files>
-```ts title="supply.ts" {7}
-import { Abi, Address } from "@ethect/core";
+```ts title="supply.ts" {6}
+import { Address, Erc20 } from "@ethect/core";
 
-const Erc20 = Abi.parse(["function totalSupply() view returns (uint256)"]);
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 /** A read of a contract. It names no node: it runs over any transport. */

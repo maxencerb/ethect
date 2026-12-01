@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { Abi, type Address, Call } from "../../src/index.ts";
+import { type Address, Call, Erc20 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { holders, send } from "../call/onAnvil.ts";
@@ -16,11 +16,6 @@ import { deploy } from "../harness/deploy.ts";
 // Multicall3 is put where a real chain has it.
 
 // --- the page ---------------------------------------------------------------------------------
-
-const Erc20 = Abi.parse([
-  "function symbol() view returns (string)",
-  "function balanceOf(address owner) view returns (uint256)",
-]);
 
 const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   Effect.gen(function* () {

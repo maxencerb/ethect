@@ -9,15 +9,12 @@ Read the events of a contract: the past ones, those of one transaction, and the 
 they happen. The example follows the deposits of a vault.
 
 <Files>
-```ts title="deposits.ts" {14,21,28-30}
+```ts title="deposits.ts" {5,11,18,25-27}
 import { Effect, Stream } from "effect";
-import { Abi, Call, Ev, Tx, type Address } from "@ethect/core";
+import { Call, Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
-const Vault = Abi.parse([
-  "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
-]);
-const { Deposit, Transfer } = Vault.ev;
+// The events of a vault are built in: its own, and those of the token of its shares.
+const { Deposit, Transfer } = Erc4626.ev;
 
 export const program = (vault: Address.Address) =>
   Effect.gen(function* () {
@@ -58,10 +55,11 @@ await program(VAULT).pipe(
 ```
 </Files>
 
-An event is defined by its signature, `indexed` included. `Vault.ev.Deposit` is a class, and
-a decoded event is an instance of it: its fields by name, a `_tag` that is the name of the
-event, and `log`, which says where it comes from. `Effect.gen` and `yield*` are the `async`
-and `await` of [Effect](/guides/effect-essentials/).
+`Erc4626.ev.Deposit` is a class, and a decoded event is an instance of it: its fields by
+name, a `_tag` that is the name of the event, and `log`, which says where it comes from. An
+event of a contract that is not a standard is defined by its signature, `indexed` included:
+see [Read and write a contract](/guides/contracts/#a-contract-that-is-not-a-standard).
+`Effect.gen` and `yield*` are the `async` and `await` of [Effect](/guides/effect-essentials/).
 
 ## From the past
 
@@ -69,12 +67,10 @@ and `await` of [Effect](/guides/effect-essentials/).
 one array, in the order of the chain. `args` narrows the request to values of the `indexed`
 fields, which are the only ones a node can match.
 
-```ts {8,9,13}
-import { Abi, Ev, type Address } from "@ethect/core";
+```ts {6,7,11}
+import { Erc4626, Ev, type Address } from "@ethect/core";
 
-const { Deposit } = Abi.parse([
-  "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
-]).ev;
+const { Deposit } = Erc4626.ev;
 
 // The deposits of one owner, or of several: a list is "one of these".
 const theirs = (vault: Address.Address, owners: ReadonlyArray<Address.Address>, since: bigint) =>
@@ -104,19 +100,14 @@ that moves, the shares that are minted, the deposit itself. One pass reads them 
 
 The receipt most often comes from a transaction you just sent:
 
-```ts {11,12}
+```ts {6,7}
 import { Effect } from "effect";
-import { Abi, Ev, Tx, type Address } from "@ethect/core";
-
-const Vault = Abi.parse([
-  "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
-  "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
-]);
+import { Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
 const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Vault.at(vault).deposit(assets, me));
-    const [deposit] = Ev.decode(Vault.ev.Deposit, receipt.logs);
+    const receipt = yield* Tx.send(Erc4626.at(vault).deposit(assets, me));
+    const [deposit] = Ev.decode(Erc4626.ev.Deposit, receipt.logs);
     return deposit?.shares; // what the vault gave for the assets
   });
 ```

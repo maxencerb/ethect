@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, type Address, Signer, Tx } from "../../src/index.ts";
+import { type Address, Erc20, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -12,11 +12,6 @@ import { quickly, setup } from "../tx/kit.ts";
 // is the fixture, of which the first account holds a thousand.
 
 // --- the page ---------------------------------------------------------------------------------
-
-const Erc20 = Abi.parse([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-]);
 
 /** `pay.ts`. The page writes the token and the recipient as constants: here they are given. */
 const payment = (TOKEN: Address.Address, TO: Address.Address) => {

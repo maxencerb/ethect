@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, ManagedRuntime, Option, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Abi, type Address, Call, Transport } from "../../src/index.ts";
+import { type Address, Call, Erc20, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil, everyTransport } from "../harness/anvil.ts";
@@ -14,8 +14,6 @@ import { setup } from "../tx/kit.ts";
 // were minted.
 
 // --- the page ---------------------------------------------------------------------------------
-
-const Erc20 = Abi.parse(["function totalSupply() view returns (uint256)"]);
 
 /**
  * `supply.ts`: a read of a contract. It names no node: it runs over any transport. The page

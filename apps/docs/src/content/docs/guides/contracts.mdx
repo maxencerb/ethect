@@ -1,24 +1,17 @@
 ---
 title: Read and write a contract
-description: Define an ERC-20 from four signatures, read a balance from it and send a transfer to it. The three ways to define a contract, and what a call is.
+description: Read a balance of an ERC-20 and send a transfer to it, with the contract that is built in. What a call is, how to describe a contract that is not a standard, and how to extend one.
 ---
 
 import { Phase, Request, Requests } from '~/components/docs';
 
-Define a contract from its signatures, read from it, and send it a transaction. The example is
-an ERC-20: it reads your balance and sends half of it to someone.
+Read from a contract, and send it a transaction. The example is an ERC-20, which is built in:
+it reads your balance and sends half of it to someone.
 
-```ts title="transfer.ts" {5-10,13-15,20,22}
+```ts title="transfer.ts" {6-8,13,15,17}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Ev, Signer, Transport, Tx } from "@ethect/core";
-
-const Erc20 = Abi.parse([
-  "function balanceOf(address owner) view returns (uint256)",
-  "function transfer(address to, uint256 amount) returns (bool)",
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
-  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
-]);
+import { Address, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
 
 // The addresses you wrote are checked when the file loads. A typo stops the program there.
 const TOKEN = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -54,60 +47,20 @@ Three things here come from [Effect](/guides/effect-essentials/), and are all yo
 - **`Script`** is a `Layer`: what the program needs to run. Here a signer and a node.
 - **`Effect.runPromise`** runs the program and gives a `Promise` of its result.
 
-## Define the contract
-
-`Abi.parse` reads signatures as you would write them in Solidity. The result is a contract:
-its functions under `fn`, its events under `ev`, its errors under `err`, and `at(address)`.
-`Erc20.at(TOKEN)` is that contract at an address: its functions build calls.
-
-There are three ways to define a contract. They give the same contract.
-
-| Way | You write | Arguments | Use it when |
-| --- | --- | --- | --- |
-| [`Abi.parse`](/reference/abi/parse/) | signatures, as text | by position: `balanceOf(args_0)` | you call a few functions |
-| [`Abi.fromJson`](/reference/abi/from-json/) | the JSON ABI a compiler writes, `as const` | by position | you have the artifact, or an ABI you gave viem |
-| [`Contract.make`](/reference/contract/) | each definition by hand | by name: `balanceOf(owner)` | you want names, or classes for events and errors |
-
-By hand, the same ERC-20 is longer, and its arguments have names:
-
-```ts title="erc20.ts" {15,16}
-import { Abi, Contract, Err, Ev, Fn, type _ } from "@ethect/core";
-
-export class Transfer extends Ev.make("Transfer", {
-  from: Abi.indexed(Abi.address), // `indexed`, as in the contract
-  to: Abi.indexed(Abi.address),
-  value: Abi.uint256,
-}) {}
-
-export class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
-  sender: Abi.address,
-  balance: Abi.uint256,
-  needed: Abi.uint256,
-}) {}
-
-export const Erc20 = Contract.make({
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-  transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
-    inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
-  }),
-  Transfer,
-  InsufficientBalance,
-});
-```
-
-`Fn.view<[owner: _]>()` takes the names of the arguments as a type, and `inputs` gives their
-types. See [`Fn`](/reference/fn/#names).
+[`Erc20`](/reference/standards/erc20/) is the functions and the events of the standard, with
+no ABI to write. [`Erc721`](/reference/standards/erc721/),
+[`Erc1155`](/reference/standards/erc1155/) and [`Erc4626`](/reference/standards/erc4626/) are
+built in the same way. `Erc20.at(TOKEN)` is the contract at an address: its functions build
+calls.
 
 ## Read
 
 `token.balanceOf(me)` builds a call: the function, the address, the arguments. Nothing is sent
 yet. A call of a `view` function is also the effect of reading it, so `yield*` reads it.
 
-```ts {7,9}
+```ts {6,8}
 import { Effect } from "effect";
-import { Call, type Address } from "@ethect/core";
-import { Erc20 } from "./erc20";
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const balances = (token: Address.Address, owner: Address.Address) =>
   Effect.gen(function* () {
@@ -126,17 +79,21 @@ const balances = (token: Address.Address, owner: Address.Address) =>
 
 ## Write
 
-`token.transfer(to, amount)` builds a call too. `transfer` is not a view, so its call is plain
+`token.transfer(to, value)` builds a call too. `transfer` is not a view, so its call is plain
 data and not an effect: `yield*` on it does not compile. [`Tx.send`](/reference/tx/send/)
 sends it.
 
-```ts {7,9-11}
+```ts {5-7,10,13-15}
 import { Effect } from "effect";
-import { Tx, type Address } from "@ethect/core";
-import { Erc20 } from "./erc20";
+import { Abi, Erc20, Tx, type Address } from "@ethect/core";
+
+// The standard declares no error. This adds the one the token reverts with.
+const Token = Erc20.extend(
+  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+);
 
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Tx.send(Erc20.at(token).transfer(to, amount)).pipe(
+  Tx.send(Token.at(token).transfer(to, amount)).pipe(
     Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
     // The token reverted with its own error: the reason, with typed fields.
     Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
@@ -152,6 +109,69 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
   `"Revert"`, and its `message` is the text.
 - **A write needs a signer.** Without `Signer.privateKey` in the layer, the program does not
   compile. [Send transactions](/guides/transactions/) has several calls, and every failure.
+
+## A contract that is not a standard
+
+A built-in contract is a contract like any other: its functions under `fn`, its events under
+`ev`, its errors under `err`, and `at(address)`. Any other contract is described in one of
+three ways. They give the same contract.
+
+| Way | You write | Arguments | Use it when |
+| --- | --- | --- | --- |
+| [`Abi.parse`](/reference/abi/parse/) | signatures, as text | by position: `set(args_0)` | you call a few functions |
+| [`Abi.fromJson`](/reference/abi/from-json/) | the JSON ABI a compiler writes, `as const` | by position | you have the artifact, or an ABI you gave viem |
+| [`Contract.make`](/reference/contract/) | each definition by hand | by name: `set(next)` | you want names, or classes for events and errors |
+
+```ts title="oracle.ts" {4-9,18-23}
+import { Abi, Contract, Err, Ev, Fn, type _ } from "@ethect/core";
+
+// From its signatures, as you would write them in Solidity.
+export const Oracle = Abi.parse([
+  "function value() view returns (uint256)",
+  "function set(uint256 next) returns (uint256 previous)",
+  "event Set(address indexed sender, uint256 value)",
+  "error Failed(address sender, uint256 value)",
+]);
+
+// By hand, the same contract is longer, and its arguments have names.
+export class Set extends Ev.make("Set", {
+  sender: Abi.indexed(Abi.address), // `indexed`, as in the contract
+  value: Abi.uint256,
+}) {}
+export class Failed extends Err.make("Failed", { sender: Abi.address, value: Abi.uint256 }) {}
+
+export const ByHand = Contract.make({
+  value: Fn.view()("value", { inputs: [], output: Abi.uint256 }),
+  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], output: Abi.uint256 }),
+  Set,
+  Failed,
+});
+```
+
+`Fn.nonpayable<[next: _]>()` takes the names of the arguments as a type, and `inputs` gives
+their types. See [`Fn`](/reference/fn/#names).
+
+### Extend a standard
+
+A token is rarely the standard alone. `extend` gives the standard and what a contract adds to
+it, in one contract, as `Token` above. It takes a contract: signatures go through `Abi.parse`.
+
+```ts {4-9}
+import { Abi, Erc20 } from "@ethect/core";
+
+// ERC-20, a function this token adds, and an error it reverts with.
+export const Mintable = Erc20.extend(
+  Abi.parse([
+    "function mint(address to, uint256 value)",
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
+);
+```
+
+- **Its errors are failures of every function**, those of the standard too.
+- **A function of the same name takes the place of the standard's.** That is how a token
+  whose `transfer` returns nothing is described. See
+  [`extend`](/reference/contract/#extend).
 
 ## Under the hood
 

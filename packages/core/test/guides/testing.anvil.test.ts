@@ -7,13 +7,11 @@ import {
   type Address,
   Block,
   Call,
-  Contract,
-  Fn,
+  Erc20,
   type Hex,
   Signer,
   Transport,
   Tx,
-  type _,
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode, MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
@@ -66,10 +64,8 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 const deploy = (creation: Hex.Hex) =>
   Effect.map(Tx.send(Call.make({ data: creation })), (receipt) => receipt.contractAddress!);
 
-const Token = Contract.make({
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-  mint: Fn.nonpayable<[to: _, amount: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
-});
+// ERC-20 is built in. This adds what the token of the test has more: anyone mints.
+const Token = Erc20.extend(Abi.parse(["function mint(address to, uint256 value)"]));
 
 /** In a test: a token of its own on the test's chain, with five units for `owner`. */
 const staged = (creation: Hex.Hex, owner: Address.Address) =>

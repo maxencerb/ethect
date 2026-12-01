@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Schedule } from "effect";
-import { Abi, type Address, Signer, Tx } from "../../src/index.ts";
+import { Abi, type Address, Erc721, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { Nft as NftFixture } from "../contract/definitions.ts";
@@ -15,11 +15,8 @@ import { quickly, sendNow } from "../tx/kit.ts";
 
 // --- the page ---------------------------------------------------------------------------------
 
-const Nft = Abi.parse([
-  "function ownerOf(uint256 tokenId) view returns (address)",
-  "function transferFrom(address from, address to, uint256 tokenId)",
-  "error ERC721NonexistentToken(uint256 tokenId)",
-]);
+// ERC-721 declares no error. This adds the one the collection reverts with.
+const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 // In a read, the error of the contract is the failure itself.
 const ownerOf = (nft: Address.Address, tokenId: bigint) =>

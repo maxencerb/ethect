@@ -13,15 +13,14 @@ unchanged: the runtime of the app, `run` and `useConnection`.
 <Files>
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useMemo } from "react";
-import { Abi, type Address } from "@ethect/core";
+import { Abi, type Address, Erc20, Erc4626 } from "@ethect/core";
 import { useConnection } from "./ethect";
 import { label, useFlow } from "./flow";
 
-const Token = Abi.parse(["function approve(address spender, uint256 amount) returns (bool)"]);
-const Vault = Abi.parse([
-  "function deposit(uint256 assets, address receiver) returns (uint256)",
-  "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-]);
+// The standard, and the error this vault reverts with.
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
 
 type Props = { usdc: Address.Address; vault: Address.Address; amount: bigint };
 
@@ -31,7 +30,7 @@ export function DepositButton({ usdc, vault, amount }: Props) {
   // Calls are plain data: building them sends nothing. The same array until an input changes.
   const calls = useMemo(() => {
     if (!account) return [];
-    return [Token.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
+    return [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
   }, [usdc, vault, amount, account]);
   const flow = useFlow(calls, account);
 
