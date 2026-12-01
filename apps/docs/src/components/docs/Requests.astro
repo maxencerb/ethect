@@ -5,7 +5,8 @@
 //     <Phase when="`Tx.send(call)`, with a wallet">
 //       <Request to="wallet" method="eth_chainId">is it on the chain of your node?</Request>
 //       <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
-//       <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" />
+//       <Request to="node" method="eth_getTransactionReceipt">asked first</Request>
+//       <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first" />
 //     </Phase>
 //   </Requests>
 //

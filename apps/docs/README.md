@@ -212,7 +212,7 @@ One row per request, in the order they are sent. Each row says who is asked.
     <Request to="wallet" method="eth_chainId">which chain the wallet is on</Request>
     <Request to="wallet" method="eth_sendTransaction">the prompt, then a hash</Request>
   </Phase>
-  <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block">until it is in a block</Request>
+  <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">the new logs</Request>
   <Request to="program">nothing is sent: the hash is plain data</Request>
 </Requests>
 ```
