@@ -137,7 +137,13 @@ export const sidebar = [
     collapsed: true,
     items: [
       { label: "Overview", slug: "reference/tx" },
+      { label: "send", slug: "reference/tx/send" },
+      { label: "plan", slug: "reference/tx/plan" },
+      { label: "submit", slug: "reference/tx/submit" },
+      { label: "wait", slug: "reference/tx/wait" },
+      { label: "Failures", slug: "reference/tx/failures" },
       { label: "Broadcast", slug: "reference/tx/broadcast" },
+      { label: "simulate", slug: "reference/tx/simulate" },
     ],
   },
   {
@@ -188,7 +194,14 @@ export const sidebar = [
   {
     label: "Ens",
     collapsed: true,
-    items: [{ label: "Overview", slug: "reference/ens" }],
+    items: [
+      { label: "Overview", slug: "reference/ens" },
+      { label: "layer", slug: "reference/ens/layer" },
+      { label: "address", slug: "reference/ens/address" },
+      { label: "name", slug: "reference/ens/name" },
+      { label: "text", slug: "reference/ens/text" },
+      { label: "avatar", slug: "reference/ens/avatar" },
+    ],
   },
   {
     label: "Transport",

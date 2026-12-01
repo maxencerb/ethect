@@ -8,10 +8,10 @@ written anywhere.
 
 ## Usage
 
-```ts title="script.ts" {9-10,18-23}
+```ts title="script.ts" {9-10,16-17}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Signer, Transport } from "@ethect/core";
+import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
 
 // The key is read from the environment as a secret, and given as it is.
 const Script = Layer.unwrap(
@@ -24,18 +24,11 @@ const Script = Layer.unwrap(
 
 const program = Effect.gen(function* () {
   const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-  const signer = yield* Signer.Signer;
-  // What `Tx.submit` asks of a signer: calls already encoded, an account, a chain.
-  return yield* signer.submit({
-    calls: [{ to, data: "0x", value: 10n ** 15n }],
-    atomic: false,
-    from: yield* Signer.address,
-    chainId: yield* Transport.chainId,
-  });
-  // { _tag: "Transactions", hashes: [one hash], nonces: [the nonce], from, chainId }
+  // Signed with the key, sent, and waited for: the receipt of the transfer.
+  return yield* Tx.send(Call.make({ to, value: 10n ** 15n }));
 });
 
-const pending = await program.pipe(Effect.provide(Script), Effect.runPromise);
+const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
 The signer is what [`Tx`](/reference/tx/) sends through. It needs no node of its own: it uses

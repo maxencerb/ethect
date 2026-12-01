@@ -1,0 +1,122 @@
+import { afterAll, assert, describe, layer } from "@effect/vitest";
+import { Effect, Result } from "effect";
+import { type Address, Hex, Tx } from "../../src/index.ts";
+import { runtime } from "../../src/internal/bytecode/Executor.ts";
+import { Probe } from "../contract/definitions.ts";
+import { fieldsOf } from "../contract/logs.ts";
+import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
+import { Web3 } from "../../src/rpc.ts";
+import { Http, httpUrl, report, summary } from "./harness.ts";
+
+// `Tx.simulate` on a real client, with both ways of running several calls. Nothing is sent and
+// nothing has to be deployed: the contract the calls reach is placed by a state override, at an
+// address that has no code on any chain, and so is the ether the sender pays with.
+
+if (httpUrl !== undefined) afterAll(() => console.log(summary()));
+
+const sender = "0x5a17e23ab9c4d7f18e06b3c2a9d4f5e6071829ab" as Address.Address;
+const probe = Probe.at("0x9c0be5a7d1f24e63b8a05d7c21e4f6a3b9d80c17" as Address.Address);
+const stateOverride = {
+  [probe.value().to!]: { code: CompiledProbe.runtime },
+  [sender]: { balance: 10n ** 18n },
+};
+
+/** Six calls, each seeing the ones before it: the last asks the sender the questions of a token. */
+const calls = [
+  probe.who(),
+  probe.set(7n),
+  probe.set(9n),
+  probe.value(),
+  probe.pay({ value: 5n }),
+  probe.hook(),
+] as const;
+
+/** What the calls after the first return, but for the last, whoever runs them. */
+const expected = [0n, 7n, 9n, 5n] as const;
+const answered = (all: boolean) => ({ erc721: all, erc1155: all, erc1155Batch: all });
+
+/**
+ * Checks who the first call saw. The caller is the sender on every node. The origin is the
+ * node's to say: one that gives no origin to a sender with code goes to the report.
+ */
+const sawTheSender = (way: string, who: { readonly sender: string; readonly origin: string }) => {
+  assert.strictEqual(who.sender, sender);
+  if (who.origin !== sender) report.notes.add(`${way}: tx.origin is ${who.origin}, not the sender`);
+};
+
+/** What a simulation gave, or `undefined` with a note where the node does not serve its way. */
+const ifServed = <A, E, R>(way: string, simulation: Effect.Effect<A, E | Tx.Unsupported, R>) =>
+  Effect.catchIf(
+    simulation,
+    (error): error is Tx.Unsupported => error instanceof Tx.Unsupported,
+    (unsupported) =>
+      Effect.sync(() => {
+        report.notes.add(`${way}: ${unsupported.message}`);
+        return undefined;
+      }),
+  );
+
+describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
+  layer(Http(httpUrl ?? ""), { excludeTestServices: true })("over HTTP", (it) => {
+    it.effect("runs six calls with the executor placed on the sender", () =>
+      Effect.gen(function* () {
+        report.node = yield* Effect.orElseSucceed(Web3.clientVersion(), () => report.node);
+        const options = { from: sender, stateOverride, method: "override" } as const;
+        const simulation = yield* ifServed("override", Tx.simulate(calls, options));
+        if (simulation === undefined) return;
+        const [who, ...rest] = simulation.results;
+        sawTheSender("override", who);
+        assert.deepStrictEqual(rest, [...expected, answered(true)]);
+        assert.isUndefined(simulation.gas);
+        report.notes.add(`override: served, with ${Hex.size(runtime)} bytes of code on the sender`);
+
+        // a custom error, with the value the call before it wrote
+        const failure = yield* Effect.flip(
+          Tx.simulate([probe.set(7n), probe.fail(), probe.set(9n)], options),
+        );
+        assert.instanceOf(failure, Tx.Reverted);
+        assert.strictEqual(failure.call, 1);
+        assert.deepStrictEqual(fieldsOf(failure.reason), { _tag: "Failed", sender, value: 7n });
+      }),
+    );
+
+    it.effect("runs them with eth_simulateV1, and gives a gas limit for each", () =>
+      Effect.gen(function* () {
+        const options = { from: sender, stateOverride, method: "simulateV1" } as const;
+        const simulation = yield* ifServed("simulateV1", Tx.simulate(calls, options));
+        if (simulation === undefined) return;
+        const [who, ...rest] = simulation.results;
+        sawTheSender("simulateV1", who);
+        // the sender is the account it is: it has no code to answer a token with
+        assert.deepStrictEqual(rest, [...expected, answered(false)]);
+        assert.strictEqual(simulation.gas?.length, calls.length);
+        assert.isTrue(simulation.gas?.every((gas) => gas >= 21_000n));
+        report.notes.add(`simulateV1: served, gas limits ${simulation.gas?.join(", ")}`);
+
+        const failure = yield* Effect.flip(
+          Tx.simulate([probe.set(7n), probe.fail(), probe.set(9n)], options),
+        );
+        assert.instanceOf(failure, Tx.Reverted);
+        assert.strictEqual(failure.call, 1);
+        assert.deepStrictEqual(fieldsOf(failure.reason), { _tag: "Failed", sender, value: 7n });
+      }),
+    );
+
+    it.effect("picks the first way the node serves, or says that it serves neither", () =>
+      Effect.gen(function* () {
+        const picked = yield* Effect.result(Tx.simulate(calls, { from: sender, stateOverride }));
+        if (Result.isFailure(picked)) {
+          assert.instanceOf(picked.failure, Tx.Unsupported);
+          assert.strictEqual(picked.failure.reason, "simulation");
+          return void report.notes.add(`neither way: ${picked.failure.message}`);
+        }
+        const { results, gas } = picked.success;
+        const [who, ...rest] = results;
+        assert.strictEqual(who.sender, sender);
+        // the executor answers the token, and gives no gas: eth_simulateV1 does the opposite
+        assert.deepStrictEqual(rest, [...expected, answered(gas === undefined)]);
+        report.notes.add(`picked: ${gas === undefined ? "override" : "simulateV1"}`);
+      }),
+    );
+  });
+});

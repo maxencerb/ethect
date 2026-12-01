@@ -1,0 +1,174 @@
+/** The lookups: a name to an address and back, and a text record. Each is one read of the Universal Resolver. */
+import { Effect, Option, Result } from "effect";
+import type * as Call from "../call/Call.ts";
+import * as Fn from "../contract/Fn.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import type * as Address from "../primitives/Address.ts";
+import * as Hex from "../primitives/Hex.ts";
+import type * as Transport from "../transport/service.ts";
+import { type EnsError, invalidName, resolver } from "./errors.ts";
+import { dnsEncoded, namehash } from "./name.ts";
+import { normalize } from "./normalize/normalize.ts";
+import * as Resolver from "./resolver.ts";
+import type { Resolving } from "./resolving.ts";
+
+/** What a lookup gives: an answer, or none when the name has none. */
+type Lookup<A> = Effect.Effect<Option.Option<A>, EnsError | Transport.Error>;
+
+const none = () => Effect.succeedNone;
+
+/**
+ * The answer of the Universal Resolver, or none when it says there is none, as
+ * viem reads it: the name has no resolver, the resolver does not know the
+ * record or reverts, a gateway refuses the lookup, or the primary name does
+ * not point back. Any other revert, and an answer that does not decode, is a
+ * resolver that misbehaves.
+ */
+const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsError>): Lookup<A> =>
+  Effect.catchTags(Effect.asSome(read), {
+    ResolverNotFound: none,
+    ResolverNotContract: none,
+    UnsupportedResolverProfile: none,
+    ReverseAddressMismatch: none,
+    ResolverError: none,
+    HttpError: none,
+    Revert: ({ message }) => Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
+    Panic: ({ message }) => Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
+    UnknownRevert: ({ message }) => Effect.fail(resolver(`The Universal Resolver: ${message}`)),
+    AbiError: ({ message }) => Effect.fail(resolver(message)),
+  });
+
+/** The name as ENSIP-15 spells it, or why it has no spelling. */
+const normalized = (name: string): Effect.Effect<string, EnsError> =>
+  Effect.fromResult(
+    Result.mapError(normalize(name), (reason) => invalidName(`Not a valid name: ${reason}`)),
+  );
+
+/** The coin type of Ethereum (SLIP-44). */
+const ETH = 60;
+
+/** Where the coin types of the other EVM chains start: `0x80000000 + chainId` (ENSIP-11). */
+const EVM = 0x80000000;
+
+/**
+ * The coin type a resolver knows a chain by: 60 for Ethereum, and
+ * `0x80000000 + chainId` for any other EVM chain. A chain id is a whole number
+ * below 2^31: what is not one is no chain, and nothing is asked about it.
+ */
+const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
+  Number.isInteger(chainId) && chainId >= 0 && chainId < EVM
+    ? Effect.succeed(BigInt(chainId === 1 ? ETH : EVM + chainId))
+    : Effect.fail(
+        resolver(`${chainId} is not a chain id: one is a whole number from 0 to ${EVM - 1}`),
+      );
+
+/**
+ * What the resolver of a name answers to a call of one of its functions, given
+ * the node of the name: the bytes it returned, or none.
+ */
+const record = (
+  { resolver: universal, read }: Pick<Resolving, "resolver" | "read">,
+  name: string,
+  call: (node: Hex.Hex) => Effect.Effect<Hex.Hex, AbiError>,
+): Lookup<Hex.Hex> =>
+  Effect.gen(function* () {
+    const normal = yield* normalized(name);
+    // what is asked of the resolver does not encode: a key that is no text
+    const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
+    const resolve = Resolver.resolve.at(universal)(dnsEncoded(normal), data, [
+      Resolver.LOCAL_BATCH,
+    ]);
+    const answer = yield* answered(read(resolve));
+    return Option.filter(
+      Option.map(answer, ({ result }) => result),
+      (result) => result !== "0x",
+    );
+  });
+
+/** What a function of a resolver returned, from the bytes the Universal Resolver passed on. */
+const decoded = <A>(fn: Fn.Fn<string, any, A, any, any>, data: Hex.Hex) =>
+  Effect.mapError(Fn.decodeOutput(fn, data), ({ message }) =>
+    resolver(`The resolver of the name answered what is not a record: ${message}`),
+  );
+
+const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
+
+/**
+ * Some resolvers answer `addr(node, coinType)` with the address itself, as
+ * twenty bytes or as one word, where the ABI says `bytes`.
+ */
+const bareAddress = (data: Hex.Hex): Hex.Hex | undefined => {
+  const digits = data.slice(2).replace(/^(?:00)+/, "");
+  const whole = Hex.size(data) === 20 || Hex.size(data) === 32;
+  return digits.length === 40 || (whole && digits.length < 40)
+    ? `0x${digits.padStart(40, "0")}`
+    : undefined;
+};
+
+/** The address of a chain's record: its twenty bytes. */
+const addressOf = (data: Hex.Hex) =>
+  Effect.catchTag(decoded(Resolver.addrOf, data), "EnsError", (failure) => {
+    const bare = bareAddress(data);
+    return bare === undefined ? Effect.fail(failure) : Effect.succeed(bare);
+  }).pipe(
+    Effect.filterOrFail(
+      (bytes) => bytes === "0x" || Hex.size(bytes) === 20,
+      (bytes) =>
+        resolver(
+          `The resolver of the name answered ${Hex.size(bytes)} bytes, where an address is twenty`,
+        ),
+    ),
+    Effect.map((bytes) => bytes.toLowerCase() as Address.Address),
+  );
+
+/**
+ * The address a name points to: `addr(node)`, or `addr(node, coinType)` for
+ * its address on the chain asked for. None when the record is empty or zero.
+ */
+export const address =
+  (ens: Resolving) =>
+  (name: string, options?: { readonly chainId?: number }): Lookup<Address.Address> =>
+    Effect.gen(function* () {
+      const chainId = options?.chainId;
+      const coinType = chainId === undefined ? undefined : yield* coinTypeOf(chainId);
+      const answer = yield* record(ens, name, (node) =>
+        coinType === undefined
+          ? Fn.encodeInput(Resolver.addr, node)
+          : Fn.encodeInput(Resolver.addrOf, node, coinType),
+      );
+      if (Option.isNone(answer)) return Option.none();
+      const found = yield* coinType === undefined
+        ? decoded(Resolver.addr, answer.value)
+        : addressOf(answer.value);
+      return isZero(found) ? Option.none() : Option.some(found);
+    });
+
+/**
+ * The primary name of an address, on Ethereum or on the chain asked for. The
+ * Universal Resolver checks that the name resolves back to the address. A name that is not in normalised form is no
+ * answer either: it only looks like the name it would normalise to.
+ */
+export const name =
+  (ens: Resolving) =>
+  (address: Address.Address, options?: { readonly chainId?: number }): Lookup<string> =>
+    Effect.gen(function* () {
+      // without a chain, the primary name is the one on Ethereum
+      const coinType = yield* coinTypeOf(options?.chainId ?? 1);
+      const reverse = Resolver.reverse.at(ens.resolver)(address, coinType, [Resolver.LOCAL_BATCH]);
+      const answer = yield* answered(ens.read(reverse));
+      return Option.filter(
+        Option.map(answer, (primary) => primary.name),
+        (primary) => primary !== "" && Result.getOrUndefined(normalize(primary)) === primary,
+      );
+    });
+
+/** A text record of a name. None when the record is empty. */
+export const text =
+  (ens: Resolving) =>
+  (name: string, key: string): Lookup<string> =>
+    Effect.gen(function* () {
+      const answer = yield* record(ens, name, (node) => Fn.encodeInput(Resolver.text, node, key));
+      if (Option.isNone(answer)) return answer;
+      const value = yield* decoded(Resolver.text, answer.value);
+      return value === "" ? Option.none() : Option.some(value);
+    });
