@@ -61,7 +61,7 @@ Effect.runPromise(height);
 ### A chain known only when the program runs
 
 `Transport.on` takes a number, so the chain can come from a wallet, a route or a form. A
-chain the app has no node for fails with [`UnknownChain`](#unknownchain).
+chain the app has no node for fails with [`TransportUnknownChain`](#unknownchain).
 
 ```ts {7-10}
 import { Effect } from "effect";
@@ -72,7 +72,7 @@ import { Eth } from "@ethect/core/rpc";
 const heightOf = (chainId: number) =>
   Eth.blockNumber().pipe(
     Transport.on(chainId),
-    Effect.catchTag("UnknownChain", () => Effect.succeed(undefined)),
+    Effect.catchTag("TransportUnknownChain", () => Effect.succeed(undefined)),
   );
 // Effect<bigint | undefined, Method.Error, Transport.Chains>
 ```
@@ -163,18 +163,18 @@ that chain.
 
 [`Transport.On<Self>`](/reference/transport/#types): the effect or the stream it was given,
 which now needs `Transport.Chains` in place of `Transport`, and can fail with
-[`UnknownChain`](#unknownchain).
+[`TransportUnknownChain`](#unknownchain).
 
 | Given | Returns |
 | --- | --- |
-| `Effect<A, E, Transport \| R>` | `Effect<A, E \| UnknownChain, Transport.Chains \| R>` |
-| `Stream<A, E, Transport \| R>` | `Stream<A, E \| UnknownChain, Transport.Chains \| R>` |
+| `Effect<A, E, Transport \| R>` | `Effect<A, E \| Transport.UnknownChain, Transport.Chains \| R>` |
+| `Stream<A, E, Transport \| R>` | `Stream<A, E \| Transport.UnknownChain, Transport.Chains \| R>` |
 
 ### Parameters
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `chainId` | `number` | The id of the chain. It is a key given to `Transport.chains`: another one fails with [`UnknownChain`](#unknownchain). |
+| `chainId` | `number` | The id of the chain. It is a key given to `Transport.chains`: another one fails with [`TransportUnknownChain`](#unknownchain). |
 
 ## chainId
 
@@ -208,9 +208,14 @@ A chain the program has no node for, or a node that is not on the chain it was g
 
 | Property | Type | Holds |
 | --- | --- | --- |
-| `_tag` | `"UnknownChain"` | the tag `Effect.catchTag` matches |
+| `_tag` | `"TransportUnknownChain"` | the tag `Effect.catchTag` matches |
 | `chainId` | `number` | the chain that was asked for |
 | `message` | `string` | which of the two cases, with the chains involved |
+
+The class is its own Schema: it is written as
+`{ "_tag": "TransportUnknownChain", "chainId": 10, "message": "No transport was given for chain 10: …" }`
+and read back as a `Transport.UnknownChain`. `new` checks nothing: with fields of their types, it never throws. Its tag was `"UnknownChain"`
+in 0.1.0-alpha.0.
 
 | When | `message` |
 | --- | --- |
@@ -224,8 +229,8 @@ A chain the program has no node for, or a node that is not on the chain it was g
 - **Built once under concurrent use.** Fifty reads that start together on a chain share the
   one transport, so calls made together can still leave [as one batch](/rpc/guides/batching/).
 - **The node is asked which chain it is on, once.** The first use of a transport sends
-  `eth_chainId`. A node on another chain is refused with `UnknownChain`, on that use and on
-  every later one, before anything is read from it.
+  `eth_chainId`. A node on another chain is refused with `TransportUnknownChain`, on that use
+  and on every later one, before anything is read from it.
 - **A node that cannot be asked is not refused.** When that first `eth_chainId` fails, the
   transport is used unchecked: its calls fail by themselves while the node is away.
 - **What is inside sees its chain only.** Under `Transport.on`, the `Transport` and the
@@ -240,7 +245,7 @@ A chain the program has no node for, or a node that is not on the chain it was g
 
 | Error | From | When |
 | --- | --- | --- |
-| `UnknownChain` | `Transport.on` | no transport was given for the chain, or its node is on another chain |
+| `TransportUnknownChain` | `Transport.on` | no transport was given for the chain, or its node is on another chain |
 | `RpcError`, `TransportError` | `Transport.chainId` | a transport provided alone could not say its chain |
 
 Building the layer does not fail: a node that is away shows when it is used.
@@ -254,7 +259,7 @@ Only the `Transport` of the chain is asked.
     <Request to="program">the layer given for 8453 is built</Request>
     <Request to="node" method="eth_chainId" />
     <Case when="`0x2105`">kept</Case>
-    <Case when="anything else" fails="`UnknownChain`" />
+    <Case when="anything else" fails="`TransportUnknownChain`" />
   </Phase>
   <Phase when="`Transport.on(8453)`, every other time">
     <Request to="program">nothing is sent</Request>

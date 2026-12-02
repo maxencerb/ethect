@@ -240,7 +240,7 @@ const outcome = (
 
 describe("Signer.wallet: what the wallet answers a submission with", () => {
   const shared = [
-    [4001, "Rejected", undefined],
+    [4001, "SignerRejected", undefined],
     [4100, "SignerError Unauthorized", 4100],
     [4900, "SignerError Disconnected", 4900],
     [4901, "SignerError Disconnected", 4901],

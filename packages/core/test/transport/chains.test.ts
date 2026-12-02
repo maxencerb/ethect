@@ -113,7 +113,7 @@ describe("Transport.on", () => {
         const ofEffect = yield* Eth.blockNumber().pipe(Transport.on(10), Effect.flip);
         const ofStream = yield* Block.watch.pipe(Transport.on(10), Stream.runDrain, Effect.flip);
         for (const error of [ofEffect, ofStream]) {
-          assert.isTrue(error._tag === "UnknownChain" && error.chainId === 10);
+          assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 10);
           assert.strictEqual(
             error.message,
             "No transport was given for chain 10: Transport.chains has 1, 8453",
@@ -122,7 +122,7 @@ describe("Transport.on", () => {
         // and by its tag, as every failure
         const caught = yield* Eth.blockNumber().pipe(
           Transport.on(10),
-          Effect.catchTag("UnknownChain", (error) => Effect.succeed(error.chainId)),
+          Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.chainId)),
         );
         assert.strictEqual(caught, 10);
       }).pipe(Effect.provide(Chains));
@@ -135,12 +135,12 @@ describe("Transport.on", () => {
       const { life, layer } = transportOf(base);
       yield* Effect.gen(function* () {
         const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
-        assert.isTrue(error._tag === "UnknownChain" && error.chainId === 1);
+        assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 1);
         assert.strictEqual(error.message, "The transport given for chain 1 is on chain 8453");
         // nothing was read from the wrong chain, and it is not asked again
         assert.strictEqual(
           (yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip))._tag,
-          "UnknownChain",
+          "TransportUnknownChain",
         );
         assert.deepStrictEqual(base.calls, [["eth_chainId"]]);
         assert.strictEqual(life.built, 1);

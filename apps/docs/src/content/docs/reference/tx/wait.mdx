@@ -69,7 +69,7 @@ a transaction that is in no block yet.
 ### On the chain it was submitted on
 
 What a signer answered says its chain, and is waited for on a transport of that chain. On
-another one, the wait fails with `UnknownChain` and asks nothing: a node of another chain
+another one, the wait fails with `TransportUnknownChain` and asks nothing: a node of another chain
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
@@ -82,7 +82,7 @@ const resume = (pending: Tx.Pending) => Tx.wait(pending).pipe(Transport.on(pendi
 
 // With one transport: a pending of another chain is a failure to show, not a wait.
 const onThisChain = (pending: Tx.Pending) =>
-  Tx.wait(pending).pipe(Effect.catchTag("UnknownChain", (error) => Effect.succeed(error.message)));
+  Tx.wait(pending).pipe(Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)));
 ```
 
 ### How deep
@@ -377,7 +377,7 @@ mined.
   both, the wait fails with `TxDropped`. To give up sooner, use `Effect.timeout`.
 - **A transaction whose nonce is known is waited for until that nonce is used.**
 - **What a signer answered is waited for on its chain.** A `Tx.Transactions` or a `Tx.Handle`
-  whose `chainId` is not the transport's fails with `UnknownChain`, before anything is asked.
+  whose `chainId` is not the transport's fails with `TransportUnknownChain`, before anything is asked.
 - **A handle that is included and names no transaction is asked again.** A wallet may list the
   receipts of a batch a moment after it says the batch is in. With none named at three heads
   in a row, the wait fails with `SignerError` `"Unknown"`: there is no receipt to give. The
@@ -430,7 +430,7 @@ For transaction hashes, only the `Transport` is asked.
 <Requests>
   <Phase when="`Tx.wait(pending, { confirmations, errors })`: what a signer answered">
     <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
-    <Case when="another chain" fails="`UnknownChain`" />
+    <Case when="another chain" fails="`TransportUnknownChain`" />
   </Phase>
   <Phase when="first, before any head">
     <Request to="node" method="eth_getTransactionReceipt(hash)">one per transaction, together</Request>

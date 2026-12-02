@@ -372,7 +372,7 @@ export const deposit = (amount: bigint) =>
     return Option.fromUndefinedOr(deposited?.shares);
   }).pipe(
     // The user said no: not an error for us.
-    Effect.catchTag("Rejected", () => Effect.succeed(Option.none<bigint>())),
+    Effect.catchTag("SignerRejected", () => Effect.succeed(Option.none<bigint>())),
     // The vault's own error, typed.
     Effect.mapError((error) =>
       error._tag === "TxReverted" && error.reason._tag === "ERC4626ExceededMaxDeposit"
@@ -618,7 +618,7 @@ export const MultiChainApp = (cookie: string | undefined) =>
 // are for that chain: a wallet on another one is asked to switch first.
 export const depositOnBase = deposit(100n).pipe(Transport.on(8453));
 
-// Or the chain the wallet is on. One the app has no node for fails with `UnknownChain`.
+// Or the chain the wallet is on. One the app has no node for fails with `TransportUnknownChain`.
 export const onWalletChain = Effect.gen(function* () {
   const state = yield* Connection.get;
   if (state.status !== "connected") return Option.none<bigint>();
@@ -647,7 +647,7 @@ export const picker = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =
 // A click on a wallet: it prompts, and the state becomes `connected`.
 export const onPick = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
-    Effect.catchTag("Rejected", () => Connection.get), // the user closed the prompt
+    Effect.catchTag("SignerRejected", () => Connection.get), // the user closed the prompt
   );
 
 // On load: ask the remembered wallet for its accounts, without a prompt.

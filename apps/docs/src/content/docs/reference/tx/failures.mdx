@@ -14,7 +14,7 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.send(calls).pipe(
     Effect.map((receipts) => `Mined: ${receipts.length} receipts`),
     Effect.catchTags({
-      Rejected: () => Effect.succeed("You refused to sign"),
+      SignerRejected: () => Effect.succeed("You refused to sign"),
       TxReverted: (error) => Effect.succeed(`Reverted, after ${error.receipts.length} receipts`),
       TxDropped: (error) => Effect.succeed(`Replaced by ${error.replacedBy ?? "nothing known"}`),
       TxPartial: (error) => Effect.succeed(`Stopped at call ${error.failedAt}`),
@@ -30,16 +30,20 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | a transaction that will not be mined |
 | [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
-| [`Signer.Rejected`](/reference/signer/) | `"Rejected"` | `submit`, `send` | nothing: the user refused |
+| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | nothing: the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing from `plan` and `submit`. From a wait, [nobody could say](#after-a-failure) |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | nothing: a call did not encode |
-| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"UnknownChain"` | `wait` | not this wait's to say: what was submitted is on another chain |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"TransportUnknownChain"` | `wait` | not this wait's to say: what was submitted is on another chain |
 | [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | see below |
 | [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | see below |
 
 `Tx.Failure<E>` is what [`Tx.send`](/reference/tx/send/) fails with: all of them but
-`UnknownChain`, since a send waits on the transport it has just submitted on. `E` is the errors
-the calls declare.
+`TransportUnknownChain`, since a send waits on the transport it has just submitted on. `E` is
+the errors the calls declare.
+
+`Tx.Dropped` and `Tx.Unsupported` are their own Schemas, as `Signer.Rejected`, `AbiError` and
+`Transport.UnknownChain` are: declared in the failure of a command, each is written as its tag
+and its fields, and read back as an instance of its class. `new` checks nothing: with fields of their types, it never throws.
 
 A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
 signer has then given its nonce back, or sent the same bytes again for two minutes: see
@@ -157,6 +161,13 @@ A transaction left the mempool, another one took its nonce, or a wallet gave up 
 | `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce, when it was found |
 | `receipts` | `ReadonlyArray<Receipt>` | what was mined before it |
 | `message` | `string` | built from the two hashes |
+
+Its `receipts` are written as a node writes them: quantities in hex, addresses in EIP-55. Its
+`message` is not written: it is made from the hashes, on either side.
+
+```json
+{ "_tag": "TxDropped", "transaction": "0xabab…", "replacedBy": "0xcdcd…", "receipts": [] }
+```
 
 | When | `transaction` | `replacedBy` |
 | --- | --- | --- |

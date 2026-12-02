@@ -82,7 +82,7 @@ describe("types of Tx.send", () => {
       | Node
     >();
     expectTypeOf<Tx.Failure<never>["_tag"]>().toEqualTypeOf<
-      | "Rejected"
+      | "SignerRejected"
       | "TxReverted"
       | "TxDropped"
       | "TxUnsupported"
@@ -204,12 +204,12 @@ describe("types of Tx.wait", () => {
   });
 
   it("only what says its chain can be on another one: a hash, and a send, cannot", () => {
-    type Failed<T> = Extract<Of<T>["e"], { readonly _tag: "UnknownChain" }>;
+    type Failed<T> = Extract<Of<T>["e"], { readonly _tag: "TransportUnknownChain" }>;
     expectTypeOf<Failed<ReturnType<typeof Tx.wait<[]>>>>().toEqualTypeOf<Transport.UnknownChain>();
     expectTypeOf<Failed<typeof byHash>>().toEqualTypeOf<never>();
     // a send waits on the transport it has just submitted on
     expectTypeOf<
-      Extract<Tx.Failure<never>, { readonly _tag: "UnknownChain" }>
+      Extract<Tx.Failure<never>, { readonly _tag: "TransportUnknownChain" }>
     >().toEqualTypeOf<never>();
     expectTypeOf<Failed<ReturnType<typeof Tx.send<void, never>>>>().toEqualTypeOf<never>();
   });

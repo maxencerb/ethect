@@ -5,7 +5,8 @@
 import * as Abi from "@ethect/core/Abi";
 import * as Contract from "@ethect/core/Contract";
 import * as Fn from "@ethect/core/Fn";
-import { Effect } from "effect";
+import * as Revert from "@ethect/core/Revert";
+import { Effect, Schema } from "effect";
 
 export const Token = Contract.make({
   balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
@@ -27,3 +28,7 @@ const Paused = Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) }
 export const Pausable = Token.extend(Paused);
 export const pausable = <Fns, Evs, Errs>(contract: Contract.Contract<Fns, Evs, Errs>) =>
   contract.extend(Paused);
+// a revert that is none of the contract's errors, as a Schema of one's own
+export const Reverts = Schema.Union([Revert.Reason, Revert.Panic, Revert.Unknown]);
+export const orReverted = <const S extends Schema.Top>(schema: S) =>
+  Schema.Union([schema, Revert.Reason, Revert.Panic, Revert.Unknown]);

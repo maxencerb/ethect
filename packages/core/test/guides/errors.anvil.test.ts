@@ -39,7 +39,7 @@ const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
 // Every failure has a `_tag` and a `message`: one line turns what is left into text.
 const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   give(nft, to, tokenId).pipe(
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
   );
 
@@ -103,7 +103,7 @@ anvil("guides/errors", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("a user who refuses is `Rejected`, caught by its tag", () =>
+  it.effect("a user who refuses is `SignerRejected`, caught by its tag", () =>
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
       const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });

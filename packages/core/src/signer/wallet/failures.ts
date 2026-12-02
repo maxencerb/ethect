@@ -5,7 +5,7 @@
  *
  * | The wallet answers  | Failure                                          |
  * | ------------------- | ------------------------------------------------ |
- * | 4001                | `Rejected`                                       |
+ * | 4001                | `SignerRejected`                                 |
  * | 4100                | `SignerError` `"Unauthorized"`                   |
  * | 4900, 4901          | `SignerError` `"Disconnected"`                   |
  * | what cannot be read | `SignerError` `"Unknown"`, with the `CodecError` |
@@ -17,7 +17,7 @@
 import type { CodecError } from "../../errors/CodecError.ts";
 import type * as RpcError from "../../errors/RpcError.ts";
 import type * as Method from "../../rpc/Method.ts";
-import { Rejected, SignerError } from "../errors.ts";
+import { SignerRejected, SignerError } from "../errors.ts";
 
 /** What a wallet's error code means, as `RpcError.reason` names it. */
 export type Code = RpcError.Reason["_tag"];
@@ -60,10 +60,10 @@ export const failure =
       ...(error._tag === "TransportError" ? {} : { cause: error }),
     });
 
-/** The failure of a request the user answers: a no is `Rejected`. */
+/** The failure of a request the user answers: a no is `SignerRejected`. */
 export const refusal =
   (what: string) =>
-  (error: Method.Error): Rejected | SignerError =>
+  (error: Method.Error): SignerRejected | SignerError =>
     error._tag === "RpcError" && error.reason._tag === "UserRejectedRequest"
-      ? new Rejected({ message: `The user refused to ${what}` })
+      ? new SignerRejected({ message: `The user refused to ${what}` })
       : failure(what)(error);

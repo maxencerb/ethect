@@ -43,6 +43,20 @@ const balance = (token: Address.Address, owner: Address.Address) =>
 [`Err.decode`](/reference/err/decode/) reads revert data as one of these, when it is none of
 the errors you give it.
 
+## As a Schema
+
+Each class is its own Schema. Declared in the failure of a query or of a command, a revert is
+written as its tag and its fields, and read back as an instance of its class.
+
+| The error | Written as |
+| --- | --- |
+| `new Revert.Reason({ message: "paused" })` | `{ "_tag": "RevertReason", "message": "paused" }` |
+| `new Revert.Panic({ code: 0x11 })` | `{ "_tag": "RevertPanic", "code": 17 }` |
+| `new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef00" })` | `{ "_tag": "RevertUnknown", "selector": "0xdeadbeef", "data": "0xdeadbeef00" }` |
+
+The `message` of a panic and of an unknown revert is not written: it is made from the fields,
+on either side. `new` checks nothing: with fields of their types, it never throws.
+
 ## What is unknown
 
 A `Revert.Unknown` is not always a mystery. The data may be a custom error that the function

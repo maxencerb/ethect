@@ -231,7 +231,7 @@ every page of the reference lists its requests this way.
   <Phase when="a click, `Tx.submit`">
     <Request to="wallet" method="eth_chainId">which chain the wallet is on</Request>
     <Request to="wallet" method="eth_sendTransaction" gives="a hash">the prompt</Request>
-    <Case when="4001" fails="`Rejected`" />
+    <Case when="4001" fails="`SignerRejected`" />
   </Phase>
   <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">the new logs</Request>
   <Request to="program">nothing is sent: the hash is plain data</Request>

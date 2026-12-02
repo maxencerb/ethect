@@ -107,7 +107,9 @@ anvil("reference: Tx.send", (it) => {
       const { me, vault } = yield* addresses;
       const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
         Tx.send(Vault.at(vault).deposit(amount, me)).pipe(
-          Effect.catchTag("Rejected", () => Effect.succeed("You refused the transaction" as const)),
+          Effect.catchTag("SignerRejected", () =>
+            Effect.succeed("You refused the transaction" as const),
+          ),
           // the vault's own error: its fields are typed
           Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
             Effect.succeed(`The vault takes ${reason.max} more` as const),
@@ -301,7 +303,7 @@ anvil("reference: the failures of Tx", (it) => {
         Tx.send(calls).pipe(
           Effect.map((receipts) => `Mined: ${receipts.length} receipts`),
           Effect.catchTags({
-            Rejected: () => Effect.succeed("You refused to sign"),
+            SignerRejected: () => Effect.succeed("You refused to sign"),
             TxReverted: (error) =>
               Effect.succeed(`Reverted, after ${error.receipts.length} receipts`),
             TxDropped: (error) =>

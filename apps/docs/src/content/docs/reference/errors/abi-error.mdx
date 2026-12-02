@@ -18,6 +18,17 @@ import { AbiError } from "@ethect/core";
 | `_tag` | `"AbiError"` | the tag `Effect.catchTag` matches |
 | `message` | `string` | which value or which bytes, and why |
 
+## As a Schema
+
+`AbiError.AbiError` is its own Schema. Declared in the failure of a query or of a command, it is
+written as its tag and its message, and read back as an `AbiError.AbiError`.
+
+| The error | Written as |
+| --- | --- |
+| `new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" })` | `{ "_tag": "AbiError", "message": "uint8 takes 0 to 255, got 256" }` |
+
+`new` checks nothing: with fields of their types, it never throws.
+
 ## When it is raised
 
 | By | When |

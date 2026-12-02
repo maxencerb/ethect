@@ -25,7 +25,7 @@ import * as TokenCode from "../fixtures/contracts/Token.ts";
 const pay = (to: Address.Address) =>
   Tx.send(Call.make({ to, value: 1n })).pipe(
     Effect.as("paid" as const),
-    Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
 
 // A fresh anvil, and an HTTP transport that reaches it wherever it listens.

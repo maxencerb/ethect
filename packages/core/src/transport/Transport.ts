@@ -9,11 +9,11 @@
 import type { Duration, Effect, PubSub, Redacted, Schedule, Scope, Stream } from "effect";
 import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
-import type { Chains, UnknownChain } from "./chains.ts";
+import type { Chains, TransportUnknownChain } from "./chains.ts";
 import type { Transport } from "./service.ts";
 
 export { chainId } from "../internal/chainId.ts";
-export { Chains, chains, on, UnknownChain } from "./chains.ts";
+export { Chains, chains, on, TransportUnknownChain as UnknownChain } from "./chains.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
 export { ipc } from "./ipc.ts";
@@ -108,7 +108,7 @@ export interface PushConnection {
 /** An effect or a stream, on one of the chains. */
 export type On<Self> =
   Self extends Stream.Stream<infer A, infer E, infer R>
-    ? Stream.Stream<A, E | UnknownChain, Exclude<R, Transport> | Chains>
+    ? Stream.Stream<A, E | TransportUnknownChain, Exclude<R, Transport> | Chains>
     : Self extends Effect.Effect<infer A, infer E, infer R>
-      ? Effect.Effect<A, E | UnknownChain, Exclude<R, Transport> | Chains>
+      ? Effect.Effect<A, E | TransportUnknownChain, Exclude<R, Transport> | Chains>
       : never;

@@ -19,7 +19,7 @@ const ANVIL = 31337;
 const connect = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.map((state) => `Connected as ${state.accounts[0]}`),
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused the connection")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the connection")),
     Effect.catch((error) => Effect.succeed(error.message)), // every failure has a message
   );
 
@@ -126,7 +126,7 @@ anvil("guide: let the user pick a wallet", (it) => {
           if (Exit.isSuccess(exit)) show(exit.value); // otherwise another click took over
         });
 
-      // A refusal: `Rejected` in the Exit of a bare `connect`, a sentence from the page's.
+      // A refusal: `SignerRejected` in the Exit of a bare `connect`, a sentence from the page's.
       const exit = yield* click(Connection.connect(refusing.wallet));
       assert.isTrue(Exit.isFailure(exit));
       assert.strictEqual(Exit.isFailure(exit) && Cause.squash(exit.cause), exit.pipe(failure));

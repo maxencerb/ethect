@@ -1,8 +1,8 @@
-import { Data, Predicate } from "effect";
+import { Data, Predicate, Schema } from "effect";
 import type * as Revert from "../contract/Revert.ts";
 import type { RpcError } from "../errors/RpcError.ts";
-import type * as Hash from "../primitives/Hash.ts";
-import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import * as Hash from "../primitives/Hash.ts";
+import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Transactions } from "./Tx.ts";
 
 /** What a revert is called in a sentence: its own message when it has one, its tag otherwise. */
@@ -33,13 +33,28 @@ export class TxReverted<out E> extends Data.TaggedError("TxReverted")<{
   }
 }
 
-/** A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. */
-export class TxDropped extends Data.TaggedError("TxDropped")<{
-  readonly transaction?: Hash.Hash;
-  readonly replacedBy?: Hash.Hash;
+/**
+ * A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch.
+ * The class is its Schema: the receipts are written as a node writes them.
+ */
+export class TxDropped extends Schema.TaggedError<TxDropped>()("TxDropped", {
+  transaction: Schema.optionalKey(Hash.schema),
+  replacedBy: Schema.optionalKey(Hash.schema),
   /** What was mined before it. */
-  readonly receipts: ReadonlyArray<Receipt.Receipt>;
-}> {
+  receipts: Schema.Array(Receipt.schema),
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: {
+      readonly transaction?: Hash.Hash;
+      readonly replacedBy?: Hash.Hash;
+      readonly receipts: ReadonlyArray<Receipt.Receipt>;
+    },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+
   override get message(): string {
     if (this.transaction === undefined) return "The wallet gave up on the batch";
     return this.replacedBy === undefined
@@ -57,11 +72,35 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDropped =>
   Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
 
-/** The signer cannot do what was asked. */
-export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
-  readonly reason: "atomic" | "upgradeRejected" | "capability" | "gas" | "signing" | "simulation";
-  readonly message: string;
-}> {}
+/** The signer cannot do what was asked. The class is its Schema. */
+export class TxUnsupported extends Schema.TaggedError<TxUnsupported>()("TxUnsupported", {
+  reason: Schema.Literals([
+    "atomic",
+    "upgradeRejected",
+    "capability",
+    "gas",
+    "signing",
+    "simulation",
+  ]),
+  message: Schema.String,
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: {
+      readonly reason:
+        | "atomic"
+        | "upgradeRejected"
+        | "capability"
+        | "gas"
+        | "signing"
+        | "simulation";
+      readonly message: string;
+    },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+}
 
 /** Some of the calls went out before one was refused. */
 export class TxPartial extends Data.TaggedError("TxPartial")<{

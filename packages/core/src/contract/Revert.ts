@@ -3,15 +3,20 @@
  * declares: a message, a panic, or data nothing reads.
  *
  * Each tag is the module's name, then the export's: `Revert.Unknown` is
- * `"RevertUnknown"`.
+ * `"RevertUnknown"`. Each class is its Schema.
  */
-import { Data } from "effect";
-import type * as Hex from "../primitives/Hex.ts";
+import { Schema } from "effect";
+import * as Hex from "../primitives/Hex.ts";
 
 /** `Error(string)`: a `require` or `revert` with a message. */
-class RevertReason extends Data.TaggedError("RevertReason")<{
-  readonly message: string;
-}> {}
+class RevertReason extends Schema.TaggedError<RevertReason>()("RevertReason", {
+  message: Schema.String,
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(fields: { readonly message: string }, options?: Schema.MakeOptions) {
+    super(fields, { ...options, disableChecks: true });
+  }
+}
 
 /** What each panic code means, as Solidity defines them. */
 const panics: { readonly [code: number]: string } = {
@@ -28,9 +33,14 @@ const panics: { readonly [code: number]: string } = {
 };
 
 /** `Panic(uint256)`: an assertion, an overflow, a division by zero. */
-class RevertPanic extends Data.TaggedError("RevertPanic")<{
-  readonly code: number;
-}> {
+class RevertPanic extends Schema.TaggedError<RevertPanic>()("RevertPanic", {
+  code: Schema.Number,
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(fields: { readonly code: number }, options?: Schema.MakeOptions) {
+    super(fields, { ...options, disableChecks: true });
+  }
+
   override get message(): string {
     const code = `0x${this.code.toString(16).padStart(2, "0")}`;
     return `Panic ${code}: ${panics[this.code] ?? "a code Solidity does not define"}`;
@@ -38,11 +48,19 @@ class RevertPanic extends Data.TaggedError("RevertPanic")<{
 }
 
 /** Revert data no declared error matches. */
-class RevertUnknown extends Data.TaggedError("RevertUnknown")<{
+class RevertUnknown extends Schema.TaggedError<RevertUnknown>()("RevertUnknown", {
   /** The first four bytes of the data, or `"0x"` when there are fewer. */
-  readonly selector: Hex.Hex;
-  readonly data: Hex.Hex;
-}> {
+  selector: Hex.schema,
+  data: Hex.schema,
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: { readonly selector: Hex.Hex; readonly data: Hex.Hex },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+
   override get message(): string {
     return this.data === "0x"
       ? "Reverted without data"

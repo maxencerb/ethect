@@ -93,6 +93,13 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(constant, `"0x0000000000000000000000000000000000000000"`);
     assert.notInclude(constant, "effect");
     assert.notInclude(constant, "Schema");
+    // So in the package: `Tx.isOutcome` is defined beside the error classes of `Tx`
+    const outcome = await bundled(
+      `import { Tx } from ${entry("index")}; console.log(Tx.isOutcome);`,
+    );
+    assert.include(outcome, "isOutcome");
+    assert.notInclude(outcome, "Schema");
+    assert.notInclude(outcome, "class");
     // Used, the class ships whole, and it is still a class whose base is its Schema.
     const using = `import { Schema } from "effect";
       import { ProbeError } from "probe";

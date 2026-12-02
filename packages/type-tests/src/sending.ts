@@ -88,7 +88,7 @@ expectType<
 
 // the vault's own error, typed, out of the failure of the whole send
 export const handled = several.pipe(
-  Effect.catchTag("Rejected", () => Effect.succeed([])),
+  Effect.catchTag("SignerRejected", () => Effect.succeed([])),
   Effect.catchTag("TxReverted", (error) => {
     expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
     expectType<Same<typeof error.call, number | undefined>>();
@@ -98,7 +98,7 @@ export const handled = several.pipe(
   }),
 );
 type Left = Effect.Error<typeof handled>;
-expectType<Same<Extract<Left, { readonly _tag: "Rejected" | "TxReverted" }>, never>>();
+expectType<Same<Extract<Left, { readonly _tag: "SignerRejected" | "TxReverted" }>, never>>();
 expectType<Same<Extract<Left, { readonly _tag: "TxDropped" }>, Tx.Dropped>>();
 
 export const options = Tx.send(calls, {
@@ -135,7 +135,9 @@ expectType<Same<Effect.Success<typeof flow>, Array<Receipt.Receipt>>>();
 // by hand, the wait compares the chain of what it is given with the transport's: a send does not
 expectType<Same<Effect.Error<typeof flow>, Tx.Failure<Declared> | Transport.UnknownChain>>();
 expectType<Same<Effect.Services<typeof flow>, Env>>();
-expectType<Same<Extract<Tx.Failure<Declared>, { readonly _tag: "UnknownChain" }>, never>>();
+expectType<
+  Same<Extract<Tx.Failure<Declared>, { readonly _tag: "TransportUnknownChain" }>, never>
+>();
 
 // a plan signs nothing: it fails with what a signer and a node can say, and no more
 expectType<
@@ -185,7 +187,9 @@ expectType<
   >
 >();
 // a hash says no chain: its wait has no such failure
-expectType<Same<Extract<Effect.Error<typeof byHash>, { readonly _tag: "UnknownChain" }>, never>>();
+expectType<
+  Same<Extract<Effect.Error<typeof byHash>, { readonly _tag: "TransportUnknownChain" }>, never>
+>();
 
 // what was stored comes back as plain data: written as text, and read as a pending or none
 export const written: string = Tx.toJson(transactions);

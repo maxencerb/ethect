@@ -17,7 +17,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
-import type { Rejected, SignerError } from "../signer/errors.ts";
+import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Signer } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
@@ -75,7 +75,7 @@ export const submit: <
   options?: SubmitOptions,
 ) => Effect.Effect<
   Pending,
-  | Rejected
+  | SignerRejected
   | TxUnsupported
   | TxPartial
   // the errors a step holds, or those the calls declare

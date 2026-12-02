@@ -36,7 +36,7 @@ const pay = (to: Address.Address, value: bigint) =>
     return pending;
   }).pipe(
     // the user said no: nothing was sent
-    Effect.catchTag("Rejected", () => Effect.succeed(undefined)),
+    Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
   );
 
 const together = (calls: ReadonlyArray<Call.Encoded>, id?: string) =>

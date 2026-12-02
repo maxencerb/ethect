@@ -100,7 +100,7 @@ anvil("Signer.wallet: one call", (it) => {
     }),
   );
 
-  it.effect("is Rejected when the user refuses, and nothing was sent", () =>
+  it.effect("is SignerRejected when the user refuses, and nothing was sent", () =>
     Effect.gen(function* () {
       const refusing = user("eth_sendTransaction");
       const wallet = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
@@ -114,7 +114,7 @@ anvil("Signer.wallet: one call", (it) => {
           chainId: ANVIL,
         }),
       );
-      assert.strictEqual(error._tag, "Rejected");
+      assert.strictEqual(error._tag, "SignerRejected");
       assert.deepStrictEqual(refusing.prompts, ["eth_sendTransaction"]);
       assert.strictEqual((yield* Txpool.status()).pending, 0);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
@@ -421,7 +421,7 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
     }),
   );
 
-  it.effect("fails with Rejected when the user refuses to switch", () =>
+  it.effect("fails with SignerRejected when the user refuses to switch", () =>
     Effect.gen(function* () {
       const refusing = user("wallet_switchEthereumChain");
       const wallet = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
@@ -429,7 +429,7 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
       yield* wallet.setChain(1);
       yield* Chain.automine(false);
       const error = yield* Effect.flip(signer.submit(transfer));
-      assert.strictEqual(error._tag, "Rejected");
+      assert.strictEqual(error._tag, "SignerRejected");
       assert.deepStrictEqual(refusing.prompts, ["wallet_switchEthereumChain"]);
       assert.strictEqual((yield* Txpool.status()).pending, 0);
     }),
@@ -493,7 +493,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
         approve: user("personal_sign").approve,
       });
       const error = yield* Effect.flip((yield* over(refusing.provider)).signMessage(alice, raw));
-      assert.strictEqual(error._tag, "Rejected");
+      assert.strictEqual(error._tag, "SignerRejected");
     }),
   );
 

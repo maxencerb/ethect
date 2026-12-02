@@ -3,7 +3,7 @@
  * watched only when the answer says it is not over.
  *
  * ```text
- * what a signer answered   is on a chain: on a transport of another one → UnknownChain
+ * what a signer answered   is on a chain: on a transport of another one → TransportUnknownChain
  * transaction hashes    the node: the receipts first, then the heads of Block.watch for what
  *                       is in no block yet, or not deep enough                  wait/follow.ts
  * a handle              the signer: Signer.status(handle) first, then at every head while it
@@ -31,7 +31,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Signer } from "../signer/service.ts";
-import { UnknownChain } from "../transport/chains.ts";
+import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
@@ -169,7 +169,7 @@ const onItsChain = ({ chainId }: Pending) =>
     actual === chainId
       ? Effect.void
       : Effect.fail(
-          new UnknownChain({
+          new TransportUnknownChain({
             chainId,
             message: `What was submitted is on chain ${chainId}, and the transport in context is on chain ${actual}: wait for it under Transport.on(${chainId}), or with the transport of that chain`,
           }),
@@ -191,7 +191,7 @@ export const wait: {
     options?: WaitOptions<Errors>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    TxReverted<InstanceType<Errors[number]>> | TxDropped | UnknownChain | Transport.Error,
+    TxReverted<InstanceType<Errors[number]>> | TxDropped | TransportUnknownChain | Transport.Error,
     Transport.Transport
   >;
   <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
@@ -201,7 +201,7 @@ export const wait: {
     ReadonlyArray<Receipt.Receipt>,
     | TxReverted<InstanceType<Errors[number]>>
     | TxDropped
-    | UnknownChain
+    | TransportUnknownChain
     | SignerError
     | Transport.Error,
     Signer | Transport.Transport

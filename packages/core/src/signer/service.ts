@@ -11,7 +11,7 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type * as Transport from "../transport/service.ts";
 import type { TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import type { Rejected, SignerError } from "./errors.ts";
+import type { SignerRejected, SignerError } from "./errors.ts";
 import type * as Estimate from "./Estimate.ts";
 import type { Capabilities, Signed, TypedData } from "./Signer.ts";
 
@@ -38,7 +38,12 @@ export class Signer extends Context.Service<
       readonly transaction?: Tx.Fields | ReadonlyArray<Tx.Fields>;
     }) => Effect.Effect<
       Tx.Pending,
-      Rejected | TxUnsupported | TxPartial | Estimate.Reverted | SignerError | Transport.Error,
+      | SignerRejected
+      | TxUnsupported
+      | TxPartial
+      | Estimate.Reverted
+      | SignerError
+      | Transport.Error,
       Transport.Transport
     >;
     /** Where a handle this signer gave stands. */
@@ -48,18 +53,18 @@ export class Signer extends Context.Service<
     readonly signMessage: (
       account: Address.Address,
       message: Hex.Hex,
-    ) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
+    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
     readonly signTypedData: (
       account: Address.Address,
       data: TypedData,
-    ) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
+    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
     readonly signTransaction: (
       account: Address.Address,
       call: Call.Encoded,
       fields: Tx.Fields,
     ) => Effect.Effect<
       Signed,
-      Rejected | TxUnsupported | SignerError | Transport.Error,
+      SignerRejected | TxUnsupported | SignerError | Transport.Error,
       Transport.Transport
     >;
   }

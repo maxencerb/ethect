@@ -17,7 +17,7 @@ import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
-import type { Rejected, SignerError } from "../signer/errors.ts";
+import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
@@ -209,7 +209,7 @@ export const pendingSchema: pendingSchema = pending;
 
 /** Everything sending can fail with. `E` is the errors the calls declare. */
 export type Failure<E> =
-  | Rejected
+  | SignerRejected
   | TxReverted<E>
   | TxDropped
   | TxUnsupported

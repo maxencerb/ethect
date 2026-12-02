@@ -53,7 +53,7 @@ describe("types of blocks and chains", () => {
   it("a transport that can fail to be built is not one of the chains", () => {
     // never called: the layer is a type and nothing else
     const refused = () =>
-      // @ts-expect-error `Transport.on` fails with `UnknownChain` and nothing else
+      // @ts-expect-error `Transport.on` fails with `TransportUnknownChain` and nothing else
       Transport.chains({ 1: failing });
     expectTypeOf(refused).toBeFunction();
   });

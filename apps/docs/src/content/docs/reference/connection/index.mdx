@@ -24,7 +24,7 @@ const program = Effect.gen(function* () {
   // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 1 }
 }).pipe(
   // the user closed the prompt: the state is as it was
-  Effect.catchTag("Rejected", () => Connection.get),
+  Effect.catchTag("SignerRejected", () => Connection.get),
 );
 
 const state = await program.pipe(Effect.provide(App), Effect.runPromise);

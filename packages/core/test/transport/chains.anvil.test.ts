@@ -32,7 +32,7 @@ anvil("Transport.chains", (it) => {
   it.effect("refuses a node given for a chain it is not on", () =>
     Effect.gen(function* () {
       const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
-      assert.strictEqual(error._tag, "UnknownChain");
+      assert.strictEqual(error._tag, "TransportUnknownChain");
       assert.strictEqual(error.message, "The transport given for chain 1 is on chain 31337");
     }).pipe(Effect.provide(Chains)),
   );

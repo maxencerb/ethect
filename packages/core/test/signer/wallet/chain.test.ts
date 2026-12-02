@@ -141,7 +141,7 @@ describe('Signer.wallet: a wallet on another chain, with "switch"', () => {
     }).pipe(node()),
   );
 
-  it.effect("fails with Rejected when the user refuses to switch", () =>
+  it.effect("fails with SignerRejected when the user refuses to switch", () =>
     Effect.gen(function* () {
       const provider = wallet({
         eth_chainId: gives("0x1"),
@@ -150,7 +150,7 @@ describe('Signer.wallet: a wallet on another chain, with "switch"', () => {
       });
       const signer = yield* over(provider);
       const error = yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }));
-      assert.strictEqual(error._tag, "Rejected");
+      assert.strictEqual(error._tag, "SignerRejected");
       assert.strictEqual(error.message, "The user refused to switch to chain 10");
       assert.notInclude(asked(provider), "eth_sendTransaction");
     }).pipe(node()),

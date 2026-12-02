@@ -228,7 +228,7 @@ live(
       Eth.blockNumber().pipe(
         Transport.on(chainId),
         Effect.map((height) => `block ${height}`),
-        Effect.catchTag("UnknownChain", (error) => Effect.succeed(error.message)),
+        Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)),
       );
     assert.match(yield* heightOf(8453).pipe(Effect.provide(Chains)), /^block \d+$/);
     assert.strictEqual(
@@ -294,7 +294,7 @@ live(
     const wrong: Array<string> = [];
     const Wrong = Transport.chains({ 8453: counted(urls.mainnet, wrong) });
     const error = yield* balance.pipe(Transport.on(8453), Effect.provide(Wrong), Effect.flip);
-    assert.strictEqual(error._tag, "UnknownChain");
+    assert.strictEqual(error._tag, "TransportUnknownChain");
     assert.strictEqual(error.message, "The transport given for chain 8453 is on chain 1");
     assert.deepStrictEqual(wrong, ["eth_chainId"]);
   }),

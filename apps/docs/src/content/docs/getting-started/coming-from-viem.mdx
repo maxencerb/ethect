@@ -224,7 +224,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | viem | ethect |
 | --- | --- |
 | `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields. `TxReverted` with a `reason` in a send |
-| `UserRejectedRequestError` | [`Rejected`](/reference/signer/) |
+| `UserRejectedRequestError` | [`SignerRejected`](/reference/signer/) |
 | `RpcRequestError`, and a class per code | [`RpcError`](/reference/errors/rpc-error/), with a `reason` per code |
 | `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
 | `BlockNotFoundError`, `TransactionNotFoundError` | not an error: `null` |

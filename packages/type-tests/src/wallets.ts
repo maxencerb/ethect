@@ -84,7 +84,7 @@ Connection.layer({ initial: '{"v":1}' });
 // A click on a wallet. A refusal is a value, and so is every other failure.
 export const picked = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
-    Effect.catchTag("Rejected", () => Connection.get),
+    Effect.catchTag("SignerRejected", () => Connection.get),
     Effect.catchTag("SignerError", (error) => Effect.succeed(error.reason)),
   );
 expectType<

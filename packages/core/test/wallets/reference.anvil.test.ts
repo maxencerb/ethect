@@ -67,7 +67,7 @@ const program = Effect.gen(function* () {
   // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 1 }
 }).pipe(
   // the user closed the prompt: the state is as it was
-  Effect.catchTag("Rejected", () => Connection.get),
+  Effect.catchTag("SignerRejected", () => Connection.get),
 );
 
 const onPick = (wallet: Wallets.Wallet) =>
@@ -77,7 +77,7 @@ const onPick = (wallet: Wallets.Wallet) =>
     return `Connected as ${state.accounts[0]}`;
   }).pipe(
     // the user closed the prompt: the state is as it was
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused the connection")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the connection")),
     // anything else: every failure has a message
     Effect.catchTag("SignerError", (error) => Effect.succeed(error.message)),
   );
@@ -146,7 +146,7 @@ const toBase = Effect.gen(function* () {
   return yield* Connection.get;
   // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 8453 }
 }).pipe(
-  Effect.catchTag("Rejected", () => Connection.get), // the user refused: the state is as it was
+  Effect.catchTag("SignerRejected", () => Connection.get), // the user refused: the state is as it was
 );
 
 // --- reference/signer/connected --------------------------------------------------------
@@ -162,11 +162,11 @@ const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
       chainId: yield* Transport.chainId, // the chain of your node
     });
     // { _tag: "Transactions", hashes: [hash], from, chainId }
-  }).pipe(Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)));
+  }).pipe(Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)));
 
 // Signed by the active account of the connected wallet, whichever wallet it is.
 const signIn = Signer.signMessage("Sign in to Example").pipe(
-  Effect.catchTag("Rejected", () => Effect.succeed(undefined)), // the user said no
+  Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)), // the user said no
   // no wallet is connected: show the picker
   Effect.catchIf(
     (error) => error.reason === "Disconnected",

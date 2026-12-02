@@ -234,7 +234,7 @@ describe("Signer.fromSign and Signer.make", () => {
         yield* Effect.promise(() => bob.viem.signMessage({ message: "yes" })),
       );
       const refused = yield* Effect.flip(Signer.signMessage("no").pipe(Effect.provide(Device)));
-      assert.strictEqual(refused._tag, "Rejected");
+      assert.strictEqual(refused._tag, "SignerRejected");
       // the account is given the bytes of the message, not a digest
       assert.deepStrictEqual(asked, [Hex.fromUtf8("yes"), Hex.fromUtf8("no")]);
     }),

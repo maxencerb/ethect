@@ -37,7 +37,7 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
   deposit(usdc, vault, amount).pipe(
     Effect.map((hashes) => `Deposited in ${hashes.length} transactions`),
     // The user said no in the wallet. Nothing was sent.
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     // The vault reverted with its own error: typed, with its fields.
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
       Effect.succeed(`The vault takes ${reason.max} more`),
@@ -120,7 +120,7 @@ anvil("guides/transactions", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("a user who refuses is `Rejected`: nothing was sent", () =>
+  it.effect("a user who refuses is `SignerRejected`: nothing was sent", () =>
     Effect.gen(function* () {
       const { alice, usdc, vault } = yield* addresses;
       const before = yield* Eth.getTransactionCount(alice, "pending");

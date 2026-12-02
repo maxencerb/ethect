@@ -43,7 +43,7 @@ const failures = [
   ],
   [
     new Signer.Rejected({ message: "The user refused to sign" }),
-    "Rejected",
+    "SignerRejected",
     "The user refused to sign",
   ],
   [
@@ -89,7 +89,7 @@ const failures = [
   ],
   [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
-    "UnknownChain",
+    "TransportUnknownChain",
     "No transport was given for chain 10",
   ],
 ] as const;
@@ -115,7 +115,7 @@ describe("failures", () => {
       const sending: Effect.Effect<number, Tx.Failure<never>> = Effect.fail(reverted);
       const handled = sending.pipe(
         Effect.catchTag("TxReverted", (error) => Effect.succeed(error.reason._tag)),
-        Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)),
+        Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
       );
       expectTypeOf(handled).toEqualTypeOf<
         Effect.Effect<

@@ -49,7 +49,7 @@ export const anatomy = [
     key: "e",
     type: "Failure<E>",
     term: "How it can fail",
-    detail: "Rejected, TxReverted with the contract's own error, TxDropped: each by its tag.",
+    detail: "SignerRejected, TxReverted with the contract's own error, TxDropped: each by its tag.",
   },
   {
     key: "r",
@@ -176,7 +176,7 @@ export const runs: ReadonlyArray<Run> = [
     description:
       "The wallet says no. The failure has a tag, and catching it takes it out of the type.",
     code: `Tx.send(vault.deposit(amount, ME)).pipe(
-  Effect.catchTag("Rejected", () =>
+  Effect.catchTag("SignerRejected", () =>
     Effect.succeed("You refused to sign")),
 );`,
     total: 2000,
@@ -185,7 +185,7 @@ export const runs: ReadonlyArray<Run> = [
         who: "wallet",
         what: "prompt",
         segments: [{ t0: 0, t1: 1400, kind: "wallet", text: "waiting for you", end: "fail" }],
-        out: { at: 1400, text: "✕ Rejected", tone: "fail" },
+        out: { at: 1400, text: "✕ SignerRejected", tone: "fail" },
       },
       { who: "node", what: "send", segments: [], out: { at: 1400, text: "— not sent" } },
       {
