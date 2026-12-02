@@ -220,9 +220,11 @@ describe("Signer.wallet: capabilities", () => {
         }
         assert.strictEqual((yield* capabilities).atomic, "supported");
         assert.strictEqual(asked(provider).length, 4);
-        assert.strictEqual(logs.length, 3);
-        assert.include(logs[0], "level=DEBUG");
-        assert.include(logs[0], "account 0xa1a1 does not exist. Planned with no capability");
+        // The wallet's transport logs each request as well: the plan's lines are these.
+        const planned = logs.filter((line) => line.includes("Planned with no capability"));
+        assert.strictEqual(planned.length, 3);
+        assert.include(planned[0], "level=DEBUG");
+        assert.include(planned[0], "account 0xa1a1 does not exist. Planned with no capability");
       }),
   );
 
