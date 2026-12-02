@@ -1,0 +1,30 @@
+# Each profile of `TestWallet` (`packages/core/src/testing/profiles.ts`) cites the files of a
+# wallet its behaviour was read in, at the commit of a release. Once a week, each file is fetched
+# again at the wallet's latest release: a file that differs fails the run, and its summary says
+# which, and whether the lines cited are still there.
+#
+# Never on a pull request: what it reads is the wallets' repositories, not this one.
+name: Wallet drift
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Wallet profiles against the latest releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Fetch each cited file at the latest release, and compare
+        run: node packages/core/scripts/wallet-drift.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

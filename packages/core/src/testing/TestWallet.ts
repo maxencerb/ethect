@@ -1,8 +1,10 @@
 /**
  * A wallet a test controls, over a node: what it answers, which account and
- * chain it is on. An EIP-1193 provider that behaves as a browser wallet does.
+ * chain it is on. An EIP-1193 provider that behaves as a browser wallet does:
+ * as EIP-5792 writes it, or as one real wallet answers, read in its source
+ * (`like`, one of `profiles`).
  */
-import { Effect, Result, type Scope } from "effect";
+import { Deferred, Effect, Result, type Scope } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -15,6 +17,27 @@ import type { Params } from "../transport/jsonRpc.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
 import * as Batch from "./batch.ts";
 import * as MockProvider from "./MockProvider.ts";
+import * as Quirks from "./quirks.ts";
+
+export { profiles } from "./profiles.ts";
+
+/**
+ * A wallet as it really answers, where that differs from EIP-5792: read in its
+ * source at one release. Each of `profiles` is one.
+ */
+export interface Profile {
+  /** The wallet. */
+  readonly _tag: "Ambire" | "MetaMask" | "Rainbow" | "Rabby";
+  /** The release its source was read at. */
+  readonly release: string;
+  /** The files it was read in: links to their lines, at the commit of that release. */
+  readonly sources: ReadonlyArray<string>;
+  /**
+   * MetaMask: the chains of its signed EIP-7702 list, the only ones where it runs several calls
+   * as one. A chain of a test is on none: `[]` in `profiles.metamask`.
+   */
+  readonly eip7702?: ReadonlyArray<number>;
+}
 
 /** What the wallet holds, and what its user answers. */
 export interface Options {
@@ -26,6 +49,13 @@ export interface Options {
   readonly approve?: (request: { readonly method: string; readonly params?: unknown }) => boolean;
   /** The chains the wallet knows. Switching to another answers 4902. */
   readonly chains?: ReadonlyArray<number>;
+  /** Answers as that wallet does, where it differs from EIP-5792. Default: as EIP-5792 says. */
+  readonly like?: Profile;
+  /**
+   * Methods it takes and does not answer until `unlock`: a locked wallet waiting for its
+   * password, which nobody types.
+   */
+  readonly silent?: ReadonlyArray<string>;
 }
 
 /** A wallet a test controls: what it answers, which account and chain it is on. */
@@ -42,6 +72,11 @@ export interface TestWallet {
   readonly setAccounts: (accounts: ReadonlyArray<Address.Address>) => Effect.Effect<void>;
   readonly setChain: (chainId: number) => Effect.Effect<void>;
   readonly disconnect: Effect.Effect<void>;
+  /**
+   * Answers the requests it kept silent, and every request from then on: its user typed the
+   * password. Done once those requests are answered.
+   */
+  readonly unlock: Effect.Effect<void>;
 }
 
 type Failure = MockProvider.Failure;
@@ -257,23 +292,55 @@ export const make = (
       ...["eth_subscribe", "eth_unsubscribe"].map(absent(4200)),
     ];
 
+    /** What the first of `among` for the method answers, or the node when none is. */
+    const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
+      among.find((handler) => handler.method === method)?.respond(params) ??
+      node(transport.request(method, params as Params));
+
+    // What the wallet of `like` answers in its own way, before the rest.
+    const own =
+      options.like === undefined
+        ? []
+        : Quirks.of(options.like, {
+            atomic,
+            accounts: () => accounts,
+            chain,
+            known,
+            statusOf,
+            standing: (hash) => node(Batch.standing(hash)),
+            standard: (method, params) => respond(handlers, method, params),
+          });
+
     /** The answer to a request: the wallet's own, or the node's for what the wallet leaves to it. */
     const answer = ({ method, params = [] }: (typeof log)[number]) => {
       if (!connected) return Effect.fail(disconnected);
-      const handler = handlers.find((handler) => handler.method === method);
       // Before anything else: an account whose batch is mined has its own code back.
       return Effect.andThen(
         Effect.mapError(batches.settle, toWire),
-        handler?.respond(params) ?? node(transport.request(method, params as Params)),
+        Effect.suspend(() => respond([...own, ...handlers], method, params)),
       );
     };
+
+    // Silent: the requests for those methods wait for `unlock`, and are answered then.
+    const silent = new Set(options.silent);
+    const unlocked = yield* Deferred.make<void>();
+    const held: Array<Promise<unknown>> = [];
+    const waiting = (request: (typeof log)[number]) =>
+      silent.has(request.method) && !Deferred.isDoneUnsafe(unlocked)
+        ? Effect.andThen(
+            Deferred.await(unlocked),
+            Effect.suspend(() => answer(request)),
+          )
+        : answer(request);
 
     const provider: Eip1193.Provider = {
       on: (event, listener) => events.on(event, listener),
       removeListener: (event, listener) => events.removeListener(event, listener),
       request: (request) => {
         log.push(request);
-        return Effect.runPromise(Effect.result(answer(request))).then((result) =>
+        const answered = Effect.runPromise(Effect.result(waiting(request)));
+        if (silent.has(request.method)) held.push(answered);
+        return answered.then((result) =>
           Result.isSuccess(result) ? result.success : Promise.reject(result.failure),
         );
       },
@@ -299,5 +366,9 @@ export const make = (
         connected = false;
         events.emit("disconnect", disconnected);
       }),
+      unlock: Effect.andThen(
+        Deferred.succeed(unlocked, undefined),
+        Effect.promise(() => Promise.all(held)),
+      ),
     };
   });
