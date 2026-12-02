@@ -132,7 +132,10 @@ describe('Signer.wallet: a wallet on another chain, with "switch"', () => {
       const signer = yield* over(provider);
       const error = yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }));
       assert.strictEqual(tagged(error), "SignerError UnknownChain");
-      assert.strictEqual(error._tag === "SignerError" && error.cause?.code, 4902);
+      assert.strictEqual(
+        error._tag === "SignerError" && error.cause?._tag === "RpcError" && error.cause.code,
+        4902,
+      );
       assert.include(error.message, "The wallet does not know chain 10");
       assert.notInclude(asked(provider), "eth_sendTransaction");
     }).pipe(node()),

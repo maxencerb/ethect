@@ -63,6 +63,37 @@ export const deaf = (provider: Eip1193.Provider): Eip1193.Provider => ({
   removeListener: () => {},
 });
 
+/**
+ * What Ambire answers `wallet_getCallsStatus` with (v7.0.2, read in its source): a bare status
+ * while the batch is pending. Once it is in a block, an `id` that is an object, no `chainId`, a
+ * block number as a JSON number, a zero-padded `gasUsed` and no logs. Its provider is in the
+ * page, and passes on the `undefined` of `bundler`.
+ */
+export const ambire = {
+  pending: { status: 100 },
+  included: (receipt: {
+    readonly transactionHash: Hex.Hex;
+    readonly blockHash: Hex.Hex;
+    readonly blockNumber: number;
+  }) => ({
+    version: "2.0.0",
+    atomic: true,
+    status: 200,
+    id: { type: "Transaction", identifier: receipt.transactionHash, bundler: undefined },
+    receipts: [
+      {
+        blockNumber: receipt.blockNumber,
+        chainId: "0x2105",
+        gasUsed: "0x04ba11",
+        status: "0x1",
+        logs: [],
+        blockHash: receipt.blockHash,
+        transactionHash: receipt.transactionHash,
+      },
+    ],
+  }),
+};
+
 /** A failure by its tag, and by its reason when that is a word: `SignerError Unknown`. */
 export const tagged = (error: { readonly _tag: string; readonly reason?: unknown }): string =>
   typeof error.reason === "string" ? `${error._tag} ${error.reason}` : error._tag;

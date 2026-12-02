@@ -145,7 +145,7 @@ for now: a wallet that loads an SDK does it at this point.
 | `Rejected` | | `4001`: the user refused to connect |
 | `SignerError` | `"Unauthorized"` | the wallet gave no account, or answered `4100` |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
-| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC |
+| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and one that cannot be read, whose `CodecError` is the `cause` |
 | `SignerError` | as the wallet says | its `provider` failed: an SDK that did not load |
 
 `reconnect` and `disconnect` cannot fail.

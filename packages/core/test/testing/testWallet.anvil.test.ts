@@ -292,6 +292,7 @@ anvil("TestWallet: batches", (it) => {
         chainId: ANVIL,
         status: 100,
         atomic: true,
+        receipts: [],
       });
       assert.strictEqual((yield* Txpool.status()).pending, 1);
       // the account has code for as long as its batch waits for a block
@@ -300,8 +301,8 @@ anvil("TestWallet: batches", (it) => {
       yield* Chain.mine();
       const status = yield* Wallet.getCallsStatus(id).pipe(through(wallet));
       assert.strictEqual(status.status, 200);
-      const [receipt] = status.receipts!;
-      assert.strictEqual(status.receipts!.length, 1);
+      const [receipt] = status.receipts;
+      assert.strictEqual(status.receipts.length, 1);
       assert.strictEqual(receipt!.status, "success");
       assert.deepStrictEqual(
         receipt!.logs.map((log) => log.address),
@@ -331,7 +332,7 @@ anvil("TestWallet: batches", (it) => {
       yield* Chain.mined(id as Hash.Hash);
       const status = yield* settled(id).pipe(through(wallet));
       assert.strictEqual(status.status, 500);
-      assert.strictEqual(status.receipts![0]!.status, "reverted");
+      assert.strictEqual(status.receipts[0]!.status, "reverted");
       assert.strictEqual(yield* valueOf(probe), 0n);
       assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
     }),

@@ -1,22 +1,37 @@
 import { identity, Option, Predicate, Schema, SchemaGetter, SchemaTransformation } from "effect";
-// The type of such a field is declared where it is public, in `Method`: a program names a type
-// through the module that declares it, whatever else it imports.
-import type { nullish as Nullish } from "../rpc/Method.ts";
+// The types of such fields are declared where they are public, in `Method`: a program names a
+// type through the module that declares it, whatever else it imports.
+import type { nullish as Nullish, optional as Optional } from "../rpc/Method.ts";
 
-/** A struct field, or a trailing param, that may be absent. */
-export const optional = <S extends Schema.Top>(schema: S): Schema.optionalKey<S> =>
-  Schema.optionalKey(schema);
+// Each of these reads a key set to `undefined` as an absent key. Only a provider in the page can
+// send one: JSON drops it. What is left out is dropped on the encoded side, before `schema` runs,
+// so `schema` decodes the value once.
+
+/**
+ * A struct field, or a trailing param, that may be absent. A key set to
+ * `undefined` decodes as an absent key, and encoding never writes one.
+ */
+export const optional = <S extends Schema.Top>(schema: S): Optional<S> =>
+  Schema.optionalKey(Schema.UndefinedOr(Schema.toEncoded(schema))).pipe(
+    Schema.decodeTo(
+      Schema.optionalKey(schema),
+      SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | undefined>({
+        decode: Option.filter(Predicate.isNotUndefined),
+        encode: identity,
+      }),
+    ),
+  );
 
 /**
  * A field some clients or forks leave out and others send as `null`: both
  * decode to an absent key.
  */
 export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
-  optional(Schema.NullOr(schema)).pipe(
+  Schema.optionalKey(Schema.NullishOr(Schema.toEncoded(schema))).pipe(
     Schema.decodeTo(
-      optional(Schema.toType(schema)),
-      SchemaTransformation.transformOptional<S["Type"], S["Type"] | null>({
-        decode: Option.filter(Predicate.isNotNull),
+      Schema.optionalKey(schema),
+      SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | null | undefined>({
+        decode: Option.filter(Predicate.isNotNullish),
         encode: identity,
       }),
     ),
@@ -27,14 +42,14 @@ export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
  * both decode to an empty one.
  */
 export const emptyIfAbsent = <Item extends Schema.Top>(item: Item) =>
-  optional(Schema.NullOr(Schema.Array(item))).pipe(
+  Schema.optionalKey(Schema.NullishOr(Schema.Array(Schema.toEncoded(item)))).pipe(
     Schema.decodeTo(
-      Schema.Array(Schema.toType(item)),
+      Schema.Array(item),
       SchemaTransformation.transformOptional<
-        ReadonlyArray<Item["Type"]>,
-        ReadonlyArray<Item["Type"]> | null
+        ReadonlyArray<Item["Encoded"]>,
+        ReadonlyArray<Item["Encoded"]> | null | undefined
       >({
-        decode: (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNull), () => []),
+        decode: (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
         encode: identity,
       }),
     ),

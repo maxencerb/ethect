@@ -130,7 +130,7 @@ anvil("Tx.wait: a handle", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip, through(other));
       assert.instanceOf(error, Signer.Error);
       assert.strictEqual(error.reason, "UnknownBatch");
-      assert.strictEqual(error.cause?.code, 5730);
+      assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, 5730);
       assert.include(error.message, "may still be mined");
 
       // And it is: the wallet that took it says so, one block later.

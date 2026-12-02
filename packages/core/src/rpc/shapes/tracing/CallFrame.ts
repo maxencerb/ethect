@@ -53,7 +53,7 @@ export interface CallFrame extends Schema.Schema.Type<typeof own> {
 
 /** A {@link CallFrame} as it is on the wire. */
 export interface Encoded extends Schema.Codec.Encoded<typeof own> {
-  readonly calls?: ReadonlyArray<Encoded>;
+  readonly calls?: ReadonlyArray<Encoded> | undefined;
 }
 
 /** A call frame, with the frames of the calls it made under `calls`. */

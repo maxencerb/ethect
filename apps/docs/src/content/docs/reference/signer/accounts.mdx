@@ -121,7 +121,7 @@ every chain.
 | --- | --- | --- | --- |
 | `Signer.Error` | `"Unauthorized"` | `address`, `capabilities` | the signer holds no account, or not the one asked for |
 | `Signer.Error` | `"Disconnected"` | all three | a wallet could not be asked. For `capabilities` with no `chainId`: the transport did not answer when asked its chain |
-| `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error. For `capabilities` with no `chainId`: the node did, and `cause` holds its `RpcError` |
+| `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error, or with what cannot be read: `cause` holds its `RpcError` or the `CodecError`. For `capabilities` with no `chainId`: the node did, and `cause` holds its `RpcError` |
 
 ## Under the hood
 

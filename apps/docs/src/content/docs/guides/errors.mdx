@@ -94,7 +94,7 @@ failure as a value.
 | `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
-| `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises |
+| `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
 | `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
 | `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |

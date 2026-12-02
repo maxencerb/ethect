@@ -238,7 +238,7 @@ asked to switch to the chain of the test.
 | `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. |
 | `wallet_getCapabilities` | `atomic` as configured, for each chain it knows among those asked. |
 | `wallet_sendCalls` | Asks `approve`, then runs the calls as one transaction. Its id is the one given, or the hash of that transaction. |
-| `wallet_getCallsStatus` | `100` until the transaction is mined, then `200`, or `500` when it reverted, with its receipt. `400` when it left the pool. |
+| `wallet_getCallsStatus` | `100` until the transaction is mined, then `200`, or `500` when it reverted, with its receipt. `400` when it left the pool. Every answer has the `id`, the `chainId` and a list of `receipts`, empty until the batch is mined, as EIP-5792 writes them. |
 | `eth_subscribe`, `eth_unsubscribe` | Answers `4200`: the wallet pushes nothing. |
 | anything else | Sends the request to the node, and answers what the node answers. |
 

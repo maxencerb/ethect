@@ -154,6 +154,33 @@ others through.
 A wallet forwards most `Eth` calls to its node, so the node's own errors reach you too. To
 test a refusal without a browser, see [`TestWallet`](/reference/testing/test-wallet/).
 
+## Seeing what a wallet answers
+
+Wallets do not all answer as their standard writes it. ethect reads what a wallet means
+whenever it is unambiguous, and an answer it cannot read fails with a
+[`CodecError`](/reference/errors/codec-error/) whose `value` is the answer as it came.
+
+A wallet's requests never show in the Network tab of a browser. Each one is logged at the
+Debug level, with its params and the raw answer:
+
+```ts {11}
+import { Effect, References } from "effect";
+import { type Eip1193, Transport } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+declare const provider: Eip1193.Provider;
+
+const accounts = Wallet.requestAccounts().pipe(
+  Effect.provide(Transport.eip1193(provider)),
+  // message=eth_requestAccounts ms=840 params=[] answer=["0x…"]
+  Effect.provideService(References.MinimumLogLevel, "Debug"),
+);
+```
+
+See [`Transport.eip1193`](/reference/transport/eip1193/#seeing-what-the-wallet-answers) for
+every annotation.
+
 ## Under the hood
 
 One function is one request to the provider, and nothing else.

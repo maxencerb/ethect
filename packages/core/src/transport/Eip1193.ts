@@ -40,7 +40,7 @@ const decoded = <S extends Codec>(provider: Provider, event: string, schema: S) 
     Stream.mapEffect((payload) =>
       Effect.mapError(
         decode(payload),
-        (cause) => new CodecError({ method: event, on: "result", cause }),
+        (cause) => new CodecError({ method: event, on: "result", value: payload, cause }),
       ),
     ),
   );
