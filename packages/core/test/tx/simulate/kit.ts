@@ -1,6 +1,6 @@
-/** What the tests of simulation share: accounts, code placed by a state override, and a contract. */
+/** What the tests of simulation share: accounts, code placed by a state override, and contracts. */
 import { Effect } from "effect";
-import { Abi, type Address, Call, Contract, Fn, type Hex } from "../../../src/index.ts";
+import { Abi, type Address, Call, Contract, Fn, type Hex, type _ } from "../../../src/index.ts";
 import { Eth, type StateOverride } from "../../../src/rpc.ts";
 import { accounts } from "../../crypto/keys.ts";
 
@@ -40,6 +40,16 @@ export const made = (last: number): Address.Address =>
 export const Teller = Contract.make({
   codeSize: Fn.view()("codeSize", { inputs: [], output: Abi.uint256 }),
   refund: Fn.payable()("refund", { inputs: [] }),
+});
+
+/** `Pool.sol`: a contract that sends calls and is called back by them. */
+export const Pool = Contract.make({
+  supplied: Fn.view()("supplied", { inputs: [], output: Abi.uint256 }),
+  supply: Fn.nonpayable<[amount: _]>()("supply", { inputs: [Abi.uint256], output: Abi.uint256 }),
+  supplyBack: Fn.nonpayable<[amount: _]>()("supplyBack", {
+    inputs: [Abi.uint256],
+    output: Abi.uint256,
+  }),
 });
 
 /** Sends a call as a transaction from `from`, and waits for its receipt. */

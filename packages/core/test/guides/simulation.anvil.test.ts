@@ -93,10 +93,10 @@ anvil("guides/simulation", (it) => {
       const requests = Counting.make();
       const previewed = yield* preview(usdc, vaultAt, alice, 40n).pipe(requests.provide);
       assert.deepStrictEqual(previewed, { approved: true, shares: 40n });
-      // one request, and no signer in context
+      // the sender's code beside the calls, sent together, and no signer in context
       assert.deepStrictEqual(
         requests.requests.map((request) => request.method),
-        ["eth_call"],
+        ["eth_getCode", "eth_call"],
       );
       // the chain is as it was: the approval was never there
       assert.strictEqual(yield* token.allowance(alice, vaultAt), 0n);

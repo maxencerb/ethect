@@ -109,10 +109,11 @@ gas, or a call that carries more ether than the sender has.
 
 ## The two methods
 
-Several calls run in one of two ways. The first your node serves is used, and `method` names
+Several calls run in one of two ways: `"override"` for a sender without code, and
+`"simulateV1"` for a sender with code or for a node that refuses `"override"`. `method` names
 one.
 
-| | `"override"`, tried first | `"simulateV1"` |
+| | `"override"`, for a sender without code | `"simulateV1"` |
 | --- | --- | --- |
 | The request | one `eth_call`, with a small executor placed on the sender for its duration | one `eth_simulateV1` |
 | What each call returns | yes | yes |
@@ -121,6 +122,7 @@ one.
 | The sender, during the calls | has code | is the account it is |
 | The block the calls run in | the block you gave | a block the node makes up after it |
 | More ether than the sender has | `TxReverted`, with no data | an `RpcError`: the node refuses the request |
+| A sender with code: a contract, a smart account, an account that delegates | its code is replaced: a contract that calls it back reaches the executor, and may revert | its code runs |
 | A node that does not serve it | the other method is tried, unless you named this one | `TxUnsupported` |
 
 ```ts title="limits.ts" {7}
@@ -167,17 +169,17 @@ export const send = (usdc: Address.Address, vault: Address.Address, user: Addres
 
 ## Under the hood
 
-One service is asked: the `Transport`. A simulation is one request, and is never merged with
-other reads.
+One service is asked: the `Transport`. A simulation is never merged with other reads.
 
 <Requests>
   <Phase when="one call">
     <Request to="node" method="eth_call({ from, to, data, value }, block)" />
   </Phase>
   <Phase when="several calls">
+    <Request to="node" method="eth_getCode(from, block)">the sender's code, sent together with the next request: one HTTP batch when batching is on</Request>
     <Request to="node" method="eth_call({ from, to: from, data: the calls, packed }, block, { [from]: { code: EXECUTOR } })" />
-    <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ calls }] }, block)">when the node refuses state overrides, or ignores them</Request>
-    <Request to="program">the node serves neither: `TxUnsupported`</Request>
+    <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ calls }] }, block)">when the sender has code, or the node refuses state overrides, or ignores them</Request>
+    <Request to="program">not served: `TxUnsupported`</Request>
   </Phase>
   <Phase when='`method: "simulateV1"`'>
     <Request to="node" method="eth_simulateV1">alone</Request>
@@ -186,3 +188,6 @@ other reads.
 
 The executor runs at the sender's address: every contract sees the sender as `msg.sender`.
 What it answers to a contract that calls it back is on [`Tx.simulate`](/reference/tx/simulate/).
+A sender with code would lose it to the executor, so its calls go to `eth_simulateV1`, where
+its code runs. A sender without code waits for nothing more: its code is asked beside the
+call.

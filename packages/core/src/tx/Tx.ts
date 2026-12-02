@@ -188,10 +188,13 @@ export interface SimulateOptions {
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
   /**
-   * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration
+   * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration.
+   *   A sender with code (a contract, an account that delegates) loses it: a call that reaches
+   *   back to it reaches the executor, and may revert where the transaction would not
    * - `"simulateV1"`: `eth_simulateV1`. The only one that gives a gas limit per call
    *
-   * Default: the first the node serves.
+   * Default: `"override"` for a sender without code, `"simulateV1"` for a sender with code or
+   * a node that refuses the override, and a plain `eth_call` for one call.
    */
   readonly method?: "override" | "simulateV1";
 }

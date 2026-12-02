@@ -4,8 +4,10 @@ import { type Address, Hex, Tx } from "../../src/index.ts";
 import { runtime } from "../../src/internal/bytecode/Executor.ts";
 import { Probe } from "../contract/definitions.ts";
 import { fieldsOf } from "../contract/logs.ts";
+import * as CompiledPool from "../fixtures/contracts/Pool.ts";
 import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
-import { Web3 } from "../../src/rpc.ts";
+import { Pool } from "../tx/simulate/kit.ts";
+import { Eth, Web3 } from "../../src/rpc.ts";
 import { Http, httpUrl, report, summary } from "./harness.ts";
 
 // `Tx.simulate` on a real client, with both ways of running several calls. Nothing is sent and
@@ -116,6 +118,42 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         // the executor answers the token, and gives no gas: eth_simulateV1 does the opposite
         assert.deepStrictEqual(rest, [...expected, answered(gas === undefined)]);
         report.notes.add(`picked: ${gas === undefined ? "override" : "simulateV1"}`);
+      }),
+    );
+
+    it.effect("runs the calls of a sender with code with eth_simulateV1, or says it cannot", () =>
+      Effect.gen(function* () {
+        // the pool's code on the sender, and another pool that each call supplies back into it
+        const pool = Pool.at("0x7e1f0c4ab95d23e86f0a9b1c3d5e7f8091a2b3c4" as Address.Address);
+        const pooled = {
+          [sender]: { code: CompiledPool.runtime },
+          [pool.supplied().to!]: { code: CompiledPool.runtime },
+        };
+        const given = yield* ifServed(
+          "a sender given code",
+          Tx.simulate([pool.supplyBack(5n), pool.supplyBack(3n)], {
+            from: sender,
+            stateOverride: pooled,
+          }),
+        );
+        if (given !== undefined) {
+          assert.deepStrictEqual(given.results, [5n, 8n]);
+          assert.strictEqual(given.gas?.length, 2);
+          report.notes.add("a sender given code: simulateV1, the calls back reached its code");
+        }
+        // Multicall3 where it is deployed: a sender whose code the node gives
+        const multicall3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address.Address;
+        if ((yield* Eth.getCode(multicall3, "latest")) === "0x") {
+          return void report.notes.add("a contract sender: no Multicall3 here");
+        }
+        const deployed = yield* ifServed(
+          "a contract sender",
+          Tx.simulate([probe.set(7n), probe.value()], { from: multicall3, stateOverride }),
+        );
+        if (deployed === undefined) return;
+        assert.deepStrictEqual(deployed.results, [0n, 7n]);
+        assert.strictEqual(deployed.gas?.length, 2);
+        report.notes.add("a contract sender: simulateV1");
       }),
     );
   });
