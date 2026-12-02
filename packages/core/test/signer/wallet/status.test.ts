@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import type { Hex, Tx } from "../../../src/index.ts";
-import { alice, gives, HASH, node, over, paramsOf, refuses, wallet } from "./scripted.ts";
+import { CodecError, type Hex, type Tx } from "../../../src/index.ts";
+import { alice, ambire, gives, HASH, node, over, paramsOf, refuses, wallet } from "./scripted.ts";
 
 const handle: Tx.Handle = {
   _tag: "Handle",
@@ -96,7 +96,10 @@ describe("Signer.wallet: where a batch stands", () => {
         assert.strictEqual(error._tag, "SignerError");
         assert.strictEqual(error.reason, "UnknownBatch");
         // what the wallet answered, and a sentence that does not say the batch is over
-        assert.strictEqual(error.cause?.reason._tag, "UnknownBundleId");
+        assert.strictEqual(
+          error.cause?._tag === "RpcError" && error.cause.reason._tag,
+          "UnknownBundleId",
+        );
         assert.include(error.message, "The wallet does not know the batch 0xfeed");
         assert.include(error.message, "may still be mined");
       }).pipe(node()),
@@ -139,7 +142,7 @@ describe("Signer.wallet: where a batch stands", () => {
         const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(code) }));
         const error = yield* Effect.flip(signer.status(handle));
         assert.strictEqual(error.reason, reason);
-        assert.strictEqual(error.cause?.code, code);
+        assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, code);
       }).pipe(node()),
     );
   }
@@ -154,4 +157,85 @@ describe("Signer.wallet: where a batch stands", () => {
       assert.deepStrictEqual(provider.requests, []);
     }).pipe(node()),
   );
+});
+
+/** Where the batch stands, by what the wallet answers: the answer as it is, `undefined`s kept. */
+const reading = (answer: unknown) =>
+  Effect.flatMap(over(wallet({ wallet_getCallsStatus: gives(answer) })), (signer) =>
+    signer.status(handle),
+  );
+
+describe("Signer.wallet: a status as wallets answer it", () => {
+  it.effect("Ambire's: a bare status while pending, then an id that is an object", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* reading(ambire.pending), { _tag: "pending" });
+      const included = ambire.included({
+        transactionHash: HASH,
+        blockHash: `0x${"b1".repeat(32)}`,
+        blockNumber: 39_000_000,
+      });
+      assert.deepStrictEqual(yield* reading(included), { _tag: "included", hashes: [HASH] });
+    }).pipe(node()),
+  );
+
+  it.effect("a key set to `undefined` is an absent key", () =>
+    Effect.gen(function* () {
+      const absent = {
+        version: undefined,
+        id: undefined,
+        chainId: undefined,
+        atomic: undefined,
+        capabilities: undefined,
+      };
+      assert.deepStrictEqual(yield* reading({ ...absent, status: 100, receipts: undefined }), {
+        _tag: "pending",
+      });
+      assert.deepStrictEqual(
+        yield* reading({ ...absent, status: 200, receipts: [receipt(HASH)] }),
+        {
+          _tag: "included",
+          hashes: [HASH],
+        },
+      );
+    }).pipe(node()),
+  );
+
+  it.effect("EIP-5792 v1's words: PENDING is 100, CONFIRMED is 200", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* reading({ status: "PENDING" }), { _tag: "pending" });
+      assert.deepStrictEqual(yield* reading({ status: "CONFIRMED", receipts: [receipt(HASH)] }), {
+        _tag: "included",
+        hashes: [HASH],
+      });
+    }).pipe(node()),
+  );
+
+  for (const [what, answer, where] of [
+    ["no status", { id: handle.id, chainId: "0x1", receipts: [] }, '["status"]'],
+    ["a status no EIP-5792 had", { status: "DONE" }, '["status"]'],
+    [
+      "a receipt whose hash is not 32 bytes",
+      { status: 200, receipts: [receipt("0x7e7e")] },
+      '["receipts"][0]["transactionHash"]',
+    ],
+  ] as const) {
+    it.effect(`refuses ${what}, and the failure holds the answer as it was sent`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(reading(answer));
+        assert.strictEqual(error.reason, "Unknown");
+        assert.match(
+          error.message,
+          /^The wallet answered wallet_getCallsStatus in a shape EIP-5792 does not allow: /,
+        );
+        assert.include(error.message, where);
+        const cause = error.cause;
+        assert.instanceOf(cause, CodecError.CodecError);
+        assert.strictEqual(cause.method, "wallet_getCallsStatus");
+        assert.strictEqual(cause.on, "result");
+        assert.deepStrictEqual(cause.value, answer);
+        // the answer is on the failure, not in its message
+        assert.notInclude(cause.message, JSON.stringify(answer));
+      }).pipe(node()),
+    );
+  }
 });

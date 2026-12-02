@@ -9,6 +9,7 @@ import {
   Erc20,
   Erc4626,
   Err,
+  Signer,
   Tx,
   Wallets,
 } from "../../src/index.ts";
@@ -49,10 +50,9 @@ type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 // One pending per account: a batch is only known to the wallet of the account that sent it.
 const key = (account: Address.Address) => `pending:${account}`;
 
-// Over: reverted in a block, or never to be in one. Nothing of it is still on its way.
-const over = ({ _tag }: { _tag: string }) => _tag === "TxReverted" || _tag === "TxDropped";
 // A wallet that does not know the batch never will, and the batch may still be mined.
-const unknown = (error: { _tag: string; reason?: unknown }) => error.reason === "UnknownBatch";
+const unknown = (error: unknown) =>
+  error instanceof Signer.Error && error.reason === "UnknownBatch";
 
 // What the page shows for one signature.
 interface Row {
@@ -75,16 +75,18 @@ const storage = () => {
 };
 
 const page = (localStorage: ReturnType<typeof storage>) => {
-  // In a block, over, or unknown. Anything else means nobody could say: it is asked again.
+  // In a block, over (Tx.isOutcome: reverted, or dropped), or unknown. Anything else means
+  // nobody could say: it is asked again.
   const settled = (pending: Tx.Pending, calls: Calls = []) => {
     const forget = () => Effect.sync(() => localStorage.removeItem(key(pending.from)));
     return Tx.wait(pending, { errors: Err.of(calls) }).pipe(
       Effect.retry({
-        while: (error) => !over(error) && !unknown(error),
+        while: (error) => !Tx.isOutcome(error) && !unknown(error),
         schedule: Schedule.spaced("50 millis"),
       }),
       Effect.tap(forget),
-      Effect.tapError((error) => (over(error) ? forget() : Effect.void)), // an unknown one is kept
+      // over: forgotten. An unknown one is kept
+      Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
     );
   };
 
@@ -93,7 +95,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
     Effect.suspend(() => {
       const stored = Tx.fromJson(account && localStorage.getItem(key(account)));
       if (Option.isNone(stored)) return Effect.void; // nothing stored, or what is no pending
-      return Effect.catchIf(settled(stored.value), over, () => Effect.void);
+      return Effect.catchIf(settled(stored.value), Tx.isOutcome, () => Effect.void);
     });
 
   // One click: one signature, then its block. `update` is the `setState` of that row.
@@ -543,8 +545,10 @@ anvil("guide: a button with steps", (it) => {
       yield* Effect.sleep("150 millis");
       assert.strictEqual(again.button, "…, disabled");
       assert.isDefined(stored(alice));
-      // The wallet is there: asked again, it answers, and the plan follows by itself.
+      // The wallet is there: asked again at the next block, it answers, and the plan follows
+      // by itself.
       yield* reloaded.click(Connection.connect(wallet.wallet));
+      yield* Chain.mine();
       yield* eventually(() => stored(alice) === undefined);
       yield* eventually(() => again.rows !== undefined);
       assert.deepStrictEqual(again.shown, ["approve + deposit: todo"]);

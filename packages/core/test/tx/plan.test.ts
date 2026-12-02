@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { type Address, Call, type Signer, Tx } from "../../src/index.ts";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
+import * as Wallet from "../signer/wallet/scripted.ts";
 import { onChain, scripted } from "./kit.ts";
 
 const TOKEN = `0x${"70".repeat(20)}` as Address.Address;
@@ -159,6 +161,85 @@ describe("Tx.plan: what a step holds", () => {
       );
       assert.strictEqual(error._tag, "TxUnsupported");
       assert.include(error.message, "all or nothing");
+    }),
+  );
+});
+
+describe("Tx.plan over a wallet that is slow to say what it can do", () => {
+  const batches = { "0x2105": { atomic: { status: "supported" } } };
+
+  /** Plans in a fiber of its own, and lets it reach the wallet. */
+  const planning = (
+    signer: Signer.Signer["Service"],
+    wallet: ReturnType<typeof Wallet.locked>["provider"],
+    batch?: Tx.PlanOptions["batch"],
+  ) =>
+    Effect.gen(function* () {
+      const asked = wallet.requests.length;
+      const fiber = yield* Tx.plan(calls, batch === undefined ? {} : { batch }).pipe(
+        Effect.map(shape),
+        Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason)),
+        Effect.provideService(Signer.Signer, signer),
+        onChain(8453),
+        Effect.forkChild,
+      );
+      yield* Wallet.until(() => wallet.requests.length > asked);
+      yield* Wallet.settled;
+      return fiber;
+    });
+
+  it.effect("plans one step per call after 3 s without an answer, and atomic fails", () =>
+    Effect.gen(function* () {
+      const { provider } = Wallet.locked(batches);
+      const signer = yield* Wallet.over(provider);
+      const auto = yield* planning(signer, provider);
+      yield* TestClock.adjust("2999 millis");
+      assert.isUndefined(auto.pollUnsafe());
+      yield* TestClock.adjust("1 millis");
+      assert.deepStrictEqual(yield* Fiber.join(auto), each);
+      const atomic = yield* planning(signer, provider, "atomic");
+      yield* TestClock.adjust("3 seconds");
+      assert.strictEqual(yield* Fiber.join(atomic), "atomic");
+      // the wallet was asked once: the second plan waited for the ask that was out
+      assert.deepStrictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities"), [
+        [Wallet.alice, ["0x2105"]],
+      ]);
+    }),
+  );
+
+  it.effect("uses an answer that came late in the next plan", () =>
+    Effect.gen(function* () {
+      const { provider, unlock } = Wallet.locked(batches);
+      const signer = yield* Wallet.over(provider);
+      const first = yield* planning(signer, provider);
+      yield* TestClock.adjust("3 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(first), each);
+      yield* unlock;
+      const next = yield* Tx.plan(calls).pipe(
+        Effect.map(shape),
+        Effect.provideService(Signer.Signer, signer),
+        onChain(8453),
+      );
+      assert.deepStrictEqual(next, together);
+      assert.strictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities").length, 1);
+    }),
+  );
+
+  it.effect("asks once for two plans at once", () =>
+    Effect.gen(function* () {
+      const { provider, unlock } = Wallet.locked(batches);
+      const signer = yield* Wallet.over(provider);
+      const plan = Tx.plan(calls).pipe(
+        Effect.map(shape),
+        Effect.provideService(Signer.Signer, signer),
+        onChain(8453),
+      );
+      const both = yield* Effect.forkChild(Effect.all([plan, plan], { concurrency: "unbounded" }));
+      yield* Wallet.until(() => Wallet.asked(provider).includes("wallet_getCapabilities"));
+      yield* Wallet.settled;
+      yield* unlock;
+      assert.deepStrictEqual(yield* Fiber.join(both), [together, together]);
+      assert.strictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities").length, 1);
     }),
   );
 });

@@ -92,7 +92,7 @@ export type Traces<
   readonly [Index in keyof Tracers]: Method.Method<
     Name,
     Schema.Tuple<
-      readonly [...Params, Schema.optionalKey<Schema.Struct<Tracers[Index]["options"] & Extra>>]
+      readonly [...Params, Method.optional<Schema.Struct<Tracers[Index]["options"] & Extra>>]
     >,
     Tracers[Index][Of],
     Names

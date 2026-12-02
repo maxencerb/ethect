@@ -114,28 +114,29 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
 ```
 ```ts title="settled.ts"
 import { Effect, Option, Schedule } from "effect";
-import { type Address, type Call, Err, Tx } from "@ethect/core";
+import { type Address, type Call, Err, Signer, Tx } from "@ethect/core";
 
 export type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 
 // One pending per account: a batch is only known to the wallet of the account that sent it.
 export const key = (account: Address.Address) => `pending:${account}`;
 
-// Over: reverted in a block, or never to be in one. Nothing of it is still on its way.
-const over = ({ _tag }: { _tag: string }) => _tag === "TxReverted" || _tag === "TxDropped";
 // A wallet that does not know the batch never will, and the batch may still be mined.
-const unknown = (error: { _tag: string; reason?: unknown }) => error.reason === "UnknownBatch";
+const unknown = (error: unknown) =>
+  error instanceof Signer.Error && error.reason === "UnknownBatch";
 
-// In a block, over, or unknown. Anything else means nobody could say: it is asked again.
+// In a block, over (Tx.isOutcome: reverted, or dropped), or unknown. Anything else means
+// nobody could say: it is asked again.
 export const settled = (pending: Tx.Pending, calls: Calls = []) => {
   const forget = () => Effect.sync(() => localStorage.removeItem(key(pending.from)));
   return Tx.wait(pending, { errors: Err.of(calls) }).pipe(
     Effect.retry({
-      while: (error) => !over(error) && !unknown(error),
+      while: (error) => !Tx.isOutcome(error) && !unknown(error),
       schedule: Schedule.spaced("5 seconds"),
     }),
     Effect.tap(forget),
-    Effect.tapError((error) => (over(error) ? forget() : Effect.void)), // an unknown one is kept
+    // over: forgotten. An unknown one is kept
+  Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
   );
 };
 
@@ -144,7 +145,7 @@ export const resume = (account: Address.Address | undefined) =>
   Effect.suspend(() => {
     const stored = Tx.fromJson(account && localStorage.getItem(key(account)));
     if (Option.isNone(stored)) return Effect.void; // nothing stored, or what is no pending
-    return Effect.catchIf(settled(stored.value), over, () => Effect.void);
+    return Effect.catchIf(settled(stored.value), Tx.isOutcome, () => Effect.void);
   });
 ```
 </Files>
@@ -188,12 +189,14 @@ Hashes are followed on your node, and the id of a batch by the wallet that took 
 other wallet does not know the batch: `SignerError` `"UnknownBatch"`, which says nothing of it.
 It may still be mined, so the pending is kept, and a click signs nothing until the wallet that
 took it answers. To give up on it is the user's call: `localStorage.removeItem(key(account))`.
-Anything else means nobody could say yet: `settled` asks again, and the button stays disabled.
+Anything else means nobody could say yet, which [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome)
+tells apart: `settled` asks again, and the button stays disabled. A wallet that could not say
+where the batch stands is already asked again by `Tx.wait`, at the next block, three times.
 
 ## Under the hood
 
 <Requests>
-  <Request to="wallet" method="wallet_getCapabilities">the rows, `Tx.plan`: once per account and chain. No prompt</Request>
+  <Request to="wallet" method="wallet_getCapabilities">the rows, `Tx.plan`: once per account and chain, 3 s at most. No prompt, unless the wallet is locked</Request>
   <Request to="wallet" method="eth_chainId">a click, `Tx.submit`</Request>
   <Request to="wallet" method="eth_sendTransaction, or wallet_sendCalls">then: a hash for one call, the id of a batch for several</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block">then, `Tx.wait`: asked first</Request>

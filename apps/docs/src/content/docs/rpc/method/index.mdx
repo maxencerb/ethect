@@ -123,7 +123,8 @@ const decoded = Effect.gen(function* () {
 | `Method.Args<Params>` | the arguments of a call: the positional params spread out, or the one by-name object |
 | `Method.Error` | what calling a method can fail with: `RpcError \| TransportError \| CodecError` |
 | `Method.Overloaded<Variants, Key>` | what [`Method.overload`](/rpc/method/overload/) and [`Subscription.overload`](/rpc/subscription/overload/) return: the call signatures of the variants, the name they share (`"method"` or `"kind"`) and the `variants` |
-| `Method.nullish<S>` | the schema of a field some nodes leave out and others send as `null`: both decode to an absent key. The schemas of the wire types name such a field by it |
+| `Method.optional<S>` | the schema of a field, or a trailing param, that may be absent. A key set to `undefined`, which only a provider in the page can send, decodes as an absent key, and nothing is encoded as `undefined`. The schemas of the wire types name such a field by it |
+| `Method.nullish<S>` | the schema of a field some nodes leave out and others send as `null`: both decode to an absent key, as `undefined` does. The schemas of the wire types name such a field by it |
 
 ```ts
 import type { Method } from "@ethect/core/rpc";
@@ -132,9 +133,10 @@ import type { Method } from "@ethect/core/rpc";
 const nameOf = (method: Method.Any): string => method.method;
 ```
 
-`Method.Overloaded` and `Method.nullish` are the two names you read more than you write. A
-hover on [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/) shows the first, and a hover
-on the schema of a [wire type](/rpc/types/) shows the second on each field of that kind.
+`Method.Overloaded`, `Method.optional` and `Method.nullish` are names you read more than you
+write. A hover on [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/) shows the first, and
+a hover on the schema of a [wire type](/rpc/types/) shows the others on each field of that
+kind.
 
 ```ts {5,8}
 import type { Quantity } from "@ethect/core";

@@ -909,7 +909,10 @@ describe("Connection.switchChain", () => {
       const before = yield* Connection.connect(wallet.wallet);
       const error = yield* Effect.flip(Connection.switchChain(8453));
       assert.strictEqual(tagged(error), "SignerError UnknownChain");
-      assert.strictEqual(error._tag === "SignerError" && error.cause?.code, 4902);
+      assert.strictEqual(
+        error._tag === "SignerError" && error.cause?._tag === "RpcError" && error.cause.code,
+        4902,
+      );
       assert.include(error.message, "The wallet does not know chain 8453");
       assert.deepStrictEqual(yield* Connection.get, before);
       assert.deepStrictEqual((yield* requests(wallet)).slice(2), ["wallet_switchEthereumChain"]);

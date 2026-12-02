@@ -31,13 +31,24 @@ export type Overloaded<
 > = Overloads<Variants> & { readonly [K in Key]: Variants[0][K] } & { readonly variants: Variants };
 
 /**
+ * The schema of a field, or a trailing param, that may be absent. A key set to `undefined` is
+ * an absent key: only a provider in the page can send one, since JSON drops it. Encoding never
+ * writes one. The schemas of the wire types name such a field by it, which keeps them short:
+ * `Method.optional<Quantity.schema>`.
+ */
+export interface optional<S extends Schema.Top> extends Schema.decodeTo<
+  Schema.optionalKey<S>,
+  Schema.optionalKey<Schema.UndefinedOr<Schema.toEncoded<S>>>
+> {}
+
+/**
  * The schema of a field some nodes leave out and others send as `null`: both decode to an
- * absent key. The schemas of the wire types name such a field by it, which keeps them short:
+ * absent key, as `undefined` does. Its schemas name it as they name {@link optional}:
  * `Method.nullish<Quantity.schema>`.
  */
 export interface nullish<S extends Schema.Top> extends Schema.decodeTo<
-  Schema.optionalKey<Schema.toType<S>>,
-  Schema.optionalKey<Schema.NullOr<S>>
+  Schema.optionalKey<S>,
+  Schema.optionalKey<Schema.NullishOr<Schema.toEncoded<S>>>
 > {}
 
 /** What calling a method can fail with. */

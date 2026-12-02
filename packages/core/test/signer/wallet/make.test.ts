@@ -4,7 +4,8 @@ import { Signer } from "../../../src/index.ts";
 import { make } from "../../../src/signer/wallet/make.ts";
 import { alice, bob, gives, HASH, node, submission, wallet } from "./scripted.ts";
 
-const EVENTS = ["accountsChanged", "chainChanged", "message"];
+// what capabilities are forgotten on, and what a subscription item arrives as
+const EVENTS = ["accountsChanged", "message"];
 
 /** A wallet on `chainId` that holds one account and sends transactions. */
 const holding = (account: string, chainId: string) =>
@@ -37,8 +38,8 @@ describe("the service of a wallet signer, built from a provider", () => {
       const secondScope = yield* Scope.make();
       const one = yield* Scope.provide(make(first), firstScope);
       const two = yield* Scope.provide(make(second, { onWrongChain: "fail" }), secondScope);
-      assert.deepStrictEqual(listeners(first), [1, 1, 1]);
-      assert.deepStrictEqual(listeners(second), [1, 1, 1]);
+      assert.deepStrictEqual(listeners(first), [1, 1]);
+      assert.deepStrictEqual(listeners(second), [1, 1]);
 
       // each asks its own wallet
       assert.deepStrictEqual(yield* one.accounts, [alice]);
@@ -49,11 +50,11 @@ describe("the service of a wallet signer, built from a provider", () => {
 
       // the wallet changes: the first signer is closed, and the second is as it was
       yield* Scope.close(firstScope, Exit.void);
-      assert.deepStrictEqual(listeners(first), [0, 0, 0]);
-      assert.deepStrictEqual(listeners(second), [1, 1, 1]);
+      assert.deepStrictEqual(listeners(first), [0, 0]);
+      assert.deepStrictEqual(listeners(second), [1, 1]);
       yield* two.submit({ ...submission, chainId: 10 });
       yield* Scope.close(secondScope, Exit.void);
-      assert.deepStrictEqual(listeners(second), [0, 0, 0]);
+      assert.deepStrictEqual(listeners(second), [0, 0]);
     }).pipe(node()),
   );
 
@@ -63,11 +64,11 @@ describe("the service of a wallet signer, built from a provider", () => {
       // neither the layer nor the effect does anything until it is built
       const layer = Signer.wallet(provider);
       const building = make(provider);
-      assert.deepStrictEqual(listeners(provider), [0, 0, 0]);
+      assert.deepStrictEqual(listeners(provider), [0, 0]);
       assert.deepStrictEqual(provider.requests, []);
       yield* Effect.scoped(Effect.andThen(building, Effect.void));
       yield* Signer.accounts.pipe(Effect.provide(layer));
-      assert.deepStrictEqual(listeners(provider), [0, 0, 0]);
+      assert.deepStrictEqual(listeners(provider), [0, 0]);
     }),
   );
 
@@ -78,12 +79,12 @@ describe("the service of a wallet signer, built from a provider", () => {
         Effect.scoped(Effect.andThen(make(provider), Effect.fail("the program failed"))),
       );
       assert.isTrue(Exit.isFailure(failed));
-      assert.deepStrictEqual(listeners(provider), [0, 0, 0]);
+      assert.deepStrictEqual(listeners(provider), [0, 0]);
       const interrupted = yield* Effect.exit(
         Effect.scoped(Effect.andThen(make(provider), Effect.interrupt)),
       );
       assert.isTrue(Exit.isFailure(interrupted));
-      assert.deepStrictEqual(listeners(provider), [0, 0, 0]);
+      assert.deepStrictEqual(listeners(provider), [0, 0]);
     }),
   );
 });

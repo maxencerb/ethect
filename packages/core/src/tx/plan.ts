@@ -5,6 +5,8 @@
  * from          the option, else the signer's first account      Signer.accounts
  * chainId       the chain of the transport                       eth_chainId, once per transport
  * capabilities  for several calls that may go together           Signer.capabilities(from, chainId)
+ *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
+ *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
  *
  *                                  "auto"          "atomic"         "never"
  * atomic "supported" or "ready"    one step        one step         one per call

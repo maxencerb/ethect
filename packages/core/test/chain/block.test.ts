@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from "effect";
+import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -137,26 +137,88 @@ describe("Block.watch, over a transport that cannot push", () => {
   );
 
   it.effect.each([
-    { blockTime: 12, pace: "4 seconds", why: "half the block time is more than 4 s" },
-    { blockTime: 2, pace: "1 second", why: "half the block time" },
-    { blockTime: 0, pace: "250 millis", why: "half the block time is less than 250 ms" },
-  ] as const)("asks every $pace when blocks are $blockTime s apart: $why", ({ blockTime, pace }) =>
+    { blockTime: 12, pace: 4000, why: "half the block time is more than 4 s" },
+    { blockTime: 2, pace: 1000, why: "half the block time" },
+    { blockTime: 0, pace: 250, why: "half the block time is less than 250 ms" },
+  ] as const)(
+    "asks every $pace ms when blocks are $blockTime s apart, from the first pause: $why",
+    ({ blockTime, pace }) =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 5, blockTime });
+        yield* Effect.gen(function* () {
+          const { heads } = yield* watching;
+          yield* until(() => heads.length === 1);
+          // one block says nothing of the pace: its parent is read, once, after it is given
+          yield* until(() => node.count("eth_getBlockByHash") === 1);
+          yield* settled;
+          assert.deepStrictEqual(node.calls, [
+            ["eth_getBlockByNumber", "latest", false],
+            ["eth_getBlockByHash", node.at(3).hash, false],
+          ]);
+          node.mine();
+          yield* TestClock.adjust(Duration.millis(pace - 1));
+          assert.strictEqual(latestAsked(node), 1);
+          yield* TestClock.adjust("1 millis");
+          yield* until(() => heads.length === 2);
+          assert.strictEqual(latestAsked(node), 2);
+          // then half the time between the last two
+          yield* TestClock.adjust(Duration.millis(pace));
+          assert.strictEqual(latestAsked(node), 3);
+          assert.strictEqual(node.count("eth_getBlockByHash"), 1);
+        }).pipe(polling(node, "auto"));
+      }),
+  );
+
+  it.effect("asks every 4 s until a second block is polled when the parent cannot be read", () =>
     Effect.gen(function* () {
-      const node = MockChain.make({ length: 5, blockTime });
+      const node = MockChain.make({ length: 5, blockTime: 2 });
+      let refused = 0;
+      const refusing = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_getBlockByHash"
+            ? Effect.fail(
+                new TransportError.TransportError({
+                  reason: { _tag: "Unreachable" },
+                  message: (++refused, "down"),
+                }),
+              )
+            : node.transport.request(method, params),
+      });
       yield* Effect.gen(function* () {
         const { heads } = yield* watching;
         yield* until(() => heads.length === 1);
-        // one block says nothing of the pace: the next one is asked for after 4 s
+        yield* until(() => refused === 1);
+        yield* settled;
+        // the watch goes on, at the slowest pace
         node.mine();
         yield* TestClock.adjust("3999 millis");
         assert.strictEqual(latestAsked(node), 1);
         yield* TestClock.adjust("1 millis");
         yield* until(() => heads.length === 2);
-        assert.strictEqual(latestAsked(node), 2);
-        // from two blocks on, half the time between the last two
-        yield* TestClock.adjust(pace);
+        yield* TestClock.adjust("1 second");
         assert.strictEqual(latestAsked(node), 3);
-      }).pipe(polling(node, "auto"));
+        assert.strictEqual(refused, 1);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.succeed(Transport.Transport)(refusing),
+            Layer.succeed(Block.Interval)("auto"),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("reads no parent when the interval is set: the pace is the interval", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      yield* Effect.gen(function* () {
+        const { heads } = yield* watching;
+        yield* until(() => heads.length === 1);
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(latestAsked(node), 2);
+        assert.strictEqual(node.count("eth_getBlockByHash"), 0);
+      }).pipe(polling(node));
     }),
   );
 

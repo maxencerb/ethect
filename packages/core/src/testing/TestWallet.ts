@@ -199,8 +199,8 @@ export const make = (
           if (batch === undefined) return yield* refusal(5730, `No batch has the id ${id}`);
           const standing = yield* node(Batch.standing(batch.hash));
           const status = { version: "2.0.0", id, chainId: batch.chainId, atomic: true };
-          if (standing === "pending") return { ...status, status: 100 };
-          if (standing === "dropped") return { ...status, status: 400 };
+          if (standing === "pending") return { ...status, status: 100, receipts: [] };
+          if (standing === "dropped") return { ...status, status: 400, receipts: [] };
           const outcome = standing.status ?? "success";
           const receipt = { ...standing, status: outcome };
           return { ...status, status: outcome === "success" ? 200 : 500, receipts: [receipt] };

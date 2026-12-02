@@ -8,14 +8,20 @@ export type Codec = Schema.Codec<any, any, never, never>;
 export const encodeParams = <S extends Codec>(method: string, schema: S) => {
   const encode = Schema.encodeEffect(schema);
   return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> =>
-    Effect.mapError(encode(params), (cause) => new CodecError({ method, on: "params", cause }));
+    Effect.mapError(
+      encode(params),
+      (cause) => new CodecError({ method, on: "params", value: params, cause }),
+    );
 };
 
 /** Decodes what the node sent for `method`, failing with a {@link CodecError}. */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
-    Effect.mapError(decode(result), (cause) => new CodecError({ method, on: "result", cause }));
+    Effect.mapError(
+      decode(result),
+      (cause) => new CodecError({ method, on: "result", value: result, cause }),
+    );
 };
 
 /**

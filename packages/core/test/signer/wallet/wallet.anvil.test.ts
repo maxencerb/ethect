@@ -434,39 +434,43 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
 });
 
 anvil("Signer.wallet: capabilities and listeners", (it) => {
-  it.effect("asks capabilities once, and again after chainChanged", () =>
-    Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const signer = yield* over(wallet.provider);
-      const expected: Signer.Capabilities = {
-        atomic: "supported",
-        unattended: false,
-        all: { atomic: { status: "supported" } },
-      };
-      assert.deepStrictEqual(yield* signer.capabilities(alice, ANVIL), expected);
-      assert.deepStrictEqual(yield* signer.capabilities(alice, ANVIL), expected);
-      assert.deepStrictEqual(yield* wallet.requests, [
-        { method: "wallet_getCapabilities", params: [alice, ["0x7a69"]] },
-      ]);
-      yield* wallet.setChain(1);
-      yield* signer.capabilities(alice, ANVIL);
-      yield* wallet.setAccounts([alice, bob]);
-      yield* signer.capabilities(alice, ANVIL);
-      yield* signer.capabilities(alice, ANVIL);
-      assert.strictEqual((yield* wallet.requests).length, 3);
-    }),
+  it.effect(
+    "asks capabilities once, keeps them after chainChanged, and asks again after accountsChanged",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        const signer = yield* over(wallet.provider);
+        const expected: Signer.Capabilities = {
+          atomic: "supported",
+          unattended: false,
+          all: { atomic: { status: "supported" } },
+        };
+        assert.deepStrictEqual(yield* signer.capabilities(alice, ANVIL), expected);
+        assert.deepStrictEqual(yield* signer.capabilities(alice, ANVIL), expected);
+        assert.deepStrictEqual(yield* wallet.requests, [
+          { method: "wallet_getCapabilities", params: [alice, ["0x7a69"]] },
+        ]);
+        // the chain is in what they are kept by: another chain of the wallet changes nothing
+        yield* wallet.setChain(1);
+        yield* signer.capabilities(alice, ANVIL);
+        assert.strictEqual((yield* wallet.requests).length, 1);
+        yield* wallet.setAccounts([alice, bob]);
+        yield* signer.capabilities(alice, ANVIL);
+        yield* signer.capabilities(alice, ANVIL);
+        assert.strictEqual((yield* wallet.requests).length, 2);
+      }),
   );
 
   it.effect("leaves no listener on the provider once the layer's scope closes", () =>
     Effect.gen(function* () {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const events = ["accountsChanged", "chainChanged", "message"];
+      const events = ["accountsChanged", "message"];
       const listeners = Effect.forEach(events, wallet.listenerCount);
       const during = yield* Effect.andThen(Signer.accounts, listeners).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );
       assert.isTrue(during.every((count) => count > 0));
-      assert.deepStrictEqual(yield* listeners, [0, 0, 0]);
+      assert.deepStrictEqual(yield* listeners, [0, 0]);
     }),
   );
 });

@@ -61,7 +61,7 @@ it is not over: a transaction mined long ago costs its one request.
 | the same, and it reverted | the receipt, then [what finds the reason](#under-the-hood) |
 | a hash, in no block yet | the receipt, then the heads of [`Block.watch`](/reference/block/): pushed over a transport that pushes, polled otherwise |
 | several hashes | their receipts first, together. The heads only if one is missing, or not deep enough |
-| a handle | the signer first, once. The heads only if it says the batch is pending |
+| a handle | the signer first, once. The heads only if it says the batch is pending, or could not say |
 
 To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/): it gives none for
 a transaction that is in no block yet.
@@ -296,10 +296,14 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | `{ _tag: "reverted", hashes }` | reads the receipts, and fails with `TxReverted` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` |
 
-A signer that does not know the handle gives no status: it fails, and the wait with it. A
-wallet answers so, with the error 5730, when it is not the wallet that took the batch or when
-it has forgotten it. The wait fails with `SignerError` `"UnknownBatch"`, and the batch may
-still be mined.
+A signer that could not say gives no status. That may pass, so it is asked again at the next
+head: an answer that did not read, a wallet that did not answer, or no wallet connected yet.
+At the third failure in a row, the first answer included, the wait fails with it.
+
+A signer that does not know the handle never will: the wait fails at once. A wallet answers
+so, with the error 5730, when it is not the wallet that took the batch or when it has
+forgotten it. The wait fails with `SignerError` `"UnknownBatch"`, and the batch may still be
+mined.
 
 ## Behavior
 
@@ -332,6 +336,10 @@ still be mined.
   receipts of a batch a moment after it says the batch is in. With none named at three heads
   in a row, the wait fails with `SignerError` `"Unknown"`: there is no receipt to give. The
   answer before any head is not one of the three.
+- **A signer that could not say is asked again at the next head.** Three failures in a row,
+  the first answer included, fail the wait with the last one. A status in between starts them
+  over. `"UnknownBatch"` fails at once. Once a status names the transactions, only the node is
+  asked.
 - **Every transaction is waited for before the wait judges.** When all are as deep as asked,
   one that reverted fails the wait, with all the receipts.
 - **The reason of a revert is found by running the transaction again**, with `eth_call` on the
@@ -362,12 +370,12 @@ still be mined.
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it, or the signer gave up on the batch |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
-| [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands. `"UnknownBatch"`: the wallet does not know the id. Or it says included and names no transaction, three heads in a row |
+| [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands, three times in a row. `"UnknownBatch"`: the wallet does not know the id, at once. Or it says included and names no transaction, three heads in a row |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
 
-`TxReverted` and `TxDropped` are over. The others mean that nobody could say, and what was
-submitted may still be mined: wait again, and do not sign again. See
-[after a failure](/reference/tx/failures/#after-a-failure).
+`TxReverted` and `TxDropped` are over, which [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome)
+says. The others mean that nobody could say, and what was submitted may still be mined: wait
+again, and do not sign again. See [after a failure](/reference/tx/failures/#after-a-failure).
 
 ## Under the hood
 
@@ -446,11 +454,12 @@ For a handle, the `Signer` is asked first.
     <Case when="reverted" fails="`TxReverted`">the same, then</Case>
     <Case when="dropped" fails="`TxDropped`" />
     <Case when="the signer does not know the handle, as a wallet that answers 5730" fails='`SignerError` `"UnknownBatch"`'>not dropped, it may still be mined</Case>
-    <Case when="pending, or included with no transaction named">
+    <Case when="pending, included with no transaction named, or it could not say">
       <Request to="program" method="Block.watch" />
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too">as above</Request>
       <Case when="pending">the wait goes on</Case>
       <Case when="none named" fails="`SignerError`">asked again. At three heads in a row</Case>
+      <Case when="it could not say" fails="`SignerError`">asked again. At three in a row, the first answer included</Case>
     </Case>
   </Phase>
 </Requests>
