@@ -95,7 +95,7 @@ anvil("Tx.receipt", (it) => {
       assert.instanceOf(error, Tx.Reverted);
       // ERC4626ExceededMaxDeposit(address,uint256,uint256)
       assert.strictEqual(
-        error.reason._tag === "UnknownRevert" && error.reason.selector,
+        error.reason._tag === "RevertUnknown" && error.reason.selector,
         "0x79012fb2",
       );
     }),

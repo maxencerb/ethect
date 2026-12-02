@@ -106,7 +106,7 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
 - **The failure is a value.** `Effect.catchReason` handles one reason of one failure, and the
   others stay in the type of the program. See [Errors](/guides/errors/).
 - **A token may revert with a message instead.** USDC does: the reason then has the tag
-  `"Revert"`, and its `message` is the text.
+  `"RevertReason"`, and its `message` is the text.
 - **A write needs a signer.** Without `Signer.privateKey` in the layer, the program does not
   compile. [Send transactions](/guides/transactions/) has several calls, and every failure.
 

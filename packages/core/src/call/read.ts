@@ -70,7 +70,7 @@ export const read = <A, E>(
   Effect.gen(function* () {
     const request = yield* requestOf(call, options);
     const reader = yield* Reader;
-    const data = yield* Effect.catchTag(reader.call(request), "UnknownRevert", (revert) =>
+    const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
       Effect.fail(failureOf(call, revert.data)),
     );
     return (yield* Effect.fromResult(Internal.resultOf(call, data))) as A;

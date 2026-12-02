@@ -116,7 +116,7 @@ anvil("the built-in contracts, on a node", (it) => {
       // The vault of the fixtures has no `convertToAssets`: a function of the standard that a
       // contract does not have is a read that fails, with a revert that says nothing.
       const absent = yield* Effect.flip(vault.convertToAssets(shares));
-      assert.strictEqual(absent._tag, "UnknownRevert");
+      assert.strictEqual(absent._tag, "RevertUnknown");
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -170,7 +170,7 @@ anvil("the built-in contracts, on a node", (it) => {
           Erc4626.at(vaultAt).deposit(CAP + 1n, alice),
         ]),
       );
-      assert.strictEqual(unknown._tag === "TxReverted" && unknown.reason._tag, "UnknownRevert");
+      assert.strictEqual(unknown._tag === "TxReverted" && unknown.reason._tag, "RevertUnknown");
     }).pipe(Effect.provide(Alice), quickly),
   );
 

@@ -378,10 +378,10 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
       const { pending } = yield* overTheCap;
       const error = yield* Tx.wait(pending).pipe(Effect.flip, quickly);
       assert.instanceOf(error, Tx.Reverted);
-      assert.strictEqual(error.reason._tag, "UnknownRevert");
+      assert.strictEqual(error.reason._tag, "RevertUnknown");
       // ERC4626ExceededMaxDeposit(address,uint256,uint256)
       assert.strictEqual(
-        error.reason._tag === "UnknownRevert" && error.reason.selector,
+        error.reason._tag === "RevertUnknown" && error.reason.selector,
         "0x79012fb2",
       );
     }),
@@ -412,8 +412,8 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
       assert.instanceOf(error, Tx.Reverted);
       assert.strictEqual(error.call, 1);
       assert.deepStrictEqual(
-        [error.reason._tag, error.reason._tag === "UnknownRevert" && error.reason.data],
-        ["UnknownRevert", "0x"],
+        [error.reason._tag, error.reason._tag === "RevertUnknown" && error.reason.data],
+        ["RevertUnknown", "0x"],
       );
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),

@@ -32,9 +32,11 @@ const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsE
     ReverseAddressMismatch: none,
     ResolverError: none,
     HttpError: none,
-    Revert: ({ message }) => Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
-    Panic: ({ message }) => Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
-    UnknownRevert: ({ message }) => Effect.fail(resolver(`The Universal Resolver: ${message}`)),
+    RevertReason: ({ message }) =>
+      Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
+    RevertPanic: ({ message }) =>
+      Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
+    RevertUnknown: ({ message }) => Effect.fail(resolver(`The Universal Resolver: ${message}`)),
     AbiError: ({ message }) => Effect.fail(resolver(message)),
   });
 

@@ -175,14 +175,14 @@ describe("Call.read: what it gives", () => {
         args: ["paused"],
       });
       const cases = [
-        [message, "Revert", "paused"],
+        [message, "RevertReason", "paused"],
         [
           `0x4e487b71${"12".padStart(64, "0")}`,
-          "Panic",
+          "RevertPanic",
           "Panic 0x12: a division or a modulo by zero",
         ],
-        ["0xdeadbeef", "UnknownRevert", "Reverted with data no declared error matches: 0xdeadbeef"],
-        ["0x", "UnknownRevert", "Reverted without data"],
+        ["0xdeadbeef", "RevertUnknown", "Reverted with data no declared error matches: 0xdeadbeef"],
+        ["0x", "RevertUnknown", "Reverted without data"],
       ] as const;
       for (const [reverted, tag, text] of cases) {
         const reader = FakeReader.make(() => revert(reverted));

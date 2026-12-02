@@ -142,7 +142,9 @@ A `Tx.Simulation`:
 | `results` | a tuple, one entry per call | what each call returned, typed by its function. A [raw call](/reference/call/make/) gives the bytes it returned |
 | `gas` | `ReadonlyArray<bigint> \| undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
 
-`E` is the errors the calls declare, all of them.
+`E` is the errors the calls declare, all of them. It comes from the type of `calls`: a list
+typed `ReadonlyArray<Call.Call<unknown, unknown>>` makes it `unknown`. A function that takes any
+calls keeps it with a `const` type parameter: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
 
 | Called with | `gas` is |
 | --- | --- |

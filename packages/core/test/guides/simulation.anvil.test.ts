@@ -156,7 +156,7 @@ anvil("guides/simulation", (it) => {
       assert.strictEqual(reverted.call, 1);
       assert.deepStrictEqual(
         [reverted.reason._tag, (reverted.reason as { readonly data?: string }).data],
-        ["UnknownRevert", "0x"],
+        ["RevertUnknown", "0x"],
       );
       // the same calls as transactions of a block: the node refuses the request
       const simulateV1 = yield* Effect.flip(

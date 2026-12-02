@@ -100,7 +100,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `encodeFunctionData` | [`Call.encode(call)`](/reference/call/encode/), [`Fn.encodeInput`](/reference/fn/encode-input/) | |
 | `decodeFunctionResult` | [`Fn.decodeOutput`](/reference/fn/decode-output/) | |
 | `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
-| `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is an `UnknownRevert` |
+| `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
 
 See [Read and write a contract](/guides/contracts/).

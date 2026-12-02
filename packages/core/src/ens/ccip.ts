@@ -78,7 +78,7 @@ export const following = (reader: Call.Reader, client: HttpClient.HttpClient): F
     request: Call.Request,
     hops: number,
   ): Effect.Effect<Hex.Hex, Failure, Transport.Transport> =>
-    Effect.catchTag(reader.call(request), "UnknownRevert", (revert) => {
+    Effect.catchTag(reader.call(request), "RevertUnknown", (revert) => {
       const lookup = Err.decode([OffchainLookup], revert.data);
       if (!(lookup instanceof OffchainLookup)) return Effect.fail(revert);
       if (hops === MAX_HOPS) {
@@ -94,7 +94,7 @@ export const following = (reader: Call.Reader, client: HttpClient.HttpClient): F
         const data = yield* callback(lookup, response);
         return yield* Effect.catchTag(
           read(http, { ...request, data }, hops + 1),
-          "UnknownRevert",
+          "RevertUnknown",
           (reverted): Effect.Effect<never, Failure> =>
             Effect.fail(unanswered[0] === undefined ? reverted : gateway(unanswered[0])),
         );

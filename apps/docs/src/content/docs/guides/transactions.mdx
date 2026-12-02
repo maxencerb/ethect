@@ -117,8 +117,8 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | `RpcError`, `TransportError` | The node refused, or did not answer | The transaction may be out: wait for it again before you send it again |
 
 A call often reverts with the error of another contract: a vault fails with the token's
-`ERC20InsufficientAllowance`. Give it to `extend` with the vault's own, or the reason is an
-`UnknownRevert` that holds raw data. [Failures](/reference/tx/failures/) has every field.
+`ERC20InsufficientAllowance`. Give it to `extend` with the vault's own, or the reason is a
+`RevertUnknown` that holds raw data. [Failures](/reference/tx/failures/) has every field.
 
 ## One step at a time
 

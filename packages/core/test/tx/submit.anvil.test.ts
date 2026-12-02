@@ -164,7 +164,7 @@ anvil("Tx.submit: a call that would revert", (it) => {
       const { to, data } = yield* Call.encode(token.transferFrom(alice, bob, 2n));
       const error = yield* Tx.submit(Call.make({ to: to!, data }), { from: bob }).pipe(Effect.flip);
       assert.instanceOf(error, Tx.Reverted);
-      assert.strictEqual(error.reason._tag, "UnknownRevert");
+      assert.strictEqual(error.reason._tag, "RevertUnknown");
     }).pipe(Effect.provide(TestSigner.layer())),
   );
 });

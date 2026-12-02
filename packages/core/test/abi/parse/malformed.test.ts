@@ -137,7 +137,7 @@ describe("a signature that does not parse", () => {
     );
     const log = logOf(TOKEN, [toEventSelector("Transfer(address)")], `0x${"00".repeat(32)}`);
     assert.deepStrictEqual(Ev.decode(Object.values(contract.ev), [log]), []);
-    assert.strictEqual(Err.decode(Object.values(contract.err), "0x12345678")._tag, "UnknownRevert");
+    assert.strictEqual(Err.decode(Object.values(contract.err), "0x12345678")._tag, "RevertUnknown");
   });
 
   // What is wrong with a struct is told where the struct is used.

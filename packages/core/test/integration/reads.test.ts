@@ -41,9 +41,9 @@ describe.skipIf(httpUrl === undefined)("batched reads on a real node", () => {
             const after = yield* read(Eth.blockNumber)();
             if (Result.isFailure(seen)) {
               // a chain without a base fee: the read reverts, in a group as alone
-              assert.strictEqual(seen.failure._tag, "UnknownRevert");
+              assert.strictEqual(seen.failure._tag, "RevertUnknown");
               const alone = yield* Effect.flip(Call.baseFee);
-              assert.strictEqual(alone._tag, "UnknownRevert");
+              assert.strictEqual(alone._tag, "RevertUnknown");
               report.notes.add(
                 "no base fee on this chain: Call.baseFee reverts, in a group and alone",
               );

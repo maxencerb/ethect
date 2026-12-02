@@ -16,5 +16,5 @@ export const settled = <R>(
 ): Effect.Effect<Result.Result<Hex.Hex, Revert.Unknown>, Transport.Error, R> =>
   read.pipe(
     Effect.map(Result.succeed),
-    Effect.catchTag("UnknownRevert", (revert) => Effect.succeed(Result.fail(revert))),
+    Effect.catchTag("RevertUnknown", (revert) => Effect.succeed(Result.fail(revert))),
   );

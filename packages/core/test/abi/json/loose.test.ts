@@ -161,7 +161,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       Ev.decode(Sent, [logOf(TOKEN, [topic, `0x${"00".repeat(32)}`], "0x")]),
       [],
     );
-    assert.strictEqual(Err.decode([Failed], "0x12345678")._tag, "UnknownRevert");
+    assert.strictEqual(Err.decode([Failed], "0x12345678")._tag, "RevertUnknown");
     // what asks for its logs is told why
     assert.strictEqual(
       Result.getOrThrowWith(Result.flip(topicsOf(Sent)), () => new Error("it was read")).message,
