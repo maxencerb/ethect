@@ -1,0 +1,410 @@
+import { assert } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+import { encodeFunctionData } from "viem";
+import { Address, type Hash, type Hex, Transport } from "../../src/index.ts";
+import { Eth, Wallet } from "../../src/rpc.ts";
+import { TestWallet } from "../../src/testing.ts";
+import * as Probe from "../fixtures/contracts/Probe.ts";
+import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
+import { deploy } from "../harness/deploy.ts";
+
+// Each profile, at the wire: what the wallet answers as it sends it, read by no schema, then
+// what ethect reads of it. The `Tx` suite over each profile is in `test/tx/profiles.anvil.test.ts`.
+
+const ANVIL = 31337;
+const { ambire, metamask, rainbow, rabby } = TestWallet.profiles;
+
+/** The first two accounts of the node. */
+const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
+
+/** Runs a program as an app does: every request goes to the wallet. */
+const through = (wallet: TestWallet.TestWallet) =>
+  Effect.provide(Transport.eip1193(wallet.provider));
+
+/** What the wallet answers a request, as it sends it. */
+const ask = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>
+  Effect.tryPromise({
+    try: () => wallet.provider.request({ method, params }),
+    catch: (failure) => failure as { readonly code: number; readonly message: string },
+  });
+
+/** The error a wallet rejects a request with, as it sends it. */
+const refusal = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>
+  Effect.flip(ask(wallet, method, params));
+
+const set = (value: bigint) =>
+  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
+const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
+
+/** A `wallet_sendCalls` request as an app writes it, on anvil's chain. */
+const sendCalls = (calls: ReadonlyArray<{ to: Address.Address; data: Hex.Hex }>, more = {}) => ({
+  version: "2.0.0",
+  chainId: "0x7a69",
+  atomicRequired: true,
+  calls,
+  ...more,
+});
+
+/** The hash in an id Ambire gives: `Transaction:0x…`. */
+const hashIn = (id: unknown) => {
+  assert.match(String(id), /^Transaction:0x[0-9a-f]{64}$/);
+  return String(id).slice("Transaction:".length) as Hash.Hash;
+};
+
+anvil("TestWallet like Ambire", (it) => {
+  it.effect("finds an account by its checksum, and refuses it in lowercase", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        like: ambire,
+        chains: [ANVIL, 10],
+      });
+      // The access check reads any case, then the state is looked up under the checksum.
+      assert.deepStrictEqual(yield* refusal(wallet, "wallet_getCapabilities", [alice]), {
+        code: -32602,
+        message: `account with address ${alice} does not exist`,
+      });
+      // Every chain it knows, whatever was asked, each with `atomicBatch` and `atomic`.
+      const each = {
+        atomicBatch: { supported: true },
+        auxiliaryFunds: { supported: true },
+        paymasterService: { supported: false },
+        atomic: { status: "supported" },
+      };
+      const checksummed = Address.checksum(alice);
+      assert.deepStrictEqual(
+        yield* ask(wallet, "wallet_getCapabilities", [checksummed, ["0x7a69"]]),
+        { "0x7a69": each, "0xa": each },
+      );
+      const others = yield* refusal(wallet, "wallet_getCapabilities", [Address.checksum(bob)]);
+      assert.strictEqual(others.code, 4100);
+    }),
+  );
+
+  it.effect("needs a `from`, and answers the id of its transaction, not the app's", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      const calls = [{ to: probe, data: set(7n) }];
+      assert.deepStrictEqual(yield* refusal(wallet, "wallet_sendCalls", [sendCalls(calls)]), {
+        code: 4100,
+        message: "This app asked to send a transaction from an account that isn't in your wallet.",
+      });
+      const sent = yield* ask(wallet, "wallet_sendCalls", [
+        sendCalls(calls, { id: "mine", from: alice }),
+      ]);
+      const hash = hashIn((sent as { readonly id: unknown }).id);
+      assert.strictEqual((yield* Chain.mined(hash)).from, alice);
+    }),
+  );
+
+  it.effect("answers a status off the shape of EIP-5792, which ethect reads", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      yield* Chain.automine(false);
+      const { id } = yield* Wallet.sendCalls({
+        version: "2.0.0",
+        chainId: ANVIL,
+        atomicRequired: true,
+        from: alice,
+        calls: [{ to: probe, data: set(7n) }],
+      }).pipe(through(wallet));
+      const hash = hashIn(id);
+      // pending: the status alone
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getCallsStatus", [id]), { status: 100 });
+
+      yield* Chain.mine();
+      const receipt = yield* Chain.mined(hash);
+      const status = yield* ask(wallet, "wallet_getCallsStatus", [id]);
+      const digits = receipt.gasUsed.toString(16);
+      assert.deepStrictEqual(status, {
+        version: "2.0.0",
+        // an object, and no `chainId` beside it
+        id: { type: "Transaction", identifier: hash, bundler: undefined },
+        atomic: true,
+        status: 200,
+        receipts: [
+          {
+            logs: [],
+            status: "0x1",
+            chainId: "0x7a69",
+            blockHash: receipt.blockHash,
+            // whole bytes, as ethers' toBeHex writes them
+            gasUsed: `0x${digits.length % 2 === 0 ? digits : `0${digits}`}`,
+            // a JSON number
+            blockNumber: Number(receipt.blockNumber),
+            transactionHash: hash,
+          },
+        ],
+      });
+
+      const read = yield* Wallet.getCallsStatus(id).pipe(through(wallet));
+      assert.strictEqual(read.status, 200);
+      assert.deepStrictEqual(
+        read.receipts.map((one) => [one.transactionHash, one.blockNumber, one.gasUsed]),
+        [[hash, receipt.blockNumber, receipt.gasUsed]],
+      );
+    }),
+  );
+
+  it.effect("answers 200 for a batch that reverted: its receipt says 0x0", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      const calls = [
+        { to: probe, data: set(7n) },
+        { to: probe, data: fail },
+      ];
+      const sent = yield* ask(wallet, "wallet_sendCalls", [sendCalls(calls, { from: alice })]);
+      const { id } = sent as { readonly id: string };
+      // In its block before the status is asked: the account gets its code back first.
+      yield* Chain.mined(hashIn(id));
+      const status = (yield* ask(wallet, "wallet_getCallsStatus", [id])) as {
+        readonly status: number;
+        readonly receipts: ReadonlyArray<{ readonly status: string }>;
+      };
+      assert.strictEqual(status.status, 200);
+      assert.deepStrictEqual(
+        status.receipts.map((receipt) => receipt.status),
+        ["0x0"],
+      );
+    }),
+  );
+
+  it.effect("looks a status up under the chain and the account the app is on now", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({
+        accounts: [alice, bob],
+        like: ambire,
+        chains: [ANVIL, 10],
+      });
+      const sent = yield* ask(wallet, "wallet_sendCalls", [
+        sendCalls([{ to: probe, data: set(7n) }], { from: alice }),
+      ]);
+      const { id } = sent as { readonly id: string };
+      yield* Chain.mined(hashIn(id));
+      const status = (asked: unknown) => ask(wallet, "wallet_getCallsStatus", [asked]);
+      const invalid = { code: -32602, message: "invalid identifier passed" };
+
+      yield* wallet.setChain(10);
+      assert.deepStrictEqual(yield* Effect.flip(status(id)), invalid);
+      yield* wallet.setChain(ANVIL);
+      assert.strictEqual(((yield* status(id)) as { readonly status: number }).status, 200);
+      yield* wallet.setAccounts([bob, alice]);
+      assert.deepStrictEqual(yield* Effect.flip(status(id)), invalid);
+      // an id it never gave, in its shape or not
+      yield* wallet.setAccounts([alice]);
+      assert.deepStrictEqual(
+        yield* Effect.flip(status(`Transaction:0x${"0".repeat(64)}`)),
+        invalid,
+      );
+      assert.deepStrictEqual(yield* Effect.flip(status("0x1234")), invalid);
+    }),
+  );
+
+  it.effect("answers a bare 400 for a batch whose transaction left the pool", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      yield* Chain.automine(false);
+      const sent = yield* ask(wallet, "wallet_sendCalls", [
+        sendCalls([{ to: probe, data: set(7n) }], { from: alice }),
+      ]);
+      const { id } = sent as { readonly id: string };
+      yield* Chain.drop(hashIn(id));
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getCallsStatus", [id]), { status: 400 });
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+});
+
+anvil("TestWallet like MetaMask", (it) => {
+  it.effect("off its EIP-7702 list: the chain left out, and 5710 for several calls", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: metamask });
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getCapabilities", [alice]), {});
+      const two = [
+        { to: probe, data: set(7n) },
+        { to: probe, data: set(8n) },
+      ];
+      // atomic or not
+      assert.deepStrictEqual(
+        yield* refusal(wallet, "wallet_sendCalls", [sendCalls(two, { atomicRequired: false })]),
+        { code: 5710, message: "EIP-7702 not supported on chain: 0x7a69" },
+      );
+      // one call is a transaction, which it sends
+      const { id } = (yield* ask(wallet, "wallet_sendCalls", [
+        sendCalls([{ to: probe, data: set(7n) }]),
+      ])) as { readonly id: Hash.Hash };
+      assert.strictEqual((yield* Chain.mined(id)).status, "success");
+      // the chain of the app, before anything else
+      const elsewhere = sendCalls(two, { chainId: "0xa" });
+      assert.deepStrictEqual(yield* refusal(wallet, "wallet_sendCalls", [elsewhere]), {
+        code: -32602,
+        message: "Chain ID must match the dApp selected network: Got 0xa, expected 0x7a69",
+      });
+    }),
+  );
+
+  it.effect(
+    "on a chain of its list: as EIP-5792 says, and nothing for an account that cannot batch",
+    () =>
+      Effect.gen(function* () {
+        const { alice } = yield* users;
+        const probe = yield* deploy(Probe);
+        const listed = { ...metamask, eip7702: [ANVIL] };
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          like: listed,
+          chains: [ANVIL, 10],
+        });
+        assert.deepStrictEqual(yield* ask(wallet, "wallet_getCapabilities", [alice]), {
+          "0x7a69": { atomic: { status: "supported" } },
+        });
+        const two = [
+          { to: probe, data: set(7n) },
+          { to: probe, data: set(8n) },
+        ];
+        const { id } = (yield* ask(wallet, "wallet_sendCalls", [sendCalls(two)])) as {
+          readonly id: Hash.Hash;
+        };
+        assert.strictEqual((yield* Chain.mined(id)).status, "success");
+
+        const cannot = yield* TestWallet.make({
+          accounts: [alice],
+          like: listed,
+          atomic: "unsupported",
+        });
+        assert.deepStrictEqual(yield* ask(cannot, "wallet_getCapabilities", [alice]), {});
+      }),
+  );
+});
+
+anvil("TestWallet like Rainbow", (it) => {
+  it.effect("needs every field of wallet_sendCalls, `from` among them", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rainbow });
+      const calls = [{ to: probe, data: set(7n) }];
+      assert.deepStrictEqual(yield* refusal(wallet, "wallet_sendCalls", [sendCalls(calls)]), {
+        code: -32602,
+        message: "Invalid params",
+      });
+      const sent = yield* ask(wallet, "wallet_sendCalls", [sendCalls(calls, { from: alice })]);
+      assert.strictEqual((yield* Chain.mined((sent as { readonly id: Hash.Hash }).id)).from, alice);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getCapabilities", [alice]), {
+        "0x7a69": { atomic: { status: "supported" } },
+      });
+    }),
+  );
+
+  it.effect("answers -32004 for an account it cannot delegate, and with its flag off", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const calls = [{ to: probe, data: set(7n) }];
+      const undelegated = yield* TestWallet.make({
+        accounts: [alice],
+        like: rainbow,
+        atomic: "unsupported",
+      });
+      const delegation = {
+        code: -32004,
+        message: "Delegation not available: unsupported_keychain",
+      };
+      assert.deepStrictEqual(
+        yield* refusal(undelegated, "wallet_getCapabilities", [alice]),
+        delegation,
+      );
+      assert.deepStrictEqual(
+        yield* refusal(undelegated, "wallet_sendCalls", [sendCalls(calls, { from: alice })]),
+        delegation,
+      );
+      // what ethect reads of -32004: a wallet with no capability
+      const read = yield* Wallet.getCapabilities(alice).pipe(through(undelegated), Effect.flip);
+      assert.strictEqual(read._tag === "RpcError" && read.reason._tag, "MethodNotSupported");
+
+      const off = yield* TestWallet.make({ accounts: [alice], like: rainbow, atomic: "none" });
+      for (const [method, params] of [
+        ["wallet_getCapabilities", [alice]],
+        ["wallet_sendCalls", [sendCalls(calls, { from: alice })]],
+        ["wallet_getCallsStatus", ["0x1234"]],
+      ] as const) {
+        assert.deepStrictEqual(yield* refusal(off, method, params), {
+          code: -32004,
+          message: "EIP-5792 methods are not enabled",
+        });
+      }
+    }),
+  );
+});
+
+anvil("TestWallet like Rabby", (it) => {
+  it.effect("has no EIP-5792: -32601 for each of its methods, whatever `atomic` says", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        like: rabby,
+        atomic: "supported",
+      });
+      for (const method of [
+        "wallet_getCapabilities",
+        "wallet_sendCalls",
+        "wallet_getCallsStatus",
+      ]) {
+        assert.deepStrictEqual(yield* refusal(wallet, method, []), {
+          code: -32601,
+          message: `method [${method}] doesn't has corresponding handler`,
+        });
+      }
+      // what is not EIP-5792 is answered as before
+      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+    }),
+  );
+});
+
+anvil("TestWallet: silent methods", (it) => {
+  it.effect("takes them and answers none until unlocked, and everything else meanwhile", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        like: ambire,
+        silent: ["wallet_getCapabilities"],
+      });
+      const asked = [Address.checksum(alice)];
+      const held = yield* Effect.forkChild(ask(wallet, "wallet_getCapabilities", asked));
+      // taken: the request is in, and nothing answers it
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, wallet.requests), {
+        until: (requests) => requests.length > 0,
+      });
+      // answered after it: the held one is still waiting for its password
+      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+      assert.isUndefined(held.pollUnsafe());
+      assert.deepStrictEqual(
+        (yield* wallet.requests).map((request) => request.method),
+        ["wallet_getCapabilities", "eth_accounts"],
+      );
+
+      yield* wallet.unlock;
+      const answer = { atomicBatch: { supported: true }, auxiliaryFunds: { supported: true } };
+      assert.deepInclude(((yield* Fiber.join(held)) as Record<string, object>)["0x7a69"], answer);
+      // and every request from then on
+      const now = (yield* ask(wallet, "wallet_getCapabilities", asked)) as Record<string, object>;
+      assert.deepInclude(now["0x7a69"], answer);
+    }),
+  );
+});

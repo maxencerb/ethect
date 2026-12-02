@@ -58,6 +58,53 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   },
 );
 
+// --- Wallets as they are -------------------------------------------------------------
+
+// What the button does: plan, then a signature and a wait for each step.
+const split = (friends: ReadonlyArray<Address.Address>) =>
+  Effect.gen(function* () {
+    const calls = friends.map((to) => Call.make({ to, value: 1n }));
+    for (const step of yield* Tx.plan(calls)) {
+      yield* Tx.wait(yield* Tx.submit(step)); // the wallet prompts at the submit
+    }
+  });
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "guides/testing: the split button",
+  (it) => {
+    it.effect("works with each wallet", () =>
+      Effect.gen(function* () {
+        for (const like of Object.values(TestWallet.profiles)) {
+          const [alice, bob, carol] = yield* Eth.accounts();
+          const wallet = yield* TestWallet.make({ accounts: [alice!], like });
+          const before = yield* Eth.getBalance(carol!, "latest");
+          yield* split([bob!, carol!]).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+          assert.strictEqual(yield* Eth.getBalance(carol!, "latest"), before + 1n);
+        }
+      }),
+    );
+
+    it.effect("works with an Ambire that is locked", () =>
+      Effect.gen(function* () {
+        const [alice, bob, carol] = yield* Eth.accounts();
+        const wallet = yield* TestWallet.make({
+          accounts: [alice!],
+          like: TestWallet.profiles.ambire,
+          silent: ["wallet_getCapabilities"], // it waits for a password nobody types
+        });
+        const signer = Signer.wallet(wallet.provider, { capabilitiesRequestTimeout: "1 second" });
+        // no answer within 1 s: one signature per payment
+        yield* split([bob!, carol!]).pipe(Effect.provide(signer));
+        assert.strictEqual(yield* Eth.getBalance(carol!, "latest"), 10n ** 22n + 1n);
+        // it was asked, and is still waiting for the password
+        const asked = (yield* wallet.requests).map((request) => request.method);
+        assert.include(asked, "wallet_getCapabilities");
+        assert.notInclude(asked, "wallet_sendCalls");
+      }),
+    );
+  },
+);
+
 // --- A contract of your own on the test chain --------------------------------------
 
 /** Deploys a contract from its creation code, and gives its address. */

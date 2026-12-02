@@ -22,6 +22,21 @@ expectType<Same<TestWallet.TestWallet["wallet"], Wallets.Wallet>>();
 expectType<Same<TestWallet.TestWallet["disconnect"], Effect.Effect<void>>>();
 expectType<Same<ReturnType<TestWallet.TestWallet["listenerCount"]>, Effect.Effect<number>>>();
 
+// a wallet as one really answers, locked until the test unlocks it
+export const ambire = TestWallet.make({
+  accounts: [Address.zero],
+  like: TestWallet.profiles.ambire,
+  silent: ["wallet_getCapabilities"],
+});
+expectType<Same<typeof ambire, typeof wallet>>();
+expectType<Same<TestWallet.TestWallet["unlock"], Effect.Effect<void>>>();
+expectType<Same<NonNullable<TestWallet.Options["like"]>, TestWallet.Profile>>();
+expectType<Same<TestWallet.Profile["_tag"], "Ambire" | "MetaMask" | "Rainbow" | "Rabby">>();
+// a profile is data: MetaMask on a chain of its EIP-7702 list
+export const listed: TestWallet.Profile = { ...TestWallet.profiles.metamask, eip7702: [8453] };
+
+// @ts-expect-error a profile is one of the wallets read
+TestWallet.make({ accounts: [Address.zero], like: { _tag: "Phantom", release: "", sources: [] } });
 // @ts-expect-error an account is a validated address
 TestWallet.make({ accounts: ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"] });
 // @ts-expect-error it holds accounts, and takes no key

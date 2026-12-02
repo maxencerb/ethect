@@ -100,6 +100,8 @@ test says what its user does.
 | approves, or refuses | `approve: (request) => boolean`. The request is what your app sent: refuse by `method` |
 | changes account, or chain | `wallet.setAccounts([bob])`, `wallet.setChain(1)`: the wallet emits the event a wallet emits |
 | has a wallet that batches, or not | `atomic: "supported"`, `"ready"`, `"unsupported"` or `"none"` |
+| has Ambire, MetaMask, Rainbow or Rabby | `like: TestWallet.profiles.ambire`: the wallet answers as that one does |
+| has a wallet that is locked | `silent: ["wallet_getCapabilities"]`, until `wallet.unlock` |
 | disconnects | `wallet.disconnect` |
 
 `wallet.requests` gives every request the wallet received: the place to check what your code
@@ -110,6 +112,74 @@ asked. For what a wallet over a node does not cover:
 | to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
 | the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
 | an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
+
+## Wallets as they are
+
+`TestWallet` answers as EIP-5792 writes it. Real wallets do not all do so, and an app that works
+with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
+wallet answers as Ambire does, read in its source.
+
+```ts title="split.test.ts" collapse={1-11} {27,40-41,43}
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestWallet } from "@ethect/core/testing";
+
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+const Http = Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)));
+const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+
+// What the button does: plan, then a signature and a wait for each step.
+const split = (friends: ReadonlyArray<Address.Address>) =>
+  Effect.gen(function* () {
+    const calls = friends.map((to) => Call.make({ to, value: 1n }));
+    for (const step of yield* Tx.plan(calls)) {
+      yield* Tx.wait(yield* Tx.submit(step)); // the wallet prompts at the submit
+    }
+  });
+
+layer(Chain, { buildPerTest: true, excludeTestServices: true })("the split button", (it) => {
+  it.effect("works with each wallet", () =>
+    Effect.gen(function* () {
+      for (const like of Object.values(TestWallet.profiles)) {
+        const [alice, bob, carol] = yield* Eth.accounts();
+        const wallet = yield* TestWallet.make({ accounts: [alice!], like });
+        const before = yield* Eth.getBalance(carol!, "latest");
+        yield* split([bob!, carol!]).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+        assert.strictEqual(yield* Eth.getBalance(carol!, "latest"), before + 1n);
+      }
+    }),
+  );
+
+  it.effect("works with an Ambire that is locked", () =>
+    Effect.gen(function* () {
+      const [alice, bob, carol] = yield* Eth.accounts();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice!],
+        like: TestWallet.profiles.ambire,
+        silent: ["wallet_getCapabilities"], // it waits for a password nobody types
+      });
+      const signer = Signer.wallet(wallet.provider, { capabilitiesRequestTimeout: "1 second" });
+      // no answer within 1 s: one signature per payment
+      yield* split([bob!, carol!]).pipe(Effect.provide(signer));
+      assert.strictEqual(yield* Eth.getBalance(carol!, "latest"), 10n ** 22n + 1n);
+    }),
+  );
+});
+```
+
+- **The button is the same for every wallet.** `Tx.plan` asks what the wallet can do: one
+  that batches gets one signature, any other one per payment.
+- **Each profile holds what that wallet does differently, and nothing else.** Ambire answers
+  `wallet_getCallsStatus` off the shape EIP-5792 gives, MetaMask batches only on the chains of
+  its EIP-7702 list, Rainbow needs a `from`, Rabby has no EIP-5792 at all. Every profile, and the
+  file each behaviour was read in: [`TestWallet`](/reference/testing/test-wallet/#profiles).
+- **A locked wallet does not answer.** Ambire opens its unlock popup and waits.
+  `capabilitiesRequestTimeout` is how long a plan waits before it goes on without the answer.
+  `wallet.unlock` gives the late answer, which the next plan uses.
 
 ## A contract of your own
 
@@ -188,6 +258,7 @@ What a test sends goes to the anvil of the test, and nowhere else.
   <Request to="program">`AnvilNode.layer()`: `anvil --port 0`, in a directory of its own. Stopped with the layer</Request>
   <Request to="node" method="eth_sendTransaction">`TestWallet`: `approve(request)`, then the same request to the node</Request>
   <Request to="program">`TestWallet`, a refusal: error 4001, nothing reaches the node. Your code sees `Rejected`</Request>
+  <Request to="program">`TestWallet` `like` a wallet: what that wallet answers differently, from the wallet itself</Request>
   <Request to="node">`TestWallet`, `wallet_sendCalls`: one transaction that runs the calls, all or nothing</Request>
   <Request to="node" method="eth_estimateGas">`TestSigner`: then `eth_sendTransaction`, the node signs</Request>
   <Request to="node" method="anvil_rollback">`AnvilNode.reorg(depth)`: then `anvil_setNextBlockTimestamp`, `anvil_mine`</Request>
