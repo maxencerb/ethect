@@ -52,8 +52,66 @@ describe("Address", () => {
       assert.strictEqual<string>(yield* decode(checksummed[0]), checksummed[0].toLowerCase());
       yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)(rootstock));
       yield* Effect.flip(decode("0x1234"));
-      // what is written is an `Address`, lowercase
+      // what is written is an `Address`, which is lowercase: no other string is taken
       yield* Effect.flip(Schema.encodeUnknownEffect(Address.wireSchema)(rootstock));
+    }),
+  );
+
+  it.effect("writes an address in EIP-55, whichever schema writes it", () =>
+    Effect.gen(function* () {
+      for (const value of checksummed) {
+        const address = yield* Address.make(value);
+        assert.strictEqual<string>(yield* Schema.encodeEffect(Address.wireSchema)(address), value);
+        assert.strictEqual<string>(yield* Schema.encodeEffect(Address.schema)(address), value);
+        const display = Address.checksum(address);
+        assert.strictEqual<string>(
+          yield* Schema.encodeEffect(Address.checksumSchema)(display),
+          value,
+        );
+      }
+      // an address with no letter has one form
+      assert.strictEqual(
+        yield* Schema.encodeEffect(Address.wireSchema)(Address.zero),
+        Address.zero,
+      );
+    }),
+  );
+
+  it.effect.prop(
+    "an address read in any case is written in EIP-55, and read back as itself",
+    [Hex.sized(20)],
+    ([hex]) =>
+      Effect.gen(function* () {
+        const address = yield* Schema.decodeUnknownEffect(Address.wireSchema)(hex);
+        assert.strictEqual<string>(address, hex.toLowerCase());
+        const written = yield* Schema.encodeEffect(Address.wireSchema)(address);
+        assert.strictEqual(written, Address.checksum(address));
+        assert.strictEqual(yield* Schema.decodeUnknownEffect(Address.wireSchema)(written), address);
+        // the checksum is a valid one: an address a person wrote reads it too
+        assert.strictEqual(yield* Schema.decodeUnknownEffect(Address.schema)(written), address);
+      }),
+  );
+
+  it.effect("writes and reads addresses inside JSON, keys included", () =>
+    Effect.gen(function* () {
+      const Stored = Schema.fromJsonString(
+        Schema.Struct({
+          from: Address.wireSchema,
+          to: Schema.Array(Address.wireSchema),
+          balances: Schema.Record(Address.wireSchema, Schema.Number),
+        }),
+      );
+      const [a, b] = yield* Effect.forEach(checksummed.slice(0, 2), Address.make);
+      const value = { from: a!, to: [a!, b!], balances: { [a!]: 1, [b!]: 2 } };
+      const text = yield* Schema.encodeEffect(Stored)(value);
+      const [c, d] = checksummed;
+      assert.strictEqual(
+        text,
+        `{"from":"${c}","to":["${c}","${d}"],"balances":{"${c}":1,"${d}":2}}`,
+      );
+      assert.deepStrictEqual(yield* Schema.decodeEffect(Stored)(text), value);
+      // what was written lowercase before reads the same
+      assert.deepStrictEqual(yield* Schema.decodeEffect(Stored)(text.toLowerCase()), value);
     }),
   );
 

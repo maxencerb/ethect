@@ -75,7 +75,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `{ address, abi, functionName, args }` | `Erc20.at(address).balanceOf(owner)`: a [call](/reference/call/), which is a value |
 | a failure is thrown | a failure is a value with a `_tag`, in the type of the program |
 | `chain: mainnet` | the chain is the one of the node. There is no list of chains |
-| an address is any `` `0x${string}` `` | an [`Address`](/reference/primitives/address/) is checked once, and lowercase |
+| an address is any `` `0x${string}` ``, and sent as given | an [`Address`](/reference/primitives/address/) is checked once, lowercase, and sent in its EIP-55 form |
 
 [Effect essentials](/guides/effect-essentials/) covers `Effect.gen`, `yield*` and layers.
 

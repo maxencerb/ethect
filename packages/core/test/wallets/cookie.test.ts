@@ -205,6 +205,14 @@ describe("Connection.fromCookie", () => {
     );
   });
 
+  it("reads a cookie written before the accounts were checksummed: they were lowercase", () => {
+    const stored = `{"v":1,"wallet":"io.metamask","accounts":["${alice}","${bob}"],"chainId":8453}`;
+    assert.deepStrictEqual(
+      Connection.fromCookie(`theme=dark; connection=${encodeURIComponent(stored)}`),
+      reconnecting,
+    );
+  });
+
   it("reads a cookie the guide's own line wrote before these functions were", () => {
     // document.cookie = `connection=${encodeURIComponent(Connection.toJson(state))}; path=/; \u2026`
     assert.deepStrictEqual(

@@ -1,9 +1,17 @@
 /**
  * 20-byte Ethereum account addresses.
  *
- * An {@link Address} is always stored in its canonical lowercase form, so two
- * addresses can be compared with `===`. Use {@link checksum} to get the
- * EIP-55 mixed-case representation for display.
+ * ```text
+ * in memory     lowercase: two addresses compare with ===, and key a Map
+ * written out   EIP-55: in every request, to a node or a wallet, and in JSON text
+ * read in       any case, made lowercase
+ * ```
+ *
+ * An {@link Address} is lowercase, so that reading one costs no hash: a node's
+ * answers hold many. It is written in its EIP-55 form, the one form every
+ * wallet takes, which {@link checksum} gives for display too. The last 8,192
+ * checksums are kept, so an address written again costs no hash. In ABI data an
+ * address is bytes, with no case.
  */
 import {
   Brand,
@@ -15,6 +23,7 @@ import {
   SchemaGetter,
   SchemaTransformation,
 } from "effect";
+import * as Bounded from "../internal/bounded.ts";
 import * as Hash from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -33,13 +42,19 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
 const ADDRESS_REGEXP = /^0x[0-9a-fA-F]{40}$/;
 const LOWER_ADDRESS_REGEXP = /^0x[0-9a-f]{40}$/;
 
+/** The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped first. */
+const checksums = Bounded.make<string, ChecksumAddress>(8192);
+
 const toChecksum = (lower: string): ChecksumAddress => {
+  const kept = Bounded.get(checksums, lower);
+  if (kept !== undefined) return kept;
   const hash = Hash.keccak256Utf8(lower.slice(2));
   let out = "0x";
   for (let i = 0; i < 40; i++) {
     const char = lower[i + 2]!;
     out += parseInt(hash[i + 2]!, 16) >= 8 ? char.toUpperCase() : char;
   }
+  Bounded.set(checksums, lower, out as ChecksumAddress);
   return out as ChecksumAddress;
 };
 
@@ -95,8 +110,10 @@ export const make = (value: string): Effect.Effect<Address, InvalidAddressError>
 export const makeUnsafe = (value: string): Address => Result.getOrThrow(makeResult(value));
 
 /**
- * EIP-55 checksummed form of an already-validated address. Cannot fail: obtain
- * an {@link Address} through {@link make} or {@link schema}.
+ * EIP-55 checksummed form of an already-validated address: the form every
+ * address is written in, and the one to show. Cannot fail: obtain an
+ * {@link Address} through {@link make} or {@link schema}. The last 8,192
+ * checksums are kept, so asking again for one of them costs no hash.
  */
 export const checksum = (address: Address): ChecksumAddress => toChecksum(address);
 
@@ -122,10 +139,14 @@ export interface wireSchema extends Schema.decodeTo<
 > {}
 
 /**
- * An address as a node or a wallet sends it: 20 bytes of hex in any case,
- * decoded to the canonical lowercase {@link Address}. The case is not read as
- * a checksum: nobody typed these, and chains such as Rootstock checksum their
- * own way (EIP-1191). Every answer this library decodes goes through it.
+ * An address on the wire, to and from a node or a wallet. Every request and
+ * every answer this library encodes or decodes goes through it.
+ *
+ * - **Decoding** reads 20 bytes of hex in any case, to the lowercase
+ *   {@link Address}. The case is not read as a checksum: nobody typed these,
+ *   and chains such as Rootstock checksum their own way (EIP-1191).
+ * - **Encoding** writes the EIP-55 form. Nodes read any case, and it is the one
+ *   form every wallet takes: Ambire looks accounts up by their checksum.
  */
 export const wireSchema: wireSchema = Schema.String.pipe(
   Schema.decodeTo(
@@ -135,18 +156,21 @@ export const wireSchema: wireSchema = Schema.String.pipe(
       Schema.refine((value): value is Hex.Hex => value.startsWith("0x")),
       Schema.brand("Address"),
     ),
-    SchemaTransformation.toLowerCase(),
+    SchemaTransformation.transform<string, string>({
+      decode: (value) => value.toLowerCase(),
+      encode: toChecksum,
+    }),
   ),
 );
 
 /**
  * Decodes any valid address (checking EIP-55 when mixed-case) into its
  * canonical lowercase {@link Address}: the schema for an address a person
- * wrote.
+ * wrote. Encodes an {@link Address} to its EIP-55 form.
  */
 export const schema = AnyCase.pipe(Schema.decodeTo(wireSchema));
 
-/** Decodes any valid address into its EIP-55 checksummed form. */
+/** Decodes any valid address into its EIP-55 checksummed form, and encodes one as it is. */
 export const checksumSchema = schema.pipe(
   Schema.decodeTo(AnyCase.pipe(Schema.brand("ChecksumAddress")), {
     decode: SchemaGetter.transform((address) => toChecksum(address)),

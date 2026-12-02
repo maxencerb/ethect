@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
@@ -202,7 +202,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       assert.strictEqual(yield* Fiber.join(atomic), "atomic");
       // the wallet was asked once: the second plan waited for the ask that was out
       assert.deepStrictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities"), [
-        [Wallet.alice, ["0x2105"]],
+        [Wallet.wire.alice, ["0x2105"]],
       ]);
     }),
   );
@@ -240,6 +240,47 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       yield* unlock;
       assert.deepStrictEqual(yield* Fiber.join(both), [together, together]);
       assert.strictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities").length, 1);
+    }),
+  );
+});
+
+describe("Tx.plan over a wallet that looks accounts up by their checksum, as Ambire does", () => {
+  it.effect("asks for the capabilities of the account in EIP-55: two calls are one step", () =>
+    Effect.gen(function* () {
+      // Ambire (v7.0.2) keeps the state of each account under its EIP-55 address, and looks it
+      // up as a string: in any other case, the account "does not exist"
+      const kept: Readonly<Record<string, unknown>> = {
+        [Wallet.wire.alice]: { "0x2105": { atomic: { status: "supported" } } },
+      };
+      const provider = Wallet.wallet({
+        eth_accounts: Wallet.gives([Wallet.wire.alice]),
+        wallet_getCapabilities: ([account]: readonly [string]) =>
+          Object.hasOwn(kept, account)
+            ? Effect.succeed(kept[account])
+            : Effect.fail({
+                code: -32603,
+                message: `account with address ${account} does not exist`,
+              }),
+      });
+      const lowercase = yield* Effect.exit(
+        Effect.tryPromise(() =>
+          provider.request({
+            method: "wallet_getCapabilities",
+            params: [Wallet.alice, ["0x2105"]],
+          }),
+        ),
+      );
+      assert.isTrue(Exit.isFailure(lowercase));
+      const signer = yield* Wallet.over(provider);
+      const plan = yield* Tx.plan([approve, transfer]).pipe(
+        Effect.map(shape),
+        Effect.provideService(Signer.Signer, signer),
+        onChain(8453),
+      );
+      assert.deepStrictEqual(plan, [["approve+transfer", true]]);
+      assert.deepStrictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities").slice(1), [
+        [Wallet.wire.alice, ["0x2105"]],
+      ]);
     }),
   );
 });

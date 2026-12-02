@@ -72,7 +72,7 @@ Every field is optional.
 ## On the wire
 
 The schema encodes the request: quantities become hex, the type becomes its byte, and
-addresses go out in lowercase.
+addresses go out in their EIP-55 form.
 
 ```ts {7-14}
 import { Address } from "@ethect/core";
@@ -94,8 +94,8 @@ const result = Eth.call({
 ```json
 {
   "type": "0x2",
-  "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
-  "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+  "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
   "nonce": "0x7",
   "value": "0xde0b6b3a7640000",
   "maxFeePerGas": "0x6fc23ac00"

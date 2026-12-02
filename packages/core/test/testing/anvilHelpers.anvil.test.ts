@@ -103,7 +103,7 @@ anvil("AnvilNode.placeMulticall3", (it) => {
       assert.deepStrictEqual(methods(counting), ["eth_call"]);
       // to Multicall3 itself, with no state override: as on a chain that has it
       const [request, , override] = counting.requests[0]!.params as ReadonlyArray<unknown>;
-      assert.strictEqual((request as { readonly to: string }).to, MULTICALL3);
+      assert.strictEqual((request as { readonly to: string }).to, Address.checksum(MULTICALL3));
       assert.isUndefined(override);
     }),
   );
@@ -126,7 +126,7 @@ anvil("AnvilNode.placeMulticall3", (it) => {
       assert.deepStrictEqual(methods(counting), ["anvil_setCode", "anvil_setCode"]);
       assert.deepStrictEqual(
         counting.requests.map((request) => (request.params as ReadonlyArray<unknown>)[0]),
-        [MULTICALL3, ELSEWHERE],
+        [MULTICALL3, ELSEWHERE].map(Address.checksum),
       );
       assert.strictEqual(
         yield* Eth.getCode(ELSEWHERE, "latest"),

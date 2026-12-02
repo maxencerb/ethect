@@ -105,7 +105,7 @@ const hash = Wallet.walletSendTransaction({
 - **Same request, same result.** Both methods take a `TransactionRequest` and decode a `Hash`.
   Only the wire name differs.
 - **Quantities are encoded.** `value: 10n ** 18n` is sent as `"0xde0b6b3a7640000"`, and the
-  addresses in lowercase. See [values on the wire](/rpc/guides/values/).
+  addresses in their EIP-55 form. See [values on the wire](/rpc/guides/values/).
 
 ## Errors
 

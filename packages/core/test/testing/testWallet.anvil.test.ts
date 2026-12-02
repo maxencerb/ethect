@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
-import { type Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
+import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
 import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
@@ -241,7 +241,7 @@ anvil("TestWallet: signing and sending", (it) => {
       assert.strictEqual(yield* refusal(heads).pipe(through(wallet)), 4200);
       assert.deepStrictEqual(yield* wallet.requests, [
         { method: "eth_blockNumber", params: [] },
-        { method: "eth_getBalance", params: [alice, "latest"] },
+        { method: "eth_getBalance", params: [Address.checksum(alice), "latest"] },
         { method: "wallet_showCallsStatus", params: ["0x1"] },
         { method: "eth_subscribe", params: ["newHeads"] },
       ]);

@@ -134,7 +134,8 @@ const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS);
   `"\x19Ethereum Signed Message:\n"` followed by its length. Against anvil 1.9, the two return
   the same signature for the same account and message.
 - **Pass the bytes, not their hash.** The signer adds the prefix and hashes the result itself.
-- **Lowercase address.** The address is sent in lowercase, whatever case you wrote it in.
+- **EIP-55 address.** The address is sent in its EIP-55 form, whatever case you wrote it in:
+  a wallet that looks accounts up by their checksum finds it.
 - **A node answers too.** anvil signs with its development accounts, with no prompt.
 
 The request of the first example, as the provider receives it:
@@ -142,7 +143,7 @@ The request of the first example, as the provider receives it:
 ```json
 {
   "method": "personal_sign",
-  "params": ["0x68656c6c6f", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"]
+  "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
 }
 ```
 

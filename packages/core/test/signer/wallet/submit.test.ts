@@ -15,6 +15,7 @@ import {
   tagged,
   transfer,
   wallet,
+  wire,
 } from "./scripted.ts";
 
 const approve = { to: bob, data: "0x095ea7b3" as Hex.Hex, value: 0n };
@@ -44,7 +45,7 @@ describe("Signer.wallet: one call", () => {
       assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
       // the wallet estimates gas and fees itself: nothing is sent that was not given
       assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
-        [{ from: alice, to: bob, data: "0x", value: "0x1" }],
+        [{ from: wire.alice, to: wire.bob, data: "0x", value: "0x1" }],
       ]);
     }).pipe(node()),
   );
@@ -62,8 +63,8 @@ describe("Signer.wallet: one call", () => {
       assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
         [
           {
-            from: alice,
-            to: bob,
+            from: wire.alice,
+            to: wire.bob,
             data: "0x",
             value: "0x1",
             nonce: "0x7",
@@ -71,7 +72,7 @@ describe("Signer.wallet: one call", () => {
             type: "0x2",
           },
         ],
-        [{ from: alice, to: bob, data: "0x", value: "0x1", gasPrice: "0x5" }],
+        [{ from: wire.alice, to: wire.bob, data: "0x", value: "0x1", gasPrice: "0x5" }],
       ]);
     }).pipe(node()),
   );
@@ -83,7 +84,7 @@ describe("Signer.wallet: one call", () => {
       const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
       yield* signer.submit({ ...submission, calls: [creation] });
       assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
-        [{ from: alice, data: "0x6000", value: "0x0" }],
+        [{ from: wire.alice, data: "0x6000", value: "0x0" }],
       ]);
     }).pipe(node()),
   );
@@ -117,12 +118,12 @@ describe("Signer.wallet: several calls, or capabilities", () => {
           {
             version: "2.0.0",
             id: "0xfeed",
-            from: alice,
+            from: wire.alice,
             chainId: "0x1",
             atomicRequired: true,
             calls: [
-              { to: bob, data: "0x095ea7b3", value: "0x0" },
-              { to: bob, data: "0x", value: "0x1" },
+              { to: wire.bob, data: "0x095ea7b3", value: "0x0" },
+              { to: wire.bob, data: "0x", value: "0x1" },
             ],
           },
         ],
@@ -173,10 +174,10 @@ describe("Signer.wallet: several calls, or capabilities", () => {
           {
             version: "2.0.0",
             id: "0x01",
-            from: alice,
+            from: wire.alice,
             chainId: "0x1",
             atomicRequired: true,
-            calls: [{ to: bob, data: "0x", value: "0x1" }],
+            calls: [{ to: wire.bob, data: "0x", value: "0x1" }],
             capabilities,
           },
         ],

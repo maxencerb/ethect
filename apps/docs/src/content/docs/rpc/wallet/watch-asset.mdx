@@ -137,7 +137,7 @@ const watch = Wallet.watchAsset({
   [`Method.makeByName`](/rpc/method/make-by-name/): the request's `params` is the object
   itself, not an array that holds it.
 - **Checksummed on the wire.** You pass a lowercase `Address.Address`, and the address is sent
-  in its EIP-55 form, which the EIP requires.
+  in its EIP-55 form, which the EIP requires. Every method sends addresses in that form.
 - **`chainId` is a JSON number.** It is sent as `1`, not as the hex quantity `"0x1"` the other
   wallet methods use.
 - **`true` is not consent.** By the EIP, the wallet answers before it prompts the user.

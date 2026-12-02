@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseTransaction } from "viem";
-import { type Address, Hex, Signer, type Tx } from "../../../src/index.ts";
+import { Address, Hex, Signer, type Tx } from "../../../src/index.ts";
 import { Eth, Txpool } from "../../../src/rpc.ts";
 import { TestWallet } from "../../../src/testing.ts";
 import { accounts } from "../../crypto/keys.ts";
@@ -20,6 +20,9 @@ const [{ address: alice, viem }, { address: bob }] = accounts as [
   (typeof accounts)[number],
   (typeof accounts)[number],
 ];
+
+/** An address as a request has it: in EIP-55. */
+const wire = Address.checksum;
 
 /** A user who says no to the requests given, and yes to the rest. Every prompt is kept. */
 const user = (...refused: ReadonlyArray<string>) => {
@@ -91,7 +94,7 @@ anvil("Signer.wallet: one call", (it) => {
         { method: "eth_chainId", params: [] },
         {
           method: "eth_sendTransaction",
-          params: [{ from: alice, to: probe, data: data.set(7n), value: "0x0" }],
+          params: [{ from: wire(alice), to: wire(probe), data: data.set(7n), value: "0x0" }],
         },
       ]);
     }),
@@ -172,12 +175,12 @@ anvil("Signer.wallet: several calls", (it) => {
           {
             version: "2.0.0",
             id: "0xfeed",
-            from: alice,
+            from: wire(alice),
             chainId: "0x7a69",
             atomicRequired: true,
             calls: [
-              { to: probe, data: data.set(7n), value: "0x0" },
-              { to: probe, data: data.pay, value: "0x5" },
+              { to: wire(probe), data: data.set(7n), value: "0x0" },
+              { to: wire(probe), data: data.pay, value: "0x5" },
             ],
           },
         ],
@@ -448,7 +451,7 @@ anvil("Signer.wallet: capabilities and listeners", (it) => {
         assert.deepStrictEqual(yield* signer.capabilities(alice, ANVIL), expected);
         assert.deepStrictEqual(yield* signer.capabilities(alice, ANVIL), expected);
         assert.deepStrictEqual(yield* wallet.requests, [
-          { method: "wallet_getCapabilities", params: [alice, ["0x7a69"]] },
+          { method: "wallet_getCapabilities", params: [wire(alice), ["0x7a69"]] },
         ]);
         // the chain is in what they are kept by: another chain of the wallet changes nothing
         yield* wallet.setChain(1);

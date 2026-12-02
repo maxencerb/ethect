@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { encodeErrorResult } from "viem";
 import {
-  type Address,
+  Address,
   Call,
   type Hex,
   Revert,
@@ -419,17 +419,20 @@ describe("Tx.simulate: what a node answers", () => {
         { to: made(1), value: 0n, data: set!.data },
         { to: made(1), value: 0n, data: value!.data },
       ]);
-      const wire = { [alice]: { balance: "0x5" }, [made(1)]: { code: "0x00" } };
+      // every address is written in EIP-55: the calls, and the keys of the overrides
+      const sender = Address.checksum(alice);
+      const target = Address.checksum(made(1));
+      const wire = { [sender]: { balance: "0x5" }, [target]: { code: "0x00" } };
       const zero = `0x${"00".repeat(20)}`;
       assert.deepStrictEqual(sent, [
         // the sender's code, at the block of the calls, beside the executor's call
-        ["eth_getCode", alice, "0x121eac0"],
+        ["eth_getCode", sender, "0x121eac0"],
         // the executor joins what was put on the sender
         [
           "eth_call",
-          { from: alice, to: alice, data: packed },
+          { from: sender, to: sender, data: packed },
           "0x121eac0",
-          { ...wire, [alice]: { balance: "0x5", code: runtime } },
+          { ...wire, [sender]: { balance: "0x5", code: runtime } },
         ],
         [
           "eth_simulateV1",
@@ -438,8 +441,8 @@ describe("Tx.simulate: what a node answers", () => {
               {
                 stateOverrides: wire,
                 calls: [
-                  { from: alice, to: made(1), data: set!.data, value: "0x0" },
-                  { from: alice, to: made(1), data: value!.data, value: "0x0" },
+                  { from: sender, to: target, data: set!.data, value: "0x0" },
+                  { from: sender, to: target, data: value!.data, value: "0x0" },
                 ],
               },
             ],

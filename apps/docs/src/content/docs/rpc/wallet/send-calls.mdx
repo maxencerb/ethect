@@ -199,7 +199,7 @@ const sent = Wallet.sendCalls({
   included in a block.
 - **One version.** The type accepts `version: "2.0.0"` only.
 - **Quantities are encoded.** `chainId: 1` is sent as `"0x1"` and `value: 10n ** 18n` as
-  `"0xde0b6b3a7640000"`. Addresses are sent in lowercase.
+  `"0xde0b6b3a7640000"`. Addresses are sent in their EIP-55 form, the one every wallet takes.
 - **Your id comes back.** By the EIP, a wallet returns the `id` you gave, and rejects one it
   has already seen with the reason `DuplicateId`.
 - **A bare id is read too.** A wallet that answers the id alone, as a string, gives `{ id }`.

@@ -233,7 +233,7 @@ const resume = Effect.gen(function* () {
 - **Type:** `(pending: Tx.Pending) => string`
 
 A pending as text. It is the pending as it is, with each `bigint` written as the hex quantity
-a node writes:
+a node writes, and each address in its EIP-55 form, as every address ethect writes:
 
 ```json
 {"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"from":"0xf39F…","chainId":1}
@@ -250,7 +250,9 @@ The pending a text holds. It never throws: nothing stored, text that is not JSON
 is no pending all give none. A field it does not know is left out.
 
 It reads what `Tx.toJson` wrote. It also reads what `JSON.stringify` wrote of a pending before
-a pending held its fees, so what an app has stored is still read.
+a pending held its fees, and what `Tx.toJson` wrote before addresses were checksummed, in
+lowercase: what an app has stored is still read. An address is read in any case, as the
+lowercase `Address`.
 
 ### Tx.Transactions
 

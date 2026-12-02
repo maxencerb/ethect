@@ -115,7 +115,8 @@ const balances = Effect.all([
   see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **Wei as `bigint`.** The node answers `"0x21e19e0c9bab2400000"` and you get
   `10000000000000000000000n`. See [values on the wire](/rpc/guides/values/).
-- **Lowercase address.** The address is sent in lowercase, whatever case you wrote it in.
+- **EIP-55 address.** The address is sent in its EIP-55 form, whatever case you wrote it in.
+  A node reads either.
 
 ## Errors
 

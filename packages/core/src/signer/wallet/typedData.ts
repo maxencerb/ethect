@@ -1,6 +1,7 @@
 import { Predicate, Result } from "effect";
 import { digest } from "../../crypto/TypedData.ts";
-import { domainType } from "../../crypto/typedData/types.ts";
+import { ARRAY_REGEXP, domainType, type Types } from "../../crypto/typedData/types.ts";
+import * as Address from "../../primitives/Address.ts";
 import type { TypedData } from "../service.ts";
 
 /** A chain id as typed data writes an integer: a bigint, a number, or digits in a string. */
@@ -20,8 +21,34 @@ export const chainOf = ({ domain }: TypedData): number | undefined => {
 };
 
 /**
+ * A value of `type` as a wallet is given it: every address in it in its EIP-55
+ * form, as every address is written, and the rest as it is. The value is one
+ * the digest took, so it ends, and each of its addresses is valid.
+ */
+const written = (types: Types, type: string, value: unknown): unknown => {
+  if (Object.hasOwn(types, type)) {
+    if (!Predicate.isReadonlyObject(value)) return value;
+    const struct: Record<string, unknown> = { ...value };
+    for (const { name, type: of } of types[type]!) {
+      if (Object.hasOwn(value, name)) struct[name] = written(types, of, value[name]);
+    }
+    return struct;
+  }
+  const of = ARRAY_REGEXP.exec(type)?.[1];
+  if (of !== undefined) {
+    return Array.isArray(value) ? value.map((item) => written(types, of, item)) : value;
+  }
+  return type === "address" && Predicate.isString(value)
+    ? Result.match(Address.makeResult(value), {
+        onFailure: () => value,
+        onSuccess: Address.checksum,
+      })
+    : value;
+};
+
+/**
  * Typed data as the JSON text `eth_signTypedData_v4` takes, with every
- * `bigint` in decimal.
+ * `bigint` in decimal and every address in its EIP-55 form.
  *
  * The data is checked first as a local key checks it, so that a wallet signs
  * what a key would: typed data with no digest is a failure, with the reason as
@@ -39,8 +66,16 @@ export const toJson = (data: TypedData): Result.Result<string, string> =>
           const declared = Object.hasOwn(types, "EIP712Domain")
             ? types
             : { EIP712Domain: domainType(domain).fields, ...types };
-          return JSON.stringify({ domain, message, primaryType, types: declared }, (_, value) =>
-            typeof value === "bigint" ? value.toString() : value,
+          return JSON.stringify(
+            {
+              domain: written(declared, "EIP712Domain", domain),
+              // typed data whose primary type is the domain hashes no message
+              message:
+                primaryType === "EIP712Domain" ? message : written(declared, primaryType, message),
+              primaryType,
+              types: declared,
+            },
+            (_, value) => (typeof value === "bigint" ? value.toString() : value),
           );
         },
         catch: () => "it cannot be written as JSON",

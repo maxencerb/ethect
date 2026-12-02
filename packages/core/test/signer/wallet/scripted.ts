@@ -1,10 +1,13 @@
 import { Context, Deferred, Effect, Layer } from "effect";
-import { type Address, type Eip1193, type Hex, Signer, Transport } from "../../../src/index.ts";
+import { Address, type Eip1193, type Hex, Signer, Transport } from "../../../src/index.ts";
 import { MockProvider } from "../../../src/testing.ts";
 
 export const alice = `0x${"a1".repeat(20)}` as Address.Address;
 export const bob = `0x${"b0".repeat(20)}` as Address.Address;
 export const HASH = `0x${"7e".repeat(32)}` as Hex.Hex;
+
+/** The accounts as a request has them: every address is written in EIP-55. */
+export const wire = { alice: Address.checksum(alice), bob: Address.checksum(bob) };
 
 /** What a wallet answers a method with: the result as it is on the wire, or the error it rejects with. */
 type Answer = (params: any) => Effect.Effect<unknown, unknown>;

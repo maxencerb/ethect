@@ -15,6 +15,7 @@ import {
   settled,
   until,
   wallet,
+  wire,
 } from "./scripted.ts";
 
 const atomic = (status: string) => ({ atomic: { status } });
@@ -38,7 +39,9 @@ describe("Signer.wallet: capabilities", () => {
           paymasterService: { supported: true },
         },
       });
-      assert.deepStrictEqual(paramsOf(provider, "wallet_getCapabilities"), [[alice, ["0x2105"]]]);
+      assert.deepStrictEqual(paramsOf(provider, "wallet_getCapabilities"), [
+        [wire.alice, ["0x2105"]],
+      ]);
     }),
   );
 
@@ -87,9 +90,9 @@ describe("Signer.wallet: capabilities", () => {
       yield* signer.capabilities(alice, 10);
       yield* signer.capabilities(bob, 1);
       assert.deepStrictEqual(paramsOf(provider, "wallet_getCapabilities"), [
-        [alice, ["0x1"]],
-        [alice, ["0xa"]],
-        [bob, ["0x1"]],
+        [wire.alice, ["0x1"]],
+        [wire.alice, ["0xa"]],
+        [wire.bob, ["0x1"]],
       ]);
     }),
   );
@@ -138,12 +141,12 @@ describe("Signer.wallet: capabilities", () => {
         unattended: false,
         all: { flowControl: { supported: true }, atomic: { status: "ready" } },
       });
-      assert.deepStrictEqual(paramsOf(provider, "wallet_getCapabilities"), [[alice, ["0x1"]]]);
+      assert.deepStrictEqual(paramsOf(provider, "wallet_getCapabilities"), [[wire.alice, ["0x1"]]]);
       // a chain the answer left out is asked for
       yield* signer.capabilities(alice, 10);
       assert.deepStrictEqual(paramsOf(provider, "wallet_getCapabilities"), [
-        [alice, ["0x1"]],
-        [alice, ["0xa"]],
+        [wire.alice, ["0x1"]],
+        [wire.alice, ["0xa"]],
       ]);
     }),
   );

@@ -192,6 +192,9 @@ One function is one request to the provider, and nothing else.
   <Request to="wallet" method="on(event, listener)">a stream of `Eip1193`, and `removeListener` when it ends</Request>
 </Requests>
 
-Chain ids are numbers in your code and hex on the wire. Your node is never asked: a program
+Chain ids are numbers in your code and hex on the wire. Accounts are lowercase in your code,
+and sent in their EIP-55 form: Ambire looks an account up by its checksum, and answers that
+one in lowercase does not exist. The accounts a wallet answers are read in any case. Your node
+is never asked: a program
 that also reads from a node gives that transport to its reads, as
 [`Signer.wallet`](/reference/signer/wallet/) does.

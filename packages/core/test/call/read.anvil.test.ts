@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import { type Address, Call, Err, Ev } from "../../src/index.ts";
+import { Address, Call, Err, Ev } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import {
   Deposit,
@@ -57,7 +57,7 @@ anvil("Call.read on a node", (it) => {
         counting.requests,
         Array.from({ length: 3 }, () => ({
           method: "eth_call",
-          params: [{ to: address, data }, "latest"],
+          params: [{ to: Address.checksum(address), data }, "latest"],
         })),
       );
     }),
