@@ -147,12 +147,22 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
-`AbiError`, the three reverts, `TxDropped`, `TxUnsupported`, `SignerRejected`,
-`TransportUnknownChain` and `EnsError` are classes that are their own Schema. Declared in the
-failure of a query or of a command, each crosses a wire as its tag and its fields, and is read
-back as an instance of its class, with its message. `InvalidAddressError` and `InvalidHexError`
-are not: they are what parsing a person's input fails with, and a program that only parses
-ships nothing of Schema.
+`AbiError`, the three reverts, `TxDropped`, `TxUnsupported`, `SignerRejected`, `SignerError`,
+`TransportUnknownChain`, `EnsError`, `RpcError`, `TransportError` and `CodecError` are classes
+that are their own Schema. Declared in the failure of a query or of a command, each crosses a
+wire as its tag and its fields, and is read back as an instance of its class, with its message.
+`Call.Error` and `Transport.Error` are Schemas too, of the types of the same name.
+
+- **What a node sent is written as JSON:** the `data` of an `RpcError`, the `value` of a
+  `CodecError`.
+- **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,
+  which holds the URL. The cause of a `CodecError` is written as its name and its message, and
+  that of a `SignerError` as its own class.
+- **A message holds no secret when the URL is `Redacted`.** A server whose failures cross a
+  wire reads its URL with `Config.Redacted`.
+
+`InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
+input fails with, and a program that only parses ships nothing of Schema.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you

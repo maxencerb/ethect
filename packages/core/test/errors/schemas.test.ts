@@ -1,12 +1,25 @@
 /**
  * The errors that are their own Schema. Each crosses a boundary (encoded, written as JSON, read
  * back) as an instance of its class, with its tag, its fields and its message, and it behaves
- * as the `Data` class it was before: an `Error`, yielded and caught by its tag, equal by its
- * fields, printed by its tag and message.
+ * as the `Data` class it was before: an `Error`, yielded and caught by its tag or its reason,
+ * equal by its fields, printed by its tag and message. What has no type of its own (what a node
+ * sent, the cause of a failure) is written as JSON, or not written at all.
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Cause, Effect, Equal, Hash, Schema } from "effect";
-import { AbiError, Address, type Hex, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import {
+  AbiError,
+  Address,
+  Call,
+  CodecError,
+  type Hex,
+  Revert,
+  RpcError,
+  Signer,
+  Transport,
+  TransportError,
+  Tx,
+} from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
 
@@ -101,10 +114,96 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       message: "No transport was given for chain 10",
     },
   ],
+  [
+    RpcError.RpcError,
+    RpcError.fromWire({ code: -32005, message: "Too many requests", data: { retryAfter: "0x3c" } }),
+    {
+      _tag: "RpcError",
+      code: -32005,
+      message: "Too many requests",
+      data: { retryAfter: "0x3c" },
+      reason: { _tag: "LimitExceeded" },
+    },
+  ],
+  [
+    RpcError.RpcError,
+    RpcError.fromWire({ code: 3, message: "execution reverted", data: "0xdeadbeef" }),
+    {
+      _tag: "RpcError",
+      code: 3,
+      message: "execution reverted",
+      data: "0xdeadbeef",
+      reason: { _tag: "ExecutionReverted", data: "0xdeadbeef" },
+    },
+  ],
+  [
+    RpcError.RpcError,
+    // a revert the node gave no data for: no key, on either side
+    RpcError.fromWire({ code: 3, message: "execution reverted" }),
+    {
+      _tag: "RpcError",
+      code: 3,
+      message: "execution reverted",
+      reason: { _tag: "ExecutionReverted" },
+    },
+  ],
+  [
+    RpcError.RpcError,
+    RpcError.fromWire({ code: 12345, message: "Something else" }),
+    { _tag: "RpcError", code: 12345, message: "Something else", reason: { _tag: "Unknown" } },
+  ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status: 429, body: "Slow down" },
+      message: "The node answered with HTTP status 429",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "HttpStatus", status: 429, body: "Slow down" },
+      message: "The node answered with HTTP status 429",
+    },
+  ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "MalformedResponse", body: { jsonrpc: "2.0", id: 1 } },
+      message: "The answer has no result and no error",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "MalformedResponse", body: { jsonrpc: "2.0", id: 1 } },
+      message: "The answer has no result and no error",
+    },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({ reason: "Unauthorized", message: "The signer holds no account" }),
+    { _tag: "SignerError", reason: "Unauthorized", message: "The signer holds no account" },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({
+      reason: "UnknownChain",
+      message: "The wallet does not know chain 10",
+      cause: RpcError.fromWire({ code: 4902, message: "Unrecognized chain ID" }),
+    }),
+    {
+      _tag: "SignerError",
+      reason: "UnknownChain",
+      message: "The wallet does not know chain 10",
+      cause: {
+        _tag: "RpcError",
+        code: 4902,
+        message: "Unrecognized chain ID",
+        reason: { _tag: "UnrecognizedChain" },
+      },
+    },
+  ],
 ];
 
 /** Encoded, written as JSON text and read back, as on the other side of a wire. */
-const across = (schema: Crossing, error: unknown): unknown =>
+const across = (schema: Schema.Codec<any, any>, error: unknown): unknown =>
   Schema.decodeUnknownSync(schema)(
     JSON.parse(JSON.stringify(Schema.encodeUnknownSync(schema)(error))),
   );
@@ -195,5 +294,203 @@ describe("errors as Schemas", () => {
     const lower = { ...wire, from: BOB.toLowerCase(), to: TOKEN.toLowerCase() };
     const read = Schema.decodeUnknownSync(Tx.Dropped)({ _tag: "TxDropped", receipts: [lower] });
     assert.strictEqual(read.receipts[0]?.from, Address.makeUnsafe(BOB));
+  });
+});
+
+/** The `Schema.SchemaError` a decoding fails with. */
+const schemaError = (schema: Schema.Codec<unknown, unknown>, value: unknown) =>
+  Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(schema)(value)));
+
+const Status = Schema.Struct({ status: Schema.Number });
+
+/** What `wallet_getCallsStatus` fails with when the wallet answers `value`, which has no status. */
+const unreadableAs = (value: unknown) =>
+  new CodecError.CodecError({
+    method: "wallet_getCallsStatus",
+    on: "result",
+    value,
+    cause: schemaError(Status, value),
+  });
+
+const unreadable = unreadableAs({ id: "0x01" });
+
+describe("the errors of a node or a wallet, as Schemas", () => {
+  it.effect("a reason is caught by its tag, before and after a trip", () =>
+    Effect.gen(function* () {
+      const limited = RpcError.fromWire({ code: -32005, message: "Too many requests" });
+      const status = new TransportError.TransportError({
+        reason: { _tag: "HttpStatus", status: 429, body: "Slow down" },
+        message: "The node answered with HTTP status 429",
+      });
+      for (const error of [limited, across(Transport.Error, limited)] as const) {
+        const caught = yield* Effect.fail(error as RpcError.RpcError).pipe(
+          Effect.catchReason("RpcError", "LimitExceeded", (reason) => Effect.succeed(reason._tag)),
+        );
+        assert.strictEqual(caught, "LimitExceeded");
+      }
+      for (const error of [status, across(Transport.Error, status)] as const) {
+        const caught = yield* Effect.fail(error as TransportError.TransportError).pipe(
+          Effect.catchReason("TransportError", "HttpStatus", (reason) =>
+            Effect.succeed(reason.status),
+          ),
+        );
+        assert.strictEqual(caught, 429);
+      }
+      // another reason goes through
+      const other = yield* Effect.fail(across(Transport.Error, limited) as RpcError.RpcError).pipe(
+        Effect.catchReason("RpcError", "MethodNotFound", () => Effect.succeed("caught")),
+        Effect.flip,
+      );
+      assert.strictEqual(other._tag, "RpcError");
+    }),
+  );
+
+  it("the cause of a transport failure is never written, and is absent once read", () => {
+    const cause = new TypeError("fetch failed", {
+      cause: new Error("connect ECONNREFUSED 10.0.0.7:8545"),
+    });
+    const error = new TransportError.TransportError({
+      reason: { _tag: "Unreachable" },
+      message: "The HTTP request to <redacted> failed",
+      cause,
+    });
+    // where it was made, it is kept
+    assert.strictEqual(error.cause, cause);
+    const encoded = Schema.encodeUnknownSync(TransportError.TransportError)(error);
+    assert.deepStrictEqual(encoded, {
+      _tag: "TransportError",
+      reason: { _tag: "Unreachable" },
+      message: "The HTTP request to <redacted> failed",
+    });
+    const back = across(TransportError.TransportError, error) as TransportError.TransportError;
+    assert.isFalse("cause" in back);
+    assert.strictEqual(back.message, error.message);
+  });
+
+  it("a codec failure crosses with its value as JSON and its cause as a plain error", () => {
+    const encoded = Schema.encodeUnknownSync(CodecError.CodecError)(unreadable);
+    assert.deepStrictEqual(encoded, {
+      _tag: "CodecError",
+      method: "wallet_getCallsStatus",
+      on: "result",
+      value: { id: "0x01" },
+      cause: { name: "SchemaError", message: unreadable.cause.message },
+    });
+    const back = across(CodecError.CodecError, unreadable) as CodecError.CodecError;
+    assert.instanceOf(back, CodecError.CodecError);
+    // an `Error` with the same name and message, and nothing of the issue
+    assert.instanceOf(back.cause, Error);
+    assert.notInstanceOf(back.cause, Schema.SchemaError);
+    assert.strictEqual(back.cause.name, "SchemaError");
+    assert.strictEqual(back.cause.message, unreadable.cause.message);
+    assert.isFalse("issue" in back.cause);
+    // the message is made of the fields, and reads the same
+    assert.strictEqual(back.message, unreadable.message);
+    assert.match(back.message, /^Invalid result for wallet_getCallsStatus: Missing key/);
+  });
+
+  it("what a node or a wallet sent is written as JSON: a bigint as hex, an Error by its name and message", () => {
+    // what a provider in the page can give, which JSON alone cannot write
+    const odd = {
+      gas: 21000n,
+      below: -16n,
+      refusal: new RangeError("Too low"),
+      nothing: undefined,
+    };
+    const json = {
+      gas: "0x5208",
+      below: "-0x10",
+      refusal: { name: "RangeError", message: "Too low" },
+    };
+    const rpc = new RpcError.RpcError({
+      code: -32000,
+      message: "Odd",
+      data: odd,
+      reason: { _tag: "InvalidInput" },
+    });
+    assert.deepInclude(Schema.encodeUnknownSync(RpcError.RpcError)(rpc), { data: json });
+    const codec = unreadableAs(odd);
+    assert.deepInclude(Schema.encodeUnknownSync(CodecError.CodecError)(codec), { value: json });
+    const malformed = new TransportError.TransportError({
+      reason: { _tag: "MalformedResponse", body: [odd] },
+      message: "Malformed",
+    });
+    assert.deepInclude(Schema.encodeUnknownSync(TransportError.TransportError)(malformed), {
+      reason: { _tag: "MalformedResponse", body: [json] },
+    });
+    // a missing result is `null`, and data set to `undefined` is no key
+    const missing = unreadableAs(undefined);
+    assert.deepInclude(Schema.encodeUnknownSync(CodecError.CodecError)(missing), { value: null });
+    const none = new RpcError.RpcError({
+      code: 1,
+      message: "",
+      data: undefined,
+      reason: { _tag: "Unknown" },
+    });
+    assert.isFalse("data" in Schema.encodeUnknownSync(RpcError.RpcError)(none));
+    // a value that holds itself is written as its text
+    const loop: { self?: unknown } = {};
+    loop.self = loop;
+    const looped = unreadableAs(loop);
+    assert.deepInclude(Schema.encodeUnknownSync(CodecError.CodecError)(looped), {
+      value: "[object Object]",
+    });
+  });
+
+  it("a signer failure crosses with the wallet's answer as its own class", () => {
+    const error = new Signer.Error({
+      reason: "Unknown",
+      message: "The wallet answered wallet_getCallsStatus with what cannot be read",
+      cause: unreadable,
+    });
+    const back = across(Signer.Error, error) as Signer.Error;
+    assert.instanceOf(back.cause, CodecError.CodecError);
+    assert.strictEqual(back.cause?.message, unreadable.message);
+  });
+
+  it("Transport.Error and Call.Error read each of their errors as its class, and no other", () => {
+    const [revert, abi, rpc, transport] = [
+      new Revert.Panic({ code: 0x11 }),
+      new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+      RpcError.fromWire({ code: -32005, message: "Too many requests" }),
+      new TransportError.TransportError({ reason: { _tag: "ConnectionLost" }, message: "Lost" }),
+    ];
+    const pairs: ReadonlyArray<readonly [unknown, new (...args: Array<any>) => unknown]> = [
+      [revert, Revert.Panic],
+      [abi, AbiError.AbiError],
+      [rpc, RpcError.RpcError],
+      [transport, TransportError.TransportError],
+    ];
+    for (const [error, of] of pairs.slice(2)) assert.instanceOf(across(Transport.Error, error), of);
+    for (const [error, of] of pairs) assert.instanceOf(across(Call.Error, error), of);
+    assert.isTrue(
+      Schema.decodeUnknownExit(Transport.Error)({ _tag: "AbiError", message: "No" })._tag ===
+        "Failure",
+    );
+  });
+
+  it("new checks nothing here either: reading refuses what new kept", () => {
+    const odd = "0xnot hex" as Hex.Hex;
+    const error = new RpcError.RpcError({
+      code: 3,
+      message: "execution reverted",
+      reason: { _tag: "ExecutionReverted", data: odd },
+    });
+    assert.isTrue(error.reason._tag === "ExecutionReverted" && error.reason.data === odd);
+    const read = Schema.decodeUnknownExit(RpcError.RpcError)({
+      _tag: "RpcError",
+      code: 3,
+      message: "execution reverted",
+      reason: { _tag: "ExecutionReverted", data: odd },
+    });
+    assert.isTrue(read._tag === "Failure");
+    // and a tag no standard defines is no reason
+    const unknown = Schema.decodeUnknownExit(RpcError.RpcError)({
+      _tag: "RpcError",
+      code: 1,
+      message: "",
+      reason: { _tag: "Invented" },
+    });
+    assert.isTrue(unknown._tag === "Failure");
   });
 });

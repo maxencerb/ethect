@@ -156,7 +156,7 @@ part of the program says which chain it is on.
 
 | Type | Is |
 | --- | --- |
-| `Transport.Error` | what a transport can fail with: `RpcError \| TransportError` |
+| `Transport.Error` | what a transport can fail with: `RpcError \| TransportError`. Also a value: the Schema of that type, to declare in the failure of a query or of a command |
 | `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it, which is then [never written](/reference/transport/http/#url) |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |

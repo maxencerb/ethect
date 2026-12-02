@@ -26,7 +26,7 @@ const head = Eth.blockNumber().pipe(
 | `_tag` | `"TransportError"` | the tag `Effect.catchTag` matches |
 | `reason` | `TransportError.Reason` | why no answer came back |
 | `message` | `string` | a sentence for a log |
-| `cause` | `unknown` (optional) | the underlying failure: the HTTP client's error, the socket's error, a parse error. For a transport whose URL is a secret, a plain error with the tag and the message of that failure, [without the URL](/reference/transport/http/#url). |
+| `cause` | `unknown` (optional) | the underlying failure: the HTTP client's error, the socket's error, a parse error. For a transport whose URL is a secret, a plain error with the tag and the message of that failure, [without the URL](/reference/transport/http/#url). It is [never written](#as-a-schema). |
 
 ## Reasons
 
@@ -52,6 +52,29 @@ const head = Eth.blockNumber().pipe(
   }),
 );
 ```
+
+## As a Schema
+
+`TransportError.TransportError` is its own Schema. Declared in the failure of a query or of a
+command, it is written as its tag, its `reason` and its `message`, and read back as a
+`TransportError.TransportError`.
+
+| The error | Written as |
+| --- | --- |
+| an error page | `{ "_tag": "TransportError", "reason": { "_tag": "HttpStatus", "status": 502, "body": "Bad gateway" }, "message": "<redacted> answered with HTTP status 502" }` |
+| a node that is down | `{ "_tag": "TransportError", "reason": { "_tag": "Unreachable" }, "message": "The HTTP request to <redacted> failed" }` |
+
+- **`cause` is never written, and is absent once read.** It is the HTTP client's or the
+  socket's own error. Its message holds the URL, and its own cause can hold an internal
+  address, such as `connect ECONNREFUSED 10.0.0.7:8545`.
+- **The `body` of a `MalformedResponse` is written as JSON.** It is what the server sent.
+- **The message holds no secret when the URL is `Redacted`.** A plain string URL is in the
+  message, as it is in a log. A server whose failures cross a wire reads its URL with
+  `Config.Redacted`: see [the `url` of `Transport.http`](/reference/transport/http/#url).
+- **`new` checks nothing.** With fields of their types, it never throws.
+
+[`Transport.Error`](/reference/transport/#types) is the Schema of an `RpcError` or a
+`TransportError`.
 
 ## Behavior
 

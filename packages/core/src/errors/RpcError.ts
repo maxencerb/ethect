@@ -2,7 +2,8 @@
  * The error a node or wallet answers a call with: a JSON-RPC error object,
  * classified by what Ethereum knows about its code.
  */
-import { Data, Predicate, Schema } from "effect";
+import { Option, Predicate, Schema, SchemaTransformation } from "effect";
+import { OptionalJson } from "../internal/untyped.ts";
 import * as Hex from "../primitives/Hex.ts";
 
 /** What each known error code means, by the standard that defines it. */
@@ -81,16 +82,53 @@ export type Reason =
   | { readonly [Tag in Code]: { readonly _tag: Tag } }[Code]
   | { readonly _tag: "Unknown" };
 
+/** A reason as it is written: revert data the node did not send is an absent key. */
+type ReasonEncoded =
+  | { readonly _tag: "ExecutionReverted"; readonly data?: string }
+  | Exclude<Reason, { readonly _tag: "ExecutionReverted" }>;
+
+const ReasonSchema = Schema.Union([
+  Schema.TaggedStruct("ExecutionReverted", {
+    data: Schema.optionalKey(Schema.toEncoded(Hex.schema)).pipe(
+      Schema.decodeTo(
+        Schema.UndefinedOr(Hex.schema),
+        SchemaTransformation.transformOptional<string | undefined, string>({
+          decode: (data) => Option.some(Option.getOrUndefined(data)),
+          encode: Option.flatMap(Option.fromUndefinedOr),
+        }),
+      ),
+    ),
+  }),
+  // One struct for every tag that carries nothing. Its type is one object with a union of tags,
+  // not the union of one object per tag that `Reason` is: hence the cast.
+  Schema.Struct({ _tag: Schema.Literals([...(Object.keys(codes) as Array<Code>), "Unknown"]) }),
+]) as unknown as Schema.Codec<Reason, ReasonEncoded>;
+
 /**
  * A JSON-RPC error. `code`, `message` and `data` are what the node sent;
  * `reason` is their classification, for `Effect.catchReason("RpcError", …)`.
+ *
+ * The class is its Schema. `data` is written as the JSON the node sent.
  */
-export class RpcError extends Data.TaggedError("RpcError")<{
-  readonly code: number;
-  readonly message: string;
-  readonly data?: unknown;
-  readonly reason: Reason;
-}> {}
+export class RpcError extends Schema.TaggedError<RpcError>()("RpcError", {
+  code: Schema.Number,
+  message: Schema.String,
+  data: OptionalJson,
+  reason: ReasonSchema,
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: {
+      readonly code: number;
+      readonly message: string;
+      readonly data?: unknown;
+      readonly reason: Reason;
+    },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+}
 
 /** The error object of a JSON-RPC response, or what an EIP-1193 provider rejects with. */
 export const Wire = Schema.Struct({
@@ -136,6 +174,7 @@ export const fromWire = ({ code, message, data }: Wire): RpcError =>
     // read by name: what a wallet rejects with is often an `Error`, whose message is not enumerable
     code,
     message,
-    data,
+    // no data is no key, as JSON has it
+    ...(data === undefined ? {} : { data }),
     reason: classify(code === codes.InternalError && isWire(data) ? data : { code, message, data }),
   });

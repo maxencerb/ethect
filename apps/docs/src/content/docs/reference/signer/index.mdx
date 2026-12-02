@@ -62,7 +62,11 @@ and nothing else. It is its own Schema, written as
 `{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new` checks nothing: with fields of their types, it never throws. Its
 tag was `"Rejected"` in 0.1.0-alpha.0.
 
-Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`.
+Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`. It is
+its own Schema too, and its `cause` is written as its own class, an
+[`RpcError`](/reference/errors/rpc-error/#as-a-schema) or a
+[`CodecError`](/reference/errors/codec-error/#as-a-schema):
+`{ "_tag": "SignerError", "reason": "UnknownChain", "message": "…", "cause": { "_tag": "RpcError", "code": 4902, … } }`.
 
 | `Signer.Error` `reason` | Means |
 | --- | --- |

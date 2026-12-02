@@ -33,6 +33,12 @@ const head = Eth.blockNumber().pipe(
 Their union is [`Method.Error`](/rpc/method/#types), the error type of every method and
 every subscription.
 
+Each is its own Schema: declared in the failure of a query or of a command, it crosses a wire as
+its tag and its fields, and is read back as an instance of its class. What a node sent is
+written as JSON. The `cause` of a `TransportError` is never written, and the `cause` of a
+`CodecError` is written as its name and its message.
+[`Transport.Error`](/reference/transport/#types) is the Schema of the first two.
+
 ## Which one, and what to do
 
 | Situation | Error | Reason | Usual response |
