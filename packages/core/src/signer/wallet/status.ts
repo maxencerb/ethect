@@ -1,13 +1,19 @@
 /**
  * Where a batch stands, as the wallet says: `wallet_getCallsStatus(id)`.
  *
- * | Status           | Gives                                                 |
- * | ---------------- | ----------------------------------------------------- |
- * | 100 to 199       | pending                                               |
- * | 200 to 299       | included, with the transaction hashes of its receipts |
- * | 400 to 499       | dropped                                               |
- * | 500 to 699       | reverted, with the hashes                             |
- * | 5730, unknown id | none: `SignerError` `"UnknownBatch"`                  |
+ * | Status                 | Gives                                                  |
+ * | ---------------------- | ------------------------------------------------------ |
+ * | 100 to 199             | pending                                                |
+ * | 200 to 299             | included, with the transaction hashes of its receipts  |
+ * | 400 to 499             | dropped                                                |
+ * | 500 to 699             | reverted, with the hashes                              |
+ * | any other              | none: `SignerError` `"Unknown"`                        |
+ * | 5730, unknown id       | none: `SignerError` `"UnknownBatch"`                   |
+ * | an answer not readable | none: `SignerError` `"Unknown"`, with the `CodecError` |
+ *
+ * EIP-5792 v1's `"PENDING"` and `"CONFIRMED"` are 100 and 200. An answer is
+ * read as `CallsStatus.schema` reads it: what it means, whenever that is
+ * unambiguous. The `CodecError` of one that is not holds it as it was sent.
  *
  * Only the hashes are passed on: the receipts are the node's to give.
  *
@@ -71,7 +77,7 @@ export const make =
               ? unknownBatch(handle.id, error)
               : failure("say where the calls stand")(error),
           ),
-          Effect.flatMap(({ receipts = [], status }) =>
+          Effect.flatMap(({ receipts, status }) =>
             standing(
               status,
               receipts.map((receipt) => receipt.transactionHash),

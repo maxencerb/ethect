@@ -25,14 +25,30 @@ const history = Eth.feeHistory(-1, "latest", []).pipe(
 | `_tag` | `"CodecError"` | the tag `Effect.catchTag` matches |
 | `method` | `string` | the wire name of the method |
 | `on` | `"params" \| "result"` | which side failed |
+| `value` | `unknown` | what failed, as it was: the params as given, or the result as it was received |
 | `cause` | `Schema.SchemaError` | the schema failure, with the path of the value that did not fit |
-| `message` | `string` | `Invalid params for eth_feeHistory: …`, built from the three above |
+| `message` | `string` | `Invalid params for eth_feeHistory: …`, built from `on`, `method` and `cause` |
 
 The message of the example above, as it prints:
 
 ```txt
 Invalid params for eth_feeHistory: Expected a value between 0 and 9007199254740991
   at [0]
+```
+
+`value` stays out of the message, which it could make large. Read it to see what a node or a
+wallet really sent:
+
+```ts {6-8}
+import { Effect } from "effect";
+import { Wallet } from "@ethect/core/rpc";
+
+const status = (id: string) =>
+  Wallet.getCallsStatus(id).pipe(
+    Effect.tapErrorTag("CodecError", (error) =>
+      Effect.logWarning(`${error.method} answered`, error.value),
+    ),
+  );
 ```
 
 ## When it is raised
@@ -49,6 +65,12 @@ cannot express, such as the sign of a `bigint`.
 
 - **Unknown fields are not an error.** A result with extra fields decodes, and the extra fields
   are dropped. Only a missing or mistyped field fails.
+- **A key set to `undefined` is an absent key.** Only a provider in the page can send one,
+  since JSON drops it: it is read as if it were left out. Nothing is ever encoded as
+  `undefined`.
+- **A wallet's answer is the cause of a `SignerError`.** What a [signer](/reference/signer/)
+  cannot read of a wallet's answer fails with a `SignerError` `"Unknown"` whose `cause` is this
+  error, and whose message names the method.
 - **A result error is often a chain difference.** A chain whose blocks or transactions lack a
   field the schema requires fails here. Define the method again with a schema of that chain:
   see [Custom methods](/rpc/guides/custom-methods/).

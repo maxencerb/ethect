@@ -133,7 +133,7 @@ describe("Signer.wallet: capabilities", () => {
       code = 4001;
       const error = yield* Effect.flip(signer.capabilities(alice, 1));
       assert.strictEqual(error.reason, "Unknown");
-      assert.strictEqual(error.cause?.code, 4001);
+      assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, 4001);
       assert.strictEqual(error.message, "The wallet could not say what it can do on chain 1: no");
       code = undefined;
       assert.strictEqual((yield* signer.capabilities(alice, 1)).atomic, "supported");

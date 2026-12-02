@@ -220,7 +220,15 @@ receipt has the same shape whatever sent the transaction.
 | 200 to 299 | `{ _tag: "included", hashes }`, the transaction hashes of its receipts |
 | 400 to 499 | `{ _tag: "dropped" }` |
 | 500 to 699 | `{ _tag: "reverted", hashes }` |
+| another status | none: it fails with `SignerError` `"Unknown"` |
 | the error 5730: it does not know the id | none: it fails with `SignerError` `"UnknownBatch"` |
+| an answer that cannot be read | none: it fails with `SignerError` `"Unknown"`, the `CodecError` as `cause` |
+
+An answer is read as [`CallsStatus`](/rpc/types/calls-status/#behavior) reads it, whenever
+what the wallet means is unambiguous: `"PENDING"` and `"CONFIRMED"` are 100 and 200, an `id`
+that is not a string and a missing `chainId` are not needed, and block numbers may be JSON
+numbers. Only an answer without a `status`, or with a receipt that has no 32-byte
+`transactionHash`, cannot be read.
 
 A wallet that does not know the batch says nothing of it: it is not the wallet that took it,
 or it has forgotten it, and the batch may still be mined. See
@@ -265,6 +273,10 @@ or it has forgotten it, and the batch may still be mined. See
   scope closes.
 - **Nothing is thrown.** What a provider throws or rejects with is a failure in the error
   channel.
+- **Every request is in the Debug log.** A wallet's requests never show in the Network tab of
+  a browser. With `References.MinimumLogLevel` at `"Debug"`, each one is logged with its
+  method, how long it took, its params and the answer as the wallet gave it: see
+  [`Transport.eip1193`](/reference/transport/eip1193/#seeing-what-the-wallet-answers).
 
 ## Errors
 
@@ -278,14 +290,16 @@ What the wallet answers, by its error code.
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
 | `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
-| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read |
+| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
-Every failure has a `message` that says what the wallet was asked and what it answered.
+Every failure has a `message` that says what the wallet was asked and what it answered. An
+answer that cannot be read is named as the wallet's: `The wallet answered
+wallet_getCallsStatus in a shape EIP-5792 does not allow: Missing key at ["status"]`.
 
 ## Under the hood
 

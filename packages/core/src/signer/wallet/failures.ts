@@ -1,14 +1,20 @@
 /**
- * What a wallet's answer becomes when it is a refusal. These rows hold for
- * every request. A request with rows of its own reads them first.
+ * What a wallet's answer becomes when it is a refusal, or when it cannot be
+ * read. These rows hold for every request. A request with rows of its own
+ * reads them first.
  *
- * | The wallet answers | Failure                        |
- * | ------------------ | ------------------------------ |
- * | 4001               | `Rejected`                     |
- * | 4100               | `SignerError` `"Unauthorized"` |
- * | 4900, 4901         | `SignerError` `"Disconnected"` |
- * | anything else      | `SignerError` `"Unknown"`      |
+ * | The wallet answers  | Failure                                          |
+ * | ------------------- | ------------------------------------------------ |
+ * | 4001                | `Rejected`                                       |
+ * | 4100                | `SignerError` `"Unauthorized"`                   |
+ * | 4900, 4901          | `SignerError` `"Disconnected"`                   |
+ * | what cannot be read | `SignerError` `"Unknown"`, with the `CodecError` |
+ * | anything else       | `SignerError` `"Unknown"`                        |
+ *
+ * The `CodecError` is the failure's `cause`, and holds the answer as the
+ * wallet sent it: its `value`.
  */
+import type { CodecError } from "../../errors/CodecError.ts";
 import type * as RpcError from "../../errors/RpcError.ts";
 import type * as Method from "../../rpc/Method.ts";
 import { Rejected, SignerError } from "../errors.ts";
@@ -22,18 +28,36 @@ const reasons: Partial<Record<Code, SignerError["reason"]>> = {
   ChainDisconnected: "Disconnected",
 };
 
+// The methods of EIP-5792, whose answers have a shape to get wrong.
+const eip5792 = new Set([
+  "wallet_getCapabilities",
+  "wallet_sendCalls",
+  "wallet_getCallsStatus",
+  "wallet_showCallsStatus",
+]);
+
+/** An answer of the wallet that did not fit its method: the wallet's doing, and said so. */
+const unreadable = ({ method, cause }: CodecError) => {
+  const shape = eip5792.has(method) ? "EIP-5792 does not allow" : "that cannot be read";
+  return `The wallet answered ${method} in a shape ${shape}: ${cause.message}`;
+};
+
 /**
  * The failure of a request nobody is prompted for. `what` is what the wallet
  * was asked to do, as it reads after "The wallet could not". An answer that is
- * no JSON-RPC, or that cannot be read, is `"Unknown"` with no cause.
+ * no JSON-RPC is `"Unknown"` with no cause. One that cannot be read is
+ * `"Unknown"`, with the `CodecError` as its cause: it holds the answer.
  */
 export const failure =
   (what: string) =>
   (error: Method.Error): SignerError =>
     new SignerError({
       reason: (error._tag === "RpcError" ? reasons[error.reason._tag] : undefined) ?? "Unknown",
-      message: `The wallet could not ${what}: ${error.message}`,
-      ...(error._tag === "RpcError" ? { cause: error } : {}),
+      message:
+        error._tag === "CodecError" && error.on === "result"
+          ? unreadable(error)
+          : `The wallet could not ${what}: ${error.message}`,
+      ...(error._tag === "TransportError" ? {} : { cause: error }),
     });
 
 /** The failure of a request the user answers: a no is `Rejected`. */

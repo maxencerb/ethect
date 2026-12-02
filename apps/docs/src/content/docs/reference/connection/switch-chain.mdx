@@ -101,7 +101,7 @@ enough for a wallet to add it.
 | `SignerError` | `"Disconnected"` | no wallet is connected, or it answered `4900`, `4901` |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain, and no `Chain` was given. `cause` is the wallet's error |
 | `SignerError` | `"ChainMismatch"` | the wallet said it switched, and is on another chain |
-| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause` |
+| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`, or the `CodecError` of an answer that cannot be read |
 
 ## Under the hood
 
