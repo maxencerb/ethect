@@ -36,6 +36,10 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | [`Err.decode(errors, data)`](/reference/err/decode/) | function | Revert data as one of these errors, or as a plain [`Revert`](/reference/revert/). |
 | [`Err.of(calls)`](/reference/err/of/) | function | The errors that a set of calls declares. |
 | `Err.Any` | type | Any custom error class. |
+| [`Err.Class<Name, F>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, and its Schema. |
+| [`Err.Instance<Name, F>`](/reference/err/make/#returns) | type | An instance of it: an error, its fields, and its tag. |
+| [`Err.Listed`](/reference/err/make/#as-a-schema) | type | Any custom error class as a Schema: what [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes. |
+| [`Err.Declared<E>`](/reference/err/of/#returns) | type | One of the classes `Err.of` gives: a class of `E`, and its Schema. |
 
 ## Where an error is declared
 
@@ -48,3 +52,13 @@ A call fails with the errors its function knows. There are two places to say the
 
 Revert data that is none of them is a plain [`Revert`](/reference/revert/): a message, a
 panic, or data that nothing reads.
+
+## As a Schema
+
+Each class is its own Schema. Declared in the failure of a query or of a command, an error is
+written as its tag and its fields, and read back as an instance of its class. A field is
+written by its Solidity type: in JSON, a `uint` is a decimal string and an `address` is in
+EIP-55. See [`Err.make`](/reference/err/make/#as-a-schema).
+
+In a send, the error is the `reason` of a `TxReverted`: list the errors it may be with
+[`Tx.Reverted.schema(Err.of(calls))`](/reference/tx/failures/#txrevertedschema).

@@ -24,3 +24,7 @@ export const limitsOf = <const Calls extends Parameters<typeof Tx.plan>[0]>(call
 export const Unsent = Schema.Union([Tx.Dropped, Tx.Unsupported]);
 export const orDropped = <const S extends Schema.Top>(schema: S) =>
   Schema.Union([schema, Tx.Dropped]);
+export const Reverted = Schema.Union([Tx.Reverted, Tx.Reverted.schema([]), Tx.Partial]);
+export const revertedOf = <const Errors extends Parameters<typeof Tx.Reverted.schema>[0]>(
+  errors: Errors,
+) => Tx.Reverted.schema(errors);

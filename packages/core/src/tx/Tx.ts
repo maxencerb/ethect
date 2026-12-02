@@ -9,12 +9,14 @@ import type { Context, Effect, Schema } from "effect";
 import type * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
+import type { RpcError } from "../errors/RpcError.ts";
 import type { Constructors } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
+import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
@@ -206,6 +208,23 @@ export declare namespace pendingSchema {
  *   left out.
  */
 export const pendingSchema: pendingSchema = pending;
+
+/** The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or of a plain revert. */
+export interface ReasonEncoded {
+  readonly _tag: string;
+}
+
+/** A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a decimal string. */
+export interface RevertedEncoded {
+  readonly _tag: "TxReverted";
+  readonly reason: ReasonEncoded;
+  readonly call?: number;
+  readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
+  readonly cause?: (typeof RpcError)["Encoded"];
+}
+
+/** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
+export interface RevertedSchema<E> extends Schema.Codec<TxReverted<E>, RevertedEncoded> {}
 
 /** Everything sending can fail with. `E` is the errors the calls declare. */
 export type Failure<E> =

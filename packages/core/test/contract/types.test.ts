@@ -405,17 +405,18 @@ describe("the types of Err", () => {
     expectTypeOf(Err.decode([], data)).toEqualTypeOf<Revert.Revert>();
   });
 
-  it("the errors of calls are those their functions declare", () => {
+  it("the errors of calls are those their functions declare, each a class and its Schema", () => {
     const calls = [deposit.at(VAULT)(1n, user), ownerOf.at(VAULT)(1n), wrap.at(VAULT)()];
     const errors = Err.of(calls);
     expectTypeOf(errors).toEqualTypeOf<
-      ReadonlyArray<new (value: any) => ExceededMaxDeposit | NonexistentToken>
+      ReadonlyArray<Err.Declared<ExceededMaxDeposit | NonexistentToken>>
     >();
+    expectTypeOf(Schema.Union(errors).Type).toEqualTypeOf<ExceededMaxDeposit | NonexistentToken>();
     expectTypeOf(Err.decode(errors, data)).toEqualTypeOf<
       ExceededMaxDeposit | NonexistentToken | Revert.Revert
     >();
     expectTypeOf(Err.of([wrap.at(VAULT)(), Call.make({})])).toEqualTypeOf<
-      ReadonlyArray<new (value: any) => never>
+      ReadonlyArray<Err.Declared<never>>
     >();
   });
 

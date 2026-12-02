@@ -41,9 +41,11 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 `TransportUnknownChain`, since a send waits on the transport it has just submitted on. `E` is
 the errors the calls declare.
 
-`Tx.Dropped` and `Tx.Unsupported` are their own Schemas, as `Signer.Rejected`, `AbiError` and
-`Transport.UnknownChain` are: declared in the failure of a command, each is written as its tag
-and its fields, and read back as an instance of its class. `new` checks nothing: with fields of their types, it never throws.
+The four failures of a send are their own Schemas, as `Signer.Rejected`, `Signer.Error`,
+`AbiError`, `Transport.Error` and `Transport.UnknownChain` are: declared in the failure of a
+command, each is written as its tag and its fields, and read back as an instance of its class.
+`new` checks nothing: with fields of their types, it never throws. A `Tx.Reverted` reads its
+reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
 
 A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
 signer has then given its nonce back, or sent the same bytes again for two minutes: see
@@ -151,6 +153,59 @@ A revert has no `cause`: its `reason` holds what the node said. What the node sa
 The call at index 1 reverted: Reverted without data (the node said: out of gas)
 ```
 
+### Tx.Reverted.schema
+
+`Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, or a
+plain [`Revert`](/reference/revert/). A custom error is known by its class: a revert crosses a
+wire with its reason only when the class of the reason is listed.
+
+```ts {11,14,18}
+import { Schema } from "effect";
+import { Abi, Err, Tx } from "@ethect/core";
+
+class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
+  receiver: Abi.address,
+  assets: Abi.uint256,
+  max: Abi.uint256,
+}) {}
+
+const DepositReverted = Tx.Reverted.schema([EnforcedPause, ExceededMaxDeposit]);
+const Json = Schema.toCodecJson(DepositReverted);
+
+const written = Schema.encodeSync(Json)(
+  new Tx.Reverted({ reason: new EnforcedPause({}), call: 1, receipts: [] }),
+);
+// { _tag: "TxReverted", reason: { _tag: "EnforcedPause" }, call: 1, receipts: [] }
+const read = Schema.decodeUnknownSync(Json)(written);
+read.reason instanceof EnforcedPause; // true
+```
+
+The errors of calls are [`Err.of(calls)`](/reference/err/of/#the-schema-of-a-revert):
+`Tx.Reverted.schema(Err.of(calls))`. `Tx.Reverted` alone is a Schema too, which lists no
+error.
+
+| The reason | Written as | Read back as |
+| --- | --- | --- |
+| an error the list names | its tag and its fields, [by their Solidity types](/reference/err/make/#as-a-schema) | an instance of its class |
+| a `Revert.Reason`, a `Revert.Panic`, a `Revert.Unknown` | [its tag and its fields](/reference/revert/#as-a-schema) | the same |
+| a custom error the list does not name | a `Revert.Unknown`: its `selector`, and as `data` the revert data it was read from | a `Revert.Unknown`. [`Err.decode`](/reference/err/decode/) reads its `data` as the error |
+| a reason no `Err.make` class built | a `Revert.Unknown` whose `selector` and `data` are `0x` | the same |
+
+| Field | Written as |
+| --- | --- |
+| `reason` | as above |
+| `call` | a number, when there is one |
+| `receipts` | as a node writes them: quantities in hex, addresses in EIP-55 |
+| `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) |
+| `message` | not written: it is made from the fields, on either side |
+
+| Type | Is |
+| --- | --- |
+| `Tx.RevertedSchema<E>` | what `Tx.Reverted.schema` gives: `Schema.Codec<Tx.Reverted<E>, Tx.RevertedEncoded>`. `E` is the union of the instances of the classes listed |
+| `Tx.RevertedEncoded` | a `Tx.Reverted` as its Schema encodes it: `_tag`, `reason`, `call`, `receipts`, `cause`. `Schema.toCodecJson` writes each `bigint` in it as a decimal string |
+| `Tx.ReasonEncoded` | its `reason` as the Schema encodes it: `{ _tag }` and the fields of the error |
+
 ## Tx.Dropped
 
 A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch.
@@ -211,6 +266,14 @@ several transactions fails this way: a local key.
 | `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | what did go out: it can be waited for |
 | `failedAt` | `number` | the first call that did not |
 | `message` | `string` | given by the signer, with what the node answered |
+
+Its `sent` is written as [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) writes a
+pending, which is the data [`Tx.toJson`](/reference/tx/wait/#txtojson) writes. A `Tx.Handle`
+is not read as `sent`: only transactions go out one by one. Its `message` is written as it is.
+
+```json
+{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208"}],"from":"0xf39F…","chainId":1},"failedAt":1,"message":"…"}
+```
 
 ```ts {7-11}
 import { Effect } from "effect";
