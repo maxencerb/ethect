@@ -1,6 +1,6 @@
 ---
-// The landing page's footer: the wordmark, where to go, the license.
-import { NPM_URL, REPO_URL } from '../../../site.mjs';
+// The landing page's footer: the wordmark, where to go, the license and who built it.
+import { AUTHOR_URL, NPM_URL, REPO_URL } from '../../../site.mjs';
 import Mark from '../Mark.astro';
 
 const links = [
@@ -22,7 +22,7 @@ const links = [
   <nav aria-label="Footer">
     {links.map(({ label, href }) => <a {href}>{label}</a>)}
   </nav>
-  <small>MIT license</small>
+  <small>MIT license · Built by <a href={AUTHOR_URL}>Maxence</a></small>
 </footer>
 
 <style>
@@ -76,6 +76,18 @@ const links = [
   small {
     margin-left: auto;
     font-size: 0.8125rem;
+  }
+
+  small a {
+    color: var(--ethect-heading);
+    text-decoration: underline;
+    text-decoration-color: var(--ethect-border);
+    text-underline-offset: 0.2em;
+    transition: text-decoration-color var(--ethect-duration-fast) ease;
+  }
+
+  small a:hover {
+    text-decoration-color: currentColor;
   }
 
   @media (max-width: 40rem) {
