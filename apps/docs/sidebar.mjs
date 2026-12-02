@@ -78,6 +78,7 @@ export const parts = [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Render on the server", slug: "guides/ssr" },
+              { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
             ],
           },

@@ -37,7 +37,8 @@ Each is its own Schema: declared in the failure of a query or of a command, it c
 its tag and its fields, and is read back as an instance of its class. What a node sent is
 written as JSON. The `cause` of a `TransportError` is never written, and the `cause` of a
 `CodecError` is written as its name and its message.
-[`Transport.Error`](/reference/transport/#types) is the Schema of the first two.
+[`Transport.Error`](/reference/transport/#types) is the Schema of the first two. See
+[Errors across a boundary](/guides/errors-across/) for a query and a command that declare them.
 
 ## Which one, and what to do
 
