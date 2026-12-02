@@ -153,6 +153,7 @@ error, the three reverts, the four failures of a send, `SignerRejected`, `Signer
 `CodecError`. Declared in the failure of a query or of a command, each crosses a wire as its
 tag and its fields, and is read back as an instance of its class, with its message.
 `Call.Error` and `Transport.Error` are Schemas too, of the types of the same name.
+[Errors across a boundary](/guides/errors-across/) declares them in a query and a command.
 
 - **A custom error is written by its Solidity types.** In JSON, a `uint` is a decimal string
   and an `address` is in EIP-55, read back in any case. See
