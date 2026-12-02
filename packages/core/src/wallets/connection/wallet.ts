@@ -8,7 +8,7 @@
  * wallet_switchEthereumChain
  *   4902, and a `Chain` was given        wallet_addEthereumChain from it, then the switch again
  *   4902, and only an id                 SignerError "UnknownChain"
- *   4001                                 Rejected
+ *   4001                                 SignerRejected
  * eth_chainId                            where the wallet is after the switch
  * ```
  */
@@ -17,7 +17,7 @@ import type * as Chain from "../../chain/Chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
-import { type Rejected, SignerError } from "../../signer/errors.ts";
+import { type SignerRejected, SignerError } from "../../signer/errors.ts";
 import { failure, refusal } from "../../signer/wallet/failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { eip1193 } from "../../transport/provider.ts";
@@ -39,7 +39,7 @@ const chainId = Effect.mapError(Wallet.chainId(), failure("say which chain it is
 export const connection = (
   wallet: string,
   accounts: Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>,
-): Effect.Effect<Connected, Rejected | SignerError, Transport> =>
+): Effect.Effect<Connected, SignerRejected | SignerError, Transport> =>
   Effect.gen(function* () {
     const given = yield* Effect.mapError(accounts, refusal("connect"));
     if (!Arr.isReadonlyArrayNonEmpty(given)) {
@@ -67,7 +67,7 @@ const offered = (chain: Chain.Chain) => ({
  */
 export const switchTo = (
   chain: number | Chain.Chain,
-): Effect.Effect<number, Rejected | SignerError, Transport> => {
+): Effect.Effect<number, SignerRejected | SignerError, Transport> => {
   const id = typeof chain === "number" ? chain : chain.id;
   const change = Wallet.switchEthereumChain({ chainId: id });
   const known = Effect.catchReason(change, "RpcError", "UnrecognizedChain", (_, cause) =>

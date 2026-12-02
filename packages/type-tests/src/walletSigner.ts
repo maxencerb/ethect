@@ -35,7 +35,7 @@ export const submitted = Effect.gen(function* () {
     chainId: yield* Transport.chainId,
   });
 }).pipe(
-  Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)),
+  Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   Effect.provide(Dapp),
 );
 type Submitted = typeof submitted;
@@ -43,6 +43,6 @@ expectType<Same<Effect.Success<Submitted>, Tx.Pending | "refused">>();
 expectType<Same<Effect.Services<Submitted>, never>>();
 // the user's refusal was handled, and the rest is still there to handle
 type Failure = Effect.Error<Submitted>;
-expectType<Same<Extract<Failure, { readonly _tag: "Rejected" }>, never>>();
+expectType<Same<Extract<Failure, { readonly _tag: "SignerRejected" }>, never>>();
 expectType<Same<Extract<Failure, { readonly _tag: "SignerError" }>, Signer.Error>>();
 expectType<Same<Extract<Failure, { readonly _tag: "TxUnsupported" }>, Tx.Unsupported>>();

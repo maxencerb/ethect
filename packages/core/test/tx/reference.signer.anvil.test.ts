@@ -104,7 +104,7 @@ anvil("reference: Signer.wallet", (it) => {
       transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
     }).pipe(
       // the user said no: nothing was sent
-      Effect.catchTag("Rejected", () => Effect.succeed(undefined)),
+      Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
     );
 
   it.effect("one call: sent with the gas that was set, when the user approves", () =>

@@ -1,6 +1,6 @@
 import { Context, type Effect, type Stream } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
-import { type Rejected, SignerError } from "../../signer/errors.ts";
+import { type SignerRejected, SignerError } from "../../signer/errors.ts";
 import type { Wallet } from "../service.ts";
 import type { Connected, Session, State } from "../Connection.ts";
 
@@ -13,12 +13,12 @@ export class Connection extends Context.Service<
   {
     readonly get: Effect.Effect<State>;
     readonly changes: Stream.Stream<State>;
-    readonly connect: (wallet: Wallet) => Effect.Effect<Connected, Rejected | SignerError>;
+    readonly connect: (wallet: Wallet) => Effect.Effect<Connected, SignerRejected | SignerError>;
     readonly reconnect: Effect.Effect<State>;
     readonly disconnect: Effect.Effect<void>;
     readonly switchChain: (
       chain: number | Chain.Chain,
-    ) => Effect.Effect<void, Rejected | SignerError>;
+    ) => Effect.Effect<void, SignerRejected | SignerError>;
     /**
      * The wallet to sign with. While the state is `reconnecting`, it waits for
      * a running `reconnect` to end. With no wallet connected, it fails with

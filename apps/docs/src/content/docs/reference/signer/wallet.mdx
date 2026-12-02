@@ -56,7 +56,7 @@ const pay = (to: Address.Address, value: bigint) =>
     transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
   }).pipe(
     // the user said no: nothing was sent
-    Effect.catchTag("Rejected", () => Effect.succeed(undefined)),
+    Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
   );
 ```
 
@@ -135,7 +135,7 @@ const send = (call: Call.Call<unknown, unknown>) =>
 
 | Asked to switch, the wallet | Failure |
 | --- | --- |
-| has a user who refuses | `Rejected` |
+| has a user who refuses | `SignerRejected` |
 | does not know the chain | `SignerError` `"UnknownChain"` |
 | says it switched, and is still on another chain | `SignerError` `"ChainMismatch"` |
 
@@ -320,7 +320,7 @@ What the wallet answers, by its error code.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Rejected` | | `4001`: the user refused to sign, to send, or to switch chain |
+| `SignerRejected` | | `4001`: the user refused to sign, to send, or to switch chain |
 | `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |

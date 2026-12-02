@@ -335,7 +335,7 @@ anvil("guide: a button with steps", (it) => {
       const nonce = yield* Eth.getTransactionCount(alice, "pending");
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve + deposit: failed"]);
-      assert.strictEqual(flow.rows![0]!.error?._tag, "Rejected");
+      assert.strictEqual(flow.rows![0]!.error?._tag, "SignerRejected");
       assert.isString(flow.rows![0]!.error?.message);
       assert.strictEqual(flow.button, "approve + deposit");
       // Nothing was sent, and nothing is stored.

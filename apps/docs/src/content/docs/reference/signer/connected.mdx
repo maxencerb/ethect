@@ -36,7 +36,7 @@ const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
     });
     // { _tag: "Transactions", hashes: [hash], from, chainId }
   }).pipe(
-    Effect.catchTag("Rejected", () => Effect.succeed("refused" as const)),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
     Effect.provide(App),
   );
 ```
@@ -61,7 +61,7 @@ import { Signer } from "@ethect/core";
 
 // Signed by the active account of the connected wallet, whichever wallet it is.
 const signIn = Signer.signMessage("Sign in to Example").pipe(
-  Effect.catchTag("Rejected", () => Effect.succeed(undefined)), // the user said no
+  Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)), // the user said no
   // no wallet is connected: show the picker
   Effect.catchIf(
     (error) => error.reason === "Disconnected",

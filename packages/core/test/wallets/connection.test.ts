@@ -84,13 +84,13 @@ describe("Connection.connect", () => {
     }).pipe(app()),
   );
 
-  it.effect("is Rejected when the user refuses, and the state is as before", () =>
+  it.effect("is SignerRejected when the user refuses, and the state is as before", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet({ approve: user("eth_requestAccounts").approve });
       const states = yield* watched;
       const error = yield* Effect.flip(Connection.connect(wallet.wallet));
       yield* turn;
-      assert.strictEqual(error._tag, "Rejected");
+      assert.strictEqual(error._tag, "SignerRejected");
       assert.strictEqual(error.message, "The user refused to connect");
       assert.deepStrictEqual(states, [
         disconnected,
@@ -113,7 +113,7 @@ describe("Connection.connect", () => {
       const error = yield* Effect.flip(
         Connection.connect({ ...second.wallet, id: "other.wallet" }),
       );
-      assert.strictEqual(error._tag, "Rejected");
+      assert.strictEqual(error._tag, "SignerRejected");
       assert.deepStrictEqual(yield* Connection.get, before);
       assert.deepStrictEqual(yield* listening(first), [1, 1, 1]);
       assert.deepStrictEqual(yield* listening(second), [0, 0, 0]);
@@ -750,7 +750,7 @@ describe("Connection.reconnect", () => {
         yield* source.announce(remembered.wallet);
         yield* Fiber.join(reconnecting);
         yield* Deferred.succeed(refuse, undefined);
-        assert.strictEqual((yield* Fiber.join(connecting))._tag, "Rejected");
+        assert.strictEqual((yield* Fiber.join(connecting))._tag, "SignerRejected");
         // the state it had by then: the remembered wallet, confirmed meanwhile
         assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice]));
         assert.deepStrictEqual(yield* listening(remembered), [1, 1, 1]);
@@ -919,18 +919,18 @@ describe("Connection.switchChain", () => {
     }).pipe(app(), node()),
   );
 
-  it.effect("is Rejected when the user refuses to switch, or to add the chain", () =>
+  it.effect("is SignerRejected when the user refuses to switch, or to add the chain", () =>
     Effect.gen(function* () {
       const switching = yield* testWallet({ approve: user("wallet_switchEthereumChain").approve });
       const adding = yield* testWallet({ approve: user("wallet_addEthereumChain").approve });
       const before = yield* Connection.connect(switching.wallet);
       const refused = yield* Effect.flip(Connection.switchChain(10));
-      assert.strictEqual(refused._tag, "Rejected");
+      assert.strictEqual(refused._tag, "SignerRejected");
       assert.strictEqual(refused.message, "The user refused to switch to chain 10");
       assert.deepStrictEqual(yield* Connection.get, before);
       yield* Connection.connect(adding.wallet);
       const unadded = yield* Effect.flip(Connection.switchChain(base));
-      assert.strictEqual(unadded._tag, "Rejected");
+      assert.strictEqual(unadded._tag, "SignerRejected");
       assert.deepStrictEqual((yield* requests(adding)).slice(2), [
         "wallet_switchEthereumChain",
         "wallet_addEthereumChain",

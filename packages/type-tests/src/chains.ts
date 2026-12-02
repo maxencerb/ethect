@@ -56,7 +56,7 @@ expectType<
 
 // a chain the program has no node for is a failure with a tag, like every other
 const caught = onBase.pipe(
-  Effect.catchTag("UnknownChain", (error) => Effect.succeed(BigInt(error.chainId))),
+  Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(BigInt(error.chainId))),
 );
 expectType<Same<Effect.Error<typeof caught>, Read>>();
 

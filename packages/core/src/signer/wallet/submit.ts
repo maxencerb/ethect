@@ -26,7 +26,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import type { Rejected, SignerError } from "../errors.ts";
+import type { SignerRejected, SignerError } from "../errors.ts";
 import type { Signer } from "../service.ts";
 import type { Chain } from "./chain.ts";
 import { type Code, refusal } from "./failures.ts";
@@ -35,7 +35,7 @@ import * as Request from "./request.ts";
 
 type Submit = Signer["Service"]["submit"];
 type Submission = Parameters<Submit>[0];
-type Failure = Rejected | TxUnsupported | SignerError;
+type Failure = SignerRejected | TxUnsupported | SignerError;
 
 /** The kind of the handles a wallet gives: an EIP-5792 batch id. */
 export const KIND = "eip5792";

@@ -118,7 +118,7 @@ is asked anything. The state says how it went, so the picker stores nothing.
 | --- | --- | --- |
 | clicks a wallet | `connecting`, with the `id` of that wallet | nothing yet |
 | approves | `connected`, with the accounts and the chain | a success: that state |
-| refuses | what it was before the click | a failure: `Rejected` |
+| refuses | what it was before the click | a failure: `SignerRejected` |
 | clicks another wallet meanwhile | `connecting`, with the new wallet | an interruption, for the first click |
 
 `run` never throws, and its promise never rejects: it resolves with an `Exit`, a success or a
@@ -132,7 +132,7 @@ import { run } from "./ethect";
 const connect = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.map((state) => `Connected as ${Address.checksum(state.accounts[0])}`),
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused the connection")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the connection")),
     Effect.catch((error) => Effect.succeed(error.message)), // every failure has a message
   );
 

@@ -175,7 +175,7 @@ import { Vault } from "./vault";
 
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
   Tx.send(Vault.at(vault).deposit(amount, me)).pipe(
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused the transaction" as const)),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the transaction" as const)),
     // the vault's own error: its fields are typed
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
       Effect.succeed(`The vault takes ${reason.max} more` as const),
@@ -268,7 +268,7 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   fields set on a wallet batch, which has no place for them.
 - **Each signature waits for the one before it.** A step is submitted once the step before it
   is in a block, as deep as `confirmations` asks.
-- **A send does not fail with `UnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
+- **A send does not fail with `TransportUnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
   refuses what was submitted on another chain than the transport's. A send waits on the
   transport it has just submitted on, so it does not compare them again.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first

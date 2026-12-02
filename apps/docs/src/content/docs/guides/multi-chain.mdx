@@ -90,7 +90,7 @@ the node of that chain, and sends for that chain.
 - **Each chain has its own blocks and its own nonces.** A key that signs on two chains has a
   counter on each.
 - **Inside it, the node is on that chain.** The node you gave for 8453 is asked its chain id
-  once. One that is on another chain fails with `UnknownChain`, before anything is read.
+  once. One that is on another chain fails with `TransportUnknownChain`, before anything is read.
 
 **A contract carries no chain.** With one `Transport` and no `Transport.on`, an address is
 read on whatever node the program is given, and nothing checks which. A program that must be
@@ -142,7 +142,7 @@ export const send = (call: Call.Call<unknown, unknown>) =>
 ```
 
 - **Reads never depend on the wallet.** They go to your nodes, whatever chain the wallet is on.
-- **A switch is a prompt.** The user can refuse it: the send fails with `Rejected`. A wallet
+- **A switch is a prompt.** The user can refuse it: the send fails with `SignerRejected`. A wallet
   that does not know the chain fails with `SignerError` `"UnknownChain"`.
 - **In an app with a wallet picker**, [`Signer.connected`](/reference/signer/connected/) takes
   the same option.
@@ -150,7 +150,7 @@ export const send = (call: Call.Call<unknown, unknown>) =>
 ## A chain you have no node for
 
 A wallet can be on a chain your app does not support. `Transport.on` with a chain that
-`Transport.chains` was not given fails with `UnknownChain`, before anything is sent.
+`Transport.chains` was not given fails with `TransportUnknownChain`, before anything is sent.
 
 ```ts {7-12}
 import { Effect } from "effect";
@@ -163,7 +163,7 @@ export const heightOf = (chainId: number) =>
     Transport.on(chainId),
     Effect.map((height) => `block ${height}`),
     // No transport was given for chain 10: Transport.chains has 1, 8453
-    Effect.catchTag("UnknownChain", (error) => Effect.succeed(error.message)),
+    Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)),
   );
 ```
 
@@ -176,7 +176,7 @@ Each chain has its node, and the wallet is asked only to sign.
 
 <Requests>
   <Phase when="`Transport.on(8453)`">
-    <Request to="node" label="node of 8453" method="eth_chainId">the first time anything is on that chain. 0x2105: kept. Anything else: `UnknownChain`</Request>
+    <Request to="node" label="node of 8453" method="eth_chainId">the first time anything is on that chain. 0x2105: kept. Anything else: `TransportUnknownChain`</Request>
     <Request to="program">every other time: nothing is sent</Request>
   </Phase>
   <Phase when="the two balances">

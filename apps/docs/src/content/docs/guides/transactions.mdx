@@ -95,7 +95,7 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
   deposit(usdc, vault, amount).pipe(
     Effect.map((hashes) => `Deposited in ${hashes.length} transactions`),
     // The user said no in the wallet. Nothing was sent.
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     // The vault reverted with its own error: typed, with its fields.
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
       Effect.succeed(`The vault takes ${reason.max} more`),
@@ -107,7 +107,7 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `Rejected` | The user refused in the wallet. Nothing was sent | Nothing. Let them click again |
+| `SignerRejected` | The user refused in the wallet. Nothing was sent | Nothing. Let them click again |
 | `TxReverted` | A call reverted. With a key it is found before anything is sent | Catch its reason, or read `error.reason`: the error of the contract, typed. `error.call` says which call |
 | `TxDropped` | The transaction left the mempool, or another one took its nonce | Look at `error.replacedBy`, then send again if nothing took its place |
 | `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |

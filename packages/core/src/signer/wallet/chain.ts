@@ -10,7 +10,7 @@
  */
 import { Effect, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
-import { type Rejected, SignerError } from "../errors.ts";
+import { type SignerRejected, SignerError } from "../errors.ts";
 import { failure, refusal } from "./failures.ts";
 import type { Link } from "./link.ts";
 
@@ -26,7 +26,7 @@ export interface Chain {
   readonly on: <A, E>(
     chainId: number,
     sign: Effect.Effect<A, E>,
-  ) => Effect.Effect<A, E | Rejected | SignerError>;
+  ) => Effect.Effect<A, E | SignerRejected | SignerError>;
 }
 
 const mismatch = (message: string) => new SignerError({ reason: "ChainMismatch", message });

@@ -25,7 +25,7 @@ const onPick = (wallet: Wallets.Wallet) =>
     return `Connected as ${Address.checksum(state.accounts[0])}`; // its EIP-55 form, to show
   }).pipe(
     // the user closed the prompt: the state is as it was
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused the connection")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the connection")),
     // anything else: every failure has a message
     Effect.catchTag("SignerError", (error) => Effect.succeed(error.message)),
     Effect.provide(App),
@@ -142,7 +142,7 @@ for now: a wallet that loads an SDK does it at this point.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Rejected` | | `4001`: the user refused to connect |
+| `SignerRejected` | | `4001`: the user refused to connect |
 | `SignerError` | `"Unauthorized"` | the wallet gave no account, or answered `4100` |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and one that cannot be read, whose `CodecError` is the `cause` |
@@ -159,7 +159,7 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Request to="program" gives="`connecting`">the state</Request>
     <Request to="program">the wallet's provider</Request>
     <Request to="wallet" method="eth_requestAccounts">the user sees a prompt</Request>
-    <Case when="4001" gives="the state it had" fails="`Rejected`" />
+    <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
     <Case when="no account" gives="the state it had" fails='`SignerError` `"Unauthorized"`' />
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>

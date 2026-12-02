@@ -9,12 +9,12 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import type * as Tx from "../tx/Tx.ts";
-import type { Rejected, SignerError } from "./errors.ts";
+import type { SignerRejected, SignerError } from "./errors.ts";
 import { Nonces as nonces } from "./local/nonces.ts";
 import { Signer } from "./service.ts";
 
 export { connected } from "./connected.ts";
-export { Rejected, SignerError as Error } from "./errors.ts";
+export { SignerRejected as Rejected, SignerError as Error } from "./errors.ts";
 export * as Estimate from "./Estimate.ts";
 export { make } from "./local/account.ts";
 export { all } from "./local/all.ts";
@@ -70,9 +70,9 @@ export interface Account {
   readonly address: Address.Address;
   readonly signTransaction: (
     transaction: Unsigned,
-  ) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
-  readonly signMessage: (message: Hex.Hex) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
-  readonly signTypedData: (data: TypedData) => Effect.Effect<Hex.Hex, Rejected | SignerError>;
+  ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+  readonly signMessage: (message: Hex.Hex) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+  readonly signTypedData: (data: TypedData) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
 }
 
 /**

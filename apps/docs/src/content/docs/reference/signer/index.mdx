@@ -31,7 +31,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
 | [`Signer.Signer`](#the-service) | service | What every signer provides. |
 | [`Signer.Error`](#failures) | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
-| `Signer.Rejected` | error | The user refused what the wallet asked: to connect, to sign, to switch chain. |
+| [`Signer.Rejected`](#failures) | error | The user refused what the wallet asked: to connect, to sign, to switch chain. Its `_tag` is `"SignerRejected"`. |
 | `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
 | [`Signer.Capabilities`](/reference/signer/accounts/#capabilities) | type | `atomic`, `unattended`, and `all` that a wallet reports. |
 | [`Signer.TypedData`](/reference/signer/sign-typed-data/#data) | type | EIP-712 typed data: `domain`, `types`, `primaryType`, `message`. |
@@ -56,6 +56,13 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 
 ## Failures
+
+A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`
+and nothing else. It is its own Schema, written as
+`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new` checks nothing: with fields of their types, it never throws. Its
+tag was `"Rejected"` in 0.1.0-alpha.0.
+
+Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`.
 
 | `Signer.Error` `reason` | Means |
 | --- | --- |

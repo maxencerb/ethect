@@ -90,7 +90,7 @@ anvil("Tx.send: one call", (it) => {
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 
-  it.effect("a refusal is Rejected, and nothing is sent", () =>
+  it.effect("a refusal is SignerRejected, and nothing is sent", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
       const { prompts, approve } = user("eth_sendTransaction");
@@ -265,7 +265,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("a refusal of the second signature is Rejected: the first call stays sent", () =>
+  it.effect("a refusal of the second signature is SignerRejected: the first call stays sent", () =>
     Effect.gen(function* () {
       const { alice, token, vault, vaultAt, calls } = yield* depositing();
       let asked = 0;

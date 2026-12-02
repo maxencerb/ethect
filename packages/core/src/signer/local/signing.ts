@@ -6,7 +6,7 @@ import * as Hex from "../../primitives/Hex.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import type { Rejected, SignerError } from "../errors.ts";
+import type { SignerRejected, SignerError } from "../errors.ts";
 import { type Signed, Signer, type TypedData } from "../service.ts";
 import { sender } from "./sender.ts";
 
@@ -14,7 +14,7 @@ import { sender } from "./sender.ts";
 export const signMessage = (
   message: string | { readonly raw: Hex.Hex },
   options: { readonly from?: Address.Address } = {},
-): Effect.Effect<Hex.Hex, Rejected | SignerError, Signer> =>
+): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> =>
   Signer.use((signer) =>
     Effect.flatMap(sender(signer, options.from), (from) =>
       signer.signMessage(from, typeof message === "string" ? Hex.fromUtf8(message) : message.raw),
@@ -25,7 +25,7 @@ export const signMessage = (
 export const signTypedData = (
   data: TypedData,
   options: { readonly from?: Address.Address } = {},
-): Effect.Effect<Hex.Hex, Rejected | SignerError, Signer> =>
+): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> =>
   Signer.use((signer) =>
     Effect.flatMap(sender(signer, options.from), (from) => signer.signTypedData(from, data)),
   );
@@ -36,7 +36,7 @@ export const signTransaction = (
   options: { readonly from?: Address.Address; readonly transaction?: Tx.Fields } = {},
 ): Effect.Effect<
   Signed,
-  Rejected | TxUnsupported | AbiError | SignerError | Transport.Error,
+  SignerRejected | TxUnsupported | AbiError | SignerError | Transport.Error,
   Signer | Transport.Transport
 > =>
   Signer.use((signer) =>

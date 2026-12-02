@@ -27,7 +27,7 @@ const wire = { alice: Address.checksum(alice), bob: Address.checksum(bob) };
 
 /** The rows every request the user answers shares. */
 const rows = [
-  [4001, "Rejected"],
+  [4001, "SignerRejected"],
   [4100, "SignerError Unauthorized"],
   [4900, "SignerError Disconnected"],
   [4901, "SignerError Disconnected"],
@@ -215,7 +215,7 @@ describe("Signer.wallet: typed data whose domain names a chain", () => {
           assert.notInclude(asked(provider), "eth_signTypedData_v4");
           return tagged(error);
         });
-      assert.strictEqual(yield* refusing(4001), "Rejected");
+      assert.strictEqual(yield* refusing(4001), "SignerRejected");
       assert.strictEqual(yield* refusing(4902), "SignerError UnknownChain");
     }),
   );

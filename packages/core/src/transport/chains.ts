@@ -1,4 +1,4 @@
-import { Context, Data, Duration, Effect, Layer, LayerMap, Stream } from "effect";
+import { Context, Duration, Effect, Layer, LayerMap, Schema, Stream } from "effect";
 import { ask } from "../internal/ask.ts";
 import { register } from "../internal/chainId.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
@@ -6,18 +6,31 @@ import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
 import type { On } from "./Transport.ts";
 
-/** A chain the program has no node for, or a node that is not on the chain it was given for. */
-export class UnknownChain extends Data.TaggedError("UnknownChain")<{
-  readonly chainId: number;
-  readonly message: string;
-}> {}
+/**
+ * A chain the program has no node for, or a node that is not on the chain it was given for.
+ * Exported as `Transport.UnknownChain`. The class is its Schema.
+ */
+export class TransportUnknownChain extends Schema.TaggedError<TransportUnknownChain>()(
+  "TransportUnknownChain",
+  { chainId: Schema.Number, message: Schema.String },
+) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: { readonly chainId: number; readonly message: string },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+}
 
 /** Several chains, each transport built once and kept. */
 export class Chains extends Context.Service<
   Chains,
   {
     /** The transport of a chain, with its `Subscriptions` when it can push. */
-    readonly get: (chainId: number) => Effect.Effect<Context.Context<Transport>, UnknownChain>;
+    readonly get: (
+      chainId: number,
+    ) => Effect.Effect<Context.Context<Transport>, TransportUnknownChain>;
   }
 >()("@ethect/core/Transport/Chains") {}
 
@@ -37,7 +50,7 @@ const onChain = <R>(chainId: number, transport: Layer.Layer<Transport, never, R>
         Effect.catch(() => Effect.succeed(chainId)),
       );
       if (actual !== chainId) {
-        return yield* new UnknownChain({
+        return yield* new TransportUnknownChain({
           chainId,
           message: `The transport given for chain ${chainId} is on chain ${actual}`,
         });
@@ -71,7 +84,7 @@ export const chains = <
           Object.hasOwn(transports, chainId)
             ? Effect.scoped(built.contextEffect(chainId))
             : Effect.fail(
-                new UnknownChain({
+                new TransportUnknownChain({
                   chainId,
                   message: `No transport was given for chain ${chainId}: Transport.chains has ${given}`,
                 }),

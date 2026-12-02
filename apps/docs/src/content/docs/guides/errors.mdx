@@ -53,8 +53,8 @@ the compiler tells you what is left.
 
 | Function | Handles |
 | --- | --- |
-| `Effect.catchTag("Rejected", handler)` | one failure, by its tag |
-| `Effect.catchTags({ Rejected, TxReverted })` | several, one handler each |
+| `Effect.catchTag("SignerRejected", handler)` | one failure, by its tag |
+| `Effect.catchTags({ SignerRejected, TxReverted })` | several, one handler each |
 | `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure that has several. The handler gets the reason |
 | `Effect.catch(handler)` | everything that is left |
 
@@ -65,7 +65,7 @@ import { give } from "./nft";
 
 const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   give(nft, to, tokenId).pipe(
-    Effect.catchTag("Rejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     // Every failure has a tag and a message: one line turns the rest into text.
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
   );
@@ -132,9 +132,9 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TxDropped` | a send | The transaction will not be mined: it left the mempool, or another took its nonce |
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
 | `TxPartial` | a send | With a key: some calls went out before one was refused. `sent` has them |
-| `Rejected` | a send, a signature, a connection | The user refused in the wallet |
+| `SignerRejected` | a send, a signature, a connection | The user refused in the wallet |
 | `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. `reason` says which |
-| `UnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
+| `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
 | `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
@@ -146,6 +146,13 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
+
+`AbiError`, the three reverts, `TxDropped`, `TxUnsupported`, `SignerRejected`,
+`TransportUnknownChain` and `EnsError` are classes that are their own Schema. Declared in the
+failure of a query or of a command, each crosses a wire as its tag and its fields, and is read
+back as an instance of its class, with its message. `InvalidAddressError` and `InvalidHexError`
+are not: they are what parsing a person's input fails with, and a program that only parses
+ships nothing of Schema.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you

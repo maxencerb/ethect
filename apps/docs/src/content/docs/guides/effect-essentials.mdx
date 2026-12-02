@@ -96,7 +96,7 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
     Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
     // several at once
     Effect.catchTags({
-      Rejected: () => Effect.succeed("You refused in the wallet"),
+      SignerRejected: () => Effect.succeed("You refused in the wallet"),
       TransportError: () => Effect.succeed("The node did not answer"),
     }),
   );

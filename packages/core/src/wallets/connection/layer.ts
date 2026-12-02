@@ -39,7 +39,7 @@ import {
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
-import { type Rejected, SignerError } from "../../signer/errors.ts";
+import { type SignerRejected, SignerError } from "../../signer/errors.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
@@ -173,7 +173,7 @@ export const layer = (
       // --- connect ----------------------------------------------------------------
 
       /** The wallet being asked. A new one takes its place: one prompt is waited for at a time. */
-      const attempts = yield* FiberHandle.make<Connected, Rejected | SignerError>();
+      const attempts = yield* FiberHandle.make<Connected, SignerRejected | SignerError>();
 
       const attempt = (wallet: Listed) => {
         const asking: Connecting = { status: "connecting", wallet: wallet.id };

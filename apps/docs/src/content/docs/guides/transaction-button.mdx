@@ -165,7 +165,7 @@ submits the first row that is not done, then waits for its block.
 | --- | --- | --- |
 | has a wallet that batches | one, `approve + deposit`: all or nothing | one click |
 | has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
-| refuses a signature | that row is `failed`, with `Rejected` | asks again for the same row |
+| refuses a signature | that row is `failed`, with `SignerRejected` | asks again for the same row |
 | declines the upgrade a batch needs, or has a wallet that refuses the batch | planned again: two rows, and no error shown | one click each |
 | sees a call revert | that row is `failed`, with the reason | asks again for the same row |
 | changes account in the wallet | planned again, for that account | starts over |
