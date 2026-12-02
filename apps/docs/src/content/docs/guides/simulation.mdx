@@ -107,6 +107,10 @@ export const quote = (usdc: Address.Address, vault: Address.Address, user: Addre
 A failure with no data has three causes: a `revert()` with no reason, a call that ran out of
 gas, or a call that carries more ether than the sender has.
 
+The reason is typed by the type of the calls. A function that takes any calls and types them
+`ReadonlyArray<Call.Call<unknown, unknown>>` gets a reason typed `unknown`: [Calls passed to a
+function](/guides/errors/#calls-passed-to-a-function) keeps the errors.
+
 ## The two methods
 
 Several calls run in one of two ways: `"override"` for a sender without code, and

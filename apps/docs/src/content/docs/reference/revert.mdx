@@ -7,23 +7,26 @@ What a call reverts with when it is none of the errors its function declares: a 
 panic, or data that nothing reads. Each is a tagged error with a `message`. A read fails with
 one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference/tx/failures/#txreverted).
 
+Each tag is the module's name, then the export's: `Revert.Unknown` is `"RevertUnknown"`, as
+`Tx.Reverted` is `"TxReverted"`.
+
 ```ts {6-8}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
 const balance = (token: Address.Address, owner: Address.Address) =>
   Erc20.at(token).balanceOf(owner).pipe(
-    Effect.catchTag("Revert", (revert) => Effect.succeed(revert.message)), // require(…, "paused")
-    Effect.catchTag("Panic", (panic) => Effect.succeed(panic.code)), // 0x11: an overflow
-    Effect.catchTag("UnknownRevert", (unknown) => Effect.succeed(unknown.data)),
+    Effect.catchTag("RevertReason", (revert) => Effect.succeed(revert.message)), // require(…, "paused")
+    Effect.catchTag("RevertPanic", (panic) => Effect.succeed(panic.code)), // 0x11: an overflow
+    Effect.catchTag("RevertUnknown", (unknown) => Effect.succeed(unknown.data)),
   );
 ```
 
 | Export | Kind | `_tag` | Description |
 | --- | --- | --- | --- |
-| [`Revert.Reason`](#properties) | error | `"Revert"` | `Error(string)`: a `require` or a `revert` with a message, which is its `message`. |
-| [`Revert.Panic`](#panic-codes) | error | `"Panic"` | `Panic(uint256)`: an assertion, an overflow, a division by zero. `code` says which. |
-| [`Revert.Unknown`](#what-is-unknown) | error | `"UnknownRevert"` | Revert data that no declared error matches, with its `selector` and its `data`. |
+| [`Revert.Reason`](#properties) | error | `"RevertReason"` | `Error(string)`: a `require` or a `revert` with a message, which is its `message`. |
+| [`Revert.Panic`](#panic-codes) | error | `"RevertPanic"` | `Panic(uint256)`: an assertion, an overflow, a division by zero. `code` says which. |
+| [`Revert.Unknown`](#what-is-unknown) | error | `"RevertUnknown"` | Revert data that no declared error matches, with its `selector` and its `data`. |
 | `Revert.Revert` | type | | Any of the three. |
 
 ## Properties

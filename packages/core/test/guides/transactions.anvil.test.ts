@@ -140,7 +140,7 @@ anvil("guides/transactions", (it) => {
       const undeclared = yield* Effect.flip(Tx.send(Vault.at(vault).deposit(40n, alice)));
       assert.strictEqual(
         undeclared._tag === "TxReverted" && undeclared.reason._tag,
-        "UnknownRevert",
+        "RevertUnknown",
       );
       const Declared = Vault.extend(
         Abi.parse([

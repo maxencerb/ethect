@@ -127,6 +127,10 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
 Without `errors`, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or
 the data as it is.
 
+The type of the reason comes from the type of the calls given to `Err.of`. Calls typed
+`ReadonlyArray<Call.Call<unknown, unknown>>` still decode the revert, and type its reason
+`unknown`: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
+
 ### A transaction that is replaced
 
 A wallet lets its user speed a transaction up, or cancel it. Both send another transaction at

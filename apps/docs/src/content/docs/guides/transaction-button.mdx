@@ -175,6 +175,10 @@ A revert reads as a sentence when its error is declared:
 `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
 what the wallet's own code reverted with, which may be raw data.
 
+`Calls` types every call alike, so in `settled` the reason is typed `unknown`: a row shows only
+its `message`. `Err.of(calls)` still decodes it when the program runs. To match on the reason,
+keep the type of the list: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
+
 ## A reload
 
 What the wallet answers is a [`Tx.Pending`](/reference/tx/wait/#txpending): plain data. `sign`

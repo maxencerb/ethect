@@ -158,7 +158,7 @@ describe("Err.decode", () => {
     assert.isTrue(data.startsWith("0x08c379a0"));
     const error = Err.decode([InsufficientBalance], data);
     assert.instanceOf(error, Revert.Reason);
-    assert.strictEqual(error._tag, "Revert");
+    assert.strictEqual(error._tag, "RevertReason");
     assert.strictEqual(error.message, "ERC20: insufficient balance");
   });
 

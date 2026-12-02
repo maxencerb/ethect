@@ -168,7 +168,7 @@ anvil("guides/contracts", (it) => {
         Effect.catchReason("TxReverted", "ERC20InsufficientBalance", () => Effect.void),
         Effect.catchTag("TxReverted", (error) => Effect.succeed(error.reason._tag)),
       );
-      assert.strictEqual(reason, "UnknownRevert");
+      assert.strictEqual(reason, "RevertUnknown");
     }).pipe(Effect.provide(Alice), quickly),
   );
 

@@ -67,3 +67,6 @@ The calls. They may be of different functions, with different errors.
   contract** beside those of its function.
 - **A raw call declares none.** Neither does a function defined without `errors`.
 - **Nothing is encoded or sent.** It reads the definitions of the calls.
+- **`E` comes from the type of the calls.** Calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`
+  give the same classes, and `E` is `unknown`. A function that takes any calls keeps their type
+  with a `const` type parameter: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).

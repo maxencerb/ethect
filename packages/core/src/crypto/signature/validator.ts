@@ -64,4 +64,4 @@ export const ask = (
         message: `The signature validator answers one byte, 0x00 or 0x01: the node gave ${answer}`,
       }),
     );
-  }).pipe(Effect.catchTag("UnknownRevert", () => Effect.succeed(false)));
+  }).pipe(Effect.catchTag("RevertUnknown", () => Effect.succeed(false)));

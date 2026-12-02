@@ -111,7 +111,7 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
       assert.instanceOf(error, Tx.Reverted);
       // ERC4626ExceededMaxDeposit(address,uint256,uint256): read from the run that reverts again
       assert.strictEqual(
-        error.reason._tag === "UnknownRevert" && error.reason.selector,
+        error.reason._tag === "RevertUnknown" && error.reason.selector,
         "0x79012fb2",
       );
       assert.deepStrictEqual(methods(requests), [

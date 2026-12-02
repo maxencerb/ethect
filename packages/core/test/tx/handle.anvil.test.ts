@@ -70,7 +70,7 @@ anvil("Tx.wait: a handle", (it) => {
         error.receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
         [[pending.id as Hash.Hash, "reverted"]],
       );
-      assert.strictEqual(error.reason._tag, "UnknownRevert");
+      assert.strictEqual(error.reason._tag, "RevertUnknown");
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -200,7 +200,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       assert.instanceOf(error, Tx.Reverted);
       assert.deepStrictEqual(
         [error.call, error.reason._tag, error.receipts],
-        [undefined, "UnknownRevert", []],
+        [undefined, "RevertUnknown", []],
       );
     }).pipe(quickly),
   );

@@ -251,8 +251,8 @@ describe("Tx.submit: what the signer answers", () => {
       const error = yield* Tx.submit(transfer).pipe(Effect.flip, signer.provide, onChain(1));
       assert.instanceOf(error, Tx.Reverted);
       assert.deepStrictEqual(
-        [error.reason._tag, error.reason._tag === "UnknownRevert" && error.reason.data],
-        ["UnknownRevert", "0x"],
+        [error.reason._tag, error.reason._tag === "RevertUnknown" && error.reason.data],
+        ["RevertUnknown", "0x"],
       );
     }),
   );

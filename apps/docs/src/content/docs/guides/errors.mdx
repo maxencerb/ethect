@@ -43,7 +43,7 @@ The error is declared once, as a signature. From then on it is typed: `reason.to
 - **A send fails with `TxReverted`.** A send can fail in many other ways, so the revert is one
   case of it, and its `reason` says why. `Effect.catchReason` handles one reason and lets the
   others through. With a key, the revert is found before anything is sent.
-- **An error the signatures do not declare** is an `UnknownRevert`, with the raw `data`. It
+- **An error the signatures do not declare** is a `RevertUnknown`, with the raw `data`. It
   still has a tag and a message.
 
 ## Catch by tag
@@ -76,14 +76,58 @@ A failure you do not handle reaches whoever runs the program: `Effect.runPromise
 the error value itself. To look at both outcomes yourself, `Effect.result(effect)` gives the
 failure as a value.
 
+## Calls passed to a function
+
+The type of a revert's `reason` comes from the type of the calls. A function that takes any
+calls keeps their errors with a `const` type parameter.
+
+```ts title="action.ts" {5,9,25}
+import { Effect } from "effect";
+import { Abi, Erc20, Erc4626, Err, Tx, type Address, type Call } from "@ethect/core";
+
+// `C` is the list as it was given: each call keeps the errors of its function.
+export const simulate = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(calls: C) =>
+  Tx.simulate(calls);
+
+// `C` types the reason. `Err.of(calls)` is what the wait decodes the revert with.
+export const wait = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(
+  pending: Tx.Pending,
+  calls: C,
+) => Tx.wait(pending, { errors: Err.of(calls) });
+
+const Vault = Erc4626.extend(
+  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+);
+
+export const check = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+  simulate([Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, user)]).pipe(
+    Effect.map(() => "The deposit would go through"),
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(`The vault takes ${reason.max} more`),
+    ),
+  );
+
+// The same calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`: the reason is `unknown`.
+const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Tx.simulate(calls).pipe(
+    // @ts-expect-error: no error of the calls is known, so none has a tag to catch
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", () => Effect.succeed("full")),
+  );
+```
+
+- **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown>>`
+  types every call alike, and `reason` is `unknown`.
+- **`Tx.wait` still needs `Err.of(calls)`.** A pending holds hashes or the id of a batch, not
+  the calls: the wait decodes a revert with the errors you give it, whatever the type says.
+
 ## Every failure
 
 | `_tag` | From | Means |
 | --- | --- | --- |
 | the name of a custom error | a read | The contract reverted with an [error you declared](/reference/err/) |
-| `Revert` | a read | It reverted with a message: `require(…, "paused")` |
-| `Panic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
-| `UnknownRevert` | a read | It reverted with data no declared error matches |
+| `RevertReason` | a read | It reverted with a message: `require(…, "paused")` |
+| `RevertPanic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
+| `RevertUnknown` | a read | It reverted with data no declared error matches |
 | `TxReverted` | a send | A call reverted. `reason` is one of the four above |
 | `TxDropped` | a send | The transaction will not be mined: it left the mempool, or another took its nonce |
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
@@ -153,9 +197,9 @@ A custom error is the revert data of a call: four bytes that name the error, the
     <Request to="node" method="eth_call">the node answers with an error that carries the revert data</Request>
     <Request to="program">the first four bytes are compared with the errors of the function</Request>
     <Request to="program">a match: an instance of your error</Request>
-    <Request to="program">`Error(string)`: `Revert`</Request>
-    <Request to="program">`Panic(uint256)`: `Panic`</Request>
-    <Request to="program">anything else, none: `UnknownRevert`</Request>
+    <Request to="program">`Error(string)`: `RevertReason`</Request>
+    <Request to="program">`Panic(uint256)`: `RevertPanic`</Request>
+    <Request to="program">anything else, none: `RevertUnknown`</Request>
   </Phase>
   <Phase when="a send, with a key">
     <Request to="node" method="eth_estimateGas">or `eth_simulateV1` for several calls: finds the revert</Request>

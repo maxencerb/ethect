@@ -21,21 +21,21 @@ const failures = [
   ],
   [
     new Revert.Reason({ message: "ERC20: insufficient balance" }),
-    "Revert",
+    "RevertReason",
     "ERC20: insufficient balance",
   ],
   [
     new Revert.Panic({ code: 0x11 }),
-    "Panic",
+    "RevertPanic",
     "Panic 0x11: an arithmetic operation overflowed or underflowed",
   ],
-  [new Revert.Panic({ code: 0x99 }), "Panic", "Panic 0x99: a code Solidity does not define"],
+  [new Revert.Panic({ code: 0x99 }), "RevertPanic", "Panic 0x99: a code Solidity does not define"],
   [
     new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef00" }),
-    "UnknownRevert",
+    "RevertUnknown",
     "Reverted with data no declared error matches: 0xdeadbeef00",
   ],
-  [new Revert.Unknown({ selector: "0x", data: "0x" }), "UnknownRevert", "Reverted without data"],
+  [new Revert.Unknown({ selector: "0x", data: "0x" }), "RevertUnknown", "Reverted without data"],
   [
     new Signer.Error({ reason: "ChainMismatch", message: "The wallet is on chain 1, not 8453" }),
     "SignerError",
@@ -119,7 +119,7 @@ describe("failures", () => {
       );
       expectTypeOf(handled).toEqualTypeOf<
         Effect.Effect<
-          number | "Revert" | "Panic" | "UnknownRevert" | "refused",
+          number | "RevertReason" | "RevertPanic" | "RevertUnknown" | "refused",
           | Tx.Dropped
           | Tx.Unsupported
           | Tx.Partial
@@ -128,7 +128,7 @@ describe("failures", () => {
           | Transport.Error
         >
       >();
-      assert.strictEqual(yield* Effect.orDie(handled), "Panic");
+      assert.strictEqual(yield* Effect.orDie(handled), "RevertPanic");
 
       for (const [failure, tag] of failures) {
         const caught = Effect.fail(failure).pipe(
