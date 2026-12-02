@@ -12,7 +12,7 @@ is connected to, with which accounts, on which chain, in one of four cases.
 
 ```ts {7,9,11,13}
 import { Effect, Stream } from "effect";
-import { Connection } from "@ethect/core";
+import { Address, Connection } from "@ethect/core";
 
 // What a header shows. `status` tells the four cases apart.
 const label = (state: Connection.State): string => {
@@ -21,10 +21,10 @@ const label = (state: Connection.State): string => {
       return "Connect a wallet";
     case "connecting":
       return `Confirm in ${state.wallet}`; // its prompt is open
-    case "reconnecting":
-      return state.accounts[0] ?? "Connect a wallet"; // what storage held, not confirmed yet
-    case "connected":
-      return state.accounts[0]; // the account the wallet shows as active
+    case "reconnecting": // what storage held, not confirmed yet
+      return state.accounts[0] ? Address.checksum(state.accounts[0]) : "Connect a wallet";
+    case "connected": // the account the wallet shows as active, in its EIP-55 form
+      return Address.checksum(state.accounts[0]);
   }
 };
 

@@ -24,8 +24,9 @@ const USER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 const program = Effect.gen(function* () {
   const name = yield* Ens.name(USER); // Option.some("vitalik.eth")
-  // what to show for an account: its name, or its address
-  return Option.getOrElse(name, () => `${USER.slice(0, 6)}…${USER.slice(-4)}`);
+  // what to show for an account: its name, or its address in its EIP-55 form, cut short
+  const shown = Address.checksum(USER);
+  return Option.getOrElse(name, () => `${shown.slice(0, 6)}…${shown.slice(-4)}`);
 });
 
 const shown = await program.pipe(Effect.provide(Names), Effect.runPromise);

@@ -62,10 +62,10 @@ const outcome = await recipient("vitalik.eth").pipe(Effect.provide(Names), Effec
 ENS lives on mainnet. An app that reads Base still asks mainnet for a name, so the layer
 takes its own transport and keeps it.
 
-```ts title="app.ts" {8,20-21}
+```ts title="app.ts" {8,23-24}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Address, Transport } from "@ethect/core";
+import { Address, Transport } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 import { Names } from "./recipient";
@@ -74,10 +74,13 @@ const App = Layer.merge(Transport.http("https://mainnet.base.org"), Names).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-/** What to show for an account: its name, or its address cut short. */
+/** What to show for an account: its name, or its address cut short, in its EIP-55 form. */
 export const label = (account: Address.Address) =>
   Effect.map(Ens.name(account), (name) =>
-    Option.getOrElse(name, () => `${account.slice(0, 6)}…${account.slice(-4)}`),
+    Option.getOrElse(name, () => {
+      const shown = Address.checksum(account); // 0xd8dA…6045, not 0xd8da…6045
+      return `${shown.slice(0, 6)}…${shown.slice(-4)}`;
+    }),
   );
 
 export const profile = (user: Address.Address) =>

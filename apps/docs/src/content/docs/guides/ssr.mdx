@@ -11,17 +11,21 @@ the wallet confirm it in the browser.
 
 <Files>
 ```tsx title="page.tsx"
-import { Connection } from "@ethect/core";
+import { Address, Connection } from "@ethect/core";
 import { useConnection } from "./ethect";
 
 // Rendered on the server, then again in the browser. Both start from `initial`.
 export function Account({ initial }: { initial: Connection.State }) {
   const connection = useConnection(initial);
   switch (connection.status) {
-    case "connected": // the wallet says so
-      return <p>{connection.accounts[0]}</p>;
+    case "connected": // the wallet says so. An address is shown in its EIP-55 form
+      return <p>{Address.checksum(connection.accounts[0])}</p>;
     case "reconnecting": // the cookie says so, and the wallet has not answered yet
-      return <p className="unconfirmed">{connection.accounts[0] ?? "…"}</p>;
+      return (
+        <p className="unconfirmed">
+          {connection.accounts[0] ? Address.checksum(connection.accounts[0]) : "…"}
+        </p>
+      );
     default:
       return <p>Not connected</p>;
   }
