@@ -3,7 +3,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option, Result, Tracer } from "ef
 import { TestClock } from "effect/testing";
 import {
   Abi,
-  type Address,
+  Address,
   Call,
   Fn,
   type Hex,
@@ -19,6 +19,9 @@ import { echo, height, reads, TOKEN, upTo } from "../reads.ts";
 /** The reads issued separately, as a program does that does not know of the others. */
 const separately = <A, E, R>(calls: ReadonlyArray<Effect.Effect<A, E, R>>) =>
   Effect.forEach(calls, (call) => call, { concurrency: "unbounded" });
+
+/** An address as a request has it: in EIP-55. */
+const wire = Address.checksum;
 
 /** Lets the fibers that can run do so, without moving the clock. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
@@ -61,7 +64,7 @@ describe("the window", () => {
       assert.strictEqual(yield* Fiber.join(reading), 7n);
       const { data } = yield* Call.encode(echo.at(TOKEN)(7n));
       assert.deepStrictEqual(node.requests, [
-        { method: "eth_call", params: [{ to: TOKEN, data }, "latest"] },
+        { method: "eth_call", params: [{ to: wire(TOKEN), data }, "latest"] },
       ]);
     }),
   );
@@ -505,7 +508,7 @@ describe("the state of the chain, in a group", () => {
       // the group leaves first. Beside it, the question: is there code where ArbSys is? There is
       // none, so the chain is not ArbOS, and the second group is its eth_call alone
       assert.deepStrictEqual(methodsOf(node), ["eth_call", "eth_getCode", "eth_call"]);
-      assert.deepStrictEqual(node.requests[1]?.params, [ARBSYS, "latest"]);
+      assert.deepStrictEqual(node.requests[1]?.params, [wire(ARBSYS), "latest"]);
     }),
   );
 
@@ -798,10 +801,13 @@ describe("a state call read with an override", () => {
       assert.deepStrictEqual(node.requests, [
         {
           method: "eth_call",
-          params: [{ to: MULTICALL3, data }, "latest", { [TOKEN]: { balance: "0x1" } }],
+          params: [{ to: wire(MULTICALL3), data }, "latest", { [wire(TOKEN)]: { balance: "0x1" } }],
         },
         // the aggregator the reader was given is the one that is asked
-        { method: "eth_call", params: [{ to: elsewhere, data }, "latest", {}, { number: "0x5" }] },
+        {
+          method: "eth_call",
+          params: [{ to: wire(elsewhere), data }, "latest", {}, { number: "0x5" }],
+        },
       ]);
     }),
   );
@@ -836,7 +842,11 @@ describe("a state call read with an override", () => {
       assert.deepStrictEqual(node.requests.slice(asked), [
         {
           method: "eth_call",
-          params: [{ to: ARBSYS, data: "0xa3b1b31d" }, "latest", { [TOKEN]: { balance: "0x1" } }],
+          params: [
+            { to: wire(ARBSYS), data: "0xa3b1b31d" },
+            "latest",
+            { [wire(TOKEN)]: { balance: "0x1" } },
+          ],
         },
       ]);
       // on a chain that is not ArbOS, it is the getter of Multicall3
@@ -880,8 +890,8 @@ describe("a state call read with an override", () => {
           .filter(({ params }) => params.length === 3)
           .map(({ params }) => [(params[0] as { to: string }).to, params[2]]),
         [
-          [HISTORY, { [TOKEN]: { balance: "0x1" } }],
-          [ARBSYS, { [TOKEN]: { balance: "0x1" } }],
+          [wire(HISTORY), { [wire(TOKEN)]: { balance: "0x1" } }],
+          [wire(ARBSYS), { [wire(TOKEN)]: { balance: "0x1" } }],
         ],
       );
     }),

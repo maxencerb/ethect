@@ -38,7 +38,10 @@ export const aggregated = (data: Hex.Hex) =>
     readonly callData: Hex.Hex;
   }>;
 
-/** Every `eth_call` among the requests a node got, in order. */
+/**
+ * Every `eth_call` among the requests a node got, in order. Its addresses are
+ * read as a node reads them, in any case: here lowercase, as an `Address` is.
+ */
 export const callsOf = (node: {
   readonly requests: ReadonlyArray<{ readonly method: string; readonly params: unknown }>;
 }): ReadonlyArray<Sent> =>
@@ -53,14 +56,17 @@ export const callsOf = (node: {
           | undefined
         ),
       ];
-      const override = given ?? {};
+      const override = Object.fromEntries(
+        Object.entries(given ?? {}).map(([address, account]) => [address.toLowerCase(), account]),
+      );
+      const to = request.to.toLowerCase() as Address.Address;
       return {
-        to: request.to,
+        to,
         block,
         calls: request.data.startsWith(AGGREGATE3)
           ? aggregated(request.data).map(({ target }) => target.toLowerCase())
           : undefined,
-        placed: override[request.to]?.code !== undefined,
+        placed: override[to]?.code !== undefined,
         fee: request.maxFeePerGas,
         funded: Object.keys(override).filter((address) => override[address]?.balance !== undefined),
       };

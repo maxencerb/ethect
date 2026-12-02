@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
+import { Address } from "../../src/index.ts";
 import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import * as Batch from "../../src/internal/bytecode/Batch.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -135,7 +136,7 @@ anvil("harness: transports", (it) => {
       assert.strictEqual(counter.count("eth_call"), 0);
       assert.deepStrictEqual(counter.requests, [
         { method: "eth_blockNumber", params: [] },
-        { method: "eth_getBalance", params: [alice, "latest"] },
+        { method: "eth_getBalance", params: [Address.checksum(alice), "latest"] },
         { method: "eth_blockNumber", params: [] },
       ]);
     }),

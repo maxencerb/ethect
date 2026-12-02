@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
-import { Effect, Logger, Schedule } from "effect";
-import { Abi, type Address, type Call, Erc20, Erc4626, Signer, Tx } from "../../src/index.ts";
+import { Effect, Logger, Option, Schedule } from "effect";
+import { Abi, Address, type Call, Erc20, Erc4626, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -171,11 +171,18 @@ anvil("guides/transactions", (it) => {
       assert.strictEqual(yield* steps(calls).pipe(Effect.provide(Logger.layer([logger]))), 1);
       assert.strictEqual(yield* shares, 40n);
       // what `submit` gave is plain JSON: two hashes, with their nonces, sender and chain
-      const stored = JSON.parse(lines[0]!.replace("Sent: ", "")) as Tx.Transactions;
-      assert.strictEqual(stored._tag, "Transactions");
-      assert.lengthOf(stored.hashes, 2);
-      assert.deepStrictEqual([stored.from, stored.chainId], [alice, 31337]);
+      const text = lines[0]!.replace("Sent: ", "");
+      const written = JSON.parse(text) as Record<string, unknown>;
+      assert.strictEqual(written["_tag"], "Transactions");
+      // the sender in EIP-55, as every address is written
+      assert.deepStrictEqual(
+        [written["from"], written["chainId"]],
+        [Address.checksum(alice), 31337],
+      );
       // read back, it is waited for again: both are three blocks deep already
+      const stored = Option.getOrThrow(Tx.fromJson(text));
+      assert.deepStrictEqual(stored._tag === "Transactions" && stored.hashes.length, 2);
+      assert.strictEqual(stored.from, alice);
       assert.lengthOf(yield* Tx.wait(stored, { confirmations: 3 }), 2);
     }).pipe(Effect.provide(Alice), quickly),
   );

@@ -28,13 +28,18 @@ const Stored = Schema.Struct({
 
 const read = Schema.decodeUnknownOption(Schema.fromJsonString(Stored));
 
-/** For a cookie or local storage. */
+/** For a cookie or local storage. The accounts are written in their EIP-55 form. */
 export const toJson = (state: State): string => {
-  const { status: _status, ...connection } = remembered(state);
-  return JSON.stringify({ v: 1, ...connection });
+  const connection = remembered(state);
+  if (connection.status === "disconnected") return JSON.stringify({ v: 1 });
+  const { wallet, accounts, chainId } = connection;
+  return JSON.stringify({ v: 1, wallet, accounts: accounts.map(Address.checksum), chainId });
 };
 
-/** Never fails: what is not a state reads as disconnected, a connection as `reconnecting`. */
+/**
+ * Never fails: what is not a state reads as disconnected, a connection as `reconnecting`.
+ * The accounts are read in any case, lowercase as stored before as well as checksummed.
+ */
 export const fromJson = (text: string | undefined): Disconnected | Reconnecting =>
   Option.match(read(text), {
     onNone: () => disconnected,

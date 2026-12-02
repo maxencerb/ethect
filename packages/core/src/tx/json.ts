@@ -7,9 +7,10 @@
  * {"_tag":"Handle","kind":"eip5792","id":"0x…","from":"0x…","chainId":1}
  * ```
  *
- * It is the pending as it is, each `bigint` written as the hex quantity a node writes:
- * `JSON.stringify` alone throws on one. A pending that holds none, which is all there was
- * before a pending held its fees, is the same text as `JSON.stringify` gives.
+ * It is the pending as it is, each `bigint` written as the hex quantity a node writes
+ * (`JSON.stringify` alone throws on one), and each address in its EIP-55 form, as every
+ * address is written. Reading takes an address in any case: what was stored lowercase
+ * before still reads.
  */
 import { type Option, Schema } from "effect";
 import { optional } from "../internal/schema.ts";
@@ -17,7 +18,7 @@ import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
-import type { Pending } from "./Tx.ts";
+import type { Fields as TxFields, Pending } from "./Tx.ts";
 
 /** A count that JSON holds as a number: a nonce, a chain id. */
 const Count = Schema.Number.check(
@@ -56,18 +57,39 @@ const Stored = Schema.Union([
 
 const read = Schema.decodeUnknownOption(Schema.fromJsonString(Stored));
 
+/** The fields of a transaction, with the addresses of their access list in EIP-55. */
+const checksummed = (fields: TxFields) =>
+  fields.accessList === undefined
+    ? fields
+    : {
+        ...fields,
+        accessList: fields.accessList.map((entry) => ({
+          ...entry,
+          address: Address.checksum(entry.address),
+        })),
+      };
+
 /**
- * A pending as text. It cannot fail: a pending is plain data, and the fees a
- * signer said, which are `bigint`s, are written as hex quantities.
+ * A pending as text. It cannot fail: a pending is plain data, the fees a
+ * signer said, which are `bigint`s, are written as hex quantities, and the
+ * addresses in their EIP-55 form.
  */
 export const toJson = (pending: Pending): string =>
-  JSON.stringify(pending, (_key, value: unknown) =>
-    typeof value === "bigint" ? `0x${value.toString(16)}` : value,
+  JSON.stringify(
+    {
+      ...pending,
+      from: Address.checksum(pending.from),
+      ...(pending._tag === "Transactions" && pending.fields !== undefined
+        ? { fields: pending.fields.map(checksummed) }
+        : {}),
+    },
+    (_key, value: unknown) => (typeof value === "bigint" ? `0x${value.toString(16)}` : value),
   );
 
 /**
  * The pending a text holds. It never fails: nothing stored, and what is no
- * pending, are none. It reads what {@link toJson} wrote, and what
- * `JSON.stringify` wrote of a pending before one held its fees.
+ * pending, are none. It reads what {@link toJson} wrote, what it wrote before
+ * addresses were checksummed, and what `JSON.stringify` wrote of a pending
+ * before one held its fees. Its addresses are lowercase, read in any case.
  */
 export const fromJson = (text: string | null | undefined): Option.Option<Pending> => read(text);

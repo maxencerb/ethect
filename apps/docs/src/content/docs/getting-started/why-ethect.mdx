@@ -108,7 +108,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | What can fail | documented per action | in the type of the call |
 | Watching | a callback and an `unwatch` function | a `Stream` that stops when you stop reading it |
 | Results | `bigint`, `number` and named types and statuses | the same choices |
-| An address | a `` `0x${string}` `` string | a branded lowercase string |
+| An address | a `` `0x${string}` `` string | a branded lowercase string, sent in its EIP-55 form |
 
 [Coming from viem](/getting-started/coming-from-viem/) maps each function you know to its
 counterpart.

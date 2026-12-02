@@ -51,7 +51,7 @@ The same rules hold for every type. [Values on the wire](/rpc/guides/values/) ex
 | --- | --- |
 | a large quantity: wei, gas, a block number, a timestamp | `bigint` |
 | a small quantity: a chain id, a nonce, an index, a count | `number` |
-| an address | [`Address.Address`](/reference/primitives/address/), lowercase |
+| an address | [`Address.Address`](/reference/primitives/address/), lowercase, and sent in its EIP-55 form |
 | a hash, bytes | `` `0x${string}` `` |
 | a type or status code | a name: `"eip1559"`, `"success"` |
 | a field a node may omit or send as `null` | an optional field |

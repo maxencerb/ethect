@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Call, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
+import { Address, Call, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -160,7 +160,9 @@ anvil("guide: render on the server", (it) => {
       const document = browser();
       document.cookie = "theme=dark; path=/";
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
-      const connected = `{"v":1,"wallet":"test.wallet","accounts":["${alice}"],"chainId":${ANVIL}}`;
+      // the accounts are stored in EIP-55, as every address is written
+      const [a, b] = [alice, bob].map(Address.checksum);
+      const connected = `{"v":1,"wallet":"test.wallet","accounts":["${a}"],"chainId":${ANVIL}}`;
 
       // Nothing was stored: the visit starts disconnected, and the cookie says so.
       yield* eventually(() => document.cookie.includes("connection="));
@@ -175,7 +177,7 @@ anvil("guide: render on the server", (it) => {
       assert.include(document.cookie, "theme=dark");
 
       yield* wallet.setAccounts([bob, alice]);
-      yield* eventually(() => cookieOf(document).includes(`["${bob}","${alice}"]`));
+      yield* eventually(() => cookieOf(document).includes(`["${b}","${a}"]`));
       yield* wallet.setChain(1);
       yield* eventually(() => cookieOf(document).includes('"chainId":1}'));
 
@@ -252,7 +254,10 @@ anvil("guide: render on the server", (it) => {
       assert.deepStrictEqual((yield* asked(wallet)).slice(before), ["eth_accounts", "eth_chainId"]);
       // The cookie follows what the wallet says now.
       yield* eventually(() => cookieOf(document) !== cookie);
-      assert.include(cookieOf(document), `["${bob}","${alice}"]`);
+      assert.include(
+        cookieOf(document),
+        `["${Address.checksum(bob)}","${Address.checksum(alice)}"]`,
+      );
       // And what signs goes to that wallet again.
       const signed = yield* app.click(Signer.signMessage("Sign in to Example"));
       assert.isTrue(Exit.isSuccess(signed));
@@ -355,8 +360,8 @@ anvil("guide: render on the server", (it) => {
       const { connection, texts } = account(app, initial);
       yield* eventually(() => last(connection.renders).status === "connected");
       assert.deepStrictEqual(texts(), [bob, bob, alice]);
-      yield* eventually(() => cookieOf(document).includes(alice));
-      assert.notInclude(cookieOf(document), bob);
+      yield* eventually(() => cookieOf(document).includes(Address.checksum(alice)));
+      assert.notInclude(cookieOf(document).toLowerCase(), bob);
     }),
   );
 

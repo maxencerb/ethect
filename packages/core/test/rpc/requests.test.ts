@@ -97,6 +97,35 @@ describe("what a call sends", () => {
     }),
   );
 
+  it.effect("writes every address in EIP-55: params, filters and the keys of records", () =>
+    Effect.gen(function* () {
+      const lower = yield* Address.make(checksummed);
+      /** The params a call is sent with, to a node that answers `answer`. */
+      const sent = <A, E>(call: Effect.Effect<A, E, Transport.Transport>, answer: unknown) => {
+        const { calls, run } = recording(answer);
+        return Effect.map(run(call), () => calls[0]?.params);
+      };
+      const overrides = { [lower]: { balance: 1n } };
+      assert.deepStrictEqual(
+        yield* sent(Eth.call({ from: lower, to: lower }, "latest", overrides), "0x"),
+        [{ from: checksummed, to: checksummed }, "latest", { [checksummed]: { balance: "0x1" } }],
+      );
+      assert.deepStrictEqual(yield* sent(Eth.getBalance(lower, "latest"), "0x0"), [
+        checksummed,
+        "latest",
+      ]);
+      assert.deepStrictEqual(yield* sent(Eth.getLogs({ address: [lower, account] }), []), [
+        { address: [checksummed, account] },
+      ]);
+      // an answer keyed by the checksum, as a node may send it back, reads as the address
+      const { calls, run } = recording({ [checksummed]: [word(7)] });
+      assert.deepStrictEqual(yield* run(Eth.getStorageValues({ [lower]: [word(0)] })), {
+        [lower]: [word(7)],
+      });
+      assert.deepStrictEqual(calls[0]!.params, [{ [checksummed]: [word(0)] }]);
+    }),
+  );
+
   it.effect("fails on a key that is not one, rather than leave its entry out", () =>
     Effect.gen(function* () {
       for (const call of [

@@ -51,7 +51,8 @@ const watch = Effect.gen(function* () {
 - **`type` decides the options.** It is an open string. Beyond `address`, a wallet reads
   `symbol`, `decimals` and `image` for a fungible token, and `tokenId` for an NFT.
 - **Checksummed on the wire.** You give a lowercase `Address.Address`. The schema encodes it to
-  its EIP-55 form, which the EIP requires, and decodes either form back to lowercase.
+  its EIP-55 form, which the EIP requires and every address is written in, and decodes either
+  form back to lowercase.
 - **`chainId` is a JSON number.** `1` is sent as `1`. Unlike the chain ids of the other wallet
   types, it is not encoded as a hex quantity.
 

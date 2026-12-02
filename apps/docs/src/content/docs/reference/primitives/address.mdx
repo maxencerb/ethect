@@ -1,10 +1,11 @@
 ---
 title: Address
-description: A 20-byte account address. An Address is a branded string that is always lowercase, so two addresses compare with ===.
+description: A 20-byte account address. An Address is a branded string, lowercase in memory so that two addresses compare with ===, written in its EIP-55 form, and read in any case.
 ---
 
 A 20-byte account address. An `Address` is a branded string that is always lowercase, so two
-addresses compare with `===`.
+addresses compare with `===`. Every address ethect writes is in its EIP-55 form, and an address
+is read in any case.
 
 ```ts {3-4}
 import { Address } from "@ethect/core";
@@ -37,6 +38,21 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`Address`](#address) | type | A validated, lowercase address. |
 | [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
 | [`InvalidAddressError`](#invalidaddresserror) | error | What `make` fails with. |
+
+## Lowercase in memory, EIP-55 when written
+
+| Where | Form | Why |
+| --- | --- | --- |
+| in memory: every `Address` | lowercase | two addresses compare with `===`, and key a `Map` or a `Set` |
+| written out: every request, to a node or a wallet, and [`Tx.toJson`](/reference/tx/wait/#txtojson), [`Connection.toJson`](/reference/connection/json/) and [`Connection.toCookie`](/reference/connection/cookie/) | EIP-55 | the one form every wallet takes |
+| read in: every result, and what was stored | any case, made lowercase | a node writes either; the case is not read as a checksum |
+
+A checksum is a keccak, about 3 µs. An address read in is lowercased, which costs no hash: a
+page of logs, receipts or ABI results holds many addresses. An address written out is
+checksummed once, and the last 8,192 checksums are kept, so writing it again costs a `Map`
+lookup. Some wallets refuse any other form: Ambire keeps an account under its checksum, and an
+account sent in lowercase "does not exist". Nodes read hex in any case. In ABI data an address
+is bytes, with no case.
 
 ## Validation
 
@@ -192,6 +208,9 @@ const display = Address.checksum(ACCOUNT); // "0xf39Fd6e51aad88F6F4ce6aB8827279c
 
 - **Parameters:** `address` (`Address.Address`).
 - **Returns:** `Address.ChecksumAddress`. It cannot fail: the address is already validated.
+- **Kept.** The last 8,192 checksums are kept, the oldest dropped first: a checksum asked again
+  costs a `Map` lookup, not a keccak. Every address written to a node, a wallet or JSON text is
+  checksummed with it.
 
 ## equals
 
@@ -221,8 +240,7 @@ const isUnset = (owner: Address.Address) => owner === Address.zero;
 ## schema
 
 The schema of an address a person wrote: a form field, a config file, an argument. It decodes
-any valid address to a lowercase `Address`, and encodes an `Address` as that same lowercase
-string.
+any valid address to a lowercase `Address`, and encodes an `Address` to its EIP-55 form.
 
 ```ts {4-7}
 import { Schema } from "effect";
@@ -242,8 +260,9 @@ const decode = Schema.decodeUnknownEffect(Approval);
 
 ## wireSchema
 
-The schema of an address as a node or a wallet sends it: 20 bytes of hex in any case, decoded
-to a lowercase `Address`. The case is not read as a checksum.
+The schema of an address on the wire, to and from a node or a wallet. It decodes 20 bytes of
+hex in any case to a lowercase `Address`, and the case is not read as a checksum. It encodes an
+`Address` to its EIP-55 form.
 
 ```ts {8}
 import { Schema } from "effect";
@@ -261,19 +280,21 @@ const hasCode = Method.make<[address: unknown, block: unknown]>()(
 - **Type:** `Address.Address`. **Encoded:** a `string`.
 - Every method of the library uses it for its account params and results. Use it in
   [your own methods](/rpc/guides/custom-methods/).
-- **Encoding takes a lowercase `Address`** and sends it as it is.
+- **Encoding takes a lowercase `Address`** and sends its EIP-55 form, the one every wallet
+  takes.
 - A value it refuses, inside a method call, fails with a `CodecError`.
 
-| Decoding | `schema` | `wireSchema` |
+| | `schema` | `wireSchema` |
 | --- | --- | --- |
-| all lowercase, all uppercase, or a valid checksum | lowercase `Address` | lowercase `Address` |
-| mixed case with a wrong checksum | refused | lowercase `Address` |
-| not 20 bytes of hex | refused | refused |
+| decoding all lowercase, all uppercase, or a valid checksum | lowercase `Address` | lowercase `Address` |
+| decoding mixed case with a wrong checksum | refused | lowercase `Address` |
+| decoding what is not 20 bytes of hex | refused | refused |
+| encoding an `Address` | its EIP-55 form | its EIP-55 form |
 
 ## checksumSchema
 
 The schema of an address in its EIP-55 form. It decodes any valid address to a
-`ChecksumAddress`, and encodes one back to lowercase.
+`ChecksumAddress`, and encodes one as it is.
 
 ```ts {4,7-8}
 import { Schema } from "effect";
@@ -301,8 +322,9 @@ const isOwner = (owner: Address.Address, caller: Address.Address) => owner === c
 
 - **Branded.** The brand is what stops a plain string from being passed as an account. You get
   an `Address` from `make`, `makeResult`, `schema`, `wireSchema`, or the result of a method.
-- **Lowercase.** An address has one form. Two addresses that name the same account are the
-  same string, so `===`, `Set` and the keys of a `Map` work with no helper.
+- **Lowercase.** An address has one form in memory. Two addresses that name the same account
+  are the same string, so `===`, `Set` and the keys of a `Map` work with no helper. It is
+  written in its EIP-55 form.
 
 ## ChecksumAddress
 
@@ -354,7 +376,9 @@ Expected a 0x-prefixed 20-byte hex address, got 0x1234
   node used. Call `checksum` to display one.
 - **No checksum check on results.** An address a node sends in mixed case is not checked
   against EIP-55: a chain that checksums its own way still decodes.
-- **Lowercase on the wire.** A method sends an address in lowercase.
-  [`Wallet.watchAsset`](/rpc/wallet/watch-asset/) is the exception: its EIP wants the
-  checksummed form, and the method sends it.
+- **EIP-55 on the wire.** A method sends every address in its EIP-55 form, whatever case you
+  wrote it in: in its params, in the keys of a state override, in a log filter, in typed data.
+  What is stored as text, by `Tx.toJson` and `Connection.toJson`, is in that form too.
+- **Read in any case.** What was stored in lowercase before, a cookie or a pending transaction,
+  reads as it did.
 - **The prefix is `0x`.** An uppercase `0X` is refused.

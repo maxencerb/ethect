@@ -8,6 +8,8 @@ const address = Schema.decodeSync(Address.schema);
 const account = address("0xd46e8dd67c5d32be8058bb8eb970870f07244567");
 const usdc = address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const hash = `0x${"9b".repeat(32)}` as const;
+/** An address as a request has it: in EIP-55. */
+const wire = Address.checksum;
 
 /** The batch of the example in EIP-5792, and its id. */
 const batch: Calls.Calls = {
@@ -99,7 +101,16 @@ describe("Wallet", () => {
         {
           method: "wallet_addSubAccount",
           params: [
-            { version: "1", account: { type: "undeployed", chainId: "0x2105", ...undeployed } },
+            {
+              version: "1",
+              account: {
+                type: "undeployed",
+                chainId: "0x2105",
+                ...undeployed,
+                address: wire(subAccount),
+                factory: wire(usdc),
+              },
+            },
           ],
         },
       ]);
@@ -213,7 +224,7 @@ describe("Wallet", () => {
           method: "wallet_getAssets",
           params: [
             {
-              account,
+              account: wire(account),
               assetFilter: { "0xa": [{ address: "native", type: "native" }] },
               assetTypeFilter: ["native", "erc20"],
               chainFilter: ["0xa", "0x2105"],
@@ -242,8 +253,11 @@ describe("Wallet", () => {
       );
       assert.deepStrictEqual(provider.requests, [
         // the message first, then the account
-        { method: "personal_sign", params: ["0x68656c6c6f", account] },
-        { method: "wallet_sendTransaction", params: [{ from: account, to: usdc, value: "0x1" }] },
+        { method: "personal_sign", params: ["0x68656c6c6f", wire(account)] },
+        {
+          method: "wallet_sendTransaction",
+          params: [{ from: wire(account), to: wire(usdc), value: "0x1" }],
+        },
       ]);
       // what a wallet shares with a node is defined once
       assert.strictEqual(Wallet.sendTransaction, Eth.sendTransaction);
@@ -295,12 +309,12 @@ describe("Wallet", () => {
           params: [
             {
               version: "2.0.0",
-              from: account,
+              from: wire(account),
               chainId: "0x1",
               atomicRequired: true,
               calls: [
-                { to: account, value: "0x9184e72a", data: batch.calls[0]!.data },
-                { to: account, value: "0x182183", data: "0xfbadbaf01" },
+                { to: wire(account), value: "0x9184e72a", data: batch.calls[0]!.data },
+                { to: wire(account), value: "0x182183", data: "0xfbadbaf01" },
               ],
               capabilities: batch.capabilities,
             },
@@ -309,8 +323,8 @@ describe("Wallet", () => {
         { method: "wallet_getCallsStatus", params: [batchId] },
         { method: "wallet_getCallsStatus", params: ["0x00"] },
         { method: "wallet_showCallsStatus", params: [batchId] },
-        { method: "wallet_getCapabilities", params: [account, ["0x2105", "0x14a34"]] },
-        { method: "wallet_getCapabilities", params: [account] },
+        { method: "wallet_getCapabilities", params: [wire(account), ["0x2105", "0x14a34"]] },
+        { method: "wallet_getCapabilities", params: [wire(account)] },
       ]);
     }).pipe(against(provider));
   });

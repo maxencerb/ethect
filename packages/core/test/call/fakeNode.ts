@@ -176,11 +176,16 @@ export const make = (options: Options = {}) => {
   };
 
   const call = (params: ReadonlyArray<unknown>) => {
-    const [{ to, data, maxFeePerGas }, at, override] = params as readonly [
-      Called,
-      unknown,
-      Override | undefined,
-    ];
+    const [called, at, given] = params as readonly [Called, unknown, Override | undefined];
+    const { data, maxFeePerGas } = called;
+    // a node reads an address in any case, and the wire has them in EIP-55
+    const to = called.to.toLowerCase() as Address.Address;
+    const override =
+      given === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(given).map(([address, account]) => [address.toLowerCase(), account]),
+          );
     if (override !== undefined && overrides === "refused") {
       return RpcError.fromWire({ code: -32602, message: "too many arguments, want at most 2" });
     }
@@ -206,7 +211,9 @@ export const make = (options: Options = {}) => {
   /** A header as the node gives it: with its base fee, where the chain has one. */
   const served = (method: string, given: ReadonlyArray<unknown>) => {
     // the only code this node is asked for is the one of ArbSys
-    if (method === "eth_getCode") return given[0] === ARBSYS && options.arbos ? "0xfe" : "0x";
+    if (method === "eth_getCode") {
+      return String(given[0]).toLowerCase() === ARBSYS && options.arbos ? "0xfe" : "0x";
+    }
     const answer = chain.answer(method, given);
     const header = method.startsWith("eth_getBlockBy") && answer !== null;
     return header && options.baseFee !== undefined

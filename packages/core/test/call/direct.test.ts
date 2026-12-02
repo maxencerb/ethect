@@ -1,11 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, Call, type Hex, Revert, RpcError, Transport } from "../../src/index.ts";
+import { Address, Call, type Hex, Revert, RpcError, Transport } from "../../src/index.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
 const TOKEN = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
+// as a request has them: every address is written in EIP-55
+const wire = { alice: Address.checksum(alice), TOKEN: Address.checksum(TOKEN) };
 const word = (value: bigint | number) => `0x${value.toString(16).padStart(64, "0")}`;
 
 type Answer = (params: ReadonlyArray<unknown>) => unknown;
@@ -46,9 +48,9 @@ describe("Call.direct: a call", () => {
       assert.strictEqual(yield* call({ block: 19_000_000n }), "0x2a");
       assert.strictEqual(yield* call({ block: "finalized", batch: false }), "0x2a");
       assert.deepStrictEqual(calls, [
-        ["eth_call", { to: TOKEN, data: "0x18160ddd" }, "latest"],
-        ["eth_call", { to: TOKEN, data: "0x18160ddd" }, "0x121eac0"],
-        ["eth_call", { to: TOKEN, data: "0x18160ddd" }, "finalized"],
+        ["eth_call", { to: wire.TOKEN, data: "0x18160ddd" }, "latest"],
+        ["eth_call", { to: wire.TOKEN, data: "0x18160ddd" }, "0x121eac0"],
+        ["eth_call", { to: wire.TOKEN, data: "0x18160ddd" }, "finalized"],
       ]);
     }),
   );
@@ -62,11 +64,11 @@ describe("Call.direct: a call", () => {
       yield* call({ stateOverride, blockOverride: { number: 5n } });
       // a block override is the fourth param: the third is sent with nothing in it
       yield* call({ blockOverride: { time: 9n } });
-      const request = { to: TOKEN, data: "0x18160ddd" };
+      const request = { to: wire.TOKEN, data: "0x18160ddd" };
       assert.deepStrictEqual(calls, [
-        ["eth_call", { ...request, from: alice, gas: "0x186a0" }, "latest"],
-        ["eth_call", request, "latest", { [TOKEN]: { balance: "0x1" } }],
-        ["eth_call", request, "latest", { [TOKEN]: { balance: "0x1" } }, { number: "0x5" }],
+        ["eth_call", { ...request, from: wire.alice, gas: "0x186a0" }, "latest"],
+        ["eth_call", request, "latest", { [wire.TOKEN]: { balance: "0x1" } }],
+        ["eth_call", request, "latest", { [wire.TOKEN]: { balance: "0x1" } }, { number: "0x5" }],
         ["eth_call", request, "latest", {}, { time: "0x9" }],
       ]);
     }),
@@ -157,8 +159,8 @@ describe("Call.direct: the state of the chain", () => {
       assert.strictEqual(yield* call(state(balance)), word(10n ** 18n));
       yield* call(state(balance, 5n));
       assert.deepStrictEqual(calls, [
-        ["eth_getBalance", alice, "latest"],
-        ["eth_getBalance", alice, "0x5"],
+        ["eth_getBalance", wire.alice, "latest"],
+        ["eth_getBalance", wire.alice, "0x5"],
       ]);
     }),
   );
@@ -241,14 +243,15 @@ describe("Call.direct: the state of the chain", () => {
         assert.strictEqual(yield* call({ ...balance, stateOverride }), word(7));
         yield* call({ ...balance, blockOverride: { number: 9n } });
         yield* call({ ...balance, stateOverride, blockOverride: { number: 9n }, from: alice });
+        const sent = { ...getter, to: wire.TOKEN };
         assert.deepStrictEqual(calls, [
-          ["eth_call", getter, "0x5", { [alice]: { balance: "0x7" } }],
-          ["eth_call", getter, "0x5", {}, { number: "0x9" }],
+          ["eth_call", sent, "0x5", { [wire.alice]: { balance: "0x7" } }],
+          ["eth_call", sent, "0x5", {}, { number: "0x9" }],
           [
             "eth_call",
-            { ...getter, from: alice },
+            { ...sent, from: wire.alice },
             "0x5",
-            { [alice]: { balance: "0x7" } },
+            { [wire.alice]: { balance: "0x7" } },
             { number: "0x9" },
           ],
         ]);
@@ -263,7 +266,7 @@ describe("Call.direct: the state of the chain", () => {
       yield* call({ ...balance, from: alice });
       yield* call({ ...balance, gas: 100_000n });
       yield* call({ ...balance, from: alice, gas: 100_000n, batch: false });
-      assert.deepStrictEqual(calls, Array(3).fill(["eth_getBalance", alice, "0x5"]));
+      assert.deepStrictEqual(calls, Array(3).fill(["eth_getBalance", wire.alice, "0x5"]));
     }),
   );
 

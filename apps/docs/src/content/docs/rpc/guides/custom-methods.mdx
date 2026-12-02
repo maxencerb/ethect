@@ -98,9 +98,9 @@ const getAccountInfo = Method.make<[address: unknown, block: unknown]>()(
   optional name (`block?: unknown`). A required param after an optional one does not compile.
   Make a param optional only when the node accepts the request without it: anvil refuses
   `eth_getAccountInfo` with one param.
-- **An address is `Address.wireSchema`.** It reads what a node sends in any letter case.
-  [`Address.schema`](/reference/primitives/address/#schema) also checks the EIP-55 checksum,
-  which is for an address a person wrote.
+- **An address is `Address.wireSchema`.** It reads what a node sends in any letter case, and
+  sends the EIP-55 form. [`Address.schema`](/reference/primitives/address/#schema) also checks
+  the EIP-55 checksum, which is for an address a person wrote.
 - **A field a node may omit** is `Schema.optionalKey(schema)` inside the struct. It refuses a
   key set to `undefined`, which only a provider in the page can send. The wire types read such
   a key as absent: to do the same, decode it from `Schema.UndefinedOr` and drop it, as

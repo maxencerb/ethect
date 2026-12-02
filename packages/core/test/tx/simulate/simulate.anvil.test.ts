@@ -45,8 +45,9 @@ anvil("Tx.simulate", (it) => {
       );
       assert.deepStrictEqual(simulation, { results: [5n], gas: undefined });
       const { data } = yield* Call.encode(probe.pay());
+      const [sender, to] = [bob, address].map(Address.checksum);
       assert.deepStrictEqual(counting.requests, [
-        { method: "eth_call", params: [{ from: bob, to: address, data, value: "0x5" }, "latest"] },
+        { method: "eth_call", params: [{ from: sender, to, data, value: "0x5" }, "latest"] },
       ]);
       const [who] = (yield* Tx.simulate([probe.who()], { from: bob })).results;
       assert.deepStrictEqual(who, { sender: bob, origin: bob });
@@ -89,12 +90,13 @@ anvil("Tx.simulate", (it) => {
         { to: address, value: 0n, data: set!.data },
         { to: address, value: 5n, data: pay!.data },
       ]);
+      const sender = Address.checksum(bob);
       assert.deepStrictEqual(counting.requests, [
         // the sender's code, asked together with the executor's call and not before it
-        { method: "eth_getCode", params: [bob, "latest"] },
+        { method: "eth_getCode", params: [sender, "latest"] },
         {
           method: "eth_call",
-          params: [{ from: bob, to: bob, data }, "latest", { [bob]: { code: runtime } }],
+          params: [{ from: sender, to: sender, data }, "latest", { [sender]: { code: runtime } }],
         },
       ]);
     }),

@@ -86,8 +86,8 @@ Reads the connection in the text of cookies. The result is a state to start from
 ```ts
 import { Connection } from "@ethect/core";
 
-Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22io.metamask%22%2C%22accounts%22%3A%5B%220xf39fd6e51aad88f6f4ce6ab8827279cfffb92266%22%5D%2C%22chainId%22%3A1%7D");
-// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39f…2266"], chainId: 1 }
+Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22io.metamask%22%2C%22accounts%22%3A%5B%220xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266%22%5D%2C%22chainId%22%3A1%7D");
+// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39fd6e5…fffb92266"], chainId: 1 }
 
 Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%7D"); // { status: "disconnected" }
 Connection.fromCookie("theme=dark"); // { status: "disconnected" }: no such cookie
@@ -193,6 +193,8 @@ Whether another site that links to yours, or embeds it, has the cookie sent.
   say that it is connected: [`reconnect`](/reference/connection/connect/#reconnect) asks it.
 - **Neither function fails, and neither throws**, whatever text and whatever options it is
   given.
+- **Accounts are written in EIP-55, and read in any case.** A cookie written in lowercase,
+  as ethect wrote them before, reads as it did.
 - **The cookie is never `HttpOnly`.** The page has to read it with `document.cookie`, to know
   which wallet to ask. It holds nothing to hide: the id of a wallet, its accounts and its
   chain. No provider, no permission, no key and no signature.

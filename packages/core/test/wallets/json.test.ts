@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type Address, Connection } from "../../src/index.ts";
+import { Address, Connection } from "../../src/index.ts";
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
@@ -19,9 +19,11 @@ const connected: Connection.Connected = {
 
 describe("Connection.toJson", () => {
   it("stores a connection with its wallet, its accounts and its chain", () => {
+    // the accounts in EIP-55, as every address is written
+    const [a, b] = [alice, bob].map(Address.checksum);
     assert.strictEqual(
       Connection.toJson(connected),
-      `{"v":1,"wallet":"io.metamask","accounts":["${alice}","${bob}"],"chainId":8453}`,
+      `{"v":1,"wallet":"io.metamask","accounts":["${a}","${b}"],"chainId":8453}`,
     );
     // confirmed or not, what is stored is the same
     assert.strictEqual(Connection.toJson(reconnecting), Connection.toJson(connected));
@@ -45,6 +47,16 @@ describe("Connection.fromJson", () => {
     assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), disconnected);
     // and what was read is stored as it was
     assert.strictEqual(Connection.toJson(back(connected)), Connection.toJson(connected));
+  });
+
+  it("reads what was stored before the accounts were checksummed: they were lowercase", () => {
+    const stored = `{"v":1,"wallet":"io.metamask","accounts":["${alice}","${bob}"],"chainId":8453}`;
+    assert.deepStrictEqual(Connection.fromJson(stored), reconnecting);
+    // stored again, they are in EIP-55
+    assert.strictEqual(
+      Connection.toJson(Connection.fromJson(stored)),
+      Connection.toJson(reconnecting),
+    );
   });
 
   it("reads a connection with no account, which a wallet may have left it with", () => {

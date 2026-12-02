@@ -61,11 +61,24 @@ describe("Tx.toJson and Tx.fromJson", () => {
     });
   });
 
+  it("the addresses are written in EIP-55: the sender, and those of an access list", () => {
+    const checksummed = Address.checksum(alice);
+    const { from, fields } = JSON.parse(Tx.toJson(ofAKey));
+    assert.strictEqual(from, checksummed);
+    assert.deepStrictEqual(fields[1].accessList, [
+      { address: checksummed, storageKeys: [hashOf("01")] },
+    ]);
+    for (const pending of [ofAKey, ofAWallet, handle]) {
+      assert.notInclude(Tx.toJson(pending), alice);
+    }
+  });
+
   it("JSON.stringify alone throws on a pending of a key: its fees are bigints", () => {
     assert.throws(() => JSON.stringify(ofAKey), TypeError);
-    // one that holds none is the same text either way
-    assert.strictEqual(Tx.toJson(ofAWallet), JSON.stringify(ofAWallet));
-    assert.strictEqual(Tx.toJson(handle), JSON.stringify(handle));
+    // one that holds none is the same text, but for its address, which is in EIP-55
+    const from = Address.checksum(alice);
+    assert.strictEqual(Tx.toJson(ofAWallet), JSON.stringify({ ...ofAWallet, from }));
+    assert.strictEqual(Tx.toJson(handle), JSON.stringify({ ...handle, from }));
   });
 
   it("reads what was stored before a pending held its fees", () => {
@@ -85,9 +98,17 @@ describe("Tx.toJson and Tx.fromJson", () => {
     assert.deepStrictEqual(Tx.fromJson(stored), Option.some(handle));
   });
 
-  it("an address in lower case is read as the address it is", () => {
-    const stored = Tx.toJson(ofAWallet).replace(alice, alice.toLowerCase());
-    assert.deepStrictEqual(Tx.fromJson(stored), Option.some(ofAWallet));
+  it("an address in lower case, as it was stored before, is read as the address it is", () => {
+    const checksummed = Address.checksum(alice);
+    for (const pending of [ofAKey, ofAWallet, handle]) {
+      const stored = Tx.toJson(pending).replaceAll(checksummed, alice);
+      assert.include(stored, alice);
+      assert.deepStrictEqual(Tx.fromJson(stored), Option.some(pending));
+    }
+    // and in upper case, which no one wrote: the case is not read as a checksum
+    const upper = `0x${alice.slice(2).toUpperCase()}`;
+    const shouted = Tx.toJson(ofAWallet).replace(checksummed, upper);
+    assert.deepStrictEqual(Tx.fromJson(shouted), Option.some(ofAWallet));
   });
 
   it("nothing stored, and what is no pending, are none: it never throws", () => {

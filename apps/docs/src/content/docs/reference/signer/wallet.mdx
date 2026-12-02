@@ -293,6 +293,11 @@ or it has forgotten it, and the batch may still be mined. See
 - **Several calls are atomic or refused.** With `atomic: false`, several calls fail with
   `TxUnsupported` `"atomic"` before the wallet is asked: a wallet takes several calls only as
   one.
+- **Every address is sent in its EIP-55 form.** The account of `wallet_getCapabilities`,
+  `personal_sign` and `eth_signTypedData_v4`, the `from` and `to` of a transaction or a batch,
+  and every address inside typed data. Ambire looks an account up by its checksum, and answers
+  that one in lowercase does not exist: a plan of two calls was then two steps. The accounts a
+  wallet answers are read in any case, to the lowercase `Address`.
 - **Typed data is checked first.** It has to have a digest, as for a local key: the wallet is
   not asked to sign data that does not. `EIP712Domain` is declared from the fields of the
   domain when the types leave it out.

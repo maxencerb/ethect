@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { Call, Transport } from "../../src/index.ts";
+import { Address, Call, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Failed, Nft, NonexistentToken, Probe, Token } from "../contract/definitions.ts";
 import * as CompiledNft from "../fixtures/contracts/Nft.ts";
@@ -186,7 +186,8 @@ anvil("Call.all on a node", (it) => {
       // each read under the override is an eth_call that carries it
       const carried = counting.requests.filter(({ method, params }) => {
         const [, , override] = params as ReadonlyArray<{ [address: string]: unknown } | undefined>;
-        return method === "eth_call" && override?.[alice!] !== undefined;
+        // the override is keyed by the address in EIP-55, as every address is written
+        return method === "eth_call" && override?.[Address.checksum(alice!)] !== undefined;
       });
       assert.lengthOf(carried, 3);
       assert.strictEqual(counting.count("eth_getBalance"), 1);

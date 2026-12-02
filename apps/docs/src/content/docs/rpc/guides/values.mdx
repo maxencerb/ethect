@@ -10,7 +10,7 @@ and encodes it back, by one set of rules that holds for every method and every w
 | --- | --- | --- |
 | a quantity that can be large | `bigint` | [`Quantity.schema`](/reference/primitives/quantity/) |
 | a quantity that stays small | `number` | [`Quantity.numberSchema`](/reference/primitives/quantity/) |
-| an address | [`Address.Address`](/reference/primitives/address/): lowercase and branded | `Address.wireSchema` |
+| an address, sent in its EIP-55 form | [`Address.Address`](/reference/primitives/address/): lowercase and branded | `Address.wireSchema` |
 | a 32-byte hash | [`Hash.Hash`](/reference/primitives/hash/) | `Hash.schema` |
 | any other bytes | [`Hex.Hex`](/reference/primitives/hex/) | `Hex.schema` |
 | a type or status code, such as `"0x2"` or `"0x1"` | a name, such as `"eip1559"` or `"success"` | per type |
@@ -71,12 +71,18 @@ const display = Address.checksum(ADDRESS); // "0xd8dA6BF26964aF9D7eEd9e03E53415D
 | branded | an unvalidated string cannot reach a method by mistake |
 | any letter case is accepted when an address is built | nodes and users write addresses in every case |
 | a mixed-case string must have a valid EIP-55 checksum | a typo in a checksummed address is caught |
-| `Address.checksum(address)` for display | the EIP-55 form is for people, not for comparison |
+| sent in its EIP-55 form | the one form every wallet takes, and nodes read any case |
+| `Address.checksum(address)` for display | the EIP-55 form is for people and for the wire, not for comparison |
 
 An address in a result is decoded to lowercase too, so it compares with one you made. Its
 letter case is not checked against EIP-55: nobody typed it. The schema for those is
 [`Address.wireSchema`](/reference/primitives/address/#wireschema), and `Address.schema` is the
 one for an address a person wrote.
+
+Every address a method sends is in its EIP-55 form: its params, the keys of a state override,
+a log filter, the typed data a wallet signs. A wallet such as Ambire looks an account up by its
+checksum, and does not find it in lowercase. The checksum costs a keccak the first time, and
+the last 8,192 are kept, so an address sent again costs a lookup.
 
 ## Hashes and bytes
 

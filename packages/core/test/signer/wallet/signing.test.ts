@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { keccak256, parseTransaction } from "viem";
-import { Hex } from "../../../src/index.ts";
+import { Address, Hex } from "../../../src/index.ts";
 import { accounts } from "../../crypto/keys.ts";
 import * as fixtures from "../../crypto/typedData.fixtures.ts";
 import {
@@ -22,6 +22,8 @@ import {
 
 const SIGNATURE = `0x${"5e".repeat(65)}`;
 const [{ address: alice, viem }] = accounts as [(typeof accounts)[number]];
+/** The accounts as a request has them: every address is written in EIP-55. */
+const wire = { alice: Address.checksum(alice), bob: Address.checksum(bob) };
 
 /** The rows every request the user answers shares. */
 const rows = [
@@ -41,7 +43,7 @@ describe("Signer.wallet: signing a message", () => {
       assert.strictEqual(yield* signer.signMessage(alice, message), SIGNATURE);
       // no chain is asked: a message is for no chain
       assert.deepStrictEqual(provider.requests, [
-        { method: "personal_sign", params: [message, alice] },
+        { method: "personal_sign", params: [message, wire.alice] },
       ]);
     }),
   );
@@ -67,7 +69,7 @@ describe("Signer.wallet: signing typed data", () => {
       const signer = yield* over(provider);
       assert.strictEqual(yield* signer.signTypedData(alice, fixtures.permit), SIGNATURE);
       const [[account, text]] = paramsOf(provider, "eth_signTypedData_v4") as [[string, string]];
-      assert.strictEqual(account, alice);
+      assert.strictEqual(account, wire.alice);
       assert.deepStrictEqual(JSON.parse(text), {
         domain: fixtures.permit.domain,
         primaryType: "Permit",
@@ -87,6 +89,44 @@ describe("Signer.wallet: signing typed data", () => {
           deadline: (2n ** 256n - 1n).toString(),
         },
       });
+    }),
+  );
+
+  it.effect("writes every address of the data in EIP-55, in structs and in arrays", () =>
+    Effect.gen(function* () {
+      /** The data with every address in lowercase, as an `Address` is. */
+      const lowered = (value: unknown): unknown => {
+        if (typeof value === "string")
+          return /^0x[0-9a-f]{40}$/i.test(value) ? value.toLowerCase() : value;
+        if (Array.isArray(value)) return value.map(lowered);
+        return typeof value === "object" && value !== null
+          ? Object.fromEntries(Object.entries(value).map(([key, field]) => [key, lowered(field)]))
+          : value;
+      };
+      const textOf = (data: unknown) =>
+        Effect.gen(function* () {
+          const { provider } = signing(1);
+          const signer = yield* over(provider);
+          yield* signer.signTypedData(alice, data as typeof fixtures.permit2Batch);
+          const [[, text]] = paramsOf(provider, "eth_signTypedData_v4") as [[string, string]];
+          return text;
+        });
+      for (const data of [fixtures.mail, fixtures.permit2Batch, fixtures.seaportOrder]) {
+        const given = lowered(data);
+        assert.notDeepEqual(given, data);
+        // the text is the one of the data as the fixtures write it: checksummed
+        assert.strictEqual(yield* textOf(given), yield* textOf(data));
+      }
+      const { domain, message } = JSON.parse(yield* textOf(lowered(fixtures.permit2Batch)));
+      assert.strictEqual(domain.verifyingContract, "0x000000000022D473030F116dDEE9F6B43aC78BA3");
+      assert.deepStrictEqual(
+        message.details.map(({ token }: { readonly token: string }) => token),
+        [
+          "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+        ],
+      );
+      assert.strictEqual(message.spender, "0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
     }),
   );
 
@@ -255,7 +295,16 @@ describe("Signer.wallet: signing a transaction", () => {
       const signed = yield* signer.signTransaction(alice, transfer, { gas: 21_000n });
       assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_signTransaction"]);
       assert.deepStrictEqual(paramsOf(provider, "eth_signTransaction"), [
-        [{ from: alice, to: bob, data: "0x", value: "0x1", gas: "0x5208", chainId: "0x1" }],
+        [
+          {
+            from: wire.alice,
+            to: wire.bob,
+            data: "0x",
+            value: "0x1",
+            gas: "0x5208",
+            chainId: "0x1",
+          },
+        ],
       ]);
       // what was signed is read back from its bytes
       const parsed = parseTransaction(signed.raw);

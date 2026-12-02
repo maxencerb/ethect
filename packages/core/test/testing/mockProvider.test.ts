@@ -31,7 +31,11 @@ describe("MockProvider", () => {
 
       assert.strictEqual(yield* run(Eth.getBalance(account, "latest")), 7n);
       assert.deepStrictEqual(provider.requests, [
-        { method: "eth_getBalance", params: [account, "latest"] },
+        // the address is written in EIP-55, and read back in any case
+        {
+          method: "eth_getBalance",
+          params: ["0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "latest"],
+        },
       ]);
       assert.strictEqual(
         yield* run(Effect.flip(Eth.chainId())).pipe(Effect.map((e) => e._tag)),

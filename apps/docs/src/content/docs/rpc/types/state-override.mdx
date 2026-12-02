@@ -83,4 +83,5 @@ on the params, and nothing is sent.
 - **One call only.** The override lasts for the call it is passed to. To change the state of a
   test node for good, use the [`Anvil`](/rpc/anvil/state/#setbalance) methods.
 - **Lowercase keys.** The accounts are keyed by `Address`, which is lowercase. A key in
-  another case fails with a `CodecError` on the params: nothing is left out silently.
+  another case fails with a `CodecError` on the params: nothing is left out silently. On the
+  wire, each key is in its EIP-55 form.
