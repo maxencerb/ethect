@@ -1,15 +1,18 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { getContractAddress } from "viem";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
 import { Address, Call, Hex, Revert, RpcError, Transport, Tx } from "../../../src/index.ts";
 import { runtime } from "../../../src/internal/bytecode/Executor.ts";
-import { Eth } from "../../../src/rpc.ts";
+import { Anvil, Eth } from "../../../src/rpc.ts";
+import { AnvilNode } from "../../../src/testing.ts";
 import { pack } from "../../../src/tx/simulate/pack.ts";
 import { Failed, Probe, Token, Vault } from "../../contract/definitions.ts";
 import { fieldsOf } from "../../contract/logs.ts";
 import { ok } from "../../crypto/keys.ts";
+import * as CompiledPool from "../../fixtures/contracts/Pool.ts";
 import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
 import * as CompiledTeller from "../../fixtures/contracts/Teller.ts";
 import * as CompiledToken from "../../fixtures/contracts/Token.ts";
@@ -18,7 +21,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
-import { alice, aliceKey, bob, bobKey, made, placed, send, Teller } from "./kit.ts";
+import { alice, aliceKey, bob, bobKey, made, placed, Pool, send, Teller } from "./kit.ts";
 
 /** Each way of running several calls, and the one the library picks. */
 const ways: ReadonlyArray<Pick<Tx.SimulateOptions, "method">> = [
@@ -73,7 +76,7 @@ anvil("Tx.simulate", (it) => {
     }),
   );
 
-  it.effect("is one eth_call for several calls, with the executor as the code of the sender", () =>
+  it.effect("is one eth_call for several calls of an account, the executor as its code", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
       const probe = Probe.at(address);
@@ -87,11 +90,36 @@ anvil("Tx.simulate", (it) => {
         { to: address, value: 5n, data: pay!.data },
       ]);
       assert.deepStrictEqual(counting.requests, [
+        // the sender's code, asked together with the executor's call and not before it
+        { method: "eth_getCode", params: [bob, "latest"] },
         {
           method: "eth_call",
           params: [{ from: bob, to: bob, data }, "latest", { [bob]: { code: runtime } }],
         },
       ]);
+    }),
+  );
+
+  it.effect("asks for the sender's code in the HTTP batch of the executor's call", () =>
+    Effect.gen(function* () {
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const { httpUrl } = yield* AnvilNode.AnvilNode;
+      const batches: Array<ReadonlyArray<string>> = [];
+      const decoder = new TextDecoder();
+      const recorded = HttpClient.tapRequest((request) =>
+        Effect.sync(() => {
+          const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
+          batches.push(body.map(({ method }: { method: string }) => method));
+        }),
+      );
+      const { results } = yield* Tx.simulate([probe.set(7n), probe.value()], { from: bob }).pipe(
+        Effect.provide(Transport.http(httpUrl, { batch: {} })),
+        Effect.updateService(HttpClient.HttpClient, recorded),
+        Effect.provide(FetchHttpClient.layer),
+      );
+      // the executor's answer, for an account: it waited for no request more
+      assert.deepStrictEqual(results, [0n, 7n]);
+      assert.deepStrictEqual(batches, [["eth_getCode", "eth_call"]]);
     }),
   );
 
@@ -235,15 +263,133 @@ anvil("Tx.simulate", (it) => {
       const probe = Probe.at(yield* deploy(CompiledProbe));
       const teller = Teller.at(yield* deploy(CompiledTeller));
       const calls = [probe.who(), probe.pay({ value: 3n }), teller.codeSize()] as const;
-      const { results } = yield* Tx.simulate(calls, {
+      const options: Tx.SimulateOptions = {
         from: sender,
         // what else is put on the sender stays next to the executor: the ether it pays with
         stateOverride: { [sender]: { balance: 3n, stateDiff: { "0x1": "0x2" } } },
-      });
-      assert.deepStrictEqual(results, [{ sender, origin: sender }, 3n, BigInt(Hex.size(runtime))]);
+      };
+      const overridden = yield* Tx.simulate(calls, { ...options, method: "override" });
+      assert.deepStrictEqual(overridden.results, [
+        { sender, origin: sender },
+        3n,
+        BigInt(Hex.size(runtime)),
+      ]);
+      // unnamed, the way is eth_simulateV1: the sender keeps its own code
+      const { results } = yield* Tx.simulate(calls, options);
+      assert.deepStrictEqual(results, [
+        { sender, origin: sender },
+        3n,
+        BigInt(Hex.size(CompiledProbe.runtime)),
+      ]);
       // its own code and storage are as they were
       assert.strictEqual(yield* Eth.getCode(sender, "latest"), CompiledProbe.runtime);
       assert.strictEqual(yield* Probe.at(sender).value(), 7n);
+    }),
+  );
+
+  it.effect("runs the calls of a contract with its own code, which a call reaches back to", () =>
+    Effect.gen(function* () {
+      const sender = yield* deploy(CompiledPool);
+      const pool = Pool.at(yield* deploy(CompiledPool));
+      // each call supplies into the sender, as a vault funded by Morpho Blue supplies into Blue
+      const calls = [pool.supplyBack(5n), pool.supplyBack(3n)] as const;
+      const counting = Counting.make();
+      const { results, gas } = yield* Tx.simulate(calls, { from: sender }).pipe(counting.provide);
+      assert.deepStrictEqual(results, [5n, 8n]);
+      assert.strictEqual(gas?.length, 2);
+      // the code is asked beside the executor's call, whose answer is then not taken
+      assert.deepStrictEqual(methodsOf(counting), ["eth_getCode", "eth_call", "eth_simulateV1"]);
+      // the executor named: it took the place of the sender's code, and answers the call back
+      // with nothing, which the pool cannot read. The revert of before, without data
+      const failure = yield* Effect.flip(Tx.simulate(calls, { from: sender, method: "override" }));
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.strictEqual(failure.call, 0);
+      assert.instanceOf(failure.reason, Revert.Unknown);
+      assert.strictEqual(failure.reason.data, "0x");
+      // nothing was written to the chain
+      assert.strictEqual(yield* Pool.at(sender).supplied(), 0n);
+    }),
+  );
+
+  it.effect("runs the calls of an account that delegates (EIP-7702) with eth_simulateV1", () =>
+    Effect.gen(function* () {
+      const delegate = yield* deploy(CompiledPool);
+      const pool = Pool.at(yield* deploy(CompiledPool));
+      // bob delegates to the pool's code: its code is the designator, 0xef0100 and the address
+      yield* Anvil.setCode(bob, `0xef0100${delegate.slice(2)}`);
+      assert.strictEqual(yield* Eth.getCode(bob, "latest"), `0xef0100${delegate.slice(2)}`);
+      const calls = [pool.supplyBack(5n), pool.supplyBack(3n)] as const;
+      const counting = Counting.make();
+      const { results } = yield* Tx.simulate(calls, { from: bob }).pipe(counting.provide);
+      // the code it delegates to runs on its storage
+      assert.deepStrictEqual(results, [5n, 8n]);
+      assert.deepStrictEqual(methodsOf(counting), ["eth_getCode", "eth_call", "eth_simulateV1"]);
+      const failure = yield* Effect.flip(Tx.simulate(calls, { from: bob, method: "override" }));
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.strictEqual(failure.call, 0);
+    }),
+  );
+
+  it.effect(
+    "fails with TxUnsupported for a sender with code on a node without eth_simulateV1",
+    () =>
+      Effect.gen(function* () {
+        const sender = yield* deploy(CompiledPool);
+        const pool = Pool.at(yield* deploy(CompiledPool));
+        const probe = Probe.at(yield* deploy(CompiledProbe));
+        const counting = Counting.make();
+        yield* Effect.gen(function* () {
+          // calls that reach back to the sender, and calls that do not: the executor's answer is
+          // taken for neither, since it cannot tell them apart
+          for (const calls of [
+            [pool.supplyBack(5n), pool.supplyBack(3n)],
+            [probe.set(7n), probe.value()],
+          ] as const) {
+            const failure = yield* Effect.flip(Tx.simulate(calls, { from: sender }));
+            assert.instanceOf(failure, Tx.Unsupported);
+            assert.strictEqual(failure.reason, "simulation");
+            assert.strictEqual(
+              failure.message,
+              "The calls cannot be simulated: the sender has code, which the executor would replace, and the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",
+            );
+          }
+          // the executor is still the way for an account
+          const { results } = yield* Tx.simulate([probe.set(9n), probe.value()], { from: bob });
+          assert.deepStrictEqual(results, [0n, 9n]);
+        }).pipe(counting.provide, Refusing.over({ methods: ["eth_simulateV1"] }));
+        assert.deepStrictEqual(methodsOf(counting), [
+          "eth_getCode",
+          "eth_call",
+          "eth_simulateV1",
+          "eth_getCode",
+          "eth_call",
+          "eth_simulateV1",
+          "eth_getCode",
+          "eth_call",
+        ]);
+      }),
+  );
+
+  it.effect("takes the code a state override gives the sender, not the node's", () =>
+    Effect.gen(function* () {
+      const sender = yield* deploy(CompiledPool);
+      const pool = Pool.at(yield* deploy(CompiledPool));
+      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const counting = Counting.make();
+      // an account given the pool's code: that code runs, with eth_simulateV1
+      const given = yield* Tx.simulate([pool.supplyBack(5n), pool.supplyBack(3n)], {
+        from: bob,
+        stateOverride: placed({ [bob]: CompiledPool.runtime }),
+      }).pipe(counting.provide);
+      assert.deepStrictEqual(given.results, [5n, 8n]);
+      // a contract given no code: an account for the calls, which the executor runs
+      const taken = yield* Tx.simulate([probe.who(), probe.set(7n)], {
+        from: sender,
+        stateOverride: placed({ [sender]: "0x" }),
+      }).pipe(counting.provide);
+      assert.deepStrictEqual(taken.results, [{ sender, origin: sender }, 0n]);
+      // and the node is asked for neither code
+      assert.deepStrictEqual(methodsOf(counting), ["eth_simulateV1", "eth_call"]);
     }),
   );
 
@@ -353,11 +499,12 @@ anvil("Tx.simulate", (it) => {
         const first = yield* Tx.simulate(calls, { from: bob });
         assert.deepStrictEqual(first.results, [0n, 7n]);
         assert.strictEqual(first.gas?.length, 2);
-        assert.deepStrictEqual(methodsOf(counting), ["eth_call", "eth_simulateV1"]);
-        // the node is not asked for an override again
+        assert.deepStrictEqual(methodsOf(counting), ["eth_getCode", "eth_call", "eth_simulateV1"]);
+        // the node is not asked for an override again, nor for the sender's code
         const second = yield* Tx.simulate(calls, { from: bob });
         assert.deepStrictEqual(second, first);
         assert.deepStrictEqual(methodsOf(counting), [
+          "eth_getCode",
           "eth_call",
           "eth_simulateV1",
           "eth_simulateV1",
@@ -397,7 +544,7 @@ anvil("Tx.simulate", (it) => {
       );
       // the sender has no code: nothing ran, and that is not read as two successes
       assert.deepStrictEqual(results, [0n, 7n]);
-      assert.deepStrictEqual(methodsOf(counting), ["eth_call", "eth_simulateV1"]);
+      assert.deepStrictEqual(methodsOf(counting), ["eth_getCode", "eth_call", "eth_simulateV1"]);
     }),
   );
 

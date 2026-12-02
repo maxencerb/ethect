@@ -1,16 +1,33 @@
-/** `Tx.simulate`: which way the calls are run, and what their outcomes become. */
-import { Effect } from "effect";
+/**
+ * `Tx.simulate`: which way the calls are run, and what their outcomes become.
+ *
+ * ```text
+ * one call                        eth_call from the sender
+ * several, a way named            that way alone
+ * several, none named
+ *   the sender's code             the one the state override gives it, or else
+ *     eth_getCode(from, block)    ┐ sent together: one HTTP batch when batching is on
+ *     the executor's call         ┘
+ *   no code                       the executor's answer
+ *   code                          eth_simulateV1, or else TxUnsupported "simulation"
+ *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
+ *   a call creates a contract     eth_simulateV1, and nothing else is asked
+ * ```
+ */
+import { Effect, Result } from "effect";
 import { type Call, encode } from "../../call/Call.ts";
 import { Block, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
+import { ask } from "../../internal/ask.ts";
 import type { Input } from "../../internal/calls.ts";
 import * as Address from "../../primitives/Address.ts";
+import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
 import * as Executor from "./executor.ts";
-import type { Answer, NotServed, Outcome, Simulated } from "./outcome.ts";
+import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import * as SimulateV1 from "./simulateV1.ts";
 import * as Single from "./single.ts";
 
@@ -30,30 +47,62 @@ const unsupported = (...reasons: ReadonlyArray<NotServed>) =>
 /**
  * The transports that did not take the executor and then ran the same calls
  * with `eth_simulateV1`, each with what it said: they are not asked for a
- * state override again.
+ * state override again, nor for the sender's code.
  */
 const refusals = new WeakMap<Transport.Transport["Service"], NotServed>();
 
 /**
- * Several calls, with the first way the node serves: the executor, then
- * `eth_simulateV1` for a node that refuses the state override, or for calls
- * the executor does not run.
+ * What is said of a sender with code. The executor would take the place of
+ * that code, and a call that reaches back to the sender would reach the
+ * executor and revert without data where the transaction succeeds.
+ */
+const hasCode = () =>
+  new NotServed({ why: "the sender has code, which the executor would replace", lasting: false });
+
+/**
+ * Several calls, with the first way that runs them as the transaction would:
+ * the executor for a sender without code, and `eth_simulateV1` for a sender
+ * with code (a contract, an account that delegates), for a node that refuses
+ * the state override, or for calls the executor does not run.
+ *
+ * The sender's code is the one the state override gives it, or else the one
+ * it has at the block. That one is asked together with the executor's call,
+ * so a sender without code waits for no request more.
  */
 const several = (simulated: Simulated) =>
   Transport.Transport.use((transport) => {
-    const otherwise = (reason: NotServed) =>
-      Effect.catchTag(SimulateV1.run(simulated), "NotServed", (other) =>
-        Effect.fail(unsupported(reason, other)),
+    const { from, block, stateOverride } = simulated;
+    // `refused`, a refusal of the override, is remembered once the calls have run the other
+    // way: it was the override the node did not take, not them.
+    const otherwise = (reason: NotServed, refused?: NotServed) =>
+      SimulateV1.run(simulated).pipe(
+        Effect.catchTag("NotServed", (other) => Effect.fail(unsupported(reason, other))),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (refused?.lasting) refusals.set(transport, refused);
+          }),
+        ),
       );
+    const executed = <R>(answer: Effect.Effect<Answer, NotServed | Transport.Error, R>) =>
+      Effect.catchTag(answer, "NotServed", (reason) => otherwise(reason, reason));
+
     const refusal = refusals.get(transport);
     if (refusal !== undefined) return otherwise(refusal);
-    return Effect.catchTag(Executor.run(simulated), "NotServed", (reason) =>
-      // The calls ran the other way: it was the override the node did not take, not them.
-      Effect.tap(otherwise(reason), () =>
-        Effect.sync(() => {
-          if (reason.lasting) refusals.set(transport, reason);
-        }),
-      ),
+    if (!Executor.runs(simulated.calls)) return otherwise(Executor.declined());
+    const given = stateOverride?.[from]?.code;
+    if (given !== undefined) {
+      return given === "0x" ? executed(Executor.run(simulated)) : otherwise(hasCode());
+    }
+    return Effect.all([ask(getCode(from, block)), Effect.result(Executor.run(simulated))], {
+      concurrency: "unbounded",
+    }).pipe(
+      Effect.flatMap(([code, answer]) => {
+        if (code === "0x") return executed(Effect.fromResult(answer));
+        // What the executor answered is not taken: the sender's code was not there. A refusal
+        // of the override is still remembered, once eth_simulateV1 has run the calls.
+        const failure = Result.isFailure(answer) ? answer.failure : undefined;
+        return otherwise(hasCode(), failure?._tag === "NotServed" ? failure : undefined);
+      }),
     );
   });
 

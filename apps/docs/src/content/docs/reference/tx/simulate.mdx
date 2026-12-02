@@ -184,12 +184,21 @@ State to pretend is on chain, per account: `balance`, `nonce`, `code`, and `stat
 `stateDiff`. With `"override"`, the `code` given for the sender is replaced, and everything
 else given for it is kept.
 
+With no method named, the `code` given for the sender is the one it has for the calls, and not
+the node's: code runs them with `"simulateV1"`, and `"0x"` makes it an account.
+
 ### options.method (optional)
 
 - **Type:** `"override" | "simulateV1"`
-- **Default:** the first the node serves, for several calls. A plain `eth_call` for one
+- **Default:** for several calls, `"override"` when the sender has no code, and `"simulateV1"`
+  when it has some or when the node refuses the override. A plain `eth_call` for one
 
 How several calls are run. A method you name is the only one tried, also for one call.
+
+Named, `"override"` places the executor on a sender that has code too: a contract, or an
+account that delegates. A call that reaches back to such a sender reaches the executor, and
+can revert where the transaction would not. See
+[what the executor cannot do](#what-the-executor-cannot-do).
 
 ```ts {6}
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -208,7 +217,7 @@ const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Addres
 | --- | --- | --- |
 | Request | one `eth_call` | one `eth_simulateV1` |
 | How | the code of an executor is placed on the sender for the call. It runs the calls | each call is a transaction of a block the node makes up |
-| Picked | first | when the node refuses the override, or when a call creates a contract |
+| Picked | for a sender without code | for a sender with code, when the node refuses the override, or when a call creates a contract |
 | The sender, during the calls | has code, 386 bytes | is the account it is |
 | The block the calls run in | the block given | a block the node makes up after it, with a later number and timestamp |
 | `gas` | `undefined` | a limit for each call |
@@ -233,9 +242,12 @@ block later.
 - **Hide that the sender has code.** `msg.sender.code.length` is 386, not 0. A contract that
   refuses callers with code refuses the simulation. `tx.origin == msg.sender` still holds,
   except on zkSync Era, where the origin of a sender with code is the zero address.
-- **Run the sender's own code.** A sender that is a contract, or an account that delegates,
-  has the executor in place of its code for the call. Its balance and its storage stay. A
-  contract that calls it back reaches the executor.
+- **Run the sender's own code.** A sender that is a contract, or an account that delegates
+  (EIP-7702), has the executor in place of its code for the call. Its balance and its storage
+  stay. A contract that calls it back reaches the executor, and gets nothing back: it often
+  reverts with no data where the transaction succeeds. A callback, an ERC-1271 check of the
+  sender, a vault that supplies into Morpho Blue when Blue is the sender. This is why the
+  calls of a sender with code run with `"simulateV1"`, unless you name `"override"`.
 - **Create a contract.**
 - **Return logs.** Neither method gives them here.
   [`Eth.simulateV1`](/rpc/eth/simulate-v1/) does.
@@ -268,10 +280,17 @@ contracts take one from an account.
 - **A revert is read with the errors of the call that failed, then with those of the other
   calls.** A call often reverts with an error of a contract it calls, such as the token a
   vault pulls from.
-- **One call is a plain `eth_call`.** The sender has no code, and nothing is placed.
+- **A sender with code runs its own code.** A contract, a smart account, or an account that
+  delegates (its code is `0xef0100` and an address): the calls run with `eth_simulateV1`, and
+  what the executor answered is not taken. A node without `eth_simulateV1` fails with
+  `Tx.Unsupported`, never with a revert that the transaction would not have.
+- **The sender's code is asked together with the executor's call.** A sender without code
+  waits for no request more, and with batching on the two go in one HTTP request. A
+  `stateOverride` that gives the sender code is taken for its code, and nothing is asked.
+- **One call is a plain `eth_call`.** Nothing is placed on the sender, which keeps its code.
 - **A refusal is remembered.** A transport that refused the override and ran the same calls
-  with `eth_simulateV1` is asked for `eth_simulateV1` at once the next time. A method you name
-  is always asked for.
+  with `eth_simulateV1` is asked for `eth_simulateV1` at once the next time, without the
+  sender's code. A method you name is always asked for.
 - **An override the node ignores is not a success.** When what comes back is not what the
   executor returns, the node is taken as one that refuses overrides.
 - **A call that fails with no data is a revert with no data.** One that ran out of gas, for
@@ -293,6 +312,7 @@ contracts take one from an account.
 | `Tx.Reverted` | [`Revert.Reason`](/reference/revert/), [`Revert.Panic`](/reference/revert/#panic-codes), [`Revert.Unknown`](/reference/revert/#what-is-unknown) | a call reverted with a message, a panic, or data no call declares |
 | `Tx.Reverted` | `Revert.Unknown`, with no data | a call failed without reverting: out of gas, an invalid opcode. With `"simulateV1"`, `cause` is what the node said |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"simulation"` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
+| `Tx.Unsupported` | `"simulation"` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `"simulation"` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call returned what its function does not: there may be no contract at that address |
@@ -312,13 +332,15 @@ a simulation is never batched with reads.
     <Request to="node" method="eth_call({ from, to, data, value }, block, stateOverride?)" />
   </Phase>
   <Phase when="several calls, no method named">
-    <Case when='1. `"override"`, unless a call creates a contract, or the transport refused it before'>
+    <Case when='1. together, one HTTP batch when batching is on. The code is not asked when `stateOverride` gives it, and neither is sent when a call creates a contract or the transport refused the override before'>
+      <Request to="node" method="eth_getCode(from, block)">the sender's code</Request>
       <Request to="node" method="eth_call({ from, to: from, data: packed }, block, { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } })" />
     </Case>
-    <Case when='2. `"simulateV1"`, when the node refused the override or ignored it'>
+    <Case when="2. the sender has no code" gives="the executor's answer" />
+    <Case when='3. `"simulateV1"`: the sender has code, or the node refused the override or ignored it'>
       <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, calls }] }, block)" />
     </Case>
-    <Case when="3. the node serves neither" fails="`Tx.Unsupported`" />
+    <Case when="4. not served" fails="`Tx.Unsupported`" />
   </Phase>
   <Phase when="a method named">
     <Request to="node">that request alone</Request>
@@ -335,6 +357,7 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 
 | The node answers | Read as |
 | --- | --- |
+| `eth_getCode` with code, any code | the sender runs its own: `eth_simulateV1`, whatever `eth_call` answered |
 | `eth_call` with error `-32602`, `-32601`, `-32004` or `4200` | it refuses state overrides: `eth_simulateV1` is tried |
 | `eth_call` with bytes that are not outcomes | it ignored the override: `eth_simulateV1` is tried |
 | `eth_simulateV1` with error `-32601`, `-32004` or `4200` | it does not serve the method |

@@ -24,15 +24,19 @@ import { alice, bob, made, word } from "./kit.ts";
 /**
  * A node a test writes: each method answers with what its function gives for
  * the params. An answer that is an `RpcError` or a `TransportError` is the
- * failure of the request.
+ * failure of the request. The sender has no code, unless `eth_getCode` says
+ * otherwise.
  */
-const node = (answers: Readonly<Record<string, (params: ReadonlyArray<unknown>) => unknown>>) => {
+type Answers = Readonly<Record<string, (params: ReadonlyArray<unknown>) => unknown>>;
+
+const node = (answers: Answers) => {
   const requests: Array<string> = [];
+  const answering: Answers = { eth_getCode: () => "0x", ...answers };
   const transport = Transport.Transport.of({
     request: (method, params) =>
       Effect.suspend(() => {
         requests.push(method);
-        const answer = answers[method]?.(params as ReadonlyArray<unknown>);
+        const answer = answering[method]?.(params as ReadonlyArray<unknown>);
         return answer instanceof RpcError.RpcError ||
           answer instanceof TransportError.TransportError
           ? Effect.fail(answer)
@@ -218,7 +222,11 @@ describe("Tx.simulate: what a node answers", () => {
             ),
         });
         assert.deepStrictEqual((yield* Tx.simulate(calls).pipe(provide)).results, [0n, 7n]);
-        assert.deepStrictEqual(requests, ["eth_call", "eth_simulateV1"], refused.message);
+        assert.deepStrictEqual(
+          requests,
+          ["eth_getCode", "eth_call", "eth_simulateV1"],
+          refused.message,
+        );
       }
     }),
   );
@@ -243,7 +251,11 @@ describe("Tx.simulate: what a node answers", () => {
           // the node is asked for an override again: it was not taken for one that refuses them
           assert.deepStrictEqual((yield* Tx.simulate(calls)).results, [0n, 7n]);
         }).pipe(provide);
-        assert.deepStrictEqual(requests, ["eth_call", "eth_call"], failing.message);
+        assert.deepStrictEqual(
+          requests,
+          ["eth_getCode", "eth_call", "eth_getCode", "eth_call"],
+          failing.message,
+        );
       }
     }),
   );
@@ -260,8 +272,10 @@ describe("Tx.simulate: what a node answers", () => {
       // nothing ran either way: what the node refused may have been these calls, not the override
       assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)).pipe(provide), poor);
       assert.deepStrictEqual(requests, [
+        "eth_getCode",
         "eth_call",
         "eth_simulateV1",
+        "eth_getCode",
         "eth_call",
         "eth_simulateV1",
       ]);
@@ -293,8 +307,87 @@ describe("Tx.simulate: what a node answers", () => {
       yield* Tx.simulate(calls).pipe(serving.provide);
       yield* Tx.simulate(calls).pipe(refusing.provide);
       yield* Tx.simulate(calls).pipe(serving.provide);
-      assert.deepStrictEqual(refusing.requests, ["eth_call", "eth_simulateV1", "eth_simulateV1"]);
-      assert.deepStrictEqual(serving.requests, ["eth_call", "eth_call"]);
+      assert.deepStrictEqual(refusing.requests, [
+        "eth_getCode",
+        "eth_call",
+        "eth_simulateV1",
+        "eth_simulateV1",
+      ]);
+      assert.deepStrictEqual(serving.requests, [
+        "eth_getCode",
+        "eth_call",
+        "eth_getCode",
+        "eth_call",
+      ]);
+    }),
+  );
+
+  it.effect(
+    "runs the calls of a sender with code with eth_simulateV1, whatever the executor said",
+    () =>
+      Effect.gen(function* () {
+        const answer = () =>
+          block(
+            simulated({ returnData: `0x${word(0n)}` }),
+            simulated({ returnData: `0x${word(7n)}` }),
+          );
+        // what the executor answers is not taken, a success or a revert
+        for (const executor of [executed(1n, 2n), `0x00${"00".repeat(8)}00000000` as const]) {
+          const { provide, requests } = node({
+            eth_getCode: () => CompiledProbe.runtime,
+            eth_call: () => executor,
+            eth_simulateV1: answer,
+          });
+          const { results, gas } = yield* Tx.simulate(calls, { from: alice }).pipe(provide);
+          assert.deepStrictEqual(results, [0n, 7n]);
+          assert.strictEqual(gas?.length, 2);
+          assert.deepStrictEqual(requests, ["eth_getCode", "eth_call", "eth_simulateV1"]);
+        }
+        // a node that refuses the override is remembered once eth_simulateV1 ran the calls
+        const refusing = node({
+          eth_getCode: () => CompiledProbe.runtime,
+          eth_call: () => refusal(-32602, "State override is not allowed"),
+          eth_simulateV1: answer,
+        });
+        yield* Tx.simulate(calls, { from: alice }).pipe(refusing.provide);
+        yield* Tx.simulate(calls, { from: alice }).pipe(refusing.provide);
+        assert.deepStrictEqual(refusing.requests, [
+          "eth_getCode",
+          "eth_call",
+          "eth_simulateV1",
+          "eth_simulateV1",
+        ]);
+        // what the code could not be read for is the failure: the executor's answer may be false
+        const blind = node({
+          eth_getCode: () => refusal(-32000, "header not found"),
+          eth_call: () => executed(0n, 7n),
+        });
+        const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice })).pipe(blind.provide);
+        assert.strictEqual(failure._tag, "RpcError");
+        assert.strictEqual(failure.message, "header not found");
+      }),
+  );
+
+  it.effect("takes the code a state override gives the sender, and asks for none", () =>
+    Effect.gen(function* () {
+      const answer = () =>
+        block(
+          simulated({ returnData: `0x${word(0n)}` }),
+          simulated({ returnData: `0x${word(7n)}` }),
+        );
+      const options = (code: Hex.Hex) => ({ from: alice, stateOverride: { [alice]: { code } } });
+      // code on an account: the code given runs, with eth_simulateV1
+      const account = node({ eth_call: () => executed(0n, 7n), eth_simulateV1: answer });
+      yield* Tx.simulate(calls, options("0x00")).pipe(account.provide);
+      assert.deepStrictEqual(account.requests, ["eth_simulateV1"]);
+      // no code on a contract: it is an account for the calls, and the executor runs them
+      const contract = node({
+        eth_getCode: () => CompiledProbe.runtime,
+        eth_call: () => executed(0n, 7n),
+        eth_simulateV1: answer,
+      });
+      yield* Tx.simulate(calls, options("0x")).pipe(contract.provide);
+      assert.deepStrictEqual(contract.requests, ["eth_call"]);
     }),
   );
 
@@ -305,6 +398,7 @@ describe("Tx.simulate: what a node answers", () => {
         request: (method, params) =>
           Effect.sync(() => {
             sent.push([method, ...(params as ReadonlyArray<unknown>)]);
+            if (method === "eth_getCode") return "0x";
             return method === "eth_call"
               ? executed(0n, 7n)
               : block(
@@ -328,6 +422,8 @@ describe("Tx.simulate: what a node answers", () => {
       const wire = { [alice]: { balance: "0x5" }, [made(1)]: { code: "0x00" } };
       const zero = `0x${"00".repeat(20)}`;
       assert.deepStrictEqual(sent, [
+        // the sender's code, at the block of the calls, beside the executor's call
+        ["eth_getCode", alice, "0x121eac0"],
         // the executor joins what was put on the sender
         [
           "eth_call",
@@ -351,6 +447,7 @@ describe("Tx.simulate: what a node answers", () => {
           "0x121eac0",
         ],
         // no option: the zero address, at the latest block, on the state of the chain
+        ["eth_getCode", zero, "latest"],
         [
           "eth_call",
           { from: zero, to: zero, data: packed },
