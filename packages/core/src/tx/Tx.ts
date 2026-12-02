@@ -5,7 +5,7 @@
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
-import type { Context, Effect } from "effect";
+import type { Context, Effect, Schema } from "effect";
 import type * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
@@ -21,6 +21,7 @@ import type { Rejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { schema as pending } from "./json.ts";
 
 export {
   isOutcome,
@@ -114,7 +115,8 @@ export declare namespace Step {
 
 /**
  * What a signer answered. Plain data: it can be stored, and waited for later.
- * {@link toJson} writes it as text and {@link fromJson} reads it back.
+ * {@link toJson} writes it as text and {@link fromJson} reads it back;
+ * {@link pendingSchema} is its schema, for a field of data of one's own.
  */
 export type Pending = Transactions | Handle;
 
@@ -153,6 +155,57 @@ export declare namespace Handle {
     | { readonly _tag: "reverted"; readonly hashes: ReadonlyArray<Hash.Hash> }
     | { readonly _tag: "dropped" };
 }
+
+/** The type of {@link pendingSchema}, under a name: the types built on it stay short. */
+export interface pendingSchema extends Schema.Codec<Pending, pendingSchema.Encoded> {}
+export declare namespace pendingSchema {
+  /**
+   * A {@link Pending} as JSON data: each `bigint` a hex quantity, each address in its
+   * EIP-55 form, each count a number. A key set to `undefined` is read as absent.
+   */
+  type Encoded =
+    | {
+        readonly _tag: "Transactions";
+        readonly hashes: ReadonlyArray<string>;
+        readonly nonces?: ReadonlyArray<number> | undefined;
+        readonly fields?: ReadonlyArray<Fields> | undefined;
+        readonly from: string;
+        readonly chainId: number;
+      }
+    | {
+        readonly _tag: "Handle";
+        readonly kind: string;
+        readonly id: string;
+        readonly from: string;
+        readonly chainId: number;
+      };
+  /** What one transaction went out with, as JSON data. */
+  interface Fields {
+    readonly nonce?: number | undefined;
+    readonly gas?: string | undefined;
+    readonly maxFeePerGas?: string | undefined;
+    readonly maxPriorityFeePerGas?: string | undefined;
+    readonly gasPrice?: string | undefined;
+    readonly accessList?:
+      | ReadonlyArray<{ readonly address: string; readonly storageKeys: ReadonlyArray<string> }>
+      | undefined;
+    readonly type?: string | undefined;
+  }
+}
+
+// Read when this module loads: the file that makes it imports nothing that leads back here.
+/**
+ * The schema of a {@link Pending}: it decodes JSON data to a pending and encodes one to the data
+ * {@link toJson} writes as text. For a pending in data a framework keeps, such as the arguments of
+ * a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
+ *
+ * - **Encoding** writes each `bigint` as a hex quantity, each address in its EIP-55 form, and the
+ *   nonces and the chain id as numbers. A key set to `undefined` is left out.
+ * - **Decoding** reads an address in any case, to the lowercase `Address`, and what
+ *   `JSON.stringify` wrote of a pending before one held its fees. A key it does not know is
+ *   left out.
+ */
+export const pendingSchema: pendingSchema = pending;
 
 /** Everything sending can fail with. `E` is the errors the calls declare. */
 export type Failure<E> =

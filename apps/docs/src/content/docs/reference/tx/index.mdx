@@ -35,6 +35,7 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now, in one request: its receipt, or none when it is in no block. Waits for nothing. |
 | [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
 | [`Tx.fromJson(text)`](/reference/tx/wait/#txfromjson) | function | The pending a text holds, or none. It never throws. |
+| [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) | schema | The schema of a pending, for data of your own: a field of a command or a message. It encodes the data `Tx.toJson` writes. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. |

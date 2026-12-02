@@ -1,9 +1,10 @@
 /**
- * What a signer answered, as text: for local storage, a cookie, a row of a database.
+ * What a signer answered, as JSON data, and as text: for local storage, a cookie, a row of a
+ * database, or a field of data a framework keeps.
  *
  * ```text
- * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"from":"0x…","chainId":1,
- *  "fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}]}
+ * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208",
+ *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"from":"0x…","chainId":1}
  * {"_tag":"Handle","kind":"eip5792","id":"0x…","from":"0x…","chainId":1}
  * ```
  *
@@ -12,13 +13,12 @@
  * address is written. Reading takes an address in any case: what was stored lowercase
  * before still reads.
  */
-import { type Option, Schema } from "effect";
-import { optional } from "../internal/schema.ts";
+import { Option, Predicate, Schema, SchemaTransformation } from "effect";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
-import type { Fields as TxFields, Pending } from "./Tx.ts";
+import type { Pending, pendingSchema } from "./Tx.ts";
 
 /** A count that JSON holds as a number: a nonce, a chain id. */
 const Count = Schema.Number.check(
@@ -26,23 +26,38 @@ const Count = Schema.Number.check(
   Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
 );
 
+/**
+ * A key that may be absent. A key set to `undefined` is an absent key both ways: a program
+ * may write one in a pending, and data may hold one. Neither side is ever given one.
+ */
+const absent = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(Schema.UndefinedOr(Schema.toEncoded(schema))).pipe(
+    Schema.decodeTo(
+      Schema.optionalKey(Schema.UndefinedOr(schema)),
+      SchemaTransformation.transformOptional<S["Encoded"] | undefined, S["Encoded"] | undefined>({
+        decode: Option.filter(Predicate.isNotUndefined),
+        encode: Option.filter(Predicate.isNotUndefined),
+      }),
+    ),
+  );
+
 /** What one transaction went out with. What its signer did not say is absent. */
 const Fields = Schema.Struct({
-  nonce: optional(Count),
-  gas: optional(Quantity.schema),
-  maxFeePerGas: optional(Quantity.schema),
-  maxPriorityFeePerGas: optional(Quantity.schema),
-  gasPrice: optional(Quantity.schema),
-  accessList: optional(AccessList.schema),
-  type: optional(Schema.String),
+  nonce: absent(Count),
+  gas: absent(Quantity.schema),
+  maxFeePerGas: absent(Quantity.schema),
+  maxPriorityFeePerGas: absent(Quantity.schema),
+  gasPrice: absent(Quantity.schema),
+  accessList: absent(AccessList.schema),
+  type: absent(Schema.String),
 });
 
 const Stored = Schema.Union([
   Schema.Struct({
     _tag: Schema.Literal("Transactions"),
     hashes: Schema.Array(Hash.schema),
-    nonces: optional(Schema.Array(Count)),
-    fields: optional(Schema.Array(Fields)),
+    nonces: absent(Schema.Array(Count)),
+    fields: absent(Schema.Array(Fields)),
     from: Address.wireSchema,
     chainId: Count,
   }),
@@ -55,36 +70,35 @@ const Stored = Schema.Union([
   }),
 ]);
 
-const read = Schema.decodeUnknownOption(Schema.fromJsonString(Stored));
-
-/** The fields of a transaction, with the addresses of their access list in EIP-55. */
-const checksummed = (fields: TxFields) =>
-  fields.accessList === undefined
-    ? fields
-    : {
-        ...fields,
-        accessList: fields.accessList.map((entry) => ({
-          ...entry,
-          address: Address.checksum(entry.address),
-        })),
-      };
+// The data it encodes to is the one `pendingSchema.Encoded` says.
+const checked: Schema.Codec<typeof Stored.Type, pendingSchema.Encoded> = Stored;
 
 /**
- * A pending as text. It cannot fail: a pending is plain data, the fees a
- * signer said, which are `bigint`s, are written as hex quantities, and the
- * addresses in their EIP-55 form.
+ * A pending, decoded from JSON data. Its keys are written in the order of the fields of its
+ * type, which is the order a signer builds a pending in.
+ *
+ * Encoding takes a key set to `undefined`, which a program without `exactOptionalPropertyTypes`
+ * may write in a pending. Decoding never gives one: what it gives is a {@link Pending}.
+ */
+export const schema = checked as pendingSchema;
+
+const Text = Schema.fromJsonString(schema);
+const read = Schema.decodeUnknownOption(Text);
+const write = Schema.encodeOption(Text);
+
+/** What the schema refuses as it is, written all the same: `JSON.stringify` with hex quantities. */
+const asItIs = (pending: Pending) =>
+  JSON.stringify(pending, (_key, value: unknown) =>
+    typeof value === "bigint" ? `0x${value.toString(16)}` : value,
+  );
+
+/**
+ * A pending as text: `JSON.stringify` of what the schema encodes it to. It cannot fail. What
+ * the schema refuses, such as a chain id that is no count or a negative fee, which no signer
+ * gives, is written as it is, and {@link fromJson} reads none from it.
  */
 export const toJson = (pending: Pending): string =>
-  JSON.stringify(
-    {
-      ...pending,
-      from: Address.checksum(pending.from),
-      ...(pending._tag === "Transactions" && pending.fields !== undefined
-        ? { fields: pending.fields.map(checksummed) }
-        : {}),
-    },
-    (_key, value: unknown) => (typeof value === "bigint" ? `0x${value.toString(16)}` : value),
-  );
+  Option.getOrElse(write(pending), () => asItIs(pending));
 
 /**
  * The pending a text holds. It never fails: nothing stored, and what is no

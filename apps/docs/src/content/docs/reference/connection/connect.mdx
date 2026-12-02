@@ -13,7 +13,7 @@ Connects the app to a wallet. `connect` asks the wallet for its accounts with a 
 
 ```ts {9,17}
 import { Effect, Layer } from "effect";
-import { Connection, Wallets } from "@ethect/core";
+import { Address, Connection, Wallets } from "@ethect/core";
 
 const App = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
 
@@ -22,7 +22,7 @@ const onPick = (wallet: Wallets.Wallet) =>
   Effect.gen(function* () {
     const state = yield* Connection.connect(wallet);
     // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 1 }
-    return `Connected as ${state.accounts[0]}`;
+    return `Connected as ${Address.checksum(state.accounts[0])}`; // its EIP-55 form, to show
   }).pipe(
     // the user closed the prompt: the state is as it was
     Effect.catchTag("Rejected", () => Effect.succeed("You refused the connection")),

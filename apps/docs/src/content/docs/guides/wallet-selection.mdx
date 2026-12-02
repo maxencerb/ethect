@@ -12,7 +12,7 @@ that follows the wallet. There is no React package: the hooks the picker uses ar
 
 <Files>
 ```tsx title="WalletPicker.tsx"
-import { Connection } from "@ethect/core";
+import { Address, Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
 
 export function WalletPicker() {
@@ -22,7 +22,7 @@ export function WalletPicker() {
   if (connection.status === "connected") {
     return (
       <p>
-        {connection.accounts[0]} on chain {connection.chainId}{" "}
+        {Address.checksum(connection.accounts[0])} on chain {connection.chainId}{" "}
         <button onClick={() => void run(Connection.disconnect)}>Disconnect</button>
       </p>
     );
@@ -126,12 +126,12 @@ failure. To show a refusal, turn each outcome into a sentence before you run it.
 
 ```tsx title="connect.tsx"
 import { Effect, Exit } from "effect";
-import { Connection, type Wallets } from "@ethect/core";
+import { Address, Connection, type Wallets } from "@ethect/core";
 import { run } from "./ethect";
 
 const connect = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
-    Effect.map((state) => `Connected as ${state.accounts[0]}`),
+    Effect.map((state) => `Connected as ${Address.checksum(state.accounts[0])}`),
     Effect.catchTag("Rejected", () => Effect.succeed("You refused the connection")),
     Effect.catch((error) => Effect.succeed(error.message)), // every failure has a message
   );
@@ -160,6 +160,8 @@ the state changes, and every component that calls `useConnection` renders again.
 | removes your site | `disconnected` |
 
 - **`connection.accounts[0]` is the account to show.** A `connected` state always has one.
+  It is lowercase, as every `Address` in memory: show
+  [`Address.checksum`](/reference/primitives/address/#checksum) of it, its EIP-55 form.
 - **`chainId` is where the wallet is.** Your reads still go to your node. A button brings
   the wallet back: [`Connection.switchChain(1)`](/reference/connection/switch-chain/).
 - **A reload forgets the connection.** [A cookie keeps it](/guides/ssr/#the-setup), server or not.

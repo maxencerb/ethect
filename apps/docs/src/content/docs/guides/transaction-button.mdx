@@ -193,6 +193,59 @@ Anything else means nobody could say yet, which [`Tx.isOutcome`](/reference/tx/f
 tells apart: `settled` asks again, and the button stays disabled. A wallet that could not say
 where the batch stands is already asked again by `Tx.wait`, at the next block, three times.
 
+## Keep the action as data
+
+A framework that keeps its state as data, such as `effect/ui`, a page rendered on a server or a
+store, cannot hold a `Tx.Step`. Keep the action instead, what to deposit, and call `Tx.plan`
+again where you sign.
+
+```ts title="deposit.ts"
+import { Effect, Schema } from "effect";
+import { Address, Erc20, Erc4626, Tx } from "@ethect/core";
+
+// The action: a prop, a message, the arguments of a command. It encodes as any data.
+const Deposit = Schema.Struct({
+  usdc: Address.schema,
+  vault: Address.schema,
+  amount: Schema.BigIntFromString,
+  from: Address.schema,
+});
+type Deposit = typeof Deposit.Type;
+
+const calls = ({ usdc, vault, amount, from }: Deposit) => [
+  Erc20.at(usdc).approve(vault, amount),
+  Erc4626.at(vault).deposit(amount, from),
+];
+
+// Where the rows are shown: one per signature.
+export const rows = (deposit: Deposit) => Tx.plan(calls(deposit), { from: deposit.from });
+
+// A click on a row: the same plan, made again where the wallet signs.
+export const sign = (deposit: Deposit, row: number) =>
+  Effect.gen(function* () {
+    const steps = yield* Tx.plan(calls(deposit), { from: deposit.from });
+    const pending = yield* Tx.submit(steps[row]!);
+    return yield* Schema.encodeEffect(Tx.pendingSchema)(pending); // data again, for the state
+  });
+```
+
+- **A step is not data.** Its calls hold their function, with its ABI and the errors it
+  declares. `Tx.submit` reads a revert with them, as the contract's own error. A step
+  encoded and decoded back would have lost them.
+- **Planning again asks the wallet nothing.** The account is in the action, the chain id was
+  asked of your node once, and the answers to `wallet_getCapabilities` are kept per account and
+  chain for as long as the wallet is connected. They are forgotten only when the wallet says
+  `accountsChanged`. A provider that cannot be listened to keeps none: it is asked each time.
+- **The plan is the one shown.** `Tx.plan` reads nothing from the chain: no balance, no
+  allowance. Its steps follow from the calls, the account, the chain and the capabilities, so
+  the same action gives the same steps. One exception: a wallet that took more than 3 s to say
+  what it can do was planned with none, one row per call, and its late answer is kept for the
+  next plan.
+
+What the wallet answers is data. Keep it in the state with
+[`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema), or as text with `Tx.toJson`, and
+`Tx.wait` takes it back as it was.
+
 ## Under the hood
 
 <Requests>
