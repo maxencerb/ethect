@@ -3,6 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Address, type Hex, Quantity, Transport } from "../../src/index.ts";
 import { Anvil, Eth, Method, type StateOverride, Subscription, Wallet } from "../../src/rpc.ts";
 import { word } from "../harness/contract.ts";
+import { optional as absent } from "../../src/internal/schema.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 
 const account = Address.zero;
@@ -137,10 +138,82 @@ describe("what a call sends", () => {
   );
 });
 
+// A provider in the page hands over what it holds: a key set to `undefined`, which JSON would
+// drop, is an absent key. What ethect writes never holds one.
+describe("a key set to `undefined`", () => {
+  it.effect("is absent from an answer, whatever kind of field it is", () =>
+    Effect.gen(function* () {
+      const receipt = {
+        ...(Fixtures.exchanges("eth_getTransactionReceipt")[0]!.response.result as object),
+        // read as absent, as `null`, and as an empty list
+        contractAddress: undefined,
+        blobGasUsed: undefined,
+      };
+      const read = yield* recording(receipt).run(Eth.getTransactionReceipt(`0x${"ab".repeat(32)}`));
+      assert.notProperty(read, "contractAddress");
+      assert.notProperty(read, "blobGasUsed");
+
+      const history = { oldestBlock: "0x1", baseFeePerGas: undefined, gasUsedRatio: [0.5] };
+      const fees = yield* recording(history).run(Eth.feeHistory(1, "latest", []));
+      assert.deepStrictEqual(fees.baseFeePerGas, []);
+    }),
+  );
+
+  it.effect("is absent from the params a wallet reads", () =>
+    Effect.sync(() => {
+      // what a wallet double reads from an app in the page
+      const read = Schema.decodeUnknownSync(Eth.getBalance.params);
+      assert.deepStrictEqual(read([account, undefined]), [account]);
+      const request = Schema.decodeUnknownSync(Wallet.sendTransaction.params);
+      assert.deepStrictEqual(request([{ from: account, to: account, value: undefined }]), [
+        { from: account, to: account },
+      ]);
+    }),
+  );
+
+  it.effect("is never written: an absent key stays absent", () =>
+    Effect.gen(function* () {
+      const { calls, run } = recording();
+      yield* run(Eth.getBalance(account));
+      yield* run(Eth.call({ to: account }, "latest"));
+      assert.deepStrictEqual(
+        calls.map(({ params }) => params),
+        [[account], [{ to: account }, "latest"]],
+      );
+    }),
+  );
+});
+
+describe("what does not fit its schema", () => {
+  it.effect("is on the failure as it was received, and stays out of the message", () =>
+    Effect.gen(function* () {
+      // a receipt that is no receipt, and large
+      const answer = { logs: Array.from({ length: 1000 }, (_, index) => ({ index })) };
+      const error = yield* recording(answer).run(
+        Effect.flip(Eth.getTransactionReceipt(`0x${"ab".repeat(32)}`)),
+      );
+      assert.isTrue(error._tag === "CodecError" && error.on === "result");
+      assert.strictEqual(error._tag === "CodecError" && error.value, answer);
+      assert.isBelow(error.message.length, 200);
+    }),
+  );
+
+  it.effect("is on the failure as it was given, for params that cannot be sent", () =>
+    Effect.gen(function* () {
+      const tooLong: Hex.Hex = `0x${"00".repeat(33)}`;
+      const error = yield* refused(Eth.getStorageAt(account, tooLong));
+      assert.isTrue(error._tag === "CodecError" && error.on === "params");
+      assert.deepStrictEqual(error._tag === "CodecError" && error.value, [account, tooLong]);
+    }),
+  );
+});
+
 describe("a definition with a required param after an optional one", () => {
   const optional = Schema.optionalKey(Quantity.schema);
   // @ts-expect-error a required param cannot follow an optional one
   const method = Method.make()("test_misordered", [optional, Quantity.schema], Schema.Null);
+  // @ts-expect-error nor one that may be `undefined`, as the wire schemas write them
+  Method.make()("test_misordered", [absent(Quantity.schema), Quantity.schema], Schema.Null);
   // @ts-expect-error nor in a subscription
   const subscription = Subscription.make()("misordered", [optional, Quantity.schema], Schema.Null);
 

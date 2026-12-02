@@ -2,7 +2,8 @@
  * Sending calls as transactions, in four functions: {@link plan} says how many
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
- * {@link receipt} says where one transaction stands now, without waiting.
+ * {@link receipt} says where one transaction stands now, without waiting, and
+ * {@link isOutcome} whether a failed wait said how it ended.
  */
 import type { Context, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -22,6 +23,7 @@ import type * as Transport from "../transport/service.ts";
 import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 
 export {
+  isOutcome,
   TxDropped as Dropped,
   TxPartial as Partial,
   TxReverted as Reverted,

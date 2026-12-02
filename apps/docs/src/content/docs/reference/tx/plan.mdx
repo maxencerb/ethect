@@ -80,6 +80,30 @@ const canBeOne = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   );
 ```
 
+### A wallet that is slow to answer
+
+A wallet that is locked may answer `wallet_getCapabilities` only once its user has typed a
+password, and a hidden tab may hold the request until it is shown. A plan waits 3 seconds at
+most: then it has no capability, and plans one step per call (`"atomic"` fails with
+`TxUnsupported`). The ask is not stopped. Its answer is kept, and the next plan has it at
+once.
+
+The wait is `capabilitiesRequestTimeout`, an option of
+[`Signer.wallet`](/reference/signer/wallet/#parameters) and
+[`Signer.connected`](/reference/signer/connected/). Asked when the wallet connects, while it is
+unlocked, the answer is there before the first plan:
+
+```ts {7}
+import { Effect, Stream } from "effect";
+import { Connection, Signer } from "@ethect/core";
+
+// What the wallet can do, asked as soon as it connects: kept for the first plan.
+const warm = Connection.changes.pipe(
+  Stream.filter((state) => state.status === "connected"),
+  Stream.runForEach(() => Effect.ignore(Signer.capabilities({ chainId: 8453 }))),
+);
+```
+
 ## Returns
 
 `Effect<ReadonlyArray<Tx.Step<E>>, Tx.Unsupported | Signer.Error | Transport.Error, Signer | Transport>`
@@ -130,7 +154,9 @@ The account that sends. The signer is asked what it can do for that account.
 ## Behavior
 
 - **It asks the user nothing.** No prompt, no signature, no simulation. A wallet is asked what
-  it can do, which shows nothing.
+  it can do, which shows nothing, unless it is locked: it may ask for its password first, and
+  the plan does not wait more than 3 seconds for it. See
+  [a wallet that is slow to answer](#a-wallet-that-is-slow-to-answer).
 - **The signer is asked only when its answer changes the plan.** One call, or `batch:
   "never"`, is planned without it.
 - **The chain is the transport's.** A step is for the chain of the
@@ -148,8 +174,9 @@ The account that sends. The signer is asked what it can do for that account.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | `batch: "atomic"`, several calls, and a signer that cannot run them as one |
-| [`Signer.Error`](/reference/signer/) | `"Unauthorized"` | the signer holds no account, or not the one asked for |
-| `Signer.Error` | `"Disconnected"`, `"Unknown"` | the wallet could not say what it holds or what it can do |
+| [`Signer.Error`](/reference/signer/) | `"Unauthorized"` | the signer holds no account, or not the one asked for. Or the wallet refuses to say what it can do (4100) |
+| `Signer.Error` | `"Disconnected"` | the wallet is gone. Asked what it can do: 4900, 4901 |
+| `Signer.Error` | `"Unknown"` | the wallet could not say what it holds. Any other failure to say what it can do is no capability, logged at the Debug level |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node could not say its chain |
 
 ## Under the hood
@@ -166,7 +193,7 @@ Two services are asked, and nothing is sent to a chain.
     <Request to="node" label="Transport" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
     <Request to="signer" method="capabilities(from, chainId)">only for several calls, unless `batch` is `"never"`</Request>
     <Case when="a wallet">
-      <Request to="wallet" method="wallet_getCapabilities">once per account and chain</Request>
+      <Request to="wallet" method="wallet_getCapabilities">once per account and chain, for the session. 3 s at most: then no capability, and the answer is kept when it comes</Request>
     </Case>
     <Case when="a local key">no request</Case>
   </Phase>

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer } from "effect";
 import { type Address, type Eip1193, type Hex, Signer, Transport } from "../../../src/index.ts";
 import { MockProvider } from "../../../src/testing.ts";
 
@@ -63,6 +63,37 @@ export const deaf = (provider: Eip1193.Provider): Eip1193.Provider => ({
   removeListener: () => {},
 });
 
+/**
+ * What Ambire answers `wallet_getCallsStatus` with (v7.0.2, read in its source): a bare status
+ * while the batch is pending. Once it is in a block, an `id` that is an object, no `chainId`, a
+ * block number as a JSON number, a zero-padded `gasUsed` and no logs. Its provider is in the
+ * page, and passes on the `undefined` of `bundler`.
+ */
+export const ambire = {
+  pending: { status: 100 },
+  included: (receipt: {
+    readonly transactionHash: Hex.Hex;
+    readonly blockHash: Hex.Hex;
+    readonly blockNumber: number;
+  }) => ({
+    version: "2.0.0",
+    atomic: true,
+    status: 200,
+    id: { type: "Transaction", identifier: receipt.transactionHash, bundler: undefined },
+    receipts: [
+      {
+        blockNumber: receipt.blockNumber,
+        chainId: "0x2105",
+        gasUsed: "0x04ba11",
+        status: "0x1",
+        logs: [],
+        blockHash: receipt.blockHash,
+        transactionHash: receipt.transactionHash,
+      },
+    ],
+  }),
+};
+
 /** A failure by its tag, and by its reason when that is a word: `SignerError Unknown`. */
 export const tagged = (error: { readonly _tag: string; readonly reason?: unknown }): string =>
   typeof error.reason === "string" ? `${error._tag} ${error.reason}` : error._tag;
@@ -79,10 +110,7 @@ export const paramsOf = (
   provider.requests.filter((request) => request.method === method).map(({ params }) => params);
 
 /** The signer over a provider, built once and kept for as long as the scope around it. */
-export const over = (
-  provider: Eip1193.Provider,
-  options?: { readonly onWrongChain?: "switch" | "fail" },
-) =>
+export const over = (provider: Eip1193.Provider, options?: Parameters<typeof Signer.wallet>[1]) =>
   Effect.map(Layer.build(Signer.wallet(provider, options)), (context) =>
     Context.get(context, Signer.Signer),
   );
@@ -101,6 +129,28 @@ export const node = (chainId = 1) =>
           : Effect.die(new Error(`The node was asked ${method}, which is the wallet's to answer`)),
     }),
   );
+
+/**
+ * A wallet that answers `wallet_getCapabilities` with `answer` once the test unlocks it, as a
+ * locked one does once its password is typed. Until then, it says nothing.
+ */
+export const locked = (answer: unknown) => {
+  const unlocked = Deferred.makeUnsafe<void>();
+  const provider = wallet({
+    eth_accounts: gives([alice]),
+    wallet_getCapabilities: () => Effect.as(Deferred.await(unlocked), answer),
+  });
+  return { provider, unlock: Deferred.succeed(unlocked, undefined) };
+};
+
+/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
+export const until = (condition: () => boolean) =>
+  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+
+/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
+export const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
+  discard: true,
+});
 
 /** One call, as a signer receives it. */
 export const transfer = { to: bob, data: "0x" as Hex.Hex, value: 1n };

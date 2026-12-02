@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Fiber, Logger, References, Stream } from "effect";
 import { Eip1193, Transport } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Eth, Wallet } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 
 const account = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
@@ -174,6 +174,106 @@ describe("Transport.eip1193", () => {
         { method: "eth_subscribe", params: ["newPendingTransactions"] },
         { method: "eth_unsubscribe", params: ["0xsub"] },
       ]);
+    }),
+  );
+});
+
+/** What a program logs, at every level, with the annotations of each log. */
+const logged = () => {
+  const logs: Array<{
+    readonly level: string;
+    readonly message: unknown;
+    readonly annotations: Readonly<Record<string, unknown>>;
+  }> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message, fiber }) => {
+    logs.push({
+      level: logLevel,
+      message: Array.isArray(message) ? message.join(" ") : message,
+      annotations: fiber.getRef(References.CurrentLogAnnotations),
+    });
+  });
+  return { logs, provide: Effect.provide(Logger.layer([logger])) };
+};
+
+const debug = Effect.provideService(References.MinimumLogLevel, "Debug");
+
+describe("Transport.eip1193: what it logs", () => {
+  // Requests to a wallet never show in the Network tab of a browser: the log is where they do.
+  it.effect(
+    "each request at the Debug level: its method, time, params, and the answer as it is",
+    () =>
+      Effect.gen(function* () {
+        const answer = { status: 100, receipts: undefined };
+        const provider = MockProvider.make([
+          { method: "wallet_getCallsStatus", respond: () => Effect.succeed(answer) },
+        ]);
+        const { logs, provide } = logged();
+        yield* Effect.ignore(Wallet.getCallsStatus("0xfeed")).pipe(
+          Effect.provide(Transport.eip1193(provider)),
+          debug,
+          provide,
+        );
+        assert.strictEqual(logs.length, 1);
+        const [log] = logs;
+        assert.deepInclude(log, { level: "Debug", message: "wallet_getCallsStatus" });
+        assert.deepStrictEqual(Object.keys(log!.annotations), ["ms", "params", "answer"]);
+        assert.isAtLeast(log!.annotations["ms"] as number, 0);
+        assert.deepStrictEqual(log!.annotations["params"], ["0xfeed"]);
+        // the very object the wallet gave: an `undefined` it holds is still there
+        assert.strictEqual(log!.annotations["answer"], answer);
+      }),
+  );
+
+  it.effect("a refusal, as the wallet rejected with it", () =>
+    Effect.gen(function* () {
+      const refusal = { code: 4100, message: "Unauthorized", data: { why: "locked" } };
+      const provider: Eip1193.Provider = {
+        request: () => Promise.reject(refusal),
+        on: () => {},
+        removeListener: () => {},
+      };
+      const { logs, provide } = logged();
+      const error = yield* Effect.flip(Wallet.accounts()).pipe(
+        Effect.provide(Transport.eip1193(provider)),
+        debug,
+        provide,
+      );
+      assert.strictEqual(error._tag, "RpcError");
+      assert.deepInclude(logs[0], { level: "Debug", message: "eth_accounts" });
+      assert.deepStrictEqual(logs[0]!.annotations["params"], []);
+      assert.strictEqual(logs[0]!.annotations["error"], refusal);
+      assert.notProperty(logs[0]!.annotations, "answer");
+    }),
+  );
+
+  it.effect("a request given up before the answer", () =>
+    Effect.gen(function* () {
+      let asked = false;
+      const provider: Eip1193.Provider = {
+        // a locked wallet: it waits for a password nobody types
+        request: () => ((asked = true), new Promise(() => {})),
+        on: () => {},
+        removeListener: () => {},
+      };
+      const { logs, provide } = logged();
+      yield* Effect.gen(function* () {
+        const request = yield* Effect.forkChild(Wallet.accounts());
+        yield* Effect.repeat(Effect.yieldNow, { until: () => asked });
+        yield* Fiber.interrupt(request);
+      }).pipe(Effect.provide(Transport.eip1193(provider)), debug, provide);
+      assert.deepInclude(logs[0], { level: "Debug", message: "eth_accounts" });
+      assert.isTrue(logs[0]!.annotations["interrupted"]);
+    }),
+  );
+
+  it.effect("nothing at the default level", () =>
+    Effect.gen(function* () {
+      const provider = MockProvider.make([
+        MockProvider.handler(Eth.blockNumber, () => Effect.succeed(7n)),
+      ]);
+      const { logs, provide } = logged();
+      yield* Eth.blockNumber().pipe(Effect.provide(Transport.eip1193(provider)), provide);
+      assert.deepStrictEqual(logs, []);
     }),
   );
 });

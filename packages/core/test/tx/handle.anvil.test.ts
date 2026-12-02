@@ -88,7 +88,10 @@ anvil("Tx.wait: a handle", (it) => {
   it.effect("needs the signer that gave it: another one does not know it", () =>
     Effect.gen(function* () {
       const { pending } = yield* deposit(40n);
-      const error = yield* Tx.wait({ ...pending, kind: "eip5792" }).pipe(Effect.flip);
+      const waiting = yield* Effect.forkChild(Tx.wait({ ...pending, kind: "eip5792" }));
+      // It cannot say, which may pass: it is asked again at the next heads, three times in all.
+      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
+      const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Signer.Error);
     }).pipe(Effect.provide(Batching), quickly),
   );
@@ -130,7 +133,7 @@ anvil("Tx.wait: a handle", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip, through(other));
       assert.instanceOf(error, Signer.Error);
       assert.strictEqual(error.reason, "UnknownBatch");
-      assert.strictEqual(error.cause?.code, 5730);
+      assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, 5730);
       assert.include(error.message, "may still be mined");
 
       // And it is: the wallet that took it says so, one block later.
@@ -283,11 +286,85 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("its failure to say is the failure of the wait", () =>
+  it.effect("is asked again at the next head when it cannot say: twice, then it answers", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      const unreadable = new Signer.Error({ reason: "Unknown", message: "It does not read" });
+      let asked = 0;
+      const signer = scripted({
+        status: () =>
+          Effect.suspend(() =>
+            ++asked < 3
+              ? Effect.fail(unreadable)
+              : Effect.succeed({ _tag: "included" as const, hashes: [mined.transactionHash] }),
+          ),
+      });
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
+      // before any head, then at the head the chain is at
+      yield* eventually(() => asked === 2);
+      yield* aLook;
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* Chain.mine();
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
+      assert.strictEqual(asked, 3);
+    }).pipe(quickly),
+  );
+
+  it.effect("its failure to say, three times in a row, is the failure of the wait", () =>
     Effect.gen(function* () {
       const down = new Signer.Error({ reason: "Disconnected", message: "The wallet is gone" });
-      const signer = scripted({ status: () => Effect.fail(down) });
-      assert.strictEqual(yield* Tx.wait(handle).pipe(Effect.flip, signer.provide), down);
+      let asked = 0;
+      const signer = scripted({ status: () => Effect.suspend(() => (asked++, Effect.fail(down))) });
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
+      // the first answer is one of the three
+      yield* eventually(() => asked === 2);
+      yield* aLook;
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* Chain.mine();
+      assert.strictEqual(yield* Effect.flip(Fiber.join(waiting)), down);
+      assert.strictEqual(asked, 3);
+    }).pipe(quickly),
+  );
+
+  it.effect("the three failures are in a row: a status in between starts them over", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      const down = new Signer.Error({ reason: "Unknown", message: "No answer" });
+      const answers = ["fail", "fail", "pending", "fail", "fail", "included"];
+      let asked = 0;
+      const signer = scripted({
+        status: () =>
+          Effect.suspend(() => {
+            const answer = answers[asked++];
+            if (answer === "fail") return Effect.fail(down);
+            return Effect.succeed(
+              answer === "pending"
+                ? { _tag: "pending" as const }
+                : { _tag: "included" as const, hashes: [mined.transactionHash] },
+            );
+          }),
+      });
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
+      for (let look = 2; look <= 5; look++) {
+        yield* eventually(() => asked === look);
+        yield* aLook;
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* Chain.mine();
+      }
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
+      assert.strictEqual(asked, 6);
+    }).pipe(quickly),
+  );
+
+  it.effect("a wallet that does not know the batch fails the wait at once", () =>
+    Effect.gen(function* () {
+      const unknown = new Signer.Error({ reason: "UnknownBatch", message: "Not mine" });
+      let asked = 0;
+      const signer = scripted({
+        status: () => Effect.suspend(() => (asked++, Effect.fail(unknown))),
+      });
+      assert.strictEqual(yield* Tx.wait(handle).pipe(Effect.flip, signer.provide), unknown);
+      assert.strictEqual(asked, 1);
     }).pipe(quickly),
   );
 });

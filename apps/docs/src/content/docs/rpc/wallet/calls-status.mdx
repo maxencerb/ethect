@@ -25,7 +25,7 @@ import { Wallet } from "@ethect/core/rpc";
 
 const outcome = (id: string) =>
   Wallet.getCallsStatus(id).pipe(
-    Effect.map(({ status, receipts = [] }) => {
+    Effect.map(({ status, receipts }) => {
       if (status < 200) return "pending";
       if (status < 300) return `confirmed in ${receipts.length} transaction(s)`;
       return "failed";
@@ -38,6 +38,8 @@ const outcome = (id: string) =>
 - **Returns:** a [`CallsStatus.CallsStatus`](/rpc/types/calls-status/): the `status`
   code, whether the batch ran `atomic`, and its `receipts`.
 - An id the wallet does not know fails with the reason `UnknownBundleId` (code 5730).
+- An answer without a `status`, or with a receipt that has no 32-byte `transactionHash`,
+  fails with a [`CodecError`](/reference/errors/codec-error/) whose `value` is the answer.
 
 The `status` is a number. EIP-5792 defines these codes:
 
@@ -48,6 +50,9 @@ The `status` is a number. EIP-5792 defines these codes:
 | `400` | failed off chain: the batch was not included, and the wallet will not retry |
 | `500` | reverted: the batch reverted completely |
 | `600` | partly reverted: some of the batch's changes may be on chain |
+
+A wallet that answers in the words of EIP-5792 v1 is read too: `"PENDING"` is `100` and
+`"CONFIRMED"` is `200`.
 
 To wait for the outcome, repeat the call until the batch is no longer pending.
 
@@ -88,8 +93,11 @@ const show = (id: string) =>
 
 - **Codes come in hundreds.** A wallet may answer a more specific code, and it stays in the
   hundred of its kind: test `status >= 200 && status < 300`, not `status === 200`.
-- **Receipts are optional.** `receipts` is absent when the wallet leaves it out. Once there,
-  the receipts are in the order the transactions were included.
+- **No receipts is an empty list.** `receipts` is `[]` when the wallet leaves it out. Once
+  there, the receipts are in the order the transactions were included.
+- **Off-spec answers are read when they are unambiguous.** An `id` that is not a string, a
+  missing `chainId`, block numbers as JSON numbers, keys set to `undefined`: see
+  [`CallsStatus`](/rpc/types/calls-status/#behavior) for each.
 - **A receipt is a subset.** It has `logs`, `status`, `blockHash`, `blockNumber`, `gasUsed`
   and `transactionHash`, and its logs are only those of the batch's own calls.
 - **Statuses are names.** The `status` of a receipt decodes from `"0x1"` and `"0x0"` to

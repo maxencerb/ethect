@@ -101,7 +101,10 @@ const getAccountInfo = Method.make<[address: unknown, block: unknown]>()(
 - **An address is `Address.wireSchema`.** It reads what a node sends in any letter case.
   [`Address.schema`](/reference/primitives/address/#schema) also checks the EIP-55 checksum,
   which is for an address a person wrote.
-- **A field a node may omit** is `Schema.optionalKey(schema)` inside the struct.
+- **A field a node may omit** is `Schema.optionalKey(schema)` inside the struct. It refuses a
+  key set to `undefined`, which only a provider in the page can send. The wire types read such
+  a key as absent: to do the same, decode it from `Schema.UndefinedOr` and drop it, as
+  [`Method.optional`](/rpc/method/#types) types it.
 
 ## A wider result
 
