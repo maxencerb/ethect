@@ -48,6 +48,15 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
   }
 }
 
+/**
+ * Whether a failure of a wait says how it ended: reverted in a block (`TxReverted`), or never
+ * to be in one (`TxDropped`). Anything else means nobody could tell: a node or a wallet that
+ * did not answer, or a wallet that does not know the batch. What was sent may still be mined,
+ * and waiting again can see it.
+ */
+export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDropped =>
+  Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
+
 /** The signer cannot do what was asked. */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
   readonly reason: "atomic" | "upgradeRejected" | "capability" | "gas" | "signing" | "simulation";

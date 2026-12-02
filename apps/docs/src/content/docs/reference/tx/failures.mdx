@@ -61,6 +61,33 @@ Whether to sign again depends on what the failure says of what was sent.
 A wallet that does not know a batch is of the last kind: `Signer.Error` `"UnknownBatch"`. It is
 not the wallet that took the batch, or it has forgotten it, and neither says the batch is over.
 
+## Tx.isOutcome
+
+`Tx.isOutcome(error)` is the first row of that table: `true` for `Tx.Reverted` and
+`Tx.Dropped`, which say how a wait ended. Anything else from a wait means nobody could tell,
+and waiting again may see what was sent mined.
+
+```ts {7-8}
+import { Effect, Schedule } from "effect";
+import { Err, Tx } from "@ethect/core";
+
+const settled = (pending: Tx.Pending, step: Tx.Step) =>
+  Tx.wait(pending, { errors: Err.of(step.calls) }).pipe(
+    Effect.retry({
+      // reverted or dropped is the answer. Anything else: nobody could tell, ask again
+      while: (error) => !Tx.isOutcome(error),
+      schedule: Schedule.spaced("3 seconds"),
+    }),
+  );
+```
+
+It is a type guard: where it is `true`, the failure is a `Tx.Reverted` or a `Tx.Dropped`, with
+the errors the calls declare.
+
+| Signature | Gives |
+| --- | --- |
+| `(error: unknown) => error is Tx.Reverted<unknown> \| Tx.Dropped` | whether `error` is either of the two, by its `_tag` |
+
 `Tx.send` submits and waits. An `RpcError`, a `TransportError` or a `Signer.Error` from it does
 not say which half failed. A program that must not sign twice keeps the `Tx.Pending` of
 [`Tx.submit`](/reference/tx/submit/) and [waits](/reference/tx/wait/) for it itself.

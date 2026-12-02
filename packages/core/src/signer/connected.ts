@@ -12,7 +12,10 @@ import { Connection, noWallet, type Session } from "../wallets/connection/servic
 import { Signer } from "./service.ts";
 import { make, type Options } from "./wallet/make.ts";
 
-/** The wallet the app is connected to, whichever it is at the time. */
+/**
+ * The wallet the app is connected to, whichever it is at the time. The options are those of
+ * `Signer.wallet`, for the signer of each wallet.
+ */
 export const connected = (options?: Options): Layer.Layer<Signer, never, Connection> =>
   Layer.effect(Signer)(
     Effect.gen(function* () {

@@ -6,7 +6,7 @@ import { newHeads } from "../rpc/namespaces/eth/subscribe.ts";
 import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { inContext } from "../transport/streamContext.ts";
 import { advance, type Chain } from "./follow.ts";
-import { fromBlock, latest } from "./heads.ts";
+import { byHash, fromBlock, latest } from "./heads.ts";
 
 /** What a watcher needs of a block: where it is, what it follows, and what its gas costs. */
 export interface Head {
@@ -23,10 +23,10 @@ export const Interval: Context.Reference<Duration.Input | "auto"> = Context.Refe
   Duration.Input | "auto"
 >("@ethect/core/Block/Interval", { defaultValue: () => "auto" });
 
-/** Half the time between the last two blocks, kept between 250 ms and 4 s. */
-const halfBlockTime = (chain: Chain): Duration.Duration => {
-  const [before, last] = chain.slice(-2);
-  // one block says nothing of how fast they come: the slowest pace, until a second one is seen
+/** Half the time between the last two blocks known, kept between 250 ms and 4 s. */
+const halfBlockTime = (known: ReadonlyArray<Head>): Duration.Duration => {
+  const [before, last] = known.slice(-2);
+  // one block says nothing of how fast they come: the slowest pace, until a second one is known
   if (before === undefined || last === undefined) return Duration.seconds(4);
   return Duration.clamp(Duration.seconds(Number(last.timestamp - before.timestamp) / 2), {
     minimum: Duration.millis(250),
@@ -34,10 +34,16 @@ const halfBlockTime = (chain: Chain): Duration.Duration => {
   });
 };
 
-/** The latest block, asked for again after each pause. */
-const polled = (pause: Effect.Effect<void>) =>
-  Stream.unfold(Effect.void, (wait) =>
-    Effect.map(Effect.andThen(wait, latest), (tip) => [tip, pause] as const),
+/** The latest block, asked for again after each pause. The first pause is `first`'s, given the first block. */
+const polled = <E, R>(
+  pause: Effect.Effect<void>,
+  first: (tip: Head | undefined) => Effect.Effect<void, E, R>,
+) =>
+  Stream.unfold(undefined as Effect.Effect<void, E, R> | undefined, (wait) =>
+    Effect.map(
+      wait === undefined ? latest : Effect.andThen(wait, latest),
+      (tip) => [tip, wait === undefined ? first(tip) : pause] as const,
+    ),
   );
 
 /**
@@ -50,9 +56,31 @@ const heads = Stream.unwrap(
     const pushes = yield* Effect.serviceOption(Subscriptions);
     const every = yield* Interval;
     let chain: Chain = [];
+    /** The parent of the first block polled, when it was read. */
+    let parent: Head | undefined;
+    /** The blocks the pace is read from: the chain, after the parent of its first block when it is known. */
+    const known = () =>
+      parent !== undefined && chain[0]?.parentHash === parent.hash ? [parent, ...chain] : chain;
     const pause = Effect.suspend(() =>
-      Effect.sleep(every === "auto" ? halfBlockTime(chain) : every),
+      Effect.sleep(every === "auto" ? halfBlockTime(known()) : every),
     );
+    /**
+     * Before the first pause, when it follows the block time, the parent of the first block is
+     * read once: two blocks say the pace from the first pause on, where one says nothing. A
+     * node that does not give it leaves the slowest pace until a second block is polled.
+     */
+    const first = (tip: Head | undefined) =>
+      every !== "auto" || tip === undefined
+        ? pause
+        : byHash(tip.parentHash).pipe(
+            Effect.tap((head) =>
+              Effect.sync(() => {
+                parent = head;
+              }),
+            ),
+            Effect.ignore,
+            Effect.andThen(pause),
+          );
 
     /** One step at a time towards each head the node shows, until it is reached. */
     const upTo = <E, R>(tips: Stream.Stream<Head | undefined, E, R>) =>
@@ -69,7 +97,7 @@ const heads = Stream.unwrap(
         ),
       );
 
-    const asked = upTo(polled(pause));
+    const asked = upTo(polled(pause, first));
 
     /**
      * What a node that pushes gives, connection after connection. On each one, the first one
@@ -106,6 +134,9 @@ const shared = new WeakMap<Transport["Service"], Stream.Stream<Head, Error>>();
  *
  * - One subscription or one poller per transport, however many watch. It starts with the
  *   first watcher and stops with the last.
+ * - A poller asks every half block time, between 250 ms and 4 s, unless `Interval` says
+ *   otherwise. It reads the parent of the first block once, after giving that block: the
+ *   pace is known from the first pause, 1 s on a chain of 2 s blocks.
  * - No block is skipped: when the head moved by more than one block, the ones in between are
  *   read and emitted in order, up to 256 of them.
  * - A reorg is not hidden: the new blocks are emitted from the common ancestor, so a number
