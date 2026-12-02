@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { build } from "vite-plus";
 import { pureDefinitions } from "../vite.config.ts";
 
@@ -9,11 +10,19 @@ const entry = (name: string) =>
 
 const entries = ["index", "ens", "rpc", "testing"].map(entry);
 
+/** Where a module of a test is served from: a path in `src`, which the build marks as it marks the package. */
+const served = (name: string) => `/virtual/src/${name}.ts`;
+
 /**
  * What a bundler keeps of a program: the sources go through the marks the build puts on what
  * a module defines as it loads, so this is what an application gets of the built package.
+ * `modules` are more modules of the package, by name, written for a test.
  */
-const bundled = async (program: string): Promise<string> => {
+const bundled = async (
+  program: string,
+  { modules = {}, external = true }: { modules?: Record<string, string>; external?: boolean } = {},
+): Promise<string> => {
+  const sources = new Map(Object.entries(modules).map(([name, code]) => [served(name), code]));
   const result = await build({
     configFile: false,
     logLevel: "silent",
@@ -21,8 +30,8 @@ const bundled = async (program: string): Promise<string> => {
       pureDefinitions,
       {
         name: "program",
-        resolveId: (id) => (id === "program" ? "\0program" : null),
-        load: (id) => (id === "\0program" ? program : null),
+        resolveId: (id) => (id === "program" ? "\0program" : id in modules ? served(id) : null),
+        load: (id) => (id === "\0program" ? program : (sources.get(id) ?? null)),
       },
     ],
     build: {
@@ -33,7 +42,7 @@ const bundled = async (program: string): Promise<string> => {
         input: "program",
         // Effect and the hashes are not bundled, and are taken for what their packages say
         // they are: without effects of their own when a program imports them.
-        external: [/^effect/, /^@noble/],
+        external: external ? [/^effect/, /^@noble/] : [],
         treeshake: { moduleSideEffects: "no-external" },
       },
     },
@@ -62,6 +71,51 @@ describe("bundle", { timeout: 60_000 }, () => {
     // not one schema, error class or service of the library, so nothing of Effect either
     assert.notInclude(code, "effect");
     assert.isBelow(code.length, 300);
+  });
+
+  it("an application ships a constant and no error class beside it, even one that is a Schema", async () => {
+    // A module as the package writes one: a constant, and an error class that is its own Schema.
+    // The base of the class reads `Schema.String` and `Schema.Literals`: marked pure, the call
+    // would still have them read, and Schema would ship. The build wraps the base, so it does not.
+    const modules = {
+      probe: `import { Schema } from "effect";
+        export const zero = "0x0000000000000000000000000000000000000000";
+        export class ProbeError extends Schema.TaggedError<ProbeError>()("ProbeError", {
+          reason: Schema.Literals(["Refused", "Lost"]),
+          message: Schema.String,
+        }) {
+          constructor(fields: { readonly reason: "Refused" | "Lost"; readonly message: string }) {
+            super(fields, { disableChecks: true });
+          }
+        }`,
+    };
+    const constant = await bundled(`import { zero } from "probe"; console.log(zero);`, { modules });
+    assert.include(constant, `"0x0000000000000000000000000000000000000000"`);
+    assert.notInclude(constant, "effect");
+    assert.notInclude(constant, "Schema");
+    // Used, the class ships whole, and it is still a class whose base is its Schema.
+    const using = `import { Schema } from "effect";
+      import { ProbeError } from "probe";
+      const error = new ProbeError({ reason: "Lost", message: "The socket closed" });
+      globalThis.probed = JSON.stringify({
+        tag: error._tag,
+        message: error.message,
+        isError: error instanceof Error,
+        encoded: Schema.encodeUnknownSync(ProbeError)(error),
+        decoded: Schema.decodeUnknownSync(ProbeError)({ _tag: "ProbeError", reason: "Refused", message: "No" }) instanceof ProbeError,
+      });`;
+    const code = await bundled(using, { modules, external: false });
+    assert.include(code, "ProbeError");
+    // run in a context of its own, Effect bundled with it
+    const context: { probed?: string } = {};
+    runInNewContext(code, context);
+    assert.deepStrictEqual(JSON.parse(context.probed ?? "null"), {
+      tag: "ProbeError",
+      message: "The socket closed",
+      isError: true,
+      encoded: { _tag: "ProbeError", reason: "Lost", message: "The socket closed" },
+      decoded: true,
+    });
   });
 
   it("a program ships the standard contracts it imports, and no other", async () => {
