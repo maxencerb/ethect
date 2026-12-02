@@ -47,10 +47,34 @@ for [`Err.decode`](/reference/err/decode/) and for the `errors` of a wait.
 
 ## Returns
 
-`ReadonlyArray<new (value: any) => E>`
+`ReadonlyArray<Err.Declared<E>>`
 
 The error classes, in the order the calls declare them. `E` is the union of the errors of the
-calls.
+calls. Each is an `Err.Declared<E>`: a class of `E`, and its Schema.
+
+### The Schema of a revert
+
+The classes are what [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes:
+the Schema of a revert of these calls, to declare in the failure of a command.
+
+```ts {16}
+import { Abi, Err, Fn, Tx, type Address, type _ } from "@ethect/core";
+
+class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
+  receiver: Abi.address,
+  assets: Abi.uint256,
+  max: Abi.uint256,
+}) {}
+const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
+  inputs: [Abi.uint256, Abi.address],
+  errors: [ExceededMaxDeposit],
+});
+
+declare const vault: Address.Address;
+declare const me: Address.Address;
+// Tx.RevertedSchema<ExceededMaxDeposit>: its reason reads back as an ExceededMaxDeposit
+const DepositReverted = Tx.Reverted.schema(Err.of([deposit.at(vault)(100n, me)]));
+```
 
 ## Parameters
 

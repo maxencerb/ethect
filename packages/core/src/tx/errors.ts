@@ -1,9 +1,12 @@
-import { Data, Predicate, Schema } from "effect";
-import type * as Revert from "../contract/Revert.ts";
-import type { RpcError } from "../errors/RpcError.ts";
+import { identity, Predicate, Schema, SchemaTransformation } from "effect";
+import type { Listed } from "../contract/Err.ts";
+import { asUnknown } from "../contract/internal/error.ts";
+import * as Revert from "../contract/Revert.ts";
+import { RpcError } from "../errors/RpcError.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Transactions } from "./Tx.ts";
+import { schema as pendingSchema } from "./json.ts";
+import type { RevertedSchema, Transactions } from "./Tx.ts";
 
 /** What a revert is called in a sentence: its own message when it has one, its tag otherwise. */
 const named = (reason: unknown): string => {
@@ -12,24 +15,77 @@ const named = (reason: unknown): string => {
   return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
 };
 
-/** A call reverted: on chain, or before anything was sent. */
-export class TxReverted<out E> extends Data.TaggedError("TxReverted")<{
+/**
+ * The reason of a revert, read as one of the errors listed or a plain revert. An error the
+ * list does not name is written as a plain revert, `Revert.Unknown`, with the revert data it
+ * was read from: its selector, then its fields.
+ */
+const reasonOf = (errors: ReadonlyArray<Listed>) => {
+  const classes: ReadonlyArray<Listed> = [...errors, Revert.Reason, Revert.Panic, Revert.Unknown];
+  const isListed = (reason: unknown) => classes.some((listed) => reason instanceof listed);
+  return Schema.Union(classes).pipe(
+    Schema.decodeTo(
+      Schema.Unknown,
+      SchemaTransformation.transform<unknown, unknown>({
+        decode: identity,
+        encode: (reason) => (isListed(reason) ? reason : asUnknown(reason)),
+      }),
+    ),
+  );
+};
+
+/**
+ * A call reverted: on chain, or before anything was sent.
+ *
+ * The class is its Schema, which reads every reason as a plain revert: a custom error is
+ * known by its class, so it has to be listed, with {@link TxReverted.schema}.
+ */
+export class TxReverted<out E = unknown> extends Schema.TaggedError<TxReverted>()("TxReverted", {
+  reason: reasonOf([]),
+  call: Schema.optionalKey(Schema.Number),
+  receipts: Schema.Array(Receipt.schema),
+  cause: Schema.optionalKey(RpcError),
+}) {
   /** Why, as one of the errors given, or as a plain revert. */
-  readonly reason: E | Revert.Revert;
+  declare readonly reason: E | Revert.Revert;
   /** Which call, when it is known. */
-  readonly call?: number;
+  declare readonly call?: number;
   /** Empty when nothing was sent. */
-  readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /**
    * What the node said of a call that failed and did not revert, such as one
    * that ran out of gas. Only a simulation with `eth_simulateV1` has it.
    */
-  readonly cause?: RpcError;
-}> {
+  declare readonly cause?: RpcError;
+
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: {
+      readonly reason: E | Revert.Revert;
+      readonly call?: number;
+      readonly receipts: ReadonlyArray<Receipt.Receipt>;
+      readonly cause?: RpcError;
+    },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+
   override get message(): string {
     const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
     const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
     return `${call} reverted: ${named(this.reason)}${said}`;
+  }
+
+  /**
+   * The Schema of a revert whose reason is one of these errors, or a plain revert. Read back,
+   * it is a `Tx.Reverted`, and its reason an instance of its class. A reason the list does not
+   * name is written as `Revert.Unknown`, with its revert data.
+   */
+  static schema<const Errors extends ReadonlyArray<Listed>>(
+    errors: Errors,
+  ): RevertedSchema<InstanceType<Errors[number]>> {
+    return TxReverted.extend<TxReverted>("TxReverted")({ reason: reasonOf(errors) }) as never;
   }
 }
 
@@ -102,11 +158,27 @@ export class TxUnsupported extends Schema.TaggedError<TxUnsupported>()("TxUnsupp
   }
 }
 
-/** Some of the calls went out before one was refused. */
-export class TxPartial extends Data.TaggedError("TxPartial")<{
+/**
+ * Some of the calls went out before one was refused. The class is its Schema: what went out
+ * is written as `Tx.pendingSchema` writes a pending.
+ */
+export class TxPartial extends Schema.TaggedError<TxPartial>()("TxPartial", {
+  sent: pendingSchema.pipe(
+    Schema.refine((pending): pending is Transactions => pending._tag === "Transactions"),
+  ),
+  failedAt: Schema.Number,
+  message: Schema.String,
+}) {
   /** What did go out: it can be waited for. */
-  readonly sent: Transactions;
+  declare readonly sent: Transactions;
   /** The first call that did not. */
-  readonly failedAt: number;
-  readonly message: string;
-}> {}
+  declare readonly failedAt: number;
+
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: { readonly sent: Transactions; readonly failedAt: number; readonly message: string },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+}

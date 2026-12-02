@@ -8,10 +8,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Cause, Effect, Equal, Hash, Schema } from "effect";
 import {
+  Abi,
   AbiError,
   Address,
   Call,
   CodecError,
+  Err,
+  Fn,
   type Hex,
   Revert,
   RpcError,
@@ -19,6 +22,7 @@ import {
   Transport,
   TransportError,
   Tx,
+  type _,
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
@@ -492,5 +496,228 @@ describe("the errors of a node or a wallet, as Schemas", () => {
       reason: { _tag: "Invented" },
     });
     assert.isTrue(unknown._tag === "Failure");
+  });
+});
+
+/** Encoded as effect's JSON boundaries encode, written as JSON text, and read back. */
+const acrossJson = (schema: Schema.Codec<any, any>, error: unknown): unknown => {
+  const json = Schema.toCodecJson(schema);
+  return Schema.decodeUnknownSync(json)(
+    JSON.parse(JSON.stringify(Schema.encodeUnknownSync(json)(error))),
+  );
+};
+
+const writtenJson = (schema: Schema.Codec<any, any>, error: unknown): unknown =>
+  Schema.encodeUnknownSync(Schema.toCodecJson(schema))(error);
+
+class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
+  receiver: Abi.address,
+  assets: Abi.uint256,
+  max: Abi.uint256,
+}) {}
+class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class Blocked extends Err.make("Blocked", {
+  accounts: Abi.array(Abi.address),
+  rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),
+}) {}
+
+const exceeded = new ExceededMaxDeposit({
+  receiver: Address.makeUnsafe(BOB),
+  assets: 10n ** 18n,
+  max: 5n,
+});
+const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
+  inputs: [Abi.uint256, Abi.address],
+  output: Abi.uint256,
+  errors: [ExceededMaxDeposit, EnforcedPause],
+});
+
+describe("errors as Schemas, through effect's JSON boundaries", () => {
+  it.each(crossing)("%o is written as the plain encoding writes it", (schema, error, encoded) => {
+    assert.deepStrictEqual(writtenJson(schema, error), encoded);
+    assert.isTrue(Equal.equals(acrossJson(schema, error), error));
+  });
+});
+
+describe("custom errors and reverts of a send, as Schemas", () => {
+  it("a custom error is written by its Solidity types: a uint as a decimal string, an address in EIP-55", () => {
+    assert.deepStrictEqual(writtenJson(ExceededMaxDeposit, exceeded), {
+      _tag: "ERC4626ExceededMaxDeposit",
+      receiver: BOB,
+      assets: "1000000000000000000",
+      max: "5",
+    });
+    const back = acrossJson(ExceededMaxDeposit, exceeded) as ExceededMaxDeposit;
+    assert.instanceOf(back, ExceededMaxDeposit);
+    assert.strictEqual(back.receiver, BOB.toLowerCase());
+    assert.strictEqual(back.message, exceeded.message);
+    assert.isTrue(Equal.equals(back, exceeded));
+    const empty = acrossJson(EnforcedPause, new EnforcedPause({}));
+    assert.instanceOf(empty, EnforcedPause);
+    assert.deepStrictEqual(writtenJson(EnforcedPause, new EnforcedPause({})), {
+      _tag: "EnforcedPause",
+    });
+  });
+
+  it("an address is written in EIP-55 however deep, and read in any case", () => {
+    const blocked = new Blocked({
+      accounts: [Address.makeUnsafe(BOB), Address.makeUnsafe(TOKEN)],
+      rule: { owner: Address.makeUnsafe(TOKEN), until: 1_700_000_000 },
+    });
+    assert.deepStrictEqual(writtenJson(Blocked, blocked), {
+      _tag: "Blocked",
+      accounts: [BOB, TOKEN],
+      rule: { owner: TOKEN, until: "1700000000" },
+    });
+    const read = Schema.decodeUnknownSync(Schema.toCodecJson(Blocked))({
+      _tag: "Blocked",
+      accounts: [BOB.toLowerCase(), TOKEN],
+      rule: { owner: TOKEN.toUpperCase().replace("0X", "0x"), until: "1700000000" },
+    });
+    assert.isTrue(Equal.equals(read, blocked));
+  });
+
+  it("a field named _tag is dropped: the tag stays the error's name", () => {
+    class Tagged extends Err.make("Tagged", { _tag: Abi.uint256, amount: Abi.uint256 }) {}
+    const data = Effect.runSync(Abi.encode([Abi.uint256, Abi.uint256], [7n, 8n]));
+    const decoded = Err.decode([Tagged], `${Tagged.selector}${data.slice(2)}` as Hex.Hex);
+    assert.instanceOf(decoded, Tagged);
+    assert.strictEqual(decoded._tag, "Tagged");
+    assert.strictEqual((decoded as unknown as { readonly amount: bigint }).amount, 8n);
+    assert.deepStrictEqual(writtenJson(Tagged, decoded), { _tag: "Tagged", amount: "8" });
+  });
+
+  it("a revert with a listed reason is read back as a Tx.Reverted, its reason as its class", () =>
+    Effect.gen(function* () {
+      const reverted = new Tx.Reverted({ reason: exceeded, call: 1, receipts: [receipt] });
+      const schema = Tx.Reverted.schema([ExceededMaxDeposit, EnforcedPause]);
+      assert.deepStrictEqual(writtenJson(schema, reverted), {
+        _tag: "TxReverted",
+        reason: {
+          _tag: "ERC4626ExceededMaxDeposit",
+          receiver: BOB,
+          assets: "1000000000000000000",
+          max: "5",
+        },
+        call: 1,
+        receipts: [wire],
+      });
+      const back = acrossJson(schema, reverted) as Tx.Reverted<ExceededMaxDeposit>;
+      assert.instanceOf(back, Tx.Reverted);
+      assert.instanceOf(back.reason, ExceededMaxDeposit);
+      assert.strictEqual(back.message, reverted.message);
+      assert.isTrue(Equal.equals(back.reason, exceeded));
+      // caught by its reason, on the other side
+      const caught = yield* Effect.fail(back).pipe(
+        Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+          Effect.succeed(reason.max),
+        ),
+      );
+      assert.strictEqual(caught, 5n);
+    }).pipe(Effect.runSync));
+
+  it("a reason the list does not name is written as Revert.Unknown, with its revert data", () => {
+    const reverted = new Tx.Reverted({ reason: exceeded, receipts: [] });
+    for (const schema of [Tx.Reverted, Tx.Reverted.schema([EnforcedPause])]) {
+      const back = acrossJson(schema, reverted) as Tx.Reverted;
+      assert.instanceOf(back, Tx.Reverted);
+      assert.instanceOf(back.reason, Revert.Unknown);
+      const unknown = back.reason as Revert.Unknown;
+      assert.strictEqual(unknown.selector, ExceededMaxDeposit.selector);
+      // the data is the revert's: it reads back as the error, with the error listed
+      assert.isTrue(Equal.equals(Err.decode([ExceededMaxDeposit], unknown.data), exceeded));
+      assert.match(back.message, /^A call reverted: Reverted with data no declared error matches/);
+    }
+    // what no Err.make class built has no revert data
+    const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });
+    const back = acrossJson(Tx.Reverted, odd) as Tx.Reverted;
+    assert.deepInclude(back.reason, { selector: "0x", data: "0x" });
+  });
+
+  it("a plain revert, the node's cause and the call cross with the revert", () => {
+    const reverted = new Tx.Reverted({
+      reason: new Revert.Panic({ code: 0x11 }),
+      call: 0,
+      receipts: [],
+      cause: RpcError.fromWire({ code: -32015, message: "out of gas" }),
+    });
+    assert.deepStrictEqual(writtenJson(Tx.Reverted, reverted), {
+      _tag: "TxReverted",
+      reason: { _tag: "RevertPanic", code: 17 },
+      call: 0,
+      receipts: [],
+      cause: {
+        _tag: "RpcError",
+        code: -32015,
+        message: "out of gas",
+        reason: { _tag: "ExecutionError" },
+      },
+    });
+    const back = acrossJson(Tx.Reverted, reverted) as Tx.Reverted;
+    assert.isTrue(Equal.equals(back, reverted));
+    assert.strictEqual(back.message, reverted.message);
+  });
+
+  it("the errors of calls are listed with Err.of", () => {
+    const calls = [deposit.at(Address.makeUnsafe(TOKEN))(1n, Address.makeUnsafe(BOB))];
+    const schema = Tx.Reverted.schema(Err.of(calls));
+    const back = acrossJson(
+      schema,
+      new Tx.Reverted({ reason: new EnforcedPause({}), receipts: [] }),
+    );
+    assert.instanceOf((back as Tx.Reverted).reason, EnforcedPause);
+  });
+
+  it("what a partial send sent is written as Tx.pendingSchema writes it", () => {
+    const sent: Tx.Transactions = {
+      _tag: "Transactions",
+      hashes: [hash],
+      nonces: [7],
+      fields: [{ nonce: 7, gas: 21000n, maxFeePerGas: 2n * 10n ** 10n }],
+      from: Address.makeUnsafe(BOB),
+      chainId: 1,
+    };
+    const partial = new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" });
+    const encoded = writtenJson(Tx.Partial, partial) as { readonly sent: unknown };
+    assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
+    assert.deepStrictEqual(Schema.encodeUnknownSync(Tx.Partial)(partial), {
+      _tag: "TxPartial",
+      sent: Schema.encodeSync(Tx.pendingSchema)(sent),
+      failedAt: 1,
+      message: "The second call was refused",
+    });
+    const back = acrossJson(Tx.Partial, partial) as Tx.Partial;
+    assert.instanceOf(back, Tx.Partial);
+    assert.isTrue(Equal.equals(back, partial));
+    // a handle is no transactions: it is not read as what went out
+    const handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from: BOB, chainId: 1 };
+    assert.isTrue(
+      Schema.decodeUnknownExit(Tx.Partial)({ ...encoded, sent: handle })._tag === "Failure",
+    );
+  });
+
+  it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {
+    const DepositFailure = Schema.Union([
+      Tx.Reverted.schema([ExceededMaxDeposit, EnforcedPause]),
+      Tx.Dropped,
+      Tx.Unsupported,
+      Tx.Partial,
+      Signer.Rejected,
+      Signer.Error,
+      AbiError.AbiError,
+      Transport.Error,
+      Transport.UnknownChain,
+    ]);
+    const failures = [
+      new Tx.Reverted({ reason: exceeded, receipts: [] }),
+      new Tx.Dropped({ receipts: [] }),
+      new Signer.Rejected({ message: "No" }),
+      RpcError.fromWire({ code: -32005, message: "Too many requests" }),
+    ];
+    for (const failure of failures) {
+      const back = acrossJson(DepositFailure, failure);
+      assert.instanceOf(back, failure.constructor as new (...args: Array<any>) => unknown);
+      assert.isTrue(Equal.equals(back, failure));
+    }
   });
 });

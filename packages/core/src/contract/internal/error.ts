@@ -1,7 +1,9 @@
 /** What a custom error holds of its definition, and revert data read as one. */
 import { Predicate, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import { encodeParameters } from "../../abi/codec/parameters.ts";
+import * as Hex from "../../primitives/Hex.ts";
+import * as Revert from "../Revert.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
 
@@ -44,4 +46,19 @@ export const decode = (
     });
   }
   return plain(selector, body) ?? unknown(data);
+};
+
+/**
+ * A custom error as the revert data it is decoded from: its selector, then its fields. What
+ * no `Err.make` class built has no data: it is a revert with none.
+ */
+export const asUnknown = (error: unknown): Revert.Unknown => {
+  const definition = Predicate.isObject(error) ? definitionOf(error.constructor) : undefined;
+  if (definition === undefined) return new Revert.Unknown({ selector: "0x", data: "0x" });
+  const { names, types } = definition.fields;
+  const values = names.map((name) => (error as { readonly [name: string]: unknown })[name]);
+  const body = Result.getOrUndefined(encodeParameters(types, values));
+  const data =
+    body === undefined ? definition.selector : Hex.concat(definition.selector, Hex.fromBytes(body));
+  return new Revert.Unknown({ selector: definition.selector, data });
 };

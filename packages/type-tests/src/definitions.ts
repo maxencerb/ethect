@@ -313,7 +313,14 @@ const declared = Err.of([deposited, owner, paid]);
 expectType<
   Same<
     typeof declared,
-    ReadonlyArray<new (value: any) => ExceededMaxDeposit | ExceededMaxWithdraw | NonexistentToken>
+    ReadonlyArray<Err.Declared<ExceededMaxDeposit | ExceededMaxWithdraw | NonexistentToken>>
+  >
+>();
+// each a class and its Schema: the instances, and what a Schema of them reads
+expectType<
+  Same<
+    InstanceType<(typeof declared)[number]>,
+    ExceededMaxDeposit | ExceededMaxWithdraw | NonexistentToken
   >
 >();
 // @ts-expect-error a field is missing

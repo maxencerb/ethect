@@ -147,12 +147,19 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
-`AbiError`, the three reverts, `TxDropped`, `TxUnsupported`, `SignerRejected`, `SignerError`,
-`TransportUnknownChain`, `EnsError`, `RpcError`, `TransportError` and `CodecError` are classes
-that are their own Schema. Declared in the failure of a query or of a command, each crosses a
-wire as its tag and its fields, and is read back as an instance of its class, with its message.
+Every failure in the table but the last three is a class that is its own Schema: a custom
+error, the three reverts, the four failures of a send, `SignerRejected`, `SignerError`,
+`TransportUnknownChain`, `EnsError`, `AbiError`, `RpcError`, `TransportError` and
+`CodecError`. Declared in the failure of a query or of a command, each crosses a wire as its
+tag and its fields, and is read back as an instance of its class, with its message.
 `Call.Error` and `Transport.Error` are Schemas too, of the types of the same name.
 
+- **A custom error is written by its Solidity types.** In JSON, a `uint` is a decimal string
+  and an `address` is in EIP-55, read back in any case. See
+  [`Err.make`](/reference/err/make/#as-a-schema).
+- **A `TxReverted` reads its reason with the errors you list:**
+  [`Tx.Reverted.schema(Err.of(calls))`](/reference/tx/failures/#txrevertedschema). A custom
+  error the list does not name is written as a `RevertUnknown`, with its revert data.
 - **What a node sent is written as JSON:** the `data` of an `RpcError`, the `value` of a
   `CodecError`.
 - **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,
@@ -162,7 +169,8 @@ wire as its tag and its fields, and is read back as an instance of its class, wi
   wire reads its URL with `Config.Redacted`.
 
 `InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
-input fails with, and a program that only parses ships nothing of Schema.
+input fails with, and a program that only parses ships nothing of Schema. `AnvilError` is not
+one either: it stays in the test that starts anvil.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you

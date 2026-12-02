@@ -57,6 +57,9 @@ written as its tag and its fields, and read back as an instance of its class.
 The `message` of a panic and of an unknown revert is not written: it is made from the fields,
 on either side. `new` checks nothing: with fields of their types, it never throws.
 
+In a `TxReverted`, a custom error that [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema)
+does not list is written as a `Revert.Unknown`, with the revert data it was read from.
+
 ## What is unknown
 
 A `Revert.Unknown` is not always a mystery. The data may be a custom error that the function

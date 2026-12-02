@@ -7,6 +7,7 @@ import {
   AbiError,
   Call,
   CodecError,
+  Err,
   Revert,
   RpcError,
   Signer,
@@ -16,6 +17,8 @@ import {
 } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import { Effect, Schema } from "effect";
+import { paid, write } from "./calls.js";
+import { ExceededMaxDeposit, NonexistentToken, Unauthorized } from "./definitions.js";
 
 // a failure, as a union of the classes it may be
 export const ReadFailure = Schema.Union([
@@ -63,3 +66,23 @@ export const unlessUnreachable = <A, R>(effect: Effect.Effect<A, Transport.Error
     Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed(undefined)),
     Effect.catchReason("RpcError", "LimitExceeded", (reason) => Effect.succeed(reason._tag)),
   );
+
+// a send's failure, with the errors of a contract: listed, or those of the calls
+export const DepositFailure = Schema.Union([
+  Tx.Reverted.schema([ExceededMaxDeposit, NonexistentToken, Unauthorized]),
+  Tx.Dropped,
+  Tx.Unsupported,
+  Tx.Partial,
+  Signer.Rejected,
+  Signer.Error,
+  Transport.Error,
+]);
+export const RevertedOfCalls = Tx.Reverted.schema(Err.of([write, paid]));
+export const Unlisted = Schema.Union([Tx.Reverted, Tx.Partial]);
+export const encodeDeposit = Schema.encodeUnknownSync(Schema.toCodecJson(DepositFailure));
+export const readExceeded = Schema.decodeUnknownSync(ExceededMaxDeposit);
+// functions of one's own over any errors, or any calls
+export const revertedOf = <const Errors extends ReadonlyArray<Err.Listed>>(errors: Errors) =>
+  Tx.Reverted.schema(errors);
+export const revertedOfCalls = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
+  Tx.Reverted.schema(Err.of(calls));
