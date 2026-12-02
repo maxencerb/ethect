@@ -26,7 +26,7 @@ const history = Eth.feeHistory(-1, "latest", []).pipe(
 | `method` | `string` | the wire name of the method |
 | `on` | `"params" \| "result"` | which side failed |
 | `value` | `unknown` | what failed, as it was: the params as given, or the result as it was received |
-| `cause` | `Schema.SchemaError` | the schema failure, with the path of the value that did not fit |
+| `cause` | `Error` | the schema failure, with the path of the value that did not fit: a `Schema.SchemaError` where it was made |
 | `message` | `string` | `Invalid params for eth_feeHistory: …`, built from `on`, `method` and `cause` |
 
 The message of the example above, as it prints:
@@ -50,6 +50,30 @@ const status = (id: string) =>
     ),
   );
 ```
+
+## As a Schema
+
+`CodecError.CodecError` is its own Schema. Declared in the failure of a query or of a command,
+it is written as its tag and its fields, and read back as a `CodecError.CodecError`.
+
+```json
+{
+  "_tag": "CodecError",
+  "method": "wallet_getCallsStatus",
+  "on": "result",
+  "value": { "id": "0x01" },
+  "cause": { "name": "SchemaError", "message": "Missing key\n  at [\"status\"]" }
+}
+```
+
+- **`value` is written as JSON.** A `bigint` is written as hex, an `Error` as its `name` and
+  its `message`, and a missing result as `null`. It is what the node or the wallet sent.
+- **`cause` is written as its name and its message.** Read back, it is an `Error` named
+  `SchemaError`, with the same message, and no `issue`: it is not a `Schema.SchemaError`. Its
+  type is `Error`, which holds on both sides.
+- **The message reads the same.** It is made of `on`, `method` and the message of the cause,
+  on either side.
+- **`new` checks nothing.** With fields of their types, it never throws.
 
 ## When it is raised
 

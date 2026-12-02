@@ -3,12 +3,14 @@
  * A call of a view function is also the effect of reading it, and any call
  * can be sent as a transaction.
  */
-import { type Context, type Duration, Effect, type Result } from "effect";
+import { type Context, type Duration, Effect, type Result, Schema } from "effect";
 import type * as Fn from "../contract/Fn.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { written } from "../contract/internal/text.ts";
-import type * as Revert from "../contract/Revert.ts";
-import type { AbiError } from "../errors/AbiError.ts";
+import * as Revert from "../contract/Revert.ts";
+import { AbiError } from "../errors/AbiError.ts";
+import { RpcError } from "../errors/RpcError.ts";
+import { TransportError } from "../errors/TransportError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -46,6 +48,19 @@ export interface View<out A, out E = never>
 
 /** What any read can fail with, beyond the errors its function declares. */
 export type Error = Revert.Revert | AbiError | Transport.Error;
+
+/**
+ * The Schema of {@link Error}: a revert, an `AbiError`, an `RpcError` or a `TransportError`,
+ * each written as its tag and its fields, and read back as its class.
+ */
+export const Error = Schema.Union([
+  Revert.Reason,
+  Revert.Panic,
+  Revert.Unknown,
+  AbiError,
+  RpcError,
+  TransportError,
+]);
 
 /** A call as a transaction carries it. */
 export interface Encoded {

@@ -42,6 +42,29 @@ const logged = Eth.chainId().pipe(
 );
 ```
 
+## As a Schema
+
+`RpcError.RpcError` is its own Schema. Declared in the failure of a query or of a command, it is
+written as its tag and its fields, and read back as an `RpcError.RpcError`: its `reason` is
+caught with `Effect.catchReason` on either side.
+
+| The error | Written as |
+| --- | --- |
+| a node that rate-limits | `{ "_tag": "RpcError", "code": -32005, "message": "Too many requests", "data": { "retryAfter": "0x3c" }, "reason": { "_tag": "LimitExceeded" } }` |
+| a revert with data | `{ "_tag": "RpcError", "code": 3, "message": "execution reverted", "data": "0xdeadbeef", "reason": { "_tag": "ExecutionReverted", "data": "0xdeadbeef" } }` |
+| a revert the node gave no data for | `{ "_tag": "RpcError", "code": 3, "message": "execution reverted", "reason": { "_tag": "ExecutionReverted" } }` |
+
+- **`data` is written as the JSON the node sent.** A provider in the page can give more than
+  JSON holds: a `bigint` is written as hex, and an `Error` as its `name` and its `message`.
+- **No data is no key.** A revert without data has no `data`, written or read, and reads back
+  with `reason.data` `undefined`.
+- **`message` and `data` are what the node said.** The package adds nothing to them. Over a
+  [secret URL](/reference/transport/http/#url), the message is written without it.
+- **`new` checks nothing.** With fields of their types, it never throws.
+
+[`Transport.Error`](/reference/transport/#types) is the Schema of an `RpcError` or a
+`TransportError`.
+
 ## Reasons
 
 `reason` is a tagged value: match on `reason._tag`, or let `Effect.catchReason` do it.

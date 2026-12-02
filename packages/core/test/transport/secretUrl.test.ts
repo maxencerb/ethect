@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Redacted, Schedule, Stream } from "effect";
+import { Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Transport } from "../../src/index.ts";
+import { CodecError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { assertSealed, marker, observed, written } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -163,6 +163,69 @@ describe("a secret URL stays secret, over HTTP", () => {
       assert.isTrue(
         seen.error._tag === "TransportError" && seen.error.reason._tag === "Unreachable",
       );
+    }),
+  );
+});
+
+/** A failure as an app sends it over a wire: encoded by its Schema, and written as JSON. */
+const sent = (schema: Schema.Codec<any, any>, error: unknown): string =>
+  JSON.stringify(Schema.encodeUnknownSync(schema)(error));
+
+describe("a secret URL stays secret, in a failure that crosses a wire", () => {
+  it.effect.each(Object.entries(httpFailures))("failed by %s", ([, respond]) =>
+    Effect.gen(function* () {
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(Redacted.make(httpUrl), respond),
+      );
+      const written = sent(Transport.Error, error);
+      assert.notInclude(written, marker);
+      // and the test did look: the failure is there, with its message
+      assert.include(written, `"_tag":"${error._tag}"`);
+      assert.include(written, JSON.stringify(error.message));
+    }),
+  );
+
+  it.effect("the cause of a transport failure is never written", () =>
+    Effect.gen(function* () {
+      // a plain URL: the client's error is the cause as it is, the URL and the host in it
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(httpUrl, httpFailures["nobody listening"]),
+      );
+      assert.isTrue(error._tag === "TransportError");
+      assert.include(written((error as TransportError.TransportError).cause), marker);
+      const encoded = Schema.encodeUnknownSync(Transport.Error)(error);
+      assert.isFalse("cause" in encoded);
+      // the URL is in the message, as a plain URL is, and nowhere else
+      const { message, ...rest } = encoded as { readonly message: string };
+      assert.include(message, marker);
+      assert.notInclude(JSON.stringify(rest), marker);
+
+      // a cause that holds a secret, under a message that does not
+      const planted = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The HTTP request to <redacted> failed",
+        cause: new Error(`connect ECONNREFUSED ${host}`, { cause: { apikey: marker } }),
+      });
+      assert.notInclude(sent(TransportError.TransportError, planted), marker);
+    }),
+  );
+
+  it.effect("what a codec failure keeps of its cause holds no URL", () =>
+    Effect.gen(function* () {
+      // the node answers with what is not a chain id: the call fails after the transport
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(Redacted.make(httpUrl), (body) =>
+          Effect.succeed(MockHttp.json(MockHttp.result(body, { chainId: "mainnet" }))),
+        ),
+      );
+      assert.isTrue(error._tag === "CodecError");
+      const encoded = Schema.encodeUnknownSync(CodecError.CodecError)(error) as {
+        readonly cause: object;
+      };
+      // the name and the message of the SchemaError, and no stack, no issue, no cause
+      assert.deepStrictEqual(Object.keys(encoded.cause).toSorted(), ["message", "name"]);
+      assert.notInclude(JSON.stringify(encoded), marker);
+      assert.include(JSON.stringify(encoded), "eth_chainId");
     }),
   );
 });

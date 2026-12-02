@@ -45,7 +45,7 @@ const program = Effect.gen(function* () {
 | [`Call.View<A, E>`](#what-a-call-holds) | type | A call of a view or pure function: also an `Effect`. |
 | [`Call.Encoded`](/reference/call/encode/#returns) | type | A call as a transaction carries it: `to`, `data`, `value`. |
 | [`Call.ReadOptions`](/reference/call/read/#parameters) | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`. |
-| [`Call.Error`](#what-a-read-fails-with) | type | What any read can fail with, beyond the errors its function declares. |
+| [`Call.Error`](#what-a-read-fails-with) | type, Schema | What any read can fail with, beyond the errors its function declares. |
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
 | [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
 
@@ -79,6 +79,18 @@ A call is built by [`fn.at(address)(...args)`](/reference/fn/at/), or by
 | [`Revert.Revert`](/reference/revert/) | the call reverted with something else |
 | [`AbiError`](/reference/errors/abi-error/) | the arguments could not be encoded, or the answer could not be decoded |
 | [`Transport.Error`](/reference/transport/#types) | the node answered with an error, or did not answer |
+
+All but the first are `Call.Error`. It is also a value: the Schema of that type, for the failure
+of a query that reads.
+
+```ts {5}
+import { Schema } from "effect";
+import { Call } from "@ethect/core";
+
+// a revert, an ABI error, or the node's: each is read back as its class
+const failure = Schema.decodeUnknownSync(Call.Error)({ _tag: "RevertPanic", code: 17 });
+// a Revert.Panic: "Panic 0x11: an arithmetic operation overflowed or underflowed"
+```
 
 ## Under the hood
 

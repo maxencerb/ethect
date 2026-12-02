@@ -2,7 +2,8 @@
  * A call that produced no JSON-RPC answer: the node could not be reached, the
  * connection dropped, or what came back was not JSON-RPC.
  */
-import { Data } from "effect";
+import { Schema } from "effect";
+import { AnyJson, Local } from "../internal/untyped.ts";
 
 /**
  * Why no answer came back.
@@ -20,9 +21,35 @@ export type Reason =
   | { readonly _tag: "MalformedResponse"; readonly body: unknown }
   | { readonly _tag: "Unserializable" };
 
-/** A transport failure, for `Effect.catchReason("TransportError", …)`. */
-export class TransportError extends Data.TaggedError("TransportError")<{
-  readonly reason: Reason;
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+/** A reason as it is written: the body of a malformed answer as JSON. */
+type ReasonEncoded =
+  | Exclude<Reason, { readonly _tag: "MalformedResponse" }>
+  | { readonly _tag: "MalformedResponse"; readonly body: Schema.Json };
+
+const ReasonSchema: Schema.Codec<Reason, ReasonEncoded> = Schema.Union([
+  Schema.TaggedStruct("Unreachable", {}),
+  Schema.TaggedStruct("HttpStatus", { status: Schema.Number, body: Schema.String }),
+  Schema.TaggedStruct("ConnectionLost", {}),
+  Schema.TaggedStruct("MalformedResponse", { body: AnyJson }),
+  Schema.TaggedStruct("Unserializable", {}),
+]);
+
+/**
+ * A transport failure, for `Effect.catchReason("TransportError", …)`.
+ *
+ * The class is its Schema. Its `cause` is never written: it is the HTTP client's or the
+ * socket's own error, which may hold the URL.
+ */
+export class TransportError extends Schema.TaggedError<TransportError>()("TransportError", {
+  reason: ReasonSchema,
+  message: Schema.String,
+  cause: Local,
+}) {
+  /** Checks nothing: with fields of their types, `new` never throws. */
+  constructor(
+    fields: { readonly reason: Reason; readonly message: string; readonly cause?: unknown },
+    options?: Schema.MakeOptions,
+  ) {
+    super(fields, { ...options, disableChecks: true });
+  }
+}

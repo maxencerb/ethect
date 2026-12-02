@@ -6,9 +6,18 @@
  * function, and {@link subscriptionsOver} makes `Subscriptions` from a way to
  * send calls and the items pushed.
  */
-import type { Duration, Effect, PubSub, Redacted, Schedule, Scope, Stream } from "effect";
-import type { RpcError } from "../errors/RpcError.ts";
-import type { TransportError } from "../errors/TransportError.ts";
+import {
+  type Duration,
+  type Effect,
+  type PubSub,
+  type Redacted,
+  type Schedule,
+  Schema,
+  type Scope,
+  type Stream,
+} from "effect";
+import { RpcError } from "../errors/RpcError.ts";
+import { TransportError } from "../errors/TransportError.ts";
 import type { Chains, TransportUnknownChain } from "./chains.ts";
 import type { Transport } from "./service.ts";
 
@@ -23,6 +32,12 @@ export { webSocket } from "./webSocket.ts";
 
 /** What a transport can fail with. */
 export type Error = RpcError | TransportError;
+
+/**
+ * The Schema of {@link Error}: an `RpcError` or a `TransportError`, each written as its tag
+ * and its fields, and read back as its class.
+ */
+export const Error = Schema.Union([RpcError, TransportError]);
 
 /** The `params` of a request: positional, or by name for the few methods that want an object. */
 export type Params = ReadonlyArray<unknown> | { readonly [name: string]: unknown };
