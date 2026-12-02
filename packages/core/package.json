@@ -1,6 +1,6 @@
 {
   "name": "@ethect/core",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "A viem alternative built on Effect, with a near zero-dependency state of mind: contracts, calls, transactions, events and wallets, on typed Ethereum JSON-RPC over HTTP, WebSocket, IPC and EIP-1193.",
   "homepage": "https://ethect.dev",
   "bugs": {
