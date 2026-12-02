@@ -1,4 +1,16 @@
-import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  identity,
+  Layer,
+  Option,
+  PubSub,
+  Schema,
+  Stream,
+} from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
@@ -17,23 +29,59 @@ const isSubscriptionMessage = Schema.is(
 );
 
 /**
+ * What became of a request, as a log at the Debug level: the method is the
+ * message, and the annotations say how long it took (`ms`), what was sent
+ * (`params`), and the answer as the provider gave it (`answer`), what it
+ * rejected with (`error`), or that the request was given up (`interrupted`).
+ */
+const logged =
+  (method: string, params: unknown, started: number) => (exit: Exit.Exit<unknown, unknown>) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Effect.logDebug(method).pipe(
+        Effect.annotateLogs({
+          ms: now - started,
+          params,
+          ...(Exit.isSuccess(exit)
+            ? { answer: exit.value }
+            : Option.match(Cause.findErrorOption(exit.cause), {
+                onSome: (error) => ({ error }),
+                onNone: () => ({ interrupted: true }),
+              })),
+        }),
+      ),
+    );
+
+/**
  * A transport over an EIP-1193 provider, such as an injected wallet.
  *
  * The provider correlates calls itself and rejects with the JSON-RPC error
  * object; subscription items are the `message` events it emits, where it
  * supports `eth_subscribe`. Subscriptions fail on a provider that has no
  * events to listen to.
+ *
+ * Each request is logged at the Debug level once it is answered, with its
+ * method, how long it took, its params, and the answer or the error as the
+ * provider gave them. A wallet's requests never show in the Network tab of a
+ * browser: this is where they show, with `References.MinimumLogLevel` set to
+ * `"Debug"`. At the default level, nothing is logged. A provider has no URL,
+ * and its requests carry no key: nothing secret is written.
  */
 export const eip1193 = (provider: Eip1193.Provider): Layer.Layer<Transport | Subscriptions> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
       const request: Transport["Service"]["request"] = (method, params) =>
-        Effect.tryPromise({
-          try: () => provider.request({ method, params }),
-          catch: (error) =>
-            isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
-        });
+        Effect.flatMap(Clock.currentTimeMillis, (started) =>
+          Effect.tryPromise({
+            try: () => provider.request({ method, params }),
+            catch: identity,
+          }).pipe(
+            Effect.onExit(logged(method, params, started)),
+            Effect.mapError((error) =>
+              isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
+            ),
+          ),
+        );
 
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
       const listening = yield* Effect.exit(

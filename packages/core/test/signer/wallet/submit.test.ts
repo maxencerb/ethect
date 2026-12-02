@@ -230,7 +230,10 @@ const outcome = (
     return {
       error,
       as: tagged(error),
-      cause: error._tag === "SignerError" ? error.cause?.code : undefined,
+      cause:
+        error._tag === "SignerError" && error.cause?._tag === "RpcError"
+          ? error.cause.code
+          : undefined,
     };
   }).pipe(node());
 
@@ -344,7 +347,6 @@ describe("Signer.wallet: a provider that misbehaves", () => {
     "throws instead of rejecting": () => {
       throw new Error("boom");
     },
-    "answers what is not a result": () => Promise.resolve({ not: "a chain id" }),
   };
 
   for (const [name, request] of Object.entries(cases)) {
@@ -358,4 +360,20 @@ describe("Signer.wallet: a provider that misbehaves", () => {
       }).pipe(node()),
     );
   }
+
+  it.effect("one that answers what is not a result is a SignerError that holds the answer", () =>
+    Effect.gen(function* () {
+      const answer = { not: "a chain id" };
+      const signer = yield* over(provider(() => Promise.resolve(answer)));
+      const error = yield* Effect.flip(signer.submit(submission));
+      assert.isTrue(error._tag === "SignerError" && error.reason === "Unknown");
+      assert.include(
+        error.message,
+        "The wallet answered eth_chainId in a shape that cannot be read",
+      );
+      const cause = error._tag === "SignerError" ? error.cause : undefined;
+      assert.deepInclude(cause, { _tag: "CodecError", method: "eth_chainId", value: answer });
+      assert.strictEqual((yield* Effect.flip(signer.accounts)).reason, "Unknown");
+    }).pipe(node()),
+  );
 });

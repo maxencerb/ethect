@@ -64,6 +64,37 @@ const provider = MockProvider.make([
 const chainId = Eth.chainId().pipe(Effect.provide(Transport.eip1193(provider)));
 ```
 
+### Seeing what the wallet answers
+
+A wallet's requests never show in the Network tab of a browser. Each one is logged at the
+Debug level once it is answered: set the minimum level to `"Debug"` to see them.
+
+```ts {12}
+import { Effect, References } from "effect";
+import { type Eip1193, Transport } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+declare const provider: Eip1193.Provider;
+declare const id: string;
+
+const status = Wallet.getCallsStatus(id).pipe(
+  Effect.provide(Transport.eip1193(provider)),
+  // timestamp=… level=DEBUG fiber=#1 message=wallet_getCallsStatus ms=12 params=["0x…"] answer={…}
+  Effect.provideService(References.MinimumLogLevel, "Debug"),
+);
+```
+
+| Annotation | Holds |
+| --- | --- |
+| `ms` | how long the provider took to answer |
+| `params` | the params, as they were sent |
+| `answer` | the answer, as the provider gave it, before anything reads it |
+| `error` | what the provider rejected with, instead of `answer` |
+| `interrupted` | `true` when the request was given up before an answer, such as by a timeout |
+
+The method is the message. Signers and connections built on a wallet log the same way.
+
 ## Returns
 
 `Layer<Transport | Subscriptions>`
@@ -106,6 +137,9 @@ const Injected = Transport.eip1193(provider);
   stream with its own error.
 - **A provider without events still answers calls.** When `provider.on` is missing or throws,
   calls work and every subscription fails with a `TransportError`, reason `Unreachable`.
+- **Each request is logged at the Debug level**, once answered or given up. At the default
+  level nothing is logged. A provider has no URL and its requests carry no key, so the log
+  holds nothing secret.
 - **No reconnection.** The provider owns its connection. Watch
   [`Eip1193.disconnect`](/reference/eip1193/#disconnect) and
   [`Eip1193.connect`](/reference/eip1193/#connect) to know its state.
