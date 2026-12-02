@@ -11,6 +11,9 @@ export const SITE_URL = "https://ethect.dev";
 /** The GitHub repository, as `packages/core/package.json` names it. */
 export const REPO_URL = "https://github.com/maxencerb/ethect";
 
+/** The author's website, linked from the landing page's footer. */
+export const AUTHOR_URL = "https://maxencerb.com";
+
 /** The package on npm. */
 export const PACKAGE_NAME = "@ethect/core";
 export const NPM_URL = `https://www.npmjs.com/package/${PACKAGE_NAME}`;
