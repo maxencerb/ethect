@@ -9,18 +9,43 @@ type Node = { readonly type: string; readonly start: number; readonly end: numbe
 const isNode = (value: unknown): value is Node =>
   typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 
-/** The calls evaluated when a module is loaded: those not inside a function or class body. */
-const callsAtLoad = (node: Node, calls: Array<Node> = []): Array<Node> => {
-  if (/Function|ClassBody/.test(node.type)) return calls;
-  if (node.type === "CallExpression" || node.type === "NewExpression") calls.push(node);
-  for (const child of Object.values(node).flat()) if (isNode(child)) callsAtLoad(child, calls);
-  return calls;
+/** What a module evaluates as it loads: not what is inside a function or a class body. */
+interface AtLoad {
+  /** The calls. */
+  readonly calls: Array<Node>;
+  /** The bases of the classes, `extends …`, when a base is more than a name. */
+  readonly bases: Array<Node>;
+}
+
+const atLoad = (node: Node, found: AtLoad = { calls: [], bases: [] }): AtLoad => {
+  if (/Function|ClassBody/.test(node.type)) return found;
+  if (node.type === "CallExpression" || node.type === "NewExpression") found.calls.push(node);
+  const base = /^Class(Declaration|Expression)$/.test(node.type) ? node["superClass"] : undefined;
+  if (isNode(base) && base.type !== "Identifier") found.bases.push(base);
+  for (const child of Object.values(node)) {
+    // A base is evaluated inside the function that wraps it: its calls are not made at load.
+    if (child === base) continue;
+    for (const each of [child].flat()) if (isNode(each)) atLoad(each, found);
+  }
+  return found;
 };
+
+/** A text to write into a module before the character at `at`. */
+interface Insert {
+  readonly at: number;
+  readonly text: string;
+}
 
 /**
  * Marks every call made while a module loads as pure. This package has no
  * load-time side effects: its modules only define schemas, methods and layers.
  * With the marks, a bundler drops the definitions an application does not use.
+ *
+ * A class's base is wrapped in a function that is called at once, and that call is marked:
+ * `extends (/* @__PURE__ *\/ (() => Schema.TaggedError<X>()("X", { … }))())`. Marked as it is,
+ * the call of the base would still have its arguments evaluated, and an argument such as
+ * `Schema.String` reads a property of an imported namespace, which a bundler keeps, and with it
+ * the module it comes from. Wrapped, nothing of the base is evaluated unless the class is used.
  */
 export const pureDefinitions = {
   name: "pure-definitions",
@@ -30,13 +55,20 @@ export const pureDefinitions = {
     id: string,
   ) {
     if (!id.includes("/src/")) return null;
+    const { calls, bases } = atLoad(this.parse(code, { lang: "ts" }) as Node);
     // A call of what a call returns, `make()(…)`, starts where that one does: one mark is for both.
-    const calls = callsAtLoad(this.parse(code, { lang: "ts" }) as Node);
-    const starts = [...new Set(calls.map((call) => call.start))].sort((a, b) => b - a);
-    return starts.reduce(
-      (output, start) => `${output.slice(0, start)}/* @__PURE__ */ ${output.slice(start)}`,
-      code,
-    );
+    const starts = [...new Set(calls.map((call) => call.start))];
+    const inserts: Array<Insert> = [
+      ...starts.map((at) => ({ at, text: "/* @__PURE__ */ " })),
+      ...bases.flatMap((base) => [
+        { at: base.start, text: "(/* @__PURE__ */ (() => " },
+        { at: base.end, text: ")())" },
+      ]),
+    ];
+    // From the end, so that each position is still the one the parse gave.
+    return inserts
+      .sort((a, b) => b.at - a.at)
+      .reduce((output, { at, text }) => `${output.slice(0, at)}${text}${output.slice(at)}`, code);
   },
 };
 
