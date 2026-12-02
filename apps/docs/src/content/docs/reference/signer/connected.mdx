@@ -132,13 +132,29 @@ A layer that provides the [`Signer` service](/reference/signer/#the-service). It
 What happens when a signature is for another chain than the one the wallet is on: see
 [the table above](#a-wallet-on-another-chain).
 
+### options.capabilitiesRequestTimeout (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** `"3 seconds"`
+
+How long a plan waits for the wallet to say what it can do before it plans one step per
+call. The ask goes on, and its answer is kept for the next plan. See
+[`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiesrequesttimeout-optional).
+
+```ts {3}
+import { Signer } from "@ethect/core";
+
+const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
+```
+
 ## Behavior
 
 - **The wallet is found at each call.** Nothing is decided when the layer is built: each
   signature goes to the wallet that is connected when it is asked.
 - **One signer per connection.** The signer of a wallet is built the first time something is
   signed with it, and kept for as long as that wallet is connected. Its capabilities are
-  remembered for that long.
+  remembered for that long, and an ask for them that nobody waits for any more runs on until
+  the wallet is disconnected.
 - **It goes with the wallet.** When the user disconnects or connects another wallet, the
   signer of the wallet before is dropped, and nothing listens to that wallet any more.
 - **`accounts` asks no wallet.** They are the accounts of the state, the active one first. A

@@ -108,6 +108,11 @@ const needsItsChain = Signer.capabilities();
 A signer that signs here answers `{ atomic: "unsupported", unattended: true, all: {} }`, on
 every chain.
 
+A wallet is asked once per account and chain, and its answer kept until it changes account.
+One that does not answer within `capabilitiesRequestTimeout`, 3 seconds by default, has no
+capability that time: `{ atomic: "unsupported", unattended: false, all: {} }`. Its answer is
+kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiesrequesttimeout-optional).
+
 ### Parameters
 
 | Parameter | Type | Description |
@@ -121,7 +126,7 @@ every chain.
 | --- | --- | --- | --- |
 | `Signer.Error` | `"Unauthorized"` | `address`, `capabilities` | the signer holds no account, or not the one asked for |
 | `Signer.Error` | `"Disconnected"` | all three | a wallet could not be asked. For `capabilities` with no `chainId`: the transport did not answer when asked its chain |
-| `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error. For `capabilities` with no `chainId`: the node did, and `cause` holds its `RpcError` |
+| `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error. For `capabilities`, a wallet's error other than 4100, 4900 and 4901 is no capability, and not a failure. With no `chainId`: the node did, and `cause` holds its `RpcError` |
 
 ## Under the hood
 

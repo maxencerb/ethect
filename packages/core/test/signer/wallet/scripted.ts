@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer } from "effect";
 import { type Address, type Eip1193, type Hex, Signer, Transport } from "../../../src/index.ts";
 import { MockProvider } from "../../../src/testing.ts";
 
@@ -79,10 +79,7 @@ export const paramsOf = (
   provider.requests.filter((request) => request.method === method).map(({ params }) => params);
 
 /** The signer over a provider, built once and kept for as long as the scope around it. */
-export const over = (
-  provider: Eip1193.Provider,
-  options?: { readonly onWrongChain?: "switch" | "fail" },
-) =>
+export const over = (provider: Eip1193.Provider, options?: Parameters<typeof Signer.wallet>[1]) =>
   Effect.map(Layer.build(Signer.wallet(provider, options)), (context) =>
     Context.get(context, Signer.Signer),
   );
@@ -101,6 +98,28 @@ export const node = (chainId = 1) =>
           : Effect.die(new Error(`The node was asked ${method}, which is the wallet's to answer`)),
     }),
   );
+
+/**
+ * A wallet that answers `wallet_getCapabilities` with `answer` once the test unlocks it, as a
+ * locked one does once its password is typed. Until then, it says nothing.
+ */
+export const locked = (answer: unknown) => {
+  const unlocked = Deferred.makeUnsafe<void>();
+  const provider = wallet({
+    eth_accounts: gives([alice]),
+    wallet_getCapabilities: () => Effect.as(Deferred.await(unlocked), answer),
+  });
+  return { provider, unlock: Deferred.succeed(unlocked, undefined) };
+};
+
+/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
+export const until = (condition: () => boolean) =>
+  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+
+/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
+export const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
+  discard: true,
+});
 
 /** One call, as a signer receives it. */
 export const transfer = { to: bob, data: "0x" as Hex.Hex, value: 1n };
