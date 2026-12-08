@@ -8,15 +8,16 @@ import { Phase, Request, Requests } from '~/components/docs';
 A recipient field that takes `vitalik.eth` or `0xd8dA…6045`, and gives the address to send
 to.
 
-```ts title="recipient.ts" {7-10,19,24}
+```ts title="recipient.ts" {8-11,20,25}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // ENS lives on mainnet, whatever chain your app is on: the names get a node of their own.
 export const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer), // for names kept outside mainnet
 );
 
@@ -62,15 +63,16 @@ const outcome = await recipient("vitalik.eth").pipe(Effect.provide(Names), Effec
 ENS lives on mainnet. An app that reads Base still asks mainnet for a name, so the layer
 takes its own transport and keeps it.
 
-```ts title="app.ts" {8,23-24}
+```ts title="app.ts" {9,24-25}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 import { Names } from "./recipient";
 
-const App = Layer.merge(Transport.http("https://mainnet.base.org"), Names).pipe(
+const App = Layer.merge(Transport.layer(base), Names).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -142,10 +144,11 @@ A gateway is a server the owner of a name chose. It can answer with a redirect t
 an address of your own network included. A server that resolves names someone else typed
 gives the names a client that follows no redirect.
 
-```ts {6-8,12}
+```ts {7-9,13}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const NoRedirect = FetchHttpClient.layer.pipe(
@@ -153,7 +156,7 @@ const NoRedirect = FetchHttpClient.layer.pipe(
 );
 
 export const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(NoRedirect),
 );
 ```

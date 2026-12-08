@@ -10,16 +10,17 @@ nonce they carry.
 
 ## Usage
 
-```ts {18-19}
+```ts {19-20}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -165,7 +166,7 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 For a signer that signs here. Each line is skipped when `transaction` sets what it is for.
 
 <Requests>
-  <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+  <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method="eth_estimateGas(call)">the gas</Request>

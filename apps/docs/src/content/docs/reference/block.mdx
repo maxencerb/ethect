@@ -10,12 +10,13 @@ when the transport can push, and polled otherwise: the line you write is the sam
 is the one of `@ethect/core`: the shape of a block on the wire is
 [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
 
-```ts {10-12}
+```ts {11-13}
 import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Block, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
+const Http = Transport.layer(anvil).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -119,8 +120,10 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and
   answer it with an error. The stream then asks at every interval, as over HTTP.
 - **A poller knows the pace of the chain from its first pause.** Under the `"auto"`
-  [interval](#interval), it reads the parent of the first block once, after giving that
-  block: on a chain of 2 s blocks, the next block is asked for after one second, not four.
+  [interval](#interval), a transport [given for a chain](/reference/transport/layer/#what-the-chain-sets)
+  starts at half the `blockTime` the chain says. A transport with no chain, or a chain that
+  says none, reads the parent of the first block once, after giving that block. Either way,
+  on a chain of 2 s blocks, the next block is asked for after one second, not four.
 - **The last 256 blocks are remembered, and that is as far as the stream goes.** A reorg is
   walked back that far, and a head is walked up to when it is that far ahead. Past that,
   either way, the stream starts over: it gives a block whose parent it never gave. See
@@ -155,7 +158,7 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
   </Phase>
   <Phase when="it does not, or the node refuses `eth_subscribe`">
     <Request to="node" method='eth_getBlockByNumber("latest", false)' repeat="then at every interval">at once</Request>
-    <Request to="node" method="eth_getBlockByHash(parentHash, false)">under the `"auto"` interval, once, after the first block is given: its parent, so that the pace is known from the first pause</Request>
+    <Request to="node" method="eth_getBlockByHash(parentHash, false)">under the `"auto"` interval, once, after the first block is given: its parent, so that the pace is known from the first pause. Not asked when the chain of the transport says its `blockTime`</Request>
   </Phase>
   <Phase when="the head is more than one block ahead, and 256 at most">
     <Request to="node" method="eth_getBlockByNumber(n, false)">the blocks in between, 16 at a time, together</Request>
@@ -214,7 +217,7 @@ stream of a transport starts, and has no effect on a transport that pushes.
 
 | Value | The node is asked |
 | --- | --- |
-| `"auto"` | every half of the time between the last two blocks, and never more often than every 250 ms or less often than every 4 s. The parent of the first block is read once when the poller starts, so this holds from the first pause: every second on a chain of 2 s blocks, every 4 s on Ethereum. A node that cannot give that parent is asked every 4 s until a second block is polled. |
+| `"auto"` | every half of the time between the last two blocks, and never more often than every 250 ms or less often than every 4 s. It holds from the first pause: every second on a chain of 2 s blocks, every 4 s on Ethereum. Before two blocks were polled, the time between blocks is the `blockTime` of the [chain](/reference/chain/) the transport was given for. Without one, the parent of the first block is read once when the poller starts. A node that cannot give that parent is asked every 4 s until a second block is polled. |
 | a `Duration` input, such as `"1 second"` | that often |
 
 ```ts {7}

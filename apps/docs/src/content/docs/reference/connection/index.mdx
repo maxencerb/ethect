@@ -101,14 +101,14 @@ program uses for a request that is the wallet's alone, such as
 
 ```ts {7,9}
 import { Effect } from "effect";
-import { type Address, Connection, Transport } from "@ethect/core";
+import { type Address, Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 const watch = (address: Address.Address) =>
   Effect.gen(function* () {
     const { provider } = yield* Connection.session;
     const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
-    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Transport.eip1193(provider)));
+    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Eip1193.layer(provider)));
   });
 ```
 

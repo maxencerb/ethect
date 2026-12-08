@@ -7,11 +7,12 @@ A local anvil node as a scoped resource. It starts when its layer is built, on a
 own, and is stopped with its files removed when the scope closes or the process that started
 it dies.
 
-```ts {9,12-14}
+```ts {10,13-17}
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 
@@ -20,7 +21,9 @@ const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 
 // An HTTP transport that reaches it, wherever it listens.
 const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)),
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const chainId = await Eth.chainId().pipe(
@@ -92,20 +95,25 @@ const twoChains = Effect.gen(function* () {
 
 One layer per transport, each reaching the node in context:
 
-```ts {8-10,12-14}
+```ts {9-13,15-19}
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { AnvilNode } from "@ethect/core/testing";
 
 const WebSocket = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) => Transport.webSocket(node.wsUrl)),
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.webSocket(node.wsUrl))),
+  ),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const Ipc = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.ipc().pipe(Layer.provide(NodeSocket.layerNet({ path: node.ipcPath }))),
+    Transport.layer(anvil.pipe(Transport.ipc())).pipe(
+      Layer.provide(NodeSocket.layerNet({ path: node.ipcPath })),
+    ),
   ),
 );
 ```

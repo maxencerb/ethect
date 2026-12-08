@@ -10,10 +10,11 @@ The ERC-20 token, built in: the functions and the events of
 [contract](/reference/contract/): at an address it gives its functions, and each one builds
 [calls](/reference/call/).
 
-```ts {8,13-17,19,20}
+```ts {9,14-18,20,21}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -39,7 +40,7 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

@@ -165,10 +165,12 @@ The address of the contract.
 A contract carries no chain: `at` takes an address, and nothing else. A call is read or sent
 on the node the program is given.
 
-- **Under [`Transport.on(chainId)`](/reference/transport/chains/)** the node is on that chain.
-  It was asked once, and one that is on another chain fails with `TransportUnknownChain`.
-- **With one `Transport`** nothing checks which chain the node is on. A program that must be
-  on one chain checks it first, and fails with an error of its own:
+- **A transport given for a chain is on that chain.** With
+  [`Transport.layer(chain)`](/reference/transport/layer/), or under
+  [`Transport.on(chain)`](/reference/transport/chains/), the node was asked once, and one that
+  is on another chain fails with `TransportUnknownChain`.
+- **Nothing says that this chain is the one of the contract.** A program that must be on one
+  chain checks it first, and fails with an error of its own:
 
 ```ts {8-11,15}
 import { Data, Effect } from "effect";
@@ -188,9 +190,10 @@ const vault = Vault.at(Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92
 const assets = onlyOn(1).pipe(Effect.andThen(vault.totalAssets()));
 ```
 
-[`Call.chainId`](/reference/call/state/) asks the node once, `eth_chainId`, and keeps the
-answer. Under `Transport.on` it asks nothing. [Several chains](/guides/multi-chain/#say-the-chain)
-has the same lines in an app on two chains.
+[`Call.chainId`](/reference/call/state/) asks nothing of a transport given for a chain. Any
+other, as the one of a wallet, is asked once, `eth_chainId`, and the answer is kept.
+[Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
+chains.
 
 ## extend
 

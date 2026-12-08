@@ -7,14 +7,15 @@ Returns the chain id of the network the node is on, as a `number`.
 
 ## Usage
 
-```ts {6}
+```ts {7}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const chainId = await Eth.chainId().pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -48,14 +49,14 @@ wallet is on.
 
 ```ts {8}
 import { Effect } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const chainId = await Eth.chainId().pipe(
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
   Effect.runPromise,
 );
 ```

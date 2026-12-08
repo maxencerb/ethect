@@ -10,17 +10,18 @@ written anywhere.
 
 ## Usage
 
-```ts title="script.ts" {9-10,17-18}
+```ts title="script.ts" {10-11,18-19}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // The key is read from the environment as a secret, and given as it is.
 const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -59,26 +60,21 @@ The signer signs for the chain of the transport it is called with. One key works
 chain of [`Transport.chains`](/reference/transport/chains/), each with a nonce counter of its
 own.
 
-```ts {17,19}
+```ts {12,14}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 
 const App = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Layer.merge(
-      Signer.privateKey(key),
-      Transport.chains({
-        1: Transport.http("https://ethereum-rpc.publicnode.com"),
-        8453: Transport.http("https://mainnet.base.org"),
-      }),
-    ),
+    Layer.merge(Signer.privateKey(key), Transport.chains([mainnet, base])),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const onMainnet = Signer.capabilities().pipe(Transport.on(1));
+const onMainnet = Signer.capabilities().pipe(Transport.on(mainnet));
 // A transaction signed under this is a transaction of Base.
-const onBase = Signer.capabilities().pipe(Transport.on(8453));
+const onBase = Signer.capabilities().pipe(Transport.on(base));
 ```
 
 ### More transactions at once
@@ -165,7 +161,7 @@ Signing happens in the process. Everything else is asked of the `Transport` in c
 
 <Requests>
   <Phase when="`submit({ calls, from, chainId, transaction })`">
-    <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
     <Case when="the fees, unless set: one estimate for all the calls">
       <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>

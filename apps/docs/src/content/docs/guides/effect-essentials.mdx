@@ -9,10 +9,11 @@ ethect is built on [Effect](https://effect.website). You need five ideas from it
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
 
-```ts title="pay.ts" {8-9,11-13,16-17,20,29-30}
+```ts title="pay.ts" {9-10,12-14,17-18,21,30-31}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -34,7 +35,7 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -115,10 +116,11 @@ The third type parameter is what a program needs: a `Transport` to read, and a `
 well to send. Neither is an argument. `Effect.provide` gives them once, where the program
 runs.
 
-```ts {8-9,12-14,18}
+```ts {9-10,13-15,19}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -127,7 +129,7 @@ const read = token.balanceOf(TO); // Effect<bigint, …, Transport>
 const send = Tx.send(token.transfer(TO, 1n)); // Effect<Receipt, …, Signer | Transport>
 
 // A layer builds a service. This one builds the `Transport`, and is given the `fetch` it uses.
-const Node = Transport.http("https://ethereum-rpc.publicnode.com").pipe(
+const Node = Transport.layer(mainnet).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 

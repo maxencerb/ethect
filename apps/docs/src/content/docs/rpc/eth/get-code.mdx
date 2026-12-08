@@ -7,10 +7,11 @@ Returns the code of a contract as hex, or `0x` for an account without code.
 
 ## Usage
 
-```ts {10}
+```ts {11}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
@@ -21,7 +22,7 @@ const program = Effect.gen(function* () {
 });
 
 const code = await program.pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

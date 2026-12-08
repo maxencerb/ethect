@@ -12,7 +12,7 @@ you already hold, and each wallet method as a function.
 
 ```ts title="sign-in.ts"
 import { Effect } from "effect";
-import { type Eip1193, Hex, Transport } from "@ethect/core";
+import { Eip1193, Hex } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
@@ -45,11 +45,11 @@ const signIn = Effect.gen(function* () {
 }).pipe(
   // the user closed a prompt: that is an answer, not a failure of the program
   Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(undefined)),
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
 );
 ```
 
-[`Transport.eip1193`](/reference/transport/eip1193/) turns the provider into a transport, and
+[`Eip1193.layer`](/reference/eip1193/#layer) turns the provider into a transport, and
 every function of [`Wallet`](/rpc/wallet/) and [`Eth`](/rpc/eth/) then goes to the wallet.
 Nothing is kept between two calls: no state, no listener, no account.
 
@@ -97,14 +97,14 @@ provider of the connected wallet, and uses it for the last row.
 
 ```ts {7,9}
 import { Effect } from "effect";
-import { type Address, Connection, Transport } from "@ethect/core";
+import { type Address, Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 const watch = (address: Address.Address) =>
   Effect.gen(function* () {
     const { provider } = yield* Connection.session;
     const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
-    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Transport.eip1193(provider)));
+    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Eip1193.layer(provider)));
   });
 ```
 
@@ -165,14 +165,14 @@ Debug level, with its params and the raw answer:
 
 ```ts {11}
 import { Effect, References } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const accounts = Wallet.requestAccounts().pipe(
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
   // message=eth_requestAccounts ms=840 params=[] answer=["0x…"]
   Effect.provideService(References.MinimumLogLevel, "Debug"),
 );

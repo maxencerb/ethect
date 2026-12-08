@@ -9,7 +9,7 @@ Asks the wallet to send a batch of calls, and returns the id of the batch (EIP-5
 
 ```ts {12-23}
 import { Effect } from "effect";
-import { Address, type Eip1193, Transport } from "@ethect/core";
+import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
@@ -33,12 +33,12 @@ const program = Wallet.sendCalls({
 });
 
 const { id } = await program.pipe(
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
   Effect.runPromise,
 );
 ```
 
-A wallet method runs over [`Transport.eip1193`](/reference/transport/eip1193/). The examples
+A wallet method runs over [`Eip1193.layer`](/reference/eip1193/#layer). The examples
 below leave the transport out.
 
 ### Follow the batch

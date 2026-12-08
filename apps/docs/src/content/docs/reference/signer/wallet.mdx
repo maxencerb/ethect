@@ -10,17 +10,18 @@ and several calls are one EIP-5792 batch.
 
 ## Usage
 
-```ts {9-12}
+```ts {10-13}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Eip1193, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 // The wallet's provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const Dapp = Layer.merge(
-  Transport.http("https://ethereum-rpc.publicnode.com"), // reads go to your node
+  Transport.layer(mainnet), // reads go to your node
   Signer.wallet(provider), // signatures go to the wallet
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

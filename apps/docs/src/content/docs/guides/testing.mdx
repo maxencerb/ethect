@@ -8,12 +8,13 @@ import { Request, Requests } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {10-14,25,34}
+```ts title="pay.test.ts" {11-15,30,39}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
@@ -26,7 +27,11 @@ const pay = (to: Address.Address) =>
 
 // A fresh anvil, and an HTTP transport that reaches it wherever it listens.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)));
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
+);
 const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })("a payment", (it) => {
@@ -119,17 +124,22 @@ asked. For what a wallet over a node does not cover:
 with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
 wallet answers as Ambire does, read in its source.
 
-```ts title="split.test.ts" collapse={1-11} {27,40-41,43}
+```ts title="split.test.ts" collapse={1-12} {32,45-46,48}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)));
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
+);
 const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
 
 // What the button does: plan, then a signature and a wait for each step.

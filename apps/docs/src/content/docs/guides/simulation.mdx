@@ -9,10 +9,11 @@ Show what a transaction would do before anyone signs it. Here: the shares a depo
 give, with the approval it needs run first.
 
 <Files>
-```ts title="preview.ts" {10-12}
+```ts title="preview.ts" {11-13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { depositCalls } from "./vault";
 
 /** The shares a deposit would give, approval included. Nothing is signed, nothing is sent. */
@@ -31,7 +32,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // 100 USDC
 const { shares } = await preview(USDC, VAULT, USER, 100_000_000n).pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

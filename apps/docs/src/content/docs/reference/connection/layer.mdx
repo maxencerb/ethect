@@ -11,16 +11,17 @@ until you connect.
 
 ## Usage
 
-```ts {7}
+```ts {8}
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // The layers of an app, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
   Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
-  Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")), // 1. the node it reads from
+  Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -29,7 +30,7 @@ const runtime = ManagedRuntime.make(App);
 ```
 
 An app on several chains gives
-[`Transport.chains`](/reference/transport/chains/) in place of `Transport.http`. Nothing else
+[`Transport.chains`](/reference/transport/chains/) in place of `Transport.layer`. Nothing else
 changes.
 
 ### What storage held
@@ -63,17 +64,18 @@ See [`Connection.toCookie`](/reference/connection/cookie/) for the cookie,
 
 The same layers with no wallet. The state of the cookie is the state, and nothing can sign.
 
-```ts {8-9}
+```ts {9-10}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // `cookies` is the `Cookie` header of the request, or `null` when it has none.
 const Server = (cookies: string | null) =>
   Signer.connected().pipe(
     Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
     Layer.provideMerge(Wallets.of([])),
-    Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")),
+    Layer.provideMerge(Transport.layer(mainnet)),
     Layer.provide(FetchHttpClient.layer),
   );
 ```

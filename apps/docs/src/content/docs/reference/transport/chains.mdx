@@ -1,6 +1,6 @@
 ---
 title: Transport.chains
-description: Every chain of an app, each with its node. Transport.on says which chain a part of a program is on.
+description: Every chain of an app, as a list, each with its node. Transport.on says which chain a part of a program is on.
 ---
 
 import { Case, Phase, Request, Requests } from '~/components/docs';
@@ -11,44 +11,50 @@ context.
 
 ## Usage
 
-```ts {7-10,13-14}
+```ts {8-11,14-15}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-// One node per chain the program reads. The key is the chain id.
-const Chains = Transport.chains({
-  1: Transport.http("https://ethereum-rpc.publicnode.com"),
-  8453: Transport.http("https://mainnet.base.org"),
-}).pipe(Layer.provide(FetchHttpClient.layer));
+// Every chain the program reads: mainnet at this URL, and Base at its public one.
+const Chains = Transport.chains([
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+  base,
+]).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
-  const mainnet = yield* Eth.blockNumber().pipe(Transport.on(1));
-  const base = yield* Eth.blockNumber().pipe(Transport.on(8453));
-  return { mainnet, base };
+  const onMainnet = yield* Eth.blockNumber().pipe(Transport.on(mainnet));
+  const onBase = yield* Eth.blockNumber().pipe(Transport.on(base));
+  return { onMainnet, onBase };
 });
 
 const heights = await program.pipe(Effect.provide(Chains), Effect.runPromise);
 ```
 
-An app on one chain provides one transport, and needs none of this. An app on several
-provides `Transport.chains`, and each part of the program says which chain it is on.
+An app on one chain provides [`Transport.layer`](/reference/transport/layer/), and needs none
+of this. An app on several provides `Transport.chains`, and each part of the program says
+which chain it is on.
+
+The chains come from [`@ethect/core/chains`](/reference/chains/), or from
+[`Chain.make`](/reference/chain/) for one that is not there.
 
 ### A program that does not say its chain does not compile
 
 `Transport.chains` provides `Transport.Chains`, and no `Transport`. A call that is on no chain
 still needs its transport, so it cannot run.
 
-```ts {11,14-15}
+```ts {12,15-16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Chains = Transport.chains({
-  1: Transport.http("https://ethereum-rpc.publicnode.com"),
-}).pipe(Layer.provide(FetchHttpClient.layer));
+const Chains = Transport.chains([mainnet, base]).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // Effect<bigint, …, Transport>: the chains were provided, and they are no transport
 const height = Eth.blockNumber().pipe(Effect.provide(Chains));
@@ -60,8 +66,9 @@ Effect.runPromise(height);
 
 ### A chain known only when the program runs
 
-`Transport.on` takes a number, so the chain can come from a wallet, a route or a form. A
-chain the app has no node for fails with [`TransportUnknownChain`](#unknownchain).
+`Transport.on` also takes the id of a chain, so the chain can come from a wallet, a route or
+a form. A chain the app has no node for fails with
+[`TransportUnknownChain`](#unknownchain).
 
 ```ts {7-10}
 import { Effect } from "effect";
@@ -82,21 +89,42 @@ const heightOf = (chainId: number) =>
 Read it from the environment as a secret, and give it as it is. See
 [the `url` of `Transport.http`](/reference/transport/http/#url).
 
-```ts {7,9}
+```ts {8-9}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 
 const Chains = Layer.unwrap(
   Effect.gen(function* () {
-    const mainnet = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.chains({
-      1: Transport.http(mainnet),
-      8453: Transport.http("https://mainnet.base.org"),
-    });
+    const url = yield* Config.Redacted("MAINNET_RPC_URL");
+    return Transport.chains([mainnet.pipe(Transport.http(url)), base]);
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 // Layer<Transport.Chains, ConfigError>
+```
+
+### Several nodes for a chain
+
+[`Transport.fallback`](/reference/transport/fallback/) and its siblings make one transport of
+several. They pipe into a chain like any other.
+
+```ts {9-14}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+
+const Chains = Transport.chains([
+  mainnet,
+  // your node first, and the public URL when it fails
+  base.pipe(
+    Transport.fallback([
+      Transport.http("https://base.example"),
+      Transport.http("https://mainnet.base.org"),
+    ]),
+  ),
+]).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ## Returns
@@ -104,52 +132,59 @@ const Chains = Layer.unwrap(
 `Layer<Transport.Chains, never, R>`
 
 A layer that provides `Transport.Chains`, and needs what its transports need: an `HttpClient`
-for [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
-[`Transport.webSocket`](/reference/transport/web-socket/).
+for a chain alone and for [`Transport.http`](/reference/transport/http/), a
+`WebSocketConstructor` for [`Transport.webSocket`](/reference/transport/web-socket/).
 
 ## Parameters
 
-### transports
+### chains
 
-- **Type:** `Record<number, Layer<Transport, never, R>>`
+- **Type:** `ReadonlyArray<Chain.Chain | Transport.Connected<R, Provided>>`
 
-The transport of each chain, by chain id. Any transport fits, one of your own included. A
-transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
+The chains, each as it is or piped into a transport.
+
+| Entry | Its node |
+| --- | --- |
+| `base` | asked over HTTP, at the first URL of `rpc.http`. A public URL is rate limited: it is for trying something |
+| `base.pipe(Transport.http(url))` | the one at `url`. Any transport fits: a socket, several [as one](/reference/transport/fallback/), one [of your own](/reference/transport/from-layer/) |
+
+A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
 
-```ts {7-8}
+```ts {8-9,11}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 
-const Chains = Transport.chains({
-  1: Transport.webSocket("wss://ethereum-rpc.publicnode.com"),
-  8453: Transport.http("https://mainnet.base.org", { batch: {} }),
-}).pipe(
+const Chains = Transport.chains([
+  mainnet.pipe(Transport.webSocket("wss://rpc.example.com/ws")),
+  base.pipe(Transport.http("https://base.example", { batch: {} })),
+]).pipe(
   Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
 );
 ```
 
-A layer that can fail to be built is refused by the types: build such a transport first, and
-handle its failure there.
+Of two entries with the same id, the last one is the chain.
 
 ## on
 
 Says which chain a part of a program is on: the node of that chain is the `Transport` of
 everything inside.
 
-```ts {8,13}
+```ts {9,14}
 import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 // An effect: both reads go to the node of Base.
-const base = Effect.all([Eth.blockNumber(), Eth.gasPrice()], {
+const onBase = Effect.all([Eth.blockNumber(), Eth.gasPrice()], {
   concurrency: "unbounded",
-}).pipe(Transport.on(8453));
+}).pipe(Transport.on(base));
 
-// A stream: the blocks of mainnet.
+// A stream: the blocks of mainnet, said by its id.
 const blocks = Block.watch.pipe(
   Stream.map((head) => head.number),
   Transport.on(1),
@@ -174,7 +209,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `chainId` | `number` | The id of the chain. It is a key given to `Transport.chains`: another one fails with [`TransportUnknownChain`](#unknownchain). |
+| `chain` | `Chain.Chain \| number` | The chain, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
 
 ## chainId
 
@@ -182,21 +217,22 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 
 The chain id of the transport in context.
 
-```ts {6}
+```ts {7}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 
 const program = Effect.gen(function* () {
   // 8453, and the node is not asked
   const chainId = yield* Transport.chainId;
   return `on chain ${chainId}`;
-}).pipe(Transport.on(8453));
+}).pipe(Transport.on(base));
 ```
 
 | The transport | The chain id is | The node is asked |
 | --- | --- | --- |
-| one of `Transport.chains`, under `Transport.on(id)` | `id`, the key it was given under | never |
-| a transport provided alone | what the node answers `eth_chainId` | once: the answer is kept for as long as the transport lives |
+| given for a chain, by `Transport.layer` or `Transport.chains` | the `id` of that chain | never: it was checked when the transport was built |
+| provided without a chain | what the node answers `eth_chainId` | once: the answer is kept for as long as the transport lives |
 
 A failure is not kept: the next time it is read, the node is asked again.
 
@@ -219,12 +255,13 @@ in 0.1.0-alpha.0.
 
 | When | `message` |
 | --- | --- |
-| `Transport.on(10)` and no transport was given for chain 10 | `No transport was given for chain 10: Transport.chains has 1, 8453` |
+| `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has 1, 8453` |
 | the transport given for chain 1 answers `eth_chainId` with another chain | `The transport given for chain 1 is on chain 8453` |
+| a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
 
 ## Behavior
 
-- **Each transport is built the first time it is used.** A chain nobody is on opens no
+- **Each transport is built the first time its chain is used.** A chain nobody is on opens no
   connection. Built once, a transport is kept until the layer is closed, and closed with it.
 - **Built once under concurrent use.** Fifty reads that start together on a chain share the
   one transport, so calls made together can still leave [as one batch](/rpc/guides/batching/).
@@ -233,6 +270,8 @@ in 0.1.0-alpha.0.
   and on every later one, before anything is read from it.
 - **A node that cannot be asked is not refused.** When that first `eth_chainId` fails, the
   transport is used unchecked: its calls fail by themselves while the node is away.
+- **The chain sets the defaults of its transport.** Where Multicall3 is, and how often blocks
+  come: see [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
 - **What is inside sees its chain only.** Under `Transport.on`, the `Transport` and the
   `Subscriptions` are those of the chain. A chain that cannot push hides the `Subscriptions`
   of a chain around it.
@@ -245,8 +284,8 @@ in 0.1.0-alpha.0.
 
 | Error | From | When |
 | --- | --- | --- |
-| `TransportUnknownChain` | `Transport.on` | no transport was given for the chain, or its node is on another chain |
-| `RpcError`, `TransportError` | `Transport.chainId` | a transport provided alone could not say its chain |
+| `TransportUnknownChain` | `Transport.on` | the chain is not in the list, its node is on another chain, or it has nothing to reach it |
+| `RpcError`, `TransportError` | `Transport.chainId` | a transport provided without a chain could not say its chain |
 
 Building the layer does not fail: a node that is away shows when it is used.
 
@@ -255,19 +294,20 @@ Building the layer does not fail: a node that is away shows when it is used.
 Only the `Transport` of the chain is asked.
 
 <Requests>
-  <Phase when="`Transport.on(8453)`, the first time anything is on that chain">
-    <Request to="program">the layer given for 8453 is built</Request>
+  <Phase when="`Transport.on(base)`, the first time anything is on that chain">
+    <Request to="program">the transport of Base is built: the one it was piped into, or HTTP at its public URL</Request>
     <Request to="node" method="eth_chainId" />
-    <Case when="`0x2105`">kept</Case>
-    <Case when="anything else" fails="`TransportUnknownChain`" />
+    <Case when="`0x2105`">kept, with what the chain says of itself</Case>
+    <Case when="another id" fails="`TransportUnknownChain`" />
+    <Case when="no answer">the transport is used unchecked</Case>
   </Phase>
-  <Phase when="`Transport.on(8453)`, every other time">
+  <Phase when="`Transport.on(base)`, every other time">
     <Request to="program">nothing is sent</Request>
   </Phase>
-  <Phase when="`Transport.chainId` under `Transport.on(8453)`">
+  <Phase when="`Transport.chainId` under `Transport.on(base)`">
     <Request to="program">nothing is sent</Request>
   </Phase>
-  <Phase when="`Transport.chainId` on a transport provided alone">
+  <Phase when="`Transport.chainId` on a transport provided without a chain">
     <Request to="node" method="eth_chainId">the first time, then nothing</Request>
   </Phase>
 </Requests>

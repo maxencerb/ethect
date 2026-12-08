@@ -8,10 +8,11 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {6-9,16}
+```ts {7-10,17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // function balanceOf(address owner) view returns (uint256)
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
@@ -28,7 +29,7 @@ const program = Effect.gen(function* () {
 });
 
 const balance = await program.pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

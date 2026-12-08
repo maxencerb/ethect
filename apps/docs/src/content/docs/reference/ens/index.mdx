@@ -8,15 +8,16 @@ ENS names: a name to an address and back, text records and avatars. The import i
 transport of its own, to a mainnet node: ENS lives on mainnet, whatever chain your app reads.
 A lookup that finds nothing gives `Option.none`: it is not a failure.
 
-```ts {7-10}
+```ts {8-11}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // A mainnet node, for the names alone.
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
 );
 
@@ -165,10 +166,11 @@ redirect to anywhere, an address of your own network included, and whether it is
 up to the `HttpClient` you give: `FetchHttpClient` follows it. A program that resolves names
 someone else typed, on a server, gives the names a client that does not:
 
-```ts {6,7}
+```ts {7,8}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Client = FetchHttpClient.layer.pipe(
@@ -176,7 +178,7 @@ const Client = FetchHttpClient.layer.pipe(
 );
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(Client),
 );
 ```

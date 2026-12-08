@@ -43,12 +43,13 @@ export const program = (vault: Address.Address) =>
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { program } from "./deposits";
 
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
 await program(VAULT).pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -122,16 +123,17 @@ A log that is none of the events you gave is left out, and decoding cannot fail.
 **Push or poll, the same line.** Over HTTP the node is asked at the pace of its blocks. Over a
 WebSocket it pushes each event. You change the transport, and nothing in the program:
 
-```ts {7-9}
+```ts {8-10}
 import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { program } from "./deposits";
 
 // The same program, with events pushed by the node.
-const Pushed = Transport.webSocket("wss://ethereum-rpc.publicnode.com").pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const Pushed = Transport.layer(
+  mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 

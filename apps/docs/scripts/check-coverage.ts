@@ -5,16 +5,18 @@
  *
  * What is public is read from the built package, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`, `./rpc/Log`):
- *   TypeScript names the types of the module through it in a declaration it emits;
+ *   `./chains`, `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`,
+ *   `./rpc/Log`): TypeScript names the types of the module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
+ * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
  *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/rpc` under `rpc/`,
- *   `@ethect/core/testing` under `reference/testing/`;
+ *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
+ *   `reference/chains/`;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
  *   (`eth_getBalance`) in a code span or a fence;
@@ -36,6 +38,9 @@
  *   part of the site;
  * - a type an entry point exports on its own (`_`) is named, as a code span, on a page of that
  *   entry point;
+ * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) is named
+ *   the same way. Only the entry points of {@link ENTRIES_OF_VALUES} may export one: anywhere
+ *   else a value belongs to a module;
  * - a module has a path of its own when it exports types, and only then. The path is the one
  *   of its entry point followed by its name, and it opens the file of the module. It has no
  *   place of its own on the site: the pages of the module cover it. A path that opens anything
@@ -64,10 +69,14 @@ const PACKAGE = "@ethect/core";
 /** Where the modules of each entry point are documented: the slug prefix of their pages. */
 const HOME_OF_ENTRY: Record<string, string> = {
   ".": "reference/",
+  "./chains": "reference/chains/",
   "./ens": "reference/ens/",
   "./rpc": "rpc/",
   "./testing": "reference/testing/",
 };
+
+/** The entry points that export values on their own, and no module: one constant per chain. */
+const ENTRIES_OF_VALUES = new Set(["./chains"]);
 
 // --- the documentation -----------------------------------------------------
 
@@ -222,6 +231,9 @@ const resolved = (symbol: ts.Symbol) =>
 /** The types an entry point exports on its own, by entry point: `_` is the only one. */
 const typesOfEntry = new Map<string, string[]>();
 
+/** The values an entry point exports on its own, by entry point: the chains of `./chains`. */
+const valuesOfEntry = new Map<string, string[]>();
+
 /** Whether a module exports a type, itself or in a namespace it holds. */
 const exportsTypes = (module: ts.Symbol): boolean =>
   checker.getExportsOfModule(module).some((member) => {
@@ -246,7 +258,14 @@ function modulesOf(entry: Entry): Map<string, string[]> {
       continue;
     }
     if (!(target.flags & ts.SymbolFlags.Module)) {
-      throw new Error(`${entry.specifier} exports "${exported.name}", which is not a module`);
+      if (!ENTRIES_OF_VALUES.has(entry.subpath)) {
+        throw new Error(`${entry.specifier} exports "${exported.name}", which is not a module`);
+      }
+      valuesOfEntry.set(entry.subpath, [
+        ...(valuesOfEntry.get(entry.subpath) ?? []),
+        exported.name,
+      ]);
+      continue;
     }
     const members = checker.getExportsOfModule(target);
     for (const member of members) symbols.set(`${exported.name}.${member.name}`, member);
@@ -356,6 +375,7 @@ let methods = 0;
 let reExports = 0;
 let subscriptions = 0;
 let members = 0;
+let constants = 0;
 
 function checkMethod(home: string, namespace: string, name: string, wire: string) {
   const directory = `${home}${namespace.toLowerCase()}`;
@@ -444,8 +464,11 @@ const summary: string[] = [];
 for (const entry of entries) {
   const modules = modulesOf(entry);
   const values = runtime.get(entry.subpath) ?? {};
+  const own = valuesOfEntry.get(entry.subpath) ?? [];
   for (const name of Object.keys(values)) {
-    if (!modules.has(name)) fail(`${entry.specifier}: "${name}" has no declarations`);
+    if (!modules.has(name) && !own.includes(name)) {
+      fail(`${entry.specifier}: "${name}" has no declarations`);
+    }
   }
   for (const [name, exported] of modules) checkModule(entry, name, exported, values[name] ?? {});
   const home = HOME_OF_ENTRY[entry.subpath] ?? "";
@@ -453,7 +476,19 @@ for (const entry of entries) {
     const documented = pages.some((page) => under(page, home) && page.text.includes(`\`${type}\``));
     if (!documented) fail(`${entry.specifier}: the type \`${type}\` is on no page under ${home}`);
   }
-  summary.push(`${entry.specifier}: ${modules.size} modules`);
+  for (const value of own) {
+    constants++;
+    if (!(value in values)) fail(`${entry.specifier}: "${value}" is declared and not exported`);
+    const documented = pages.some(
+      (page) => under(page, home) && page.text.includes(`\`${value}\``),
+    );
+    if (!documented) fail(`${entry.specifier}: \`${value}\` is on no page under ${home}`);
+  }
+  summary.push(
+    ENTRIES_OF_VALUES.has(entry.subpath)
+      ? `${entry.specifier}: ${own.length} values`
+      : `${entry.specifier}: ${modules.size} modules`,
+  );
 }
 
 // --- the paths of single modules -------------------------------------------
@@ -507,6 +542,7 @@ console.log(
     `${moduleCount} modules, ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
+    `${constants} values of an entry point (chains)`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),
 );

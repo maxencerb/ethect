@@ -123,9 +123,9 @@ what they need. Open the nearest existing page next to yours and match it.
   fails when one is named on no page of its module. A page never documents what is planned.
 - **Imports follow the entry points.** The modules of the library, `Address`, `Hex`, `Hash`,
   `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
-  `@ethect/core/ens`. The namespaces, the wire types, `Method` and `Subscription` come from
-  `@ethect/core/rpc`. The test tools come from `@ethect/core/testing`. The gates refuse
-  anything else.
+  `@ethect/core/ens`. The chains come from `@ethect/core/chains`. The namespaces, the wire
+  types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
+  `@ethect/core/testing`. The gates refuse anything else.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
 - **A guide ends with `## Under the hood`**: what is sent, in order, as a

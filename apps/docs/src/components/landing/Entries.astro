@@ -29,11 +29,26 @@ import { entries } from './content.ts';
     .entries {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+
+    /* An odd number of tiles: the last one fills its row. */
+    .entry:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
   }
 
+  /* Five tiles as three, then two: no row has a hole. */
   @media (min-width: 64rem) {
     .entries {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .entry {
+      grid-column: span 2;
+    }
+
+    .entry:nth-child(n + 4),
+    .entry:last-child:nth-child(odd) {
+      grid-column: span 3;
     }
   }
 

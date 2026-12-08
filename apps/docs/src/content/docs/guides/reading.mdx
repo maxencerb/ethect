@@ -8,10 +8,11 @@ import { MergedReads, Phase, Request, Requests } from '~/components/docs';
 Read many values in one request, all at the same block. The example is a portfolio: the
 balances of twenty tokens, with the number of the block they are read at.
 
-```ts title="portfolio.ts" {7-10}
+```ts title="portfolio.ts" {8-11}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   Effect.gen(function* () {
@@ -32,7 +33,7 @@ const TOKENS = [
 ].map(Address.makeUnsafe);
 
 const result = await portfolio(TOKENS, USER).pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // { block: 26534066n, balances: [42191050n, 337290488n, 14372082162212001768n] }

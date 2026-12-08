@@ -28,19 +28,22 @@ import { TestWallet } from "@ethect/core/testing";
 
 A transfer, sent when the user approves and not sent when they refuse.
 
-```ts title="transfer.test.ts" {20,22,31-34}
+```ts title="transfer.test.ts" {23,25,34-37}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
+import { Eip1193, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)),
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 const Chain = Layer.provideMerge(Http, Node);
 
@@ -50,7 +53,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (i
       const [alice, bob] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({ accounts: [alice!] });
       // the app talks to the wallet, as it does to `window.ethereum`
-      const App = Transport.eip1193(wallet.provider);
+      const App = Eip1193.layer(wallet.provider);
       const hash = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(Effect.provide(App));
       assert.strictEqual((yield* Eth.getTransactionByHash(hash))?.from, alice);
     }),
@@ -66,7 +69,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (i
       const sent = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
         Effect.as(true),
         Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
-        Effect.provide(Transport.eip1193(wallet.provider)),
+        Effect.provide(Eip1193.layer(wallet.provider)),
       );
       assert.isFalse(sent);
       assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
@@ -76,7 +79,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (i
 ```
 
 The wallet is made inside the test, over the test's node. `wallet.provider` goes wherever a
-provider goes: [`Transport.eip1193`](/reference/transport/eip1193/) here. The examples below
+provider goes: [`Eip1193.layer`](/reference/eip1193/#layer) here. The examples below
 leave the node out.
 
 ### Several calls as one
@@ -86,7 +89,7 @@ one transaction: all of them, or none.
 
 ```ts {12-17,19}
 import { Effect } from "effect";
-import { type Address, type Hex, Transport } from "@ethect/core";
+import { type Address, Eip1193, type Hex } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 
@@ -95,7 +98,7 @@ const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly dat
     const [alice] = yield* Eth.accounts();
     const wallet = yield* TestWallet.make({ accounts: [alice!], atomic: "supported" });
     // the app talks to the wallet, as it does to `window.ethereum`
-    const asked = Effect.provide(Transport.eip1193(wallet.provider));
+    const asked = Effect.provide(Eip1193.layer(wallet.provider));
     const { id } = yield* Wallet.sendCalls({
       version: "2.0.0",
       chainId: 31337,
@@ -177,15 +180,15 @@ A listener only receives what is emitted after it registered. A stream of
 
 ```ts {11-12}
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 
 const sent = Effect.gen(function* () {
   const [alice] = yield* Eth.accounts();
   const wallet = yield* TestWallet.make({ accounts: [alice!] });
-  yield* Wallet.requestAccounts().pipe(Effect.provide(Transport.eip1193(wallet.provider)));
-  yield* Eth.blockNumber().pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+  yield* Wallet.requestAccounts().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
+  yield* Eth.blockNumber().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
   return yield* wallet.requests;
   // [{ method: "eth_requestAccounts", params: [] }, { method: "eth_blockNumber", params: [] }]
 });

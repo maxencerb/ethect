@@ -6,15 +6,16 @@ description: With batching on, the HTTP transport sends the calls made together 
 With `batch`, the HTTP transport sends the calls made together as one JSON-RPC batch: one
 request and one response for many calls.
 
-```ts {6,10-13}
+```ts {8,11-14}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.http("http://127.0.0.1:8545", { batch: {} }).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(
+  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: {} })),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const [chainId, block, gasPrice] = await Effect.all(
   [Eth.chainId(), Eth.blockNumber(), Eth.gasPrice()],
@@ -72,14 +73,15 @@ With batching on, a lone call is sent as an array of one.
 `window` keeps the batch open for a duration, so calls from different parts of a program can
 share it.
 
-```ts {6}
+```ts {7}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
-const Http = Transport.http("http://127.0.0.1:8545", {
-  batch: { window: "10 millis" },
-}).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = Transport.layer(
+  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { window: "10 millis" } })),
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 Every call then waits up to 10 ms before it leaves. That is the price of the wider batch.
@@ -88,15 +90,16 @@ Every call then waits up to 10 ms before it leaves. That is the price of the wid
 
 `maxSize` caps the calls in one batch, 1000 by default. More calls make more batches.
 
-```ts {13}
+```ts {14}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } }).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(
+  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } })),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // 250 calls: three requests, of 100, 100 and 50 calls
 const blocks = Effect.forEach(

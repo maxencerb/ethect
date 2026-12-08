@@ -8,10 +8,11 @@ import { IndexerPages, Phase, Request, Requests } from '~/components/docs';
 Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
 want: it starts again where it stopped.
 
-```ts title="indexer.ts" {9-10,16-19,23-25}
+```ts title="indexer.ts" {10-11,17-20,24-26}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc4626, Ev, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // The vault whose deposits are kept.
 const VAULT = Address.makeUnsafe("0x83F20F44975D03b1b09e64809B757c47f942BEeA");
@@ -36,7 +37,7 @@ const indexer = Ev.pages(Deposit, { address: VAULT, fromBlock: store.cursor, con
 );
 
 await indexer.pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

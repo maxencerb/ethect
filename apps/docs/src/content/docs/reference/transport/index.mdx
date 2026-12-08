@@ -1,25 +1,30 @@
 ---
 title: Transports (Transport)
-description: A transport carries JSON-RPC calls to a node or a wallet. Each one is a Layer that provides the Transport service, and the Subscriptions service when its connection can push.
+description: A transport carries JSON-RPC calls to a node or a wallet. It is said for a chain, and the layer of that chain provides the Transport service, and the Subscriptions service when its connection can push.
 ---
 
-A transport carries JSON-RPC calls to a node or a wallet. Each one is a `Layer` that provides
+A transport carries JSON-RPC calls to a node or a wallet. It is said for a chain:
+`base.pipe(Transport.http(url))` is Base, reached at that URL. The layer of that chain provides
 the `Transport` service, and the `Subscriptions` service when its connection can push.
 
-```ts {7}
+```ts {8-10}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
+const Base = Transport.layer(base.pipe(Transport.http("https://base.example"))).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-const chainId = await Eth.chainId().pipe(Effect.provide(Http), Effect.runPromise);
+const chainId = await Eth.chainId().pipe(Effect.provide(Base), Effect.runPromise);
 ```
 
 ## Transports
+
+Each one is the way to reach a node, for a chain to come: a chain is piped into it. Alone it
+is no layer.
 
 | Constructor | Provides | Needs from the platform | Connects to |
 | --- | --- | --- | --- |
@@ -27,9 +32,26 @@ const chainId = await Eth.chainId().pipe(Effect.provide(Http), Effect.runPromise
 | [`Transport.webSocket(url, options?)`](/reference/transport/web-socket/) | `Transport`, `Subscriptions` | a `WebSocketConstructor` | a node over WebSocket |
 | [`Transport.ipc(options?)`](/reference/transport/ipc/) | `Transport`, `Subscriptions` | a `Socket` | a node on the same machine |
 | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | `Transport`, `Subscriptions` | nothing | a wallet, through its EIP-1193 provider |
+| [`Transport.fromLayer(layer)`](/reference/transport/from-layer/) | what the layer provides | what the layer needs | a transport of your own, or the mock of a test |
+
+Several of them make one:
+
+| Constructor | A request goes to |
+| --- | --- |
+| [`Transport.fallback(members, options?)`](/reference/transport/fallback/) | the first member, and the next one when it fails |
+| [`Transport.weighted(members, options?)`](/reference/transport/fallback/#weighted) | a member drawn at random by weight, and the others when it fails |
+| [`Transport.custom(members, route)`](/reference/transport/fallback/#custom) | where your function sends it |
+| [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | (a predicate) whether a failure is the node's, so that another node may answer: the default of `fallback` and `weighted` |
 
 The [Transports guide](/guides/transports/) explains how to choose one and where the platform
 layers come from.
+
+## The layer of a chain
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain. The node is asked `eth_chainId` when the layer is built, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). A chain given without a transport is asked over HTTP at its public URL. |
+| [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app on several, as a list. See [Several chains](#several-chains). |
 
 ## Transport
 
@@ -141,14 +163,14 @@ are built on it.
 
 ## Several chains
 
-An app on one chain provides one transport. An app on several provides one per chain, and each
-part of the program says which chain it is on.
+An app on one chain provides `Transport.layer(chain)`. An app on several provides every chain
+at once, and each part of the program says which chain it is on.
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Transport.chains(transports)`](/reference/transport/chains/) | layer | Every chain of an app, each with its node, by chain id. Each transport is built the first time it is used, and kept. |
-| [`Transport.on(chainId)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on: the node of that chain is its `Transport`. |
-| [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. Under `Transport.on` it is the id given. For a transport alone, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
+| [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app, as a list, each with its node. Each transport is built the first time its chain is used, and kept. |
+| [`Transport.on(chain)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on, by the chain or by its id: the node of that chain is its `Transport`. |
+| [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. For a transport given for a chain it is the id of that chain, and the node is not asked. For a transport provided without a chain, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
 | [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
 
@@ -158,7 +180,14 @@ part of the program says which chain it is on.
 | --- | --- |
 | `Transport.Error` | what a transport can fail with: `RpcError \| TransportError`. Also a value: the Schema of that type, to declare in the failure of a query or of a command |
 | `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it, which is then [never written](/reference/transport/http/#url) |
+| `Transport.Connector` | a transport before it is told its chain: `(chain) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
+| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node |
+| `Transport.Needs`, `Transport.Provides` | what the transport of a chain needs and provides. For a chain given without a transport: an `HttpClient`, and `Transport` |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
+| `Transport.Request` | a request as a merged transport sees it: `{ method, params }` |
+| `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.custom`](/reference/transport/fallback/#custom) is given |
+| `Transport.When` | whether a failure is worth asking another member: `(error: Transport.Error) => boolean` |
+| `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `when` and `cooldown` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
 | `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) |
 | `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional) and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |
@@ -170,6 +199,9 @@ part of the program says which chain it is on.
 
 - **Plain JSON-RPC 2.0.** A request is `jsonrpc`, `id`, `method` and `params`, and nothing
   else.
+- **A transport alone is no layer.** `Transport.http(url)` does not say its chain: it does not
+  compile where a layer is wanted. Pipe a chain into it, and give the chain to
+  `Transport.layer` or `Transport.chains`.
 - **A layer is built where it is provided.** Each `Effect.provide(transport)` that reaches
   `Effect.runPromise` builds a transport of its own: a new HTTP batcher, or a new socket
   connection. Provide it once, around the whole program. See
@@ -177,8 +209,9 @@ part of the program says which chain it is on.
 - **A transport is scoped.** A socket transport closes its connection when the scope that
   built its layer closes, which is when the program it was provided to ends.
 - **No timeout.** No transport gives up on a slow call. Use `Effect.timeout` on the call.
-- **No retry.** A failed call is not sent again. Use `Effect.retry` on the calls that are safe
-  to repeat.
+- **No retry.** A failed call is not sent again to the same node. Use `Effect.retry` on the
+  calls that are safe to repeat, and [`Transport.fallback`](/reference/transport/fallback/) to
+  ask another node.
 
 [Custom transports](/guides/custom-transports/) shows how to write a layer that provides these
-services.
+services, and [`Transport.fromLayer`](/reference/transport/from-layer/) gives it to a chain.

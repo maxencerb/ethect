@@ -8,10 +8,11 @@ import { Phase, Request, Requests } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {19-23,25-28}
+```ts title="bot.ts" {23-27,29-32}
 import { Config, Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Abi, Address, Block, Fn, Signer, Transport, Tx, type _ } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // function set(uint256 next): what the bot writes at every block, and the contract it is on
 const set = Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256] });
@@ -22,7 +23,10 @@ const Bot = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("WS_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.webSocket(url));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.webSocket(url))),
+    );
   }),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
@@ -58,7 +62,7 @@ set is a request less.
 
 | A send needs | Asked of the node | Not asked when |
 | --- | --- | --- |
-| the chain | `eth_chainId`, once per node | the program is under [`Transport.on`](/reference/transport/chains/#on) |
+| the chain | `eth_chainId`, once per node | the transport was given for a chain, with [`Transport.layer`](/reference/transport/layer/) or under [`Transport.on`](/reference/transport/chains/#on) |
 | the fees | `eth_getBlockByNumber("latest")` and `eth_maxPriorityFeePerGas` | `maxFeePerGas` and `maxPriorityFeePerGas` are set |
 | the gas | `eth_estimateGas`. For several calls, one `eth_simulateV1` | `gas` is set |
 | the nonce | `eth_getTransactionCount`, once per account | the account sent before: the signer counts |
@@ -125,13 +129,16 @@ reverted.
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is
 `eth_sendRawTransaction` on your node. Replace it to send through a private relay.
 
-```ts title="relay.ts" {9-13}
+```ts title="relay.ts" {12-16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Relay = Transport.http("https://relay.example").pipe(Layer.provide(FetchHttpClient.layer));
+const Relay = Transport.layer(mainnet.pipe(Transport.http("https://relay.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 /** Signed bytes go to the relay, which is built once. Provide it beside your signer. */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(

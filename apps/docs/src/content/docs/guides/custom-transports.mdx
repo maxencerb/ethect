@@ -1,6 +1,6 @@
 ---
 title: Custom transports
-description: A transport is a Layer that provides one function, request. Wrap an existing transport to log or fall back, or write one from scratch.
+description: A transport is a Layer that provides one function, request. Write one from scratch or around another one, and give it to a chain like Transport.http.
 ---
 
 A transport is a `Layer` that provides the [`Transport`](/reference/transport/#transport)
@@ -25,6 +25,10 @@ const Canned = Layer.succeed(Transport.Transport)({
 const chainId = Eth.chainId().pipe(Effect.provide(Canned)); // 1
 ```
 
+The library has the usual ones: a [fallback](/reference/transport/fallback/) to a second node,
+requests shared between several, and each request sent where a function says. Write a
+transport for what they do not do.
+
 ## The contract
 
 `request` receives the wire name and the encoded params, and returns the `result` of the
@@ -41,81 +45,132 @@ never sees a `bigint`.
 `RpcError.fromWire` classifies the error into a [reason](/reference/errors/rpc-error/#reasons),
 so `Effect.catchReason` works over your transport as over the built-in ones.
 
+## Give it to a chain
+
+A layer provided as it is knows nothing of its chain. [`Transport.fromLayer`](/reference/transport/from-layer/)
+makes of it what `Transport.http(url)` is: a transport a chain is piped into.
+
+```ts {11}
+import { Effect, Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Eth } from "@ethect/core/rpc";
+
+declare const Canned: Layer.Layer<Transport.Transport>;
+
+const Mainnet = Transport.layer(mainnet.pipe(Transport.fromLayer(Canned)));
+// asked `eth_chainId` once, and refused if it is not on chain 1
+
+const chainId = Eth.chainId().pipe(Effect.provide(Mainnet));
+```
+
+| Provided | As it is | Through a chain |
+| --- | --- | --- |
+| which chain it is on | asked, the first time it is needed | checked once, and known from then on |
+| [what the chain sets](/reference/transport/layer/#what-the-chain-sets) | found out by asking | read from the chain |
+| in [`Transport.chains`](/reference/transport/chains/), or as a member of [`Transport.fallback`](/reference/transport/fallback/) | no | yes |
+
 ## Wrap a transport
 
-Most custom transports add something to an existing one. Take the inner `Transport` from the
-context and provide a new one.
+Most custom transports add something to an existing one. Write it as a function of that
+transport: take the layer of the node from `node(chain).transport`, and give yours back with
+`Transport.fromLayer`.
 
-```ts {6-17}
+```ts {7-22}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
-/** Logs every call of the transport it wraps. */
-const logged = <E, R>(inner: Layer.Layer<Transport.Transport, E, R>) =>
-  Layer.effect(Transport.Transport)(
-    Effect.map(Transport.Transport, (transport) => ({
-      request: (method: string, params: Transport.Params) =>
-        transport.request(method, params).pipe(
-          Effect.tap(() => Effect.log(`${method} ok`)),
-          Effect.tapError((error) => Effect.log(`${method} failed: ${error._tag}`)),
-        ),
-    })),
-  ).pipe(Layer.provide(inner));
+/** Logs every call of the transport it is given. */
+const logged =
+  <R>(node: Transport.Connector<R>): Transport.Connector<R> =>
+  (chain) =>
+    chain.pipe(
+      Transport.fromLayer(
+        Layer.effect(Transport.Transport)(
+          Effect.map(Transport.Transport, (transport) => ({
+            request: (method: string, params: Transport.Params) =>
+              transport.request(method, params).pipe(
+                Effect.tap(() => Effect.log(`${method} ok`)),
+                Effect.tapError((error) => Effect.log(`${method} failed: ${error._tag}`)),
+              ),
+          })),
+        ).pipe(Layer.provide(node(chain).transport)),
+      ),
+    );
 
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
-
-const LoggedHttp = logged(Http);
+const LoggedHttp = Transport.layer(
+  anvil.pipe(logged(Transport.http("http://127.0.0.1:8545"))),
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-`logged(Http)` is a transport like any other. The same shape adds a rate limit, a cache for
-immutable results, or metrics.
+`logged(Transport.http(url))` is a transport like any other. The same shape adds a rate
+limit, a cache for immutable results, or metrics.
+
+:::note[Wrap before the chain]
+A wrapper put around `Transport.layer(chain)`, after the chain, also works. It is another
+transport, though, and nothing was said of its chain: it asks `eth_chainId` by itself, and
+finds out where Multicall3 is by asking.
+:::
 
 ## Fall back to a second endpoint
 
-The library has no fallback transport. It is a wrapper around two.
+This one is in the library: [`Transport.fallback`](/reference/transport/fallback/).
 
-```ts {6-22}
-import { Context, Effect, Layer } from "effect";
+```ts {6-13}
+import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
-/** Sends to `primary`, and to `secondary` when `primary` gives no answer. */
-const fallback = <E1, R1, E2, R2>(
-  primary: Layer.Layer<Transport.Transport, E1, R1>,
-  secondary: Layer.Layer<Transport.Transport, E2, R2>,
-) =>
-  Layer.effect(Transport.Transport)(
-    Effect.gen(function* () {
-      const first = Context.get(yield* Layer.build(primary), Transport.Transport);
-      const second = Context.get(yield* Layer.build(secondary), Transport.Transport);
-      return {
-        request: (method: string, params: Transport.Params) =>
-          first.request(method, params).pipe(
-            Effect.catchTag("TransportError", () => second.request(method, params)),
-          ),
-      };
-    }),
-  );
+const Resilient = Transport.layer(
+  mainnet.pipe(
+    Transport.fallback([
+      Transport.http("https://rpc.example.com"),
+      Transport.http("https://rpc.example.org"),
+    ]),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
 
-const http = (url: string) =>
-  Transport.http(url).pipe(Layer.provide(FetchHttpClient.layer));
+Only a failure of the node moves on to the second one. A revert is an answer: the second node
+would say the same. The members are any transport, yours included:
+`Transport.fallback([logged(Transport.http(a)), Transport.http(b)])`.
 
-const Resilient = fallback(
-  http("https://rpc.example.com"),
-  http("https://rpc.example.org"),
+## Send each request where you say
+
+[`Transport.custom`](/reference/transport/fallback/#custom) gives your function the request
+and the members, built. It is what `fallback` is written with, so it is where a rule of your
+own goes.
+
+```ts {9-18}
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+declare const node: string;
+declare const backup: string;
+
+// Reads fall back. A call that sends goes to one node, and is never sent a second time.
+const Mainnet = mainnet.pipe(
+  Transport.custom(
+    [Transport.http(node), Transport.http(backup)],
+    (request, [mine, other]) =>
+      request.method === "eth_sendTransaction"
+        ? mine.request(request)
+        : mine
+            .request(request)
+            .pipe(Effect.catchIf(Transport.isNodeFailure, () => other.request(request))),
+  ),
 );
 ```
 
-Only a `TransportError` falls back. An `RpcError` is an answer: the second node would say the
-same.
-
 :::caution[A fallback can send twice]
-After a `TransportError` other than `Unreachable`, the first node may have executed the call.
-Falling back on `eth_sendTransaction` can then send a second transaction. Filter on `method`,
-or on the reason, if the transport carries calls that send.
+After a failure other than `Unreachable`, the first node may have executed the call.
+`eth_sendRawTransaction` carries signed bytes: the second node gets the same transaction, with
+the same hash. `eth_sendTransaction` is signed by whoever receives it, and a second node would
+make a second transaction: keep it on one member, as above.
 :::
 
 ## Serve subscriptions
@@ -204,7 +259,8 @@ const outcomeOf = (message: any): Exit.Exit<unknown, Transport.Error> =>
 ```
 
 `Eth.subscribe.newHeads()` now runs over `overChannel(channel)`, like every other
-subscription kind.
+subscription kind. `Transport.fromLayer(overChannel(channel))` gives it to a chain, as a
+transport that pushes.
 
 | You write | `subscriptionsOver` does |
 | --- | --- |
@@ -221,10 +277,11 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {6-32}
+```ts {7-33}
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
 /** `newHeads` for a transport that cannot push: polls the block number. */
 const PolledHeads = Layer.effect(Transport.Subscriptions)(
@@ -253,7 +310,7 @@ const PolledHeads = Layer.effect(Transport.Subscriptions)(
   }),
 );
 
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
+const Http = Transport.layer(anvil).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -280,7 +337,8 @@ cannot push by itself.
 
 ## Behavior
 
-- **A transport is a value.** Wrappers compose: `logged(fallback(a, b))` is a transport.
+- **A transport is a value.** Wrappers compose: `logged(Transport.fallback([a, b]))` is a
+  transport.
 - **One instance per build.** State you keep in the layer, such as a counter or a cache, lives
   as long as the layer: see [Provide it once](/guides/transports/#provide-it-once).
 - **`params` is an array or an object.** A method defined with `Method.makeByName` passes an
@@ -289,6 +347,10 @@ cannot push by itself.
 ## Next steps
 
 - [`Transport`](/reference/transport/): the two services and their types.
+- [`Transport.fromLayer`](/reference/transport/from-layer/): a layer of your own as the
+  transport of a chain.
+- [`Transport.fallback`](/reference/transport/fallback/): several transports as one, and
+  `Transport.custom` for a rule of your own.
 - [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/): the fields of a
   push connection and what the streams do when it drops.
 - [`RpcError`](/reference/errors/rpc-error/#fromwire) and

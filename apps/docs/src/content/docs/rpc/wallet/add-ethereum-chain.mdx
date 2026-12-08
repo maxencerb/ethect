@@ -9,7 +9,7 @@ Suggests a chain for the wallet to add (EIP-3085). Adding a chain does not switc
 
 ```ts {8-14}
 import { Effect } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
@@ -23,10 +23,10 @@ const add = Wallet.addEthereumChain({
   blockExplorerUrls: ["https://basescan.org"],
 });
 
-await add.pipe(Effect.provide(Transport.eip1193(provider)), Effect.runPromise);
+await add.pipe(Effect.provide(Eip1193.layer(provider)), Effect.runPromise);
 ```
 
-A wallet method runs over [`Transport.eip1193`](/reference/transport/eip1193/). The examples
+A wallet method runs over [`Eip1193.layer`](/reference/eip1193/#layer). The examples
 below leave the transport out.
 
 ### Then switch to it

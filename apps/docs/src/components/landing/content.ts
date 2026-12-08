@@ -256,6 +256,14 @@ export const entries = [
     href: "/rpc/",
   },
   {
+    path: `${PACKAGE_NAME}/chains`,
+    title: "Chains",
+    detail:
+      "Ten chains as plain data: their public URLs, their block time and where Multicall3 is. Another one is written the same way.",
+    names: "mainnet · base · optimism · anvil",
+    href: "/reference/chains/",
+  },
+  {
     path: `${PACKAGE_NAME}/ens`,
     title: "Names",
     detail:
@@ -285,7 +293,7 @@ export const status = {
   lacks: [
     { text: "A React package" },
     { text: "A WalletConnect connector" },
-    { text: "A list of chains" },
+    { text: "Every chain", note: "ten are there, another is data you write" },
     { text: "Unit helpers", note: "Effect's BigDecimal does that" },
   ],
 } as const;

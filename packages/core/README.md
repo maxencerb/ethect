@@ -42,6 +42,7 @@ Read a balance of USDC, and send half of it.
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -59,7 +60,7 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -77,6 +78,7 @@ the program needs to run. `Effect.runPromise` runs it and gives a `Promise` of i
 |                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
 |                        | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
 |                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                             |
+| `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
 | `@ethect/core/ens`     | `Ens`: names                                                                                        |
 | `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
@@ -101,7 +103,7 @@ Alpha: the versions are published under the `alpha` tag of npm, and the API can 
 from one to the next. Everything is tested against anvil, and the reads of the JSON-RPC layer
 have also been run against Geth, reth, Erigon and Nethermind.
 
-It has no React package, no WalletConnect connector, no list of chains, and no unit helpers:
+It has no React package, no WalletConnect connector, ten chains only, and no unit helpers:
 Effect's `BigDecimal` does that. "Why ethect" has the whole list.
 
 ## License

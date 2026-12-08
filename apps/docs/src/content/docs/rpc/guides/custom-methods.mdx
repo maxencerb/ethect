@@ -204,7 +204,7 @@ and the mock checks that both sides fit them.
 
 ```ts {13-15}
 import { Effect, Schema } from "effect";
-import { Address, Transport } from "@ethect/core";
+import { Address, Eip1193 } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -221,7 +221,7 @@ const provider = MockProvider.make([
 ]);
 
 const result = hasCode(Address.zero, "latest").pipe(
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
 );
 // false, and provider.requests holds the request as it was on the wire
 ```
