@@ -72,8 +72,8 @@ export const pureDefinitions = {
   },
 };
 
-/** The modules that only gather others under a name: the four entry points, and `Eth` with its `subscribe`. */
-const gathering = ["index", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
+/** The modules that only gather others under a name: the five entry points, and `Eth` with its `subscribe`. */
+const gathering = ["index", "chains", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
 
 /** What such a module is made of: comments, and re-exports of modules or of types. */
 const GATHERS = /^(export \* (as \w+ )?from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
