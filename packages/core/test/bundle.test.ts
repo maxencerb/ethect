@@ -177,6 +177,47 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(parsing, reader);
   });
 
+  it("a program ships the way of merging transports that it names, and no other", async () => {
+    // what each one is made with, as its module writes it
+    const marks = {
+      fallback: `merged("fallback"`,
+      weighted: `merged("weighted"`,
+      custom: `merged("custom"`,
+    };
+    const using = (name: string) =>
+      bundled(`import { Transport } from ${entry("index")}; console.log(Transport.${name});`);
+    const holds = (code: string) =>
+      Object.entries(marks).flatMap(([name, mark]) => (code.includes(mark) ? [name] : []));
+    const fallback = await using("fallback");
+    assert.deepStrictEqual(holds(fallback), ["fallback"]);
+    // the draw is the one of `weighted`
+    assert.notInclude(fallback, "Random");
+    const weighted = await using("weighted");
+    assert.deepStrictEqual(holds(weighted), ["weighted"]);
+    assert.include(weighted, "Random");
+    assert.deepStrictEqual(holds(await using("custom")), ["custom"]);
+    // one transport for one chain, or one for each chain: nothing is merged
+    const one = await bundled(
+      `import { Transport } from ${entry("index")};
+       import { base, mainnet } from ${entry("chains")};
+       console.log(Transport.layer(base), Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]));`,
+    );
+    assert.deepStrictEqual(holds(one), []);
+    assert.notInclude(one, "cooldown");
+  });
+
+  it("a program ships the chains it names, and no other", async () => {
+    const code = await bundled(`import { base } from ${entry("chains")}; console.log(base);`);
+    assert.include(code, "https://mainnet.base.org");
+    // nothing of Ethereum, of OP Mainnet or of a local node
+    assert.notInclude(code, "etherscan");
+    assert.notInclude(code, "optimism");
+    assert.notInclude(code, "127.0.0.1");
+    // a chain is data: it brings no transport
+    assert.notInclude(code, "eth_chainId");
+    assert.isBelow(code.length, 1500);
+  });
+
   it("a program that asks who signed ships no validator, and none of the reads", async () => {
     // the bytes ERC-6492 ends a wrapped signature with, which the validator's code holds
     const validator = "6492649264926492";

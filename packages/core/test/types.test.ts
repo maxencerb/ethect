@@ -1,7 +1,8 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Effect, type Layer, Redacted, Schema, type Stream } from "effect";
+import { Effect, Layer, Redacted, Schema, type Stream } from "effect";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
+import { base, mainnet } from "../src/chains.ts";
 import {
   Abi,
   Address,
@@ -107,19 +108,99 @@ describe("types", () => {
     >();
   });
 
-  it("each transport provides what it can do and asks for its platform piece", () => {
+  it("each transport says what it can do and asks for its platform piece", () => {
+    type Pushing = Transport.Transport | Transport.Subscriptions;
     expectTypeOf(Transport.http("http://localhost:8545")).toEqualTypeOf<
-      Layer.Layer<Transport.Transport, never, HttpClient.HttpClient>
+      Transport.Connector<HttpClient.HttpClient>
     >();
     expectTypeOf(Transport.webSocket("ws://localhost:8545")).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Transport.Subscriptions, never, Socket.WebSocketConstructor>
+      Transport.Connector<Socket.WebSocketConstructor, Pushing>
     >();
-    expectTypeOf(Transport.ipc()).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Transport.Subscriptions, never, Socket.Socket>
+    expectTypeOf(Transport.ipc()).toEqualTypeOf<Transport.Connector<Socket.Socket, Pushing>>();
+    // given a chain, it is the layer of that chain
+    expectTypeOf(
+      Transport.layer(mainnet.pipe(Transport.http("http://localhost:8545"))),
+    ).toEqualTypeOf<
+      Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>
+    >();
+    expectTypeOf(
+      Transport.layer(mainnet.pipe(Transport.webSocket("ws://localhost:8545"))),
+    ).toEqualTypeOf<Layer.Layer<Pushing, Transport.UnknownChain, Socket.WebSocketConstructor>>();
+    expectTypeOf(Transport.layer(mainnet.pipe(Transport.ipc()))).toEqualTypeOf<
+      Layer.Layer<Pushing, Transport.UnknownChain, Socket.Socket>
     >();
     expectTypeOf(Transport.subscriptionsOver).returns.toEqualTypeOf<
       Transport.Subscriptions["Service"]
     >();
+  });
+
+  it("several transports as one need what their members need, and push when one of them does", () => {
+    type Pushing = Transport.Transport | Transport.Subscriptions;
+    const http = Transport.http("http://localhost:8545");
+    const webSocket = Transport.webSocket("ws://localhost:8545");
+    const ipc = Transport.ipc();
+
+    expectTypeOf(Transport.fallback([http, http])).toEqualTypeOf<
+      Transport.Connector<HttpClient.HttpClient>
+    >();
+    expectTypeOf(Transport.fallback([http, webSocket], { cooldown: "5 seconds" })).toEqualTypeOf<
+      Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor, Pushing>
+    >();
+    expectTypeOf(
+      Transport.weighted([
+        [http, 3],
+        [ipc, 1],
+      ]),
+    ).toEqualTypeOf<Transport.Connector<HttpClient.HttpClient | Socket.Socket, Pushing>>();
+    const routed = Transport.custom([http, webSocket, ipc], (request, members) => {
+      expectTypeOf(request).toEqualTypeOf<Transport.Request>();
+      // one member for each transport of the list, in its order
+      expectTypeOf(members).toEqualTypeOf<
+        readonly [Transport.Member, Transport.Member, Transport.Member]
+      >();
+      return members[0].request(request);
+    });
+    expectTypeOf(routed).toEqualTypeOf<
+      Transport.Connector<
+        HttpClient.HttpClient | Socket.WebSocketConstructor | Socket.Socket,
+        Pushing
+      >
+    >();
+    // one is a member of another, and the whole is given a chain like any transport
+    const nested = Transport.fallback([routed, Transport.fallback([http, http])]);
+    expectTypeOf(Transport.layer(base.pipe(nested))).toEqualTypeOf<
+      Layer.Layer<
+        Pushing,
+        Transport.UnknownChain,
+        HttpClient.HttpClient | Socket.WebSocketConstructor | Socket.Socket
+      >
+    >();
+
+    expectTypeOf<Transport.Member>().toEqualTypeOf<{
+      readonly index: number;
+      readonly name: string;
+      readonly request: (request: Transport.Request) => Effect.Effect<unknown, Transport.Error>;
+    }>();
+    expectTypeOf<Transport.Request>().toEqualTypeOf<{
+      readonly method: string;
+      // as a request has them: a list, or named
+      readonly params: ReadonlyArray<unknown> | { readonly [name: string]: unknown };
+    }>();
+    expectTypeOf(Transport.isNodeFailure).toEqualTypeOf<Transport.When>();
+    expectTypeOf<Transport.When>().toEqualTypeOf<(error: Transport.Error) => boolean>();
+
+    // never called: each is written only to say that it does not compile
+    const refused = () => {
+      // @ts-expect-error a transport alone is no layer: nothing says its chain
+      void Layer.provide(Layer.empty, http);
+      // @ts-expect-error each member of `weighted` comes with its weight
+      Transport.weighted([http, webSocket]);
+      // @ts-expect-error a route answers with what a member answers, or with a failure of a node
+      Transport.custom([http], () => Effect.fail("lost"));
+      // @ts-expect-error a member is a transport, and a chain is none
+      Transport.fallback([http, mainnet]);
+    };
+    expectTypeOf(refused).toBeFunction();
   });
 
   it("a method defined by a user is typed from its schemas", () => {
@@ -168,10 +249,10 @@ describe("types", () => {
 // What the examples of `packages/type-tests/src/design.ts` do not say.
 describe("types of the main APIs", () => {
   it("several chains need what their transports need, and provide no transport", () => {
-    const chains = Transport.chains({
-      1: Transport.http("https://mainnet.example"),
-      8453: Transport.webSocket("wss://base.example"),
-    });
+    const chains = Transport.chains([
+      mainnet.pipe(Transport.http("https://mainnet.example")),
+      base.pipe(Transport.webSocket("wss://base.example")),
+    ]);
     expectTypeOf(chains).toEqualTypeOf<
       Layer.Layer<Transport.Chains, never, HttpClient.HttpClient | Socket.WebSocketConstructor>
     >();

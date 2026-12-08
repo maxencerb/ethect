@@ -6,6 +6,7 @@
  *
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
+ * several, as one      Transport.fallback([…]), weighted([…]), custom([…], route)
  * one of your own      Transport.fromLayer(layer)
  * ```
  *
@@ -34,12 +35,16 @@ import type { Transport } from "./service.ts";
 export { chainId } from "../internal/chainId.ts";
 export { Chains, chains, layer, on, TransportUnknownChain as UnknownChain } from "./chains.ts";
 export { fromLayer } from "./connector.ts";
+export { custom } from "./custom.ts";
+export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
 export { ipc } from "./ipc.ts";
+export { isNodeFailure } from "./nodeFailure.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
 export { webSocket } from "./webSocket.ts";
+export { weighted } from "./weighted.ts";
 
 /** What a transport can fail with. */
 export type Error = RpcError | TransportError;
@@ -158,6 +163,40 @@ export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClien
 
 /** What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. */
 export type Provides<Entry> = Entry extends Connected<any, infer Provided> ? Provided : Transport;
+
+/** A request as a merged transport sees it. */
+export interface Request {
+  readonly method: string;
+  readonly params: Params;
+}
+
+/** One of the transports of a merged one, built and checked against the chain. */
+export interface Member {
+  /** Its place in the list. */
+  readonly index: number;
+  /** Where it goes: the host of its URL, or `<redacted>` for a secret one. */
+  readonly name: string;
+  /** Sends a request to this member alone. */
+  readonly request: (request: Request) => Effect.Effect<unknown, Error>;
+}
+
+/** Whether a failure is worth asking another member. */
+export type When = (error: Error) => boolean;
+
+/** How `Transport.fallback` and `Transport.weighted` move on from a member that fails. */
+export interface Retrying {
+  /**
+   * Which failures move on to the next member. By default {@link isNodeFailure}: the node
+   * was not reached, or cannot serve the call. A revert or bad params is the answer, and
+   * another node gives the same one.
+   */
+  readonly when?: When;
+  /**
+   * How long a member that failed is asked after the others. 30 seconds by default, and `0`
+   * for never.
+   */
+  readonly cooldown?: Duration.Input;
+}
 
 /** An effect or a stream, on one of the chains. */
 export type On<Self> =
