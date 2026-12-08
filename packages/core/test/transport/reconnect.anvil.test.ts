@@ -8,6 +8,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Framing from "../../src/transport/framing.ts";
 import * as SocketTransport from "../../src/transport/socket.ts";
+import { alone } from "../harness/transports.ts";
 
 type Node = AnvilNode.AnvilNode["Service"];
 
@@ -16,7 +17,7 @@ const options = { reconnect: Schedule.spaced("20 millis") };
 /** Mines a block on `node`, over a connection of its own. */
 const mine = (node: Node) =>
   Anvil.mine().pipe(
-    Effect.provide(Transport.http(node.httpUrl)),
+    Effect.provide(alone(Transport.http(node.httpUrl))),
     Effect.provide(FetchHttpClient.layer),
   );
 
@@ -76,7 +77,7 @@ describe("a node that restarts", () => {
 
   it.live("is found again over IPC, and its subscriptions carry on", () =>
     survivesRestart(({ ipcPath }) =>
-      Transport.ipc(options).pipe(Layer.provide(NodeSocket.layerNet({ path: ipcPath }))),
+      alone(Transport.ipc(options)).pipe(Layer.provide(NodeSocket.layerNet({ path: ipcPath }))),
     ),
   );
 });

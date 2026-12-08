@@ -1,5 +1,6 @@
-/** The four entry points, and nothing else, as an application's resolver finds them. */
+/** The five entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
+import * as Chains from "@ethect/core/chains";
 import * as Names from "@ethect/core/ens";
 import * as Rpc from "@ethect/core/rpc";
 import * as Testing from "@ethect/core/testing";
@@ -23,6 +24,14 @@ expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" |
 // the values and the transports are the main entry's, and not also here. One name is in both
 // for two things: the blocks a program watches, and the shape of a block on the wire
 expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, "Block">>();
+
+// a few chains, each a constant of its own: a program ships the ones it names
+type Mainnets = "mainnet" | "base" | "optimism" | "arbitrum" | "polygon";
+type Testnets = "sepolia" | "baseSepolia" | "optimismSepolia" | "arbitrumSepolia";
+expectType<Same<keyof typeof Chains, Mainnets | Testnets | "anvil">>();
+expectType<Same<(typeof Chains)[keyof typeof Chains], Core.Chain.Chain>>();
+// the chains are an entry of their own: the main one has the module that makes one
+expectType<Same<Extract<keyof typeof Core, keyof typeof Chains>, never>>();
 
 expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it

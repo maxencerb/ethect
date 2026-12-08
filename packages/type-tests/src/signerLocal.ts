@@ -1,5 +1,6 @@
 /** The signers that sign here, as a script or a bot writes them against the built package. */
 import { Address, type Call, type Hex, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { Config, Effect, Layer, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -108,6 +109,12 @@ const toBoth = (other: Layer.Layer<Transport.Transport>): Tx.Broadcast => ({
       Eth.sendRawTransaction(raw).pipe(Effect.provide(other)),
     ]).pipe(Effect.catchTag("CodecError", Effect.die)),
 });
-void toBoth(Transport.http("https://rpc.example").pipe(Layer.provide(FetchHttpClient.layer)));
+void toBoth(
+  Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))).pipe(
+    Layer.provide(FetchHttpClient.layer),
+    // a node on another chain is a mistake of the program
+    Layer.orDie,
+  ),
+);
 // @ts-expect-error a broadcast gives the hash of what it sent
 Effect.provideService(Tx.Broadcast, { send: () => Effect.succeed(1) });

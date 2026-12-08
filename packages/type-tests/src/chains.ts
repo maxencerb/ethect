@@ -1,8 +1,10 @@
 /** Blocks and several chains, as an application writes them against the built package. */
-import { Block, type Chain, type RpcError, Transport, type TransportError } from "@ethect/core";
+import { Block, Chain, type RpcError, Transport, type TransportError } from "@ethect/core";
+import { anvil, base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
-import { Config, Effect, Layer, type Redacted, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Config, Duration, Effect, Layer, type Redacted, Stream } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
+import type { Socket } from "effect/socket";
 import { expectType, type Same } from "./assert.js";
 
 type Failure = RpcError.RpcError | TransportError.TransportError;
@@ -21,11 +23,24 @@ Stream.provideService(Block.Interval, "often");
 
 // --- several chains ---------------------------------------------------------------------------
 declare const keyed: Redacted.Redacted<string>;
-const Chains = Transport.chains({
-  1: Transport.http(keyed),
-  8453: Transport.http("https://mainnet.base.org"),
-}).pipe(Layer.provide(FetchHttpClient.layer));
+const Chains = Transport.chains([
+  mainnet.pipe(Transport.http(keyed)),
+  // a chain alone is asked over HTTP at its first public URL
+  base,
+]).pipe(Layer.provide(FetchHttpClient.layer));
 expectType<Same<typeof Chains, Layer.Layer<Transport.Chains>>>();
+// what the transports of the list need is what the layer needs
+const Pushed = Transport.chains([mainnet.pipe(Transport.webSocket("wss://mainnet.example")), base]);
+expectType<
+  Same<
+    typeof Pushed,
+    Layer.Layer<Transport.Chains, never, Socket.WebSocketConstructor | HttpClient.HttpClient>
+  >
+>();
+// @ts-expect-error a transport alone is on no chain: it is piped into one
+Transport.chains([Transport.http("https://mainnet.example")]);
+// @ts-expect-error the list replaced the record of transports by chain id
+Transport.chains({ 1: Transport.http("https://mainnet.example") });
 
 // a URL with a key in it is read from the environment as a secret, and taken as it is
 const fromEnvironment = Effect.map(Config.Redacted("RPC_URL"), Transport.http);
@@ -35,7 +50,10 @@ const read = Eth.blockNumber();
 // @ts-expect-error against several chains, a program that does not say its chain does not compile
 void Effect.runPromise(Effect.provide(read, Chains));
 
-const onBase = read.pipe(Transport.on(8453));
+const onBase = read.pipe(Transport.on(base));
+// by its id as well: the chain a wallet is on is a number
+const byId = read.pipe(Transport.on(8453));
+expectType<Same<typeof byId, typeof onBase>>();
 type Read = Effect.Error<typeof read>;
 expectType<
   Same<typeof onBase, Effect.Effect<bigint, Read | Transport.UnknownChain, Transport.Chains>>
@@ -48,7 +66,7 @@ expectType<
   Same<typeof heads, Stream.Stream<Block.Head, Failure | Transport.UnknownChain, Transport.Chains>>
 >();
 
-// the chain of a part of a program, without asking: the key it was given under
+// the chain of a part of a program, without asking: the one its transport was given for
 const chainId = Transport.chainId.pipe(Transport.on(8453));
 expectType<
   Same<typeof chainId, Effect.Effect<number, Failure | Transport.UnknownChain, Transport.Chains>>
@@ -74,11 +92,52 @@ expectType<Same<Transport.Opened["items"], Stream.Stream<unknown, Failure>>>();
 // the two members a service written by hand gives
 expectType<Same<keyof Transport.Subscriptions["Service"], "subscribe" | "opened">>();
 
+// --- an application on one chain --------------------------------------------------------------
+const One = Transport.layer(base.pipe(Transport.http("https://base.example")));
+expectType<
+  Same<typeof One, Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>>
+>();
+expectType<Same<ReturnType<typeof Transport.layer<Chain.Chain>>, typeof One>>();
+// it is a transport: the program says no chain
+void Effect.runPromise(
+  read.pipe(Effect.provide(Transport.layer(anvil)), Effect.provide(FetchHttpClient.layer)),
+);
+// a transport that pushes still does
+const Live = Transport.layer(base.pipe(Transport.webSocket("wss://base.example")));
+expectType<
+  Same<
+    typeof Live,
+    Layer.Layer<
+      Transport.Transport | Transport.Subscriptions,
+      Transport.UnknownChain,
+      Socket.WebSocketConstructor
+    >
+  >
+>();
+// @ts-expect-error a transport alone is no layer: nothing says its chain
+Effect.provide(read, Transport.http("https://base.example"));
+
 // --- a chain is plain data --------------------------------------------------------------------
-const base: Chain.Chain = {
-  id: 8453,
-  name: "Base",
+const mine = Chain.make({
+  id: 999,
+  name: "Mine",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: ["https://mainnet.base.org"],
-};
-expectType<Same<typeof base.explorer, string | undefined>>();
+  rpc: { http: ["https://rpc.mine.example"] },
+  blockTime: Duration.seconds(2),
+});
+expectType<Same<typeof mine, Chain.Chain>>();
+expectType<Same<typeof base, Chain.Chain>>();
+expectType<Same<typeof mine.contracts, Chain.Fields["contracts"]>>();
+expectType<Same<NonNullable<typeof mine.contracts>["multicall3"], Chain.Deployment | undefined>>();
+expectType<
+  Same<
+    typeof mine.explorers,
+    ReadonlyArray<{ readonly name: string; readonly url: string }> | undefined
+  >
+>();
+// a chain with its transport is still that chain
+const connected = mine.pipe(Transport.http("https://rpc.mine.example"));
+expectType<Same<typeof connected, Transport.Connected<HttpClient.HttpClient>>>();
+expectType<Same<typeof connected.id, number>>();
+// @ts-expect-error a chain has an id, a name, a currency and its public URLs
+Chain.make({ id: 999, name: "Mine" });

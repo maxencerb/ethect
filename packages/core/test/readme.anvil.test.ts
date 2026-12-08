@@ -3,7 +3,18 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Address, Block, Call, Erc20, Quantity, Signer, Transport, Tx } from "../src/index.ts";
+import { anvil } from "../src/chains.ts";
+import {
+  Address,
+  Block,
+  Call,
+  Eip1193,
+  Erc20,
+  Quantity,
+  Signer,
+  Transport,
+  Tx,
+} from "../src/index.ts";
 import { Eth, Method } from "../src/rpc.ts";
 import { AnvilNode, MockProvider } from "../src/testing.ts";
 import { alice, keyOf } from "./signer/local/kit.ts";
@@ -23,9 +34,10 @@ const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
 
 /** The layer of the README: anvil's first key in place of the one of the environment. */
 const local = (httpUrl: string) =>
-  Layer.merge(Signer.privateKey(keyOf(alice)), Transport.http(httpUrl)).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  );
+  Layer.merge(
+    Signer.privateKey(keyOf(alice)),
+    Transport.layer(anvil.pipe(Transport.http(httpUrl))),
+  ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
 const quickly = Effect.provideService(Block.Interval, "10 millis");
@@ -102,7 +114,7 @@ it.live("the JSON-RPC layer, over HTTP", () =>
     });
 
     return program.pipe(
-      Effect.provide(Transport.http(httpUrl)),
+      Effect.provide(Transport.layer(anvil.pipe(Transport.http(httpUrl)))),
       Effect.provide(FetchHttpClient.layer),
       Effect.tap((result) =>
         Effect.sync(() =>
@@ -115,9 +127,9 @@ it.live("the JSON-RPC layer, over HTTP", () =>
 
 it.live("HTTP with batching", () =>
   withAnvil(({ httpUrl }) => {
-    const Http = Transport.http(httpUrl, { batch: { maxSize: 100 } }).pipe(
-      Layer.provide(FetchHttpClient.layer),
-    );
+    const Http = Transport.layer(
+      anvil.pipe(Transport.http(httpUrl, { batch: { maxSize: 100 } })),
+    ).pipe(Layer.provide(FetchHttpClient.layer));
     return Effect.all([Eth.chainId(), Eth.blockNumber(), Eth.gasPrice()], {
       concurrency: "unbounded",
     }).pipe(
@@ -129,7 +141,7 @@ it.live("HTTP with batching", () =>
 
 it.live("WebSocket, with a subscription", () =>
   withAnvil(({ wsUrl }) => {
-    const WebSocket = Transport.webSocket(wsUrl).pipe(
+    const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket(wsUrl))).pipe(
       Layer.provide(Socket.layerWebSocketConstructorGlobal),
     );
 
@@ -150,7 +162,9 @@ it.live("WebSocket, with a subscription", () =>
 
 it.live("IPC", () =>
   withAnvil(({ ipcPath }) => {
-    const Ipc = Transport.ipc().pipe(Layer.provide(NodeSocket.layerNet({ path: ipcPath })));
+    const Ipc = Transport.layer(anvil.pipe(Transport.ipc())).pipe(
+      Layer.provide(NodeSocket.layerNet({ path: ipcPath })),
+    );
     return Eth.blockNumber().pipe(
       Effect.provide(Ipc),
       Effect.tap((block) => Effect.sync(() => assert.strictEqual(block, 0n))),
@@ -166,7 +180,7 @@ it.live("EIP-1193, and handling a wallet's refusal", () =>
         Effect.fail({ code: 4001, message: "User rejected the request." }),
       ),
     ]);
-    const Wallet = Transport.eip1193(provider);
+    const Wallet = Eip1193.layer(provider);
 
     const sent = yield* Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
       Effect.map((hash) => ({ sent: true as const, hash })),
@@ -181,7 +195,9 @@ it.live("EIP-1193, and handling a wallet's refusal", () =>
 
 it.live("errors are values", () =>
   withAnvil(({ httpUrl }) => {
-    const Http = Transport.http(httpUrl).pipe(Layer.provide(FetchHttpClient.layer));
+    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
 
     const outcome = Eth.getBlockByNumber(1_000_000n, false).pipe(
       Effect.map((block) => (block === null ? "no such block" : `block ${block.hash}`)),
@@ -207,7 +223,9 @@ it.live("errors are values", () =>
 
 it.live("a method of your own", () =>
   withAnvil(({ httpUrl }) => {
-    const Http = Transport.http(httpUrl).pipe(Layer.provide(FetchHttpClient.layer));
+    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
 
     /** The node's automine setting, an anvil method. */
     const getAutomine = Method.make()("anvil_getAutomine", [], Schema.Boolean);

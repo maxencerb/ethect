@@ -1,9 +1,11 @@
 import { Context, Effect, Layer, Redacted, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
+import { type Connector, fromLayer, named } from "./connector.ts";
 import * as Framing from "./framing.ts";
+import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
-import { reveal, sealing, type Url } from "./url.ts";
+import { hostOf, reveal, sealing, type Url } from "./url.ts";
 
 /**
  * The same transport for a URL that is a secret: every failure of a call and
@@ -24,23 +26,41 @@ const sealed =
         return Context.make(Transport, {
           request: (method, params) => Effect.mapError(transport.request(method, params), seal),
         }).pipe(
-          Context.add(Subscriptions, {
-            subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
-            opened: (params) =>
-              subscriptions.opened(params).pipe(
-                Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
-                Stream.mapError(seal),
-              ),
-          }),
+          Context.add(
+            Subscriptions,
+            // the connection is the same one: what is known of it is known of this too
+            Liveness.mark(
+              {
+                subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
+                opened: (params) =>
+                  subscriptions.opened(params).pipe(
+                    Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
+                    Stream.mapError(seal),
+                  ),
+              },
+              Liveness.of(subscriptions),
+            ),
+          ),
         );
       }),
     );
   };
 
+/** The layer of the WebSocket transport: the node at `url`, whatever its chain. */
+export const layer = (
+  url: Url,
+  options?: SocketTransport.Options,
+): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
+  SocketTransport.layer(Framing.messages, { keepAlive: "30 seconds", ...options }).pipe(
+    // asked for at each connection: a secret URL is unwrapped there, and nowhere else
+    Layer.provide(Socket.layerWebSocket(Effect.sync(() => reveal(url)))),
+    sealed(url),
+  );
+
 /**
  * A transport over one WebSocket connection to `url`, which also serves
- * subscriptions. It sends a keep-alive call every 30 seconds unless told
- * otherwise.
+ * subscriptions, for the chain it is piped into: `base.pipe(Transport.webSocket(url))`.
+ * It sends a keep-alive call every 30 seconds unless told otherwise.
  *
  * The WebSocket implementation comes from context: provide
  * `Socket.layerWebSocketConstructorGlobal` where a global `WebSocket` exists
@@ -51,9 +71,5 @@ const sealed =
 export const webSocket = (
   url: Url,
   options?: SocketTransport.Options,
-): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
-  SocketTransport.layer(Framing.messages, { keepAlive: "30 seconds", ...options }).pipe(
-    // asked for at each connection: a secret URL is unwrapped there, and nowhere else
-    Layer.provide(Socket.layerWebSocket(Effect.sync(() => reveal(url)))),
-    sealed(url),
-  );
+): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
+  fromLayer(named(layer(url, options), hostOf(url)));

@@ -1,6 +1,13 @@
 /**
- * Transports carry JSON-RPC calls to a node or wallet. Each one is a `Layer`
- * providing {@link Transport}, and {@link Subscriptions} when it can push.
+ * Transports carry JSON-RPC calls to a node or wallet. A transport is said for a chain:
+ * `base.pipe(Transport.http(url))` is the chain with how it is reached, and
+ * {@link layer} or {@link chains} make the `Layer` of it, which provides {@link Transport},
+ * and {@link Subscriptions} when it can push.
+ *
+ * ```text
+ * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
+ * one of your own      Transport.fromLayer(layer)
+ * ```
  *
  * A transport of your own is a layer providing the same: `Transport` is one
  * function, and {@link subscriptionsOver} makes `Subscriptions` from a way to
@@ -9,6 +16,7 @@
 import {
   type Duration,
   type Effect,
+  type Layer,
   type PubSub,
   type Redacted,
   type Schedule,
@@ -16,13 +24,16 @@ import {
   type Scope,
   type Stream,
 } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Chain from "../chain/Chain.ts";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import type { Chains, TransportUnknownChain } from "./chains.ts";
 import type { Transport } from "./service.ts";
 
 export { chainId } from "../internal/chainId.ts";
-export { Chains, chains, on, TransportUnknownChain as UnknownChain } from "./chains.ts";
+export { Chains, chains, layer, on, TransportUnknownChain as UnknownChain } from "./chains.ts";
+export { fromLayer } from "./connector.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
 export { ipc } from "./ipc.ts";
@@ -119,6 +130,34 @@ export interface PushConnection {
   /** Whether the connection with this identifier is still the live one. Left out, it is. */
   readonly isLive?: (connection: number) => boolean;
 }
+
+/**
+ * A chain with how it is reached: what a connector makes of a chain. `R` is what its
+ * transport needs (an HTTP client, a WebSocket constructor), and `Provided` what it gives:
+ * `Transport`, and `Subscriptions` too when it can push.
+ */
+export interface Connected<R = never, Provided = Transport> extends Chain.Chain {
+  readonly transport: Layer.Layer<Provided, never, R>;
+}
+
+/**
+ * A transport before it is told its chain: `Transport.http(url)`. A chain is piped into it,
+ * `base.pipe(Transport.http(url))`, and the result is the same chain with that transport.
+ * Alone it is no layer: a transport that was not told its chain does not compile where a
+ * layer is wanted.
+ */
+export type Connector<R = never, Provided = Transport> = (
+  chain: Chain.Chain,
+) => Connected<R, Provided>;
+
+/**
+ * What the transport of a chain needs. A chain that was given none is reached over HTTP, at
+ * its public URL: it needs an `HttpClient`.
+ */
+export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClient.HttpClient;
+
+/** What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. */
+export type Provides<Entry> = Entry extends Connected<any, infer Provided> ? Provided : Transport;
 
 /** An effect or a stream, on one of the chains. */
 export type On<Self> =

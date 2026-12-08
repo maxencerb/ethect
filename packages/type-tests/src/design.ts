@@ -10,7 +10,6 @@ import {
   type Address,
   Block,
   Call,
-  type Chain,
   Connection,
   Contract,
   type Eip1193,
@@ -25,6 +24,7 @@ import {
   Wallets,
   type _,
 } from "@ethect/core";
+import { anvil, base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import type { Receipt } from "@ethect/core/rpc";
 
@@ -47,37 +47,39 @@ declare const kmsSign: (digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>
 declare const someHash: Hash.Hash;
 declare const positions: ReadonlyArray<Hex.Hex>;
 declare const relay: (raw: Hex.Hex) => Effect.Effect<Hash.Hash, Transport.Error>;
-declare const base: Chain.Chain;
 declare const permit: Signer.TypedData;
 
 // === 1. Setup ===============================================================
 
 // A script: one node, a local key.
-export const Script = Layer.merge(Signer.privateKey(key), Transport.http("https://rpc.example"));
+export const Script = Layer.merge(
+  Signer.privateKey(key),
+  Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
+);
 
 // A dapp: reads on your node, signatures in the wallet.
 export const Dapp = Layer.merge(
-  Transport.http("https://rpc.example"),
+  Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
   Signer.wallet(provider, { onWrongChain: "switch" }),
 );
 
 // Several keys, one signer: `from` picks the account. A KMS is a function that signs a digest.
 export const Team = Layer.merge(
   Signer.all(Signer.privateKey(key), Signer.fromSign({ address: treasury, sign: kmsSign })),
-  Transport.http("https://rpc.example"),
+  Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
 );
 
-// Several chains, each transport built once. `Transport.on(chainId)` picks one (section 3).
-export const Chains = Transport.chains({
-  1: Transport.http("https://mainnet.example"),
-  8453: Transport.http("https://base.example"),
-});
+// Several chains, each transport built once. `Transport.on(base)` picks one (section 3).
+export const Chains = Transport.chains([
+  mainnet.pipe(Transport.http("https://mainnet.example")),
+  base.pipe(Transport.http("https://base.example")),
+]);
 
 // A URL with an API key in it is given redacted: no failure, log or span ever shows it.
-export const Keyed = Transport.http(keyedUrl);
+export const Keyed = Transport.layer(mainnet.pipe(Transport.http(keyedUrl)));
 
 // Read-only: a program that sends does not compile against it.
-export const ReadOnly = Transport.http("https://rpc.example");
+export const ReadOnly = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")));
 
 // === 2. Definitions =========================================================
 
@@ -477,7 +479,7 @@ export const control = Effect.gen(function* () {
 
 // A test: the same program, on anvil with a local key.
 export const underTest = deposit(100n).pipe(
-  Effect.provide(Layer.merge(Signer.privateKey(anvilKey), Transport.http("http://127.0.0.1:8545"))),
+  Effect.provide(Layer.merge(Signer.privateKey(anvilKey), Transport.layer(anvil))),
 );
 
 // === 6b. Bots and backends ==================================================
@@ -598,19 +600,19 @@ export const App = (cookie: string | undefined) =>
   Signer.connected({ onWrongChain: "switch" }).pipe(
     Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
     Layer.provideMerge(Wallets.browser), // EIP-6963, and `window.ethereum`
-    Layer.provideMerge(Transport.http("https://rpc.example")),
+    Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")))),
   );
 
-// An app on several chains: the one line that changes is the last. Every node, by chain id.
+// An app on several chains: the one line that changes is the last. A node for each chain.
 export const MultiChainApp = (cookie: string | undefined) =>
   Signer.connected({ onWrongChain: "switch" }).pipe(
     Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
     Layer.provideMerge(Wallets.browser),
     Layer.provideMerge(
-      Transport.chains({
-        1: Transport.http("https://mainnet.example"),
-        8453: Transport.http(keyedUrl), // a URL with a key in it, redacted
-      }),
+      Transport.chains([
+        mainnet.pipe(Transport.http("https://mainnet.example")),
+        base.pipe(Transport.http(keyedUrl)), // a URL with a key in it, redacted
+      ]),
     ),
   );
 
@@ -637,7 +639,7 @@ export const Server = (cookie: string | undefined) =>
   Signer.connected().pipe(
     Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
     Layer.provideMerge(Wallets.of([])),
-    Layer.provideMerge(Transport.http("https://rpc.example")),
+    Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")))),
   );
 
 // A wallet picker: the list fills in as wallets announce themselves.
@@ -679,7 +681,7 @@ export const onDisconnect = Connection.disconnect;
 
 // ENS lives on mainnet, whatever chain the app reads: it takes its own transport.
 export const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://mainnet.example")),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
   Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
 );
 

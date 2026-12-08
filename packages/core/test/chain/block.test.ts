@@ -3,8 +3,10 @@ import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from
 import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { chain } from "../harness/chains.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
+import { alone } from "../harness/transports.ts";
 
 /** Lets the other fibers run until `condition` holds. Everything here is in memory. */
 const until = (condition: () => boolean) =>
@@ -209,6 +211,47 @@ describe("Block.watch, over a transport that cannot push", () => {
     }),
   );
 
+  it.effect.each([
+    { blockTime: "12 seconds", pace: 4000, why: "half of it is more than 4 s" },
+    { blockTime: "2 seconds", pace: 1000, why: "half of it" },
+    { blockTime: "250 millis", pace: 250, why: "half of it is less than 250 ms" },
+  ] as const)(
+    "starts at $pace ms on a chain that says its blocks come every $blockTime: $why",
+    ({ blockTime, pace }) =>
+      Effect.gen(function* () {
+        // the blocks of the node are 8 s apart: what the chain says is what the watch starts with
+        const node = MockChain.make({ length: 5, blockTime: 8 });
+        const onChain = Transport.layer(
+          chain(1, { blockTime: Duration.fromInputUnsafe(blockTime) }).pipe(
+            Transport.fromLayer(Layer.succeed(Transport.Transport)(node.transport)),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const { heads } = yield* watching;
+          yield* until(() => heads.length === 1);
+          yield* settled;
+          // the parent of the first block is not read: the chain said the pace
+          assert.strictEqual(node.count("eth_getBlockByHash"), 0);
+          yield* TestClock.adjust(Duration.millis(pace - 1));
+          assert.strictEqual(latestAsked(node), 1);
+          yield* TestClock.adjust("1 millis");
+          assert.strictEqual(latestAsked(node), 2);
+          // no second block yet: still the pace of the chain
+          yield* TestClock.adjust(Duration.millis(pace));
+          assert.strictEqual(latestAsked(node), 3);
+          // two blocks are known: the pace is half the time between them, 4 s here
+          node.mine();
+          yield* TestClock.adjust(Duration.millis(pace));
+          yield* until(() => heads.length === 2);
+          const asked = latestAsked(node);
+          yield* TestClock.adjust("3999 millis");
+          assert.strictEqual(latestAsked(node), asked);
+          yield* TestClock.adjust("1 millis");
+          assert.strictEqual(latestAsked(node), asked + 1);
+        }).pipe(Effect.provide(onChain), Effect.provideService(Block.Interval, "auto"));
+      }),
+  );
+
   it.effect("reads no parent when the interval is set: the pace is the interval", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 5 });
@@ -400,7 +443,7 @@ const pushing = (
         params: { subscription: `0xsub${subscriptions}`, result: node.wireAt(number) },
       }),
     sent: (method: string) => socket.sent.filter((message) => message.method === method).length,
-    run: Effect.provide(Transport.ipc(options.socket).pipe(Layer.provide(socket.layer))),
+    run: Effect.provide(alone(Transport.ipc(options.socket)).pipe(Layer.provide(socket.layer))),
   };
 };
 

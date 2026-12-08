@@ -3,9 +3,10 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
+import { type Connector, fromLayer, named as namedTransport } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
-import { named, reveal, sealing, type Url } from "./url.ts";
+import { hostOf, named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
@@ -17,15 +18,10 @@ interface Call extends Request.Request<unknown, Error> {
 const Call = Request.of<Call>();
 
 /**
- * A transport that POSTs each call to `url`.
- *
- * It uses the `HttpClient` in context, so the runtime's client (fetch, undici)
- * and everything set on it (headers, retries, a proxy) apply.
- *
- * A `url` given as a `Redacted` is a secret: no failure holds it, and the
- * client records no span for its requests, since a span is named by its URL.
+ * The layer of the HTTP transport: the node at `url`, whatever its chain. `http` gives it to
+ * a chain.
  */
-export const http = (
+export const layer = (
   url: Url | URL,
   options: Options = {},
 ): Layer.Layer<Transport, never, HttpClient.HttpClient> =>
@@ -140,3 +136,16 @@ export const http = (
       return sealed((method, params) => Effect.request(Call({ method, params }), resolver));
     }),
   );
+
+/**
+ * A transport that POSTs each call to `url`, for the chain it is piped into:
+ * `base.pipe(Transport.http(url))`.
+ *
+ * It uses the `HttpClient` in context, so the runtime's client (fetch, undici)
+ * and everything set on it (headers, retries, a proxy) apply.
+ *
+ * A `url` given as a `Redacted` is a secret: no failure holds it, and the
+ * client records no span for its requests, since a span is named by its URL.
+ */
+export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
+  fromLayer(namedTransport(layer(url, options), hostOf(url)));

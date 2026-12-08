@@ -3,13 +3,17 @@
  *
  * ```text
  * the key of a group    the transport of whoever reads, and the block
+ * where Multicall3 is   what the chain of that transport says, when it was given for one
  * what joins a group    a request with `batch: true` and an address to call
  * everything else       goes straight to Call.direct
  * the window            how long a group waits for more reads
  * ```
  */
 import { Context, Duration, Effect, Equal, Option, Request, RequestResolver, Tracer } from "effect";
+import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
+import { chainOf } from "../../internal/chain.ts";
+import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { Transport, type Error } from "../../transport/service.ts";
@@ -28,13 +32,35 @@ const settingsOf = (options: Batching) => ({
   window: Option.getOrElse(Duration.fromInput(options.window ?? 5), () => Duration.millis(5)),
   maxCalls: options.maxCalls ?? 1000,
   maxBytes: options.maxBytes ?? 256 * 1024,
-  // "deployless": Multicall3 is not looked for where it would be deployed, and is placed there
-  address:
-    options.multicall === undefined || options.multicall === "deployless"
-      ? Multicall3.address
-      : options.multicall,
-  deployed: options.multicall !== "deployless",
+  multicall: options.multicall,
 });
+
+/**
+ * Where Multicall3 is asked on a node, and from which block: what `Call.batching` was told,
+ * then what the chain of the transport says of itself.
+ *
+ * ```text
+ * "deployless"                           placed at every block
+ * an address                             asked there, and placed where it does not answer
+ * nothing, on a chain that names one     asked there from the block it was deployed in,
+ *                                        placed before: no request is spent to find out
+ * nothing, on a chain that names none    placed at every block
+ * nothing, and no chain is known         asked at the usual address, and placed where it
+ *                                        does not answer
+ * ```
+ */
+const placeOf = (
+  multicall: Batching["multicall"],
+  chain: Chain.Chain | undefined,
+): { readonly address: Address.Address; readonly since: bigint | false | undefined } => {
+  if (multicall === "deployless") return { address: Multicall3.address, since: false };
+  if (multicall !== undefined) return { address: multicall, since: undefined };
+  if (chain === undefined) return { address: Multicall3.address, since: undefined };
+  const named = chain.contracts?.multicall3;
+  return named === undefined
+    ? { address: Multicall3.address, since: false }
+    : { address: named.address, since: named.blockCreated };
+};
 
 /** A read waiting for its group: answered with the bytes its call returned. */
 interface Waiting extends Request.Request<Hex.Hex, Revert.Unknown | Error, Transport> {
@@ -48,8 +74,12 @@ interface Node {
   readonly resolver: RequestResolver.RequestResolver<Waiting>;
 }
 
-const nodeOf = ({ window, address, deployed, ...limits }: ReturnType<typeof settingsOf>): Node => {
-  const memory = Memory.make(deployed);
+const nodeOf = (
+  { window, multicall, ...limits }: ReturnType<typeof settingsOf>,
+  chain: Chain.Chain | undefined,
+): Node => {
+  const { address, since } = placeOf(multicall, chain);
+  const memory = Memory.make(since);
   const group = groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory));
   const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
     key: ({ request }) => request.read.block,
@@ -105,7 +135,7 @@ export const make = (options: Batching = {}): Reader => {
   const node = Transport.useSync((transport) => {
     const known = nodes.get(transport);
     if (known !== undefined) return known;
-    const made = nodeOf(settings);
+    const made = nodeOf(settings, chainOf(transport));
     nodes.set(transport, made);
     return made;
   });

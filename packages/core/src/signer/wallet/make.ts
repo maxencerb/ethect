@@ -1,7 +1,7 @@
 import { Context, type Duration, Effect, Layer, type Scope } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { eip1193 } from "../../transport/provider.ts";
+import { layer as eip1193 } from "../../transport/provider.ts";
 import { Transport } from "../../transport/service.ts";
 import type { Signer } from "../service.ts";
 import * as Capabilities from "./capabilities.ts";

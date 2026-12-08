@@ -2,6 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { anvil as local } from "../../../src/chains.ts";
 import { parseTransaction } from "viem";
 import {
   type Hash,
@@ -16,6 +17,7 @@ import { Anvil, Eth, Txpool } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
+import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
 import {
   Alice,
@@ -231,7 +233,9 @@ anvil("the nonces of a local signer", (it) => {
     Effect.gen(function* () {
       const other = yield* AnvilNode.make();
       const onOther = Effect.provide(
-        Transport.http(other.httpUrl).pipe(Layer.provide(FetchHttpClient.layer)),
+        Transport.layer(local.pipe(Transport.http(other.httpUrl))).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        ),
       );
       const here = yield* sent(alice.address, [pay(bob.address), pay(carol.address)]);
       const there = yield* sent(alice.address, [pay(bob.address)]).pipe(onOther);
@@ -250,7 +254,9 @@ anvil("Tx.Broadcast", (it) => {
   it.effect("given as a layer: the bytes go where it says, and the rest to the node", () =>
     Effect.gen(function* () {
       const other = yield* AnvilNode.make();
-      const relay = Transport.http(other.httpUrl).pipe(Layer.provide(FetchHttpClient.layer));
+      const relay = Transport.layer(local.pipe(Transport.http(other.httpUrl))).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
       const ViaRelay = Layer.effect(Tx.Broadcast)(
         Effect.map(Layer.build(relay), (context) => ({
           send: (raw: Hex.Hex) => Effect.provide(toNode(raw), context),
@@ -278,8 +284,10 @@ anvil("one key on several chains", (it) => {
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
       const other = yield* AnvilNode.make({ args: ["--chain-id", "31338"] });
-      const http = (url: string) => Transport.http(url).pipe(Layer.provide(FetchHttpClient.layer));
-      const chains = Transport.chains({ [ANVIL]: http(node.httpUrl), 31338: http(other.httpUrl) });
+      const chains = Transport.chains([
+        local.pipe(Transport.http(node.httpUrl)),
+        chain(31338).pipe(Transport.http(other.httpUrl)),
+      ]).pipe(Layer.provide(FetchHttpClient.layer));
       const send = (chainId: number) =>
         sent(alice.address, [pay(bob.address)], { chainId }).pipe(
           Effect.flatMap((pending) => Effect.as(receipts(pending), pending)),

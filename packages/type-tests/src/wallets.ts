@@ -1,13 +1,6 @@
 /** Wallets, the connection and the signer that follows it, as an application puts them together. */
-import {
-  type Address,
-  type Chain,
-  Connection,
-  type Eip1193,
-  Signer,
-  Transport,
-  Wallets,
-} from "@ethect/core";
+import { type Address, Connection, type Eip1193, Signer, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, Stream } from "effect";
 import type { HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
@@ -45,10 +38,10 @@ export const App = (cookie: string | undefined) =>
     Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
     Layer.provideMerge(Sources),
     Layer.provideMerge(
-      Transport.chains({
-        1: Transport.http("https://mainnet.example"),
-        8453: Transport.http("https://base.example"),
-      }),
+      Transport.chains([
+        mainnet.pipe(Transport.http("https://mainnet.example")),
+        base.pipe(Transport.http("https://base.example")),
+      ]),
     ),
   );
 expectType<
@@ -114,7 +107,6 @@ export const shown = (state: Connection.State): Address.Address | string => {
   }
 };
 
-declare const base: Chain.Chain;
 export const switched = [Connection.switchChain(8453), Connection.switchChain(base)] as const;
 expectType<
   Same<

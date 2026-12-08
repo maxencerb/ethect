@@ -9,6 +9,7 @@ import { Ens } from "../../src/ens.ts";
 import { Eth } from "../../src/rpc.ts";
 import { type Answer, answerOf, type Lookup, lookups } from "../ens/lookups.ts";
 import { httpUrl } from "./harness.ts";
+import { alone } from "../harness/transports.ts";
 
 // The lookups that are recorded for the unit tests, asked of a real node as they are now: each
 // answer is the one viem gives for the same name, from the same node. Mainnet only. The node is
@@ -17,7 +18,7 @@ import { httpUrl } from "./harness.ts";
 const url = httpUrl ?? "";
 
 const names = Ens.layer().pipe(
-  Layer.provide(Transport.http(url)),
+  Layer.provide(alone(Transport.http(url))),
   Layer.provide(FetchHttpClient.layer),
   // one `eth_call` per lookup, as viem sends them
   Layer.provide(Call.batching(false)),
@@ -46,7 +47,7 @@ describe.skipIf(httpUrl === undefined)("names on a real node", () => {
   it.live("every recorded lookup answers as viem answers it, today", () =>
     Effect.gen(function* () {
       const chainId = yield* Eth.chainId().pipe(
-        Effect.provide(Transport.http(url)),
+        Effect.provide(alone(Transport.http(url))),
         Effect.provide(FetchHttpClient.layer),
       );
       if (chainId !== 1)

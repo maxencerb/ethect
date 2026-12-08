@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
 import { Transport, TransportError } from "../../src/index.ts";
-import { register } from "../../src/internal/chainId.ts";
+import { register } from "../../src/internal/chain.ts";
+import { chain } from "../harness/chains.ts";
 
 /** A transport that answers `eth_chainId` with what `answer` gives, and counts the requests. */
 const counting = (answer: Effect.Effect<unknown, Transport.Error>) => {
@@ -46,7 +47,7 @@ describe("the chain id of a transport", () => {
   it.effect("is not asked of a transport whose chain was said", () =>
     Effect.gen(function* () {
       const { requests, transport, run } = counting(Effect.succeed("0x1"));
-      register(transport, 8453);
+      register(transport, chain(8453));
       assert.strictEqual(yield* run(Transport.chainId), 8453);
       assert.deepStrictEqual(requests, []);
     }),

@@ -1,7 +1,8 @@
 /**
  * EIP-1193 providers: the object a wallet injects (`window.ethereum`) or a
- * wallet SDK hands out. `Transport.eip1193` turns one into a transport; the
- * streams here are the events it emits.
+ * wallet SDK hands out. `layer` is one as a transport, on whichever chain the
+ * wallet is on, and `Transport.eip1193` gives it to a chain. The streams here
+ * are the events it emits.
  */
 import { Effect, Queue, Schema, Stream } from "effect";
 import * as Address from "../primitives/Address.ts";
@@ -11,6 +12,8 @@ import { addListener } from "../internal/provider.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
+
+export { layer } from "./provider.ts";
 
 /** An EIP-1193 provider. */
 export interface Provider {

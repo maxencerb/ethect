@@ -15,6 +15,7 @@ import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
+import * as Liveness from "./liveness.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 import type { SocketOptions as Options } from "./Transport.ts";
@@ -212,25 +213,39 @@ export const layer = (
         Effect.forkScoped,
       );
 
+      // A connection that is being made may come: it is down once the attempt has failed.
+      const isUp = () => !("error" in SubscriptionRef.getUnsafe(state));
+      const until = (up: boolean) =>
+        SubscriptionRef.changes(state).pipe(
+          Stream.filter(() => isUp() === up),
+          Stream.runHead,
+          Effect.asVoid,
+        );
+
       return Context.make(Transport, { request }).pipe(
         Context.add(
           Subscriptions,
-          SubscriptionsOver.make({
-            request,
-            items,
-            scope,
-            isLive: (connection) => {
-              const current = SubscriptionRef.getUnsafe(state);
-              return current._tag === "Connected" && current.connection === connection;
-            },
-            connections: SubscriptionRef.changes(state).pipe(
-              Stream.mapEffect((current) =>
-                current._tag === "Abandoned" ? Effect.fail(current.error) : Effect.succeed(current),
+          Liveness.mark(
+            SubscriptionsOver.make({
+              request,
+              items,
+              scope,
+              isLive: (connection) => {
+                const current = SubscriptionRef.getUnsafe(state);
+                return current._tag === "Connected" && current.connection === connection;
+              },
+              connections: SubscriptionRef.changes(state).pipe(
+                Stream.mapEffect((current) =>
+                  current._tag === "Abandoned"
+                    ? Effect.fail(current.error)
+                    : Effect.succeed(current),
+                ),
+                Stream.filter((current) => current._tag === "Connected"),
+                Stream.map((current) => current.connection),
               ),
-              Stream.filter((current) => current._tag === "Connected"),
-              Stream.map((current) => current.connection),
-            ),
-          }),
+            }),
+            { isUp, down: until(false), up: until(true) },
+          ),
         ),
       );
     }),

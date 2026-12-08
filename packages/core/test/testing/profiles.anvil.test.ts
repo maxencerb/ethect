@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { encodeFunctionData } from "viem";
-import { Address, type Hash, type Hex, Transport } from "../../src/index.ts";
+import { Address, Eip1193, type Hash, type Hex } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
@@ -19,8 +19,7 @@ const { ambire, metamask, rainbow, rabby } = TestWallet.profiles;
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
 
 /** Runs a program as an app does: every request goes to the wallet. */
-const through = (wallet: TestWallet.TestWallet) =>
-  Effect.provide(Transport.eip1193(wallet.provider));
+const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
 
 /** What the wallet answers a request, as it sends it. */
 const ask = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>

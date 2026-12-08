@@ -2,6 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
+import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Block, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -10,10 +11,10 @@ import { anvil } from "../harness/anvil.ts";
 /** The node of the test as two chains: the one it is on over HTTP, and one it is not on. */
 const Chains = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.chains({
-      31337: Transport.http(node.httpUrl),
-      1: Transport.webSocket(node.wsUrl),
-    }),
+    Transport.chains([
+      local.pipe(Transport.http(node.httpUrl)),
+      mainnet.pipe(Transport.webSocket(node.wsUrl)),
+    ]),
   ),
 ).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
 
@@ -21,7 +22,7 @@ anvil("Transport.chains", (it) => {
   it.effect("puts a program on the node of its chain", () =>
     Effect.gen(function* () {
       yield* Anvil.mine(3);
-      const onChain = Transport.on(31337);
+      const onChain = Transport.on(local);
       assert.strictEqual(yield* Eth.blockNumber().pipe(onChain), 3n);
       assert.strictEqual(yield* Transport.chainId.pipe(onChain), 31337);
       const head = yield* Block.watch.pipe(onChain, Stream.runHead);

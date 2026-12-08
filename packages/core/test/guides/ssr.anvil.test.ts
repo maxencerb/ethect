@@ -1,6 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { anvil as local } from "../../src/chains.ts";
 import { Address, Call, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestWallet } from "../../src/testing.ts";
@@ -117,7 +118,7 @@ const server = (url: string) => {
   const Server = (cookies: string | null) =>
     Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
       Layer.provideMerge(Wallets.of([])),
-      Layer.provideMerge(Transport.http(url)),
+      Layer.provideMerge(Transport.layer(local.pipe(Transport.http(url)))),
       Layer.provide(FetchHttpClient.layer),
     );
 

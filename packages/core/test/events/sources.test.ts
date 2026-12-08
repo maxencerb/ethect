@@ -7,6 +7,7 @@ import * as MockSocket from "../harness/mockSocket.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
 import { noting, over, poll, until } from "./unit.ts";
+import { alone } from "../harness/transports.ts";
 
 /** The transfers of the mock token since the first block, as they come from a source. */
 const watching = (source: Ev.Source) =>
@@ -457,7 +458,7 @@ const pushing = (
       }
     },
     sent: (method: string) => socket.sent.filter((message) => message.method === method),
-    run: Effect.provide(Transport.ipc().pipe(Layer.provide(socket.layer))),
+    run: Effect.provide(alone(Transport.ipc()).pipe(Layer.provide(socket.layer))),
   };
 };
 

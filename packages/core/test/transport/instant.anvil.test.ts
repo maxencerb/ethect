@@ -8,6 +8,7 @@ import { Transfer } from "../contract/definitions.ts";
 import { queue, setup } from "../events/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
+import { alone } from "../harness/transports.ts";
 
 // The instant a watch starts: the node is read, and the subscription is taken. Whatever is
 // mined between the two has to come all the same, and at once, not with what is mined next.
@@ -30,7 +31,9 @@ const patience = "3 seconds";
 /** A WebSocket to the node of the test, beside the HTTP transport a test mines over. */
 const webSocket = Effect.flatMap(AnvilNode.AnvilNode, (node) =>
   Layer.build(
-    Transport.webSocket(node.wsUrl).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
+    alone(Transport.webSocket(node.wsUrl)).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
   ),
 );
 

@@ -1,6 +1,6 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Address, type Hex, Transport } from "../../src/index.ts";
+import { Address, Eip1193, type Hex, Transport } from "../../src/index.ts";
 import { type Calls, Eth, type Method, Wallet } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 
@@ -39,8 +39,7 @@ const permission = {
 };
 
 /** Runs a program against `provider`. */
-const against = (provider: MockProvider.MockProvider) =>
-  Effect.provide(Transport.eip1193(provider));
+const against = (provider: MockProvider.MockProvider) => Effect.provide(Eip1193.layer(provider));
 
 /** Answers `method` with `payload` untouched, the way a wallet's own answer comes off the wire. */
 const raw = (method: Method.Any, payload: unknown): MockProvider.Handler => ({

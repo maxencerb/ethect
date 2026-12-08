@@ -14,6 +14,7 @@ import {
 } from "../../../src/index.ts";
 import { ARBSYS, callsOf, hex, HISTORY, MULTICALL3 } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
+import { chain, multicall3 } from "../../harness/chains.ts";
 import { echo, height, reads, TOKEN, upTo } from "../reads.ts";
 
 /** The reads issued separately, as a program does that does not know of the others. */
@@ -161,11 +162,13 @@ describe("a group", () => {
   it.effect("is per chain under Transport.on", () =>
     Effect.gen(function* () {
       const [one, two] = [FakeNode.make(), FakeNode.make()];
-      const chains = Transport.chains({
-        10: Layer.succeed(Transport.Transport)(one.transport),
+      const over = (node: ReturnType<typeof FakeNode.make>) =>
+        Transport.fromLayer(Layer.succeed(Transport.Transport)(node.transport));
+      const chains = Transport.chains([
+        chain(10, { contracts: multicall3(0n) }).pipe(over(one)),
         // the scripted node says it is on chain 10 whichever it is
-        11: Layer.succeed(Transport.Transport)(two.transport),
-      });
+        chain(11, { contracts: multicall3(0n) }).pipe(over(two)),
+      ]);
       const [here] = yield* Effect.all(
         [
           Call.all([echo.at(TOKEN)(1n), Call.chainId]).pipe(Transport.on(10)),
@@ -369,6 +372,134 @@ describe("a group too large, or that fails", () => {
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),
         [4, 2, 2],
+      );
+    }),
+  );
+});
+
+/** A node as the transport of a chain: what the chain says of itself is known to the reader. */
+const given = (node: ReturnType<typeof FakeNode.make>, fields: Parameters<typeof chain>[1]) =>
+  Effect.provide(
+    Transport.layer(
+      chain(10, fields).pipe(
+        Transport.fromLayer(Layer.succeed(Transport.Transport)(node.transport)),
+      ),
+    ),
+  );
+
+describe("what the chain of the transport says of Multicall3", () => {
+  it.effect("is where it is asked from the first group: none is spent to find out", () =>
+    Effect.gen(function* () {
+      // deployed in block 6: at an earlier block there is no code at its address
+      const node = FakeNode.make();
+      const at = (block: bigint) => Call.all(reads(2)).pipe(Call.withBlock(block));
+      yield* Effect.all([at(5n), at(6n), at(7n), Call.all(reads(2))], { concurrency: 1 }).pipe(
+        given(node, { contracts: multicall3(6n) }),
+      );
+      assert.deepStrictEqual(
+        callsOf(node).map(({ block, placed }) => [block, placed]),
+        [
+          // before the block it was deployed in: placed at once, where a node would answer 0x
+          ["0x5", true],
+          ["0x6", false],
+          ["0x7", false],
+          ["latest", false],
+        ],
+      );
+    }),
+  );
+
+  it.effect("is asked for by a transport that was given for no chain", () =>
+    Effect.gen(function* () {
+      // the same read, of a node that has no Multicall3: the answer 0x is how it is found out
+      const node = FakeNode.make({ deployed: false });
+      yield* Call.all(reads(2)).pipe(Call.withBlock(5n), node.provide);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ block, placed }) => [block, placed]),
+        [
+          ["0x5", false],
+          ["0x5", true],
+        ],
+      );
+    }),
+  );
+
+  it.effect("places it from the first group on a chain that names none", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ deployed: false });
+      const twice = Effect.all([Call.all(reads(3)), Call.all(reads(3))]);
+      assert.deepStrictEqual(yield* twice.pipe(given(node, {})), [upTo(3), upTo(3)]);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ placed, calls }) => [placed, calls?.length]),
+        [
+          [true, 3],
+          [true, 3],
+        ],
+      );
+    }),
+  );
+
+  it.effect("is corrected by the node when the chain is wrong", () =>
+    Effect.gen(function* () {
+      // the chain says block 2, and the node has no Multicall3 at all
+      const node = FakeNode.make({ deployed: false });
+      const twice = Effect.all([Call.all(reads(3)), Call.all(reads(3))]);
+      assert.deepStrictEqual(yield* twice.pipe(given(node, { contracts: multicall3(2n) })), [
+        upTo(3),
+        upTo(3),
+      ]);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ placed }) => placed),
+        [false, true, true],
+      );
+    }),
+  );
+
+  it.effect("gives way to what Call.batching is told", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* Call.all(reads(2)).pipe(
+        Effect.provide(Call.batching({ multicall: "deployless" })),
+        given(node, { contracts: multicall3(0n) }),
+      );
+      assert.deepStrictEqual(
+        callsOf(node).map(({ placed }) => placed),
+        [true],
+      );
+      // an aggregator of your own is asked at its address, on a chain that names none too
+      const other = `0x${"aa".repeat(20)}` as Address.Address;
+      const elsewhere = FakeNode.make();
+      yield* Call.all(reads(2)).pipe(
+        Effect.provide(Call.batching({ multicall: other })),
+        given(elsewhere, {}),
+      );
+      assert.deepStrictEqual(
+        callsOf(elsewhere).map(({ to }) => to),
+        [other],
+      );
+    }),
+  );
+
+  it.effect("is each chain's own under Transport.on", () =>
+    Effect.gen(function* () {
+      const [with3, without] = [FakeNode.make(), FakeNode.make({ deployed: false })];
+      const over = (node: ReturnType<typeof FakeNode.make>) =>
+        Transport.fromLayer(Layer.succeed(Transport.Transport)(node.transport));
+      const read = Call.all(reads(2)).pipe(Call.withBlock(3n));
+      // the scripted node says it is on chain 10: one chain of the two is its own
+      yield* read.pipe(
+        Transport.on(10),
+        Effect.provide(
+          Transport.chains([chain(10, { contracts: multicall3(8n) }).pipe(over(with3))]),
+        ),
+      );
+      yield* read.pipe(
+        Transport.on(10),
+        Effect.provide(Transport.chains([chain(10).pipe(over(without))])),
+      );
+      assert.deepStrictEqual(
+        [with3, without].map((node) => callsOf(node).map(({ placed }) => placed)),
+        [[true], [true]],
       );
     }),
   );

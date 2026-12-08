@@ -5,6 +5,7 @@ import { Ens } from "../../src/ens.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as Recorded from "../ens/recorded.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
+import { alone } from "../harness/transports.ts";
 
 // The programs of `guides/names`, run as the page has them. Only the node and the gateways
 // differ: both answer from the lookups recorded on mainnet (`test/fixtures/ens/lookups/`), and
@@ -152,7 +153,7 @@ describe("guides/names", () => {
           ? Effect.succeed(MockHttp.json(MockHttp.result(body, "0x2a")))
           : Effect.die(`the node of the app was asked ${body.method}`),
       );
-      const Base = Transport.http("https://base.test").pipe(Layer.provide(base.layer));
+      const Base = alone(Transport.http("https://base.test")).pipe(Layer.provide(base.layer));
       const App = Layer.merge(Base, names.layer);
 
       const profile = (user: Address.Address) =>

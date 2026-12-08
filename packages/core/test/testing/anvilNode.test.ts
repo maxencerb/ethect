@@ -6,12 +6,13 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { alone } from "../harness/transports.ts";
 
 const Platform = NodeServices.layer;
 
 /** Runs `effect` over HTTP against the node at `url`. */
 const over = (url: string) =>
-  Effect.provide(Transport.http(url).pipe(Layer.provide(FetchHttpClient.layer)));
+  Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer)));
 
 /** Whether the node at `url` still answers. */
 const answers = (url: string) =>

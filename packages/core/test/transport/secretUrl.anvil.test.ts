@@ -7,6 +7,7 @@ import { Block, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { assertSealed, marker, observed, written } from "../harness/leaks.ts";
+import { alone } from "../harness/transports.ts";
 
 // anvil answers at its root only: the key is in the query, where some providers put one.
 const keyed = (url: string) => Redacted.make(`${url}/?apikey=${marker}`);
@@ -29,7 +30,8 @@ const beforeAndAfter = <A, E>(
 describe("a secret URL stays secret, with a real node behind it", () => {
   it.live("over HTTP: the node answers at the URL, and once it is gone no failure holds it", () =>
     beforeAndAfter(
-      (node) => Transport.http(keyed(node.httpUrl)).pipe(Layer.provide(FetchHttpClient.layer)),
+      (node) =>
+        alone(Transport.http(keyed(node.httpUrl))).pipe(Layer.provide(FetchHttpClient.layer)),
       (alive) =>
         Effect.gen(function* () {
           if (alive) return assert.strictEqual(yield* Eth.chainId(), 31337);
@@ -45,7 +47,7 @@ describe("a secret URL stays secret, with a real node behind it", () => {
   it.live("over WebSocket: a dropped socket, then nobody listening", () =>
     beforeAndAfter(
       (node) =>
-        Transport.webSocket(keyed(node.wsUrl), { reconnect: Schedule.recurs(1) }).pipe(
+        alone(Transport.webSocket(keyed(node.wsUrl), { reconnect: Schedule.recurs(1) })).pipe(
           Layer.provide(Socket.layerWebSocketConstructorGlobal),
         ),
       (alive) =>

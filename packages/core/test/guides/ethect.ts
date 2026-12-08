@@ -11,6 +11,7 @@
  */
 import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { anvil as local } from "../../src/chains.ts";
 import { Block, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { AnvilNode, type TestWallet } from "../../src/testing.ts";
 
@@ -29,7 +30,7 @@ export const ethect = (wallets: Layer.Layer<Wallets.Wallets>, options: Options =
     const App = Signer.connected().pipe(
       Layer.provideMerge(Connection.layer(options)),
       Layer.provideMerge(wallets),
-      Layer.provideMerge(Transport.http(node.httpUrl)),
+      Layer.provideMerge(Transport.layer(local.pipe(Transport.http(node.httpUrl)))),
       Layer.provide(FetchHttpClient.layer),
     );
     type Services = Layer.Success<typeof App>;

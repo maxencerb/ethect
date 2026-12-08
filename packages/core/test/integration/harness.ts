@@ -8,6 +8,7 @@ import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { type Block, Eth, type Method, Web3 } from "../../src/rpc.ts";
 import * as Fixtures from "../harness/fixtures.ts";
+import { alone } from "../harness/transports.ts";
 
 /** The node's HTTP URL. Without it the suite is skipped. */
 export const httpUrl = process.env["ETHECT_RPC_URL"] || undefined;
@@ -136,7 +137,7 @@ export class Node extends Context.Service<
 
 /** The transport to the node under test, over HTTP. */
 export const Http = (url: string) =>
-  counted(Transport.http(url).pipe(Layer.provide(FetchHttpClient.layer)));
+  counted(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer)));
 
 /** The lines of the report, for the end of a run. */
 export const summary = (): string =>

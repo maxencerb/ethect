@@ -1,7 +1,8 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Context, type Duration, Effect, Layer, Stream } from "effect";
+import { type Context, type Duration, Effect, Layer, type Pipeable, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Block, type Chain, type CodecError, Transport } from "../../src/index.ts";
+import { base, mainnet } from "../../src/chains.ts";
+import { type Address, Block, Chain, type CodecError, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 
 declare const failing: Layer.Layer<Transport.Transport, "no node">;
@@ -24,10 +25,10 @@ describe("types of blocks and chains", () => {
   });
 
   it("a program that reads does not compile against several chains unless it says its chain", () => {
-    const Chains = Transport.chains({
-      1: Transport.http("https://mainnet.example"),
-      8453: Transport.http("https://base.example"),
-    }).pipe(Layer.provide(FetchHttpClient.layer));
+    const Chains = Transport.chains([
+      mainnet.pipe(Transport.http("https://mainnet.example")),
+      base.pipe(Transport.http("https://base.example")),
+    ]).pipe(Layer.provide(FetchHttpClient.layer));
     expectTypeOf(Chains).toEqualTypeOf<Layer.Layer<Transport.Chains>>();
 
     const read = Eth.chainId();
@@ -40,7 +41,7 @@ describe("types of blocks and chains", () => {
     };
     expectTypeOf(unsaid).toBeFunction();
 
-    const onBase = read.pipe(Transport.on(8453), Effect.provide(Chains));
+    const onBase = read.pipe(Transport.on(base), Effect.provide(Chains));
     expectTypeOf(onBase).toEqualTypeOf<
       Effect.Effect<number, Transport.Error | CodecError.CodecError | Transport.UnknownChain>
     >();
@@ -54,7 +55,7 @@ describe("types of blocks and chains", () => {
     // never called: the layer is a type and nothing else
     const refused = () =>
       // @ts-expect-error `Transport.on` fails with `TransportUnknownChain` and nothing else
-      Transport.chains({ 1: failing });
+      Transport.chains([mainnet.pipe(Transport.fromLayer(failing))]);
     expectTypeOf(refused).toBeFunction();
   });
 
@@ -72,8 +73,8 @@ describe("types of blocks and chains", () => {
     >();
   });
 
-  it("a chain is plain data", () => {
-    expectTypeOf<Chain.Chain>().toEqualTypeOf<{
+  it("a chain is plain data that pipes", () => {
+    expectTypeOf<Chain.Fields>().toEqualTypeOf<{
       readonly id: number;
       readonly name: string;
       readonly nativeCurrency: {
@@ -81,8 +82,25 @@ describe("types of blocks and chains", () => {
         readonly symbol: string;
         readonly decimals: number;
       };
-      readonly rpcUrls: ReadonlyArray<string>;
-      readonly explorer?: string;
+      readonly rpc: {
+        readonly http: ReadonlyArray<string>;
+        readonly webSocket?: ReadonlyArray<string>;
+      };
+      readonly explorers?: ReadonlyArray<{ readonly name: string; readonly url: string }>;
+      readonly blockTime?: Duration.Duration;
+      readonly contracts?: {
+        readonly multicall3?: Chain.Deployment;
+        readonly ensUniversalResolver?: Chain.Deployment;
+      };
+      readonly testnet?: boolean;
+      readonly sourceId?: number;
     }>();
+    expectTypeOf<Chain.Deployment>().toEqualTypeOf<{
+      readonly address: Address.Address;
+      readonly blockCreated: bigint;
+    }>();
+    expectTypeOf(Chain.make).toEqualTypeOf<(fields: Chain.Fields) => Chain.Chain>();
+    expectTypeOf<Chain.Chain>().toExtend<Chain.Fields & Pipeable.Pipeable>();
+    expectTypeOf(base).toEqualTypeOf<Chain.Chain>();
   });
 });

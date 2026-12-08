@@ -1,5 +1,6 @@
 /** The names, as an application reads them: from the entry point of their own. */
 import { type Address, type RpcError, Transport, type TransportError } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
@@ -21,10 +22,11 @@ expectType<
 export const Names = Ens.layer({
   gateways: { ipfs: "https://ipfs.example", arweave: "https://arweave.example" },
 }).pipe(
-  Layer.provide(Transport.http("https://mainnet.example")),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
   Layer.provide(FetchHttpClient.layer),
 );
-expectType<Same<typeof Names, Layer.Layer<Ens.Ens>>>();
+// the transport is built when the layer is: a node on another chain fails there
+expectType<Same<typeof Names, Layer.Layer<Ens.Ens, Transport.UnknownChain>>>();
 
 // another chain's resolver, or a test's
 export const elsewhere = Ens.layer({ resolver: user });
