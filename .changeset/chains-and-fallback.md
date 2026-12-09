@@ -22,7 +22,7 @@ const onBase = program.pipe(Transport.on(base)); // or Transport.on(8453)
 - `Transport.chains` takes a list of chains in place of a record by chain id. Of two entries with one id, the last is the chain. `Transport.on` takes a chain or its id.
 - A chain given without a transport, `Transport.layer(mainnet)`, is asked over HTTP at its first public URL. A chain with neither fails with `TransportUnknownChain` when it is used.
 - A wallet on whatever chain its user chose is `Eip1193.layer(provider)`: what `Transport.eip1193(provider)` was. `Transport.eip1193(provider)` is now the connector, for a chain read through a wallet.
-- `Transport.fromLayer(layer)` makes a connector of a layer of your own: a transport you wrote, or the mock of a test. A wrapper written as a function of a connector stays the transport of its chain.
+- `Transport.fromLayer(layer)` makes a connector of a layer of your own: a transport you wrote, or the mock of a test.
 
 **Breaking: a chain is made with `Chain.make`.** It is plain data that pipes. `rpcUrls` is `rpc: { http, webSocket? }`, and `explorer` is `explorers: [{ name, url }]`. It gains `blockTime`, `contracts` (`multicall3` and `ensUniversalResolver`, each `{ address, blockCreated }`), `testnet` and `sourceId`. `Connection.switchChain(chain)` offers a wallet the public URLs of the chain, never the transport it was piped into.
 
@@ -56,4 +56,21 @@ const Base = Transport.layer(
 - A merged transport pushes when one member does. A subscription is held by the first member that can push, and moves to the next when its connection is lost.
 - They nest, and they pipe into a chain like any other. A program that names `Transport.fallback` ships neither `weighted` nor `custom`.
 
-One `Eth.getBalance` over HTTP, with its chain, is 160.8 kB minified and 53.8 kB gzipped, from 157.3 kB and 52.6 kB. `Transport.fallback` over two URLs adds 12.6 kB, 4.6 kB gzipped.
+A transport around another one:
+
+```ts
+const limited = Transport.wrap({
+  state: Semaphore.make(8),
+  request: (request, next, { state: permits }) => permits.withPermits(1)(next(request)),
+});
+
+const Base = Transport.layer(base.pipe(Transport.http(url), limited, Transport.measured));
+```
+
+- `Transport.wrap({ state?, request?, subscribe? })` gives a wrap: it pipes after a transport, goes around the public URL of a chain that was given none, and composes with `flow` as one member of a merged transport. It stays the transport of its chain, and pushes when the transport it is around does.
+- `request(request, next, { chain, transport, state })` is given each request. It sends it on with `next`, changed or not, or answers it. It fails as a transport fails, and adds no failure type. `eth_subscribe` and `eth_unsubscribe` go through it.
+- `subscribe(params, next, self)` is around each subscription: the stream of the times the node takes it, each with its `items`. It is never called on a transport that does not push.
+- `state` is an effect, run once for each transport when its layer is built: once for each chain, and once for each member of a merged transport. It runs in the scope of the layer and can read `Transport.Where`, `{ chain, transport }`. What it needs, and what `request` and `subscribe` need, is needed by the layer of the chain.
+- `Transport.measured` is a wrap of the library, and is not on by default. Each request is a span named by its method, and updates `Transport.metrics`: `ethect_transport_requests`, `ethect_transport_duration` and `ethect_transport_failures`. The attributes are `rpc.method`, `chain.id` and `transport`, with `error` and `error.code` on a failure. Neither the URL nor the params are written.
+
+One `Eth.getBalance` over HTTP, with its chain, is 160.8 kB minified and 53.8 kB gzipped, from 157.3 kB and 52.6 kB. `Transport.fallback` over two URLs adds 12.9 kB, 4.7 kB gzipped. A wrap adds 10.2 kB, 3.6 kB gzipped, and `Transport.measured` 15.0 kB, 5.4 kB gzipped: a program that names neither ships neither.
