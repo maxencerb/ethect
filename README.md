@@ -1,7 +1,193 @@
-# ethect
+<p align="center">
+  <a href="https://ethect.dev">
+    <img alt="ethect: Ethereum, on Effect" src=".github/assets/banner.svg" width="100%">
+  </a>
+</p>
 
-A [viem](https://viem.sh) alternative built on [Effect](https://effect.website), with a near
-zero-dependency state of mind. The documentation is at [ethect.dev](https://ethect.dev).
+<p align="center">
+  <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
+  <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
+  <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
+</p>
+
+<p align="center">
+  A <a href="https://viem.sh">viem</a> alternative built on <a href="https://effect.website">Effect</a>, with a near zero-dependency state of mind.<br>
+  Contracts, calls, transactions, events and wallets, with every failure in the type.
+</p>
+
+## Install
+
+```bash
+npm install @ethect/core@alpha effect
+```
+
+## A tour
+
+### Write the program
+
+It names no node and no key. Two reads leave as one multicall, at one block. Two writes are one
+prompt on a wallet that batches.
+
+```ts
+import { Effect } from "effect";
+import { Address, Call, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
+
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const vault = Erc4626.at(VAULT);
+const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+
+const depositAll = Effect.gen(function* () {
+  const me = yield* Signer.address;
+
+  const { assets, room } = yield* Call.all({
+    assets: usdc.balanceOf(me),
+    room: vault.maxDeposit(me),
+  });
+  const amount = assets < room ? assets : room;
+
+  return yield* Tx.send([usdc.approve(VAULT, amount), vault.deposit(amount, me)]);
+});
+```
+
+### Handle what can fail
+
+Nothing throws. Each failure is in the type and caught by its tag, and a tag that cannot happen
+does not compile.
+
+```ts
+const deposit = depositAll.pipe(
+  Effect.as("deposited"),
+  Effect.catchTag("SignerRejected", () => Effect.succeed("cancelled")),
+  Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed("offline")),
+);
+```
+
+### Pick a node
+
+A chain from `@ethect/core/chains` is enough: it is reached at its public RPC. Pipe it into
+your own transport when you want more.
+
+```ts
+import { base, mainnet } from "@ethect/core/chains";
+
+const Mainnet = Transport.layer(mainnet);
+
+const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example")));
+
+const Resilient = Transport.layer(
+  mainnet.pipe(
+    Transport.fallback([
+      Transport.http("https://eth.example"),
+      Transport.http("https://ethereum-rpc.publicnode.com"),
+    ]),
+  ),
+);
+
+const Multichain = Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]);
+const onBase = Call.blockNumber.pipe(Transport.on(base));
+```
+
+### Traces and metrics
+
+One wrap gives a span per request, and counts and durations by method, chain and host. The URL
+and the params are never written.
+
+```ts
+const Measured = Transport.layer(mainnet.pipe(Transport.measured));
+
+const Telemetry = Otlp.layerJson({
+  baseUrl: "http://localhost:4318",
+  resource: { serviceName: "app" },
+});
+```
+
+### Wrap the transport
+
+Your own middleware sees every request: a limit, a cache, a log, in a few lines.
+
+```ts
+const limited = Transport.wrap({
+  init: () => Semaphore.make(8),
+  request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
+});
+
+mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured);
+```
+
+### Sign with a key
+
+The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
+
+```ts
+const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.layer));
+
+const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
+```
+
+### Connect a wallet
+
+The injected provider in one line, or every installed wallet as it announces itself
+([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), with its name and icon, and the one the
+user picks. The program is the same.
+
+```ts
+const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const Browser = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Wallets.browser),
+  Layer.provideMerge(Mainnet),
+  Layer.provide(FetchHttpClient.layer),
+);
+const runtime = ManagedRuntime.make(Browser);
+
+runtime.runFork(
+  Wallets.changes.pipe(Stream.runForEach((wallets) => Effect.sync(() => render(wallets)))),
+);
+const onPick = (wallet: Wallets.Wallet) => runtime.runPromise(Connection.connect(wallet));
+const onDeposit = () => runtime.runPromise(deposit);
+```
+
+### Test against anvil
+
+A fork of mainnet for the test, and a wallet that says no.
+
+```ts
+import { AnvilNode, TestWallet } from "@ethect/core/testing";
+
+const Fork = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
+  ),
+).pipe(
+  Layer.provideMerge(
+    AnvilNode.layer({ args: ["--fork-url", "https://ethereum-rpc.publicnode.com"] }),
+  ),
+  Layer.provide([NodeServices.layer, FetchHttpClient.layer]),
+);
+
+layer(Fork)("deposit", (it) =>
+  it.effect("is cancelled when the user refuses", () =>
+    Effect.gen(function* () {
+      const [alice] = yield* Eth.accounts();
+      const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+      const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));
+      assert.strictEqual(outcome, "cancelled");
+    }),
+  ),
+);
+```
+
+The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by step, and
+[ethect.dev](https://ethect.dev) has a guide for each of these.
+
+## Packages
 
 | Package                                      | What it is                                                                                                                                      |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
