@@ -5,6 +5,7 @@ import * as Framing from "./framing.ts";
 import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
+import { remade, remaking, type Through } from "./through.ts";
 import { hostOf, reveal, sealing, type Url } from "./url.ts";
 
 /**
@@ -19,27 +20,32 @@ const sealed =
   ): Layer.Layer<Transport | Subscriptions, never, R> => {
     if (!Redacted.isRedacted(url)) return layer;
     const seal = sealing(url);
+    const sealedRequest: Through = (request) => (method, params) =>
+      Effect.mapError(request(method, params), seal);
+    const sealedOver = (subscriptions: Subscriptions["Service"]): Subscriptions["Service"] =>
+      remaking(
+        {
+          subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
+          opened: (params) =>
+            subscriptions.opened(params).pipe(
+              Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
+              Stream.mapError(seal),
+            ),
+        },
+        // What the calls are sent through is given the failures of the node as its caller
+        // is: without the URL.
+        (through) =>
+          sealedOver(remade(subscriptions, (request) => through(sealedRequest(request)))),
+      );
     return Layer.effectContext(
       Effect.map(Layer.build(layer), (context) => {
         const transport = Context.get(context, Transport);
         const subscriptions = Context.get(context, Subscriptions);
-        return Context.make(Transport, {
-          request: (method, params) => Effect.mapError(transport.request(method, params), seal),
-        }).pipe(
+        return Context.make(Transport, { request: sealedRequest(transport.request) }).pipe(
           Context.add(
             Subscriptions,
             // the connection is the same one: what is known of it is known of this too
-            Liveness.mark(
-              {
-                subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
-                opened: (params) =>
-                  subscriptions.opened(params).pipe(
-                    Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
-                    Stream.mapError(seal),
-                  ),
-              },
-              Liveness.of(subscriptions),
-            ),
+            Liveness.mark(sealedOver(subscriptions), Liveness.of(subscriptions)),
           ),
         );
       }),

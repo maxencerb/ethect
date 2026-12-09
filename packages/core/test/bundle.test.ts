@@ -206,6 +206,39 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(one, "cooldown");
   });
 
+  it("a program ships the spans and the metrics of a transport when it names `Transport.measured`, and only then", async () => {
+    // what its metrics are named with, and what a wrap gives its state, as their modules write them
+    const metrics = "ethect_transport_";
+    const where = "@ethect/core/Transport/Where";
+    const over = (transport: string) =>
+      bundled(
+        `import { Transport } from ${entry("index")};
+         import { base } from ${entry("chains")};
+         console.log(Transport.layer(base.pipe(${transport})));`,
+      );
+    const http = `Transport.http("https://base.example")`;
+    const measured = await over(`${http}, Transport.measured`);
+    assert.include(measured, metrics);
+    assert.include(measured, "Metric.counter");
+    assert.include(measured, where);
+    // a wrap of one's own measures nothing
+    const wrapped = await over(
+      `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
+    );
+    assert.include(wrapped, where);
+    assert.notInclude(wrapped, metrics);
+    assert.notInclude(wrapped, "Metric");
+    // and a transport alone, or several as one, ships neither
+    const alone = await bundled(
+      `import { Transport } from ${entry("index")};
+       import { base } from ${entry("chains")};
+       console.log(Transport.layer(base.pipe(${http})), Transport.fallback);`,
+    );
+    assert.notInclude(alone, metrics);
+    assert.notInclude(alone, "Metric");
+    assert.notInclude(alone, where);
+  });
+
   it("a program ships the chains it names, and no other", async () => {
     const code = await bundled(`import { base } from ${entry("chains")}; console.log(base);`);
     assert.include(code, "https://mainnet.base.org");

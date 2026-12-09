@@ -1,11 +1,24 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, Layer, Redacted, Schema, type Stream } from "effect";
+import {
+  Context,
+  type Duration,
+  Effect,
+  Layer,
+  type Metric,
+  Redacted,
+  Schema,
+  type Scope,
+  Semaphore,
+  Stream,
+} from "effect";
+import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
 import { base, mainnet } from "../src/chains.ts";
 import {
   Abi,
   Address,
+  type Chain,
   type CodecError,
   type Hash,
   Quantity,
@@ -199,6 +212,153 @@ describe("types", () => {
       Transport.custom([http], () => Effect.fail("lost"));
       // @ts-expect-error a member is a transport, and a chain is none
       Transport.fallback([http, mainnet]);
+    };
+    expectTypeOf(refused).toBeFunction();
+  });
+
+  it("a wrap needs what its state and its functions need, and pushes when its transport does", () => {
+    type Pushing = Transport.Transport | Transport.Subscriptions;
+    type Of<Provided, R> = Layer.Layer<Provided, Transport.UnknownChain, R>;
+    class Audit extends Context.Service<
+      Audit,
+      { readonly note: (line: string) => Effect.Effect<void> }
+    >()("test/Audit") {}
+    class Budget extends Context.Service<Budget, { readonly permits: number }>()("test/Budget") {}
+    const http = Transport.http("http://localhost:8545");
+    const webSocket = Transport.webSocket("ws://localhost:8545");
+
+    // without a state, the state is `undefined`
+    const logged = Transport.wrap({
+      request: (request, next, self) => {
+        expectTypeOf(request).toEqualTypeOf<Transport.Request>();
+        expectTypeOf(next).toEqualTypeOf<
+          (request: Transport.Request) => Effect.Effect<unknown, Transport.Error>
+        >();
+        expectTypeOf(self).toEqualTypeOf<Transport.Self<undefined>>();
+        return next(request);
+      },
+    });
+    expectTypeOf(logged).toEqualTypeOf<Transport.Wrap>();
+    expectTypeOf(Transport.measured).toEqualTypeOf<Transport.Wrap>();
+
+    // the state is typed into `request` and `subscribe`
+    const limited = Transport.wrap({
+      state: Semaphore.make(8),
+      request: (request, next, { state }) => {
+        expectTypeOf(state).toEqualTypeOf<Semaphore.Semaphore>();
+        return state.withPermits(1)(next(request));
+      },
+      subscribe: (params, next, self) => {
+        expectTypeOf(params).toEqualTypeOf<ReadonlyArray<unknown>>();
+        expectTypeOf(next).toEqualTypeOf<
+          (params: ReadonlyArray<unknown>) => Stream.Stream<Transport.Opened, Transport.Error>
+        >();
+        expectTypeOf(self).toEqualTypeOf<Transport.Self<Semaphore.Semaphore>>();
+        return next(params);
+      },
+    });
+    expectTypeOf(limited).toEqualTypeOf<Transport.Wrap>();
+
+    // The scope of the layer and `Where` are given to the state: the layer needs neither. What
+    // else the state needs, and what `request` and `subscribe` need, the layer needs.
+    const audited = Transport.wrap({
+      state: Effect.gen(function* () {
+        const { permits } = yield* Budget;
+        yield* Effect.forkScoped(Effect.never);
+        yield* Effect.addFinalizer(() => Effect.void);
+        const where = yield* Transport.Where;
+        expectTypeOf(where).toEqualTypeOf<{
+          readonly chain: Chain.Chain;
+          readonly transport: string;
+        }>();
+        return permits;
+      }),
+      request: (request, next, { state }) => {
+        expectTypeOf(state).toEqualTypeOf<number>();
+        return Audit.use((audit) => audit.note(request.method)).pipe(Effect.andThen(next(request)));
+      },
+    });
+    expectTypeOf(audited).toEqualTypeOf<Transport.Wrap<Audit | Budget>>();
+    expectTypeOf(Transport.layer(base.pipe(http, audited))).toEqualTypeOf<
+      Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget>
+    >();
+    expectTypeOf(Transport.layer(base.pipe(http, audited))).not.toEqualTypeOf<
+      Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget | Scope.Scope>
+    >();
+    expectTypeOf(Transport.layer(base.pipe(http, audited))).not.toEqualTypeOf<
+      Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget | Transport.Where>
+    >();
+    const streamed = Transport.wrap({
+      subscribe: (params, next) =>
+        next(params).pipe(Stream.tap(() => Audit.use((audit) => audit.note("taken")))),
+    });
+    expectTypeOf(streamed).toEqualTypeOf<Transport.Wrap<Audit>>();
+
+    // it keeps what its transport can do: one that does not push still does not
+    expectTypeOf(Transport.layer(base.pipe(webSocket, streamed))).toEqualTypeOf<
+      Of<Pushing, Socket.WebSocketConstructor | Audit>
+    >();
+    expectTypeOf(Transport.layer(base.pipe(http, streamed))).toEqualTypeOf<
+      Of<Transport.Transport, HttpClient.HttpClient | Audit>
+    >();
+    // a chain that was given no transport is wrapped at its public URL
+    expectTypeOf(Transport.layer(mainnet.pipe(logged))).toEqualTypeOf<
+      Of<Transport.Transport, HttpClient.HttpClient>
+    >();
+    // one after another, and around several transports as one
+    expectTypeOf(
+      Transport.layer(base.pipe(Transport.fallback([http, webSocket]), limited, audited)),
+    ).toEqualTypeOf<
+      Of<Pushing, HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget>
+    >();
+    // as a member, it is composed with its transport
+    const member = flow(webSocket, audited);
+    expectTypeOf(member).toEqualTypeOf<
+      (
+        chain: Chain.Chain,
+      ) => Transport.Connected<Socket.WebSocketConstructor | Audit | Budget, Pushing>
+    >();
+    expectTypeOf(Transport.fallback([member, http])).toEqualTypeOf<
+      Transport.Connector<
+        Socket.WebSocketConstructor | Audit | Budget | HttpClient.HttpClient,
+        Pushing
+      >
+    >();
+    // over a list of chains, each chain is wrapped where it is written
+    expectTypeOf(
+      Transport.chains([mainnet.pipe(logged), base.pipe(webSocket, audited)]),
+    ).toEqualTypeOf<
+      Layer.Layer<
+        Transport.Chains,
+        never,
+        HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget
+      >
+    >();
+    expectTypeOf(
+      Transport.chains(([mainnet, base.pipe(webSocket)] as const).map(Transport.measured)),
+    ).toEqualTypeOf<
+      Layer.Layer<Transport.Chains, never, HttpClient.HttpClient | Socket.WebSocketConstructor>
+    >();
+
+    expectTypeOf<Transport.Self<number>>().toEqualTypeOf<{
+      readonly chain: Chain.Chain;
+      readonly transport: string;
+      readonly state: number;
+    }>();
+    expectTypeOf(Transport.metrics.requests).toEqualTypeOf<Metric.Counter<number>>();
+    expectTypeOf(Transport.metrics.failures).toEqualTypeOf<Metric.Counter<number>>();
+    expectTypeOf(Transport.metrics.duration).toEqualTypeOf<Metric.Histogram<Duration.Duration>>();
+
+    // never called: each is written only to say that it does not compile
+    const refused = () => {
+      Transport.wrap({
+        // @ts-expect-error a wrap answers, or fails as a node fails
+        request: () => Effect.fail("lost"),
+      });
+      Transport.wrap({
+        // @ts-expect-error the state is made, and cannot fail to be
+        state: Effect.fail("no state"),
+      });
     };
     expectTypeOf(refused).toBeFunction();
   });

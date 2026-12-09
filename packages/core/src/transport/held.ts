@@ -18,6 +18,7 @@ import { Effect, Stream } from "effect";
 import * as Liveness from "./liveness.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
+import { remade, remaking } from "./through.ts";
 
 /** One `Subscriptions` over those of the members that can push, in the order of the list. */
 export const heldBy = (
@@ -63,8 +64,12 @@ export const heldBy = (
       return Stream.forever(held);
     });
 
-  return {
-    opened,
-    subscribe: (params) => opened(params).pipe(Stream.switchMap(({ items }) => items)),
-  };
+  return remaking(
+    {
+      opened,
+      subscribe: (params) => opened(params).pipe(Stream.switchMap(({ items }) => items)),
+    },
+    // The calls of a subscription are those of the member that holds it.
+    (through) => heldBy(pushers.map((pusher) => remade(pusher, through))),
+  );
 };

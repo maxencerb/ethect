@@ -1,7 +1,8 @@
 /** Each transport provides what it can do and asks for its platform piece; errors are values. */
 import { Eip1193, type Hex, type RpcError, Transport, type TransportError } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import type { Effect, Layer } from "effect";
+import { Context, Effect, type Layer, Semaphore, Stream } from "effect";
+import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
 import { expectType, type Same } from "./assert.js";
@@ -113,6 +114,115 @@ expectType<
 expectType<
   Same<ReturnType<typeof Transport.subscriptionsOver>, Transport.Subscriptions["Service"]>
 >();
+
+// --- a transport around another one -----------------------------------------------------------
+class Audit extends Context.Service<
+  Audit,
+  { readonly note: (line: string) => Effect.Effect<void> }
+>()("type-tests/Audit") {}
+class Budget extends Context.Service<Budget, { readonly permits: number }>()("type-tests/Budget") {}
+
+// without a state, the state is `undefined`
+const logged = Transport.wrap({
+  request: (request, next, self) => {
+    expectType<Same<typeof request, Transport.Request>>();
+    expectType<
+      Same<typeof next, (request: Transport.Request) => Effect.Effect<unknown, Transport.Error>>
+    >();
+    expectType<Same<typeof self, Transport.Self<undefined>>>();
+    return next(request);
+  },
+});
+expectType<Same<typeof logged, Transport.Wrap>>();
+expectType<Same<typeof Transport.measured, Transport.Wrap>>();
+// the state is typed into `request` and `subscribe`
+const limited = Transport.wrap({
+  state: Semaphore.make(8),
+  request: (request, next, { state }) => {
+    expectType<Same<typeof state, Semaphore.Semaphore>>();
+    return state.withPermits(1)(next(request));
+  },
+  subscribe: (params, next, self) => {
+    expectType<Same<typeof params, ReadonlyArray<unknown>>>();
+    expectType<Same<typeof self, Transport.Self<Semaphore.Semaphore>>>();
+    return next(params);
+  },
+});
+expectType<Same<typeof limited, Transport.Wrap>>();
+// The scope of the layer and `Where` are given to the state: the layer needs neither. What
+// else the state needs, and what `request` and `subscribe` need, the layer needs.
+const audited = Transport.wrap({
+  state: Effect.gen(function* () {
+    const { permits } = yield* Budget;
+    yield* Effect.forkScoped(Effect.never);
+    const { chain, transport } = yield* Transport.Where;
+    return { permits, chain, transport };
+  }),
+  request: (request, next, { state }) =>
+    Audit.use((audit) => audit.note(`${request.method} of ${state.permits}`)).pipe(
+      Effect.andThen(next(request)),
+    ),
+});
+expectType<Same<typeof audited, Transport.Wrap<Audit | Budget>>>();
+const streamed = Transport.wrap({
+  subscribe: (params, next) =>
+    next(params).pipe(Stream.tap(() => Audit.use((audit) => audit.note("taken")))),
+});
+expectType<Same<typeof streamed, Transport.Wrap<Audit>>>();
+
+const around = {
+  http: Transport.layer(mainnet.pipe(http, audited)),
+  // it pushes when its transport does, and only then
+  webSocket: Transport.layer(mainnet.pipe(webSocket, streamed)),
+  never: Transport.layer(mainnet.pipe(http, streamed)),
+  // a chain that was given no transport is wrapped at its public URL
+  public: Transport.layer(mainnet.pipe(logged)),
+  // one after another, and around several transports as one
+  both: Transport.layer(mainnet.pipe(Transport.fallback([http, webSocket]), limited, audited)),
+  // as a member, it is composed with its transport
+  member: Transport.fallback([flow(webSocket, audited), http]),
+  // over the chains of a program, each is wrapped where it is written
+  chains: Transport.chains([mainnet.pipe(logged), mainnet.pipe(webSocket, audited)]),
+};
+expectType<
+  Same<typeof around.http, Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget>>
+>();
+expectType<Same<typeof around.webSocket, Of<Pushing, Socket.WebSocketConstructor | Audit>>>();
+expectType<Same<typeof around.never, Of<Transport.Transport, HttpClient.HttpClient | Audit>>>();
+expectType<Same<typeof around.public, Of<Transport.Transport, HttpClient.HttpClient>>>();
+expectType<
+  Same<
+    typeof around.both,
+    Of<Pushing, HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget>
+  >
+>();
+expectType<
+  Same<
+    typeof around.member,
+    Transport.Connector<
+      Socket.WebSocketConstructor | Audit | Budget | HttpClient.HttpClient,
+      Pushing
+    >
+  >
+>();
+expectType<
+  Same<
+    typeof around.chains,
+    Layer.Layer<
+      Transport.Chains,
+      never,
+      HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget
+    >
+  >
+>();
+Transport.wrap({
+  // @ts-expect-error a wrap answers, or fails as a node fails
+  request: () => Effect.fail("lost"),
+});
+Transport.wrap({
+  // @ts-expect-error the state is made, and cannot fail to be
+  state: Effect.fail("no state"),
+});
 
 // an error is told apart by its reason, and a revert carries its data
 declare const error: RpcError.RpcError;

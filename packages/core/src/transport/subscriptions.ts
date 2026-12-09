@@ -1,6 +1,7 @@
 import { Effect, Fiber, PubSub, type Scope, Stream } from "effect";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
+import { remaking } from "./through.ts";
 import type { PushConnection as Connection } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
@@ -76,9 +77,13 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
         }),
       );
 
-  return {
-    subscribe: onEach((opened) => opened.items),
-    // One is said once, and held until the next connection or until nobody listens.
-    opened: onEach((opened) => Stream.concat(Stream.succeed(opened), Stream.never)),
-  };
+  return remaking(
+    {
+      subscribe: onEach((opened) => opened.items),
+      // One is said once, and held until the next connection or until nobody listens.
+      opened: onEach((opened) => Stream.concat(Stream.succeed(opened), Stream.never)),
+    },
+    // Over the same connection, with `eth_subscribe` and `eth_unsubscribe` sent another way.
+    (through) => make({ ...connection, request: through(request) }),
+  );
 };

@@ -1,9 +1,10 @@
 import { Context, Duration, Effect, Layer, LayerMap, Schema, Stream } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
 import { register } from "../internal/chain.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
-import { isConnected } from "./connector.ts";
+import { type Connected, connect, isConnected } from "./connector.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
@@ -38,25 +39,28 @@ export class Chains extends Context.Service<
 >()("@ethect/core/Transport/Chains") {}
 
 /**
- * The transport of a chain: the one it was given, or HTTP at its first public URL. A chain
- * with neither has no node: that is said when it is used.
+ * A chain that was given no transport, with the one it is reached by: HTTP at its first
+ * public URL. A chain with no public URL has no node. Its transport is the one that fails to
+ * be built, with `TransportUnknownChain`: `layer` and `chains` say so when the chain is used.
  */
-const transportOf = (
-  chain: Chain.Chain,
-): Layer.Layer<Transport, TransportUnknownChain, unknown> => {
-  if (isConnected(chain)) return chain.transport;
+export const publicly = (chain: Chain.Chain): Connected<HttpClient.HttpClient> => {
   const [url] = chain.rpc.http;
-  return url === undefined
-    ? Layer.effectContext(
-        Effect.fail(
-          new TransportUnknownChain({
-            chainId: chain.id,
-            message: `Chain ${chain.id} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
-          }),
-        ),
-      )
-    : Http.layer(url);
+  if (url !== undefined) return Http.http(url)(chain);
+  const none: Layer.Layer<Transport, TransportUnknownChain> = Layer.effectContext(
+    Effect.fail(
+      new TransportUnknownChain({
+        chainId: chain.id,
+        message: `Chain ${chain.id} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
+      }),
+    ),
+  );
+  // Its failure is in the type of every layer made of a chain, and of no transport.
+  return connect(chain, none as Layer.Layer<Transport>);
 };
+
+/** The transport of a chain: the one it was given, or the one of its public URL. */
+const transportOf = (chain: Chain.Chain): Layer.Layer<Transport, TransportUnknownChain, unknown> =>
+  (isConnected(chain) ? chain : publicly(chain)).transport;
 
 /**
  * A transport as the one of a chain: the node is asked once which chain it is on
