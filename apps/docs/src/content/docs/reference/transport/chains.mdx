@@ -127,6 +127,41 @@ const Chains = Transport.chains([
 ]).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
+### A list in a variable
+
+The list is an array like another: kept in a variable, built from a config, or mapped. Its
+layer still says what each of its transports needs.
+
+```ts {7,9,13,17}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+
+// a chain alone, and a chain with its transport
+const chains = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
+
+const Chains = Transport.chains(chains);
+// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+
+// every chain measured
+const Measured = Transport.chains(chains.map(Transport.measured));
+// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+
+// An HTTP client is not enough: the WebSocket of Base is still needed.
+const Half = Chains.pipe(Layer.provide(FetchHttpClient.layer));
+// Layer<Transport.Chains, never, WebSocketConstructor>
+```
+
+A chain with its transport is no `Chain.Chain`: the type of the list keeps the two apart, and
+with them what each transport needs. See [`Chain.Any`](/reference/chain/#any).
+
+| The list is typed | `Transport.chains` |
+| --- | --- |
+| by what is in it, as above | takes it, and its layer needs what the transports need |
+| `Array<Chain.Chain>` | takes it: every chain is alone, and asked at its public URL. A chain with a transport does not go in such a list |
+| `Array<Chain.Any>` | does not compile: the list no longer says how its chains are reached |
+
 ## Returns
 
 `Layer<Transport.Chains, never, R>`
@@ -209,7 +244,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `chain` | `Chain.Chain \| number` | The chain, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
+| `chain` | `Chain.Any \| number` | The chain, alone or with a transport, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
 
 ## chainId
 

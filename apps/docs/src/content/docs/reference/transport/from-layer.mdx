@@ -62,7 +62,8 @@ const Base = Transport.layer(
 ```
 
 A wrap pipes after any transport, a layer of your own included:
-`base.pipe(Transport.fromLayer(Mine), logged)`.
+`base.pipe(Transport.fromLayer(Mine), logged)`. What a layer pushes is wrapped by
+[`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/).
 
 ### A layer that pushes
 

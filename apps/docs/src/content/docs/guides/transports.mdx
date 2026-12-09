@@ -262,8 +262,8 @@ A timeout interrupts the call: over HTTP the request is aborted.
 ## Measure a transport
 
 No transport records anything by itself. [`Transport.measured`](/reference/transport/measured/)
-is piped after the one to measure: each request is then a span named by its method, counted
-and timed, with its chain and the name of its transport.
+is piped after the one to measure: each request is then a span named `transport` and its
+method, counted and timed, with how it ended, its chain and the name of its transport.
 
 ```ts {7}
 import { Layer } from "effect";
@@ -276,8 +276,33 @@ const Mainnet = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-It is a [`Transport.wrap`](/reference/transport/wrap/), which is how a log, a limit on the
-requests under way or a cache is put around a transport: see
+| Wrap | Records | For each |
+| --- | --- | --- |
+| [`Transport.measured`](/reference/transport/measured/) | a span, `ethect_transport_requests`, `ethect_transport_duration`, `ethect_transport_failures` | request |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | `ethect_transport_subscriptions`, `ethect_transport_pushed` | subscription a node takes, and item it pushes |
+
+The second is for a transport that pushes, and goes with the first:
+
+```ts {9-10}
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Mainnet = Transport.layer(
+  mainnet.pipe(
+    Transport.webSocket("wss://rpc.example.com"),
+    Transport.measured,
+    Transport.measuredSubscriptions,
+  ),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+```
+
+Each is asked for on its own, so a program over HTTP that measures its requests ships no code
+for subscriptions.
+
+`Transport.measured` is a [`Transport.wrap`](/reference/transport/wrap/), which is how a log, a
+limit on the requests under way or a cache is put around a transport: see
 [Custom transports](/guides/custom-transports/#wrap-a-transport).
 
 ## Next steps

@@ -47,10 +47,11 @@ One goes around another:
 
 | Export | Is |
 | --- | --- |
-| [`Transport.wrap({ state, request, subscribe })`](/reference/transport/wrap/) | a transport around another one: it is given each request and each subscription, with a state made once for each transport |
+| [`Transport.wrap({ init, request })`](/reference/transport/wrap/) | a transport around another one, for its requests: it is given each one, with a model made once for each transport |
+| [`Transport.wrapSubscriptions({ init, subscribe })`](/reference/transport/wrap-subscriptions/) | the same for what a transport pushes: it is given each subscription, as the stream of the times a node takes it |
 | [`Transport.measured`](/reference/transport/measured/) | the wrap that records a span and metrics for each request. Nothing is measured without it |
-| [`Transport.metrics`](/reference/transport/measured/#metrics) | the metrics `Transport.measured` updates, for a program that reads them itself |
-| [`Transport.Where`](/reference/transport/wrap/#where) | (a service) which chain and which transport the `state` of a wrap is for |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | the wrap that counts the subscriptions a node takes and the items it pushes. Nothing is counted without it |
+| [`Transport.metrics`](/reference/transport/measured/#metrics) | the metrics the two update, for a program that reads them itself |
 
 The [Transports guide](/guides/transports/) explains how to choose one and where the platform
 layers come from.
@@ -189,14 +190,14 @@ at once, and each part of the program says which chain it is on.
 | --- | --- |
 | `Transport.Error` | what a transport can fail with: `RpcError \| TransportError`. Also a value: the Schema of that type, to declare in the failure of a query or of a command |
 | `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it, which is then [never written](/reference/transport/http/#url) |
-| `Transport.Connector` | a transport before it is told its chain: `(chain) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
-| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node |
+| `Transport.Connector` | a transport before it is told its chain: `(chain: Chain.Any) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
+| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node. A [`Chain.Any`](/reference/chain/#any), and no longer a `Chain.Chain` |
 | `Transport.Needs`, `Transport.Provides` | what the transport of a chain needs and provides. For a chain given without a transport: an `HttpClient`, and `Transport` |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Request` | a request as a merged transport sees it: `{ method, params }` |
 | `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.custom`](/reference/transport/fallback/#custom) is given |
-| `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) gives: a function of a chain that gives the chain with its transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs |
-| `Transport.Self` | what the [`request` and `subscribe`](/reference/transport/wrap/#self) of a wrap are told: `{ chain, transport, state }` |
+| `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) and `Transport.wrapSubscriptions` give: a function of a chain, alone or with its transport, that gives the chain with its transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs. It is no `Transport.Connector` |
+| `Transport.Self` | what the `request` of a wrap and the `subscribe` of a wrap of subscriptions [are told](/reference/transport/wrap/#self): `{ chain, transport, model }` |
 | `Transport.When` | whether a failure is worth asking another member: `(error: Transport.Error) => boolean` |
 | `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `when` and `cooldown` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |

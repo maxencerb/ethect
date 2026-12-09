@@ -96,13 +96,53 @@ const LoggedHttp = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-A wrap pipes after any transport. With a [state](/reference/transport/wrap/#keep-a-state) of
+A wrap pipes after any transport. With a [model](/reference/transport/wrap/#keep-a-model) of
 its own it is a rate limit, or a cache for results that never change. It can
-[answer by itself](/reference/transport/wrap/#answer-without-the-node), send
-[another call](/reference/transport/wrap/#send-it-as-another-call), and go around
-[subscriptions](/reference/transport/wrap/#subscriptions).
+[answer by itself](/reference/transport/wrap/#answer-without-the-node), and send
+[another call](/reference/transport/wrap/#send-it-as-another-call).
 [`Transport.measured`](/reference/transport/measured/) is the wrap that records spans and
 metrics.
+
+```ts {5-8}
+import { Semaphore } from "effect";
+import { Transport } from "@ethect/core";
+
+/** At most 8 requests under way to each node. */
+const limited = Transport.wrap({
+  init: () => Semaphore.make(8),
+  request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
+});
+```
+
+`init` runs once for each transport, when its layer is built, and what it makes is the
+`model` of `request`.
+
+What a transport pushes has a wrap of its own,
+[`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/): it is given each
+subscription, as the stream of the times a node takes it.
+
+```ts {5-11}
+import { Effect, Stream } from "effect";
+import { Transport } from "@ethect/core";
+
+/** Logs each time a node takes a subscription. */
+const watched = Transport.wrapSubscriptions({
+  subscribe: (params, next, { chain }) =>
+    next(params).pipe(
+      Stream.tap((opened) =>
+        Effect.log(`${chain.name} subscribed ${String(params[0])} as ${opened.id}`),
+      ),
+    ),
+});
+```
+
+| To wrap | Use | It is given |
+| --- | --- | --- |
+| requests | [`Transport.wrap`](/reference/transport/wrap/) | each request, `eth_subscribe` and `eth_unsubscribe` among them |
+| what is pushed | [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | each subscription, and its items |
+
+They are two functions so that a program that wraps requests over HTTP ships nothing of
+streams. Both go on one chain: `chain.pipe(Transport.webSocket(url), limited, watched)`.
 
 :::note[A layer written around the layer of a chain]
 A layer of your own put around `Transport.layer(chain)`, after the chain, also works. It is
@@ -346,7 +386,8 @@ cannot push by itself.
 - [`Transport.fromLayer`](/reference/transport/from-layer/): a layer of your own as the
   transport of a chain.
 - [`Transport.wrap`](/reference/transport/wrap/): a transport around another one, with a
-  state of its own.
+  model of its own, and [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/)
+  for what it pushes.
 - [`Transport.fallback`](/reference/transport/fallback/): several transports as one, and
   `Transport.custom` for a rule of your own.
 - [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/): the fields of a

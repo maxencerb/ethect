@@ -242,7 +242,8 @@ The transports, in order: [`Transport.http`](/reference/transport/http/),
 [`Transport.eip1193`](/reference/transport/eip1193/), a layer of your own through
 [`Transport.fromLayer`](/reference/transport/from-layer/), or another merged transport. Each
 is for the chain the whole is piped into. A [wrap](/reference/transport/wrap/#where-a-wrap-goes)
-goes around one member with `flow`: `flow(Transport.http(url), Transport.measured)`.
+goes around one member with `flow`: `flow(Transport.http(url), Transport.measured)`. Alone in
+the list it does not compile, since a wrap says nothing of how a node is reached.
 
 ### options (optional)
 

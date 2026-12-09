@@ -142,7 +142,7 @@ rest, whatever the form of the import.
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 129.8 kB | 41.6 kB |
-| ethect: `Address`, `Transport`, `mainnet` and one `Eth.getBalance` | 160.8 kB | 53.8 kB |
+| ethect: `Address`, `Transport`, `mainnet` and one `Eth.getBalance` | 160.9 kB | 53.8 kB |
 
 Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
 for the browser and minified with rolldown 1.3.4, on `effect` 4.1.7.
@@ -152,12 +152,23 @@ The errors of a node are [Schema classes](/reference/errors/#the-three-errors): 
 that has no Schema class of its own pays 7.5 kB for them, 2.3 kB gzipped. The chain and the
 check of the node against it, `Transport.layer(mainnet.pipe(Transport.http(url)))`, are
 3.5 kB, 1.2 kB gzipped. [`Transport.fallback`](/reference/transport/fallback/) over two URLs
-adds 12.9 kB, 4.7 kB gzipped. A [`Transport.wrap`](/reference/transport/wrap/) around the
-transport adds 10.2 kB, 3.6 kB gzipped, and [`Transport.measured`](/reference/transport/measured/)
-15.0 kB, 5.4 kB gzipped.
+adds 12.9 kB, 4.7 kB gzipped.
+
+What goes around a transport is asked for, and a program ships what it names:
+
+| Around `Transport.http` | Minified | Gzipped |
+| --- | --- | --- |
+| a [`Transport.wrap`](/reference/transport/wrap/) | 1.1 kB | 0.4 kB |
+| [`Transport.measured`](/reference/transport/measured/) | 6.1 kB | 2.2 kB |
+| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 10.1 kB | 3.6 kB |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 14.4 kB | 5.1 kB |
+
+The last two follow what a transport pushes, which a program over HTTP does not ship
+otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
 
 esbuild does not shake them: with esbuild 0.28.2 the same two programs are 403.8 kB and
-540.9 kB minified, since it keeps every definition of the namespaces a program names.
+575.8 kB minified, bundled from the built package with `--bundle --minify --format=esm
+--platform=browser`, since it keeps every definition of the namespaces a program names.
 
 ## Next steps
 
