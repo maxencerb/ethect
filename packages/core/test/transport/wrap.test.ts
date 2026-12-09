@@ -14,7 +14,6 @@ import {
 } from "effect";
 import { flow } from "effect/Function";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { Socket } from "effect/socket";
 import { Address, Call, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { callsOf } from "../call/aggregates.ts";
@@ -23,14 +22,9 @@ import { reads } from "../call/reads.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
 import { marker, written } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
-import * as MockSocket from "../harness/mockSocket.ts";
-import { alone } from "../harness/transports.ts";
+import { canPush, pusher, repeating, until, watching } from "../harness/pushers.ts";
 
 const hex = (value: number) => `0x${value.toString(16)}`;
-
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
 
 /** A node of a test, on chain 1. It answers every call but `eth_chainId` with its height. */
 interface Node {
@@ -118,7 +112,7 @@ describe("Transport.wrap", () => {
       const told = Transport.wrap({
         request: (request, next, self) =>
           Effect.suspend(() => {
-            seen.push([request, self.chain.id, self.transport, self.state]);
+            seen.push([request, self.chain.id, self.transport, self.model]);
             return next(request);
           }),
       });
@@ -177,12 +171,12 @@ describe("Transport.wrap", () => {
     }),
   );
 
-  it.effect("remembers an answer, with a state: the node is asked once", () =>
+  it.effect("remembers an answer, with a model: the node is asked once", () =>
     Effect.gen(function* () {
       const a = node(7);
       const once = Transport.wrap({
-        state: Ref.make(Option.none<unknown>()),
-        request: (request, next, { state: known }) =>
+        init: () => Ref.make(Option.none<unknown>()),
+        request: (request, next, { model: known }) =>
           request.method !== "eth_gasPrice"
             ? next(request)
             : Ref.get(known).pipe(
@@ -367,18 +361,18 @@ class Audit extends Context.Service<
 
 class Budget extends Context.Service<Budget, { readonly permits: number }>()("test/wrap/Budget") {}
 
-describe("the state of a wrap", () => {
+describe("the model of a wrap", () => {
   /** A wrap that counts the requests of each transport it is on, and says where each is. */
   const counting = () => {
     const made: Array<{ readonly where: string; readonly count: Ref.Ref<number> }> = [];
     const counted = Transport.wrap({
-      state: Effect.gen(function* () {
-        const { chain, transport } = yield* Transport.Where;
-        const count = yield* Ref.make(0);
-        made.push({ where: `${chain.id} ${transport}`, count });
-        return count;
-      }),
-      request: (request, next, { state: count }) =>
+      // `init` is told where it is: the chain, and the name of the transport
+      init: ({ chain, transport }) =>
+        Effect.map(Ref.make(0), (count) => {
+          made.push({ where: `${chain.id} ${transport}`, count });
+          return count;
+        }),
+      request: (request, next, { model: count }) =>
         Effect.andThen(
           Ref.update(count, (n) => n + 1),
           next(request),
@@ -390,7 +384,7 @@ describe("the state of a wrap", () => {
     return { made, counted, counts: Effect.suspend(() => counts) };
   };
 
-  it.effect("is made once, when the layer is built, and told to every request", () =>
+  it.effect("is made by `init` once, when the layer is built, and told to every request", () =>
     Effect.gen(function* () {
       const a = node(7);
       const { made, counted, counts } = counting();
@@ -402,7 +396,7 @@ describe("the state of a wrap", () => {
         yield* Effect.all([Eth.blockNumber(), Eth.blockNumber(), Eth.gasPrice()]);
         assert.deepStrictEqual(yield* counts, ["1 custom: 4"]);
       }).pipe(over(wrapped));
-      // another layer of the same chain is another transport: it has a state of its own
+      // another layer of the same chain is another transport: it has a model of its own
       yield* Eth.blockNumber().pipe(over(wrapped));
       assert.deepStrictEqual(yield* counts, ["1 custom: 4", "1 custom: 2"]);
     }),
@@ -449,7 +443,7 @@ describe("the state of a wrap", () => {
         assert.deepStrictEqual(yield* counts, ["2 custom: 2"]);
         assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(1)), 10n);
         yield* Eth.blockNumber().pipe(Transport.on(2));
-        // each kept: a chain used again has the state it had
+        // each kept: a chain used again has the model it had
         assert.deepStrictEqual(yield* counts, ["2 custom: 3", "1 custom: 2"]);
       }).pipe(Effect.provide(Chains), Effect.provide(nodes.layer));
     }),
@@ -496,7 +490,7 @@ describe("the state of a wrap", () => {
     }),
   );
 
-  it.effect("limits each member by itself, with a state made for each", () =>
+  it.effect("limits each member by itself, with a model made for each", () =>
     Effect.gen(function* () {
       /** How many requests each node holds at a time, at most. */
       const most = { a: 0, b: 0 };
@@ -516,8 +510,8 @@ describe("the state of a wrap", () => {
           }),
         );
       const limited = Transport.wrap({
-        state: Semaphore.make(2),
-        request: (request, next, { state: permits }) => permits.withPermits(1)(next(request)),
+        init: () => Semaphore.make(2),
+        request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
       });
       yield* Effect.all(
         Array.from({ length: 8 }, () => Eth.blockNumber()),
@@ -542,17 +536,19 @@ describe("the state of a wrap", () => {
       let fiber: Fiber.Fiber<never> | undefined;
       let ticks = 0;
       const ticking = Transport.wrap({
-        state: Effect.gen(function* () {
-          fiber = yield* Effect.forkScoped(
-            Effect.forever(
-              Effect.andThen(
-                Effect.yieldNow,
-                Effect.sync(() => ticks++),
+        init: () =>
+          Effect.gen(function* () {
+            fiber = yield* Effect.forkScoped(
+              Effect.forever(
+                Effect.andThen(
+                  Effect.yieldNow,
+                  Effect.sync(() => ticks++),
+                ),
               ),
-            ),
-          );
-          yield* Effect.addFinalizer(() => Effect.sync(() => (ticks = -1)));
-        }),
+            );
+            yield* Effect.addFinalizer(() => Effect.sync(() => (ticks = -1)));
+          }),
+        request: (request, next) => next(request),
       });
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(
@@ -575,11 +571,8 @@ describe("the state of a wrap", () => {
       const a = node(7);
       const notes: Array<string> = [];
       const audited = Transport.wrap({
-        state: Effect.gen(function* () {
-          const { permits } = yield* Budget;
-          return permits;
-        }),
-        request: (request, next, { state: permits }) =>
+        init: () => Effect.map(Effect.service(Budget), ({ permits }) => permits),
+        request: (request, next, { model: permits }) =>
           Audit.use((audit) => audit.note(`${request.method} of ${permits}`)).pipe(
             Effect.andThen(next(request)),
           ),
@@ -634,170 +627,24 @@ describe("the state of a wrap", () => {
   );
 });
 
-const header = (number: number) => ({
-  hash: null,
-  parentHash: `0x${"00".repeat(32)}`,
-  sha3Uncles: `0x${"00".repeat(32)}`,
-  miner: `0x${"00".repeat(20)}`,
-  stateRoot: `0x${"00".repeat(32)}`,
-  transactionsRoot: `0x${"00".repeat(32)}`,
-  receiptsRoot: `0x${"00".repeat(32)}`,
-  logsBloom: null,
-  number: hex(number),
-  gasLimit: "0x0",
-  gasUsed: "0x0",
-  timestamp: "0x0",
-  extraData: "0x",
-});
-
-/**
- * A node behind a socket, as a transport that pushes. It is on chain 1, and gives each
- * subscription an id that says who took it: `0xa1` is the first of the node named `a`.
- */
-const pusher = (name: string) => {
-  let subscriptions = 0;
-  const socket = MockSocket.make((message) => {
-    const result =
-      message.method === "eth_chainId"
-        ? "0x1"
-        : message.method === "eth_subscribe"
-          ? `0x${name}${++subscriptions}`
-          : message.method === "eth_unsubscribe"
-            ? true
-            : `0x${name}`;
-    return { jsonrpc: "2.0", id: message.id, result };
-  });
-  const sent = (method: string) => socket.sent.filter((message) => message.method === method);
-  return {
-    socket,
-    sent,
-    subscribed: () => sent("eth_subscribe").length,
-    /** Pushes a head under the subscription the node gave last. */
-    push: (number: number) =>
-      socket.push({
-        jsonrpc: "2.0",
-        method: "eth_subscription",
-        params: { subscription: `0x${name}${subscriptions}`, result: header(number) },
-      }),
-    /** The node goes away, and takes no connection until it is back. */
-    lose: () => {
-      socket.reachable = false;
-      socket.drop();
-    },
-    connector: Transport.fromLayer(alone(Transport.ipc()).pipe(Layer.provide(socket.layer))),
-  };
-};
-
-/** The heads a subscription gives, written down as they come. */
-const watching = Effect.gen(function* () {
-  const seen: Array<bigint> = [];
-  const fiber = yield* Eth.subscribe.newHeads().pipe(
-    Stream.runForEach((head) => Effect.sync(() => seen.push(head.number!))),
-    Effect.forkChild,
-  );
-  return { seen, fiber };
-});
-
-const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
-
-describe("the subscriptions of a wrap", () => {
-  it.effect("are there when the transport it wraps can push, and only then", () =>
+describe("the subscriptions of a wrapped transport", () => {
+  it.effect("are those of the transport it wraps: there when it can push, and only then", () =>
     Effect.gen(function* () {
       const [a, plain] = [pusher("a"), node(7)];
-      let called = 0;
-      const watched = Transport.wrap({
-        subscribe: (params, next) => {
-          called++;
-          return next(params);
-        },
-      });
-      assert.isTrue(yield* canPush.pipe(over(chain(1).pipe(a.connector, watched))));
-      // a transport that does not push: `subscribe` has nothing to be called for
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        assert.isTrue(yield* canPush);
+        // what the node pushes comes as it is: a wrap of requests is not around it
+        const { seen: heads } = yield* watching;
+        yield* until(() => a.subscribed() === 1);
+        a.push(1);
+        yield* until(() => heads.length === 1);
+        assert.deepStrictEqual(heads, [1n]);
+      }).pipe(over(chain(1).pipe(a.connector, noting("wrap", seen))));
       yield* Effect.gen(function* () {
         assert.isFalse(yield* canPush);
         assert.strictEqual(yield* Eth.blockNumber(), 7n);
-      }).pipe(over(chain(1).pipe(plain.connector, watched)));
-      const nodes = web(() => "0x9");
-      yield* Effect.gen(function* () {
-        assert.isFalse(yield* canPush);
-        assert.strictEqual(yield* Eth.blockNumber(), 9n);
-      }).pipe(
-        over(chain(1).pipe(Transport.http("https://a.example"), watched)),
-        Effect.provide(nodes.layer),
-      );
-      assert.strictEqual(called, 0);
-    }),
-  );
-
-  it.effect("go through `subscribe`: each time the node takes one, and what it pushes", () =>
-    Effect.gen(function* () {
-      const a = pusher("a");
-      const taken: Array<string> = [];
-      const doubled = Transport.wrap({
-        subscribe: (params, next, { chain, transport }) =>
-          next(params).pipe(
-            Stream.tap((opened) =>
-              Effect.sync(() =>
-                taken.push(`${chain.id} ${transport} ${String(params[0])} ${opened.id}`),
-              ),
-            ),
-            // every head, as one ten blocks later
-            Stream.map((opened) => ({
-              ...opened,
-              items: Stream.map(opened.items, (head) => {
-                const pushed = head as ReturnType<typeof header>;
-                return { ...pushed, number: hex(Number(pushed.number) + 10) };
-              }),
-            })),
-          ),
-      });
-      yield* Effect.gen(function* () {
-        // the items alone, as `Eth.subscribe` reads them
-        const { seen } = yield* watching;
-        yield* until(() => a.subscribed() === 1);
-        a.push(1);
-        yield* until(() => seen.length === 1);
-        assert.deepStrictEqual(seen, [11n]);
-        assert.deepStrictEqual(taken, ["1 custom newHeads 0xa1"]);
-        // and each time it is taken, as `Block.watch` and `Ev.watch` read them
-        const { opened } = yield* Transport.Subscriptions;
-        const items: Array<unknown> = [];
-        yield* opened(["newHeads"]).pipe(
-          Stream.switchMap(({ items }) => items),
-          Stream.runForEach((item) => Effect.sync(() => items.push(item))),
-          Effect.forkChild,
-        );
-        yield* until(() => a.subscribed() === 2);
-        a.push(2);
-        yield* until(() => items.length === 1);
-        assert.deepStrictEqual(items, [{ ...header(2), number: "0xc" }]);
-        assert.deepStrictEqual(taken, ["1 custom newHeads 0xa1", "1 custom newHeads 0xa2"]);
-        // the first subscription is another one: it was pushed nothing under the second id
-        assert.deepStrictEqual(seen, [11n]);
-      }).pipe(over(chain(1).pipe(a.connector, doubled)));
-    }),
-  );
-
-  it.effect("are asked of the node with the params `subscribe` sends on", () =>
-    Effect.gen(function* () {
-      const a = pusher("a");
-      const pool = "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640";
-      const onlyPool = Transport.wrap({
-        subscribe: (params, next) =>
-          params[0] === "logs"
-            ? next(["logs", { ...(params[1] as object), address: pool }])
-            : next(params),
-      });
-      yield* Effect.gen(function* () {
-        const { subscribe } = yield* Transport.Subscriptions;
-        yield* Effect.forkChild(Stream.runDrain(subscribe(["logs", { topics: [] }])));
-        yield* Effect.forkChild(Stream.runDrain(subscribe(["newHeads"])));
-        yield* until(() => a.subscribed() === 2);
-        assert.deepStrictEqual(
-          a.sent("eth_subscribe").map((message) => message.params),
-          [["logs", { topics: [], address: pool }], ["newHeads"]],
-        );
-      }).pipe(over(chain(1).pipe(a.connector, onlyPool)));
+      }).pipe(over(chain(1).pipe(plain.connector, noting("wrap", seen))));
     }),
   );
 
@@ -821,36 +668,44 @@ describe("the subscriptions of a wrap", () => {
     }),
   );
 
-  it.effect("send them through every wrap, the last one first, and through `subscribe` too", () =>
+  it.effect("send them through every wrap, the last one first", () =>
     Effect.gen(function* () {
       const a = pusher("a");
       const seen: Array<string> = [];
-      const watched = (name: string) =>
-        Transport.wrap({
-          request: (request, next) =>
-            Effect.suspend(() => {
-              seen.push(`${name} ${request.method}`);
-              return next(request);
-            }),
-          subscribe: (params, next) =>
-            Stream.suspend(() => {
-              seen.push(`${name} subscribes`);
-              return next(params);
-            }),
-        });
       yield* Effect.gen(function* () {
         const { seen: heads } = yield* watching;
         yield* until(() => a.subscribed() === 1);
         a.push(1);
         yield* until(() => heads.length === 1);
         assert.deepStrictEqual(heads, [1n]);
-      }).pipe(over(chain(1).pipe(a.connector, watched("inner"), watched("outer"))));
-      assert.deepStrictEqual(seen.slice(2), [
-        "outer subscribes",
-        "inner subscribes",
-        "outer eth_subscribe",
-        "inner eth_subscribe",
-      ]);
+      }).pipe(over(chain(1).pipe(a.connector, noting("inner", seen), noting("outer", seen))));
+      assert.deepStrictEqual(seen.slice(2), ["outer eth_subscribe", "inner eth_subscribe"]);
+    }),
+  );
+
+  it.effect("send them with the params `request` sends on", () =>
+    Effect.gen(function* () {
+      const a = pusher("a");
+      const pool = "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640";
+      // a subscription is a request too: one wrap of requests changes what is subscribed to
+      const onlyPool = Transport.wrap({
+        request: (request, next) =>
+          request.method === "eth_subscribe" &&
+          Array.isArray(request.params) &&
+          request.params[0] === "logs"
+            ? next({ ...request, params: ["logs", { ...request.params[1], address: pool }] })
+            : next(request),
+      });
+      yield* Effect.gen(function* () {
+        const { subscribe } = yield* Transport.Subscriptions;
+        yield* Effect.forkChild(Stream.runDrain(subscribe(["logs", { topics: [] }])));
+        yield* Effect.forkChild(Stream.runDrain(subscribe(["newHeads"])));
+        yield* until(() => a.subscribed() === 2);
+        assert.deepStrictEqual(
+          a.sent("eth_subscribe").map((message) => message.params),
+          [["logs", { topics: [], address: pool }], ["newHeads"]],
+        );
+      }).pipe(over(chain(1).pipe(a.connector, onlyPool)));
     }),
   );
 
@@ -892,37 +747,6 @@ describe("the subscriptions of a wrap", () => {
   it.effect("keep a secret URL out of what `request` is failed with", () =>
     Effect.gen(function* () {
       const url = `ws://${marker}.node.test/v2/${marker}`;
-      // A WebSocket that opens, and answers every call with an error that repeats its URL.
-      class Repeating extends EventTarget {
-        readyState = 0;
-        constructor(readonly url: string) {
-          super();
-          queueMicrotask(() => {
-            this.readyState = 1;
-            this.dispatchEvent(new Event("open"));
-          });
-        }
-        send(text: string) {
-          const { id, method } = JSON.parse(text);
-          const answer =
-            method === "eth_chainId"
-              ? { jsonrpc: "2.0", id, result: "0x1" }
-              : {
-                  jsonrpc: "2.0",
-                  id,
-                  error: { code: -32000, message: `No ${method} at ${this.url}` },
-                };
-          queueMicrotask(() =>
-            this.dispatchEvent(
-              Object.assign(new Event("message"), { data: JSON.stringify(answer) }),
-            ),
-          );
-        }
-        close() {
-          this.readyState = 3;
-          this.dispatchEvent(Object.assign(new Event("close"), { code: 1000, reason: "" }));
-        }
-      }
       const failures: Array<Transport.Error> = [];
       const spied = Transport.wrap({
         request: (request, next) =>
@@ -934,11 +758,7 @@ describe("the subscriptions of a wrap", () => {
           Stream.runDrain,
           Effect.flip,
           over(chain(1).pipe(Transport.webSocket(Redacted.make(url), { keepAlive: false }), spied)),
-          Effect.provide(
-            Layer.succeed(Socket.WebSocketConstructor)(
-              (url) => new Repeating(url) as unknown as globalThis.WebSocket,
-            ),
-          ),
+          Effect.provide(repeating),
         );
       // the wrap saw the failure of eth_subscribe, as its caller did: without the URL
       assert.strictEqual(failures.length, 1);
@@ -953,21 +773,22 @@ describe("the subscriptions of a wrap", () => {
     () =>
       Effect.gen(function* () {
         const [a, b] = [pusher("a"), pusher("b")];
-        const watched = Transport.wrap({
-          request: (request, next) => next(request),
-          subscribe: (params, next) => next(params),
-        });
+        const seen: Array<string> = [];
         yield* Effect.gen(function* () {
-          const { seen } = yield* watching;
+          const { seen: heads } = yield* watching;
           yield* until(() => a.subscribed() === 1);
           a.push(1);
-          yield* until(() => seen.length === 1);
+          yield* until(() => heads.length === 1);
           a.lose();
           yield* until(() => b.subscribed() === 1);
           b.push(7);
-          yield* until(() => seen.length === 2);
-          assert.deepStrictEqual(seen, [1n, 7n]);
-        }).pipe(over(chain(1).pipe(Transport.fallback([flow(a.connector, watched), b.connector]))));
+          yield* until(() => heads.length === 2);
+          assert.deepStrictEqual(heads, [1n, 7n]);
+        }).pipe(
+          over(
+            chain(1).pipe(Transport.fallback([flow(a.connector, noting("a", seen)), b.connector])),
+          ),
+        );
       }),
   );
 });

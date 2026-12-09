@@ -207,9 +207,12 @@ describe("bundle", { timeout: 60_000 }, () => {
   });
 
   it("a program ships the spans and the metrics of a transport when it names `Transport.measured`, and only then", async () => {
-    // what its metrics are named with, and what a wrap gives its state, as their modules write them
+    // what the metrics are named with, as their module writes them
     const metrics = "ethect_transport_";
-    const where = "@ethect/core/Transport/Where";
+    const ofRequests = ["requests", "duration", "failures"].map((name) => `${metrics}${name}`);
+    const ofSubscriptions = ["subscriptions", "pushed"].map((name) => `${metrics}${name}`);
+    const holds = (code: string) =>
+      [...ofRequests, ...ofSubscriptions].filter((name) => code.includes(name));
     const over = (transport: string) =>
       bundled(
         `import { Transport } from ${entry("index")};
@@ -218,17 +221,21 @@ describe("bundle", { timeout: 60_000 }, () => {
       );
     const http = `Transport.http("https://base.example")`;
     const measured = await over(`${http}, Transport.measured`);
-    assert.include(measured, metrics);
+    assert.deepStrictEqual(holds(measured), ofRequests);
     assert.include(measured, "Metric.counter");
-    assert.include(measured, where);
-    // a wrap of one's own measures nothing
-    const wrapped = await over(
-      `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
+    // it is of the requests: over HTTP it ships nothing of streams
+    assert.notInclude(measured, "Stream.");
+    // what a transport pushes is measured by a wrap of its own, with its two counters
+    const pushed = await over(`${http}, Transport.measuredSubscriptions`);
+    assert.deepStrictEqual(holds(pushed), ofSubscriptions);
+    assert.include(pushed, "Stream.switchMap");
+    assert.notInclude(pushed, "Metric.timer");
+    // a program that reads the metrics itself names all five
+    const read = await bundled(
+      `import { Transport } from ${entry("index")}; console.log(Transport.metrics);`,
     );
-    assert.include(wrapped, where);
-    assert.notInclude(wrapped, metrics);
-    assert.notInclude(wrapped, "Metric");
-    // and a transport alone, or several as one, ships neither
+    assert.deepStrictEqual(holds(read), [...ofRequests, ...ofSubscriptions]);
+    // and a transport alone, or several as one, ships none of it
     const alone = await bundled(
       `import { Transport } from ${entry("index")};
        import { base } from ${entry("chains")};
@@ -236,7 +243,37 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.notInclude(alone, metrics);
     assert.notInclude(alone, "Metric");
-    assert.notInclude(alone, where);
+  });
+
+  it("a program ships the streams of a wrap when it names `Transport.wrapSubscriptions`, and only then", async () => {
+    const over = (transport: string) =>
+      bundled(
+        `import { Transport } from ${entry("index")};
+         import { base } from ${entry("chains")};
+         console.log(Transport.layer(base.pipe(${transport})));`,
+      );
+    const http = `Transport.http("https://base.example")`;
+    // what a wrap is made with, and what makes the items of a wrapped subscription
+    const wrap = "started(";
+    const streams = "Stream.switchMap";
+    // a wrap of requests around HTTP: nothing of streams, and it measures nothing
+    const requests = await over(
+      `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
+    );
+    assert.include(requests, wrap);
+    assert.notInclude(requests, "Stream.");
+    assert.notInclude(requests, "Metric");
+    // a wrap of subscriptions ships them, whatever its transport
+    const subscriptions = await over(
+      `${http}, Transport.wrapSubscriptions({ subscribe: (params, next) => next(params) })`,
+    );
+    assert.include(subscriptions, wrap);
+    assert.include(subscriptions, streams);
+    assert.notInclude(subscriptions, "Metric");
+    // and a transport alone ships neither
+    const alone = await over(http);
+    assert.notInclude(alone, wrap);
+    assert.notInclude(alone, "Stream.");
   });
 
   it("a program ships the chains it names, and no other", async () => {

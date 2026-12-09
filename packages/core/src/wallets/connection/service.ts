@@ -17,7 +17,7 @@ export class Connection extends Context.Service<
     readonly reconnect: Effect.Effect<State>;
     readonly disconnect: Effect.Effect<void>;
     readonly switchChain: (
-      chain: number | Chain.Chain,
+      chain: number | Chain.Any,
     ) => Effect.Effect<void, SignerRejected | SignerError>;
     /**
      * The wallet to sign with. While the state is `reconnecting`, it waits for

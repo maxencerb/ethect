@@ -51,7 +51,7 @@ const settingsOf = (options: Batching) => ({
  */
 const placeOf = (
   multicall: Batching["multicall"],
-  chain: Chain.Chain | undefined,
+  chain: Chain.Any | undefined,
 ): { readonly address: Address.Address; readonly since: bigint | false | undefined } => {
   if (multicall === "deployless") return { address: Multicall3.address, since: false };
   if (multicall !== undefined) return { address: multicall, since: undefined };
@@ -76,7 +76,7 @@ interface Node {
 
 const nodeOf = (
   { window, multicall, ...limits }: ReturnType<typeof settingsOf>,
-  chain: Chain.Chain | undefined,
+  chain: Chain.Any | undefined,
 ): Node => {
   const { address, since } = placeOf(multicall, chain);
   const memory = Memory.make(since);

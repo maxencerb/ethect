@@ -8,7 +8,8 @@
  * made by subscriptionsOver     made again over the same connection, its calls sent through
  * of a secret WebSocket URL     the same, and what the calls go through sees sealed failures
  * of a merged transport         those of each member, made again
- * of a wrap                     those it wraps, made again, then wrapped as before
+ * of a wrap of requests         those it wraps, made again: it puts nothing around them
+ * of a wrap of subscriptions    those it wraps, made again, then wrapped as before
  * written by hand               left as they are: nothing is known of their calls
  * ```
  */

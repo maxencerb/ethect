@@ -9,13 +9,13 @@
 import type * as Chain from "../chain/Chain.ts";
 import type { Transport } from "../transport/service.ts";
 
-const chains = new WeakMap<Transport["Service"], Chain.Chain>();
+const chains = new WeakMap<Transport["Service"], Chain.Any>();
 
 /** Says which chain a transport is on, once its node was checked against it. */
-export const register = (transport: Transport["Service"], chain: Chain.Chain): void => {
+export const register = (transport: Transport["Service"], chain: Chain.Any): void => {
   chains.set(transport, chain);
 };
 
 /** The chain a transport was given for. None for a transport provided on its own. */
-export const chainOf = (transport: Transport["Service"]): Chain.Chain | undefined =>
+export const chainOf = (transport: Transport["Service"]): Chain.Any | undefined =>
   chains.get(transport);

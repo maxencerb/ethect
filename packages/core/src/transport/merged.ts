@@ -1,6 +1,7 @@
 /**
  * A transport made of others, for one chain: what `Transport.custom`, `Transport.fallback`,
- * `Transport.weighted` and `Transport.wrap` are all written with.
+ * `Transport.weighted`, `Transport.wrap` and `Transport.wrapSubscriptions` are all written
+ * with.
  *
  * ```text
  * built              every member, with the transport made of them, and closed with it
@@ -38,7 +39,7 @@ export const isMismatch = (error: Error): boolean => mismatches.has(error);
  * A request has one failure type, a transport's: the mismatch is a `TransportError` whose
  * `cause` is the `TransportUnknownChain`.
  */
-const mismatch = (chain: Chain.Chain, name: string, actual: number): TransportError => {
+const mismatch = (chain: Chain.Any, name: string, actual: number): TransportError => {
   const message = `The transport ${name} given for chain ${chain.id} is on chain ${actual}`;
   const error = new TransportError({
     reason: { _tag: "Unreachable" },
@@ -51,7 +52,7 @@ const mismatch = (chain: Chain.Chain, name: string, actual: number): TransportEr
 
 /** A member, from the transport it was built into. */
 const memberOf = (
-  chain: Chain.Chain,
+  chain: Chain.Any,
   index: number,
   name: string,
   transport: Transport["Service"],
@@ -131,7 +132,7 @@ export interface Assembled {
  * What it needs is needed by the transport, and what it opens is closed with it.
  */
 export const assembled = <R>(
-  chain: Chain.Chain,
+  chain: Chain.Any,
   members: ReadonlyArray<Connected<any, any>>,
   name: string,
   assemble: (

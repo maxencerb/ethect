@@ -170,6 +170,34 @@ describe("a chain in the list", () => {
     }),
   );
 
+  it.effect("is a list like another: kept in a variable, and mapped, each chain is reached", () =>
+    Effect.gen(function* () {
+      const [open, mine] = [
+        MockChain.make({ chainId: 1, length: 3 }),
+        MockChain.make({ chainId: 8453, length: 7 }),
+      ];
+      const server = serving(open);
+      // a chain alone, and one with a transport that pushes: the list keeps the type of each
+      const list = [
+        chain(1, { rpc: { http: ["https://public.mainnet.test"] } }),
+        chain(8453).pipe(Transport.fromLayer(pushingTransportOf(mine))),
+      ];
+      const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
+      for (const Chains of [
+        Transport.chains(list),
+        Transport.chains(list.map(Transport.measured)),
+      ]) {
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(1)), 2n);
+          assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(8453)), 6n);
+          assert.isFalse(yield* canPush.pipe(Transport.on(1)));
+          assert.isTrue(yield* canPush.pipe(Transport.on(8453)));
+        }).pipe(Effect.provide(Chains), Effect.provide(server.layer));
+      }
+      assert.isTrue(server.urls.every((url) => url === "https://public.mainnet.test"));
+    }),
+  );
+
   it.effect("is the last of those with its id", () =>
     Effect.gen(function* () {
       const [first, last] = [
@@ -193,7 +221,7 @@ describe("a chain in the list", () => {
   it("is plain data: piping it gives another chain, and leaves it as it was", () => {
     const base = chain(8453, { rpc: { http: ["https://public.base.test"] } });
     const mine = base.pipe(Transport.http("https://mine.base.test"));
-    assert.notStrictEqual(mine, base);
+    assert.notStrictEqual<Chain.Any>(mine, base);
     assert.isFalse("transport" in base);
     assert.deepStrictEqual({ ...mine, transport: undefined }, { ...base, transport: undefined });
     // and it still pipes: the transport given last is the one it has

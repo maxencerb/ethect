@@ -55,7 +55,7 @@ export const connection = (
  * A chain as a wallet is offered it (EIP-3085): its public URLs, and never the transport the
  * program reaches it with, whose URL may hold a key.
  */
-const offered = (chain: Chain.Chain) => ({
+const offered = (chain: Chain.Any) => ({
   chainId: chain.id,
   chainName: chain.name,
   nativeCurrency: chain.nativeCurrency,
@@ -71,7 +71,7 @@ const offered = (chain: Chain.Chain) => ({
  * it is.
  */
 export const switchTo = (
-  chain: number | Chain.Chain,
+  chain: number | Chain.Any,
 ): Effect.Effect<number, SignerRejected | SignerError, Transport> => {
   const id = typeof chain === "number" ? chain : chain.id;
   const change = Wallet.switchEthereumChain({ chainId: id });

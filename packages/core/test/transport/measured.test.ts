@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Logger, Metric, Option, Redacted, Tracer } from "effect";
+import { Effect, Exit, Fiber, Layer, Logger, Metric, Option, Redacted, Tracer } from "effect";
 import { flow } from "effect/Function";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -130,15 +130,20 @@ const parentName = (span: Tracer.Span) =>
     onSome: (parent) => (parent._tag === "Span" ? parent.name : undefined),
   });
 
-/** The attributes of each series: a timer says its unit too. */
+type Outcome = "ok" | "failure" | "interrupted";
+
+/** The attributes of each series: how a request ended, and for a timer its unit too. */
 const about = (method: string, transport: string, more: Record<string, string> = {}) =>
   JSON.stringify({ "rpc.method": method, "chain.id": "1", transport, ...more });
-const timed = (method: string, transport: string) =>
+const counted = (method: string, transport: string, outcome: Outcome = "ok") =>
+  about(method, transport, { outcome });
+const timed = (method: string, transport: string, outcome: Outcome = "ok") =>
   JSON.stringify({
     time_unit: "milliseconds",
     "rpc.method": method,
     "chain.id": "1",
     transport,
+    outcome,
   });
 
 /** The series of one method, the check of the layer left aside. */
@@ -146,7 +151,7 @@ const of = (method: string, metrics: ReadonlyArray<string>) =>
   metrics.filter((line) => line.includes(`"rpc.method":"${method}"`));
 
 describe("Transport.measured", () => {
-  it.effect("records a span for each request, named by its method", () =>
+  it.effect("records a span for each request, named `transport` and its method", () =>
     Effect.gen(function* () {
       const a = node(7);
       const seen = yield* watched(
@@ -158,14 +163,15 @@ describe("Transport.measured", () => {
       assert.deepStrictEqual(seen.spans, [
         // the check of the layer is a request like another
         {
-          name: "eth_chainId",
+          name: "transport eth_chainId",
           kind: "client",
           attributes: { "rpc.method": "eth_chainId", "chain.id": "1", transport: "custom" },
           parent: "eth_chainId",
         },
-        // the span of the transport is in the span of the call, which is in the caller's
+        // the span of the transport is in the span of the call, which is named by the method
+        // alone, and is in the caller's
         {
-          name: "eth_blockNumber",
+          name: "transport eth_blockNumber",
           kind: "client",
           attributes: { "rpc.method": "eth_blockNumber", "chain.id": "1", transport: "custom" },
           parent: "eth_blockNumber",
@@ -191,8 +197,8 @@ describe("Transport.measured", () => {
       assert.deepStrictEqual(seen.metrics, [
         `ethect_transport_duration ${timed("eth_blockNumber", "custom")} 2`,
         `ethect_transport_duration ${timed("eth_chainId", "custom")} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", "custom")} 2`,
-        `ethect_transport_requests ${about("eth_chainId", "custom")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "custom")} 2`,
+        `ethect_transport_requests ${counted("eth_chainId", "custom")} 1`,
       ]);
       const duration = seen.snapshot.find(
         ({ id, attributes }) =>
@@ -215,19 +221,19 @@ describe("Transport.measured", () => {
         }).pipe(Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured)))),
       );
       assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
-        `ethect_transport_duration ${timed("eth_blockNumber", "custom")} 1`,
+        `ethect_transport_duration ${timed("eth_blockNumber", "custom", "failure")} 1`,
         `ethect_transport_failures ${about("eth_blockNumber", "custom", { error: "RpcError", "error.code": "3" })} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", "custom")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "custom", "failure")} 1`,
       ]);
       assert.deepStrictEqual(of("eth_gasPrice", seen.metrics), [
-        `ethect_transport_duration ${timed("eth_gasPrice", "custom")} 1`,
+        `ethect_transport_duration ${timed("eth_gasPrice", "custom", "failure")} 1`,
         `ethect_transport_failures ${about("eth_gasPrice", "custom", { error: "TransportError" })} 1`,
-        `ethect_transport_requests ${about("eth_gasPrice", "custom")} 1`,
+        `ethect_transport_requests ${counted("eth_gasPrice", "custom", "failure")} 1`,
       ]);
       // nothing failed for the check of the layer
       assert.deepStrictEqual(of("eth_chainId", seen.metrics), [
         `ethect_transport_duration ${timed("eth_chainId", "custom")} 1`,
-        `ethect_transport_requests ${about("eth_chainId", "custom")} 1`,
+        `ethect_transport_requests ${counted("eth_chainId", "custom")} 1`,
       ]);
       // and the span says the same
       assert.deepStrictEqual(
@@ -252,26 +258,81 @@ describe("Transport.measured", () => {
     }),
   );
 
-  it.effect("counts a request that was given up, and not as a failure", () =>
+  it.effect(
+    "counts a request that was given up as interrupted: it neither answered nor failed",
+    () =>
+      Effect.gen(function* () {
+        const a = node(7);
+        a.answers = Effect.never;
+        const seen = yield* watched(
+          Effect.gen(function* () {
+            const asked = yield* Effect.forkChild(Eth.blockNumber());
+            yield* TestClock.adjust("3 seconds");
+            yield* Fiber.interrupt(asked);
+          }).pipe(Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured)))),
+        );
+        // in `requests` and `duration`, under an outcome of its own, and not in `failures`
+        assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
+          `ethect_transport_duration ${timed("eth_blockNumber", "custom", "interrupted")} 1`,
+          `ethect_transport_requests ${counted("eth_blockNumber", "custom", "interrupted")} 1`,
+        ]);
+        const duration = seen.snapshot.find(
+          ({ id, attributes }) =>
+            id === "ethect_transport_duration" && attributes?.["rpc.method"] === "eth_blockNumber",
+        );
+        assert.strictEqual((duration!.state as Metric.HistogramState).sum, 3000);
+        assert.deepStrictEqual(seen.spans[1]!.attributes, {
+          "rpc.method": "eth_blockNumber",
+          "chain.id": "1",
+          transport: "custom",
+        });
+      }),
+  );
+
+  it.effect("counts each outcome apart: answered, failed and given up, for one method", () =>
     Effect.gen(function* () {
       const a = node(7);
-      a.answers = Effect.never;
       const seen = yield* watched(
         Effect.gen(function* () {
-          const asked = yield* Effect.forkChild(Eth.blockNumber());
-          yield* TestClock.adjust("3 seconds");
-          yield* Fiber.interrupt(asked);
+          yield* Eth.blockNumber();
+          yield* Eth.blockNumber();
+          a.answers = Effect.fail(down);
+          yield* Effect.flip(Eth.blockNumber());
+          a.answers = Effect.never;
+          yield* Effect.timeoutOption(Eth.blockNumber(), "1 second").pipe(
+            Effect.forkChild,
+            Effect.tap(() => TestClock.adjust("1 second")),
+            Effect.flatMap(Fiber.join),
+          );
         }).pipe(Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured)))),
       );
       assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
-        `ethect_transport_duration ${timed("eth_blockNumber", "custom")} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", "custom")} 1`,
+        `ethect_transport_duration ${timed("eth_blockNumber", "custom", "failure")} 1`,
+        `ethect_transport_duration ${timed("eth_blockNumber", "custom", "interrupted")} 1`,
+        `ethect_transport_duration ${timed("eth_blockNumber", "custom", "ok")} 2`,
+        `ethect_transport_failures ${about("eth_blockNumber", "custom", { error: "TransportError" })} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "custom", "failure")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "custom", "interrupted")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "custom", "ok")} 2`,
       ]);
-      assert.deepStrictEqual(seen.spans[1]!.attributes, {
-        "rpc.method": "eth_blockNumber",
-        "chain.id": "1",
-        transport: "custom",
-      });
+    }),
+  );
+
+  it.effect("counts a transport that dies as a failure, named `Defect`", () =>
+    Effect.gen(function* () {
+      const a = node(7);
+      a.answers = Effect.die(new Error("a bug in a transport"));
+      const seen = yield* watched(
+        Eth.blockNumber().pipe(
+          Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured))),
+        ),
+      );
+      assert.isTrue(Exit.hasDies(seen.exit));
+      assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
+        `ethect_transport_duration ${timed("eth_blockNumber", "custom", "failure")} 1`,
+        `ethect_transport_failures ${about("eth_blockNumber", "custom", { error: "Defect" })} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "custom", "failure")} 1`,
+      ]);
     }),
   );
 
@@ -305,16 +366,16 @@ describe("Transport.measured", () => {
         ),
       );
       assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
-        `ethect_transport_duration ${timed("eth_blockNumber", "a.example")} 1`,
+        `ethect_transport_duration ${timed("eth_blockNumber", "a.example", "failure")} 1`,
         `ethect_transport_duration ${timed("eth_blockNumber", "b.example")} 1`,
         `ethect_transport_failures ${about("eth_blockNumber", "a.example", { error: "TransportError" })} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", "a.example")} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", "b.example")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "a.example", "failure")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "b.example")} 1`,
       ]);
       // both are in the span of the one call the program made
       assert.deepStrictEqual(
         seen.spans
-          .filter(({ name }) => name === "eth_blockNumber")
+          .filter(({ name }) => name === "transport eth_blockNumber")
           .map(({ attributes, parent }) => [attributes.transport, parent]),
         [
           ["a.example", "eth_blockNumber"],
@@ -346,7 +407,7 @@ describe("Transport.measured", () => {
       const merged = "fallback(a.example, b.example)";
       assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
         `ethect_transport_duration ${timed("eth_blockNumber", merged)} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", merged)} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", merged)} 1`,
       ]);
     }),
   );
@@ -379,9 +440,9 @@ describe("what Transport.measured writes", () => {
       assert.notInclude(seen.everything, marker);
       // and the test did look: the request was measured, failed and logged
       assert.deepStrictEqual(of("eth_blockNumber", seen.metrics), [
-        `ethect_transport_duration ${timed("eth_blockNumber", "<redacted:mainnet>")} 1`,
+        `ethect_transport_duration ${timed("eth_blockNumber", "<redacted:mainnet>", "failure")} 1`,
         `ethect_transport_failures ${about("eth_blockNumber", "<redacted:mainnet>", { error: "TransportError" })} 1`,
-        `ethect_transport_requests ${about("eth_blockNumber", "<redacted:mainnet>")} 1`,
+        `ethect_transport_requests ${counted("eth_blockNumber", "<redacted:mainnet>", "failure")} 1`,
       ]);
       assert.include(seen.everything, "The program failed");
     }),

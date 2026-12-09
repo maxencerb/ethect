@@ -43,7 +43,7 @@ export class Chains extends Context.Service<
  * public URL. A chain with no public URL has no node. Its transport is the one that fails to
  * be built, with `TransportUnknownChain`: `layer` and `chains` say so when the chain is used.
  */
-export const publicly = (chain: Chain.Chain): Connected<HttpClient.HttpClient> => {
+export const publicly = (chain: Chain.Any): Connected<HttpClient.HttpClient> => {
   const [url] = chain.rpc.http;
   if (url !== undefined) return Http.http(url)(chain);
   const none: Layer.Layer<Transport, TransportUnknownChain> = Layer.effectContext(
@@ -59,7 +59,7 @@ export const publicly = (chain: Chain.Chain): Connected<HttpClient.HttpClient> =
 };
 
 /** The transport of a chain: the one it was given, or the one of its public URL. */
-const transportOf = (chain: Chain.Chain): Layer.Layer<Transport, TransportUnknownChain, unknown> =>
+const transportOf = (chain: Chain.Any): Layer.Layer<Transport, TransportUnknownChain, unknown> =>
   (isConnected(chain) ? chain : publicly(chain)).transport;
 
 /**
@@ -69,7 +69,7 @@ const transportOf = (chain: Chain.Chain): Layer.Layer<Transport, TransportUnknow
  * what the chain says of itself.
  */
 const onChain = <R>(
-  chain: Chain.Chain,
+  chain: Chain.Any,
   transport: Layer.Layer<Transport, TransportUnknownChain, R>,
 ) =>
   Layer.effectContext(
@@ -100,7 +100,7 @@ const onChain = <R>(
  * The node is asked `eth_chainId` when the layer is built: one on another chain fails it with
  * `TransportUnknownChain`.
  */
-export const layer = <const Entry extends Chain.Chain>(
+export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
   chain: Entry,
 ): Layer.Layer<Provides<Entry>, TransportUnknownChain, Needs<Entry>> =>
   onChain(chain, transportOf(chain)) as Layer.Layer<
@@ -114,7 +114,7 @@ export const layer = <const Entry extends Chain.Chain>(
  * first public URL. Each transport is built the first time its chain is used, and kept: its
  * node is asked `eth_chainId` then. Of two entries with one id, the last is the chain.
  */
-export const chains = <const Entries extends ReadonlyArray<Chain.Chain>>(
+export const chains = <const Entries extends ReadonlyArray<Chain.Chain | Connected<any, any>>>(
   entries: Entries,
 ): Layer.Layer<Chains, never, Needs<Entries[number]>> =>
   Layer.effect(Chains)(
@@ -159,7 +159,7 @@ type InsideEffect = Effect.Effect<unknown, unknown, Transport>;
  * was given.
  */
 export const on =
-  (chain: Chain.Chain | number) =>
+  (chain: Chain.Any | number) =>
   <Self extends Effect.Effect<any, any, any> | Stream.Stream<any, any, any>>(
     self: Self,
   ): On<Self> => {

@@ -139,5 +139,26 @@ expectType<
 const connected = mine.pipe(Transport.http("https://rpc.mine.example"));
 expectType<Same<typeof connected, Transport.Connected<HttpClient.HttpClient>>>();
 expectType<Same<typeof connected.id, number>>();
+// and no longer a chain alone: a list tells the two apart, and keeps what each transport needs
+expectType<Same<typeof connected extends Chain.Chain ? true : false, false>>();
+expectType<Same<typeof connected extends Chain.Any ? true : false, true>>();
+const list = [mine, base.pipe(Transport.webSocket("wss://base.example"))];
+const Listed = Transport.chains(list);
+expectType<
+  Same<
+    typeof Listed,
+    Layer.Layer<Transport.Chains, never, HttpClient.HttpClient | Socket.WebSocketConstructor>
+  >
+>();
+const Measured = Transport.chains(list.map(Transport.measured));
+expectType<Same<typeof Measured, typeof Listed>>();
+// the wrong service is a compile error: an HTTP client alone leaves the WebSocket wanted
+const Half = Layer.provide(Listed, FetchHttpClient.layer);
+expectType<Same<typeof Half, Layer.Layer<Transport.Chains, never, Socket.WebSocketConstructor>>>();
+// @ts-expect-error nothing gives the WebSocket of the list
+void Effect.runPromise(read.pipe(Transport.on(base), Effect.provide(Half)));
+// @ts-expect-error a list said to hold chains alone holds no chain with a transport
+const alone: Array<Chain.Chain> = [mine, connected];
+void alone;
 // @ts-expect-error a chain has an id, a name, a currency and its public URLs
 Chain.make({ id: 999, name: "Mine" });

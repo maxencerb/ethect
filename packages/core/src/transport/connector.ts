@@ -28,15 +28,15 @@ export const nameOf = (chain: Connected<any, any>): string =>
   names.get(chain.transport) ?? "custom";
 
 /** Whether a chain was given a transport. One that was not is reached at its public URL. */
-export const isConnected = (chain: Chain.Chain): chain is Connected<unknown, Transport> =>
-  "transport" in chain;
+export const isConnected = (chain: Chain.Any): chain is Connected<unknown, Transport> =>
+  chain.transport !== undefined;
 
 /** The same chain, with `transport` in place of any it had. */
 export const connect = <R, Provided>(
-  chain: Chain.Chain,
+  chain: Chain.Any,
   transport: Layer.Layer<Provided, never, R>,
 ): Connected<R, Provided> =>
-  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Chain, chain, { transport });
+  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Any, chain, { transport });
 
 /**
  * A layer of your own as a connector: a transport you wrote, or the mock of a test. The layer

@@ -54,10 +54,25 @@ export interface Fields {
 }
 
 /**
- * A chain. It is piped into a transport to say how it is reached:
- * `base.pipe(Transport.http(url))`.
+ * A chain, alone or with a transport: what reads a chain whichever way it is reached is given
+ * one. A connector is, and puts its transport in place of any the chain had.
  */
-export interface Chain extends Fields, Pipeable.Pipeable {}
+export interface Any extends Fields, Pipeable.Pipeable {
+  /** How the chain is reached, once a connector said it: see `Transport.Connected`. */
+  readonly transport?: unknown;
+}
+
+/**
+ * A chain alone. It is piped into a transport to say how it is reached:
+ * `base.pipe(Transport.http(url))`, which is a `Transport.Connected` and no longer a `Chain`.
+ */
+export interface Chain extends Any {
+  /**
+   * A chain alone has no transport. So a list of chains tells those that were given one from
+   * those that were not, and remembers what each transport needs.
+   */
+  readonly transport?: never;
+}
 
 /**
  * A chain from its fields. The fields are kept as they are given, and nothing is asked of any

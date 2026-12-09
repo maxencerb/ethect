@@ -8,7 +8,9 @@
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
  * several, as one      Transport.fallback([…]), weighted([…]), custom([…], route)
  * one of your own      Transport.fromLayer(layer)
- * around another one   Transport.wrap({ state, request, subscribe }), Transport.measured
+ * around its requests  Transport.wrap({ init, request }), Transport.measured
+ * around what it       Transport.wrapSubscriptions({ init, subscribe }),
+ * pushes               Transport.measuredSubscriptions
  * ```
  *
  * A transport of your own is a layer providing the same: `Transport` is one
@@ -41,13 +43,16 @@ export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
 export { ipc } from "./ipc.ts";
-export { measured, metrics } from "./measured.ts";
+export { measured } from "./measured.ts";
+export { measuredSubscriptions } from "./measuredSubscriptions.ts";
+export { metrics } from "./metrics.ts";
 export { isNodeFailure } from "./nodeFailure.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
 export { webSocket } from "./webSocket.ts";
 export { weighted } from "./weighted.ts";
-export { Where, wrap } from "./wrap.ts";
+export { wrap } from "./wrap.ts";
+export { wrapSubscriptions } from "./wrapSubscriptions.ts";
 
 /** What a transport can fail with. */
 export type Error = RpcError | TransportError;
@@ -144,18 +149,18 @@ export interface PushConnection {
  * transport needs (an HTTP client, a WebSocket constructor), and `Provided` what it gives:
  * `Transport`, and `Subscriptions` too when it can push.
  */
-export interface Connected<R = never, Provided = Transport> extends Chain.Chain {
+export interface Connected<R = never, Provided = Transport> extends Chain.Any {
   readonly transport: Layer.Layer<Provided, never, R>;
 }
 
 /**
  * A transport before it is told its chain: `Transport.http(url)`. A chain is piped into it,
- * `base.pipe(Transport.http(url))`, and the result is the same chain with that transport.
- * Alone it is no layer: a transport that was not told its chain does not compile where a
- * layer is wanted.
+ * `base.pipe(Transport.http(url))`, and the result is the same chain with that transport, in
+ * place of any it had. Alone it is no layer: a transport that was not told its chain does not
+ * compile where a layer is wanted.
  */
 export type Connector<R = never, Provided = Transport> = (
-  chain: Chain.Chain,
+  chain: Chain.Any,
 ) => Connected<R, Provided>;
 
 /**
@@ -202,34 +207,38 @@ export interface Retrying {
 }
 
 /**
- * What `Transport.wrap` tells each request and each subscription: where it goes, and the
- * state of that transport.
+ * What `Transport.wrap` tells each request, and `Transport.wrapSubscriptions` each
+ * subscription: where it goes, and the model of that transport.
  */
-export interface Self<S> {
+export interface Self<Model> {
   /** The chain the transport is for. */
-  readonly chain: Chain.Chain;
+  readonly chain: Chain.Any;
   /**
    * Where the transport goes, and never its URL: the host of the URL, `<redacted>` for a
    * secret one, `ipc`, `eip1193`, `custom` for a layer of your own, and
    * `fallback(a.example, b.example)` for a merged one.
    */
   readonly transport: string;
-  /** What `state` made for this transport. `undefined` for a wrap that has no `state`. */
-  readonly state: S;
+  /** What `init` made for this transport. `undefined` for a wrap that has no `init`. */
+  readonly model: Model;
 }
 
 /**
- * What `Transport.wrap` gives: a function of a chain that gives the chain with its transport
- * wrapped. `R` is what the wrap needs, beside what the transport it wraps needs. The
- * transport pushes when the one it wraps does.
+ * What `Transport.wrap` and `Transport.wrapSubscriptions` give: a function of a chain that
+ * gives the chain with its transport wrapped. `R` is what the wrap needs, beside what the
+ * transport it wraps needs. The transport pushes when the one it wraps does.
  *
  * ```ts
  * base.pipe(Transport.http(url), logged); // after a transport
  * mainnet.pipe(logged); // a chain that was given none: its public URL
  * Transport.fallback([flow(Transport.http(url), logged), Transport.http(backup)]); // one member
  * ```
+ *
+ * A wrap is no connector: it has to be told what it wraps, the transport of a chain or the
+ * public URL of one that has none. So a wrap alone in the list of a merged transport does not
+ * compile: `flow(Transport.http(url), logged)` is the member.
  */
-export type Wrap<R = never> = <C extends Chain.Chain>(
+export type Wrap<R = never> = <C extends Chain.Chain | Connected<any, any>>(
   chain: C,
 ) => Connected<Needs<C> | R, Provides<C>>;
 

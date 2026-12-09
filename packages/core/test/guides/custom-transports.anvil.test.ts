@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Layer, Logger } from "effect";
+import { Effect, Layer, Logger, Option, Semaphore, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Address, Call, RpcError, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -26,6 +27,22 @@ const logged = Transport.wrap({
     next(request).pipe(
       Effect.tap(() => Effect.log(`${request.method} ok`)),
       Effect.tapError((error) => Effect.log(`${request.method} failed: ${error._tag}`)),
+    ),
+});
+
+/** "Wrap a transport": at most 8 requests under way to each node. */
+const limited = Transport.wrap({
+  init: () => Semaphore.make(8),
+  request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
+});
+
+/** "Wrap a transport": logs each time a node takes a subscription. */
+const watched = Transport.wrapSubscriptions({
+  subscribe: (params, next, { chain }) =>
+    next(params).pipe(
+      Stream.tap((opened) =>
+        Effect.log(`${chain.name} subscribed ${String(params[0])} as ${opened.id}`),
+      ),
     ),
 });
 
@@ -104,6 +121,29 @@ anvil("guides/custom-transports", (it) => {
         // the check of the layer: a node that cannot be asked is not refused
         "eth_chainId failed: TransportError",
         "eth_blockNumber failed: TransportError",
+      ]);
+    }),
+  );
+
+  it.effect("a wrap of requests and a wrap of subscriptions go on one chain", () =>
+    Effect.gen(function* () {
+      const node = yield* AnvilNode.AnvilNode;
+      const { lines, provide } = logs();
+      const Both = Transport.layer(
+        local.pipe(Transport.webSocket(node.wsUrl), limited, watched),
+      ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+      const [height, taken] = yield* Effect.gen(function* () {
+        const { opened } = yield* Transport.Subscriptions;
+        return [
+          // a request, through the limit
+          yield* Eth.blockNumber(),
+          // a subscription, until the node took it
+          yield* opened(["newHeads"]).pipe(Stream.runHead),
+        ] as const;
+      }).pipe(Effect.provide(Both), provide);
+      assert.strictEqual(height, yield* Eth.blockNumber());
+      assert.deepStrictEqual(lines, [
+        `Anvil subscribed newHeads as ${Option.getOrThrow(taken).id}`,
       ]);
     }),
   );

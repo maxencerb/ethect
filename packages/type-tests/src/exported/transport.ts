@@ -47,19 +47,17 @@ export const logged = Transport.wrap({
     ),
 });
 export const limited = Transport.wrap({
-  state: Semaphore.make(8),
-  request: (request, next, { state: permits }) => permits.withPermits(1)(next(request)),
+  init: () => Semaphore.make(8),
+  request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
 });
-export const placed = Transport.wrap({
-  state: Effect.gen(function* () {
-    const { chain, transport } = yield* Transport.Where;
-    yield* Effect.forkScoped(Effect.never);
-    return `${chain.name} ${transport}`;
-  }),
-  subscribe: (params, next, { state: place }) =>
+export const placed = Transport.wrapSubscriptions({
+  init: ({ chain, transport }) =>
+    Effect.as(Effect.forkScoped(Effect.never), `${chain.name} ${transport}`),
+  subscribe: (params, next, { model: place }) =>
     next(params).pipe(Stream.tap((opened) => Effect.log(`${place} ${opened.id}`))),
 });
 export const measured = Transport.measured;
+export const measuredSubscriptions = Transport.measuredSubscriptions;
 export const metrics = Transport.metrics;
 export const wrapped = mainnet.pipe(http, limited, logged);
 export const wrappedLayer = Transport.layer(wrapped);
@@ -69,12 +67,25 @@ export const wrappedChains = Transport.chains([
   mainnet.pipe(http, Transport.measured),
   base.pipe(Transport.webSocket("wss://base.example"), placed),
 ]);
+// a list kept in a variable, and mapped: each chain keeps what its transport needs
+export const list = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
+export const listed = Transport.chains(list);
+export const listedMeasured = Transport.chains(list.map(Transport.measured));
 // what a program of its own writes around them
 export const watching = <C extends Chain.Chain>(chain: C) => chain.pipe(placed, Transport.measured);
+export const watchingEither = <C extends Chain.Chain | Transport.Connected<any, any>>(chain: C) =>
+  placed(Transport.measuredSubscriptions(chain));
 export const throttled = <R, Provided>(connector: Transport.Connector<R, Provided>) =>
   flow(connector, limited);
-export const keeping = <S, R>(state: Effect.Effect<S, never, R>) =>
-  Transport.wrap({ state, request: (request, next) => next(request) });
-export const told = <S>(self: Transport.Self<S>) => self.state;
-export const where = Effect.map(Transport.Where, ({ chain, transport }) => [chain.id, transport]);
+export const keeping = <Model, R>(init: () => Effect.Effect<Model, never, R>) =>
+  Transport.wrap({ init, request: (request, next) => next(request) });
+export const keepingPushed = <Model, R>(init: () => Effect.Effect<Model, never, R>) =>
+  Transport.wrapSubscriptions({ init, subscribe: (params, next) => next(params) });
+export const told = <Model>(self: Transport.Self<Model>) => self.model;
+export const reached = (chain: Chain.Any) => chain.rpc.http;
+export const listing = <
+  const Entries extends ReadonlyArray<Chain.Chain | Transport.Connected<any, any>>,
+>(
+  entries: Entries,
+) => Transport.chains(entries);
 export const needing = <R>(wrap: Transport.Wrap<R>) => Transport.layer(mainnet.pipe(http, wrap));
