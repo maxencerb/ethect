@@ -1,3 +1,21 @@
+<p align="center">
+  <a href="https://ethect.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maxencerb/ethect/main/.github/assets/ethect-wordmark-dark.svg">
+      <img alt="ethect" src="https://raw.githubusercontent.com/maxencerb/ethect/main/.github/assets/ethect-wordmark-light.svg" width="280">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
+  <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
+  <a href="https://github.com/maxencerb/ethect/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
+  <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
+</p>
+
 # @ethect/core
 
 A [viem](https://viem.sh) alternative built on [Effect](https://effect.website), with a near

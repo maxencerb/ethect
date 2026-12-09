@@ -1,7 +1,80 @@
-# ethect
+<p align="center">
+  <a href="https://ethect.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/ethect-wordmark-dark.svg">
+      <img alt="ethect" src=".github/assets/ethect-wordmark-light.svg" width="280">
+    </picture>
+  </a>
+</p>
 
-A [viem](https://viem.sh) alternative built on [Effect](https://effect.website), with a near
-zero-dependency state of mind. The documentation is at [ethect.dev](https://ethect.dev).
+<p align="center">
+  Ethereum, on <a href="https://effect.website">Effect</a>. A <a href="https://viem.sh">viem</a> alternative with a near zero-dependency state of mind.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
+  <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
+  <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
+</p>
+
+---
+
+ethect reads and writes contracts, sends transactions, follows events and connects wallets. A
+call is a value, a failure is a value with a tag, and reads issued together merge into one
+request. The documentation is at [ethect.dev](https://ethect.dev).
+
+## Install
+
+```bash
+npm install @ethect/core@alpha effect
+```
+
+## Example
+
+Read a token balance, and send half of it.
+
+```ts
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
+
+const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const program = Effect.gen(function* () {
+  // Two reads issued together leave as one multicall, at one block.
+  const { symbol, balance } = yield* Call.all({
+    symbol: usdc.symbol(),
+    balance: usdc.balanceOf(yield* Signer.address),
+  });
+  // A write is plain data: `Tx.send` signs it, sends it and waits for its block.
+  const receipt = yield* Tx.send(usdc.transfer(TO, balance / 2n));
+  return `Sent ${balance / 2n} ${symbol} in block ${receipt.blockNumber}`;
+}).pipe(
+  // Nothing throws: a failure is a value with a tag, and the compiler knows each one.
+  Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed("The node is down")),
+);
+
+// A node and a key, both read from the environment as secrets.
+const Mainnet = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    const key = yield* Config.Redacted("PRIVATE_KEY");
+    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+console.log(await program.pipe(Effect.provide(Mainnet), Effect.runPromise));
+```
+
+The program says nothing of which node or which key: `Mainnet` decides that where it runs.
+Swap it for a wallet in the browser, or for a local anvil in a test, and the program does not
+change. The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by step.
+
+## Packages
 
 | Package                                      | What it is                                                                                                                                      |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
