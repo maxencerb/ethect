@@ -35,22 +35,20 @@ prompt on a wallet that batches.
 import { Effect } from "effect";
 import { Address, Call, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const vault = Erc4626.at(VAULT);
+const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
 
 const depositAll = Effect.gen(function* () {
   const me = yield* Signer.address;
 
   const { assets, room } = yield* Call.all({
-    assets: Erc20.at(USDC).balanceOf(me),
-    room: Erc4626.at(VAULT).maxDeposit(me),
+    assets: usdc.balanceOf(me),
+    room: vault.maxDeposit(me),
   });
   const amount = assets < room ? assets : room;
 
-  return yield* Tx.send([
-    Erc20.at(USDC).approve(VAULT, amount),
-    Erc4626.at(VAULT).deposit(amount, me),
-  ]);
+  return yield* Tx.send([usdc.approve(VAULT, amount), vault.deposit(amount, me)]);
 });
 ```
 
@@ -69,30 +67,27 @@ const deposit = depositAll.pipe(
 
 ### Pick a node
 
-A chain is plain data from `@ethect/core/chains`. Pipe it into a transport, or into several.
+A chain from `@ethect/core/chains` is enough: it is reached at its public RPC. Pipe it into
+your own transport when you want more.
 
 ```ts
-import { mainnet } from "@ethect/core/chains";
+import { base, mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(
+const Mainnet = Transport.layer(mainnet);
+
+const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example")));
+
+const Resilient = Transport.layer(
   mainnet.pipe(
     Transport.fallback([
       Transport.http("https://eth.example"),
       Transport.http("https://ethereum-rpc.publicnode.com"),
     ]),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
-```
+);
 
-### Many chains at once
-
-```ts
-const Chains = Transport.chains([mainnet.pipe(Transport.http("https://eth.example")), base]);
-
-const heights = Effect.all({
-  mainnet: Call.blockNumber.pipe(Transport.on(mainnet)),
-  base: Call.blockNumber.pipe(Transport.on(base)),
-});
+const Multichain = Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]);
+const onBase = Call.blockNumber.pipe(Transport.on(base));
 ```
 
 ### Traces and metrics
@@ -101,9 +96,7 @@ One wrap gives a span per request, and counts and durations by method, chain and
 and the params are never written.
 
 ```ts
-const Mainnet = Transport.layer(
-  mainnet.pipe(Transport.http("https://eth.example"), Transport.measured),
-);
+const Measured = Transport.layer(mainnet.pipe(Transport.measured));
 
 const Telemetry = Otlp.layerJson({
   baseUrl: "http://localhost:4318",
@@ -124,15 +117,41 @@ const limited = Transport.wrap({
 mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured);
 ```
 
-### Sign with a key, or with a wallet
+### Sign with a key
 
-The program does not change. Only the layer it runs with does.
+The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
 
 ```ts
-const Script = Layer.merge(Mainnet, Signer.privateKey(Redacted.make(process.env.PRIVATE_KEY!)));
-const Browser = Layer.merge(Mainnet, Signer.wallet(window.ethereum));
+const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.layer));
 
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
+```
+
+### Connect a wallet
+
+The injected provider in one line, or every installed wallet as it announces itself
+([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), with its name and icon, and the one the
+user picks. The program is the same.
+
+```ts
+const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const Browser = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Wallets.browser),
+  Layer.provideMerge(Mainnet),
+  Layer.provide(FetchHttpClient.layer),
+);
+const runtime = ManagedRuntime.make(Browser);
+
+runtime.runFork(
+  Wallets.changes.pipe(Stream.runForEach((wallets) => Effect.sync(() => render(wallets)))),
+);
+const onPick = (wallet: Wallets.Wallet) => runtime.runPromise(Connection.connect(wallet));
+const onDeposit = () => runtime.runPromise(deposit);
 ```
 
 ### Test against anvil
