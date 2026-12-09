@@ -11,10 +11,11 @@ The account can be a key or a contract, deployed or not yet.
 
 ## Usage
 
-```ts {9-13}
+```ts {10-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport, type Hex } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const program = (claimed: string, signature: Hex.Hex) =>
   Effect.gen(function* () {
@@ -31,7 +32,7 @@ const signedIn = await program(
   "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
   "0x8d532e72171f49ab25c4033b8b20a7b64566131ac0c7a534283dc786a4d8d99d3724bc048dc198c581f655d6bcb0922832a0666ae0321a1bdf82d6f75c66613f1b",
 ).pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // true

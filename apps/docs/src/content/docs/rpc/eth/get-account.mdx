@@ -8,10 +8,11 @@ Not served by every client.
 
 ## Usage
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
@@ -19,7 +20,7 @@ const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3")
 const program = Eth.getAccount(ADDRESS, "latest");
 
 const account = await program.pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

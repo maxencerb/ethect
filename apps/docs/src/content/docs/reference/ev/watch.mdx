@@ -9,10 +9,11 @@ Events as they happen, as a stream. With a block to start from, the past ones fi
 
 ## Usage
 
-```ts {11-15}
+```ts {12-16}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const { Transfer } = Erc20.ev;
 
@@ -28,7 +29,7 @@ const program = Effect.gen(function* () {
 });
 
 await program.pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

@@ -5,6 +5,7 @@ import { Ens } from "../../src/ens.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 import type { Answer, Lookup } from "./lookups.ts";
+import { alone } from "../harness/transports.ts";
 
 /** Where the recordings are: one file per lookup. */
 export const folder = new URL("../fixtures/ens/lookups/", import.meta.url);
@@ -126,7 +127,7 @@ export const replay = ({ calls, fetches }: Recording) => {
   });
   return {
     layer: Ens.layer().pipe(
-      Layer.provide(Transport.http("https://node.test").pipe(Layer.provide(rpc.layer))),
+      Layer.provide(alone(Transport.http("https://node.test")).pipe(Layer.provide(rpc.layer))),
       Layer.provide(http.layer),
       Layer.provide(unbatched),
     ),

@@ -13,10 +13,11 @@ or turns it off with `false`.
 Fifty balances, each read on its own, are one request. No layer is needed for that: it is what
 [`Call.Reader`](/reference/call/reader/) does when you provide nothing.
 
-```ts {8-10,15}
+```ts {9-11,16}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport, type Address } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   // each read is issued on its own: a component, a loader, a function that knows no other.
@@ -29,7 +30,7 @@ const read = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   balances(tokens, user).pipe(
     // optional: a longer wait, and smaller requests
     Effect.provide(Call.batching({ window: "20 millis", maxCalls: 200 })),
-    Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+    Effect.provide(Transport.layer(mainnet)),
     Effect.provide(FetchHttpClient.layer),
   );
 ```
@@ -53,7 +54,11 @@ on that read.
 
 Nothing to do. Where Multicall3 does not answer, its code is placed at its address for the
 length of the request, and the node is remembered: see [the three tiers](#the-three-tiers).
-When you know beforehand, `"deployless"` skips the first try.
+
+A transport [given for a chain](/reference/transport/layer/#what-the-chain-sets) knows
+beforehand. The chain says where Multicall3 is and since which block, or names none: the
+first try is skipped wherever it would answer nothing. Without a chain, `"deployless"` says
+the same.
 
 ```ts {4,8}
 import { Call, type Address } from "@ethect/core";
@@ -123,10 +128,12 @@ calldata is 36 bytes takes 224. A thousand such calls fit.
 ### options.multicall (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/) `| "deployless"`
-- **Default:** Multicall3 at `0xcA11bde05977b3631167028862bE2a173976CA11`
+- **Default:** the `contracts.multicall3` of the [chain](/reference/chain/) the transport was
+  given for. Without a chain, Multicall3 at `0xcA11bde05977b3631167028862bE2a173976CA11`
 
 The aggregator to call. `"deployless"` says there is none on the chain: its code is placed at
-the usual address on every request, without trying first.
+the usual address on every request, without trying first. An address given here is asked as
+it is: nothing is known of when it was deployed, whatever the chain says.
 
 ## What joins a group
 
@@ -176,6 +183,9 @@ Tried in order, and remembered for each transport.
 
 - **Per block.** A chain that has Multicall3 did not have it before it was deployed. The
   highest block it did not answer at is remembered: a read at or below it starts at tier 2.
+- **Known from the chain.** A transport given for a chain starts with what the chain says, so
+  no request is spent finding out. With a `multicall3` deployed in block `n`, the block
+  `n - 1` is remembered from the start. With none, every block is: each read starts at tier 2.
 - **Per transport.** What is remembered is kept with the transport, for as long as it lives.
   Another transport to the same node learns again, with one request more.
 

@@ -282,7 +282,7 @@ export const layer = (
         );
       });
 
-      const switchChain = (chain: number | Chain.Chain) =>
+      const switchChain = (chain: number | Chain.Any) =>
         Effect.gen(function* () {
           const wallet = yield* current;
           const asked = typeof chain === "number" ? chain : chain.id;

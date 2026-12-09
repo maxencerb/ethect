@@ -15,6 +15,7 @@ import * as MockHttp from "../harness/mockHttp.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 import * as Names from "./names.ts";
 import { unbatched } from "./recorded.ts";
+import { alone } from "../harness/transports.ts";
 
 // The bounds of an offchain lookup, with a reader and servers that are both scripted.
 
@@ -327,7 +328,7 @@ describe("the URL of the node is a secret", () => {
       const down = MockHttp.make(() => Effect.fail(`cannot connect to ${Redacted.value(url)}`));
       const over = (rpc: MockHttp.MockHttp) =>
         Ens.layer().pipe(
-          Layer.provide(Transport.http(url).pipe(Layer.provide(rpc.layer))),
+          Layer.provide(alone(Transport.http(url)).pipe(Layer.provide(rpc.layer))),
           Layer.provide(gateway.layer),
           Layer.provide(unbatched),
         );

@@ -41,10 +41,11 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {6,11,12}
+```ts {7,12,13}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // `Erc20` is built in, as `erc20Abi` is. An ABI of your own goes through `Abi.fromJson`.
 const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
@@ -60,7 +61,7 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -74,7 +75,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `await` | `yield*` inside `Effect.gen`, and `Effect.runPromise` at the edge |
 | `{ address, abi, functionName, args }` | `Erc20.at(address).balanceOf(owner)`: a [call](/reference/call/), which is a value |
 | a failure is thrown | a failure is a value with a `_tag`, in the type of the program |
-| `chain: mainnet` | the chain is the one of the node. There is no list of chains |
+| `chain: mainnet` | the transport is said for a chain: `mainnet.pipe(Transport.http(url))`. The node is asked once whether it is on it |
 | an address is any `` `0x${string}` ``, and sent as given | an [`Address`](/reference/primitives/address/) is checked once, lowercase, and sent in its EIP-55 form |
 
 [Effect essentials](/guides/effect-essentials/) covers `Effect.gen`, `yield*` and layers.
@@ -235,12 +236,18 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 | viem | ethect | What differs |
 | --- | --- | --- |
+| `createPublicClient({ chain, transport: http(url) })` | [`Transport.layer(chain.pipe(Transport.http(url)))`](/reference/transport/layer/) | A layer, and no client. A node on another chain fails it |
+| `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | No timeout and no retry by default. viem times out after 10 seconds and retries |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |
-| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | |
-| a client per chain | [`Transport.chains({ 1: …, 8453: … })`](/reference/transport/chains/) | A part of the program says its chain with `Transport.on(8453)` |
-| `fallback([…])` | none | [Write the wrapper](/guides/custom-transports/#fall-back-to-a-second-endpoint) |
+| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer(provider)`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
+| a client per chain | [`Transport.chains([mainnet, base])`](/reference/transport/chains/) | A part of the program says its chain with `Transport.on(base)` |
+| `fallback([…])` | [`Transport.fallback([…])`](/reference/transport/fallback/) | It moves on from a failure of the node, and never from a revert. A member that failed is asked after the others for 30 seconds |
+| `fallback([…], { shouldThrow })` | the `when` of `Transport.fallback` | The opposite question: whether another node is worth asking |
+| `fallback([…], { rank })` | none | No member is pinged. [`Transport.weighted`](/reference/transport/fallback/#weighted) shares the requests by weights you write |
+| `viem/chains` | [`@ethect/core/chains`](/reference/chains/) | Ten chains. [`Chain.make`](/reference/chain/) writes another, as `defineChain` does |
+| `chain.contracts.multicall3`, `chain.blockTime` | the same fields of a [`Chain`](/reference/chain/) | Read by the transport of the chain: [what the chain sets](/reference/transport/layer/#what-the-chain-sets) |
 
 ## Plain JSON-RPC
 
@@ -272,8 +279,9 @@ that request.
 
 | viem or wagmi | Status in ethect |
 | --- | --- |
-| `fallback`, and the retries of a transport | none: `Effect.retry` on a call, or [a wrapper you write](/guides/custom-transports/) |
-| `viem/chains` | none: a [`Chain`](/reference/chain/) is data you write, and you give the URL |
+| the retries of a transport, and its timeout | none: `Effect.retry` and `Effect.timeout` on a call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
+| most of `viem/chains` | ten chains at [`@ethect/core/chains`](/reference/chains/). Any other is a [`Chain.make`](/reference/chain/) you write |
+| the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | none: `TxUnsupported`, with the reason `"signing"` |
 | SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |

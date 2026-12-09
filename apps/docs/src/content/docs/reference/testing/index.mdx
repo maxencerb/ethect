@@ -10,7 +10,7 @@ a signer that needs no key.
 
 ```ts {10-11}
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 
@@ -23,7 +23,7 @@ const refused = Effect.gen(function* () {
   return yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
     Effect.as("sent"),
     Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed("refused")),
-    Effect.provide(Transport.eip1193(wallet.provider)),
+    Effect.provide(Eip1193.layer(wallet.provider)),
   );
 }); // "refused"
 ```

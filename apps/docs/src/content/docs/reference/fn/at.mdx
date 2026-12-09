@@ -10,10 +10,11 @@ value that nothing has encoded yet.
 
 ## Usage
 
-```ts {19,22-23}
+```ts {20,23-24}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
@@ -37,7 +38,7 @@ const program = Effect.gen(function* () {
 });
 
 await program.pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

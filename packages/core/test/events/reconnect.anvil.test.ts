@@ -7,6 +7,7 @@ import { Transfer } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { setup, told, watching } from "./kit.ts";
+import { alone } from "../harness/transports.ts";
 
 /**
  * A WebSocket transport to the node of the test whose connection a test takes away, and
@@ -23,7 +24,7 @@ const droppable = Effect.gen(function* () {
     return socket;
   });
   const transport = yield* Layer.build(
-    Transport.webSocket(node.wsUrl, { reconnect: Schedule.spaced("20 millis") }).pipe(
+    alone(Transport.webSocket(node.wsUrl, { reconnect: Schedule.spaced("20 millis") })).pipe(
       Layer.provide(constructor),
     ),
   );

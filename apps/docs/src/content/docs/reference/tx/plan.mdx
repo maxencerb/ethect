@@ -190,7 +190,7 @@ Two services are asked, and nothing is sent to a chain.
       <Request to="wallet" method="eth_accounts" />
     </Case>
     <Case when="a local key">no request</Case>
-    <Request to="node" label="Transport" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+    <Request to="node" label="Transport" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
     <Request to="signer" method="capabilities(from, chainId)">only for several calls, unless `batch` is `"never"`</Request>
     <Case when="a wallet">
       <Request to="wallet" method="wallet_getCapabilities">once per account and chain, for the session. 3 s at most: then no capability, and the answer is kept when it comes</Request>

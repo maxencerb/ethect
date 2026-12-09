@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Logger, References, Stream } from "effect";
+import { Effect, Fiber, Logger, Option, References, Stream } from "effect";
 import { Eip1193, Transport } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
+import { chain } from "../harness/chains.ts";
 
 const account = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
 
@@ -89,7 +90,7 @@ describe("Eip1193 events", () => {
       assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
       // calls still work over it; subscriptions fail rather than wait for items that cannot come
       const subscription = yield* Effect.flip(Stream.runDrain(Eth.subscribe.newHeads())).pipe(
-        Effect.provide(Transport.eip1193(provider)),
+        Effect.provide(Eip1193.layer(provider)),
       );
       assert.strictEqual(subscription._tag, "TransportError");
     }),
@@ -104,14 +105,14 @@ describe("Eip1193 events", () => {
   );
 });
 
-describe("Transport.eip1193", () => {
+describe("Eip1193.layer", () => {
   it.effect("passes the method and params to the provider as they are on the wire", () =>
     Effect.gen(function* () {
       const provider = MockProvider.make([
         MockProvider.handler(Eth.blockNumber, () => Effect.succeed(7n)),
       ]);
       assert.strictEqual(
-        yield* Eth.blockNumber().pipe(Effect.provide(Transport.eip1193(provider))),
+        yield* Eth.blockNumber().pipe(Effect.provide(Eip1193.layer(provider))),
         7n,
       );
       assert.deepStrictEqual(provider.requests, [{ method: "eth_blockNumber", params: [] }]);
@@ -127,7 +128,7 @@ describe("Transport.eip1193", () => {
         removeListener: () => {},
       };
       const error = yield* Effect.flip(Eth.blockNumber()).pipe(
-        Effect.provide(Transport.eip1193(provider)),
+        Effect.provide(Eip1193.layer(provider)),
       );
       assert.deepInclude(error, { _tag: "RpcError", message: "User rejected the request." });
     }),
@@ -141,7 +142,7 @@ describe("Transport.eip1193", () => {
         removeListener: () => {},
       };
       const error = yield* Effect.flip(Eth.blockNumber()).pipe(
-        Effect.provide(Transport.eip1193(provider)),
+        Effect.provide(Eip1193.layer(provider)),
       );
       assert.isTrue(error._tag === "TransportError" && error.reason._tag === "MalformedResponse");
     }),
@@ -169,11 +170,48 @@ describe("Transport.eip1193", () => {
         message("0xsub", hash);
         assert.deepStrictEqual(yield* Fiber.join(hashes), [hash]);
         yield* Effect.repeat(Effect.yieldNow, { until: () => provider.requests.length === 2 });
-      }).pipe(Effect.provide(Transport.eip1193(provider)));
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
       assert.deepStrictEqual(provider.requests, [
         { method: "eth_subscribe", params: ["newPendingTransactions"] },
         { method: "eth_unsubscribe", params: ["0xsub"] },
       ]);
+    }),
+  );
+});
+
+describe("Transport.eip1193", () => {
+  it.effect("is the wallet as the transport of a chain: checked against it, and it pushes", () =>
+    Effect.gen(function* () {
+      const provider = MockProvider.make([
+        MockProvider.handler(Eth.chainId, () => Effect.succeed(8453)),
+        MockProvider.handler(Eth.blockNumber, () => Effect.succeed(7n)),
+      ]);
+      const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
+      const [height, pushes, chainId] = yield* Effect.all([
+        Eth.blockNumber(),
+        canPush,
+        Transport.chainId,
+      ]).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.eip1193(provider)))));
+      assert.deepStrictEqual([height, pushes, chainId], [7n, true, 8453]);
+      // asked its chain once, when the layer was built
+      assert.deepStrictEqual(
+        provider.requests.map(({ method }) => method),
+        ["eth_chainId", "eth_blockNumber"],
+      );
+    }),
+  );
+
+  it.effect("refuses a wallet that is on another chain than the one it was given for", () =>
+    Effect.gen(function* () {
+      const provider = MockProvider.make([
+        MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
+      ]);
+      const error = yield* Eth.blockNumber().pipe(
+        Effect.provide(Transport.layer(chain(8453).pipe(Transport.eip1193(provider)))),
+        Effect.flip,
+      );
+      assert.strictEqual(error._tag, "TransportUnknownChain");
+      assert.strictEqual(error.message, "The transport given for chain 8453 is on chain 1");
     }),
   );
 });
@@ -197,7 +235,7 @@ const logged = () => {
 
 const debug = Effect.provideService(References.MinimumLogLevel, "Debug");
 
-describe("Transport.eip1193: what it logs", () => {
+describe("Eip1193.layer: what it logs", () => {
   // Requests to a wallet never show in the Network tab of a browser: the log is where they do.
   it.effect(
     "each request at the Debug level: its method, time, params, and the answer as it is",
@@ -209,7 +247,7 @@ describe("Transport.eip1193: what it logs", () => {
         ]);
         const { logs, provide } = logged();
         yield* Effect.ignore(Wallet.getCallsStatus("0xfeed")).pipe(
-          Effect.provide(Transport.eip1193(provider)),
+          Effect.provide(Eip1193.layer(provider)),
           debug,
           provide,
         );
@@ -234,7 +272,7 @@ describe("Transport.eip1193: what it logs", () => {
       };
       const { logs, provide } = logged();
       const error = yield* Effect.flip(Wallet.accounts()).pipe(
-        Effect.provide(Transport.eip1193(provider)),
+        Effect.provide(Eip1193.layer(provider)),
         debug,
         provide,
       );
@@ -260,7 +298,7 @@ describe("Transport.eip1193: what it logs", () => {
         const request = yield* Effect.forkChild(Wallet.accounts());
         yield* Effect.repeat(Effect.yieldNow, { until: () => asked });
         yield* Fiber.interrupt(request);
-      }).pipe(Effect.provide(Transport.eip1193(provider)), debug, provide);
+      }).pipe(Effect.provide(Eip1193.layer(provider)), debug, provide);
       assert.deepInclude(logs[0], { level: "Debug", message: "eth_accounts" });
       assert.isTrue(logs[0]!.annotations["interrupted"]);
     }),
@@ -272,7 +310,7 @@ describe("Transport.eip1193: what it logs", () => {
         MockProvider.handler(Eth.blockNumber, () => Effect.succeed(7n)),
       ]);
       const { logs, provide } = logged();
-      yield* Eth.blockNumber().pipe(Effect.provide(Transport.eip1193(provider)), provide);
+      yield* Eth.blockNumber().pipe(Effect.provide(Eip1193.layer(provider)), provide);
       assert.deepStrictEqual(logs, []);
     }),
   );

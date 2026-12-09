@@ -6,13 +6,14 @@ description: A subscription is a Stream of what the node pushes. It needs a tran
 A subscription is a `Stream` of what the node pushes: new block headers, logs, pending
 transactions. It needs a transport that can push, and it unsubscribes when the stream ends.
 
-```ts {11-15}
+```ts {12-16}
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
+const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
@@ -53,13 +54,14 @@ const nextThreeNumbers = Eth.subscribe.newHeads().pipe(
 A subscription requires `Subscriptions`, which WebSocket, IPC and EIP-1193 provide. HTTP does
 not, so a program that subscribes over HTTP alone does not compile.
 
-```ts {11,14-15}
+```ts {12,15-16}
 import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.http("http://127.0.0.1:8545").pipe(
+const Http = Transport.layer(anvil).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 

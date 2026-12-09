@@ -25,9 +25,13 @@ export interface Memory {
 /** A block above every numbered one: the head of the chain, whatever its number. */
 const HEAD = 2n ** 256n;
 
-/** What is known of a node nobody asked yet. `deployed: false` says Multicall3 is nowhere on its chain. */
-export const make = (deployed: boolean): Memory => ({
-  absentUntil: deployed ? undefined : HEAD,
+/**
+ * What is known of a node nobody asked yet. `since` is what the chain of its transport says
+ * of Multicall3: the block it was deployed in, `false` when it is nowhere on the chain, and
+ * `undefined` when nothing is known. Before that block it is placed without being asked.
+ */
+export const make = (since: bigint | false | undefined): Memory => ({
+  absentUntil: since === false ? HEAD : since === undefined ? undefined : since - 1n,
   overrides: undefined,
   arbos: undefined,
   paid: undefined,

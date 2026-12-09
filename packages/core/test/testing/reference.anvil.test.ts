@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Signer, Transport } from "../../src/index.ts";
+import { Address, Eip1193, Signer, Transport } from "../../src/index.ts";
 import { Anvil, Eth, Wallet } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -18,7 +18,7 @@ anvil("reference: TestWallet", (it) => {
       const [alice, bob] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({ accounts: [alice!] });
       // the app talks to the wallet, as it does to `window.ethereum`
-      const App = Transport.eip1193(wallet.provider);
+      const App = Eip1193.layer(wallet.provider);
       const hash = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(Effect.provide(App));
       assert.strictEqual((yield* Eth.getTransactionByHash(hash))?.from, alice);
     }),
@@ -34,7 +34,7 @@ anvil("reference: TestWallet", (it) => {
       const sent = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
         Effect.as(true),
         Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
-        Effect.provide(Transport.eip1193(wallet.provider)),
+        Effect.provide(Eip1193.layer(wallet.provider)),
       );
       assert.isFalse(sent);
       assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
@@ -45,8 +45,8 @@ anvil("reference: TestWallet", (it) => {
     Effect.gen(function* () {
       const [alice] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({ accounts: [alice!] });
-      yield* Wallet.requestAccounts().pipe(Effect.provide(Transport.eip1193(wallet.provider)));
-      yield* Eth.blockNumber().pipe(Effect.provide(Transport.eip1193(wallet.provider)));
+      yield* Wallet.requestAccounts().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
+      yield* Eth.blockNumber().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
       assert.deepStrictEqual(yield* wallet.requests, [
         { method: "eth_requestAccounts", params: [] },
         { method: "eth_blockNumber", params: [] },

@@ -1,6 +1,6 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, Hash, Hex, Transport } from "../../src/index.ts";
+import { type Address, Eip1193, Hash, Hex, Transport } from "../../src/index.ts";
 import {
   type CallFrame,
   Debug,
@@ -89,7 +89,7 @@ anvil("debug: raw data", (it) => {
         MockProvider.handler(Debug.getBadBlocks, () => Effect.succeed([bad])),
         MockProvider.handler(Debug.getRawBlockAccessList, () => Effect.succeed("0xc0" as const)),
       ]);
-      const run = Effect.provide(Transport.eip1193(node));
+      const run = Effect.provide(Eip1193.layer(node));
       assert.deepStrictEqual(yield* run(Debug.getBadBlocks()), [bad]);
       assert.strictEqual(yield* run(Debug.getRawBlockAccessList("latest")), "0xc0");
       assert.deepStrictEqual(node.requests, [

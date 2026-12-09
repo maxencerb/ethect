@@ -6,17 +6,27 @@ description: A transport over an EIP-1193 provider, such as the object a browser
 A transport over an EIP-1193 provider, such as the object a browser wallet injects. Calls go
 to the provider's `request` function, and subscription items come from its `message` events.
 
+It has two forms, over the same provider:
+
+| | Is | Use it |
+| --- | --- | --- |
+| [`Eip1193.layer(provider)`](/reference/eip1193/#layer) | a `Layer`: the wallet, whatever chain it is on | to talk to the wallet: connect, sign, add a token |
+| [`Transport.eip1193(provider)`](#as-the-transport-of-a-chain) | the wallet as the transport of the chain it is piped into | to read a chain through the wallet's node |
+
+A wallet changes chain when its user says so, so most programs want the first. This page
+documents both: they send the same requests.
+
 ## Usage
 
 ```ts {8}
 import { Effect } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const Injected = Transport.eip1193(provider);
+const Injected = Eip1193.layer(provider);
 
 const accounts = await Wallet.requestAccounts().pipe(
   Effect.provide(Injected),
@@ -26,6 +36,33 @@ const accounts = await Wallet.requestAccounts().pipe(
 
 The layer needs nothing from the platform: the provider is the connection.
 
+### As the transport of a chain
+
+Pipe a chain into `Transport.eip1193(provider)`, as into any transport. The wallet is asked
+`eth_chainId` once, when the layer is built, and one on another chain is refused.
+
+```ts {9}
+import { Effect } from "effect";
+import { Address, type Eip1193, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+declare const provider: Eip1193.Provider;
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+// Mainnet, read through the wallet's node
+const ThroughWallet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
+
+const supply = Erc20.at(USDC).totalSupply().pipe(
+  Effect.provide(ThroughWallet),
+  // the wallet is on another chain
+  Effect.catchTag("TransportUnknownChain", () => Effect.succeed(undefined)),
+);
+```
+
+The check is made once. A user who changes chain afterwards is not noticed by this
+transport: an app that follows the wallet uses
+[`Signer.connected`](/reference/signer/connected/) and its own node instead.
+
 ### Every method, not only the wallet's
 
 A wallet forwards the calls it does not answer itself to its node, so the
@@ -33,7 +70,7 @@ A wallet forwards the calls it does not answer itself to its node, so the
 
 ```ts {9-10}
 import { Effect } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
@@ -43,7 +80,7 @@ const program = Effect.gen(function* () {
   const [account] = yield* Wallet.requestAccounts();
   const chainId = yield* Eth.chainId();
   return { account, chainId };
-}).pipe(Effect.provide(Transport.eip1193(provider)));
+}).pipe(Effect.provide(Eip1193.layer(provider)));
 ```
 
 ### In a test
@@ -53,7 +90,7 @@ handlers, so the same transport runs a program without a wallet.
 
 ```ts {6-8,10}
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -61,7 +98,7 @@ const provider = MockProvider.make([
   MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
 ]);
 
-const chainId = Eth.chainId().pipe(Effect.provide(Transport.eip1193(provider)));
+const chainId = Eth.chainId().pipe(Effect.provide(Eip1193.layer(provider)));
 ```
 
 ### Seeing what the wallet answers
@@ -71,7 +108,7 @@ Debug level once it is answered: set the minimum level to `"Debug"` to see them.
 
 ```ts {12}
 import { Effect, References } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
@@ -79,7 +116,7 @@ declare const provider: Eip1193.Provider;
 declare const id: string;
 
 const status = Wallet.getCallsStatus(id).pipe(
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
   // timestamp=… level=DEBUG fiber=#1 message=wallet_getCallsStatus ms=12 params=["0x…"] answer={…}
   Effect.provideService(References.MinimumLogLevel, "Debug"),
 );
@@ -97,10 +134,15 @@ The method is the message. Signers and connections built on a wallet log the sam
 
 ## Returns
 
-`Layer<Transport | Subscriptions>`
+`Transport.Connector<never, Transport | Subscriptions>`
 
-A layer that provides [`Transport`](/reference/transport/#transport) and
+A function from a chain to that chain with its transport:
+`chain.pipe(Transport.eip1193(provider))`. The transport provides
+[`Transport`](/reference/transport/#transport) and
 [`Subscriptions`](/reference/transport/#subscriptions), with no requirement.
+
+`Eip1193.layer(provider)` returns `Layer<Transport | Subscriptions>`: the same transport,
+for no chain in particular.
 
 ## Parameters
 
@@ -111,7 +153,7 @@ A layer that provides [`Transport`](/reference/transport/#transport) and
 An object with `request`, `on` and `removeListener`.
 
 ```ts {4-8}
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 
 // Any object of this shape is a provider.
 const provider: Eip1193.Provider = {
@@ -120,7 +162,7 @@ const provider: Eip1193.Provider = {
   removeListener: () => {},
 };
 
-const Injected = Transport.eip1193(provider);
+const Injected = Eip1193.layer(provider);
 ```
 
 ## Behavior
@@ -140,6 +182,8 @@ const Injected = Transport.eip1193(provider);
 - **Each request is logged at the Debug level**, once answered or given up. At the default
   level nothing is logged. A provider has no URL and its requests carry no key, so the log
   holds nothing secret.
+- **A member of a merged transport is named `eip1193`.** See
+  [`Transport.custom`](/reference/transport/fallback/#custom).
 - **No reconnection.** The provider owns its connection. Watch
   [`Eip1193.disconnect`](/reference/eip1193/#disconnect) and
   [`Eip1193.connect`](/reference/eip1193/#connect) to know its state.

@@ -1,9 +1,10 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Duration, Effect, Layer, type Scope, type Stream } from "effect";
 import type { HttpClient } from "effect/http";
+import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
-  type Chain,
+  Chain,
   Connection,
   type Eip1193,
   Signer,
@@ -18,12 +19,12 @@ const wallet: Wallets.Wallet = {
   provider: Effect.succeed(MockProvider.make([])),
 };
 const state = Connection.fromJson(undefined) as Connection.State;
-const chain: Chain.Chain = {
+const chain: Chain.Chain = Chain.make({
   id: 8453,
   name: "Base",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: ["https://mainnet.base.org"],
-};
+  rpc: { http: ["https://mainnet.base.org"] },
+});
 
 // The assertions are checked by `vp check`: nothing built here is ever run.
 describe("types of Wallets", () => {
@@ -209,10 +210,10 @@ describe("types of Signer.connected", () => {
         Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
         Layer.provideMerge(Wallets.browser),
         Layer.provideMerge(
-          Transport.chains({
-            1: Transport.http("https://mainnet.example"),
-            8453: Transport.http("https://base.example"),
-          }),
+          Transport.chains([
+            mainnet.pipe(Transport.http("https://mainnet.example")),
+            base.pipe(Transport.http("https://base.example")),
+          ]),
         ),
       );
     expectTypeOf(App).returns.toEqualTypeOf<

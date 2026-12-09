@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
+import { type Address, Chain, Connection, Signer, Wallets } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
 import {
   alice,
@@ -814,19 +814,19 @@ describe("Connection.disconnect", () => {
 });
 
 describe("Connection.switchChain", () => {
-  const optimism = {
+  const optimism = Chain.make({
     id: 10,
     name: "OP Mainnet",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://mainnet.optimism.io"],
-    explorer: "https://optimistic.etherscan.io",
-  };
-  const base = {
+    rpc: { http: ["https://mainnet.optimism.io"] },
+    explorers: [{ name: "Etherscan", url: "https://optimistic.etherscan.io" }],
+  });
+  const base = Chain.make({
     id: 8453,
     name: "Base",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://mainnet.base.org"],
-  };
+    rpc: { http: ["https://mainnet.base.org"] },
+  });
 
   it.effect("asks the wallet to change to a chain it knows", () =>
     Effect.gen(function* () {
@@ -841,7 +841,7 @@ describe("Connection.switchChain", () => {
       ]);
       assert.deepStrictEqual(asking.prompts, ["eth_requestAccounts", "wallet_switchEthereumChain"]);
       // a `Chain` the wallet knows is not offered to it
-      yield* Connection.switchChain({ ...optimism, id: 1 });
+      yield* Connection.switchChain(Chain.make({ ...optimism, id: 1 }));
       assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 1));
       assert.notInclude(yield* requests(wallet), "wallet_addEthereumChain");
     }).pipe(app(), node()),

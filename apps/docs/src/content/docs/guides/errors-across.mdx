@@ -237,14 +237,17 @@ value out of range given to `new`. Data that is no failure of the union fails to
 A failure that crosses is written in clear: into a page, a message log, a log of your server.
 What it holds, and what it never does:
 
-```ts title="node.ts" {7}
+```ts title="node.ts" {8-10}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // A URL with a key in it is a `Redacted`: no failure writes it, in its message or anywhere else.
 export const Node = Layer.unwrap(
-  Effect.map(Config.Redacted("RPC_URL"), (url) => Transport.http(url)),
+  Effect.map(Config.Redacted("RPC_URL"), (url) =>
+    Transport.layer(mainnet.pipe(Transport.http(url))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 

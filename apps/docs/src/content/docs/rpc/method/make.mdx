@@ -8,10 +8,11 @@ name, the schemas of its params and the schema of its result.
 
 ## Usage
 
-```ts {7-11}
+```ts {8-12}
 import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Quantity, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth, Method } from "@ethect/core/rpc";
 
 /** Sets an account's balance, in wei. */
@@ -29,7 +30,7 @@ const program = Effect.gen(function* () {
 });
 
 const balance = await program.pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

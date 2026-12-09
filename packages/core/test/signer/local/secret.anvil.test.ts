@@ -14,6 +14,7 @@ import { anvil } from "../../harness/anvil.ts";
 import { deploy } from "../../harness/deploy.ts";
 import { marker, observed, written } from "../../harness/leaks.ts";
 import { ANVIL, bob, fail, pay, probe, receipts, sent, submit } from "./kit.ts";
+import { alone } from "../../harness/transports.ts";
 
 // The secret of these tests is the key of anvil's sixth account. Its own
 // digits are the marker: whatever writes them anywhere has leaked the key.
@@ -179,7 +180,9 @@ describe("the key of a local signer stays secret", () => {
     Effect.gen(function* () {
       const life = yield* Scope.make();
       const node = yield* Scope.provide(AnvilNode.make(), life);
-      const transport = Transport.http(node.httpUrl).pipe(Layer.provide(FetchHttpClient.layer));
+      const transport = alone(Transport.http(node.httpUrl)).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
       yield* Effect.gen(function* () {
         yield* sent(holder.address, [pay(bob.address)]);
         yield* Scope.close(life, Exit.void);

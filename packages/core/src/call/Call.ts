@@ -90,7 +90,12 @@ export interface Batching {
   readonly maxCalls?: number;
   /** The most calldata one `eth_call` carries, in bytes. Default 256 KiB, which a thousand calls fit in. */
   readonly maxBytes?: number;
-  /** The aggregator to call. Default Multicall3 at its usual address, deployless without it. */
+  /**
+   * The aggregator to call. By default the Multicall3 of the chain the transport was given
+   * for, from the block it was deployed in, and deployless where the chain has none. For a
+   * transport that was given for no chain: Multicall3 at its usual address, deployless
+   * without it.
+   */
   readonly multicall?: Address.Address | "deployless";
 }
 

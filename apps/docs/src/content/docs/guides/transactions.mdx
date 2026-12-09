@@ -9,10 +9,11 @@ Send one transaction or several, and wait for them. The example is a script that
 token, then deposits it in a vault.
 
 <Files>
-```ts title="deposit.ts" {6-8,14-17}
+```ts title="deposit.ts" {7-9,15-18}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Erc20, Erc4626, Signer, Transport, Tx, type Address } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // The standard, and the error this vault reverts with.
 const Vault = Erc4626.extend(
@@ -35,7 +36,7 @@ export const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.http(url));
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```

@@ -8,10 +8,11 @@ data as hex. It is how you read a contract.
 
 ## Usage
 
-```ts {9-16}
+```ts {10-17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
@@ -27,7 +28,7 @@ const program = Eth.call(
 );
 
 const result = await program.pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

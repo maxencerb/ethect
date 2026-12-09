@@ -82,22 +82,26 @@ with the [quick start](/getting-started/quick-start/).
 
 ## Entry points
 
-The package has four entry points, one per part of the library.
+The package has five entry points, one per part of the library.
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
 | `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
+| `@ethect/core/chains` | ten chains, each a constant: `mainnet`, `base`, `anvil`… | [Chain registry](/reference/chains/) |
 | `@ethect/core/ens` | `Ens` | [Ens](/reference/ens/) |
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
 
 ```ts
 import { Address, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { type Block, Eth } from "@ethect/core/rpc";
 import { AnvilNode, MockProvider } from "@ethect/core/testing";
 ```
 
 - **Each module is a namespace.** `Eth.getBalance`, `Address.make`, `Transport.http`.
+- **A chain is a constant.** `@ethect/core/chains` gathers no module: a program ships the
+  chains it imports, and no other.
 - **The root entry point holds the main APIs, and what every program uses.** The low-level
   calls have their own, `@ethect/core/rpc`.
 
@@ -123,7 +127,7 @@ nor `Address`.
 | `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, `Debug`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
 
-- **The examples of these docs import from the four entry points.** A path gives the same
+- **The examples of these docs import from the five entry points.** A path gives the same
   module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
 - **A namespace of methods alone has no path.** `Eth`, `Net`, `Web3`, `Txpool`, `Wallet`,
   `Anvil` and `Evm` export no type: `@ethect/core/rpc/Eth` does not resolve.
@@ -138,17 +142,33 @@ rest, whatever the form of the import.
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 129.8 kB | 41.6 kB |
-| ethect: `Address`, `Transport` and one `Eth.getBalance` | 157.3 kB | 52.6 kB |
+| ethect: `Address`, `Transport`, `mainnet` and one `Eth.getBalance` | 160.9 kB | 53.8 kB |
 
 Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
 for the browser and minified with rolldown 1.3.4, on `effect` 4.1.7.
 
 Most of a bundle is Effect itself, which an application that already uses Effect pays once.
 The errors of a node are [Schema classes](/reference/errors/#the-three-errors): a program
-that has no Schema class of its own pays 7.5 kB for them, 2.3 kB gzipped.
+that has no Schema class of its own pays 7.5 kB for them, 2.3 kB gzipped. The chain and the
+check of the node against it, `Transport.layer(mainnet.pipe(Transport.http(url)))`, are
+3.5 kB, 1.2 kB gzipped. [`Transport.fallback`](/reference/transport/fallback/) over two URLs
+adds 12.9 kB, 4.7 kB gzipped.
+
+What goes around a transport is asked for, and a program ships what it names:
+
+| Around `Transport.http` | Minified | Gzipped |
+| --- | --- | --- |
+| a [`Transport.wrap`](/reference/transport/wrap/) | 1.1 kB | 0.4 kB |
+| [`Transport.measured`](/reference/transport/measured/) | 6.1 kB | 2.2 kB |
+| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 10.1 kB | 3.6 kB |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 14.4 kB | 5.1 kB |
+
+The last two follow what a transport pushes, which a program over HTTP does not ship
+otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
 
 esbuild does not shake them: with esbuild 0.28.2 the same two programs are 403.8 kB and
-540.9 kB minified, since it keeps every definition of the namespaces a program names.
+575.8 kB minified, bundled from the built package with `--bundle --minify --format=esm
+--platform=browser`, since it keeps every definition of the namespaces a program names.
 
 ## Next steps
 

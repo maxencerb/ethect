@@ -5,11 +5,11 @@ description: An EIP-1193 provider that answers from handlers written against the
 
 An EIP-1193 provider that answers from handlers written against the method definitions: a
 wallet or node double for tests. Pass it to
-[`Transport.eip1193`](/reference/transport/eip1193/) to run any program against it.
+[`Eip1193.layer`](/reference/eip1193/#layer) to run any program against it.
 
 ```ts {6-11}
 import { Effect } from "effect";
-import { Address, Transport } from "@ethect/core";
+import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -23,7 +23,7 @@ const provider = MockProvider.make([
 const sent = Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
   Effect.as(true),
   Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
 );
 // false: the mock refused, as a user would
 ```
@@ -196,7 +196,7 @@ a test needs to drive and inspect it.
 
 ```ts {11-12,15}
 import { Effect } from "effect";
-import { Address, Transport } from "@ethect/core";
+import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -206,7 +206,7 @@ const test = Effect.gen(function* () {
   ]);
 
   yield* Eth.getBalance(Address.zero, "latest").pipe(
-    Effect.provide(Transport.eip1193(provider)),
+    Effect.provide(Eip1193.layer(provider)),
   );
 
   return provider.requests;

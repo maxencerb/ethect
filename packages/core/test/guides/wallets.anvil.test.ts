@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { recoverMessageAddress } from "viem";
-import { type Address, Connection, Eip1193, Hex, Transport, Wallets } from "../../src/index.ts";
+import { type Address, Connection, Eip1193, Hex, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -43,7 +43,7 @@ const signIn = (provider: Eip1193.Provider) =>
   }).pipe(
     // the user closed a prompt: that is an answer, not a failure of the program
     Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(undefined)),
-    Effect.provide(Transport.eip1193(provider)),
+    Effect.provide(Eip1193.layer(provider)),
   );
 
 // --- following the wallet ----------------------------------------------------------------------
@@ -65,7 +65,7 @@ const watch = (address: Address.Address) =>
     return yield* Wallet.watchAsset({
       type: "ERC20",
       options: { address, symbol: "USDC", decimals: 6 },
-    }).pipe(Effect.provide(Transport.eip1193(provider)));
+    }).pipe(Effect.provide(Eip1193.layer(provider)));
   });
 
 /** The events a provider is listened to for, and how many listeners each has. */
@@ -109,7 +109,7 @@ anvil("guide: talk to a wallet directly", (it) => {
       const requests = yield* wallet.requests;
       assert.deepStrictEqual(requests[2]?.params, [{ chainId: "0xa" }]);
       assert.strictEqual(
-        yield* Eth.chainId().pipe(Effect.provide(Transport.eip1193(wallet.provider))),
+        yield* Eth.chainId().pipe(Effect.provide(Eip1193.layer(wallet.provider))),
         10,
       );
       // Nothing is kept between two calls: no listener is left on the provider.
@@ -166,7 +166,7 @@ anvil("guide: talk to a wallet directly", (it) => {
       yield* eventually(() => changes.length === 3);
       assert.deepStrictEqual(changes, [{ account: bob }, { chainId: 10 }, { account: undefined }]);
       // The starting state is read: the streams do not give it.
-      const App = Transport.eip1193(wallet.provider);
+      const App = Eip1193.layer(wallet.provider);
       assert.deepStrictEqual(yield* Eth.accounts().pipe(Effect.provide(App)), []);
       assert.strictEqual(yield* Eth.chainId().pipe(Effect.provide(App)), 10);
       // The listeners go when the stream ends.
@@ -179,7 +179,7 @@ anvil("guide: talk to a wallet directly", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const App = Transport.eip1193(wallet.provider);
+      const App = Eip1193.layer(wallet.provider);
       yield* Chain.automine(false);
       // `Eth.sendTransaction`: a hash as soon as the wallet sent it, in no block yet.
       const hash = yield* Eth.sendTransaction({ from: alice, to: bob, value: 1n }).pipe(
@@ -242,7 +242,7 @@ anvil("guide: talk to a wallet directly", (it) => {
         accounts: [alice],
         approve: ({ method }) => method !== "personal_sign",
       });
-      const over = Effect.provide(Transport.eip1193(wallet.provider));
+      const over = Effect.provide(Eip1193.layer(wallet.provider));
       const message = Hex.fromUtf8("Sign in to Example");
       assert.deepStrictEqual(
         yield* Effect.all([

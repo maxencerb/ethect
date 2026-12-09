@@ -9,15 +9,16 @@ ENS through its Universal Resolver, on the chain of the transport it is given.
 
 ## Usage
 
-```ts {7-10}
+```ts {8-11}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // ENS lives on mainnet, whatever chain the app reads: it takes its own transport.
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
 );
 
@@ -29,17 +30,18 @@ const address = await Ens.address("vitalik.eth").pipe(Effect.provide(Names), Eff
 The names keep their own transport. The reads of your app go to its chain, and the lookups to
 mainnet, in one program.
 
-```ts {8-11,13,17,18}
+```ts {9-12,14,18,19}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 
 // The app reads Base.
-const Base = Transport.http("https://mainnet.base.org");
+const Base = Transport.layer(base);
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
 );
 
 const App = Layer.merge(Base, Names).pipe(Layer.provide(FetchHttpClient.layer));
@@ -56,15 +58,16 @@ const profile = (user: Address.Address) =>
 
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
 
-```ts {7,8}
+```ts {8,9}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Layer.unwrap(
   Effect.map(Config.Redacted("MAINNET_RPC_URL"), (url) =>
-    Ens.layer().pipe(Layer.provide(Transport.http(url))),
+    Ens.layer().pipe(Layer.provide(Transport.layer(mainnet.pipe(Transport.http(url))))),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
@@ -75,10 +78,11 @@ A gateway of an [offchain name](/reference/ens/#offchain-names) is a server the 
 chose, and it can answer with a redirect to anywhere. Give the names a client that does not
 follow one when your program resolves names someone else typed.
 
-```ts {6,7,12}
+```ts {7,8,13}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Client = FetchHttpClient.layer.pipe(
@@ -86,7 +90,7 @@ const Client = FetchHttpClient.layer.pipe(
 );
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(Client),
 );
 ```
@@ -98,15 +102,16 @@ See [redirects](/reference/ens/#on-a-server-redirects). In a browser there is no
 `resolver` replaces the Universal Resolver: for a chain that has one of its own, or for a test
 that deploys one.
 
-```ts {7}
+```ts {8}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const namesOn = (url: string, resolver: Address.Address) =>
   Ens.layer({ resolver }).pipe(
-    Layer.provide(Transport.http(url)),
+    Layer.provide(Transport.layer(mainnet.pipe(Transport.http(url)))),
     Layer.provide(FetchHttpClient.layer),
   );
 ```
@@ -115,16 +120,17 @@ const namesOn = (url: string, resolver: Address.Address) =>
 
 An avatar on IPFS or Arweave is given as the URL of a gateway. Name yours.
 
-```ts {7}
+```ts {8}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer({
   gateways: { ipfs: "https://ipfs.example", arweave: "https://arweave.example" },
 }).pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

@@ -15,8 +15,7 @@ const ANVIL = 31337;
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
 
 /** Runs a program as an app does: every request goes to the wallet. */
-const through = (wallet: TestWallet.TestWallet) =>
-  Effect.provide(Transport.eip1193(wallet.provider));
+const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
 
 /** The code a wallet refuses a request with. */
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>

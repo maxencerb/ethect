@@ -429,7 +429,7 @@ For transaction hashes, only the `Transport` is asked.
 
 <Requests>
   <Phase when="`Tx.wait(pending, { confirmations, errors })`: what a signer answered">
-    <Request to="node" method="eth_chainId">once per transport. Not asked under `Transport.on`</Request>
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
     <Case when="another chain" fails="`TransportUnknownChain`" />
   </Phase>
   <Phase when="first, before any head">

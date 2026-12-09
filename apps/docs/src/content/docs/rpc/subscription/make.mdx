@@ -8,10 +8,11 @@ params and the schema of the items the node pushes.
 
 ## Usage
 
-```ts {7-11}
+```ts {8-12}
 import { Effect, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Hash, Quantity, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Subscription } from "@ethect/core/rpc";
 
 /** Only the number and the hash of each new block. */
@@ -24,7 +25,7 @@ const newHeadIds = Subscription.make()(
 const nextTwo = await newHeadIds().pipe(
   Stream.take(2),
   Stream.runCollect,
-  Effect.provide(Transport.webSocket("ws://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );

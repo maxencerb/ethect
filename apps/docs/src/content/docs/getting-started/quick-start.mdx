@@ -44,14 +44,15 @@ An address has two ways in, and the rule is the same everywhere:
 
 ## 3. Give it a node and run
 
-```ts title="main.ts" {6-8}
+```ts title="main.ts" {7-9}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { read } from "./read";
 
 const result = await read.pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -63,8 +64,9 @@ console.log(result);
 { chainId: 31337, block: 0n, balance: 10000000000000000000000n }
 ```
 
-[`Transport.http`](/reference/transport/http/) is the node, and `FetchHttpClient.layer` is how
-HTTP requests are made: the one built on `fetch`. `Effect.runPromise` runs the program and
+[`Transport.layer(anvil)`](/reference/transport/layer/) is the node: `anvil` is the
+[chain](/reference/chains/) of a local node, at `http://127.0.0.1:8545`. `FetchHttpClient.layer`
+is how HTTP requests are made: the one built on `fetch`. `Effect.runPromise` runs the program and
 gives a `Promise` of its result. A chain id is a `number`, a block number and a balance in wei
 are `bigint`.
 
@@ -77,10 +79,11 @@ environment, so it is never written in your code:
 export PRIVATE_KEY=<the first private key anvil printed>
 ```
 
-```ts title="send.ts" {10,15-19}
+```ts title="send.ts" {11,16-20}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
 // anvil's second account
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -94,7 +97,7 @@ const send = Effect.gen(function* () {
 // A signer and a node. The key is read as a secret: it cannot end up in a log.
 const Local = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Layer.merge(Signer.privateKey(key), Transport.http("http://127.0.0.1:8545")),
+    Layer.merge(Signer.privateKey(key), Transport.layer(anvil)),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

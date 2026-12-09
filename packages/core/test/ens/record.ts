@@ -15,6 +15,7 @@ import { Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { answerOf, lookups } from "./lookups.ts";
 import { type Call, type Fetch, folder, write } from "./recorded.ts";
+import { alone } from "../harness/transports.ts";
 
 const [url, only] = process.argv.slice(2);
 if (url === undefined) throw new Error("Give the HTTP URL of a mainnet node");
@@ -65,7 +66,7 @@ for (const [file, lookup] of Object.entries(lookups)) {
   });
   const servers = recording((request, response) => fetches.push({ request, response }));
   const names = Ens.layer().pipe(
-    Layer.provide(Transport.http(url).pipe(Layer.provide(node))),
+    Layer.provide(alone(Transport.http(url)).pipe(Layer.provide(node))),
     Layer.provide(servers),
   );
   const answer = await Effect.runPromise(Effect.provide(answerOf(lookup), names));

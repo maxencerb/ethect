@@ -72,6 +72,7 @@ else is installed with it.
 | Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Block`](/reference/block/) |
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
+| Chains | `@ethect/core/chains` | [ten chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
 | JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
 | Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) |
@@ -89,10 +90,10 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | SIWE | [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | unit helpers such as `parseEther` | by decision: Effect's `BigDecimal` does it. See [Amounts and decimals](/guides/amounts/) |
-| a list of chains | a [`Chain`](/reference/chain/) is data you write, and you give the URL of the node |
+| every chain | [`@ethect/core/chains`](/reference/chains/) has ten. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | mnemonics and HD accounts | [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | `TxUnsupported`, with the reason `"signing"` |
-| a fallback transport, automatic retries | [a wrapper you write](/guides/custom-transports/), `Effect.retry` |
+| automatic retries and timeouts | `Effect.retry` and `Effect.timeout` on the call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
 | account abstraction, OP Stack and ZKsync extensions | none |
 
 ## Compared to viem

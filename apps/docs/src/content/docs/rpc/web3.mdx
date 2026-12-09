@@ -5,14 +5,15 @@ description: The web3 namespace. What software the node runs, and a Keccak-256 h
 
 The `web3_` namespace: what software the node runs, and a Keccak-256 hash computed by the node.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Web3 } from "@ethect/core/rpc";
 
 const client = await Web3.clientVersion().pipe(
-  Effect.provide(Transport.http("http://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

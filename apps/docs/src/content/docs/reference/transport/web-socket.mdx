@@ -1,6 +1,6 @@
 ---
 title: Transport.webSocket
-description: A transport over one WebSocket connection, shared by every call and subscription. It reconnects when the connection drops and keeps an idle connection alive.
+description: A transport over one WebSocket connection, shared by every call and subscription, for the chain it is piped into. It reconnects when the connection drops and keeps an idle connection alive.
 ---
 
 A transport over one WebSocket connection, shared by every call and subscription. It reconnects
@@ -8,13 +8,14 @@ when the connection drops and keeps an idle connection alive.
 
 ## Usage
 
-```ts {6-8}
+```ts {7-9}
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
+const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
@@ -28,6 +29,10 @@ const program = Effect.gen(function* () {
 const result = await program.pipe(Effect.provide(WebSocket), Effect.runPromise);
 ```
 
+`Transport.webSocket(url)` is the way to reach a node, for a chain to come. A
+[chain](/reference/chain/) is piped into it, and
+[`Transport.layer`](/reference/transport/layer/) gives the layer of that chain.
+
 `Socket.layerWebSocketConstructorGlobal` uses the global `WebSocket`, which browsers, Node 22
 and later, Bun and Deno have. The call and the subscription travel on the same connection.
 
@@ -36,12 +41,13 @@ and later, Bun and Deno have. The call and the subscription travel on the same c
 `@effect/platform-node` has a constructor backed by the `ws` package, for a runtime without
 the global or when you need what `ws` adds.
 
-```ts {6}
+```ts {7}
 import { NodeWS } from "@effect/platform-node";
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
+const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
   Layer.provide(NodeWS.layerWebSocketConstructor),
 );
 ```
@@ -51,15 +57,20 @@ const WebSocket = Transport.webSocket("ws://127.0.0.1:8545").pipe(
 By default the transport tries to reconnect forever. Pass a schedule that ends to make calls
 and subscriptions fail once it is spent.
 
-```ts {6-8}
+```ts {7-9}
 import { Layer, Schedule } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545", {
+const node = Transport.webSocket("ws://127.0.0.1:8545", {
   // five attempts, one second apart
   reconnect: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(5)]),
-}).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+});
+
+const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 ```
 
 A subscription that must not miss an item needs this: see
@@ -67,10 +78,17 @@ A subscription that must not miss an item needs this: see
 
 ## Returns
 
-`Layer<Transport | Subscriptions, never, WebSocketConstructor>`
+`Transport.Connector<WebSocketConstructor, Transport | Subscriptions>`
 
-A layer that provides [`Transport`](/reference/transport/#transport) and
+A function from a chain to that chain with its transport:
+`chain.pipe(Transport.webSocket(url))`. The transport provides
+[`Transport`](/reference/transport/#transport) and
 [`Subscriptions`](/reference/transport/#subscriptions), and needs a WebSocket constructor.
+
+It is no layer by itself. [`Transport.layer`](/reference/transport/layer/) and
+[`Transport.chains`](/reference/transport/chains/) take the chain it gives, and it is a
+member of [`Transport.fallback`](/reference/transport/fallback/), where it is the one that
+holds the subscriptions.
 
 ## Parameters
 
@@ -81,14 +99,15 @@ A layer that provides [`Transport`](/reference/transport/#transport) and
 The WebSocket endpoint, `ws://` or `wss://`: a `string`, or a `Redacted<string>` for a URL
 that is a secret.
 
-```ts {5}
+```ts {7}
 import { Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
-const WebSocket = Transport.webSocket("wss://rpc.example.com/ws").pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const WebSocket = Transport.layer(
+  mainnet.pipe(Transport.webSocket("wss://rpc.example.com/ws")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
 A plain string says the URL is not a secret. A `Redacted` one, such as a URL with an API key
@@ -101,18 +120,19 @@ else.
 | the reason a node gave when it closed the connection | as it was sent | without the URL, where the node repeats it |
 | the message of the node's own error | as it was sent | without the URL, where the node repeats it |
 
-```ts {6-9}
+```ts {7-10}
 import { Config, Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const WebSocket = Layer.unwrap(
   // a Redacted<string>, read from the environment
   Effect.map(Config.Redacted("RPC_WS_URL"), (url) =>
-    Transport.webSocket(url, { keepAlive: "20 seconds" }),
+    Transport.layer(mainnet.pipe(Transport.webSocket(url, { keepAlive: "20 seconds" }))),
   ),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
-// Layer<Transport | Subscriptions, ConfigError>
+// Layer<Transport | Subscriptions, ConfigError | Transport.UnknownChain>
 ```
 
 This holds for the failures of calls and of subscriptions, read with `subscribe` or with
@@ -128,15 +148,20 @@ URL, secret or not.
 | `reconnect` | a `Schedule` | exponential backoff from 500 ms, capped at 5 s, forever | The pauses between attempts to connect, after one fails or a connection ends within 5 seconds of opening. When the schedule ends, the transport gives up. |
 | `keepAlive` | a `Duration` input, or `false` | `"30 seconds"` | How often `net_version` is called to keep the connection open. `false` turns it off. |
 
-```ts {6-7}
+```ts {7-8}
 import { Layer, Schedule } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 
-const WebSocket = Transport.webSocket("ws://127.0.0.1:8545", {
+const node = Transport.webSocket("ws://127.0.0.1:8545", {
   reconnect: Schedule.spaced("2 seconds"),
   keepAlive: "10 seconds",
-}).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+});
+
+const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 ```
 
 ## Behavior

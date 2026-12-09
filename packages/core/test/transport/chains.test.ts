@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, PubSub, Stream } from "effect";
-import { Block, Transport, TransportError } from "../../src/index.ts";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { Block, Chain, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { chain } from "../harness/chains.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 /** A node as a transport's layer, which notes how many times it is built and closed. */
@@ -39,8 +41,31 @@ const twoChains = () => {
   const mainnet = MockChain.make({ chainId: 1, length: 5 });
   const base = MockChain.make({ chainId: 8453, length: 9 });
   const transports = { mainnet: transportOf(mainnet), base: transportOf(base) };
-  const Chains = Transport.chains({ 1: transports.mainnet.layer, 8453: transports.base.layer });
+  const Chains = Transport.chains([
+    chain(1).pipe(Transport.fromLayer(transports.mainnet.layer)),
+    chain(8453).pipe(Transport.fromLayer(transports.base.layer)),
+  ]);
   return { mainnet, base, transports, Chains };
+};
+
+/** An HTTP server that answers as a node of `node` does, and notes the URLs it was asked at. */
+const serving = (node: MockChain.MockChain) => {
+  const urls: Array<string> = [];
+  const decoder = new TextDecoder();
+  const layer = Layer.succeed(HttpClient.HttpClient)(
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        urls.push(request.url);
+        const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
+        const result = node.answer(body.method, body.params);
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result })),
+        );
+      }),
+    ),
+  );
+  return { urls, layer };
 };
 
 describe("Transport.chains", () => {
@@ -82,7 +107,9 @@ describe("Transport.chains", () => {
         // whoever is first on the chain has another one in context: it is not the transport's
         Effect.provideService(Endpoint, elsewhere),
         Effect.provide(
-          Transport.chains({ 1: needing }).pipe(Layer.provide(Layer.succeed(Endpoint)(here))),
+          Transport.chains([chain(1).pipe(Transport.fromLayer(needing))]).pipe(
+            Layer.provide(Layer.succeed(Endpoint)(here)),
+          ),
         ),
       );
       assert.strictEqual(height, 2n);
@@ -90,7 +117,193 @@ describe("Transport.chains", () => {
   );
 });
 
+describe("a chain in the list", () => {
+  it.effect("with no transport is reached over HTTP, at its first public URL", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 8453, length: 3 });
+      const server = serving(node);
+      const base = chain(8453, {
+        rpc: { http: ["https://one.base.test/rpc", "https://two.base.test"] },
+      });
+      const height = yield* Eth.blockNumber().pipe(
+        Transport.on(base),
+        Effect.provide(Transport.chains([base])),
+        Effect.provide(server.layer),
+      );
+      assert.strictEqual(height, 2n);
+      // the check of its chain, then the read: both at the first URL
+      assert.deepStrictEqual(node.calls, [["eth_chainId"], ["eth_blockNumber"]]);
+      assert.deepStrictEqual(server.urls, [
+        "https://one.base.test/rpc",
+        "https://one.base.test/rpc",
+      ]);
+    }),
+  );
+
+  it.effect("with a transport is reached with it, and its public URL is not asked", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 8453, length: 3 });
+      const server = serving(node);
+      const base = chain(8453, { rpc: { http: ["https://public.base.test"] } });
+      yield* Eth.blockNumber().pipe(
+        Transport.on(8453),
+        Effect.provide(Transport.chains([base.pipe(Transport.http("https://mine.base.test"))])),
+        Effect.provide(server.layer),
+      );
+      assert.deepStrictEqual(server.urls, ["https://mine.base.test", "https://mine.base.test"]);
+    }),
+  );
+
+  it.effect("with neither a transport nor a public URL fails with UnknownChain when used", () =>
+    Effect.gen(function* () {
+      const error = yield* Eth.blockNumber().pipe(
+        Transport.on(5),
+        Effect.provide(Transport.chains([chain(5)])),
+        Effect.provide(serving(MockChain.make()).layer),
+        Effect.flip,
+      );
+      assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 5);
+      assert.strictEqual(
+        error.message,
+        "Chain 5 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))",
+      );
+    }),
+  );
+
+  it.effect("is a list like another: kept in a variable, and mapped, each chain is reached", () =>
+    Effect.gen(function* () {
+      const [open, mine] = [
+        MockChain.make({ chainId: 1, length: 3 }),
+        MockChain.make({ chainId: 8453, length: 7 }),
+      ];
+      const server = serving(open);
+      // a chain alone, and one with a transport that pushes: the list keeps the type of each
+      const list = [
+        chain(1, { rpc: { http: ["https://public.mainnet.test"] } }),
+        chain(8453).pipe(Transport.fromLayer(pushingTransportOf(mine))),
+      ];
+      const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
+      for (const Chains of [
+        Transport.chains(list),
+        Transport.chains(list.map(Transport.measured)),
+      ]) {
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(1)), 2n);
+          assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(8453)), 6n);
+          assert.isFalse(yield* canPush.pipe(Transport.on(1)));
+          assert.isTrue(yield* canPush.pipe(Transport.on(8453)));
+        }).pipe(Effect.provide(Chains), Effect.provide(server.layer));
+      }
+      assert.isTrue(server.urls.every((url) => url === "https://public.mainnet.test"));
+    }),
+  );
+
+  it.effect("is the last of those with its id", () =>
+    Effect.gen(function* () {
+      const [first, last] = [
+        MockChain.make({ chainId: 1, length: 2 }),
+        MockChain.make({ chainId: 1, length: 6 }),
+      ];
+      const height = yield* Eth.blockNumber().pipe(
+        Transport.on(1),
+        Effect.provide(
+          Transport.chains([
+            chain(1).pipe(Transport.fromLayer(transportOf(first).layer)),
+            chain(1).pipe(Transport.fromLayer(transportOf(last).layer)),
+          ]),
+        ),
+      );
+      assert.strictEqual(height, 5n);
+      assert.lengthOf(first.calls, 0);
+    }),
+  );
+
+  it("is plain data: piping it gives another chain, and leaves it as it was", () => {
+    const base = chain(8453, { rpc: { http: ["https://public.base.test"] } });
+    const mine = base.pipe(Transport.http("https://mine.base.test"));
+    assert.notStrictEqual<Chain.Any>(mine, base);
+    assert.isFalse("transport" in base);
+    assert.deepStrictEqual({ ...mine, transport: undefined }, { ...base, transport: undefined });
+    // and it still pipes: the transport given last is the one it has
+    const other = mine.pipe(Transport.http("https://other.base.test"));
+    assert.notStrictEqual(other.transport, mine.transport);
+    assert.strictEqual(Chain.make({ ...base }).id, 8453);
+  });
+});
+
+describe("Transport.layer", () => {
+  it.effect("is the transport of one chain: its node is asked its chain once, when built", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 8453, length: 4 });
+      const { life, layer } = transportOf(node);
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(node.calls, [["eth_chainId"]]);
+        assert.strictEqual(yield* Eth.blockNumber(), 3n);
+        // the chain of the transport is the one it was given for: nobody asks again
+        assert.strictEqual(yield* Transport.chainId, 8453);
+        assert.strictEqual(node.count("eth_chainId"), 1);
+        assert.strictEqual(life.built, 1);
+      }).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.fromLayer(layer)))));
+      assert.strictEqual(life.closed, 1);
+    }),
+  );
+
+  it.effect("of a chain with no transport is HTTP at its first public URL", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 10, length: 2 });
+      const server = serving(node);
+      const height = yield* Eth.blockNumber().pipe(
+        Effect.provide(Transport.layer(chain(10, { rpc: { http: ["https://op.test"] } }))),
+        Effect.provide(server.layer),
+      );
+      assert.strictEqual(height, 1n);
+      assert.deepStrictEqual(server.urls, ["https://op.test", "https://op.test"]);
+    }),
+  );
+
+  it.effect("fails with UnknownChain when its node is on another chain", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 1 });
+      const error = yield* Eth.blockNumber().pipe(
+        Effect.provide(
+          Transport.layer(chain(8453).pipe(Transport.fromLayer(transportOf(node).layer))),
+        ),
+        Effect.flip,
+      );
+      assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 8453);
+      assert.strictEqual(error.message, "The transport given for chain 8453 is on chain 1");
+      // nothing was read from the wrong chain
+      assert.deepStrictEqual(node.calls, [["eth_chainId"]]);
+    }),
+  );
+
+  it.effect("gives what its transport pushes with", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 1 });
+      const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
+      const over = <R>(transport: Layer.Layer<Transport.Transport, never, R>) =>
+        Transport.layer(chain(1).pipe(Transport.fromLayer(transport)));
+      assert.isFalse(yield* canPush.pipe(Effect.provide(over(transportOf(node).layer))));
+      assert.isTrue(yield* canPush.pipe(Effect.provide(over(pushingTransportOf(node)))));
+    }),
+  );
+});
+
 describe("Transport.on", () => {
+  it.effect("takes a chain or its id: only the id is read", () =>
+    Effect.gen(function* () {
+      const { Chains } = twoChains();
+      yield* Effect.gen(function* () {
+        // a chain that was given no transport here: the one of the list is the transport
+        const base = chain(8453, { rpc: { http: ["https://never.asked.test"] } });
+        assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(base)), 8n);
+        assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(8453)), 8n);
+        const error = yield* Eth.blockNumber().pipe(Transport.on(chain(10)), Effect.flip);
+        assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 10);
+      }).pipe(Effect.provide(Chains));
+    }),
+  );
+
   it.effect("puts an effect and a stream on the node of their chain", () =>
     Effect.gen(function* () {
       const { mainnet, base, Chains } = twoChains();
@@ -144,7 +357,7 @@ describe("Transport.on", () => {
         );
         assert.deepStrictEqual(base.calls, [["eth_chainId"]]);
         assert.strictEqual(life.built, 1);
-      }).pipe(Effect.provide(Transport.chains({ 1: layer })));
+      }).pipe(Effect.provide(Transport.chains([chain(1).pipe(Transport.fromLayer(layer))])));
     }),
   );
 
@@ -159,7 +372,7 @@ describe("Transport.on", () => {
         assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip), down);
         // the chain of the transport is still the one it was given for
         assert.strictEqual(yield* Transport.chainId.pipe(Transport.on(1)), 1);
-      }).pipe(Effect.provide(Transport.chains({ 1: away })));
+      }).pipe(Effect.provide(Transport.chains([chain(1).pipe(Transport.fromLayer(away))])));
     }),
   );
 
@@ -207,7 +420,10 @@ describe("Transport.on", () => {
         assert.deepStrictEqual(head, Option.some(mainnet.at()));
       }).pipe(
         Effect.provide(
-          Transport.chains({ 1: transportOf(mainnet).layer, 8453: pushingTransportOf(base) }),
+          Transport.chains([
+            chain(1).pipe(Transport.fromLayer(transportOf(mainnet).layer)),
+            chain(8453).pipe(Transport.fromLayer(pushingTransportOf(base))),
+          ]),
         ),
       );
     }),

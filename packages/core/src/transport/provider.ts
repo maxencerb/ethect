@@ -14,6 +14,7 @@ import {
 import type * as Eip1193 from "./Eip1193.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
+import { type Connector, fromLayer, named } from "./connector.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
@@ -52,7 +53,8 @@ const logged =
     );
 
 /**
- * A transport over an EIP-1193 provider, such as an injected wallet.
+ * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
+ * whichever chain its user has it on. Exported as `Eip1193.layer`.
  *
  * The provider correlates calls itself and rejects with the JSON-RPC error
  * object; subscription items are the `message` events it emits, where it
@@ -66,7 +68,7 @@ const logged =
  * `"Debug"`. At the default level, nothing is logged. A provider has no URL,
  * and its requests carry no key: nothing secret is written.
  */
-export const eip1193 = (provider: Eip1193.Provider): Layer.Layer<Transport | Subscriptions> =>
+export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subscriptions> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
@@ -104,3 +106,14 @@ export const eip1193 = (provider: Eip1193.Provider): Layer.Layer<Transport | Sub
       );
     }),
   );
+
+/**
+ * An EIP-1193 provider as the transport of the chain it is piped into:
+ * `mainnet.pipe(Transport.eip1193(provider))`. Reads go through the wallet, to its node.
+ *
+ * A wallet changes chain when its user says so. As the transport of a chain it is checked
+ * once, when it is first used: to talk to a wallet whatever its chain, as `Wallet` methods
+ * do, provide `Eip1193.layer(provider)`.
+ */
+export const eip1193 = (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
+  fromLayer(named(layer(provider), "eip1193"));

@@ -2,6 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, ManagedRuntime, Option, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
+import { anvil as local } from "../../src/chains.ts";
 import { type Address, Call, Erc20, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -55,7 +56,7 @@ anvil("guides/transports", (it) => {
     Effect.gen(function* () {
       const supply = supplyOf(yield* deployed);
       const node = yield* AnvilNode.AnvilNode;
-      const WebSocket = Transport.webSocket(node.wsUrl).pipe(
+      const WebSocket = Transport.layer(local.pipe(Transport.webSocket(node.wsUrl))).pipe(
         Layer.provide(Socket.layerWebSocketConstructorGlobal),
       );
       // One runtime, one connection, for as long as the app lives.
@@ -84,7 +85,7 @@ anvil("guides/transports", (it) => {
     Effect.gen(function* () {
       const supply = supplyOf(yield* deployed);
       const counting = Counting.make();
-      const Nowhere = Transport.http("http://127.0.0.1:1").pipe(
+      const Nowhere = Transport.layer(local.pipe(Transport.http("http://127.0.0.1:1"))).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
       const error = yield* patient(supply.pipe(counting.provide), "1 millis").pipe(

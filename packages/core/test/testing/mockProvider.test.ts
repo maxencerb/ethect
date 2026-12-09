@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Address, Transport } from "../../src/index.ts";
+import { Address, Eip1193 } from "../../src/index.ts";
 import { type Block, Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import * as Fixtures from "../harness/fixtures.ts";
@@ -27,7 +27,7 @@ describe("MockProvider", () => {
           Effect.fail({ code: 4900, message: "Disconnected" }),
         ),
       ]);
-      const run = Effect.provide(Transport.eip1193(provider));
+      const run = Effect.provide(Eip1193.layer(provider));
 
       assert.strictEqual(yield* run(Eth.getBalance(account, "latest")), 7n);
       assert.deepStrictEqual(provider.requests, [
@@ -56,7 +56,7 @@ describe("MockProvider", () => {
           Effect.succeed(transactions ? full : block),
         ),
       ]);
-      const run = Effect.provide(Transport.eip1193(provider));
+      const run = Effect.provide(Eip1193.layer(provider));
       assert.deepStrictEqual(yield* run(Eth.getBlockByNumber("latest", false)), block);
       assert.deepStrictEqual(yield* run(Eth.getBlockByNumber("latest", true)), full);
     }),
@@ -68,7 +68,7 @@ describe("MockProvider", () => {
         MockProvider.handler(withHashes, () => Effect.succeed(null)),
         MockProvider.handler(inFull, () => Effect.succeed(full)),
       ]);
-      const run = Effect.provide(Transport.eip1193(provider));
+      const run = Effect.provide(Eip1193.layer(provider));
       assert.isNull(yield* run(Eth.getBlockByNumber("latest", false)));
       assert.deepStrictEqual(yield* run(Eth.getBlockByNumber("latest", true)), full);
       // params that are no variant's are refused as the first handler refuses them

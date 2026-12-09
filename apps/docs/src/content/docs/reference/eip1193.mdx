@@ -1,11 +1,10 @@
 ---
 title: Wallet providers (Eip1193)
-description: The EIP-1193 provider type and the provider's events as streams. Account changes, chain changes, connect and disconnect.
+description: The EIP-1193 provider type, the layer that sends calls through a provider, and the provider's events as streams. Account changes, chain changes, connect and disconnect.
 ---
 
-The EIP-1193 provider type, and the provider's events as streams: account changes, chain
-changes, connect and disconnect. To send calls through a provider, use
-[`Transport.eip1193`](/reference/transport/eip1193/).
+The EIP-1193 provider type, the layer that sends calls through a provider, and the provider's
+events as streams: account changes, chain changes, connect and disconnect.
 
 ```ts {7-9}
 import { Effect, Stream } from "effect";
@@ -22,6 +21,7 @@ const watchChain = Eip1193.chainChanged(provider).pipe(
 | Export | Returns | Description |
 | --- | --- | --- |
 | [`Provider`](#provider) | a type | An EIP-1193 provider. |
+| [`layer(provider)`](#layer) | `Layer<Transport \| Subscriptions>` | The transport over a provider, whatever chain the wallet is on. |
 | [`accountsChanged(provider)`](#accountschanged) | `Stream<ReadonlyArray<Address>, Eip1193.Error>` | The accounts the wallet exposes, each time they change. |
 | [`chainChanged(provider)`](#chainchanged) | `Stream<number, Eip1193.Error>` | The id of the chain the wallet is on, each time it changes. |
 | [`connect(provider)`](#connect) | `Stream<number, Eip1193.Error>` | The chain id, each time the provider becomes able to reach a chain. |
@@ -53,6 +53,33 @@ const provider: Eip1193.Provider = {
 
 TypeScript's DOM types do not declare `window.ethereum`. The
 [Wallets guide](/guides/wallets/#getting-the-provider) shows how to type it.
+
+## layer
+
+- **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions>`
+
+The transport over a provider, as a layer. Calls go to its `request` function, and
+subscription items come from its `message` events.
+
+```ts {7}
+import { Effect } from "effect";
+import { Eip1193 } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+declare const provider: Eip1193.Provider;
+
+const Injected = Eip1193.layer(provider);
+
+const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
+```
+
+It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
+is asked when the layer is built. [`Transport.chainId`](/reference/transport/chains/#chainid)
+asks the wallet once, and keeps the answer.
+
+To read one chain through the wallet's node, and have the wallet checked against it, pipe
+the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+What the transport does with each request is on that page.
 
 ## accountsChanged
 

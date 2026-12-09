@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
+import { alone } from "../harness/transports.ts";
 
 const url = "http://node.test";
 
@@ -14,7 +15,7 @@ const against = (
   options?: Transport.HttpOptions,
 ) => {
   const server = MockHttp.make(respond);
-  const layer = Transport.http(url, options).pipe(Layer.provide(server.layer));
+  const layer = alone(Transport.http(url, options)).pipe(Layer.provide(server.layer));
   return { server, run: Effect.provide(layer) };
 };
 
@@ -176,7 +177,7 @@ describe("http, to a URL that is a secret", () => {
       );
       const keyed = Redacted.make("http://node.test/v1/a-key", { label: "mainnet" });
       const error = yield* failure(Eth.chainId()).pipe(
-        Effect.provide(Transport.http(keyed).pipe(Layer.provide(client))),
+        Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(client))),
       );
       assert.deepStrictEqual(asked, ["http://node.test/v1/a-key"]);
       assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503");
@@ -202,7 +203,7 @@ describe("http client", () => {
         ),
       ).pipe(Layer.provide(server.layer));
       const call = yield* Eth.chainId().pipe(
-        Effect.provide(Transport.http(url).pipe(Layer.provide(Retrying))),
+        Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(Retrying))),
         Effect.forkChild,
       );
       yield* TestClock.adjust("2 seconds");

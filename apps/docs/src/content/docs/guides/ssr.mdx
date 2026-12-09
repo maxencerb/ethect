@@ -36,11 +36,12 @@ export const Page = ({ cookies }: { cookies: string | null }) => (
   <Account initial={Connection.fromCookie(cookies)} />
 );
 ```
-```tsx title="ethect.tsx" {6-7,10,35-42,44-48}
+```tsx title="ethect.tsx" {7-8,11,36-43,45-49}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // 1. The cookies of the page. A server has no `document`: it reads nothing.
 const cookies = typeof document === "undefined" ? undefined : document.cookie;
@@ -48,7 +49,7 @@ const cookies = typeof document === "undefined" ? undefined : document.cookie;
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
-  Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
@@ -156,12 +157,13 @@ the runtime of `ethect.tsx` is one connection, and on a server it would be every
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // The layers of one request: the cookie is the state, and there is no wallet.
 const Server = (cookies: string | null) =>
   Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
     Layer.provideMerge(Wallets.of([])),
-    Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")),
+    Layer.provideMerge(Transport.layer(mainnet)),
     Layer.provide(FetchHttpClient.layer),
   );
 

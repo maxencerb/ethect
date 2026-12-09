@@ -8,10 +8,11 @@ events and errors are the definitions you would write by hand.
 
 ## Usage
 
-```ts {5-10,12,16-17}
+```ts {6-11,13,17-18}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 const Erc20 = Abi.parse([
   "function balanceOf(address owner) view returns (uint256)",
@@ -30,7 +31,7 @@ const program = Effect.gen(function* () {
 });
 
 const result = await program.pipe(
-  Effect.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

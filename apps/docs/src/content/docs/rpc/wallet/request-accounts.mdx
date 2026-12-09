@@ -9,20 +9,20 @@ Asks the user to connect accounts to the app, and returns the ones they chose (E
 
 ```ts {8}
 import { Effect } from "effect";
-import { type Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 // The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const accounts = await Wallet.requestAccounts().pipe(
-  Effect.provide(Transport.eip1193(provider)),
+  Effect.provide(Eip1193.layer(provider)),
   Effect.runPromise,
 );
 // ["0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"]
 ```
 
-A wallet method runs over [`Transport.eip1193`](/reference/transport/eip1193/). The examples
+A wallet method runs over [`Eip1193.layer`](/reference/eip1193/#layer). The examples
 below leave the transport out.
 
 ### When the user declines

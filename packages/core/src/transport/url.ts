@@ -25,6 +25,16 @@ const parsed = (url: string): ReadonlyArray<URL> => {
   }
 };
 
+/**
+ * Where a URL goes, for a member of a merged transport to be told from the others: its host,
+ * which holds no key. A secret URL is `<redacted>`: with some providers the key is the host.
+ */
+export const hostOf = (url: Url | URL): string => {
+  if (Redacted.isRedacted(url)) return named(url);
+  const [parts] = parsed(String(url));
+  return parts === undefined || parts.host === "" ? String(url) : parts.host;
+};
+
 // A key is long. A shorter piece of a path or of a query (`v2`, `rpc`) is a word of any text.
 const longEnoughForAKey = 8;
 

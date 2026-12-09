@@ -6,6 +6,7 @@ import { CodecError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { assertSealed, marker, observed, written } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
+import { alone } from "../harness/transports.ts";
 
 // The key is everywhere a provider may put one: the host, the path and the query.
 const host = `${marker}.node.test`;
@@ -37,7 +38,10 @@ const overHttp = (
   url: Transport.Url,
   respond: (body: any) => Effect.Effect<Response, unknown>,
   options?: Transport.HttpOptions,
-) => Effect.provide(Transport.http(url, options).pipe(Layer.provide(MockHttp.make(respond).layer)));
+) =>
+  Effect.provide(
+    alone(Transport.http(url, options)).pipe(Layer.provide(MockHttp.make(respond).layer)),
+  );
 
 describe("a secret URL stays secret, over HTTP", () => {
   it.effect.each(Object.entries(httpFailures))("failed by %s", ([, respond]) =>
@@ -156,7 +160,7 @@ describe("a secret URL stays secret, over HTTP", () => {
       const url = `http://127.0.0.1:1/${marker}?apikey=${marker}`;
       const seen = yield* observed(Eth.chainId()).pipe(
         Effect.provide(
-          Transport.http(Redacted.make(url)).pipe(Layer.provide(FetchHttpClient.layer)),
+          alone(Transport.http(Redacted.make(url))).pipe(Layer.provide(FetchHttpClient.layer)),
         ),
       );
       assertSealed(seen);
@@ -271,7 +275,7 @@ class FakeWebSocket extends EventTarget {
 const overWebSocket = (url: Transport.Url, behaviour: Behaviour) =>
   Effect.provide(
     // one attempt: a transport that gives up fails its subscriptions too
-    Transport.webSocket(url, { reconnect: Schedule.recurs(0), keepAlive: false }).pipe(
+    alone(Transport.webSocket(url, { reconnect: Schedule.recurs(0), keepAlive: false })).pipe(
       Layer.provide(
         Layer.succeed(Socket.WebSocketConstructor)(
           (url) => new FakeWebSocket(url, behaviour) as unknown as globalThis.WebSocket,
@@ -340,7 +344,7 @@ describe("a secret URL stays secret, over WebSocket", () => {
       const url = `ws://127.0.0.1:1/${marker}?apikey=${marker}`;
       const seen = yield* observed(Eth.chainId()).pipe(
         Effect.provide(
-          Transport.webSocket(Redacted.make(url)).pipe(
+          alone(Transport.webSocket(Redacted.make(url))).pipe(
             Layer.provide(Socket.layerWebSocketConstructorGlobal),
           ),
         ),

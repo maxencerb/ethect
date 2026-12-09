@@ -22,6 +22,7 @@ import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
 import { alice, aliceKey, bob, bobKey, made, placed, Pool, send, Teller } from "./kit.ts";
+import { alone } from "../../harness/transports.ts";
 
 /** Each way of running several calls, and the one the library picks. */
 const ways: ReadonlyArray<Pick<Tx.SimulateOptions, "method">> = [
@@ -115,7 +116,7 @@ anvil("Tx.simulate", (it) => {
         }),
       );
       const { results } = yield* Tx.simulate([probe.set(7n), probe.value()], { from: bob }).pipe(
-        Effect.provide(Transport.http(httpUrl, { batch: {} })),
+        Effect.provide(alone(Transport.http(httpUrl, { batch: {} }))),
         Effect.updateService(HttpClient.HttpClient, recorded),
         Effect.provide(FetchHttpClient.layer),
       );

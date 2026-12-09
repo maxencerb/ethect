@@ -47,12 +47,13 @@ import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
 // The app, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
   Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
-  Layer.provideMerge(Transport.http("https://ethereum-rpc.publicnode.com")), // 1. the node it reads from
+  Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
   Layer.provide(FetchHttpClient.layer), // how HTTP requests are made
 );
 type Services = Layer.Success<typeof App>;

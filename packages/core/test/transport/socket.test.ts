@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
+import { alone } from "../harness/transports.ts";
 
 const header = (number: number) => ({
   hash: null,
@@ -45,7 +46,7 @@ const sent = (socket: MockSocket.MockSocket, method: string) =>
   until(() => socket.sent.some((message) => message.method === method));
 
 const over = (socket: MockSocket.MockSocket, options?: Transport.SocketOptions) =>
-  Effect.provide(Transport.ipc(options).pipe(Layer.provide(socket.layer)));
+  Effect.provide(alone(Transport.ipc(options)).pipe(Layer.provide(socket.layer)));
 
 const reason = <A, R>(
   effect: Effect.Effect<A, Transport.Error | { readonly _tag: "CodecError" }, R>,
@@ -466,7 +467,9 @@ describe("Transport.webSocket", () => {
       Effect.gen(function* () {
         const error = yield* Effect.flip(Eth.chainId()).pipe(
           Effect.provide(
-            Transport.webSocket(url).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
+            alone(Transport.webSocket(url)).pipe(
+              Layer.provide(Socket.layerWebSocketConstructorGlobal),
+            ),
           ),
         );
         assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");

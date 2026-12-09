@@ -31,17 +31,9 @@ When it succeeds, the wallet is on that chain and the state says so.
 A wallet only switches to a chain it knows. Give the chain itself, and a wallet that does not
 know it is offered it first.
 
-```ts {4-10,13}
-import { Effect } from "effect";
-import { type Chain, Connection } from "@ethect/core";
-
-const base: Chain.Chain = {
-  id: 8453,
-  name: "Base",
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: ["https://mainnet.base.org"],
-  explorer: "https://basescan.org",
-};
+```ts {5}
+import { Connection } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 
 // A wallet that knows Base switches. One that does not is asked to add it, then to switch.
 const toBase = Connection.switchChain(base);
@@ -52,8 +44,34 @@ const toBase = Connection.switchChain(base);
 | knows the chain | switches | switches. The chain is not offered |
 | does not know it | fails with `SignerError` `"UnknownChain"` | is offered the chain, then switches |
 
-There is no registry of chains: a [`Chain`](/reference/chain/) is plain data that your
-application writes.
+[`@ethect/core/chains`](/reference/chains/) has a few chains ready. One that is not there is
+written with [`Chain.make`](/reference/chain/):
+
+```ts {5-11,13}
+import { Chain, Connection } from "@ethect/core";
+
+// What the wallet shows the user, and where it will send their requests:
+// public URLs only.
+const katana = Chain.make({
+  id: 747474,
+  name: "Katana",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: ["https://rpc.katana.network"] },
+  explorers: [{ name: "Katanascan", url: "https://katanascan.com" }],
+});
+
+const toKatana = Connection.switchChain(katana);
+```
+
+| The wallet is given | From |
+| --- | --- |
+| `chainId`, `chainName`, `nativeCurrency` | `id`, `name`, `nativeCurrency` |
+| `rpcUrls` | `rpc.http`, every URL |
+| `blockExplorerUrls` | the `url` of each of `explorers`, left out when there is none |
+
+The transport of your program is never given to the wallet. A chain piped into
+`Transport.http(url)` is offered with its public URLs, and not with `url`, which may hold a
+key.
 
 ### What it is for
 
@@ -72,10 +90,11 @@ Nothing. The new chain is in the [state](/reference/connection/state/).
 
 ### chain
 
-- **Type:** `number | Chain.Chain`
+- **Type:** `number | Chain.Any`
 
-The chain to switch to: its id, or [the chain itself](/reference/chain/). Only a `Chain` says
-enough for a wallet to add it.
+The chain to switch to: its id, or [the chain itself](/reference/chain/), from
+[`@ethect/core/chains`](/reference/chains/) or from `Chain.make`. Only a `Chain` says enough
+for a wallet to add it.
 
 ## Behavior
 
@@ -91,7 +110,7 @@ enough for a wallet to add it.
   [`reconnect`](/reference/connection/connect/#reconnect) runs, it waits for it to end.
 - **The chain of your program does not move.** Reads still go to the node of your
   [`Transport`](/reference/transport/). To read on the wallet's chain, write
-  `Transport.on(state.chainId)`.
+  `Transport.on(state.chainId)`, under [`Transport.chains`](/reference/transport/chains/).
 
 ## Errors
 

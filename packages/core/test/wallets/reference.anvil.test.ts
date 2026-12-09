@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import {
   type Address,
-  type Chain,
+  Chain,
   Connection,
   type Eip1193,
   Hex,
@@ -133,13 +133,13 @@ const persist = Connection.changes.pipe(
   ),
 );
 
-const base: Chain.Chain = {
+const base = Chain.make({
   id: 8453,
   name: "Base",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: ["https://mainnet.base.org"],
-  explorer: "https://basescan.org",
-};
+  rpc: { http: ["https://mainnet.base.org"] },
+  explorers: [{ name: "Basescan", url: "https://basescan.org" }],
+});
 
 const toBase = Effect.gen(function* () {
   yield* Connection.switchChain(8453);

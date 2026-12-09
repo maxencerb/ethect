@@ -20,7 +20,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type SignerRejected, SignerError } from "../../signer/errors.ts";
 import { failure, refusal } from "../../signer/wallet/failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { eip1193 } from "../../transport/provider.ts";
+import { layer as eip1193 } from "../../transport/provider.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { Connected } from "./state.ts";
 
@@ -51,13 +51,18 @@ export const connection = (
     return { status: "connected", wallet, accounts: given, chainId: yield* chainId };
   });
 
-/** A chain as a wallet is offered it (EIP-3085). */
-const offered = (chain: Chain.Chain) => ({
+/**
+ * A chain as a wallet is offered it (EIP-3085): its public URLs, and never the transport the
+ * program reaches it with, whose URL may hold a key.
+ */
+const offered = (chain: Chain.Any) => ({
   chainId: chain.id,
   chainName: chain.name,
   nativeCurrency: chain.nativeCurrency,
-  rpcUrls: chain.rpcUrls,
-  ...(chain.explorer === undefined ? {} : { blockExplorerUrls: [chain.explorer] }),
+  rpcUrls: chain.rpc.http,
+  ...(chain.explorers === undefined || chain.explorers.length === 0
+    ? {}
+    : { blockExplorerUrls: chain.explorers.map((explorer) => explorer.url) }),
 });
 
 /**
@@ -66,7 +71,7 @@ const offered = (chain: Chain.Chain) => ({
  * it is.
  */
 export const switchTo = (
-  chain: number | Chain.Chain,
+  chain: number | Chain.Any,
 ): Effect.Effect<number, SignerRejected | SignerError, Transport> => {
   const id = typeof chain === "number" ? chain : chain.id;
   const change = Wallet.switchEthereumChain({ chainId: id });

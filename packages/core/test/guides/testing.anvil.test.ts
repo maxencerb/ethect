@@ -2,11 +2,13 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, it, layer } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { anvil } from "../../src/chains.ts";
 import {
   Abi,
   type Address,
   Block,
   Call,
+  Eip1193,
   Erc20,
   type Hex,
   Signer,
@@ -30,7 +32,11 @@ const pay = (to: Address.Address) =>
 
 // A fresh anvil, and an HTTP transport that reaches it wherever it listens.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.http(node.httpUrl)));
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
+);
 const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(
@@ -212,10 +218,7 @@ it.effect("guides/testing: under a test clock, a read needs a window of no lengt
     const token = Token.at(`0x${"11".repeat(20)}` as Address.Address);
     const balance = yield* token
       .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
-      .pipe(
-        Effect.provide(Call.batching({ window: 0 })),
-        Effect.provide(Transport.eip1193(provider)),
-      );
+      .pipe(Effect.provide(Call.batching({ window: 0 })), Effect.provide(Eip1193.layer(provider)));
     assert.strictEqual(balance, 7n);
   }),
 );

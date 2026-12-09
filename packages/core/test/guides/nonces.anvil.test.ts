@@ -1,6 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { anvil as local } from "../../src/chains.ts";
 import { type Address, Call, Signer, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -164,7 +165,9 @@ anvil("guides/nonces", (it) => {
       const node = yield* AnvilNode.AnvilNode;
       // A process has a transport of its own, and so a counter of its own for the account.
       const other = yield* Layer.build(
-        Transport.http(node.httpUrl).pipe(Layer.provide(FetchHttpClient.layer)),
+        Transport.layer(local.pipe(Transport.http(node.httpUrl))).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        ),
       );
       yield* Chain.automine(false);
       // Both have their nonce before either transaction reaches the node, as two processes

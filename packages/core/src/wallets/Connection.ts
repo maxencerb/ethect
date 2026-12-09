@@ -83,7 +83,7 @@ export const disconnect: Effect.Effect<void, never, Connection> = Connection.use
 
 /** With a `Chain`, a wallet that does not know the chain is offered to add it. */
 export const switchChain = (
-  chain: number | Chain.Chain,
+  chain: number | Chain.Any,
 ): Effect.Effect<void, Signer.Rejected | Signer.Error, Connection> =>
   Connection.use((connection) => connection.switchChain(chain));
 

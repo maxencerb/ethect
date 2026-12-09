@@ -7,10 +7,11 @@ A stream of the node's sync status, pushed each time the node starts or stops sy
 
 ## Usage
 
-```ts {6-10}
+```ts {7-11}
 import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const program = Eth.subscribe.syncing().pipe(
@@ -20,7 +21,7 @@ const program = Eth.subscribe.syncing().pipe(
 );
 
 const statuses = await program.pipe(
-  Effect.provide(Transport.webSocket("ws://127.0.0.1:8545")),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );

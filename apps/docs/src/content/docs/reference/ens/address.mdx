@@ -9,14 +9,15 @@ The address a name points to, or none when the name has no resolver or no addres
 
 ## Usage
 
-```ts {12,13}
+```ts {13,14}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.http("https://ethereum-rpc.publicnode.com")),
+  Layer.provide(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
 );
 

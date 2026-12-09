@@ -15,6 +15,7 @@ import {
   summary,
   wsUrl,
 } from "./harness.ts";
+import { alone } from "../harness/transports.ts";
 
 // What anvil cannot show: the answers of a real client about a real chain.
 // Read-only, and a few dozen calls a run. A call fails its test when the
@@ -289,7 +290,9 @@ describe.skipIf(httpUrl === undefined)("a real node", () => {
 
 describe.skipIf(httpUrl === undefined || wsUrl === undefined)("a real node", () => {
   layer(
-    Transport.webSocket(wsUrl ?? "").pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
+    alone(Transport.webSocket(wsUrl ?? "")).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
     { excludeTestServices: true },
   )("over WebSocket", (it) => {
     it.effect("pushes the header of the next block, and answers calls on the same connection", () =>

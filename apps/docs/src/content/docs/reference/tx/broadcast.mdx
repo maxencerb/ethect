@@ -10,16 +10,19 @@ on the transport, and one function replaces it.
 
 ## Usage
 
-```ts title="relay.ts" {7,12-16,19}
+```ts title="relay.ts" {8,15-19,22}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 /** `eth_sendRawTransaction` on the transport in context: the method of the JSON-RPC layer. */
 export const send = (raw: Hex.Hex) => Eth.sendRawTransaction(raw);
 
-const Relay = Transport.http("https://relay.example").pipe(Layer.provide(FetchHttpClient.layer));
+const Relay = Transport.layer(mainnet.pipe(Transport.http("https://relay.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 /** Signed bytes go to the relay, which is built once. */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
@@ -57,13 +60,16 @@ const privately = <A, E>(program: Effect.Effect<A, E, Signer.Signer | Transport.
 The first node that takes the transaction gives its hash. A node that refuses or does not
 answer loses nothing, as long as the other one takes it.
 
-```ts {8-13}
+```ts {11-16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { send } from "./relay";
 
-const Other = Transport.http("https://other.example").pipe(Layer.provide(FetchHttpClient.layer));
+const Other = Transport.layer(mainnet.pipe(Transport.http("https://other.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 export const ToBoth = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Other), (other) => ({

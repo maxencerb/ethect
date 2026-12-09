@@ -3,6 +3,7 @@ import { Deferred, Effect, Fiber, Layer, Option, PubSub, Schedule, Stream } from
 import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
+import { alone } from "../harness/transports.ts";
 
 /** Lets the other fibers run until `condition` holds. Everything here is in memory. */
 const until = (condition: () => boolean) =>
@@ -46,7 +47,7 @@ const node = (options: { readonly refuses?: boolean } = {}) => {
 };
 
 const over = (socket: MockSocket.MockSocket, options?: Transport.SocketOptions) =>
-  Effect.provide(Transport.ipc(options).pipe(Layer.provide(socket.layer)));
+  Effect.provide(alone(Transport.ipc(options)).pipe(Layer.provide(socket.layer)));
 
 /**
  * Notes each time the node takes a subscription to `newHeads`, with what it then pushes: the
