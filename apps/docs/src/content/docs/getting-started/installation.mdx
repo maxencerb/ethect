@@ -152,7 +152,9 @@ The errors of a node are [Schema classes](/reference/errors/#the-three-errors): 
 that has no Schema class of its own pays 7.5 kB for them, 2.3 kB gzipped. The chain and the
 check of the node against it, `Transport.layer(mainnet.pipe(Transport.http(url)))`, are
 3.5 kB, 1.2 kB gzipped. [`Transport.fallback`](/reference/transport/fallback/) over two URLs
-adds 12.6 kB, 4.6 kB gzipped.
+adds 12.9 kB, 4.7 kB gzipped. A [`Transport.wrap`](/reference/transport/wrap/) around the
+transport adds 10.2 kB, 3.6 kB gzipped, and [`Transport.measured`](/reference/transport/measured/)
+15.0 kB, 5.4 kB gzipped.
 
 esbuild does not shake them: with esbuild 0.28.2 the same two programs are 403.8 kB and
 540.9 kB minified, since it keeps every definition of the namespaces a program names.

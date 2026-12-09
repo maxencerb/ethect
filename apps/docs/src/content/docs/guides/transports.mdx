@@ -259,6 +259,27 @@ const patient = supply.pipe(
 
 A timeout interrupts the call: over HTTP the request is aborted.
 
+## Measure a transport
+
+No transport records anything by itself. [`Transport.measured`](/reference/transport/measured/)
+is piped after the one to measure: each request is then a span named by its method, counted
+and timed, with its chain and the name of its transport.
+
+```ts {7}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Mainnet = Transport.layer(
+  mainnet.pipe(Transport.http("https://rpc.example.com"), Transport.measured),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+It is a [`Transport.wrap`](/reference/transport/wrap/), which is how a log, a limit on the
+requests under way or a cache is put around a transport: see
+[Custom transports](/guides/custom-transports/#wrap-a-transport).
+
 ## Next steps
 
 - [Read and write a contract](/guides/contracts/): what most programs run over a transport.

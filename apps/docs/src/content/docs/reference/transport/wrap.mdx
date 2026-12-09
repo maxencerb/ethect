@@ -1,0 +1,431 @@
+---
+title: Transport.wrap
+description: A transport around another one. wrap is given each request and each subscription of the transport it wraps, with a state made once for each transport, so a log, a limit, a cache or a route is a few lines.
+---
+
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
+A transport around another one. It is given each request of the transport it wraps, and sends
+it on, changed or not, or answers it. A log, a limit on the requests under way, a cache, a
+call sent as another one: each is a few lines.
+
+| Field | Is given | Gives back |
+| --- | --- | --- |
+| [`request`](#request-optional) | each request, and `next` to send it on | the answer |
+| [`subscribe`](#subscribe-optional) | the params of each subscription, and `next` to open it | the stream of the times the node takes it |
+| [`state`](#state-optional) | nothing: it is an effect, run once for each transport | what the two others read as `state` |
+
+[`Transport.measured`](/reference/transport/measured/) is a wrap of the library: spans and
+metrics.
+
+## Usage
+
+```ts {7-13,16}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Eth } from "@ethect/core/rpc";
+
+/** Logs each request that was answered: its chain, where it went and its method. */
+const logged = Transport.wrap({
+  request: (request, next, { chain, transport }) =>
+    next(request).pipe(
+      Effect.tap(() => Effect.log(`${chain.name} ${transport} ${request.method}`)),
+    ),
+});
+
+const Base = Transport.layer(
+  base.pipe(Transport.http("https://base.example"), logged),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const block = await Eth.blockNumber().pipe(Effect.provide(Base), Effect.runPromise);
+// Base base.example eth_chainId       the check of the layer
+// Base base.example eth_blockNumber
+```
+
+A wrap pipes after a transport. The program does not change: it reads a `Transport`.
+
+### Where a wrap goes
+
+```ts {11,14,17,20,23}
+import { flow } from "effect/Function";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+
+declare const logged: Transport.Wrap;
+declare const limited: Transport.Wrap;
+declare const main: string;
+declare const backup: string;
+
+// after a transport
+const one = base.pipe(Transport.http(main), logged);
+
+// a chain that was given no transport: around its public URL
+const open = mainnet.pipe(logged);
+
+// around several transports as one: each request of the program, once
+const whole = base.pipe(Transport.fallback([Transport.http(main), Transport.http(backup)]), logged);
+
+// around one member: `flow` makes one transport of a transport and a wrap
+const member = Transport.fallback([flow(Transport.http(main), limited), Transport.http(backup)]);
+
+// one after another: the last one written is asked first
+const both = base.pipe(Transport.http(main), limited, logged);
+```
+
+Each result is a chain with its transport, for [`Transport.layer`](/reference/transport/layer/)
+or [`Transport.chains`](/reference/transport/chains/).
+
+### Keep a state
+
+`state` is an effect. Its result is the `state` that `request` and `subscribe` are given.
+
+```ts {7-10,15-16}
+import { Semaphore } from "effect";
+import { flow } from "effect/Function";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+/** At most 8 requests under way to each node. */
+const limited = Transport.wrap({
+  state: Semaphore.make(8),
+  request: (request, next, { state: permits }) => permits.withPermits(1)(next(request)),
+});
+
+const Mainnet = Transport.layer(
+  mainnet.pipe(
+    Transport.fallback([
+      flow(Transport.http("https://a.example"), limited),
+      flow(Transport.http("https://b.example"), limited),
+    ]),
+  ),
+);
+```
+
+The state is made once for each transport the wrap is around, and never shared: here each
+node has 8 permits of its own.
+
+| The wrap is around | `state` runs |
+| --- | --- |
+| the transport of a `Transport.layer` | once, when the layer is built |
+| a chain of `Transport.chains` | once for that chain, the first time the chain is used |
+| a member of a merged transport | once for that member, when the merged transport is built |
+| two transports, as the same constant | once for each: what one counts, the other does not see |
+
+### A state that runs
+
+`state` runs in the scope of the layer: what it forks is interrupted, and what it opens is
+closed, when the layer is. [`Transport.Where`](#where) says which transport it is for.
+
+```ts {6-19}
+import { Effect, Ref } from "effect";
+import { Transport } from "@ethect/core";
+
+/** Says each minute how many requests each transport was sent. */
+const reported = Transport.wrap({
+  state: Effect.gen(function* () {
+    const { chain, transport } = yield* Transport.Where;
+    const count = yield* Ref.make(0);
+    yield* Effect.forkScoped(
+      Ref.getAndSet(count, 0).pipe(
+        Effect.flatMap((requests) =>
+          Effect.log(`${chain.name} ${transport}: ${requests} requests`),
+        ),
+        Effect.delay("1 minute"),
+        Effect.forever,
+      ),
+    );
+    return count;
+  }),
+  request: (request, next, { state: count }) =>
+    Ref.update(count, (requests) => requests + 1).pipe(Effect.andThen(next(request))),
+});
+```
+
+### Answer without the node
+
+`request` answers by itself when it does not call `next`.
+
+```ts {6-16}
+import { Effect, Ref } from "effect";
+import { Transport } from "@ethect/core";
+
+/** Asks each node its chain once, and answers from memory after that. */
+const cachedChainId = Transport.wrap({
+  state: Ref.make<unknown>(undefined),
+  request: (request, next, { state: id }) =>
+    request.method !== "eth_chainId"
+      ? next(request)
+      : Ref.get(id).pipe(
+          Effect.flatMap((known) =>
+            known !== undefined
+              ? Effect.succeed(known)
+              : next(request).pipe(Effect.tap((answer) => Ref.set(id, answer))),
+          ),
+        ),
+});
+```
+
+What it answers is the `result` of the JSON-RPC response, as a node sends it: methods decode
+it after. See [the contract of a transport](/guides/custom-transports/#the-contract).
+
+### Send it as another call
+
+`next` takes the request to send: the one it was given, or another.
+
+```ts {5-9}
+import { Transport } from "@ethect/core";
+
+/** Transactions go to the private pool of the node. */
+const privately = Transport.wrap({
+  request: (request, next) =>
+    request.method === "eth_sendRawTransaction" && Array.isArray(request.params)
+      ? next({ method: "eth_sendPrivateTransaction", params: [{ tx: request.params[0] }] })
+      : next(request),
+});
+```
+
+To send a request to another node, use [`Transport.custom`](/reference/transport/fallback/#custom):
+a wrap has one transport under it.
+
+### Subscriptions
+
+`subscribe` is around each subscription of a transport that pushes. `next(params)` is the
+stream of the times the node takes the subscription: a [`Transport.Opened`](/reference/transport/#opened)
+each time, with the `id` the node answered and the `items` it pushes.
+
+```ts {8-18}
+import { Effect, Metric, Stream } from "effect";
+import { Transport } from "@ethect/core";
+
+const pushed = Metric.counter("rpc_pushed");
+
+/** Logs each time a node takes a subscription, and counts what it pushes. */
+const watched = Transport.wrap({
+  subscribe: (params, next, { chain }) =>
+    next(params).pipe(
+      Stream.tap((opened) =>
+        Effect.log(`${chain.name} subscribed ${String(params[0])} as ${opened.id}`),
+      ),
+      Stream.map((opened) => ({
+        ...opened,
+        items: opened.items.pipe(Stream.tap(() => Metric.update(pushed, 1))),
+      })),
+    ),
+});
+```
+
+Both members of [`Subscriptions`](/reference/transport/#subscriptions) are made of what you
+give back: `opened` is that stream, and `subscribe` is its items. `params` are those of
+`eth_subscribe`, and `next` takes the ones to send:
+
+```ts {5-11}
+import { Transport } from "@ethect/core";
+
+/** Every subscription to logs is to the logs of one pool. */
+const onlyPool = Transport.wrap({
+  subscribe: (params, next) =>
+    params[0] === "logs"
+      ? next([
+          "logs",
+          { ...(params[1] as object), address: "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640" },
+        ])
+      : next(params),
+});
+```
+
+On a transport that does not push, `subscribe` is never called, and the layer still does not
+provide `Subscriptions`: the same wrap goes on HTTP and on a WebSocket.
+
+### Use a service
+
+What `state`, `request` and `subscribe` need is needed by the layer of the chain.
+
+```ts {11-14,16-17}
+import { Context, Effect, Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+
+class Audit extends Context.Service<
+  Audit,
+  { readonly note: (line: string) => Effect.Effect<void> }
+>()("app/Audit") {}
+
+/** Writes each method down before it is sent. */
+const audited = Transport.wrap({
+  request: (request, next) =>
+    Audit.use((audit) => audit.note(request.method)).pipe(Effect.andThen(next(request))),
+});
+
+const Base = Transport.layer(base.pipe(Transport.http("https://base.example"), audited));
+// Layer<Transport, Transport.UnknownChain, HttpClient | Audit>
+
+declare const AuditLive: Layer.Layer<Audit>;
+const Provided = Base.pipe(Layer.provide(AuditLive));
+```
+
+The service is taken when the layer is built. Whoever sends a request does not provide it.
+
+### Every chain of an app
+
+Wrap each chain where it is written.
+
+```ts {7-8}
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+
+declare const logged: Transport.Wrap;
+
+const Chains = Transport.chains([
+  mainnet.pipe(logged),
+  base.pipe(Transport.webSocket("wss://base.example"), logged),
+]);
+// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+```
+
+:::caution[A list kept in a variable forgets what its transports need]
+TypeScript types `[mainnet, base.pipe(Transport.webSocket(url))]` as a list of `Chain` once
+it is in a variable or mapped: `list.map(logged)` compiles, and its layer no longer says that
+it needs a `WebSocketConstructor`. Write `as const` after the list, or wrap each chain in the
+list given to `Transport.chains`, as above.
+:::
+
+## Returns
+
+`Transport.Wrap<R>`
+
+A function of a chain that gives the chain with its transport wrapped:
+`<C extends Chain>(chain: C) => Transport.Connected<Transport.Needs<C> | R, Transport.Provides<C>>`.
+
+- It needs what the transport it wraps needs, and `R`: what `state`, `request` and `subscribe`
+  need. The scope of the layer and `Transport.Where` are given to `state`, and are not in `R`.
+- It provides what the transport it wraps provides: `Transport`, and `Subscriptions` when that
+  one pushes.
+
+## Parameters
+
+One object. Every field is optional.
+
+### state (optional)
+
+- **Type:** `Effect<S, never, R | Scope | Transport.Where>`
+- **Default:** none: `state` is `undefined`
+
+What the wrap remembers, made once for each transport when its layer is built. It runs in the
+scope of that layer, and can read [`Transport.Where`](#where).
+
+It cannot fail: say first what happens when it does, with `Effect.orDie` or `Effect.catch`.
+
+:::note[A state written as a call that takes a function]
+TypeScript reads `state` to type the `state` of `request`. Written in the object as
+`Effect.map(effect, (value) => …)`, it is read too late, and the line does not compile. Write
+it with `Effect.gen`, as `effect.pipe(Effect.map((value) => …))`, or in a constant of its own.
+:::
+
+### request (optional)
+
+- **Type:** `(request: Transport.Request, next: (request: Transport.Request) => Effect<unknown, Transport.Error>, self: Transport.Self<S>) => Effect<unknown, Transport.Error, R>`
+- **Default:** every request is sent on as it is
+
+Called for each request of the transport. `request` is `{ method, params }`, as it goes.
+`next` sends a request to the transport that is wrapped, and `self` is
+[`{ chain, transport, state }`](#self).
+
+It fails as a transport fails, with an `RpcError` or a `TransportError`: a failure of another
+type does not compile.
+
+### subscribe (optional)
+
+- **Type:** `(params: ReadonlyArray<unknown>, next: (params: ReadonlyArray<unknown>) => Stream<Transport.Opened, Transport.Error>, self: Transport.Self<S>) => Stream<Transport.Opened, Transport.Error, R>`
+- **Default:** every subscription is opened as it is
+
+Called for each subscription of a transport that pushes, whether the program reads
+`subscribe` or `opened`. `next` opens the subscription on the transport that is wrapped.
+
+## Self
+
+- **Type:** `Transport.Self<S>`
+
+What `request` and `subscribe` are told, as their third argument.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `chain` | `Chain` | the chain the transport is for |
+| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a layer of your own, `fallback(a.example, b.example)` for a merged one |
+| `state` | `S` | what `state` made for this transport. `undefined` without a `state` |
+
+## Where
+
+- **Type:** a service: `{ chain, transport }`
+
+The same `chain` and `transport`, for `state` to read: `yield* Transport.Where`. It is there
+while `state` runs, and the layer does not need it.
+
+## Behavior
+
+- **A wrap is the transport of its chain.** [What the chain sets](/reference/transport/layer/#what-the-chain-sets)
+  applies through it: where Multicall3 is, how often blocks come, and its id, which is not
+  asked again.
+- **It is given every request.** The `eth_chainId` of the layer, each
+  [merged read](/reference/call/batching/) as the one `eth_call` it becomes, and each call of a
+  JSON-RPC [batch](/rpc/guides/batching/) on its own: the batch is made below, in the HTTP
+  transport.
+- **It asks nothing of its own.** The layer of the chain, or the merged transport it is a
+  member of, checks the chain of the node through the wrap.
+- **The last wrap written is asked first.** In `chain.pipe(Transport.http(url), a, b)` a
+  request goes to `b`, then to `a`, then to the node.
+- **The state is of one transport.** It is made when the layer of that transport is built, and
+  made again when the layer is built again. See [Provide it once](/guides/transports/#provide-it-once).
+- **A request keeps what is its caller's.** The span, the logger and the clock of whoever
+  sends it apply inside `request`. What the wrap needs comes from where the layer was built.
+- **It keeps the name of its transport.** A wrapped member shows under the same `name`, and
+  failures name it the same way.
+- **`eth_subscribe` and `eth_unsubscribe` go through `request`.** For the transports of the
+  library, and for one made with [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/).
+  A `Subscriptions` written by hand sends what it sends: only `subscribe` is around it.
+- **A secret URL stays secret.** `transport` is `<redacted>`, and the failures `request` sees
+  are already [written without the URL](/reference/transport/http/#url).
+- **As a member, it comes with its transport.** `flow(Transport.http(url), logged)` is a
+  member. A wrap alone in the list of a merged transport does not give a layer that compiles.
+- **A program that names no wrap ships none.** One wrap around `Transport.http` adds 10.2 kB
+  to a minified bundle, 3.6 kB gzipped. 8.8 kB of it follows the subscriptions of a transport
+  that pushes, which a WebSocket or a merged transport already ships: around a
+  `Transport.fallback` a wrap adds 0.8 kB.
+
+## Errors
+
+A wrap adds no failure of its own.
+
+| Error | When |
+| --- | --- |
+| a `Transport.Error` | what `request` or `subscribe` fails with: the failure of the node, or one they made |
+| `TransportUnknownChain`, from the layer | the node is on another chain, or the chain was given no transport and has no public URL: as [without the wrap](/reference/transport/layer/#errors) |
+
+## Under the hood
+
+<Requests>
+  <Phase when="the layer is built">
+    <Request to="program">the transport that is wrapped is built, then `state` runs, once</Request>
+    <Request to="program" label="`request`" method="eth_chainId">the check of `Transport.layer`, given to `request` like any other</Request>
+    <Case when="`request` sends it on">
+      <Request to="node" method="eth_chainId" />
+    </Case>
+  </Phase>
+  <Phase when="a request">
+    <Request to="program" label="`request`">called with the request, `next` and `{ chain, transport, state }`</Request>
+    <Case when="it calls `next`">
+      <Request to="node">the request `next` was given</Request>
+    </Case>
+    <Case when="it answers by itself">the node is not asked</Case>
+  </Phase>
+  <Phase when="a subscription, on a transport that pushes">
+    <Request to="program" label="`subscribe`">called with the params and `next`</Request>
+    <Request to="program" label="`request`" method="eth_subscribe">when the stream of `next` runs, and again on each connection that replaces the first</Request>
+    <Request to="node" method="eth_subscribe">a `Transport.Opened` comes when it answers</Request>
+    <Request to="node" method="eth_unsubscribe">through `request` too, when the stream ends</Request>
+  </Phase>
+  <Phase when="the layer is closed">
+    <Request to="program">what `state` forked is interrupted, then the transport that is wrapped is closed</Request>
+  </Phase>
+</Requests>

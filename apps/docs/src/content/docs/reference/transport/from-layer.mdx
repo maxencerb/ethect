@@ -40,38 +40,29 @@ is piped into, as they do for every transport.
 
 ### Around another transport
 
-A transport that adds something to another one is written as a function of that transport. It
-takes the layer of the node from `node(chain).transport`, and gives its own back with
-`fromLayer`.
+A transport that adds something to another one is a
+[`Transport.wrap`](/reference/transport/wrap/). It is given each request of the transport it
+is around, and sends it on.
 
-```ts {7-19,22}
+```ts {7-10,13}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-/** Logs every call of the transport it is given. */
-const logged =
-  <R>(node: Transport.Connector<R>): Transport.Connector<R> =>
-  (chain) =>
-    chain.pipe(
-      Transport.fromLayer(
-        Layer.effect(Transport.Transport)(
-          Effect.map(Transport.Transport, (transport) => ({
-            request: (method: string, params: Transport.Params) =>
-              transport.request(method, params).pipe(Effect.tap(() => Effect.log(method))),
-          })),
-        ).pipe(Layer.provide(node(chain).transport)),
-      ),
-    );
+/** Logs every call of the transport it is around. */
+const logged = Transport.wrap({
+  request: (request, next) =>
+    next(request).pipe(Effect.tap(() => Effect.log(request.method))),
+});
 
 const Base = Transport.layer(
-  base.pipe(logged(Transport.http("https://base.example"))),
+  base.pipe(Transport.http("https://base.example"), logged),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-`logged(Transport.http(url))` is a transport like `Transport.http(url)`: it pipes into a
-chain, and it can be a member of [`Transport.fallback`](/reference/transport/fallback/).
+A wrap pipes after any transport, a layer of your own included:
+`base.pipe(Transport.fromLayer(Mine), logged)`.
 
 ### A layer that pushes
 
@@ -149,7 +140,8 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
 - **What the chain sets applies to it.** The layer is the transport of the chain: reads
   through it know [where Multicall3 is and how often blocks come](/reference/transport/layer/#what-the-chain-sets).
   A wrapper put around the built `Transport`, after the chain, is another transport: it knows
-  nothing of the chain.
+  nothing of the chain. A [`Transport.wrap`](/reference/transport/wrap/) is put before the
+  layer is built, and is the transport of the chain.
 - **Its name is `custom`.** Where a transport is named, as the `name` of a
   [member](/reference/transport/fallback/#route), a layer of your own has no host to show.
 - **Built with the layer of the chain.** Once for `Transport.layer`, and the first time its

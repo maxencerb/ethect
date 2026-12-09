@@ -72,46 +72,42 @@ const chainId = Eth.chainId().pipe(Effect.provide(Mainnet));
 
 ## Wrap a transport
 
-Most custom transports add something to an existing one. Write it as a function of that
-transport: take the layer of the node from `node(chain).transport`, and give yours back with
-`Transport.fromLayer`.
+Most custom transports add something to an existing one. That is a
+[`Transport.wrap`](/reference/transport/wrap/): it is given each request of the transport it
+is around, and `next` to send it on.
 
-```ts {7-22}
+```ts {7-13,16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-/** Logs every call of the transport it is given. */
-const logged =
-  <R>(node: Transport.Connector<R>): Transport.Connector<R> =>
-  (chain) =>
-    chain.pipe(
-      Transport.fromLayer(
-        Layer.effect(Transport.Transport)(
-          Effect.map(Transport.Transport, (transport) => ({
-            request: (method: string, params: Transport.Params) =>
-              transport.request(method, params).pipe(
-                Effect.tap(() => Effect.log(`${method} ok`)),
-                Effect.tapError((error) => Effect.log(`${method} failed: ${error._tag}`)),
-              ),
-          })),
-        ).pipe(Layer.provide(node(chain).transport)),
-      ),
-    );
+/** Logs every call of the transport it is around. */
+const logged = Transport.wrap({
+  request: (request, next) =>
+    next(request).pipe(
+      Effect.tap(() => Effect.log(`${request.method} ok`)),
+      Effect.tapError((error) => Effect.log(`${request.method} failed: ${error._tag}`)),
+    ),
+});
 
 const LoggedHttp = Transport.layer(
-  anvil.pipe(logged(Transport.http("http://127.0.0.1:8545"))),
+  anvil.pipe(Transport.http("http://127.0.0.1:8545"), logged),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-`logged(Transport.http(url))` is a transport like any other. The same shape adds a rate
-limit, a cache for immutable results, or metrics.
+A wrap pipes after any transport. With a [state](/reference/transport/wrap/#keep-a-state) of
+its own it is a rate limit, or a cache for results that never change. It can
+[answer by itself](/reference/transport/wrap/#answer-without-the-node), send
+[another call](/reference/transport/wrap/#send-it-as-another-call), and go around
+[subscriptions](/reference/transport/wrap/#subscriptions).
+[`Transport.measured`](/reference/transport/measured/) is the wrap that records spans and
+metrics.
 
-:::note[Wrap before the chain]
-A wrapper put around `Transport.layer(chain)`, after the chain, also works. It is another
-transport, though, and nothing was said of its chain: it asks `eth_chainId` by itself, and
-finds out where Multicall3 is by asking.
+:::note[A layer written around the layer of a chain]
+A layer of your own put around `Transport.layer(chain)`, after the chain, also works. It is
+another transport, though, and nothing was said of its chain: it asks `eth_chainId` by itself,
+and finds out where Multicall3 is by asking. A wrap is the transport of its chain.
 :::
 
 ## Fall back to a second endpoint
@@ -135,8 +131,8 @@ const Resilient = Transport.layer(
 ```
 
 Only a failure of the node moves on to the second one. A revert is an answer: the second node
-would say the same. The members are any transport, yours included:
-`Transport.fallback([logged(Transport.http(a)), Transport.http(b)])`.
+would say the same. The members are any transport, yours included, and a wrap goes around one
+of them with `flow`: `Transport.fallback([flow(Transport.http(a), logged), Transport.http(b)])`.
 
 ## Send each request where you say
 
@@ -337,8 +333,8 @@ cannot push by itself.
 
 ## Behavior
 
-- **A transport is a value.** Wrappers compose: `logged(Transport.fallback([a, b]))` is a
-  transport.
+- **A transport is a value.** Wraps compose: `chain.pipe(Transport.fallback([a, b]), logged)`
+  is a chain with one transport.
 - **One instance per build.** State you keep in the layer, such as a counter or a cache, lives
   as long as the layer: see [Provide it once](/guides/transports/#provide-it-once).
 - **`params` is an array or an object.** A method defined with `Method.makeByName` passes an
@@ -349,6 +345,8 @@ cannot push by itself.
 - [`Transport`](/reference/transport/): the two services and their types.
 - [`Transport.fromLayer`](/reference/transport/from-layer/): a layer of your own as the
   transport of a chain.
+- [`Transport.wrap`](/reference/transport/wrap/): a transport around another one, with a
+  state of its own.
 - [`Transport.fallback`](/reference/transport/fallback/): several transports as one, and
   `Transport.custom` for a rule of your own.
 - [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/): the fields of a

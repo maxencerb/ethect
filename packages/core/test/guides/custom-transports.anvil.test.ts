@@ -20,23 +20,14 @@ const Canned = Layer.succeed(Transport.Transport)({
       : Effect.fail(RpcError.fromWire({ code: -32601, message: `Method ${method} not found` })),
 });
 
-/** "Wrap a transport": logs every call of the transport it is given. */
-const logged =
-  <R>(node: Transport.Connector<R>): Transport.Connector<R> =>
-  (chain) =>
-    chain.pipe(
-      Transport.fromLayer(
-        Layer.effect(Transport.Transport)(
-          Effect.map(Transport.Transport, (transport) => ({
-            request: (method: string, params: Transport.Params) =>
-              transport.request(method, params).pipe(
-                Effect.tap(() => Effect.log(`${method} ok`)),
-                Effect.tapError((error) => Effect.log(`${method} failed: ${error._tag}`)),
-              ),
-          })),
-        ).pipe(Layer.provide(node(chain).transport)),
-      ),
-    );
+/** "Wrap a transport": logs every call of the transport it is around. */
+const logged = Transport.wrap({
+  request: (request, next) =>
+    next(request).pipe(
+      Effect.tap(() => Effect.log(`${request.method} ok`)),
+      Effect.tapError((error) => Effect.log(`${request.method} failed: ${error._tag}`)),
+    ),
+});
 
 /**
  * "Send each request where you say": reads fall back. A call that sends goes to one node,
@@ -83,11 +74,11 @@ it.effect("guides/custom-transports: a layer of your own is given to a chain", (
 );
 
 anvil("guides/custom-transports", (it) => {
-  it.effect("a wrapper written before the chain logs every call, and knows its chain", () =>
+  it.effect("a wrap logs every call, and is the transport of its chain", () =>
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
       const { lines, provide } = logs();
-      const LoggedHttp = Transport.layer(local.pipe(logged(Transport.http(node.httpUrl)))).pipe(
+      const LoggedHttp = Transport.layer(local.pipe(Transport.http(node.httpUrl), logged)).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
       const read = yield* Effect.all([Transport.chainId, Eth.blockNumber(), Call.chainId]).pipe(
@@ -95,16 +86,16 @@ anvil("guides/custom-transports", (it) => {
         provide,
       );
       assert.deepStrictEqual(read, [31337, yield* Eth.blockNumber(), 31337]);
-      // The chain was asked once, by the layer. Nothing asks it again: the wrapper is the
+      // The chain was asked once, by the layer. Nothing asks it again: the wrap is the
       // transport of the chain, and what reads through it knows which chain that is.
       assert.deepStrictEqual(lines, ["eth_chainId ok", "eth_blockNumber ok"]);
     }),
   );
 
-  it.effect("a wrapper logs the failure of the node it wraps", () =>
+  it.effect("a wrap logs the failure of the node it is around", () =>
     Effect.gen(function* () {
       const { lines, provide } = logs();
-      const Away = Transport.layer(local.pipe(logged(Transport.http(NOWHERE)))).pipe(
+      const Away = Transport.layer(local.pipe(Transport.http(NOWHERE), logged)).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
       const error = yield* Eth.blockNumber().pipe(Effect.provide(Away), provide, Effect.flip);

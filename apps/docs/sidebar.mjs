@@ -288,6 +288,8 @@ export const parts = [
               { label: "ipc", slug: "reference/transport/ipc" },
               { label: "eip1193", slug: "reference/transport/eip1193" },
               { label: "fallback, weighted, custom", slug: "reference/transport/fallback" },
+              { label: "wrap", slug: "reference/transport/wrap" },
+              { label: "measured", slug: "reference/transport/measured" },
               { label: "fromLayer", slug: "reference/transport/from-layer" },
               { label: "subscriptionsOver", slug: "reference/transport/subscriptions-over" },
               { label: "Eip1193 events", slug: "reference/eip1193" },
