@@ -1,9 +1,6 @@
 <p align="center">
   <a href="https://ethect.dev">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maxencerb/ethect/main/.github/assets/ethect-wordmark-dark.svg">
-      <img alt="ethect" src="https://raw.githubusercontent.com/maxencerb/ethect/main/.github/assets/ethect-wordmark-light.svg" width="280">
-    </picture>
+    <img alt="ethect: Ethereum, on Effect" src="https://raw.githubusercontent.com/maxencerb/ethect/main/.github/assets/banner.svg" width="100%">
   </a>
 </p>
 
