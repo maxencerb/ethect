@@ -7,8 +7,9 @@
  *
  * Groups whose name says `×N` time N operations per sample.
  */
-import { Hex, Signature } from "@ethect/core";
-import { Effect, Redacted, Result } from "effect";
+import { Address, Call, Hex, Signature, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Effect, Layer, ManagedRuntime, Redacted, Result } from "effect";
 import {
   Hex as OxHex,
   PersonalMessage as OxPersonalMessage,
@@ -40,7 +41,6 @@ import * as Rlp from "../../../core/dist/crypto/Rlp.mjs";
 import * as Secp256k1 from "../../../core/dist/crypto/Secp256k1.mjs";
 import * as Transaction from "../../../core/dist/crypto/Transaction.mjs";
 import * as TypedData from "../../../core/dist/crypto/TypedData.mjs";
-import { recoverable } from "../../../core/dist/crypto/signature/recoverable.mjs";
 import { toHex as signatureToHex } from "../../../core/dist/crypto/signature/hex.mjs";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { compare } from "../harness.ts";
@@ -220,38 +220,38 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
     bytes.fill(0);
     return Result.getOrThrow(used);
   };
-  /** What `signer/local/local.ts` `sign` runs for a local key, without the Effect around it. */
-  const localSignerPath = (transaction: typeof eip1559) => {
-    const digest = Result.getOrThrow(Transaction.digest(transaction as never));
-    // `account.signTransaction` hashes the transaction again (`fromSign.ts`)
-    const again = Result.getOrThrow(Transaction.digest(transaction as never));
-    const signed = withKey((bytes) => Result.map(Secp256k1.sign(again, bytes), signatureToHex));
-    // `ours`: the signature has to recover the account
-    const signature = Result.getOrThrow(recoverable(signed, digest, ACCOUNT as never));
-    const raw = Result.getOrThrow(Transaction.serialize(transaction as never, signature));
-    return { raw, hash: Result.getOrThrow(Transaction.hash(raw)) };
+  /**
+   * The built `Signer.privateKey`, as a program signs with it: every field set, so the node
+   * is asked nothing but the chain id, once, when the layer is built.
+   */
+  const node = {
+    request: async ({ method }: { readonly method: string }) => {
+      if (method === "eth_chainId") return "0x1";
+      throw new Error(`the signer asked ${method}`);
+    },
+    on: () => {},
+    removeListener: () => {},
   };
-  /** The same, hashing once and trusting the signature of a key it holds. */
-  const oneDigestPath = (transaction: typeof eip1559) => {
+  const signer = ManagedRuntime.make(
+    Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.eip1193(node)))),
+  );
+  await signer.runPromise(Effect.void);
+  const { to: callee, value, data, ...fields } = eip1559;
+  const call = Call.make({ to: Address.makeUnsafe(callee), value, data });
+  const signed = Signer.signTransaction(call, { transaction: fields });
+  /** The signer's steps without the Effect around it: hashed once, its own signature trusted. */
+  const steps = (transaction: typeof eip1559) => {
     const digest = Result.getOrThrow(Transaction.digest(transaction as never));
     const signature = withKey((bytes) => Secp256k1.sign(digest, bytes));
-    const raw = Result.getOrThrow(Transaction.serialize(transaction as never, signature));
-    return { raw, hash: Result.getOrThrow(Transaction.hash(raw)) };
-  };
-  /** And with the proposed serialisation, hashing the bytes it has instead of reading them back from hex. */
-  const proposedPath = (transaction: typeof eip1559) => {
-    const digest = Hex.fromBytes(keccak_256(Result.getOrThrow(PC.encode(transaction))));
-    const signature = withKey((bytes) => Secp256k1.sign(digest, bytes));
-    const bytes = Result.getOrThrow(PC.encode(transaction, signature));
+    const bytes = Result.getOrThrow(Transaction.encode(transaction as never, signature));
     return { raw: Hex.fromBytes(bytes), hash: Hex.fromBytes(keccak_256(bytes)) };
   };
   await compare(
     FILE,
     "sign EIP-1559 with a private key (serialize, hash, sign, serialize)",
     {
-      "ethect (local signer path)": () => localSignerPath(eip1559).raw,
-      "ethect (one digest, no recover)": () => oneDigestPath(eip1559).raw,
-      "ethect (proposed)": () => proposedPath(eip1559).raw,
+      "ethect (Signer.privateKey)": () => signer.runSync(signed).raw,
+      "ethect (steps, no Effect)": () => steps(eip1559).raw,
       viem: () =>
         signTransaction({ privateKey: PRIVATE_KEY, transaction: { ...eip1559, type: "eip1559" } }),
       ox: () => {
