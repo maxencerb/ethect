@@ -5,6 +5,7 @@ import * as Message from "../../../src/crypto/Message.ts";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
 import * as Transaction from "../../../src/crypto/Transaction.ts";
+import * as TypedData from "../../../src/crypto/TypedData.ts";
 import {
   type Address,
   type Call,
@@ -215,6 +216,26 @@ describe("Signer.fromSign and Signer.make", () => {
     }),
   );
 
+  it.effect("refuses what an account of its own signs with another key", () =>
+    Effect.gen(function* () {
+      // the address of one account, the key of another: a device on the wrong account
+      const Device = Signer.make({
+        address: bob.address,
+        signMessage: (message) => Effect.succeed(kms(carol)(ok(Message.digest({ raw: message })))),
+        signTypedData: (data) =>
+          Effect.succeed(
+            Signature.toHex(ok(Secp256k1.sign(ok(TypedData.digest(data)), carol.key))),
+          ),
+        signTransaction: () => Effect.die("not asked"),
+      });
+      for (const signed of [Signer.signMessage("hello"), Signer.signTypedData(Fixtures.permit)]) {
+        const error = yield* Effect.flip(signed.pipe(Effect.provide(Device)));
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+        assert.include(error.message, bob.address);
+      }
+    }),
+  );
+
   it.effect("an account of its own signs what it is given, and may refuse", () =>
     Effect.gen(function* () {
       const asked: Array<string> = [];
@@ -272,6 +293,38 @@ anvil("a local signer signs a transaction", (it) => {
         );
       }
     }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("by a KMS, from the one digest it is given, and not with another key", () =>
+    Effect.gen(function* () {
+      const fields = { nonce: 0, gas: 21_000n, ...fees };
+      const call = pay(carol.address, 3n);
+      const seen: Array<Hex.Hex> = [];
+      const Kms = Signer.fromSign(signingWith(bob.address, kms(bob), seen));
+      const signed = yield* sign(call, fields, bob.address).pipe(Effect.provide(Kms));
+      const viem = { ...call, ...fields, chainId: ANVIL } as TransactionSerializable;
+      assert.strictEqual(signed.raw, yield* Effect.promise(() => bob.viem.signTransaction(viem)));
+      assert.deepStrictEqual(seen, [
+        ok(Transaction.digest({ ...call, ...fields, chainId: ANVIL })),
+      ]);
+
+      // the address of one account, the key of another, through either way of signing elsewhere
+      const Wrong = Signer.fromSign(signingWith(bob.address, kms(carol)));
+      const Device = Signer.make({
+        address: bob.address,
+        signTransaction: (transaction) =>
+          Effect.succeed(kms(carol)(ok(Transaction.digest(transaction)))),
+        signMessage: () => Effect.die("not asked"),
+        signTypedData: () => Effect.die("not asked"),
+      });
+      for (const signer of [Wrong, Device]) {
+        const error = yield* Effect.flip(
+          sign(call, fields, bob.address).pipe(Effect.provide(signer)),
+        );
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+        assert.include(error.message, bob.address);
+      }
+    }),
   );
 
   it.effect("with every field set: nothing is asked of the node but its chain", () =>
@@ -364,6 +417,27 @@ anvil("signers that sign elsewhere send", (it) => {
       const Right = Signer.fromSign(signingWith(bob.address, kms(bob)));
       const pending = yield* sent(bob.address, [pay(carol.address)]).pipe(Effect.provide(Right));
       assert.deepStrictEqual(pending.nonces, [0]);
+    }),
+  );
+
+  it.effect("and neither does an account of its own whose key is not the account's", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const Device = Signer.make({
+        address: bob.address,
+        signTransaction: (transaction) =>
+          Effect.succeed(
+            Signature.toHex(ok(Secp256k1.sign(ok(Transaction.digest(transaction)), carol.key))),
+          ),
+        signMessage: () => Effect.die("not asked"),
+        signTypedData: () => Effect.die("not asked"),
+      });
+      const error = yield* Effect.flip(submit(bob.address, [pay(carol.address)])).pipe(
+        Effect.provide(Device),
+        counter.provide,
+      );
+      assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
     }),
   );
 

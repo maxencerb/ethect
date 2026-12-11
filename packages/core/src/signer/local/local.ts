@@ -1,25 +1,26 @@
 /**
  * The `Signer` of an account that signs here. `Signer.make`, `Signer.fromSign`
  * and `Signer.privateKey` all provide this one service: they differ in how the
- * account signs, and in nothing else.
+ * account signs and whether its signatures are recovered, and in nothing else.
  */
 import { Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Message from "../../crypto/Message.ts";
 import { toHex } from "../../crypto/signature/hex.ts";
 import { recoverable } from "../../crypto/signature/recoverable.ts";
+import type { Signature } from "../../crypto/Signature.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
-import type * as Hash from "../../primitives/Hash.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import * as Hash from "../../primitives/Hash.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { SignerError } from "../errors.ts";
-import type { Capabilities, Signer } from "../service.ts";
-import type { Account, Unsigned } from "./account.ts";
+import { SignerError, type SignerRejected } from "../errors.ts";
+import type { Capabilities, Signer, TypedData as Typed } from "../service.ts";
+import type { Unsigned } from "./account.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
@@ -84,12 +85,53 @@ const sentWith = (
     }).filter(([, value]) => value !== undefined),
   );
 
-/** The service of `account`, which hands out its nonces with `options.nonces`. */
+/**
+ * How a local signer gets its signatures. Each function is given what is
+ * signed and the digest the service hashed from it, once, and gives the
+ * signature that goes out. Whether that signature is checked is decided by
+ * who builds them, where it can be read:
+ *
+ * - `Signer.make` and `Signer.fromSign` ask something else for it, an account
+ *   or a KMS, and check what comes back with {@link recovered}.
+ * - `Signer.privateKey` signs with the key its address was derived from: the
+ *   signature is the account's because the key is, and is not recovered.
+ */
+export interface Signatures {
+  readonly address: Address.Address;
+  readonly transaction: (
+    transaction: Unsigned,
+    digest: Hash.Hash,
+  ) => Effect.Effect<Signature, SignerRejected | SignerError>;
+  readonly message: (
+    message: Hex.Hex,
+    digest: Hash.Hash,
+  ) => Effect.Effect<Signature, SignerRejected | SignerError>;
+  readonly typedData: (
+    data: Typed,
+    digest: Hash.Hash,
+  ) => Effect.Effect<Signature, SignerRejected | SignerError>;
+}
+
+/**
+ * What something else signed for `address`, as its signature of `digest`: 65
+ * bytes or 64, it has to recover `address`. A wrong key fails here, before a
+ * node sees it.
+ */
+export const recovered = (
+  address: Address.Address,
+  signature: Hex.Hex,
+  digest: Hash.Hash,
+): Effect.Effect<Signature, SignerError> =>
+  Effect.mapError(Effect.fromResult(recoverable(signature, digest, address)), (error) =>
+    failed("InvalidKey", error.message),
+  );
+
+/** The service of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
 export const service = (
-  account: Account,
+  signatures: Signatures,
   { nonces = Nonces.serial }: LocalOptions = {},
 ): Signer["Service"] => {
-  const { address } = account;
+  const { address } = signatures;
 
   const holds = (asked: Address.Address) =>
     asked === address
@@ -98,22 +140,14 @@ export const service = (
           failed("Unauthorized", `The signer holds ${address}: it cannot sign as ${asked}`),
         );
 
-  /**
-   * What the account signed, as its signature of `digest`: 65 bytes or 64, it
-   * has to recover the account. A wrong key fails here, before a node sees it.
-   */
-  const ours = (signature: Hex.Hex, digest: Hash.Hash) =>
-    Effect.mapError(Effect.fromResult(recoverable(signature, digest, address)), (error) =>
-      failed("InvalidKey", error.message),
-    );
-
   /** A signed transaction: its bytes, and the hash they are known by. */
   const sign = (transaction: Unsigned) =>
     Effect.gen(function* () {
       const digest = yield* serialised(Transaction.digest(transaction));
-      const signature = yield* ours(yield* account.signTransaction(transaction), digest);
-      const raw = yield* serialised(Transaction.serialize(transaction, signature));
-      return { raw, hash: yield* hashed(Transaction.hash(raw)) };
+      const signature = yield* signatures.transaction(transaction, digest);
+      const bytes = yield* serialised(Transaction.encode(transaction, signature));
+      // hashed as the bytes they are, rather than read back from their hex
+      return { raw: Hex.fromBytes(bytes), hash: Hash.keccak256(bytes) };
     });
 
   /**
@@ -148,8 +182,9 @@ export const service = (
         yield* feesOn(Fees.nothing),
         fields.map(({ gas }) => gas),
       );
+      // encoded and not hashed: whether it can be is all that is asked here
       yield* Effect.forEach(drafts, (draft) =>
-        serialised(Transaction.digest({ ...draft, nonce: draft.nonce ?? 0 })),
+        serialised(Transaction.encode({ ...draft, nonce: draft.nonce ?? 0 })),
       );
       const asked = yield* Effect.all(
         { fees: feesOn(yield* Fees.market), gas },
@@ -254,13 +289,13 @@ export const service = (
       Effect.gen(function* () {
         yield* holds(asked);
         const digest = yield* hashed(Message.digest({ raw: message }));
-        return toHex(yield* ours(yield* account.signMessage(message), digest));
+        return toHex(yield* signatures.message(message, digest));
       }),
     signTypedData: (asked, data) =>
       Effect.gen(function* () {
         yield* holds(asked);
         const digest = yield* hashed(TypedData.digest(data));
-        return toHex(yield* ours(yield* account.signTypedData(data), digest));
+        return toHex(yield* signatures.typedData(data, digest));
       }),
     signTransaction: (asked, call, fields) =>
       Effect.gen(function* () {

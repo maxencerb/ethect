@@ -1,10 +1,8 @@
 import { Effect, Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
-import { toHex } from "../../crypto/signature/hex.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import type * as Hash from "../../primitives/Hash.ts";
 import { SignerError } from "../errors.ts";
 import { Signer } from "../service.ts";
-import { account } from "./fromSign.ts";
 import { service } from "./local.ts";
 import type { LocalOptions } from "./nonces.ts";
 
@@ -47,11 +45,15 @@ export const privateKey = (
       withKey(key, (bytes) => Result.flatMap(Secp256k1.publicKey(bytes), Secp256k1.address)),
     ).pipe(
       Effect.map((address) => {
-        const sign = (digest: Hex.Hex) =>
-          Effect.fromResult(
-            withKey(key, (bytes) => Result.map(Secp256k1.sign(digest, bytes), toHex)),
-          );
-        return service(account({ address, sign }), options);
+        // The key the address was derived from signs the digest, and the curve gives the
+        // parity with it: the signature is the account's, so it is not recovered, as an
+        // answer from elsewhere is for `make` and `fromSign`. Recovery costs thrice a signing.
+        const signed = (_: unknown, digest: Hash.Hash) =>
+          Effect.fromResult(withKey(key, (bytes) => Secp256k1.sign(digest, bytes)));
+        return service(
+          { address, transaction: signed, message: signed, typedData: signed },
+          options,
+        );
       }),
     ),
   );
