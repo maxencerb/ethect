@@ -8,50 +8,87 @@
  * | anything else  | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"`                                     |
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
+import type * as Eip1193 from "../transport/Eip1193.ts";
 import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
-import { Signer } from "./service.ts";
-import { make, type Options } from "./wallet/make.ts";
+import type { SignerError } from "./errors.ts";
+import { both, type Sender, Signer } from "./service.ts";
+import { make, type Options, signer } from "./wallet/make.ts";
 
 /**
- * The wallet the app is connected to, whichever it is at the time. The options are those of
- * `Signer.wallet`, for the signer of each wallet.
+ * What a signer that follows the connection is made of: its accounts, those of the state, and
+ * what `build` makes for the wallet connected now. That is built once per wallet, the first
+ * time it is needed, in the scope of the connection: what it listens to goes with the wallet.
  */
-export const connected = (options?: Options): Layer.Layer<Signer, never, Connection> =>
+const following = <A>(
+  build: (provider: Eip1193.Provider) => Effect.Effect<A, never, Scope.Scope>,
+) =>
+  Effect.gen(function* () {
+    const connection = yield* Connection;
+    /** What was built for each wallet that was signed with. It lasts as long as the wallet is connected. */
+    const built = new WeakMap<Session, A>();
+    const building = yield* Semaphore.make(1);
+    const current: Effect.Effect<A, SignerError> = Effect.flatMap(connection.session, (session) =>
+      Effect.suspend(() => {
+        const known = built.get(session);
+        if (known !== undefined) return Effect.succeed(known);
+        return Scope.provide(build(session.provider), session.scope).pipe(
+          Effect.tap((made) => Effect.sync(() => built.set(session, made))),
+        );
+      }).pipe(Semaphore.withPermit(building)),
+    );
+    const accounts = Effect.flatMap(connection.get, (state) =>
+      state.status === "connected" || state.status === "reconnecting"
+        ? Effect.succeed(state.accounts)
+        : Effect.fail(noWallet()),
+    );
+    return { accounts, current };
+  });
+
+/**
+ * The wallet the app is connected to, whichever it is at the time. It signs and sends. The
+ * options are those of `Signer.wallet`, for the signer of each wallet.
+ */
+export const connected = (options?: Options): Layer.Layer<Signer | Sender, never, Connection> =>
+  both(
+    Effect.map(
+      following((provider) => make(provider, options)),
+      ({ accounts, current }) => ({
+        signer: {
+          accounts,
+          signMessage: (account, message) =>
+            Effect.flatMap(current, ({ signer }) => signer.signMessage(account, message)),
+          signTypedData: (account, data) =>
+            Effect.flatMap(current, ({ signer }) => signer.signTypedData(account, data)),
+        },
+        sender: {
+          accounts,
+          capabilities: (account, chainId) =>
+            Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
+          submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+          status: (handle) => Effect.flatMap(current, ({ sender }) => sender.status(handle)),
+          signTransaction: (account, call, fields) =>
+            Effect.flatMap(current, ({ sender }) => sender.signTransaction(account, call, fields)),
+        },
+      }),
+    ),
+  );
+
+/**
+ * The `Signer` alone of the wallet the app is connected to: it signs messages and typed data,
+ * and sends nothing. `Signing.connected` is this.
+ */
+export const signing = (
+  options?: Pick<Options, "onWrongChain">,
+): Layer.Layer<Signer, never, Connection> =>
   Layer.effect(Signer)(
-    Effect.gen(function* () {
-      const connection = yield* Connection;
-      /** The signer of each wallet that was signed with. It lasts as long as the wallet is connected. */
-      const built = new WeakMap<Session, Signer["Service"]>();
-      const building = yield* Semaphore.make(1);
-
-      /** The signer of the wallet connected now: built once, the first time it is needed. */
-      const signer = Effect.flatMap(connection.session, (session) =>
-        Effect.suspend(() => {
-          const known = built.get(session);
-          if (known !== undefined) return Effect.succeed(known);
-          // In the scope of the connection: what it listens to goes with the wallet.
-          return Scope.provide(make(session.provider, options), session.scope).pipe(
-            Effect.tap((made) => Effect.sync(() => built.set(session, made))),
-          );
-        }).pipe(Semaphore.withPermit(building)),
-      );
-
-      return {
-        accounts: Effect.flatMap(connection.get, (state) =>
-          state.status === "connected" || state.status === "reconnecting"
-            ? Effect.succeed(state.accounts)
-            : Effect.fail(noWallet()),
-        ),
-        capabilities: (account, chainId) =>
-          Effect.flatMap(signer, (wallet) => wallet.capabilities(account, chainId)),
-        submit: (request) => Effect.flatMap(signer, (wallet) => wallet.submit(request)),
-        status: (handle) => Effect.flatMap(signer, (wallet) => wallet.status(handle)),
+    Effect.map(
+      following((provider) => signer(provider, options)),
+      ({ accounts, current }) => ({
+        accounts,
         signMessage: (account, message) =>
-          Effect.flatMap(signer, (wallet) => wallet.signMessage(account, message)),
+          Effect.flatMap(current, (signer) => signer.signMessage(account, message)),
         signTypedData: (account, data) =>
-          Effect.flatMap(signer, (wallet) => wallet.signTypedData(account, data)),
-        signTransaction: (account, call, fields) =>
-          Effect.flatMap(signer, (wallet) => wallet.signTransaction(account, call, fields)),
-      };
-    }),
+          Effect.flatMap(current, (signer) => signer.signTypedData(account, data)),
+      }),
+    ),
   );

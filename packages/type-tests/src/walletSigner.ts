@@ -1,5 +1,5 @@
 /** The wallet signer, as an application puts it beside its transport. */
-import { Eip1193, Signer, Transport, type Tx } from "@ethect/core";
+import { Eip1193, Signer, Signing, Transport, type Tx } from "@ethect/core";
 import { Effect, Layer } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -7,8 +7,8 @@ declare const provider: Eip1193.Provider;
 
 export const signer = Signer.wallet(provider);
 // a signer that needs nothing, and that cannot fail to be built
-expectType<Same<typeof signer, Layer.Layer<Signer.Signer>>>();
-expectType<Same<ReturnType<typeof Signer.wallet>, Layer.Layer<Signer.Signer>>>();
+expectType<Same<typeof signer, Layer.Layer<Signer.Signer | Signer.Sender>>>();
+expectType<Same<ReturnType<typeof Signer.wallet>, Layer.Layer<Signer.Signer | Signer.Sender>>>();
 export const strict = Signer.wallet(provider, { onWrongChain: "fail" });
 expectType<Same<typeof strict, typeof signer>>();
 
@@ -22,12 +22,15 @@ Signer.wallet(provider, { privateKey: "0x01" });
 // Beside the transport of the application, which stays its node.
 export const Dapp = Layer.merge(Eip1193.layer(provider), signer);
 expectType<
-  Same<typeof Dapp, Layer.Layer<Transport.Transport | Transport.Subscriptions | Signer.Signer>>
+  Same<
+    typeof Dapp,
+    Layer.Layer<Transport.Transport | Transport.Subscriptions | Signer.Signer | Signer.Sender>
+  >
 >();
 
 // What a send asks of it, and what it can fail with: every failure is a value.
 export const submitted = Effect.gen(function* () {
-  const service = yield* Signer.Signer;
+  const service = yield* Signer.Sender;
   return yield* service.submit({
     calls: [{ to: yield* Signer.address, data: "0x", value: 1n }],
     atomic: false,
@@ -46,3 +49,9 @@ type Failure = Effect.Error<Submitted>;
 expectType<Same<Extract<Failure, { readonly _tag: "SignerRejected" }>, never>>();
 expectType<Same<Extract<Failure, { readonly _tag: "SignerError" }>, Signer.Error>>();
 expectType<Same<Extract<Failure, { readonly _tag: "TxUnsupported" }>, Tx.Unsupported>>();
+
+// A wallet that only signs: a login in the browser, with nothing that sends in the program.
+export const login = Signing.wallet(provider, { onWrongChain: "fail" });
+expectType<Same<typeof login, Layer.Layer<Signer.Signer>>>();
+// @ts-expect-error capabilities are asked by a signer that sends
+Signing.wallet(provider, { capabilitiesRequestTimeout: "1 second" });

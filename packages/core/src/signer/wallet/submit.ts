@@ -27,13 +27,13 @@ import type * as Method from "../../rpc/Method.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
-import type { Signer } from "../service.ts";
+import type { Sender } from "../service.ts";
 import type { Chain } from "./chain.ts";
 import { type Code, refusal } from "./failures.ts";
 import type { Link } from "./link.ts";
 import * as Request from "./request.ts";
 
-type Submit = Signer["Service"]["submit"];
+type Submit = Sender["Service"]["submit"];
 type Submission = Parameters<Submit>[0];
 type Failure = SignerRejected | TxUnsupported | SignerError;
 

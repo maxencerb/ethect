@@ -9,6 +9,7 @@ import {
   type Hash,
   type Hex,
   Signer,
+  Signing,
   type Transport,
   Tx,
 } from "../../../src/index.ts";
@@ -25,12 +26,18 @@ const account: Signer.Account = {
   signTypedData: never,
 };
 const call = {} as Call.Call<unknown, never>;
-const remote = Layer.empty as unknown as Layer.Layer<Signer.Signer, "down", Transport.Transport>;
+const remote = Layer.empty as unknown as Layer.Layer<
+  Signer.Signer | Signer.Sender,
+  "down",
+  Transport.Transport
+>;
 
 // The assertions are checked by `vp check`.
 describe("types of the local signers", () => {
   it("a key is a secret, and its layer can fail to be built", () => {
-    expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<Layer.Layer<Signer.Signer, Signer.Error>>();
+    expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<
+      Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>
+    >();
     expectTypeOf(Signer.privateKey).toBeCallableWith(key, { nonces: Signer.Nonces.serial });
     // @ts-expect-error a private key is never a plain string
     void Signer.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
@@ -41,12 +48,12 @@ describe("types of the local signers", () => {
   });
 
   it("an account and a function that signs digests are signers that cannot fail to be built", () => {
-    expectTypeOf(Signer.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signer.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer | Signer.Sender>>();
     const kms = Signer.fromSign({
       address: Address.zero,
       sign: (digest) => Effect.succeed(digest),
     });
-    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signer.Signer | Signer.Sender>>();
     expectTypeOf(Signer.fromSign)
       .parameter(0)
       .toHaveProperty("sign")
@@ -69,13 +76,18 @@ describe("types of the local signers", () => {
   });
 
   it("several signers as one fail and need as any of them does", () => {
-    expectTypeOf(Signer.all(Signer.make(account))).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signer.all(Signer.make(account))).toEqualTypeOf<
+      Layer.Layer<Signer.Signer | Signer.Sender>
+    >();
     expectTypeOf(Signer.all(Signer.privateKey(key), Signer.make(account))).toEqualTypeOf<
-      Layer.Layer<Signer.Signer, Signer.Error>
+      Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>
     >();
     expectTypeOf(Signer.all(Signer.privateKey(key), remote)).toEqualTypeOf<
-      Layer.Layer<Signer.Signer, Signer.Error | "down", Transport.Transport>
+      Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error | "down", Transport.Transport>
     >();
+    // each of them sends: a signer that only signs is not one of them
+    // @ts-expect-error `Signing.privateKey` provides no `Signer.Sender`
+    void Signer.all(Signer.privateKey(key), Signing.privateKey(key));
   });
 
   it("a strategy for nonces is one function, which adds a node's failures to those of the send", () => {
@@ -110,7 +122,7 @@ describe("types of the local signers", () => {
       Effect.Effect<
         Signer.Signed,
         Signer.Rejected | Tx.Unsupported | AbiError.AbiError | Signer.Error | Transport.Error,
-        Signer.Signer | Transport.Transport
+        Signer.Sender | Transport.Transport
       >
     >();
     expectTypeOf<Signer.Signed>().toEqualTypeOf<{
@@ -125,16 +137,16 @@ describe("types of the local signers", () => {
   it("what a signer can do is asked for a chain: the one given, or the transport's", () => {
     type Answer<R> = Effect.Effect<Signer.Capabilities, Signer.Error, R>;
     // the chain is said: a signer answers, and nothing else is needed
-    expectTypeOf(Signer.capabilities({ chainId: 1 })).toEqualTypeOf<Answer<Signer.Signer>>();
+    expectTypeOf(Signer.capabilities({ chainId: 1 })).toEqualTypeOf<Answer<Signer.Sender>>();
     expectTypeOf(Signer.capabilities({ chainId: 1, from: Address.zero })).toEqualTypeOf<
-      Answer<Signer.Signer>
+      Answer<Signer.Sender>
     >();
     // the chain is left out: it is the transport's, which is then needed
     expectTypeOf(Signer.capabilities()).toEqualTypeOf<
-      Answer<Signer.Signer | Transport.Transport>
+      Answer<Signer.Sender | Transport.Transport>
     >();
     expectTypeOf(Signer.capabilities({ from: Address.zero })).toEqualTypeOf<
-      Answer<Signer.Signer | Transport.Transport>
+      Answer<Signer.Sender | Transport.Transport>
     >();
     // with a signer provided, the first is ready to run, and the second still needs its transport
     const signer = Signer.make(account);

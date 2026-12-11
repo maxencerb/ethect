@@ -168,7 +168,7 @@ what to wait for instead.
 `Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Transport.Error, Transport>`
 for a `Tx.Transactions`.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Transport.Error, Signer | Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors

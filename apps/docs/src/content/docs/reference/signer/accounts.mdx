@@ -39,7 +39,8 @@ allowed to show, and [`Signer.all`](/reference/signer/all/) those of all its sig
 
 - **Type:** `Effect<Address.Address, Signer.Error, Signer.Signer>`
 
-The first account: the sender of everything that is given no `from`.
+The first account: the sender of everything that is given no `from`. A send takes the first
+account of `Signer.Sender`, which is the same for every constructor of `Signer`.
 
 ```ts {5}
 import { Effect } from "effect";
@@ -88,7 +89,7 @@ const both = Effect.gen(function* () {
   return { onBase, here };
 });
 
-// Effect<Signer.Capabilities, Signer.Error, Signer.Signer | Transport.Transport>
+// Effect<Signer.Capabilities, Signer.Error, Signer.Sender | Transport.Transport>
 const needsItsChain = Signer.capabilities();
 ```
 
@@ -96,8 +97,8 @@ const needsItsChain = Signer.capabilities();
 
 | Called with | Returns |
 | --- | --- |
-| `{ chainId, from? }` | `Effect<Signer.Capabilities, Signer.Error, Signer.Signer>` |
-| `{ from? }`, or nothing | `Effect<Signer.Capabilities, Signer.Error, Signer.Signer \| Transport.Transport>` |
+| `{ chainId, from? }` | `Effect<Signer.Capabilities, Signer.Error, Signer.Sender>` |
+| `{ from? }`, or nothing | `Effect<Signer.Capabilities, Signer.Error, Signer.Sender \| Transport.Transport>` |
 
 | Property | Type | Says |
 | --- | --- | --- |

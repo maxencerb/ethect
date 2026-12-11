@@ -1,31 +1,27 @@
 /**
- * The `Signer` of an account that signs here. `Signer.make`, `Signer.fromSign`
- * and `Signer.privateKey` all provide this one service: they differ in how the
- * account signs and whether its signatures are recovered, and in nothing else.
+ * The `Sender` of an account that signs here: the fees, the gas and the nonce from the node,
+ * the signature here, then `eth_sendRawTransaction`. `Signer.make`, `Signer.fromSign` and
+ * `Signer.privateKey` provide it with the `Signer` of `signs.ts`, from the same signatures:
+ * they differ in how the account signs and whether its signatures are recovered, and in
+ * nothing else.
  */
 import { Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
-import * as Message from "../../crypto/Message.ts";
-import { toHex } from "../../crypto/signature/hex.ts";
-import { recoverable } from "../../crypto/signature/recoverable.ts";
-import type { Signature } from "../../crypto/Signature.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
-import * as TypedData from "../../crypto/TypedData.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { SignerError, type SignerRejected } from "../errors.ts";
-import type { Capabilities, Signer, TypedData as Typed } from "../service.ts";
+import type { Both, Capabilities, Sender } from "../service.ts";
 import type { Unsigned } from "./account.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
+import { failed, holds, type Signatures, signer } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
 type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
@@ -35,13 +31,6 @@ const capabilities: Capabilities = { atomic: "unsupported", unattended: true, al
 
 /** The gas of a transfer to an account without code: what an empty transaction costs. */
 const TRANSFER_GAS = 21_000n;
-
-const failed = (reason: SignerError["reason"], message: string) =>
-  new SignerError({ reason, message });
-
-/** What cannot be hashed or serialised, as the signer's failure: nothing was asked of the account. */
-const hashed = <A>(result: Result.Result<A, { readonly message: string }>) =>
-  Effect.mapError(Effect.fromResult(result), (error) => failed("Unknown", error.message));
 
 /** A transaction as bytes. A type this library does not serialise is one the signer cannot sign. */
 const serialised = <A>(result: Result.Result<A, Transaction.Error>) =>
@@ -85,60 +74,13 @@ const sentWith = (
     }).filter(([, value]) => value !== undefined),
   );
 
-/**
- * How a local signer gets its signatures. Each function is given what is
- * signed and the digest the service hashed from it, once, and gives the
- * signature that goes out. Whether that signature is checked is decided by
- * who builds them, where it can be read:
- *
- * - `Signer.make` and `Signer.fromSign` ask something else for it, an account
- *   or a KMS, and check what comes back with {@link recovered}.
- * - `Signer.privateKey` signs with the key its address was derived from: the
- *   signature is the account's because the key is, and is not recovered.
- */
-export interface Signatures {
-  readonly address: Address.Address;
-  readonly transaction: (
-    transaction: Unsigned,
-    digest: Hash.Hash,
-  ) => Effect.Effect<Signature, SignerRejected | SignerError>;
-  readonly message: (
-    message: Hex.Hex,
-    digest: Hash.Hash,
-  ) => Effect.Effect<Signature, SignerRejected | SignerError>;
-  readonly typedData: (
-    data: Typed,
-    digest: Hash.Hash,
-  ) => Effect.Effect<Signature, SignerRejected | SignerError>;
-}
-
-/**
- * What something else signed for `address`, as its signature of `digest`: 65
- * bytes or 64, it has to recover `address`. A wrong key fails here, before a
- * node sees it.
- */
-export const recovered = (
-  address: Address.Address,
-  signature: Hex.Hex,
-  digest: Hash.Hash,
-): Effect.Effect<Signature, SignerError> =>
-  Effect.mapError(Effect.fromResult(recoverable(signature, digest, address)), (error) =>
-    failed("InvalidKey", error.message),
-  );
-
-/** The service of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
-export const service = (
+/** The `Sender` of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
+export const sender = (
   signatures: Signatures,
   { nonces = Nonces.serial }: LocalOptions = {},
-): Signer["Service"] => {
+): Sender["Service"] => {
   const { address } = signatures;
-
-  const holds = (asked: Address.Address) =>
-    asked === address
-      ? Effect.void
-      : Effect.fail(
-          failed("Unauthorized", `The signer holds ${address}: it cannot sign as ${asked}`),
-        );
+  const held = holds(address);
 
   /** A signed transaction: its bytes, and the hash they are known by. */
   const sign = (transaction: Unsigned) =>
@@ -226,10 +168,10 @@ export const service = (
 
   return {
     accounts: Effect.succeed([address]),
-    capabilities: (asked) => Effect.as(holds(asked), capabilities),
+    capabilities: (asked) => Effect.as(held(asked), capabilities),
     submit: ({ calls, atomic, from, chainId, capabilities: asked, transaction }) =>
       Effect.gen(function* () {
-        yield* holds(from);
+        yield* held(from);
         if (atomic && calls.length > 1) {
           return yield* new TxUnsupported({
             reason: "atomic",
@@ -285,21 +227,9 @@ export const service = (
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),
-    signMessage: (asked, message) =>
-      Effect.gen(function* () {
-        yield* holds(asked);
-        const digest = yield* hashed(Message.digest({ raw: message }));
-        return toHex(yield* signatures.message(message, digest));
-      }),
-    signTypedData: (asked, data) =>
-      Effect.gen(function* () {
-        yield* holds(asked);
-        const digest = yield* hashed(TypedData.digest(data));
-        return toHex(yield* signatures.typedData(data, digest));
-      }),
     signTransaction: (asked, call, fields) =>
       Effect.gen(function* () {
-        yield* holds(asked);
+        yield* held(asked);
         const chainId = yield* transportChainId;
         const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
         const [transaction] = yield* prepare(chainId, [call], [fields], gas);
@@ -312,3 +242,9 @@ export const service = (
       }),
   };
 };
+
+/** Both services of an account that signs with `signatures`: it signs, and it sends. */
+export const local = (signatures: Signatures, options?: LocalOptions): Both => ({
+  signer: signer(signatures),
+  sender: sender(signatures, options),
+});

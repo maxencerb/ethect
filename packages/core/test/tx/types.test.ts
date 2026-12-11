@@ -48,7 +48,7 @@ const pay = Call.make({ to: me, value: 1n });
 type OfToken = InsufficientBalance | InvalidReceiver | InsufficientAllowance | InvalidSpender;
 type OfVault = OfToken | ExceededMaxDeposit | ExceededMaxWithdraw;
 
-type Env = Signer.Signer | Transport.Transport;
+type Env = Signer.Sender | Transport.Transport;
 type Node = RpcError.RpcError | TransportError.TransportError;
 type Of<T> = T extends Effect.Effect<infer A, infer E, infer R> ? { a: A; e: E; r: R } : never;
 

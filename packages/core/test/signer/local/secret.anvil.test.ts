@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Logger, Redacted, Scope, Tracer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
-import { Signer, Transport } from "../../../src/index.ts";
+import { Signer, Signing, Transport } from "../../../src/index.ts";
 import { Anvil } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { accounts } from "../../crypto/keys.ts";
@@ -88,7 +88,7 @@ const Holder = Signer.privateKey(secret);
 type Failing = Effect.Effect<
   unknown,
   { readonly _tag: string },
-  Signer.Signer | Transport.Transport
+  Signer.Signer | Signer.Sender | Transport.Transport
 >;
 
 anvil("the key of a local signer stays secret", (it) => {
@@ -97,14 +97,16 @@ anvil("the key of a local signer stays secret", (it) => {
       const seen = yield* watched(
         Effect.gen(function* () {
           const signer = yield* Signer.Signer;
+          const sender = yield* Signer.Sender;
           const pending = yield* sent(holder.address, [pay(bob.address), pay(bob.address)]);
           return {
             signer,
+            sender,
             address: yield* Signer.address,
             capabilities: yield* Signer.capabilities(),
             message: yield* Signer.signMessage("hello"),
             typed: yield* Signer.signTypedData(Fixtures.permit),
-            signed: yield* signer.signTransaction(holder.address, pay(bob.address), {}),
+            signed: yield* sender.signTransaction(holder.address, pay(bob.address), {}),
             pending,
             receipts: yield* receipts(pending),
           };
@@ -131,7 +133,7 @@ anvil("the key of a local signer stays secret", (it) => {
         // found by the estimate, of one call and of several
         revert: submit(holder.address, [probe(contract, fail)]),
         reverts: submit(holder.address, [pay(bob.address, 0n), probe(contract, fail)]),
-        signedRevert: Signer.Signer.use((signer) =>
+        signedRevert: Signer.Sender.use((signer) =>
           signer.signTransaction(holder.address, probe(contract, fail), {}),
         ),
         otherAccount: submit(bob.address, [pay(holder.address)]),
@@ -142,7 +144,7 @@ anvil("the key of a local signer stays secret", (it) => {
           transaction: { maxFeePerGas: 1n, maxPriorityFeePerGas: 2n },
         }),
         typedData: Signer.signTypedData({ ...Fixtures.permit, primaryType: "Missing" }),
-        handle: Signer.Signer.use((signer) =>
+        handle: Signer.Sender.use((signer) =>
           signer.status({
             _tag: "Handle",
             kind: "eip5792",
@@ -188,7 +190,7 @@ describe("the key of a local signer stays secret", () => {
         yield* Scope.close(life, Exit.void);
         const failures: ReadonlyArray<Failing> = [
           submit(holder.address, [pay(bob.address)]),
-          Signer.Signer.use((signer) =>
+          Signer.Sender.use((signer) =>
             signer.signTransaction(holder.address, pay(bob.address), {}),
           ),
         ];
@@ -204,7 +206,9 @@ describe("the key of a local signer stays secret", () => {
   it.effect("when the signer, its layer or the key itself is printed", () =>
     Effect.gen(function* () {
       const signer = yield* Signer.Signer.pipe(Effect.provide(Holder));
-      for (const value of [signer, Holder, secret, Signer.all(Holder), { key: secret }]) {
+      const sender = yield* Signer.Sender.pipe(Effect.provide(Holder));
+      const values = [signer, sender, Holder, secret, Signer.all(Holder), { key: secret }];
+      for (const value of [...values, Signing.privateKey(secret)]) {
         assertNoKey(shown(value));
       }
       assert.strictEqual(JSON.stringify(secret), '"<redacted:deployer>"');

@@ -41,7 +41,7 @@ program runs with a wallet here and with a key in a script.
 To find the providers of the installed wallets, see [`Wallets`](/reference/wallets/).
 
 The examples below send through [`Tx`](/reference/tx/), which asks the
-[`Signer` service](/reference/signer/#the-service) of this wallet.
+[`Sender` service](/reference/signer/#the-services) of this wallet.
 
 ### One call
 
@@ -176,9 +176,9 @@ then fails with `TxUnsupported` `"signing"`.
 
 ## Returns
 
-`Layer<Signer.Signer>`
+`Layer<Signer.Signer | Signer.Sender>`
 
-A layer that provides the [`Signer` service](/reference/signer/#the-service). It needs
+A layer that provides both [services](/reference/signer/#the-services). It needs
 nothing, and building it cannot fail: the wallet is asked nothing until something is signed or
 read.
 

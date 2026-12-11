@@ -170,7 +170,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
 
   /** Plans in a fiber of its own, and lets it reach the wallet. */
   const planning = (
-    signer: Signer.Signer["Service"],
+    signer: Signer.Sender["Service"],
     wallet: ReturnType<typeof Wallet.locked>["provider"],
     batch?: Tx.PlanOptions["batch"],
   ) =>
@@ -179,7 +179,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       const fiber = yield* Tx.plan(calls, batch === undefined ? {} : { batch }).pipe(
         Effect.map(shape),
         Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason)),
-        Effect.provideService(Signer.Signer, signer),
+        Effect.provideService(Signer.Sender, signer),
         onChain(8453),
         Effect.forkChild,
       );
@@ -217,7 +217,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       yield* unlock;
       const next = yield* Tx.plan(calls).pipe(
         Effect.map(shape),
-        Effect.provideService(Signer.Signer, signer),
+        Effect.provideService(Signer.Sender, signer),
         onChain(8453),
       );
       assert.deepStrictEqual(next, together);
@@ -231,7 +231,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       const signer = yield* Wallet.over(provider);
       const plan = Tx.plan(calls).pipe(
         Effect.map(shape),
-        Effect.provideService(Signer.Signer, signer),
+        Effect.provideService(Signer.Sender, signer),
         onChain(8453),
       );
       const both = yield* Effect.forkChild(Effect.all([plan, plan], { concurrency: "unbounded" }));
@@ -274,7 +274,7 @@ describe("Tx.plan over a wallet that looks accounts up by their checksum, as Amb
       const signer = yield* Wallet.over(provider);
       const plan = yield* Tx.plan([approve, transfer]).pipe(
         Effect.map(shape),
-        Effect.provideService(Signer.Signer, signer),
+        Effect.provideService(Signer.Sender, signer),
         onChain(8453),
       );
       assert.deepStrictEqual(plan, [["approve+transfer", true]]);

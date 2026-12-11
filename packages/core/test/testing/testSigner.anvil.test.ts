@@ -43,15 +43,15 @@ const valueOf = (probe: Address.Address) =>
 const submit = (
   from: Address.Address,
   calls: ReadonlyArray<Call.Encoded>,
-  more: Partial<Parameters<Signer.Signer["Service"]["submit"]>[0]> = {},
+  more: Partial<Parameters<Signer.Sender["Service"]["submit"]>[0]> = {},
 ) =>
-  Signer.Signer.use((signer) =>
+  Signer.Sender.use((signer) =>
     signer.submit({ calls, atomic: true, from, chainId: ANVIL, ...more }),
   );
 
 /** What a handle of the signer in context stands at. */
 const status = (handle: Tx.Pending) =>
-  Signer.Signer.use((signer) => signer.status(handle as Tx.Handle));
+  Signer.Sender.use((signer) => signer.status(handle as Tx.Handle));
 
 /** A signer that says it can do nothing special. */
 const Plain = TestSigner.layer();
@@ -73,7 +73,7 @@ anvil("TestSigner: what it is", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const capabilities = (options?: TestSigner.Options) =>
-        Signer.Signer.use((signer) => signer.capabilities(alice, ANVIL)).pipe(
+        Signer.Sender.use((signer) => signer.capabilities(alice, ANVIL)).pipe(
           Effect.provide(TestSigner.layer(options)),
         );
       assert.deepStrictEqual(yield* capabilities(), {
@@ -93,6 +93,7 @@ anvil("TestSigner: what it is", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const signer = yield* Signer.Signer;
+      const sender = yield* Signer.Sender;
       const message = yield* Effect.flip(signer.signMessage(alice, "0x68656c6c6f"));
       assert.strictEqual(message._tag, "SignerError");
       assert.include(message.message, "holds no key");
@@ -100,7 +101,7 @@ anvil("TestSigner: what it is", (it) => {
         signer.signTypedData(alice, { domain: {}, types: {}, primaryType: "Mail", message: {} }),
       );
       assert.strictEqual(typed._tag, "SignerError");
-      const transaction = yield* Effect.flip(signer.signTransaction(alice, call(bob, "0x"), {}));
+      const transaction = yield* Effect.flip(sender.signTransaction(alice, call(bob, "0x"), {}));
       assert.strictEqual(transaction._tag === "TxUnsupported" && transaction.reason, "signing");
     }).pipe(Effect.provide(Plain)),
   );

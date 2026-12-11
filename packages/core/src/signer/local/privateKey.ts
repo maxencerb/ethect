@@ -1,10 +1,11 @@
-import { Effect, Layer, Predicate, Redacted, Result } from "effect";
+import { Effect, type Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { SignerError } from "../errors.ts";
-import { Signer } from "../service.ts";
-import { service } from "./local.ts";
+import { both, type Sender, type Signer } from "../service.ts";
+import { local } from "./local.ts";
 import type { LocalOptions } from "./nonces.ts";
+import type { Signatures } from "./signs.ts";
 
 /** What a value that is no key fails with. Its message is always the same: it quotes nothing. */
 const invalid = () =>
@@ -32,6 +33,28 @@ const withKey = <A>(
   );
 
 /**
+ * The signatures of a key, with the address derived from it. A value that is not a key fails
+ * with `SignerError` `"InvalidKey"`.
+ *
+ * The key the address was derived from signs each digest, and the curve gives the parity with
+ * it: the signature is the account's, so it is not recovered, as an answer from elsewhere is
+ * for `make` and `fromSign`. Recovery costs thrice a signing.
+ */
+export const signatures = (
+  key: Redacted.Redacted<string>,
+): Effect.Effect<Signatures, SignerError> =>
+  Effect.map(
+    Effect.fromResult(
+      withKey(key, (bytes) => Result.flatMap(Secp256k1.publicKey(bytes), Secp256k1.address)),
+    ),
+    (address) => {
+      const signed = (_: unknown, digest: Hash.Hash) =>
+        Effect.fromResult(withKey(key, (bytes) => Secp256k1.sign(digest, bytes)));
+      return { address, transaction: signed, message: signed, typedData: signed };
+    },
+  );
+
+/**
  * A local key. Always a `Redacted`: a plain string does not compile, and the key is never
  * written anywhere. A value that is not a key fails the layer with `SignerError` `"InvalidKey"`.
  * It uses the `Transport` of whoever calls it: one key works on several chains.
@@ -39,21 +62,5 @@ const withKey = <A>(
 export const privateKey = (
   key: Redacted.Redacted<string>,
   options?: LocalOptions,
-): Layer.Layer<Signer, SignerError> =>
-  Layer.effect(Signer)(
-    Effect.fromResult(
-      withKey(key, (bytes) => Result.flatMap(Secp256k1.publicKey(bytes), Secp256k1.address)),
-    ).pipe(
-      Effect.map((address) => {
-        // The key the address was derived from signs the digest, and the curve gives the
-        // parity with it: the signature is the account's, so it is not recovered, as an
-        // answer from elsewhere is for `make` and `fromSign`. Recovery costs thrice a signing.
-        const signed = (_: unknown, digest: Hash.Hash) =>
-          Effect.fromResult(withKey(key, (bytes) => Secp256k1.sign(digest, bytes)));
-        return service(
-          { address, transaction: signed, message: signed, typedData: signed },
-          options,
-        );
-      }),
-    ),
-  );
+): Layer.Layer<Signer | Sender, SignerError> =>
+  both(Effect.map(signatures(key), (signatures) => local(signatures, options)));

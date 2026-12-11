@@ -1,10 +1,10 @@
-import { type Duration, Layer } from "effect";
+import type { Duration, Layer } from "effect";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { Signer } from "../service.ts";
+import { both, type Sender, type Signer } from "../service.ts";
 import { make } from "./make.ts";
 
 /**
- * An EIP-1193 wallet.
+ * An EIP-1193 wallet. It signs and sends.
  *
  * A send is for the chain of the transport in context. `onWrongChain` says what happens when
  * the wallet is on another one: `"switch"` (the default) asks the wallet to change chain
@@ -20,4 +20,4 @@ export const wallet = (
     readonly onWrongChain?: "switch" | "fail";
     readonly capabilitiesRequestTimeout?: Duration.Input;
   },
-): Layer.Layer<Signer> => Layer.effect(Signer)(make(provider, options));
+): Layer.Layer<Signer | Sender> => both(make(provider, options));

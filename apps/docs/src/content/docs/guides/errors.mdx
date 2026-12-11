@@ -69,7 +69,7 @@ const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
     // Every failure has a tag and a message: one line turns the rest into text.
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
   );
-// Effect<string, never, Signer | Transport>: nothing is left to fail
+// Effect<string, never, Sender | Transport>: nothing is left to fail
 ```
 
 A failure you do not handle reaches whoever runs the program: `Effect.runPromise` rejects with

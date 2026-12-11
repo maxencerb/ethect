@@ -24,7 +24,7 @@ const Dapp = Layer.unwrap(
 
 const pay = (to: Address.Address, value: bigint) =>
   Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
+    const signer = yield* Signer.Sender;
     const pending = yield* signer.submit({
       calls: [{ to, data: "0x", value }],
       atomic: false,
@@ -41,7 +41,7 @@ const pay = (to: Address.Address, value: bigint) =>
 
 const together = (calls: ReadonlyArray<Call.Encoded>, id?: string) =>
   Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
+    const signer = yield* Signer.Sender;
     const from = yield* Signer.address;
     const pending = yield* signer.submit({
       calls,
@@ -57,7 +57,7 @@ const together = (calls: ReadonlyArray<Call.Encoded>, id?: string) =>
 
 const sponsored = (call: Call.Encoded, url: string) =>
   Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
+    const signer = yield* Signer.Sender;
     return yield* signer.submit({
       calls: [call],
       atomic: true,

@@ -1,6 +1,8 @@
 /**
  * Signers: what holds accounts and makes them sign. A local key, a wallet, or
- * the wallet an app is connected to, each a `Layer` providing {@link Signer}.
+ * the wallet an app is connected to, each a `Layer` providing {@link Signer},
+ * which signs, and {@link Sender}, which sends. The signers of the `Signing`
+ * module provide `Signer` alone.
  */
 import type { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -23,7 +25,7 @@ export { fromSign } from "./local/fromSign.ts";
 export { privateKey } from "./local/privateKey.ts";
 export { address } from "./local/sender.ts";
 export { signMessage, signTransaction, signTypedData } from "./local/signing.ts";
-export { Signer } from "./service.ts";
+export { Sender, Signer } from "./service.ts";
 export { wallet } from "./wallet/wallet.ts";
 
 /** What a signer can do for an account on a chain. */

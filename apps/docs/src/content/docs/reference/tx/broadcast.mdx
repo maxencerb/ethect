@@ -51,7 +51,7 @@ import { type Signer, type Transport, Tx } from "@ethect/core";
 declare const relay: Tx.Broadcast["send"];
 
 /** `program` sends through the relay, and the rest of the application as before. */
-const privately = <A, E>(program: Effect.Effect<A, E, Signer.Signer | Transport.Transport>) =>
+const privately = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>) =>
   program.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
 ```
 

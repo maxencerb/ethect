@@ -119,7 +119,7 @@ class Deposit extends Command.Service<Deposit>()("vault/Deposit", {
   error: DepositFailure, // signed in the browser: the Schema types the failure, and prints it
 }) {
   static readonly layer = this.toLayer(Effect.gen(function* () {
-    const context = yield* Effect.context<Signer.Signer | Transport.Transport>();
+    const context = yield* Effect.context<Signer.Sender | Transport.Transport>();
     return ({ vault, assets, receiver }) =>
       Tx.send(Vault.at(vault).deposit(assets, receiver)).pipe(Effect.provide(context));
   }));

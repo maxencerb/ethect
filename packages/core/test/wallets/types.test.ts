@@ -189,7 +189,7 @@ describe("types of Connection", () => {
 describe("types of Signer.connected", () => {
   it("is a signer that needs the connection, and cannot fail to be built", () => {
     expectTypeOf(Signer.connected()).toEqualTypeOf<
-      Layer.Layer<Signer.Signer, never, Connection.Connection>
+      Layer.Layer<Signer.Signer | Signer.Sender, never, Connection.Connection>
     >();
     expectTypeOf(Signer.connected).toBeCallableWith({ onWrongChain: "switch" });
     expectTypeOf(Signer.connected).toBeCallableWith({ onWrongChain: "fail" });
@@ -218,7 +218,7 @@ describe("types of Signer.connected", () => {
       );
     expectTypeOf(App).returns.toEqualTypeOf<
       Layer.Layer<
-        Signer.Signer | Connection.Connection | Wallets.Wallets | Transport.Chains,
+        Signer.Signer | Signer.Sender | Connection.Connection | Wallets.Wallets | Transport.Chains,
         never,
         HttpClient.HttpClient
       >

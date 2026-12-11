@@ -55,7 +55,7 @@ const approve = Token.at(USDC).approve(VAULT, 100n);
 const deposit = Vault.at(VAULT).deposit(100n, me);
 const calls = [approve, deposit] as const;
 
-type Env = Signer.Signer | Transport.Transport;
+type Env = Signer.Sender | Transport.Transport;
 type Node = RpcError.RpcError | TransportError.TransportError;
 type Declared = InsufficientAllowance | ExceededMaxDeposit;
 
@@ -175,7 +175,7 @@ expectType<
 export const onItsChain = (pending: Tx.Pending) =>
   Tx.wait(pending).pipe(Transport.on(pending.chainId));
 expectType<
-  Same<Effect.Services<ReturnType<typeof onItsChain>>, Signer.Signer | Transport.Chains>
+  Same<Effect.Services<ReturnType<typeof onItsChain>>, Signer.Sender | Transport.Chains>
 >();
 // a handle: only its signer knows it
 export const byHandle = Tx.wait(handle);

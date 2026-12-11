@@ -17,7 +17,7 @@ import { Erc20, Tx, type Address } from "@ethect/core";
 const both = (token: Address.Address, user: Address.Address) => ({
   // Effect<bigint, …, Transport>: a read asks the node
   balance: Erc20.at(token).balanceOf(user),
-  // Effect<Receipt, …, Signer | Transport>: a send asks the wallet, then the node
+  // Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
   sent: Tx.send(Erc20.at(token).transfer(user, 1n)),
 });
 ```

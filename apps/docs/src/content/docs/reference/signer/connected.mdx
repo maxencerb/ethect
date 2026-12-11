@@ -28,8 +28,8 @@ const App = Signer.connected().pipe( // 4. signs with the connected wallet
 const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
   Effect.gen(function* () {
     yield* Connection.connect(wallet); // the wallet prompts
-    const signer = yield* Signer.Signer;
-    return yield* signer.submit({
+    const sender = yield* Signer.Sender;
+    return yield* sender.submit({
       calls: [{ to, data: "0x", value }],
       atomic: false,
       from: yield* Signer.address, // the active account of the connection
@@ -45,7 +45,7 @@ const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
 The program names no wallet. It needs a `Signer`, and this one goes to the wallet of the
 connection: when the user connects another wallet, the same program signs with that one.
 
-The example uses the [`Signer` service](/reference/signer/#the-service) itself: what
+The example uses the [`Sender` service](/reference/signer/#the-services) itself: what
 [`Tx`](/reference/tx/) asks of a signer. In an app, `App` is given to the runtime, built once.
 
 ### By the state of the connection
@@ -118,9 +118,10 @@ the wallet's new chain. The rest is as for
 
 ## Returns
 
-`Layer<Signer.Signer, never, Connection.Connection>`
+`Layer<Signer.Signer | Signer.Sender, never, Connection.Connection>`
 
-A layer that provides the [`Signer` service](/reference/signer/#the-service). It needs the
+A layer that provides both [services](/reference/signer/#the-services): `Signer.Signer` and
+`Signer.Sender`. It needs the
 [`Connection`](/reference/connection/layer/) it follows, and building it cannot fail.
 
 ## Parameters

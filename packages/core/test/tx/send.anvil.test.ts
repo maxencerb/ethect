@@ -421,7 +421,7 @@ anvil("Tx.send: one signature per call", (it) => {
       const outOfGas = new Tx.Reverted({ reason, call: 0, receipts: [], cause });
       // The signer sends the approval, and fails the deposit as one call of its own that a
       // node spoke of: what send places is the call and the receipts, and the rest is kept.
-      const failing = Effect.updateService(Signer.Signer, (signer) => ({
+      const failing = Effect.updateService(Signer.Sender, (signer) => ({
         ...signer,
         submit: (request) =>
           request.calls[0]?.to === vaultAt

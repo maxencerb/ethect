@@ -18,12 +18,13 @@ const holding = (account: string, chainId: string) =>
 const listeners = (provider: ReturnType<typeof wallet>) =>
   EVENTS.map((event) => provider.listenerCount(event));
 
-describe("the service of a wallet signer, built from a provider", () => {
-  it.effect("is the service Signer.wallet provides", () =>
+describe("the services of a wallet signer, built from a provider", () => {
+  it.effect("are the services Signer.wallet provides", () =>
     Effect.gen(function* () {
       const provider = holding(alice, "0x1");
-      const signer = yield* make(provider);
+      const { signer, sender } = yield* make(provider);
       assert.deepStrictEqual(yield* signer.accounts, [alice]);
+      assert.deepStrictEqual(yield* sender.accounts, [alice]);
       const viaLayer = Signer.accounts.pipe(Effect.provide(Signer.wallet(provider)));
       assert.deepStrictEqual(yield* viaLayer, [alice]);
     }),
@@ -42,17 +43,17 @@ describe("the service of a wallet signer, built from a provider", () => {
       assert.deepStrictEqual(listeners(second), [1, 1]);
 
       // each asks its own wallet
-      assert.deepStrictEqual(yield* one.accounts, [alice]);
-      assert.deepStrictEqual(yield* two.accounts, [bob]);
-      yield* one.submit(submission);
-      const error = yield* Effect.flip(two.submit(submission));
+      assert.deepStrictEqual(yield* one.signer.accounts, [alice]);
+      assert.deepStrictEqual(yield* two.sender.accounts, [bob]);
+      yield* one.sender.submit(submission);
+      const error = yield* Effect.flip(two.sender.submit(submission));
       assert.strictEqual(error._tag === "SignerError" && error.reason, "ChainMismatch");
 
       // the wallet changes: the first signer is closed, and the second is as it was
       yield* Scope.close(firstScope, Exit.void);
       assert.deepStrictEqual(listeners(first), [0, 0]);
       assert.deepStrictEqual(listeners(second), [1, 1]);
-      yield* two.submit({ ...submission, chainId: 10 });
+      yield* two.sender.submit({ ...submission, chainId: 10 });
       yield* Scope.close(secondScope, Exit.void);
       assert.deepStrictEqual(listeners(second), [0, 0]);
     }).pipe(node()),

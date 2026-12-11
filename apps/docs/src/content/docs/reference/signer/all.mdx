@@ -55,21 +55,20 @@ const withWallet = (provider: Eip1193.Provider) =>
       Signer.all(Signer.wallet(provider), Signer.privateKey(key)),
     ),
   );
-// Layer<Signer.Signer, Signer.Error | ConfigError>
+// Layer<Signer.Signer | Signer.Sender, Signer.Error | ConfigError>
 ```
 
 ## Returns
 
-`Layer<Signer.Signer, E, R>`
+`Layer<Signer.Signer | Signer.Sender, E, R>`
 
-A layer that provides one [`Signer`](/reference/signer/#the-service) service over all of
-them. `E` is what building any of the signers can fail with, and `R` what any of them needs.
+A layer that provides both [services](/reference/signer/#the-services) over all of them. `E` is what building any of the signers can fail with, and `R` what any of them needs.
 
 ## Parameters
 
 ### signers
 
-- **Type:** `ReadonlyArray<Layer<Signer.Signer, any, any>>`
+- **Type:** `ReadonlyArray<Layer<Signer.Signer | Signer.Sender, any, any>>`
 
 The signers, in order. The order decides the first account, and who signs for an account two
 of them hold.

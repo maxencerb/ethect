@@ -322,8 +322,8 @@ anvil("reference: the failures of Tx", (it) => {
         "Reverted, after 0 receipts",
       );
       const refusal = yield* outcome([approve]).pipe(
-        Effect.provideService(Signer.Signer, {
-          ...(yield* Signer.Signer),
+        Effect.provideService(Signer.Sender, {
+          ...(yield* Signer.Sender),
           submit: () => Effect.fail(new Signer.Error({ reason: "Disconnected", message: "gone" })),
         }),
       );

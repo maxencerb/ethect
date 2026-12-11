@@ -6,7 +6,7 @@
  * what a signer answered   is on a chain: on a transport of another one → TransportUnknownChain
  * transaction hashes    the node: the receipts first, then the heads of Block.watch for what
  *                       is in no block yet, or not deep enough                  wait/follow.ts
- * a handle              the signer: Signer.status(handle) first, then at every head while it
+ * a handle              the signer: Sender.status(handle) first, then at every head while it
  *                       says it is pending
  *   cannot say          asked again at the next head, the first ask included. At 3 in a row
  *                       → that SignerError. "UnknownBatch", a wallet that does not know it:
@@ -30,7 +30,7 @@ import { chainId as transportChainId } from "../internal/chainId.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
-import { Signer } from "../signer/service.ts";
+import { Sender } from "../signer/service.ts";
 import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
@@ -100,7 +100,7 @@ const heard = (
 /** A handle: its signer says where it stands, then the node gives the receipts. */
 const ofHandle = (handle: Handle, { confirmations, errors = [] }: Options) =>
   Effect.gen(function* () {
-    const signer = yield* Signer;
+    const signer = yield* Sender;
     // What the signer says, or why it could not. A wallet that does not know the batch never
     // will: that one fails the wait at once.
     const answer = Effect.flatMap(Effect.result(signer.status(handle)), (result) =>
@@ -157,7 +157,7 @@ export const settled = (
 ): Effect.Effect<
   ReadonlyArray<Receipt.Receipt>,
   TxReverted<unknown> | TxDropped | SignerError | Transport.Error,
-  Signer | Transport.Transport
+  Sender | Transport.Transport
 > => (pending._tag === "Handle" ? ofHandle(pending, options) : ofHashes(pending, options));
 
 /**
@@ -204,7 +204,7 @@ export const wait: {
     | TransportUnknownChain
     | SignerError
     | Transport.Error,
-    Signer | Transport.Transport
+    Sender | Transport.Transport
   >;
 } = (pending: Hash.Hash | Pending, options: Options = {}): Effect.Effect<any, any, any> =>
   // A signer is needed for a handle alone, which the signatures say.

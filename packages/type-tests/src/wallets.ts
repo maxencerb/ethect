@@ -48,7 +48,7 @@ expectType<
   Same<
     ReturnType<typeof App>,
     Layer.Layer<
-      Signer.Signer | Connection.Connection | Wallets.Wallets | Transport.Chains,
+      Signer.Signer | Signer.Sender | Connection.Connection | Wallets.Wallets | Transport.Chains,
       never,
       HttpClient.HttpClient
     >
@@ -57,7 +57,7 @@ expectType<
 expectType<
   Same<
     ReturnType<typeof Signer.connected>,
-    Layer.Layer<Signer.Signer, never, Connection.Connection>
+    Layer.Layer<Signer.Signer | Signer.Sender, never, Connection.Connection>
   >
 >();
 expectType<

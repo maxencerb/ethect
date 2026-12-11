@@ -41,7 +41,7 @@ describe("types of the testing kit", () => {
   });
 
   it("a test signer is a signer that needs nothing, not even a transport", () => {
-    expectTypeOf(TestSigner.layer()).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(TestSigner.layer()).toEqualTypeOf<Layer.Layer<Signer.Signer | Signer.Sender>>();
     expectTypeOf(TestSigner.layer).toBeCallableWith({
       atomic: "ready",
       unattended: true,

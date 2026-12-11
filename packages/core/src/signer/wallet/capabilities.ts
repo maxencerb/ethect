@@ -23,7 +23,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as WalletCapabilities from "../../rpc/shapes/wallet/WalletCapabilities.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { SignerError } from "../errors.ts";
-import type { Capabilities, Signer } from "../service.ts";
+import type { Capabilities, Sender } from "../service.ts";
 import { failure } from "./failures.ts";
 import { type Link, listen } from "./link.ts";
 
@@ -70,7 +70,7 @@ export const make = (
   provider: Eip1193.Provider,
   wallet: Link,
   patience: Duration.Input,
-): Effect.Effect<Signer["Service"]["capabilities"], never, Scope.Scope> =>
+): Effect.Effect<Sender["Service"]["capabilities"], never, Scope.Scope> =>
   Effect.gen(function* () {
     // The signer's own: an ask outlives whoever is no longer waiting for it.
     const scope = yield* Effect.scope;

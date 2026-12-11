@@ -44,8 +44,8 @@ TestWallet.make({ accounts: [Address.zero], privateKey: "0x01" });
 
 export const signer = TestSigner.layer({ atomic: "supported", unattended: true });
 // a signer that needs nothing, not even a transport: it uses the one of whoever sends
-expectType<Same<typeof signer, Layer.Layer<Signer.Signer>>>();
-expectType<Same<ReturnType<typeof TestSigner.layer>, Layer.Layer<Signer.Signer>>>();
+expectType<Same<typeof signer, Layer.Layer<Signer.Signer | Signer.Sender>>>();
+expectType<Same<ReturnType<typeof TestSigner.layer>, Layer.Layer<Signer.Signer | Signer.Sender>>>();
 expectType<Same<NonNullable<TestSigner.Options["accounts"]>, ReadonlyArray<Address.Address>>>();
 
 // @ts-expect-error a signer runs several calls as one or does not: `"none"` is a wallet's
