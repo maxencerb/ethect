@@ -291,8 +291,39 @@ describe("Hex", () => {
     Effect.gen(function* () {
       assert.strictEqual((yield* Effect.flip(Hex.toBytes("0xzz")))._tag, "InvalidHexError");
       assert.strictEqual((yield* Effect.flip(Hex.toBytes("1234")))._tag, "InvalidHexError");
+      // a digit that is none, wherever it is, short or long, odd or even
+      const long = `0x${"ab".repeat(100)}`;
+      for (const hex of [
+        "0xg",
+        "0x1g",
+        "0x12g4",
+        "0xab\u00e9",
+        `${long}zz`,
+        `${long.slice(0, 100)}z${long.slice(101)}`,
+      ]) {
+        const error = yield* Effect.flip(Hex.toBytes(hex));
+        assert.strictEqual(error.message, `Expected a 0x-prefixed hex string, got ${hex}`);
+      }
     }),
   );
+
+  it.effect("reads short and long hex alike", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual([...(yield* Hex.toBytes("0x"))], []);
+      assert.deepStrictEqual([...(yield* Hex.toBytes("0xA"))], [10]);
+      const bytes = Uint8Array.from({ length: 200 }, (_, index) => (index * 37) % 256);
+      const hex = Hex.fromBytes(bytes);
+      assert.deepStrictEqual(yield* Hex.toBytes(hex), bytes);
+      assert.deepStrictEqual(yield* Hex.toBytes(hex.toUpperCase().replace("0X", "0x")), bytes);
+      assert.deepStrictEqual([...(yield* Hex.toBytes(`0x1${hex.slice(2)}`))], [1, ...bytes]);
+    }),
+  );
+
+  it("joins any number of hex strings", () => {
+    assert.strictEqual(Hex.concat(), "0x");
+    assert.strictEqual(Hex.concat("0x"), "0x");
+    assert.strictEqual(Hex.concat("0x01", "0x", "0xABcd", "0x2"), "0x01ABcd2");
+  });
 
   it.effect("decodes to lowercase, and writes what it is given", () =>
     Effect.gen(function* () {
@@ -353,6 +384,19 @@ describe("Quantity", () => {
 
   it.effect.each(["1", "0xg", 1, null, "-0x1"])("rejects %s", (value) =>
     Effect.flip(decode(value)),
+  );
+
+  it.effect("reads no other text with the checks turned off", () =>
+    Effect.gen(function* () {
+      const unchecked = (value: unknown) =>
+        Schema.decodeUnknownEffect(Quantity.schema)(value, { disableChecks: true });
+      assert.strictEqual(yield* unchecked("0x1b4"), 436n);
+      // what fails is the transformation itself: not decimal text, nor a defect on what is no hex
+      for (const value of ["12", "0X12", "0xzz", "-0x1"]) {
+        const error = yield* Effect.flip(unchecked(value));
+        assert.include(error.message, "Expected a hex quantity");
+      }
+    }),
   );
 
   it.effect("rejects what cannot be a quantity instead of writing it", () =>

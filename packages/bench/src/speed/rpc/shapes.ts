@@ -1,19 +1,22 @@
 /**
  * The result schemas of `@ethect/core` rebuilt here, field for field, from the
  * same helpers (`nullish`, `optional`, `emptyIfAbsent`, `named`, copied from
- * `src/internal/schema.ts`), with two things that can be swapped to measure a
+ * `src/internal/schema.ts`), with things that can be swapped to measure a
  * proposed fix without touching `packages/core/src`:
  *
- * - `primitives`: today's (`Hash.schema`, `Address.wireSchema`, `Quantity.schema`…, imported
- *   from the built package) or `lean` ones (one transformation per value, a table lookup in
- *   place of a regex, no check that cannot fail);
+ * - `primitives`: the package's (`Hash.schema`, `Address.wireSchema`, `Quantity.schema`…,
+ *   imported from the built package: one transformation and one check per value) or `lean`
+ *   ones (one transformation per value that also checks, and no check on the type side). The
+ *   package keeps that check, which validates what is encoded and shapes the values Schema
+ *   generates; `lean` measures what it costs;
  * - `typeFirst`: the `type` field of each transaction struct comes first, so a union member
  *   of the wrong type fails on its first field instead of after the 14 fields every
  *   transaction shares;
- * - `sentinel`: the union is led by a copy of each known member whose `type` is a literal on
- *   the wire (`"0x2"`), which Effect's `Union` indexes: a transaction goes straight to its
- *   member. Today's union follows as the one fallback, for a padded (`"0x02"`) or absent type
- *   and for unknown types, so what decodes and what it decodes to do not change.
+ * - `sentinel`: the union as the package builds it, led by a copy of each known member whose
+ *   `type` is a literal on the wire (`"0x2"`), which Effect's `Union` indexes: a transaction
+ *   goes straight to its member. The six members follow in the same union, for a padded
+ *   (`"0x02"`) or absent type and for unknown types. Without it, the six alone, tried in
+ *   turn, as before the union was indexed.
  *
  * Each variant decodes the fixtures to the same values as the built package
  * (checked by `rpc-decode.bench.ts` before it measures).
@@ -94,7 +97,7 @@ export interface Primitives {
   readonly quantityNumber: Schema.Codec<any, any>;
 }
 
-/** What the built package uses today. */
+/** What the built package uses. */
 export const today: Primitives = {
   hash: Hash.schema,
   hex: Hex.schema,
@@ -198,7 +201,7 @@ export interface Options {
   readonly primitives: Primitives;
   /** `type` as the first field of each transaction struct. */
   readonly typeFirst: boolean;
-  /** Known members first, each with a literal wire `type` the union indexes. */
+  /** Copies of the known members first, each with a literal wire `type` the union indexes. */
   readonly sentinel?: boolean;
 }
 
@@ -291,9 +294,9 @@ export const shapes = ({ primitives: p, typeFirst, sentinel = false }: Options) 
     { authorizationList: Schema.Array(authorization) },
   );
   const unknown = member(unknownTypeSchema, { ...base, r: nullish(p.hex), s: nullish(p.hex) });
-  const fallback = Schema.Union([legacy, eip2930, eip1559, eip4844, eip7702, unknown]);
+  const members = [legacy, eip2930, eip1559, eip4844, eip7702, unknown] as const;
 
-  /** A member as `sentinel` makes it: the same fields, its `type` exactly its wire literal. */
+  /** A copy as `sentinel` makes it: the same fields, its `type` exactly its wire literal. */
   const literal = (wire: string, name: string) =>
     Schema.Literal(wire).pipe(
       Schema.decodeTo(Schema.Literal(name), {
@@ -319,9 +322,9 @@ export const shapes = ({ primitives: p, typeFirst, sentinel = false }: Options) 
           { ...base, to: p.address, ...envelope, ...fees },
           { authorizationList: Schema.Array(authorization) },
         ),
-        fallback,
-      ])
-    : fallback;
+        ...members,
+      ]).annotate({ expected: "object" })
+    : Schema.Union(members);
 
   const header = {
     hash: Schema.NullOr(p.hash),

@@ -223,42 +223,6 @@ const K = 1000;
 
 // ---------------------------------------------------------------- Address
 
-/** ethect's checksum, as it is in `src/primitives/Address.ts`, with the hash read as bytes and the text built from char codes. */
-const proposedChecksum = (() => {
-  const capacity = 8192;
-  const entries = new Map<string, string>();
-  const order: Array<string> = [];
-  let next = 0;
-  const input = new Uint8Array(40);
-  const out = new Uint8Array(42);
-  out[0] = 48; // 0
-  out[1] = 120; // x
-  const latin1 = new TextDecoder("latin1");
-  return (lower: string): string => {
-    const kept = entries.get(lower);
-    if (kept !== undefined) return kept;
-    for (let i = 0; i < 40; i++) input[i] = lower.charCodeAt(i + 2);
-    const hash = keccak_256(input);
-    for (let i = 0; i < 40; i++) {
-      const code = input[i]!;
-      const nibble = i % 2 === 0 ? hash[i >> 1]! >> 4 : hash[i >> 1]! & 0x0f;
-      // a letter a-f is upper-cased when its nibble is 8 or more
-      out[i + 2] = nibble >= 8 && code >= 97 ? code - 32 : code;
-    }
-    const checksummed = latin1.decode(out);
-    if (!entries.has(lower)) {
-      if (order.length < capacity) order.push(lower);
-      else {
-        entries.delete(order[next]!);
-        order[next] = lower;
-        next = (next + 1) % capacity;
-      }
-    }
-    entries.set(lower, checksummed);
-    return checksummed;
-  };
-})();
-
 {
   // more distinct addresses than any of the three caches holds (8,192): every call hashes
   const lower = addresses(20_000) as ReadonlyArray<Address.Address>;
@@ -272,7 +236,6 @@ const proposedChecksum = (() => {
     "Address.checksum, cold cache (20k distinct)",
     {
       ethect: cold(Address.checksum),
-      "ethect (proposed)": cold(proposedChecksum),
       viem: cold((a) => checksumAddress(a)),
       ox: cold((a) => OxAddress.checksum(a)),
     },
@@ -286,7 +249,6 @@ const proposedChecksum = (() => {
     "Address.checksum, warm cache (same address) ×1000",
     {
       ethect: times(K, () => Address.checksum(one)),
-      "ethect (proposed)": times(K, () => proposedChecksum(one)),
       viem: times(K, () => checksumAddress(one)),
       ox: times(K, () => OxAddress.checksum(one)),
     },
