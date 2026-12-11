@@ -1,13 +1,10 @@
-import { Effect, type Layer, type Result } from "effect";
-import * as Message from "../../crypto/Message.ts";
-import * as Transaction from "../../crypto/Transaction.ts";
-import * as TypedData from "../../crypto/TypedData.ts";
+import { Effect, Layer } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import { SignerError } from "../errors.ts";
-import type { Signer } from "../service.ts";
-import { type Account, make } from "./account.ts";
+import type { SignerError } from "../errors.ts";
+import { Signer } from "../service.ts";
+import { recovered, type Signatures, service } from "./local.ts";
 import type { LocalOptions } from "./nonces.ts";
 
 /** What signs a digest for an account: a KMS, an HSM, a key. */
@@ -18,24 +15,17 @@ export interface Digests {
 }
 
 /**
- * The account of what signs digests. Each of its three signatures is one
- * digest, signed: of the transaction as bytes, of the message under EIP-191,
- * of the typed data under EIP-712.
+ * The signatures of what signs digests. Each of the three is the digest the
+ * service hashed, signed: of the transaction as bytes, of the message under
+ * EIP-191, of the typed data under EIP-712. A KMS answers for a key this
+ * library never sees, so the answer has to recover the account.
  */
-export const account = ({ address, sign }: Digests): Account => {
-  const signed = (digest: Result.Result<Hash.Hash, { readonly message: string }>) =>
-    Effect.fromResult(digest).pipe(
-      Effect.mapError((error) => new SignerError({ reason: "Unknown", message: error.message })),
-      Effect.flatMap(sign),
-    );
-  return {
-    address,
-    signTransaction: (transaction) => signed(Transaction.digest(transaction)),
-    signMessage: (message) => signed(Message.digest({ raw: message })),
-    signTypedData: (data) => signed(TypedData.digest(data)),
-  };
+const signatures = ({ address, sign }: Digests): Signatures => {
+  const signed = (_: unknown, digest: Hash.Hash) =>
+    Effect.flatMap(sign(digest), (signature) => recovered(address, signature, digest));
+  return { address, transaction: signed, message: signed, typedData: signed };
 };
 
 /** Anything that signs a digest: a KMS, an HSM. The three signatures are built from it. */
 export const fromSign = (signer: Digests, options?: LocalOptions): Layer.Layer<Signer> =>
-  make(account(signer), options);
+  Layer.succeed(Signer)(service(signatures(signer), options));

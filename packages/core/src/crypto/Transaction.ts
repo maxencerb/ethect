@@ -114,23 +114,35 @@ const ending = (
   return Result.all([quantity("v", v), quantity("r", signature.r), quantity("s", signature.s)]);
 };
 
-const encode = (
-  transaction: Unsigned,
-  signature?: Signature,
-): Result.Result<Uint8Array, TransactionError> =>
-  Result.gen(function* () {
-    const type = yield* typeOf(transaction);
-    const problem = refused(type, transaction);
-    if (problem !== undefined) return yield* invalid(problem);
-    const items = yield* Result.all(layouts[type].map((field) => item(transaction, field)));
-    const end = yield* ending(type, BigInt(transaction.chainId), signature);
-    return Bytes.concat([envelopes[type], Rlp.encode([...items, ...end])]);
-  });
-
 /**
  * The bytes of a transaction. Without a signature they are what is hashed to
- * be signed. With one they are what is broadcast.
+ * be signed. With one they are what is broadcast, and their hash is the one
+ * the transaction is known by.
+ *
+ * Written as plain steps rather than `Result.gen`: a signer runs it twice per
+ * transaction, and it stops at the first field that fails all the same.
  */
+export const encode = (
+  transaction: Unsigned,
+  signature?: Signature,
+): Result.Result<Uint8Array, TransactionError> => {
+  const type = typeOf(transaction);
+  if (Result.isFailure(type)) return Result.fail(type.failure);
+  const problem = refused(type.success, transaction);
+  if (problem !== undefined) return invalid(problem);
+  const items: Array<Rlp.Item> = [];
+  for (const field of layouts[type.success]) {
+    const each = item(transaction, field);
+    if (Result.isFailure(each)) return Result.fail(each.failure);
+    items.push(each.success);
+  }
+  const end = ending(type.success, BigInt(transaction.chainId), signature);
+  if (Result.isFailure(end)) return Result.fail(end.failure);
+  items.push(...end.success);
+  return Result.succeed(Rlp.encode(items, envelopes[type.success]));
+};
+
+/** The bytes of a transaction as hex: see {@link encode}. */
 export const serialize = (
   transaction: Unsigned,
   signature?: Signature,
