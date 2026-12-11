@@ -40,7 +40,8 @@ export const layer = (
 
       // POSTs a body and returns what came back as JSON, with the failure of
       // whatever in it is not a JSON-RPC answer: the HTTP status when it is an
-      // error status, the body itself otherwise.
+      // error status, the body itself otherwise. That failure is made when there
+      // is one, not for every answer.
       const exchange = Effect.fnUntraced(function* (body: string) {
         const [status, text] = yield* HttpClientRequest.post(reveal(url)).pipe(
           HttpClientRequest.bodyText(body, "application/json"),
@@ -57,14 +58,14 @@ export const layer = (
               }),
           ),
         );
-        const unanswered =
+        const unanswered = (): TransportError =>
           status >= 200 && status < 300
             ? JsonRpc.malformed(text)
             : new TransportError({
                 reason: { _tag: "HttpStatus", status, body: text },
                 message: `${named(url)} answered with HTTP status ${status}`,
               });
-        const json = yield* Effect.mapError(JsonRpc.parse(text), () => unanswered);
+        const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
         return { json, unanswered };
       });
 
@@ -73,7 +74,7 @@ export const layer = (
           Effect.flatMap(exchange),
           Effect.flatMap(({ json, unanswered }) => {
             const message = JsonRpc.read(json);
-            return message._tag === "Answer" ? message.outcome : Effect.fail(unanswered);
+            return message._tag === "Answer" ? message.outcome : Effect.fail(unanswered());
           }),
         );
       // Every failure leaves through here: for a secret URL, without it.
@@ -91,7 +92,7 @@ export const layer = (
           const refusal: JsonRpc.Outcome =
             message._tag === "Answer" && Exit.isFailure(message.outcome)
               ? message.outcome
-              : Exit.fail(unanswered);
+              : Exit.fail(unanswered());
           return () => refusal;
         }
         // Answers come back in any order, and a node may leave some out. One
@@ -104,7 +105,7 @@ export const layer = (
             byId.set(String(message.id), Exit.fail(JsonRpc.malformed(element)));
           }
         }
-        return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered);
+        return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
       };
 
       const { window, maxSize = 1000 } = options.batch;

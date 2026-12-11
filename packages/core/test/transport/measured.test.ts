@@ -336,6 +336,48 @@ describe("Transport.measured", () => {
     }),
   );
 
+  it.effect("counts into the registry, and with the attributes, of whoever asks", () =>
+    Effect.gen(function* () {
+      const a = node(7);
+      // one transport, built once: what it keeps for a method serves every program that asks
+      const context = yield* Layer.build(
+        Transport.layer(chain(1).pipe(a.connector, Transport.measured)),
+      );
+      const asked = (registry: Metric.MetricRegistry) =>
+        Eth.blockNumber().pipe(
+          Effect.provide(context),
+          Effect.provideService(Metric.MetricRegistry, registry),
+        );
+      const counts = (registry: Metric.MetricRegistry) =>
+        Metric.snapshot.pipe(
+          Effect.provideService(Metric.MetricRegistry, registry),
+          Effect.map((series) =>
+            series
+              .filter(
+                ({ id, attributes }) =>
+                  id === "ethect_transport_requests" &&
+                  attributes?.["rpc.method"] === "eth_blockNumber",
+              )
+              .map(
+                ({ attributes, state }) =>
+                  `${attributes?.["tenant"] ?? "-"} ${(state as { count: number }).count}`,
+              )
+              .sort(),
+          ),
+        );
+      const one: Metric.MetricRegistry = new Map();
+      const two: Metric.MetricRegistry = new Map();
+      yield* asked(one);
+      yield* asked(two);
+      yield* asked(two);
+      yield* asked(two).pipe(
+        Effect.provideService(Metric.CurrentMetricAttributes, { tenant: "b" }),
+      );
+      assert.deepStrictEqual(yield* counts(one), ["- 1"]);
+      assert.deepStrictEqual(yield* counts(two), ["- 2", "b 1"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("is asked for: a transport alone records none of it", () =>
     Effect.gen(function* () {
       const a = node(7);

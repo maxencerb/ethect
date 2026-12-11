@@ -17,6 +17,26 @@ import { duration, failures, requests } from "./metrics.ts";
 import type { Wrap } from "./Transport.ts";
 import { wrap } from "./wrap.ts";
 
+type Outcome = "ok" | "failure" | "interrupted";
+
+/**
+ * What a request of one method is measured with: its attributes, and `requests` and `duration`
+ * with them for each way it can end. A metric keeps the key of its attributes once it is made:
+ * made once for each method of a transport, the key is not made again for each request.
+ */
+const seriesOf = (about: Readonly<Record<string, string>>) => {
+  const ending = (outcome: Outcome) => ({
+    requests: Metric.withAttributes(requests, { ...about, outcome }),
+    duration: Metric.withAttributes(duration, { ...about, outcome }),
+  });
+  return {
+    about,
+    ok: ending("ok"),
+    failure: ending("failure"),
+    interrupted: ending("interrupted"),
+  };
+};
+
 /**
  * Spans and metrics, as a wrap: `base.pipe(Transport.http(url), Transport.measured)`.
  *
@@ -36,17 +56,22 @@ import { wrap } from "./wrap.ts";
  * the program once.
  */
 export const measured: Wrap = wrap({
-  request: (request, next, { chain, transport }) => {
-    const about = { "rpc.method": request.method, "chain.id": String(chain.id), transport };
+  // The series of each method the transport was asked, by method: the chain and the transport
+  // are the same for all its requests.
+  init: () => Effect.sync(() => new Map<string, ReturnType<typeof seriesOf>>()),
+  request: (request, next, { chain, transport, model: known }) => {
+    let series = known.get(request.method);
+    if (series === undefined) {
+      series = seriesOf({ "rpc.method": request.method, "chain.id": String(chain.id), transport });
+      known.set(request.method, series);
+    }
+    const { about } = series;
     const ended = (started: bigint) => (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
       Effect.flatMap(Clock.currentTimeNanos, (now) => {
-        const counted = (outcome: "ok" | "failure" | "interrupted") =>
+        const counted = (outcome: Outcome) =>
           Effect.andThen(
-            Metric.update(Metric.withAttributes(requests, { ...about, outcome }), 1),
-            Metric.update(
-              Metric.withAttributes(duration, { ...about, outcome }),
-              Duration.nanos(now - started),
-            ),
+            Metric.update(series[outcome].requests, 1),
+            Metric.update(series[outcome].duration, Duration.nanos(now - started)),
           );
         if (Exit.isSuccess(exit)) return counted("ok");
         // A request that was given up did not fail.
