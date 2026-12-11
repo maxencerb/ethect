@@ -13,19 +13,10 @@
  * checksums are kept, so an address written again costs no hash. In ABI data an
  * address is bytes, with no case.
  */
-import {
-  Brand,
-  Data,
-  Effect,
-  Predicate,
-  Result,
-  Schema,
-  SchemaGetter,
-  SchemaTransformation,
-} from "effect";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { Brand, Data, Effect, Result, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import * as Bounded from "../internal/bounded.ts";
-import * as Hash from "./Hash.ts";
-import * as Hex from "./Hex.ts";
+import type * as Hex from "./Hex.ts";
 
 /** A validated, lowercase, `0x`-prefixed 20-byte address. */
 export type Address = Hex.Hex & Brand.Brand<"Address">;
@@ -39,43 +30,60 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
   readonly message: string;
 }> {}
 
-const ADDRESS_REGEXP = /^0x[0-9a-fA-F]{40}$/;
-const LOWER_ADDRESS_REGEXP = /^0x[0-9a-f]{40}$/;
-
 /** The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped first. */
 const checksums = Bounded.make<string, ChecksumAddress>(8192);
+
+// The digits as ASCII, and the checksum as it is written: one buffer of each, filled and read
+// within one call, so that a checksum allocates nothing but its text.
+const digits = new Uint8Array(40);
+const written = new Uint8Array(42);
+const ascii = new TextDecoder();
 
 const toChecksum = (lower: string): ChecksumAddress => {
   const kept = Bounded.get(checksums, lower);
   if (kept !== undefined) return kept;
-  const hash = Hash.keccak256Utf8(lower.slice(2));
-  let out = "0x";
+  written[0] = 48; // 0
+  written[1] = 120; // x
+  for (let i = 0; i < 40; i++) digits[i] = lower.charCodeAt(i + 2);
+  // the hash of the digits as text, read as bytes: digit `i` is checked against its nibble
+  const hash = keccak_256(digits);
   for (let i = 0; i < 40; i++) {
-    const char = lower[i + 2]!;
-    out += parseInt(hash[i + 2]!, 16) >= 8 ? char.toUpperCase() : char;
+    const code = digits[i]!;
+    const nibble = i % 2 === 0 ? hash[i >> 1]! >> 4 : hash[i >> 1]! & 15;
+    // a letter is a capital where its nibble is 8 or more
+    written[i + 2] = nibble >= 8 && code >= 97 ? code - 32 : code;
   }
-  Bounded.set(checksums, lower, out as ChecksumAddress);
-  return out as ChecksumAddress;
+  const checksummed = ascii.decode(written) as ChecksumAddress;
+  Bounded.set(checksums, lower, checksummed);
+  return checksummed;
 };
 
-const isMixedCase = (value: string): boolean => {
-  const body = value.slice(2);
-  return body !== body.toLowerCase() && body !== body.toUpperCase();
-};
+const ADDRESS_REGEXP = /^0x[0-9a-fA-F]{40}$/;
+const LOWER_ADDRESS_REGEXP = /^0x[0-9a-f]{40}$/;
+const UPPER_ADDRESS_REGEXP = /^0x[0-9A-F]{40}$/;
 
-/** Returns an error message, or `undefined` when `value` is a valid address. */
-const validate = (value: unknown): string | undefined => {
+/** Why a value is no address. */
+interface Refused {
+  readonly message: string;
+}
+
+/** `value` in lowercase when it is a valid address, or why it is not one. */
+const read = (value: unknown): string | Refused => {
   // What is no text is named by its type: turning any value into text can throw.
-  if (!Predicate.isString(value)) {
-    return `Expected a 0x-prefixed 20-byte hex address, got a value of type ${typeof value}`;
+  if (typeof value !== "string") {
+    return {
+      message: `Expected a 0x-prefixed 20-byte hex address, got a value of type ${typeof value}`,
+    };
   }
   if (!ADDRESS_REGEXP.test(value)) {
-    return `Expected a 0x-prefixed 20-byte hex address, got ${value}`;
+    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${value}` };
   }
-  if (isMixedCase(value) && toChecksum(value.toLowerCase()) !== value) {
-    return `Invalid EIP-55 checksum for address ${value}`;
+  const lower = value.toLowerCase();
+  // lowercase and capitals carry no checksum; mixed case is one, and has to hold
+  if (lower === value || UPPER_ADDRESS_REGEXP.test(value) || toChecksum(lower) === value) {
+    return lower;
   }
-  return undefined;
+  return { message: `Invalid EIP-55 checksum for address ${value}` };
 };
 
 /**
@@ -84,14 +92,14 @@ const validate = (value: unknown): string | undefined => {
  * not narrow to {@link Address}, which is lowercase only: {@link make} turns
  * what passes into one.
  */
-export const isAddress = (u: unknown): u is Hex.Hex => validate(u) === undefined;
+export const isAddress = (u: unknown): u is Hex.Hex => typeof read(u) === "string";
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
 export const makeResult = (value: string): Result.Result<Address, InvalidAddressError> => {
-  const message = validate(value);
-  return message === undefined
-    ? Result.succeed(value.toLowerCase() as Address)
-    : Result.fail(new InvalidAddressError({ value, message }));
+  const address = read(value);
+  return typeof address === "string"
+    ? Result.succeed(address as Address)
+    : Result.fail(new InvalidAddressError({ value, message: address.message }));
 };
 
 /** Validates an address and normalizes it to its canonical lowercase form. */
@@ -123,9 +131,13 @@ export const equals = (self: Address, that: Address): boolean => self === that;
 /** The zero address. */
 export const zero = "0x0000000000000000000000000000000000000000" as Address;
 
-const isValid = Schema.makeFilter<string>((value) => validate(value) ?? true, {
-  expected: "an address",
-});
+const isValid = Schema.makeFilter<string>(
+  (value) => {
+    const address = read(value);
+    return typeof address === "string" || address.message;
+  },
+  { expected: "an address" },
+);
 
 const AnyCase = Schema.String.check(isValid).pipe(
   // the check has already established what the type says
@@ -150,10 +162,12 @@ export interface wireSchema extends Schema.decodeTo<
  */
 export const wireSchema: wireSchema = Schema.String.pipe(
   Schema.decodeTo(
-    Schema.String.check(
-      Schema.isPattern(LOWER_ADDRESS_REGEXP, { expected: "a 0x-prefixed 20-byte hex address" }),
-    ).pipe(
-      Schema.refine((value): value is Hex.Hex => value.startsWith("0x")),
+    Schema.String.pipe(
+      // one check, after the text is lowercased: what is written has to be lowercase already
+      Schema.refine((value): value is Hex.Hex => LOWER_ADDRESS_REGEXP.test(value), {
+        expected: "a 0x-prefixed 20-byte hex address",
+        arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
+      }),
       Schema.brand("Address"),
     ),
     SchemaTransformation.transform<string, string>({
