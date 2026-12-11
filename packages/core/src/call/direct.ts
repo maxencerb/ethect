@@ -13,7 +13,7 @@ import { noBlock } from "../internal/noBlock.ts";
 import { nullish } from "../internal/schema.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
-import type * as Hex from "../primitives/Hex.ts";
+import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as Method from "../rpc/Method.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
@@ -126,15 +126,16 @@ type Called = Pick<
  * The params of a plain call, written here as the wire wants them: the library built the call,
  * with an `Address` and bytes it encoded, so the twenty fields of `TransactionRequest` and the
  * union of `BlockId` are not run through for it. Addresses go in EIP-55, as their schema writes
- * them. `data` goes as it is, as the schema sends it: bytes of a raw `Call.make` are the
- * program's, and a node refuses what is not hex. `undefined` for what is left to the schemas:
- * gas, a fee, an override, and a block named by an object or by a number below zero, which they
- * refuse.
+ * them. `data` goes as it is, as the schema sends it, once it is checked as the schema checks
+ * it: the bytes of a raw `Call.make` are the program's, and what is not hex is refused before
+ * it is sent. `undefined` for what is left to the schemas: data that is not hex, gas, a fee, an
+ * override, and a block named by an object or by a number below zero, which they refuse.
  */
 const plainParams = (
   { to, data, block, from, gas, stateOverride, blockOverride }: Called,
   fee: Fee,
 ): readonly [object, string] | undefined =>
+  !Hex.isHex(data) ||
   gas !== undefined ||
   stateOverride !== undefined ||
   blockOverride !== undefined ||

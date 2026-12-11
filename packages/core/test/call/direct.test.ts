@@ -126,6 +126,21 @@ describe("Call.direct: a call", () => {
     }),
   );
 
+  it.effect(
+    "leaves raw calldata that is not hex to the schemas, and refuses it before sending",
+    () =>
+      Effect.gen(function* () {
+        const { call, calls } = node({ eth_call: () => "0x" });
+        const failure = yield* Effect.flip(call({ data: "0xzz" as Hex.Hex }));
+        assert.strictEqual(failure._tag, "TransportError");
+        assert.strictEqual(
+          failure._tag === "TransportError" ? failure.reason._tag : undefined,
+          "Unserializable",
+        );
+        assert.deepStrictEqual(calls, []);
+      }),
+  );
+
   it.effect("fails with the revert data, whichever way the node says it reverted", () =>
     Effect.gen(function* () {
       const reverts = Fixtures.fromClients().filter(({ name }) =>
