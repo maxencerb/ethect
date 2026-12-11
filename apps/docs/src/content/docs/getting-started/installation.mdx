@@ -107,8 +107,8 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 
 ### Module paths
 
-A module that exports types also has a path of its own, the entry point it belongs to
-followed by its name: `@ethect/core/Address`, `@ethect/core/rpc/Log`. TypeScript names a type
+Every module also has a path of its own, the entry point it belongs to followed by its name:
+`@ethect/core/Address`, `@ethect/core/rpc/Eth`, `@ethect/core/rpc/Log`. TypeScript names a type
 through that path in a declaration it emits, and you can import the module from it.
 
 ```ts
@@ -122,15 +122,15 @@ nor `Address`.
 
 | Path | Modules |
 | --- | --- |
-| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Call`, `Tx`, `Signer`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
+| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
 | `@ethect/core/ens/<Module>` | `Ens` |
-| `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, `Debug`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
+| `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
 
 - **The examples of these docs import from the five entry points.** A path gives the same
   module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
-- **A namespace of methods alone has no path.** `Eth`, `Net`, `Web3`, `Txpool`, `Wallet`,
-  `Anvil` and `Evm` export no type: `@ethect/core/rpc/Eth` does not resolve.
+- **With esbuild, import by path.** It is how a program bundled with esbuild ships only what
+  it uses: see [Bundle size](#bundle-size).
 - **No other path is exported.** `@ethect/core/Eth` does not resolve, and neither does a
   file of the package.
 
@@ -166,9 +166,14 @@ What goes around a transport is asked for, and a program ships what it names:
 The last two follow what a transport pushes, which a program over HTTP does not ship
 otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
 
-esbuild does not shake them: with esbuild 0.28.2 the same two programs are 403.8 kB and
-575.8 kB minified, bundled from the built package with `--bundle --minify --format=esm
---platform=browser`, since it keeps every definition of the namespaces a program names.
+esbuild does not shake namespace re-exports: it keeps every definition of a namespace a
+program takes from an entry point, `Transport` from `@ethect/core` as `Effect` from `effect`.
+With esbuild 0.28.2, bundled from the built package with `--bundle --minify --format=esm
+--platform=browser`, the same two programs are 403.8 kB and 251.2 kB minified. The modules of
+the package take each module of Effect from its own path, so what is left is what the program
+imports. With every module imported from its [own path](#module-paths), `import * as Eth from
+"@ethect/core/rpc/Eth"` and `import * as Effect from "effect/Effect"`, the ethect program is
+168.0 kB, 57.4 kB gzipped.
 
 ## Next steps
 

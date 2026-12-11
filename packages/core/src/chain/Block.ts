@@ -1,5 +1,17 @@
 /** New blocks, as one stream per transport that everyone who watches shares. */
-import { Context, Duration, Effect, Option, Predicate, Scope, Stream, Tracer } from "effect";
+import {
+  type Cause,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Predicate,
+  Queue,
+  Stream,
+  Tracer,
+} from "effect";
 import { chainOf } from "../internal/chain.ts";
 import * as Pushed from "../internal/pushed.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -132,15 +144,79 @@ const heads = Stream.unwrap(
         Stream.catchTag("Refused", () => asked),
       );
 
-    return Option.match(pushes, { onNone: () => asked, onSome: pushed }).pipe(
-      // one block at a time, so that the one kept for a new watcher is the latest alone
-      Stream.rechunk(1),
-    );
+    return Option.match(pushes, { onNone: () => asked, onSome: pushed });
   }),
 );
 
-/** The stream of each transport: made by its first watcher, and gone with the transport. */
-const shared = new WeakMap<Transport["Service"], Stream.Stream<Head, Error>>();
+/** Where a watcher is given the blocks: its own queue, as long as it wants them. */
+type Watcher = Queue.Queue<Head, Error | Cause.Done>;
+
+/** One run of the stream of a transport: from its first watcher to its last. */
+interface Run {
+  readonly watchers: Set<Watcher>;
+  /** The last block it gave: the first one a watcher who joins is given. */
+  latest: Head | undefined;
+  fiber: Fiber.Fiber<void, Error> | undefined;
+}
+
+/** The run of each transport, while one watches. Gone with the transport. */
+const runs = new WeakMap<Transport["Service"], { current: Run | undefined }>();
+
+/**
+ * Joins the run of the moment, or starts one. A run is the one stream of a transport, run once
+ * and given to every watcher's queue: it is not the fan-out of `Stream.share`, which brings a
+ * `PubSub` into every program that waits for a transaction.
+ */
+const join = (
+  hub: { current: Run | undefined },
+  watcher: Watcher,
+  heads: Stream.Stream<Head, Error>,
+): Effect.Effect<Run> =>
+  Effect.suspend(() => {
+    const running = hub.current;
+    if (running !== undefined) {
+      if (running.latest !== undefined) Queue.offerUnsafe(watcher, running.latest);
+      running.watchers.add(watcher);
+      return Effect.succeed(running);
+    }
+    const run: Run = { watchers: new Set([watcher]), latest: undefined, fiber: undefined };
+    hub.current = run;
+    return heads.pipe(
+      Stream.runForEachArray((given) =>
+        Effect.sync(() => {
+          run.latest = given.at(-1);
+          for (const each of run.watchers) Queue.offerAllUnsafe(each, given);
+        }),
+      ),
+      // A run that fails ends with the watchers it has: the next one starts another, and does
+      // not inherit the failure.
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (hub.current === run) hub.current = undefined;
+          for (const each of run.watchers) {
+            if (Exit.isSuccess(exit)) Queue.endUnsafe(each);
+            else Queue.failCauseUnsafe(each, exit.cause);
+          }
+        }),
+      ),
+      // It is no watcher's own, and runs with what the one that starts it has: its interval,
+      // its clock, its tracer.
+      Effect.forkDetach,
+      Effect.map((fiber) => {
+        run.fiber = fiber;
+        return run;
+      }),
+    );
+  });
+
+/** Leaves a run. The last watcher to leave stops it: its requests, or its subscription. */
+const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
+  Effect.suspend(() => {
+    run.watchers.delete(watcher);
+    if (run.watchers.size > 0 || hub.current !== run) return Effect.void;
+    hub.current = undefined;
+    return run.fiber === undefined ? Effect.void : Fiber.interrupt(run.fiber);
+  });
 
 /**
  * The latest block at once, then every new one: pushed when the transport can, polled
@@ -162,22 +238,16 @@ const shared = new WeakMap<Transport["Service"], Stream.Stream<Head, Error>>();
 export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
   Effect.gen(function* () {
     const transport = yield* Transport;
-    const known = shared.get(transport);
-    if (known !== undefined) return known;
-    const made = yield* heads.pipe(
+    const hub = runs.get(transport) ?? { current: undefined };
+    runs.set(transport, hub);
+    const given = heads.pipe(
       Stream.provideService(Transport, transport),
       // Whoever starts it is inside a span that ends long before the stream does: its
       // requests are spans with no parent, and not the children of a watcher that left.
       inContext<never, never>(Context.omit(Tracer.ParentSpan)),
-      Stream.share({ capacity: "unbounded", replay: 1 }),
-      // It is no watcher's own. It keeps nothing of the one that makes it but a scope that
-      // holds nothing while nobody watches, and runs with what the one that starts it has:
-      // its interval, its clock, its tracer.
-      Effect.updateContext<never, Scope.Scope>(() => Context.make(Scope.Scope, Scope.makeUnsafe())),
     );
-    // Two who are first at the same time each made one: the first to get here is everyone's.
-    const stream = shared.get(transport) ?? made;
-    shared.set(transport, stream);
-    return stream;
+    return Stream.callback<Head, Error>((watcher) =>
+      Effect.acquireRelease(join(hub, watcher, given), (run) => leave(hub, run, watcher)),
+    );
   }),
 );

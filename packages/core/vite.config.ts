@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { defineConfig } from "vite-plus";
 
 type Node = { readonly type: string; readonly start: number; readonly end: number } & Record<
@@ -72,6 +73,127 @@ export const pureDefinitions = {
   },
 };
 
+/** Where a name of the `effect` barrel comes from: its module, and the name it has there. */
+interface FromEffect {
+  readonly module: string;
+  readonly name: string;
+  /** A namespace, `export * as Schema`, or one export of a module, such as `pipe`. */
+  readonly namespace: boolean;
+}
+
+/** The names of the barrel, and the modules they come from. */
+interface Barrel {
+  readonly names: ReadonlyMap<string, FromEffect>;
+  readonly modules: ReadonlySet<string>;
+}
+
+let barrel: Barrel | undefined;
+
+/**
+ * Read from the barrel itself: `Schema` is `effect/Schema`, and `pipe`, with the few other
+ * functions it re-exports, is an export of `effect/Function`. A name the barrel gains or moves
+ * is followed, and one it does not have fails the build.
+ */
+const effectBarrel = (): Barrel => {
+  if (barrel !== undefined) return barrel;
+  const source = readFileSync(createRequire(import.meta.url).resolve("effect"), "utf8");
+  const found = new Map<string, FromEffect>();
+  for (const [, name, file] of source.matchAll(/export \* as (\w+) from "\.\/([\w/]+)\.js";/g))
+    found.set(name!, { module: `effect/${file}`, name: name!, namespace: true });
+  for (const [, list, file] of source.matchAll(/export \{([^}]*)\} from "\.\/([\w/]+)\.js";/g))
+    for (const each of list!
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+      .split(",")
+      .map((part) => part.trim())) {
+      if (each === "") continue;
+      const [name, exported = name] = each.split(/\s+as\s+/) as [string, string?];
+      found.set(exported, { module: `effect/${file}`, name, namespace: false });
+    }
+  barrel = { names: found, modules: new Set([...found.values()].map((from) => from.module)) };
+  return barrel;
+};
+
+const nameOf = (node: Node): string => (node["name"] ?? node["value"]) as string;
+
+/** The Effect module a line of the output imports, when it is one the barrel re-exports. */
+const effectImported = (line: string): string | undefined => {
+  const module = /^import (?:.* from )?"(effect\/[\w/]+)";$/.exec(line)?.[1];
+  return module !== undefined && effectBarrel().modules.has(module) ? module : undefined;
+};
+
+/**
+ * Imports Effect module by module: `import { Effect, pipe, type Scope } from "effect"` of the
+ * source is built as `import * as Effect from "effect/Effect"`, `import { pipe } from
+ * "effect/Function"` and `import type * as Scope from "effect/Scope"`.
+ *
+ * esbuild makes an object of a namespace a program takes from a barrel, with every export of
+ * its module in it, and keeps them all: from the barrel, an esbuild program ships most of
+ * Effect, a keccak256 326 kB. From its own path, a namespace keeps the members a program reads.
+ * Node also loads only the modules a path needs, not the 256 of the barrel. rolldown gives the
+ * same bytes either way. The source keeps the barrel, as Effect's docs write it: the build does
+ * the rest, for every module, a new one too.
+ */
+export const effectByModule = {
+  name: "effect-by-module",
+  transform(
+    this: { parse(code: string, options: { lang: "ts" }): unknown },
+    code: string,
+    id: string,
+  ) {
+    // A declaration keeps the barrel: it holds types alone, which neither bundle nor load.
+    if (!id.includes("/src/") || /\.d\.[cm]?ts$/.test(id) || !code.includes(`"effect"`))
+      return null;
+    const statements = (this.parse(code, { lang: "ts" }) as Node)["body"] as Array<Node>;
+    const replaced: Array<{ readonly node: Node; readonly text: string }> = [];
+    for (const statement of statements) {
+      const source = statement["source"];
+      if (!isNode(source) || source["value"] !== "effect") continue;
+      // Only names can be taken apart: a namespace of the barrel, or a re-export, is all of it.
+      if (statement.type !== "ImportDeclaration")
+        throw new Error(`${id}: re-exports from "effect": import the module instead`);
+      const types = statement["importKind"] === "type";
+      const imports = (statement["specifiers"] as Array<Node>).map((specifier) => {
+        if (specifier.type !== "ImportSpecifier")
+          throw new Error(`${id}: imports "effect" whole: import names, or a module`);
+        const name = nameOf(specifier["imported"] as Node);
+        const local = nameOf(specifier["local"] as Node);
+        const from = effectBarrel().names.get(name);
+        if (from === undefined) throw new Error(`${id}: "effect" exports no ${name}`);
+        const keyword = types || specifier["importKind"] === "type" ? "import type" : "import";
+        if (from.namespace) return `${keyword} * as ${local} from "${from.module}";`;
+        const named = from.name === local ? local : `${from.name} as ${local}`;
+        return `${keyword} { ${named} } from "${from.module}";`;
+      });
+      replaced.push({ node: statement, text: imports.join(" ") });
+    }
+    // From the end, so that each position is still the one the parse gave.
+    return replaced
+      .reverse()
+      .reduce(
+        (output, { node, text }) =>
+          `${output.slice(0, node.start)}${text}${output.slice(node.end)}`,
+        code,
+      );
+  },
+  // Built, a module whose names are all left unused, imported for its types, stays as
+  // `import "effect/Brand"`: a dependency is taken to have effects. Effect's modules have none,
+  // its package says, so the line goes. The others are put in the order of their modules: the
+  // build finds them in parallel, in an order that changes from one build to the next.
+  renderChunk(code: string, chunk: { readonly fileName: string }) {
+    if (chunk.fileName.endsWith(".d.mts")) return null;
+    const lines = code.split("\n");
+    const first = lines.findIndex((line) => effectImported(line) !== undefined);
+    if (first === -1) return null;
+    const imports = lines
+      .filter((line) => effectImported(line) !== undefined && line.includes(" from "))
+      .map((line) => ({ line, key: `${effectImported(line)} ${line}` }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map(({ line }) => line);
+    const others = lines.filter((line) => effectImported(line) === undefined);
+    return [...others.slice(0, first), ...imports, ...others.slice(first)].join("\n");
+  },
+};
+
 /** The modules that only gather others under a name: the five entry points, and `Eth` with its `subscribe`. */
 const gathering = ["index", "chains", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
 
@@ -112,7 +234,7 @@ export default defineConfig({
     entry: ["src/**/*.ts", ...gathering.map((module) => `!src/${module}.ts`)],
     unbundle: true,
     dts: { generator: "tsgo" },
-    plugins: [pureDefinitions, namespaces],
+    plugins: [effectByModule, pureDefinitions, namespaces],
   },
   test: {
     // The integration tests reach a real node: they have a command of their own.

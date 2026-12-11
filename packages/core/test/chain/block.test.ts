@@ -387,6 +387,39 @@ describe("Block.watch, over a transport that cannot push", () => {
     }),
   );
 
+  it.effect("fails every watcher with the transport's failure, and the next one starts again", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const down = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The node is down",
+      });
+      let up = true;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => (up ? node.transport.request(method, params) : Effect.fail(down))),
+      });
+      yield* Effect.gen(function* () {
+        const [first, second] = yield* Effect.all([watching, watching]);
+        yield* until(() => first.heads.length === 1 && second.heads.length === 1);
+        up = false;
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Effect.flip(Fiber.join(first.fiber)), down);
+        assert.strictEqual(yield* Effect.flip(Fiber.join(second.fiber)), down);
+        up = true;
+        node.mine();
+        assert.deepStrictEqual(yield* Stream.runHead(Block.watch), Option.some(node.at(5)));
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.succeed(Transport.Transport)(transport),
+            Layer.succeed(Block.Interval)("1 second"),
+          ),
+        ),
+      );
+    }),
+  );
+
   it.effect("is each transport's own", () =>
     Effect.gen(function* () {
       const mainnet = MockChain.make({ length: 5 });

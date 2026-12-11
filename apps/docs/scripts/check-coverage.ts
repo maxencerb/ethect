@@ -41,10 +41,9 @@
  * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) is named
  *   the same way. Only the entry points of {@link ENTRIES_OF_VALUES} may export one: anywhere
  *   else a value belongs to a module;
- * - a module has a path of its own when it exports types, and only then. The path is the one
- *   of its entry point followed by its name, and it opens the file of the module. It has no
- *   place of its own on the site: the pages of the module cover it. A path that opens anything
- *   else fails, a file under `internal` first of all;
+ * - every module has a path of its own: the one of its entry point followed by its name, and it
+ *   opens the file of the module. It has no place of its own on the site: the pages of the
+ *   module cover it. A path that opens anything else fails, a file under `internal` first of all;
  * - no page names an import path the package does not export (`@ethect/core/Eth`);
  * - every page under src/content/docs is in the sidebar, and none is a placeholder.
  *
@@ -234,16 +233,8 @@ const typesOfEntry = new Map<string, string[]>();
 /** The values an entry point exports on its own, by entry point: the chains of `./chains`. */
 const valuesOfEntry = new Map<string, string[]>();
 
-/** Whether a module exports a type, itself or in a namespace it holds. */
-const exportsTypes = (module: ts.Symbol): boolean =>
-  checker.getExportsOfModule(module).some((member) => {
-    const target = resolved(member);
-    if (target.flags & ts.SymbolFlags.Type) return true;
-    return (target.flags & ts.SymbolFlags.Module) !== 0 && exportsTypes(target);
-  });
-
-/** The path each module would have, with the file it is built to and whether it exports types. */
-const pathOfModule = new Map<string, { name: string; file: string; types: boolean }>();
+/** The path each module has, with the file it is built to. */
+const pathOfModule = new Map<string, { name: string; file: string }>();
 
 /** The modules an entry point exports, each with the names it exports. */
 function modulesOf(entry: Entry): Map<string, string[]> {
@@ -273,7 +264,6 @@ function modulesOf(entry: Entry): Map<string, string[]> {
     pathOfModule.set(`${entry.subpath === "." ? "." : entry.subpath}/${exported.name}`, {
       name: exported.name,
       file: `./${relative(coreRoot, declarations).replace(/\.d\.mts$/, ".mjs")}`,
-      types: exportsTypes(target),
     });
     modules.set(
       exported.name,
@@ -494,16 +484,15 @@ for (const entry of entries) {
 // --- the paths of single modules -------------------------------------------
 
 // A program that emits declarations names a type through a module that exports it, and
-// TypeScript finds no module behind `export * as`: the module needs a path of its own.
-for (const [subpath, { name, file, types }] of pathOfModule) {
+// TypeScript finds no module behind `export * as`. And esbuild keeps every export of a
+// namespace taken from an entry point, where from its own path it keeps what a program reads.
+// So every module has a path of its own.
+for (const [subpath, { name, file }] of pathOfModule) {
   const declared = modulePaths.get(subpath);
-  if (types && declared !== file) {
+  if (declared !== file) {
     fail(
-      `package.json: ${name} exports types, so \`exports\` needs "${subpath}": "${file}" (it has ${declared === undefined ? "no such path" : `"${declared}"`})`,
+      `package.json: \`exports\` needs "${subpath}": "${file}" for ${name} (it has ${declared === undefined ? "no such path" : `"${declared}"`})`,
     );
-  }
-  if (!types && declared !== undefined) {
-    fail(`package.json: "${subpath}" is the path of a module that exports no type: it needs none`);
   }
 }
 for (const [subpath, file] of modulePaths) {

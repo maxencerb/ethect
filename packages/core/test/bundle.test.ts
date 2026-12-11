@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { build } from "vite-plus";
-import { pureDefinitions } from "../vite.config.ts";
+import { effectByModule, pureDefinitions } from "../vite.config.ts";
 
 /** An entry point of the package, as a program imports it. */
 const entry = (name: string) =>
@@ -27,6 +27,7 @@ const bundled = async (
     configFile: false,
     logLevel: "silent",
     plugins: [
+      effectByModule,
       pureDefinitions,
       {
         name: "program",
@@ -123,6 +124,23 @@ describe("bundle", { timeout: 60_000 }, () => {
       encoded: { _tag: "ProbeError", reason: "Lost", message: "The socket closed" },
       decoded: true,
     });
+  });
+
+  it("the build takes each Effect module from its own path, and none for types alone", async () => {
+    // esbuild keeps every export of a namespace taken from the `effect` barrel
+    const modules = {
+      probe: `import { Array as Arr, Effect, Option, pipe, type Scope } from "effect";
+        export const first = (scope: Scope.Scope) => pipe(Arr.head([scope]), Effect.fromOption);
+        export const none: Option.Option<never> = undefined as never;`,
+    };
+    const code = await bundled(`import { first } from "probe"; console.log(first);`, { modules });
+    assert.include(code, `import * as Arr from "effect/Array";`);
+    assert.include(code, `import * as Effect from "effect/Effect";`);
+    assert.include(code, `import { pipe } from "effect/Function";`);
+    // a type, and a namespace read for its types only, are not imported
+    assert.notInclude(code, "effect/Scope");
+    assert.notInclude(code, "effect/Option");
+    assert.notInclude(code, `from "effect";`);
   });
 
   it("a program ships the standard contracts it imports, and no other", async () => {
