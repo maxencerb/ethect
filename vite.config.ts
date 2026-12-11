@@ -28,7 +28,8 @@ export default defineConfig({
     // The docs app is an Astro site: `astro check` types it (`vp run @ethect/docs#typecheck`).
     // The fixtures of `packages/type-tests` use the built package, which does not exist before
     // a build: `vp run typecheck:checkers` checks them, under every type checker.
-    ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**"],
+    // The bench reads the built package too: `vp run @ethect/bench#typecheck` types it after a build.
+    ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**", "packages/bench/**"],
   },
   run: {
     cache: true,
