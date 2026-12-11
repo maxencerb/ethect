@@ -34,6 +34,8 @@ export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp 
 export interface Read<out A = unknown, out E = never> {
   readonly to: Address.Address;
   readonly data: Fn.Data<A, E, "view" | "pure">;
+  /** A read sends no ether. */
+  readonly value?: undefined;
 }
 
 /** Raw bytes at an address, read as bytes. Without `to`, the bytes run as the code of a deployment. */
@@ -49,11 +51,15 @@ export interface Raw {
  *
  * ```text
  * { to, data: Weth.deposit(), value }      a payable function: value allowed
- * { to, data: Erc20.transfer(to, n) }      any other function: no value
+ * { to, data: Erc20.transfer(to, n) }      any function: no value
  * { to, data: "0x…", value }               raw bytes
  * { to, value }                            ether alone
  * { data: bytecode }                       no `to`: a deployment
  * ```
+ *
+ * The data of a function whose mutability is not known, one of a JSON ABI read at run time,
+ * goes without a value, as that of a name several functions share when one of them is not
+ * payable.
  */
 export type Call<A = unknown, E = never> =
   | {
@@ -64,7 +70,7 @@ export type Call<A = unknown, E = never> =
     }
   | {
       readonly to: Address.Address;
-      readonly data: Fn.Data<A, E, "pure" | "view" | "nonpayable">;
+      readonly data: Fn.Data<A, E>;
       readonly value?: undefined;
     }
   | {

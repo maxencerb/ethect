@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Schedule } from "effect";
-import { Abi, type Address, Erc721, Signer, Tx } from "../../src/index.ts";
+import { Abi, type Address, Call, Contract, Erc721, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { Nft as NftFixture } from "../contract/definitions.ts";
@@ -16,19 +16,19 @@ import { quickly, sendNow } from "../tx/kit.ts";
 // --- the page ---------------------------------------------------------------------------------
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 // In a read, the error of the contract is the failure itself.
 const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft.at(nft)
-    .ownerOf(tokenId)
-    .pipe(Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)));
+  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
+    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
+  );
 
 // In a send, the failure is `TxReverted`, and the error of the contract is its `reason`.
 const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    const receipt = yield* Tx.send(Nft.at(nft).transferFrom(me, to, tokenId));
+    const receipt = yield* Tx.send({ to: nft, data: Nft.transferFrom(me, to, tokenId) });
     return `Sent in block ${receipt.blockNumber}`;
   }).pipe(
     Effect.catchReason("TxReverted", "ERC721NonexistentToken", (reason) =>
@@ -62,8 +62,8 @@ const patient = (nft: Address.Address, tokenId: bigint) =>
 const minted = Effect.gen(function* () {
   const [alice, bob] = (yield* Eth.accounts()) as [Address.Address, Address.Address];
   const nft = yield* deploy(NftCode);
-  yield* sendNow(alice, NftFixture.at(nft).mint(alice, 1n));
-  yield* sendNow(alice, NftFixture.at(nft).mint(bob, 2n));
+  yield* sendNow(alice, { to: nft, data: NftFixture.mint(alice, 1n) });
+  yield* sendNow(alice, { to: nft, data: NftFixture.mint(bob, 2n) });
   return { alice, bob, nft };
 });
 

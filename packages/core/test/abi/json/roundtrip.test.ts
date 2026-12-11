@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { type Abi as ViemAbi, parseAbi } from "viem";
 import { Abi } from "../../../src/index.ts";
 import { formatAbi, jsonAbis, signatureAbis } from "./abis.ts";
-import { shapeOf } from "./shape.ts";
+import { functionAt, shapeOf } from "./shape.ts";
 
 // A list of signatures and the JSON ABI viem parses it into declare the same contract: the two
 // functions build equal definitions, each as a definer builds it by hand.
@@ -36,7 +36,7 @@ describe("Abi.parse and Abi.fromJson build equal definitions", () => {
     const parsed = Abi.parse(signatures as Array<string>);
     assert.deepStrictEqual(shapeOf(parsed), shapeOf(Abi.fromJson(parseAbi(signatures) as ViemAbi)));
     assert.strictEqual(
-      parsed.fn["fill"]?.signature,
+      functionAt(parsed, "fill").signature,
       "fill((address,uint256[2],(uint8,bytes)[]),(uint256,bool)[])",
     );
   });

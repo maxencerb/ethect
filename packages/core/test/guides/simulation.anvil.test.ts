@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, type Address, Call, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
+import { Abi, type Address, Call, Contract, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -12,7 +12,8 @@ import { CAP, quickly, setup } from "../tx/kit.ts";
 // The vault gives one share per asset, and takes `CAP` at most.
 
 // `vault.ts`. ERC-4626 declares no error. This adds the one the vault reverts with.
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -22,7 +23,11 @@ const depositCalls = (
   vault: Address.Address,
   user: Address.Address,
   amount: bigint,
-) => [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, user)] as const;
+) =>
+  [
+    { to: usdc, data: Erc20.approve(vault, amount) },
+    { to: vault, data: Vault.deposit(amount, user) },
+  ] as const;
 
 /** The shares a deposit would give, approval included. Nothing is signed, nothing is sent. */
 const preview = (
@@ -83,15 +88,14 @@ const send = (
     });
   });
 
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 
 anvil("guides/simulation", (it) => {
   it.effect("the shares a deposit would give, before any signature: nothing is written", () =>
     Effect.gen(function* () {
-      const { alice, token, vaultAt } = yield* setup;
-      const usdc = token.name().to!;
+      const { alice, token: usdc, vault } = yield* setup;
       const requests = Counting.make();
-      const previewed = yield* preview(usdc, vaultAt, alice, 40n).pipe(requests.provide);
+      const previewed = yield* preview(usdc, vault, alice, 40n).pipe(requests.provide);
       assert.deepStrictEqual(previewed, { approved: true, shares: 40n });
       // the sender's code beside the calls, sent together, and no signer in context
       assert.deepStrictEqual(
@@ -99,22 +103,18 @@ anvil("guides/simulation", (it) => {
         ["eth_getCode", "eth_call"],
       );
       // the chain is as it was: the approval was never there
-      assert.strictEqual(yield* token.allowance(alice, vaultAt), 0n);
+      assert.strictEqual(yield* Call.read({ to: usdc, data: Erc20.allowance(alice, vault) }), 0n);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 3);
     }),
   );
 
   it.effect("what to show: the shares, the vault's own error, or a plain revert", () =>
     Effect.gen(function* () {
-      const { alice, bob, token, vaultAt } = yield* setup;
-      const usdc = token.name().to!;
-      assert.strictEqual(yield* quote(usdc, vaultAt, alice, 40n), "You get 40 shares");
-      assert.strictEqual(
-        yield* quote(usdc, vaultAt, alice, CAP + 1n),
-        `The vault takes ${CAP} more`,
-      );
+      const { alice, bob, token: usdc, vault } = yield* setup;
+      assert.strictEqual(yield* quote(usdc, vault, alice, 40n), "You get 40 shares");
+      assert.strictEqual(yield* quote(usdc, vault, alice, CAP + 1n), `The vault takes ${CAP} more`);
       // bob holds no token: the token's error is none the calls declare
-      const text = yield* quote(usdc, vaultAt, bob, 40n);
+      const text = yield* quote(usdc, vault, bob, 40n);
       assert.match(text, /^Call 1 would revert: /);
     }),
   );
@@ -123,10 +123,9 @@ anvil("guides/simulation", (it) => {
     "the two methods: the same results, and a gas limit per call with simulateV1 only",
     () =>
       Effect.gen(function* () {
-        const { alice, token, vaultAt } = yield* setup;
-        const usdc = token.name().to!;
+        const { alice, token: usdc, vault } = yield* setup;
         const requests = Counting.make();
-        const both = depositCalls(usdc, vaultAt, alice, 40n);
+        const both = depositCalls(usdc, vault, alice, 40n);
         const override = yield* Tx.simulate(both, { from: alice, method: "override" });
         const simulateV1 = yield* Tx.simulate(both, { from: alice, method: "simulateV1" }).pipe(
           requests.provide,
@@ -139,7 +138,7 @@ anvil("guides/simulation", (it) => {
           requests.requests.map((request) => request.method),
           ["eth_simulateV1"],
         );
-        assert.deepStrictEqual(yield* limits(usdc, vaultAt, alice, 40n), simulateV1.gas);
+        assert.deepStrictEqual(yield* limits(usdc, vault, alice, 40n), simulateV1.gas);
       }),
   );
 
@@ -147,7 +146,10 @@ anvil("guides/simulation", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* setup;
       const balance = yield* Eth.getBalance(alice, "latest");
-      const tooMuch = [Call.make({ to: bob, value: 1n }), Call.make({ to: bob, value: balance })];
+      const tooMuch = [
+        { to: bob, value: 1n },
+        { to: bob, value: balance },
+      ];
       const override = yield* Effect.flip(
         Tx.simulate(tooMuch, { from: alice, method: "override" }),
       );
@@ -168,11 +170,10 @@ anvil("guides/simulation", (it) => {
 
   it.effect("then send: the deposit gives the shares the simulation said, with its gas", () =>
     Effect.gen(function* () {
-      const { alice, token, vaultAt } = yield* setup;
-      const usdc = token.name().to!;
-      const { shares } = yield* preview(usdc, vaultAt, alice, 40n);
-      const gas = yield* limits(usdc, vaultAt, alice, 40n);
-      const receipts = yield* send(usdc, vaultAt, alice, 40n);
+      const { alice, token: usdc, vault } = yield* setup;
+      const { shares } = yield* preview(usdc, vault, alice, 40n);
+      const gas = yield* limits(usdc, vault, alice, 40n);
+      const receipts = yield* send(usdc, vault, alice, 40n);
       const [deposited] = Ev.decode(Deposit, receipts[1]!.logs);
       assert.strictEqual(deposited?.shares, shares);
       const sent = yield* Effect.forEach(receipts, (receipt) =>

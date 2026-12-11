@@ -14,7 +14,7 @@ import { eventually, sendNow } from "../tx/kit.ts";
 // first block differ: the vault is the fixture one, deployed on the anvil of the test.
 
 // The event of the standard, built in, and what one deposit is once decoded.
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 type Deposit = Ev.Of<typeof Deposit>;
 
 /** The store of the page: in memory, with a cursor. */
@@ -77,16 +77,17 @@ const quickly = Effect.provideService(Block.Interval, "20 millis");
 /** A vault on the test's anvil, and a way to deposit in it, one block per deposit. */
 const setup = Effect.gen(function* () {
   const [alice] = yield* Eth.accounts();
-  const token = Token.at(yield* deploy(TokenCode));
-  const vault = yield* deploy(VaultCode, token.name().to!, 10n ** 18n);
-  yield* sendNow(alice!, token.mint(alice!, 10n ** 18n));
-  yield* sendNow(alice!, token.approve(vault, 10n ** 18n));
+  const token = yield* deploy(TokenCode);
+  const vault = yield* deploy(VaultCode, token, 10n ** 18n);
+  yield* sendNow(alice!, { to: token, data: Token.mint(alice!, 10n ** 18n) });
+  yield* sendNow(alice!, { to: token, data: Token.approve(vault, 10n ** 18n) });
   const first = (yield* Eth.blockNumber()) + 1n;
   return {
     vault,
     /** The first block a deposit can be in. */
     first,
-    deposit: (assets: bigint) => sendNow(alice!, Vault.at(vault).deposit(assets, alice!)),
+    deposit: (assets: bigint) =>
+      sendNow(alice!, { to: vault, data: Vault.deposit(assets, alice!) }),
   };
 });
 

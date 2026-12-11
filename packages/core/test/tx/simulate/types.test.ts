@@ -16,18 +16,23 @@ import {
 import {
   type ExceededMaxDeposit,
   type ExceededMaxWithdraw,
+  type Failed,
   type InsufficientAllowance,
   type InsufficientBalance,
   type InvalidReceiver,
   type InvalidSpender,
+  Probe,
   Token,
   Vault,
 } from "../../contract/definitions.ts";
 
 const user = Address.zero;
 const burn = Fn.nonpayable<[value: _]>()("burn", { inputs: [Abi.uint256] });
-const usdc = Token.at(Address.zero);
-const vault = Vault.at(Address.zero);
+const USDC = Address.zero;
+const VAULT = Address.zero;
+const PROBE = Address.zero;
+const approve = { to: USDC, data: Token.approve(user, 1n) };
+const deposit = { to: VAULT, data: Vault.deposit(1n, user) };
 
 type TokenError = InsufficientBalance | InvalidReceiver | InsufficientAllowance | InvalidSpender;
 type VaultError = TokenError | ExceededMaxDeposit | ExceededMaxWithdraw;
@@ -37,31 +42,54 @@ type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
 // The assertions are checked by `vp check`: the effects built here are never run.
 describe("types of Tx.simulate", () => {
   it("gives the results as a tuple of what each call returns, in order", () => {
-    const simulation = Tx.simulate([usdc.approve(user, 1n), vault.deposit(1n, user)], {
-      from: user,
-    });
+    const simulation = Tx.simulate([approve, deposit], { from: user });
     expectTypeOf<Effect.Success<typeof simulation>["results"]>().toEqualTypeOf<
       readonly [boolean, bigint]
     >();
     // a view and a raw call, which returns bytes
-    const mixed = Tx.simulate([usdc.balanceOf(user), Call.make({ to: user })]);
+    const mixed = Tx.simulate([
+      { to: USDC, data: Token.balanceOf(user) },
+      { to: user, data: "0x" },
+    ]);
     expectTypeOf<Effect.Success<typeof mixed>["results"]>().toEqualTypeOf<
       readonly [bigint, Hex.Hex]
     >();
     // a function that returns nothing
-    const nothing = Tx.simulate([burn.at(user)(1n), usdc.balanceOf(user)]);
+    const nothing = Tx.simulate([
+      { to: user, data: burn(1n) },
+      { to: USDC, data: Token.balanceOf(user) },
+    ]);
     expectTypeOf<Effect.Success<typeof nothing>["results"]>().toEqualTypeOf<
       readonly [void, bigint]
     >();
   });
 
+  it("gives what each function returns, and bytes for raw data, ether alone and a deployment", () => {
+    const shapes = Tx.simulate([
+      deposit,
+      { to: PROBE, data: Probe.pay(), value: 1n },
+      { to: user, data: "0xd0e30db0", value: 1n },
+      { to: user, value: 1n },
+      { data: "0x6080" },
+    ]);
+    expectTypeOf<Effect.Success<typeof shapes>["results"]>().toEqualTypeOf<
+      readonly [bigint, bigint, Hex.Hex, Hex.Hex, Hex.Hex]
+    >();
+    // the errors are those of the two functions: the rest declare none
+    expectTypeOf<Effect.Error<typeof shapes>>().toEqualTypeOf<
+      Tx.Reverted<VaultError | Failed> | Failure
+    >();
+    // @ts-expect-error value goes only with a payable function, raw data or no data
+    void Tx.simulate([{ to: USDC, data: Token.approve(user, 1n), value: 1n }]);
+  });
+
   it("gives one call as the tuple of itself", () => {
-    const simulation = Tx.simulate(vault.deposit(1n, user));
+    const simulation = Tx.simulate(deposit);
     expectTypeOf<Effect.Success<typeof simulation>["results"]>().toEqualTypeOf<readonly [bigint]>();
   });
 
   it("gives calls whose number is not known as a list", () => {
-    const transfers = [user, user].map((to) => usdc.transfer(to, 1n));
+    const transfers = [user, user].map((to) => ({ to: USDC, data: Token.transfer(to, 1n) }));
     const simulation = Tx.simulate(transfers);
     expectTypeOf<Effect.Success<typeof simulation>["results"]>().toEqualTypeOf<
       ReadonlyArray<boolean>
@@ -70,12 +98,12 @@ describe("types of Tx.simulate", () => {
 
   it("gives the gas limits as a list that may not be there, unless simulateV1 is named", () => {
     type Gas<T> = Effect.Success<T>["gas" & keyof Effect.Success<T>];
-    const calls = [usdc.approve(user, 1n)] as const;
+    const calls = [approve] as const;
     // named: the node measures every call, and a program needs no check to read the limits
     const measured = Tx.simulate(calls, { from: user, method: "simulateV1" });
     expectTypeOf<Gas<typeof measured>>().toEqualTypeOf<ReadonlyArray<bigint>>();
     expectTypeOf<Effect.Success<typeof measured>>().toExtend<Tx.Simulation<typeof calls>>();
-    const one = Tx.simulate(usdc.approve(user, 1n), { method: "simulateV1" });
+    const one = Tx.simulate(approve, { method: "simulateV1" });
     expectTypeOf<Gas<typeof one>>().toEqualTypeOf<ReadonlyArray<bigint>>();
     // not named, the other one, or one that is known only when the program runs: maybe none
     const unnamed = Tx.simulate(calls, { from: user });
@@ -91,21 +119,21 @@ describe("types of Tx.simulate", () => {
   });
 
   it("fails with the errors every call declares, and needs a transport only", () => {
-    const simulation = Tx.simulate([usdc.approve(user, 1n), vault.deposit(1n, user)]);
-    expectTypeOf(simulation).toEqualTypeOf<
-      Effect.Effect<
-        Tx.Simulation<readonly [Call.Call<boolean, TokenError>, Call.Call<bigint, VaultError>]>,
-        Tx.Reverted<VaultError> | Failure,
-        Transport.Transport
-      >
+    const simulation = Tx.simulate([approve, deposit]);
+    expectTypeOf<Effect.Error<typeof simulation>>().toEqualTypeOf<
+      Tx.Reverted<VaultError> | Failure
+    >();
+    expectTypeOf<Effect.Services<typeof simulation>>().toEqualTypeOf<Transport.Transport>();
+    expectTypeOf<Effect.Success<typeof simulation>>().toExtend<
+      Tx.Simulation<readonly [Call.Call<boolean, TokenError>, Call.Call<bigint, VaultError>]>
     >();
     // a raw call declares no error
-    const raw = Tx.simulate(Call.make({ to: user }));
+    const raw = Tx.simulate({ to: user, data: "0x" });
     expectTypeOf<Effect.Error<typeof raw>>().toEqualTypeOf<Tx.Reverted<never> | Failure>();
   });
 
   it("gives the reason of a revert as one of those errors, or as a plain revert", () => {
-    const handled = Tx.simulate([vault.deposit(1n, user)]).pipe(
+    const handled = Tx.simulate([deposit]).pipe(
       Effect.catchTag("TxReverted", (error) => {
         expectTypeOf(error.reason).toEqualTypeOf<VaultError | Revert.Revert>();
         expectTypeOf(error.call).toEqualTypeOf<number | undefined>();
@@ -120,7 +148,8 @@ describe("types of Tx.simulate", () => {
   });
 
   it("takes a sender, a block, a state and one of two methods", () => {
-    expectTypeOf(Tx.simulate).toBeCallableWith([usdc.approve(user, 1n)], {
+    // called, not `toBeCallableWith`: expect-type reads no parameters off its two overloads
+    void Tx.simulate([approve], {
       from: user,
       block: "finalized",
       stateOverride: { [user]: { balance: 1n } },
@@ -129,12 +158,12 @@ describe("types of Tx.simulate", () => {
     expectTypeOf<NonNullable<Tx.SimulateOptions["method"]>>().toEqualTypeOf<
       "override" | "simulateV1"
     >();
-    const calls = [usdc.approve(user, 1n)] as const;
+    const calls = [approve] as const;
     // @ts-expect-error there are two methods
     void Tx.simulate(calls, { method: "trace" });
     // @ts-expect-error a sender is a validated address
     void Tx.simulate(calls, { from: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" });
     // @ts-expect-error what is simulated is calls
-    void Tx.simulate([usdc.approve]);
+    void Tx.simulate([Token.approve]);
   });
 });

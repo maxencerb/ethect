@@ -52,12 +52,12 @@ What sends needs [`Signer.Sender`](/reference/signer/#the-services), which no la
 
 ```ts {4,8}
 import { Config, Effect, Layer } from "effect";
-import { type Address, Call, Signing, Tx } from "@ethect/core";
+import { type Address, Signing, Tx } from "@ethect/core";
 
 const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey));
 
 const pay = (to: Address.Address) =>
-  Tx.send(Call.make({ to, value: 1n })).pipe(Effect.provide(Key));
+  Tx.send({ to, value: 1n }).pipe(Effect.provide(Key));
 // Effect<Receipt, …, Signer.Sender | Transport>: still needs what sends
 ```
 

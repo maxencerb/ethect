@@ -30,8 +30,8 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const send = Effect.gen(function* () {
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
-  return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
+  const receipt = yield* Tx.send({ to: TO, value: 10n ** 18n });
+  return { block: receipt.blockNumber, balance: yield* Call.read(Call.balance(TO)) };
 });
 
 // "When it fails"

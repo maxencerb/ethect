@@ -9,8 +9,8 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
 });
 
 const program = Effect.gen(function* () {
-  const data = yield* Fn.encodeInput(balanceOf, Address.makeUnsafe(ACCOUNT));
-  const balance = yield* Fn.decodeOutput(balanceOf, RESULT);
+  const data = yield* Fn.encode(balanceOf(Address.makeUnsafe(ACCOUNT)));
+  const balance = yield* Fn.decode(balanceOf, RESULT);
   return { data, balance };
 });
 

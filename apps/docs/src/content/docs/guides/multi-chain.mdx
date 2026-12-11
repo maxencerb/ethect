@@ -8,18 +8,18 @@ import { Phase, Request, Requests } from '~/components/docs';
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
 
-```ts title="app.ts" {10-11,17-20,28-29,34}
+```ts title="app.ts" {10-11,17-20,28-29,34-36}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Call, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 // The wallet: `window.ethereum`, or the provider a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 // A token has one address per chain.
-const onMainnet = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-const onBase = Erc20.at(Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"));
+const USDC_MAINNET = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USDC_BASE = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 // The chains the app is on, each with its node. The wallet signs.
@@ -36,13 +36,15 @@ const program = Effect.gen(function* () {
   // A balance on each chain: each read says which chain it is on.
   const [held, heldOnBase] = yield* Effect.all(
     [
-      onMainnet.balanceOf(me).pipe(Transport.on(mainnet)),
-      onBase.balanceOf(me).pipe(Transport.on(base)),
+      Call.read({ to: USDC_MAINNET, data: Erc20.balanceOf(me) }).pipe(Transport.on(mainnet)),
+      Call.read({ to: USDC_BASE, data: Erc20.balanceOf(me) }).pipe(Transport.on(base)),
     ],
     { concurrency: "unbounded" },
   );
   // A send on one: a transaction for Base, whatever chain the wallet is on.
-  const receipt = yield* Tx.send(onBase.transfer(TO, 1_000_000n)).pipe(Transport.on(base));
+  const receipt = yield* Tx.send({ to: USDC_BASE, data: Erc20.transfer(TO, 1_000_000n) }).pipe(
+    Transport.on(base),
+  );
   return { mainnet: held, base: heldOnBase, receipt };
 });
 
@@ -54,8 +56,8 @@ const result = await program.pipe(Effect.provide(App), Effect.runPromise);
 - **`App`** is what the program runs with: the nodes it reads, and the wallet that signs.
 - **`mainnet` and `base`** come from [`@ethect/core/chains`](/reference/chains/). A chain is
   plain data: its id, its name, where Multicall3 is, how often a block comes.
-- **`Erc20.at(address)` is an address, and no chain.** The definition is the same on both
-  chains. What puts a read on a chain is `Transport.on`.
+- **A call names an address, and no chain.** `Erc20.balanceOf(me)` is the same data on both
+  chains: only the address differs. What puts a read on a chain is `Transport.on`.
 
 With viem you make one client per chain and pass the right one around. Here the chain is
 said once, around a part of the program.
@@ -146,13 +148,13 @@ class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actu
 
 /** Fails unless the node this runs on is on `expected`. Put it first in the program. */
 export const onlyOn = (expected: number) =>
-  Effect.flatMap(Call.chainId, (actual) =>
+  Effect.flatMap(Call.read(Call.chainId), (actual) =>
     actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
   );
 ```
 
-`Call.chainId` asks nothing of a transport given for a chain, by `Transport.layer` or under
-`Transport.on`: the node was checked when the transport was built. A transport provided
+Reading `Call.chainId` asks nothing of a transport given for a chain, by `Transport.layer` or
+under `Transport.on`: the node was checked when the transport was built. A transport provided
 without a chain is asked once, and the answer is kept.
 
 ## The wallet is on a chain too

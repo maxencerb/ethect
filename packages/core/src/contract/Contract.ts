@@ -76,24 +76,31 @@ type Failing<F, E> =
       : F;
 
 /**
- * The key a definition is under: its own. Under `then`, a definition would make the record
- * thenable: it is under its kind and its signature, `function then(uint256)`, as a name that
- * two kinds share is in a contract read from an ABI.
+ * The key of a definition given under `then`. There it would make the record thenable: it is
+ * under its kind and its signature, `function then(uint256)`, as a name that two kinds share is
+ * in a contract read from an ABI.
  */
-type Placed<K, D> = K extends "then"
-  ? D extends Fn.Any | Overloaded<string, Fn.Any>
-    ? `function ${D["name"]}(${string}`
-    : D extends Ev.Any
-      ? `event ${string}`
-      : `error ${string}`
-  : K;
+type Placed<D> = D extends Fn.Any | Overloaded<string, Fn.Any>
+  ? `function ${D["name"]}(${string}`
+  : D extends Ev.Any
+    ? `event ${string}`
+    : `error ${string}`;
 
+/** The definition given under `then`, under its kind and its signature. */
+type Then<D> = D extends { readonly then: infer T }
+  ? { readonly [K in Placed<T>]: Failing<T, Thrown<D>> }
+  : {};
+
+// The key of each definition is its own, and is read from the key alone: a key read from what it
+// holds is written wrong in the declarations of a program that extends any contract.
 /** Every definition of a record, its functions failing with the errors of the record. */
-type Made<D> = { readonly [K in keyof D as Placed<K, D[K]>]: Failing<D[K], Thrown<D>> } & {};
+type Made<D> = {
+  readonly [K in keyof D as K extends "then" ? never : K]: Failing<D[K], Thrown<D>>;
+} & Then<D> & {};
 
 /** The name a key is of: `transfer` for `transfer`, `transfer(address,uint256)` and `function transfer(…)`. */
-type NameOf<Key> = Key extends `${"function" | "event" | "error"} ${infer Rest}`
-  ? NameOf<Rest>
+type NameOf<Key> = Key extends `${"function" | "event" | "error"} ${infer Name}(${string}`
+  ? Name
   : Key extends `${infer Name}(${string}`
     ? Name
     : Key;

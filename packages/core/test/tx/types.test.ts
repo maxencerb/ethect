@@ -3,9 +3,11 @@ import { Effect, type Option } from "effect";
 import {
   type AbiError,
   type Address,
-  Call,
+  type Call,
+  Erc20,
   Err,
   type Hash,
+  type Hex,
   type Revert,
   type RpcError,
   type Signer,
@@ -17,10 +19,12 @@ import type { Receipt } from "../../src/rpc.ts";
 import {
   type ExceededMaxDeposit,
   type ExceededMaxWithdraw,
+  type Failed,
   type InsufficientAllowance,
   type InsufficientBalance,
   type InvalidReceiver,
   type InvalidSpender,
+  Probe,
   Token,
   Vault,
 } from "../contract/definitions.ts";
@@ -40,9 +44,16 @@ const stepOf = <E>(calls: Tx.Step<E>["calls"]): Tx.Step<E> => ({
   chainId: 1,
 });
 
-const approve = Token.at(TOKEN).approve(VAULT, 1n);
-const deposit = Vault.at(VAULT).deposit(1n, me);
-const pay = Call.make({ to: me, value: 1n });
+const PROBE = `0x${"9b".repeat(20)}` as Address.Address;
+const approve = { to: TOKEN, data: Token.approve(VAULT, 1n) };
+const deposit = { to: VAULT, data: Vault.deposit(1n, me) };
+const pay = { to: me, value: 1n };
+/** A payable function, with what it is paid. */
+const paid = { to: PROBE, data: Probe.pay(), value: 1n };
+/** Raw bytes, with ether: what `Call.make` made. */
+const raw = { to: PROBE, data: "0xd0e30db0" as Hex.Hex, value: 1n };
+/** No address: the bytes are the code of a deployment. */
+const deployment = { data: "0x6080" as Hex.Hex };
 
 /** The errors a call of the token declares, and the two the vault adds. */
 type OfToken = InsufficientBalance | InvalidReceiver | InsufficientAllowance | InvalidSpender;
@@ -53,6 +64,26 @@ type Node = RpcError.RpcError | TransportError.TransportError;
 type Of<T> = T extends Effect.Effect<infer A, infer E, infer R> ? { a: A; e: E; r: R } : never;
 
 // The assertions are checked by `vp check`: nothing built here is ever run.
+describe("types of a call", () => {
+  it("is a function's data at an address, raw bytes, ether alone, or a deployment", () => {
+    expectTypeOf(approve).toExtend<Call.Call<boolean, OfToken>>();
+    expectTypeOf(paid).toExtend<Call.Call<bigint, Failed>>();
+    expectTypeOf(raw).toExtend<Call.Call>();
+    expectTypeOf(pay).toExtend<Call.Call>();
+    expectTypeOf(deployment).toExtend<Call.Call>();
+  });
+
+  it("has a value only with a payable function, raw data or no data", () => {
+    const transfer = Erc20.transfer(me, 1n);
+    expectTypeOf({ to: TOKEN, data: transfer, value: 1n }).not.toExtend<Call.Call>();
+    expectTypeOf({ to: TOKEN, data: Erc20.balanceOf(me), value: 1n }).not.toExtend<Call.Call>();
+    // a value that is not there may be said
+    expectTypeOf({ to: TOKEN, data: transfer, value: undefined }).toExtend<Call.Call>();
+    // a function's data goes to an address: only raw bytes deploy
+    expectTypeOf({ data: transfer }).not.toExtend<Call.Call>();
+  });
+});
+
 describe("types of Tx.send", () => {
   it("one call gives a receipt, several give a list of them", () => {
     expectTypeOf<
@@ -68,6 +99,42 @@ describe("types of Tx.send", () => {
     expectTypeOf(Tx.send(pay)).toEqualTypeOf<
       Effect.Effect<Receipt.Receipt, Tx.Failure<never>, Env>
     >();
+  });
+
+  it("takes each shape of call, and fails with the errors its function declares", () => {
+    type Sent<E> = Effect.Effect<Receipt.Receipt, Tx.Failure<E>, Env>;
+    // a standard's functions declare no error; a contract's declare all of its own
+    expectTypeOf(Tx.send({ to: TOKEN, data: Erc20.transfer(me, 1n) })).toEqualTypeOf<Sent<never>>();
+    expectTypeOf(Tx.send({ to: TOKEN, data: Token.transfer(me, 1n) })).toEqualTypeOf<
+      Sent<OfToken>
+    >();
+    expectTypeOf(Tx.send(paid)).toEqualTypeOf<Sent<Failed>>();
+    // raw bytes, ether alone and a deployment declare none
+    expectTypeOf(Tx.send(raw)).toEqualTypeOf<Sent<never>>();
+    expectTypeOf(Tx.send(pay)).toEqualTypeOf<Sent<never>>();
+    expectTypeOf(Tx.send(deployment)).toEqualTypeOf<Sent<never>>();
+    // a list fails with the errors of every function in it
+    expectTypeOf(Tx.send([approve, paid, raw, pay, deployment])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<OfToken | Failed>, Env>
+    >();
+    expectTypeOf(Tx.send([raw, pay, deployment])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<never>, Env>
+    >();
+  });
+
+  it("sends value only with a payable function, raw data or no data", () => {
+    // @ts-expect-error transfer is not payable: its call has no value
+    void Tx.send({ to: TOKEN, data: Erc20.transfer(me, 1n), value: 1n });
+    // @ts-expect-error nor has a read
+    void Tx.send({ to: TOKEN, data: Erc20.balanceOf(me), value: 1n });
+    // @ts-expect-error in a list neither
+    void Tx.send([approve, { to: TOKEN, data: Erc20.transfer(me, 1n), value: 1n }]);
+    // @ts-expect-error a function's data needs an address: only raw bytes deploy
+    void Tx.send({ data: Erc20.transfer(me, 1n) });
+    expectTypeOf(Tx.send).toBeCallableWith({ to: PROBE, data: Probe.pay(), value: 1n });
+    expectTypeOf(Tx.send).toBeCallableWith({ to: PROBE, data: Probe.pay() });
+    expectTypeOf(Tx.send).toBeCallableWith({ to: me, data: "0x", value: 1n });
+    expectTypeOf(Tx.send).toBeCallableWith({ data: "0x6080", value: 1n });
   });
 
   it("fails with everything sending can fail with, and nothing else", () => {
@@ -133,6 +200,13 @@ describe("types of Tx.plan and Tx.submit", () => {
     expectTypeOf(Tx.plan(approve)).toEqualTypeOf<
       Effect.Effect<ReadonlyArray<Tx.Step<OfToken>>, Tx.Unsupported | Signer.Error | Node, Env>
     >();
+    // every shape of call: those that declare no error add none
+    expectTypeOf(Tx.plan([paid, raw, pay, deployment])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Tx.Step<Failed>>, Tx.Unsupported | Signer.Error | Node, Env>
+    >();
+    expectTypeOf(Tx.plan(raw)).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Tx.Step<never>>, Tx.Unsupported | Signer.Error | Node, Env>
+    >();
     // a step of calls whose errors are not known is still a step
     expectTypeOf<Tx.Step<OfToken>>().toExtend<Tx.Step>();
   });
@@ -151,6 +225,8 @@ describe("types of Tx.plan and Tx.submit", () => {
     >;
     expectTypeOf(Tx.submit(deposit)).toEqualTypeOf<Submitted<OfVault>>();
     expectTypeOf(Tx.submit([approve, pay])).toEqualTypeOf<Submitted<OfToken>>();
+    expectTypeOf(Tx.submit([paid, raw, deployment])).toEqualTypeOf<Submitted<Failed>>();
+    expectTypeOf(Tx.submit(raw)).toEqualTypeOf<Submitted<never>>();
     // a step carries the errors of its calls with it
     const step = stepOf([deposit]);
     expectTypeOf(step).toEqualTypeOf<Tx.Step<OfVault>>();
@@ -185,6 +261,19 @@ describe("types of Tx.wait", () => {
     expectTypeOf(Tx.wait(transactions)).toEqualTypeOf<Waited<never>>();
     expectTypeOf(Tx.wait(handle)).toEqualTypeOf<Waited<never, Signer.Error, Env>>();
     expectTypeOf(Tx.wait(pending)).toEqualTypeOf<Waited<never, Signer.Error, Env>>();
+  });
+
+  it("Err.of gives the errors of the functions called, and none for the rest", () => {
+    expectTypeOf(Err.of([approve, deposit])).toEqualTypeOf<ReadonlyArray<Err.Declared<OfVault>>>();
+    expectTypeOf(Err.of([paid, raw, pay, deployment])).toEqualTypeOf<
+      ReadonlyArray<Err.Declared<Failed>>
+    >();
+    expectTypeOf(Err.of([raw, pay, deployment])).toEqualTypeOf<
+      ReadonlyArray<Err.Declared<never>>
+    >();
+    // those of a step are the ones its calls declare
+    const step = stepOf([approve, raw]);
+    expectTypeOf(Err.of(step.calls)).toEqualTypeOf<ReadonlyArray<Err.Declared<OfToken>>>();
   });
 
   it("the errors given type the reason of a revert", () => {

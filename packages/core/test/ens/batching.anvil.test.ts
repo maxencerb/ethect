@@ -22,9 +22,10 @@ const resolverWith = (hops: number) =>
     const [from] = yield* Eth.accounts();
     const resolver = yield* deploy(Compiled);
     const urls = ["https://gateway.test/{sender}/{data}"];
-    const { data } = yield* Call.encode(
-      configure.at(resolver)(urls, BigInt(hops), Address.zero, false),
-    );
+    const { data } = yield* Call.encode({
+      to: resolver,
+      data: configure(urls, BigInt(hops), Address.zero, false),
+    });
     yield* Eth.sendTransactionSync({ from: from!, to: resolver, data });
     return resolver;
   });

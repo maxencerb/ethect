@@ -93,11 +93,11 @@ transaction is signed and handed to the node, and not while it is mined.
 
 ```ts {6-8}
 import { Effect } from "effect";
-import { type Address, Call, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 
 // Twenty transfers at once, from one key: twenty nonces in a row.
 const payAll = (recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Tx.send(Call.make({ to, value: 1n })), {
+  Effect.forEach(recipients, (to) => Tx.send({ to, value: 1n }), {
     concurrency: 20,
   });
 ```

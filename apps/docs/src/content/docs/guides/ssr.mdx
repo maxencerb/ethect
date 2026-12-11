@@ -171,7 +171,7 @@ const Server = (cookies: string | null) =>
 const header = Effect.gen(function* () {
   const state = yield* Connection.get;
   const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-  return account && { account, balance: yield* Call.balance(account) };
+  return account && { account, balance: yield* Call.read(Call.balance(account)) };
 });
 
 export const load = (request: Request) =>

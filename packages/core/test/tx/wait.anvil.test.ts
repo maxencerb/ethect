@@ -1,9 +1,9 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Err, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Call, Err, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
-import { ExceededMaxDeposit } from "../contract/definitions.ts";
+import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
@@ -347,9 +347,9 @@ anvil("Tx.wait: a hash nobody knows", (it) => {
 anvil("Tx.wait: a transaction that reverted", (it) => {
   /** A deposit over the cap, mined: its gas is set, so nothing is estimated and it is sent. */
   const overTheCap = Effect.gen(function* () {
-    const { alice, token, vault, vaultAt } = yield* setup;
-    yield* sendNow(alice, token.approve(vaultAt, 1000n));
-    const call = vault.deposit(CAP + 1n, alice);
+    const { alice, token, vault } = yield* setup;
+    yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
+    const call = { to: vault, data: Vault.deposit(CAP + 1n, alice) };
     const pending = yield* Tx.submit(call, { transaction: { gas: 200_000n } });
     // this signer gives hashes: the node alone says where they stand
     return { alice, call, pending: pending as Tx.Transactions };
@@ -399,14 +399,20 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
 
   it.effect("for a reason the block before does not show: a revert with no data", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
-      yield* sendNow(alice, token.approve(vaultAt, 1000n));
+      const { alice, token, vault } = yield* setup;
+      yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
       yield* Chain.automine(false);
       // Two deposits in one block. The second is over the cap only because of the first, so it
       // does not revert when it is run again on the block before theirs.
-      const pending = yield* Tx.submit([vault.deposit(CAP, alice), vault.deposit(1n, alice)], {
-        transaction: { gas: 200_000n },
-      });
+      const pending = yield* Tx.submit(
+        [
+          { to: vault, data: Vault.deposit(CAP, alice) },
+          { to: vault, data: Vault.deposit(1n, alice) },
+        ],
+        {
+          transaction: { gas: 200_000n },
+        },
+      );
       yield* Chain.mine();
       const error = yield* Tx.wait(pending).pipe(Effect.flip, quickly);
       assert.instanceOf(error, Tx.Reverted);
@@ -471,14 +477,17 @@ anvil("Tx.wait: what was submitted", (it) => {
   it.effect("gives one receipt per hash, in their order, also after a round trip as JSON", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
-      const submitted = yield* Tx.submit([token.transfer(bob, 1n), token.transfer(bob, 2n)]);
+      const submitted = yield* Tx.submit([
+        { to: token, data: Token.transfer(bob, 1n) },
+        { to: token, data: Token.transfer(bob, 2n) },
+      ]);
       const stored: Tx.Pending = JSON.parse(JSON.stringify(submitted));
       const receipts = yield* Tx.wait(stored).pipe(quickly);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.transactionHash),
         (submitted as Tx.Transactions).hashes,
       );
-      assert.strictEqual(yield* token.balanceOf(bob), 3n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 3n);
       assert.strictEqual(receipts[0]?.from, alice);
     }).pipe(Effect.provide(TestSigner.layer({ unattended: true }))),
   );

@@ -1,9 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Call, Signer, Tx } from "../../src/index.ts";
+import { type Address, type Call, Err, Signer, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
-import { Token } from "../contract/definitions.ts";
+import {
+  InsufficientAllowance,
+  InsufficientBalance,
+  InvalidReceiver,
+  InvalidSpender,
+  Token,
+} from "../contract/definitions.ts";
 import * as Wallet from "../signer/wallet/scripted.ts";
 import { onChain, scripted } from "./kit.ts";
 
@@ -13,15 +19,18 @@ const carol = `0x${"c0".repeat(20)}` as Address.Address;
 /** The first account a `TestSigner` holds. */
 const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
 
-const token = Token.at(TOKEN);
-const approve = token.approve(bob, 1n);
-const transfer = token.transfer(bob, 2n);
-const pay = Call.make({ to: carol, value: 3n });
+const approve = { to: TOKEN, data: Token.approve(bob, 1n) };
+const transfer = { to: TOKEN, data: Token.transfer(bob, 2n) };
+const pay = { to: carol, value: 3n };
 const calls = [approve, transfer, pay] as const;
+
+/** The name of a call's function, or "pay" for ether alone. */
+const named = (call: Call.Call<unknown, unknown>) =>
+  typeof call.data === "object" ? call.data.fn.name : "pay";
 
 /** What a plan is, said shortly: the calls of each step by name, and whether they are atomic. */
 const shape = (steps: ReadonlyArray<Tx.Step>) =>
-  steps.map((step) => [step.calls.map((call) => call.fn?.name ?? "pay").join("+"), step.atomic]);
+  steps.map((step) => [step.calls.map(named).join("+"), step.atomic]);
 
 const together = [["approve+transfer+pay", true]];
 const side = [["approve+transfer+pay", false]];
@@ -114,6 +123,48 @@ describe("Tx.plan: what a step holds", () => {
         );
       }
       assert.deepStrictEqual(signer.asked.capabilities, []);
+    }),
+  );
+
+  it.effect(
+    "each call of a step is the call given: its data is the function's, with its arguments",
+    () =>
+      Effect.gen(function* () {
+        const signer = scripted({});
+        const steps = yield* Tx.plan(calls, { batch: "never" }).pipe(signer.provide, onChain(1));
+        assert.deepStrictEqual(
+          steps.map((step) => step.calls),
+          calls.map((call) => [call]),
+        );
+        const [first, second, third] = steps.map((step) => step.calls[0]);
+        assert.strictEqual(first, approve);
+        assert.isTrue(typeof second?.data === "object" && second.data.fn === Token.transfer);
+        assert.deepStrictEqual(typeof second?.data === "object" && second.data.args, [bob, 2n]);
+        // ether alone has no data
+        assert.strictEqual(third, pay);
+        assert.isUndefined(third?.data);
+      }),
+  );
+
+  it.effect("Err.of reads the errors of a step's calls: those of the token, none for ether", () =>
+    Effect.gen(function* () {
+      const signer = scripted({});
+      const [approval, , payment] = yield* Tx.plan(calls, { batch: "never" }).pipe(
+        signer.provide,
+        onChain(1),
+      );
+      // a contract's errors are those of each of its functions
+      assert.sameMembers(
+        [...Err.of(approval!.calls)],
+        [InsufficientBalance, InvalidReceiver, InsufficientAllowance, InvalidSpender],
+      );
+      assert.deepStrictEqual(Err.of(payment!.calls), []);
+      // and each once, for the calls of one step
+      const [together] = yield* Tx.plan(calls).pipe(
+        Effect.provide(TestSigner.layer({ atomic: "supported" })),
+        onChain(1),
+      );
+      assert.strictEqual(Err.of(together!.calls).length, 4);
     }),
   );
 

@@ -6,7 +6,7 @@ import { layoutOf, type Type } from "../../../src/abi/Type.ts";
 import { definitionOf as errorOf } from "../../../src/contract/internal/error.ts";
 import { definitionOf as eventOf } from "../../../src/contract/internal/event.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
-import type { Err, Ev, Fn } from "../../../src/index.ts";
+import { Err, Ev, Fn } from "../../../src/index.ts";
 
 const layouts = (types: ReadonlyArray<Type<any>>) => types.map(layoutOf);
 
@@ -43,30 +43,26 @@ export const shapeOfError = (error: Err.Any) => {
   return { ...definition, fields: { names, layouts: layouts(types), refused } };
 };
 
-/** The functions of a contract that is only known when the program runs. */
-type Functions = Readonly<Record<string, { readonly signature?: string | undefined }>>;
+/** A contract that is only known when the program runs: definitions of any kind, under any key. */
+type Definitions = Readonly<Record<string, unknown>>;
 
-/** The function under `key`. A key that holds none, or a name that several functions share, fails the test. */
-export const functionAt = (fn: Functions, key: string): Fn.Any => {
-  const one = fn[key];
-  if (one?.signature === undefined) throw new Error(`${key} is not one function`);
-  return one as Fn.Any;
+/** The function under `key`. A key that holds none, or holds a name several functions share, fails the test. */
+export const functionAt = (contract: Definitions, key: string): Fn.Any => {
+  const one = contract[key];
+  if (!Fn.is(one)) throw new Error(`${key} is not one function`);
+  return one;
 };
 
-interface Contract {
-  readonly fn: Functions;
-  readonly ev: Readonly<Record<string, Ev.Any>>;
-  readonly err: Readonly<Record<string, Err.Any>>;
-}
+/** A definition, as what it is made of. A name several functions share is said to be one. */
+const shapeOfDefinition = (one: unknown) =>
+  Fn.is(one)
+    ? shapeOfFunction(one)
+    : Ev.is(one)
+      ? shapeOfEvent(one)
+      : Err.is(one)
+        ? shapeOfError(one)
+        : "overloaded";
 
-const mapped = <A, B>(record: Readonly<Record<string, A>>, shape: (value: A) => B) =>
-  Object.fromEntries(Object.entries(record).map(([key, value]) => [key, shape(value)]));
-
-/** A contract: each definition under its key. A name several functions share is said to be one. */
-export const shapeOf = ({ fn, ev, err }: Contract) => ({
-  fn: mapped(fn, (one) =>
-    one.signature === undefined ? "overloaded" : shapeOfFunction(one as Fn.Any),
-  ),
-  ev: mapped(ev, shapeOfEvent),
-  err: mapped(err, shapeOfError),
-});
+/** A contract: each definition under its key. */
+export const shapeOf = (contract: Definitions) =>
+  Object.fromEntries(Object.entries(contract).map(([key, one]) => [key, shapeOfDefinition(one)]));

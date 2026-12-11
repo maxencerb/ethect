@@ -11,20 +11,22 @@ import {
 } from "./definitions.js";
 import { data, logs, user, VAULT } from "./given.js";
 
-export const input = Fn.encodeInput(deposit, 100n, user);
-export const output = Fn.decodeOutput(position, data);
+export const input = Fn.encode(deposit(100n, user));
+export const output = Fn.decode(position, data);
+export const isFunction = Fn.is(deposit);
 
 export const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
 export const reverted = Err.decode([ExceededMaxDeposit, NonexistentToken], data);
-export const errors = Err.of([write, owner, paid]);
+export const errors = Err.of([write, owner, paid, { to: VAULT, data, value: 1n }]);
 
 export const transfers = Ev.decode(Transfer, logs);
 export const mixed = Ev.decode([Transfer, Named], logs);
 export const sorted = Ev.decode({ transfers: Transfer, named: Named }, logs);
 
-export const raw = Call.make({ to: VAULT, data, value: 1n });
+export const raw = { to: VAULT, data, value: 1n };
 export const encodedCall = Call.encode(write);
+export const encodedRaw = Call.encode(raw);
 export const callKey = Call.key(read);
 export const past = Call.read(owner, { block: 19_000_000n, from: user });
-export const pinned = owner.pipe(Call.withBlock("finalized"));
+export const pinned = Call.read(owner).pipe(Call.withBlock("finalized"));
 export const reader = Call.direct;

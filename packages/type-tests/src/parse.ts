@@ -3,7 +3,8 @@ import {
   Abi,
   type AbiError,
   type Address,
-  type Call,
+  Call,
+  Contract,
   type Ev,
   Fn,
   type Hex,
@@ -20,6 +21,8 @@ declare const data: Hex.Hex;
 
 /** What any read can fail with, beyond the errors of its contract. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+/** What a function returns. */
+type Returned<D> = D extends Fn.Data<infer A, any, any> ? A : never;
 
 // --- Seaport, from its signatures: structs that hold structs --------------------
 export const Seaport = Abi.parse([
@@ -67,7 +70,6 @@ export const Seaport = Abi.parse([
   "error InvalidTime(uint256 startTime, uint256 endTime)",
   "error OrderAlreadyFilled(bytes32 orderHash)",
 ]);
-const seaport = Seaport.at(SEAPORT);
 
 type OfferItem = {
   readonly itemType: number;
@@ -119,25 +121,25 @@ type Execution = {
 type FulfillmentComponent = { readonly orderIndex: bigint; readonly itemIndex: bigint };
 
 // a struct is an object of its members, also three structs deep
-type Fulfill = Parameters<typeof seaport.fulfillAdvancedOrder>;
+type Fulfill = Parameters<typeof Seaport.fulfillAdvancedOrder>;
 expectType<Same<Fulfill[0], AdvancedOrder>>();
 expectType<Same<Fulfill[0]["parameters"]["consideration"][number], ConsiderationItem>>();
 expectType<Same<Fulfill[1], ReadonlyArray<CriteriaResolver>>>();
 expectType<Same<Fulfill[2], Hex.Hex>>();
 expectType<Same<Fulfill[3], Address.Address>>();
-expectType<Same<Fulfill[4], Fn.Payment | undefined>>();
-expectType<Same<Fulfill["length"], 4 | 5>>();
+// a payable function takes no value: the value is the call's
+expectType<Same<Fulfill["length"], 4>>();
 
 // a list of lists of structs
-type Available = Parameters<typeof seaport.fulfillAvailableOrders>;
+type Available = Parameters<typeof Seaport.fulfillAvailableOrders>;
 expectType<Same<Available[1], ReadonlyArray<ReadonlyArray<FulfillmentComponent>>>>();
 
 // what a function returns: one value, or several by name
-const matched = seaport.matchOrders([], []);
-expectType<Same<Effect.Success<ReturnType<typeof seaport.getCounter>>, bigint>>();
+const matched = { to: SEAPORT, data: Seaport.matchOrders([], []) };
+expectType<Same<Returned<ReturnType<typeof Seaport.getCounter>>, bigint>>();
 expectType<
   Same<
-    Effect.Success<ReturnType<typeof seaport.information>>,
+    Returned<ReturnType<typeof Seaport.information>>,
     {
       readonly version: string;
       readonly domainSeparator: Hex.Hex;
@@ -146,9 +148,10 @@ expectType<
   >
 >();
 
-// every error of the contract is a failure of every function, and a write is no effect
-type SeaportError = InstanceType<(typeof Seaport.err)[keyof typeof Seaport.err]>;
-expectType<Same<typeof matched, Call.Call<ReadonlyArray<Execution>, SeaportError>>>();
+// every error of the contract is a failure of every function, and a write is not read
+type SeaportErrors = Contract.Errors<typeof Seaport>;
+type SeaportError = InstanceType<SeaportErrors[keyof SeaportErrors]>;
+expectType<Same<typeof matched.data, Fn.Data<ReadonlyArray<Execution>, SeaportError, "payable">>>();
 expectType<
   Same<
     SeaportError["_tag"],
@@ -159,19 +162,19 @@ expectType<
     | "OrderAlreadyFilled"
   >
 >();
-const counter = seaport.getCounter(user);
+const counter = Call.read({ to: SEAPORT, data: Seaport.getCounter(user) });
 expectType<Same<Effect.Error<typeof counter>, SeaportError | ReadError>>();
 export const caught = counter.pipe(
   Effect.catchTag("InvalidTime", (error) => Effect.succeed(error.endTime)),
 );
-expectType<Same<InstanceType<typeof Seaport.err.ConsiderationNotMet>["shortfallAmount"], bigint>>();
-// @ts-expect-error a write is sent, not read: it is no effect
-export const notAnEffect: Effect.Effect<unknown, unknown, unknown> = matched;
+expectType<Same<InstanceType<typeof Seaport.ConsiderationNotMet>["shortfallAmount"], bigint>>();
+// @ts-expect-error a write is sent, not read
+export const notRead = () => Call.read(matched);
 // @ts-expect-error an order is an object of its fields
-export const notAnOrder = () => seaport.fulfillOrder([], data);
+export const notAnOrder = () => Seaport.fulfillOrder([], data);
 
 // an event is a class of its fields
-type Fulfilled = InstanceType<typeof Seaport.ev.OrderFulfilled>;
+type Fulfilled = InstanceType<typeof Seaport.OrderFulfilled>;
 expectType<Same<Fulfilled["consideration"], ReadonlyArray<ReceivedItem>>>();
 expectType<Same<Fulfilled["log"], Ev.Log>>();
 expectType<Same<Fulfilled["_tag"], "OrderFulfilled">>();
@@ -215,32 +218,31 @@ export const Erc721 = Abi.fromJson([
   },
   { type: "error", name: "ERC721NonexistentToken", inputs: [tokenId] },
 ]);
-const nft = Erc721.at(NFT);
-type NonexistentToken = InstanceType<typeof Erc721.err.ERC721NonexistentToken>;
+type NonexistentToken = InstanceType<typeof Erc721.ERC721NonexistentToken>;
 
 // the name takes each of the two argument lists
-type Transfer = Parameters<typeof nft.safeTransferFrom>;
+type Transfer = Parameters<typeof Erc721.safeTransferFrom>;
 expectType<
   Same<
     Transfer,
     [Address.Address, Address.Address, bigint] | [Address.Address, Address.Address, bigint, Hex.Hex]
   >
 >();
-export const without = nft.safeTransferFrom(user, user, 1n);
-export const withData = nft.safeTransferFrom(user, user, 1n, data);
-expectType<Same<typeof without, Call.Call<void, NonexistentToken>>>();
-expectType<Same<typeof withData, Call.Call<void, NonexistentToken>>>();
+export const without = Erc721.safeTransferFrom(user, user, 1n);
+export const withData = Erc721.safeTransferFrom(user, user, 1n, data);
+expectType<Same<typeof without, Fn.Data<void, NonexistentToken, "nonpayable">>>();
+expectType<Same<typeof withData, Fn.Data<void, NonexistentToken, "nonpayable">>>();
 // @ts-expect-error no function of that name takes two arguments
-export const tooFew = () => nft.safeTransferFrom(user, user);
+export const tooFew = () => Erc721.safeTransferFrom(user, user);
 // @ts-expect-error nor a number for the token
-export const notAToken = () => nft.safeTransferFrom(user, user, 1);
+export const notAToken = () => Erc721.safeTransferFrom(user, user, 1);
 
 // each function is under its signature, and takes its own arguments
-const three = nft["safeTransferFrom(address,address,uint256)"];
+const three = Erc721["safeTransferFrom(address,address,uint256)"];
 expectType<Same<Parameters<typeof three>, [Address.Address, Address.Address, bigint]>>();
 expectType<
   Same<
-    (typeof Erc721.fn)["safeTransferFrom(address,address,uint256,bytes)"],
+    (typeof Erc721)["safeTransferFrom(address,address,uint256,bytes)"],
     Fn.Fn<
       "safeTransferFrom",
       [Address.Address, Address.Address, bigint, Hex.Hex],
@@ -252,7 +254,7 @@ expectType<
 >();
 expectType<
   Same<
-    keyof typeof Erc721.fn,
+    keyof Contract.Functions<typeof Erc721>,
     | "ownerOf"
     | "safeTransferFrom"
     | "safeTransferFrom(address,address,uint256)"
@@ -260,17 +262,17 @@ expectType<
   >
 >();
 // the name itself is no function: it has no signature of its own
-expectType<Same<typeof Erc721.fn.safeTransferFrom.signature, undefined>>();
-// @ts-expect-error so it is not encoded by hand: one of its functions is
-export const notOne = () => Fn.encodeInput(Erc721.fn.safeTransferFrom, user, user, 1n);
+expectType<Same<typeof Erc721.safeTransferFrom.signature, undefined>>();
+// @ts-expect-error so what it returned is not decoded by hand: one of its functions is
+export const notOne = () => Fn.decode(Erc721.safeTransferFrom, data);
 
 // a declared error is a typed failure, and an indexed field can be filtered on
-const owner = nft.ownerOf(1n);
-expectType<Same<typeof owner, Call.View<Address.Address, NonexistentToken>>>();
+const owner = Erc721.ownerOf(1n);
+expectType<Same<typeof owner, Fn.Data<Address.Address, NonexistentToken, "view">>>();
 expectType<Same<NonexistentToken["tokenId"], bigint>>();
 expectType<
   Same<
-    typeof Erc721.ev.Transfer.indexed,
+    typeof Erc721.Transfer.indexed,
     { readonly from: Address.Address; readonly to: Address.Address; readonly tokenId: bigint }
   >
 >();
@@ -282,10 +284,7 @@ const fill = Fn.parse("function fill(Order order) payable returns (bool)", {
   structs: ["struct Order { address maker; uint256 amount; }"],
 });
 expectType<
-  Same<
-    Parameters<ReturnType<typeof fill.at>>,
-    [{ readonly maker: Address.Address; readonly amount: bigint }, options?: Fn.Payment]
-  >
+  Same<Parameters<typeof fill>, [{ readonly maker: Address.Address; readonly amount: bigint }]>
 >();
 
 // --- a signature that does not parse --------------------------------------------
@@ -322,14 +321,14 @@ export const notAFunction = () => Fn.parse("event Transfer(address indexed from)
 
 // --- the budgets ----------------------------------------------------------------
 // an array of 32 items or fewer is a tuple, and a longer one a list of any length
-const { fn: lists } = Abi.parse(["function take(uint8[3] three, uint8[32] many, uint8[33] more)"]);
-type Lists = Parameters<ReturnType<typeof lists.take.at>>;
+const lists = Abi.parse(["function take(uint8[3] three, uint8[32] many, uint8[33] more)"]);
+type Lists = Parameters<typeof lists.take>;
 expectType<Same<Lists[0], readonly [number, number, number]>>();
 expectType<Same<Lists[1]["length"], 32>>();
 expectType<Same<Lists[2], ReadonlyArray<number>>>();
 
 // five levels, in a JSON ABI: a list of structs of tuples of lists of structs
-const { fn: nested } = Abi.fromJson([
+const nested = Abi.fromJson([
   {
     type: "function",
     name: "deep",
@@ -371,7 +370,7 @@ const { fn: nested } = Abi.fromJson([
 type Four = { readonly four: { readonly five: { readonly leaf: number } } };
 expectType<
   Same<
-    Parameters<ReturnType<typeof nested.deep.at>>,
+    Parameters<typeof nested.deep>,
     [ReadonlyArray<{ readonly two: readonly [boolean, readonly [Four, Four]] }>]
   >
 >();
@@ -379,10 +378,13 @@ expectType<
 // --- an ABI that is only known when the program runs ----------------------------
 declare const loaded: ReadonlyArray<unknown>;
 const Loose = Abi.fromJson(loaded);
-const anything = Loose.at(NFT)["anything"];
-// its functions take any arguments, and give a call of `unknown`
-export const called = anything?.(1n, "two", [3]);
-type Called =
-  | Call.View<unknown, { readonly _tag: string }>
-  | Call.Call<unknown, { readonly _tag: string }>;
-expectType<Same<typeof called, Called | undefined>>();
+const anything = Loose["anything"];
+// each key is any of the four kinds: `Fn.is` says it is a function, which takes any arguments
+export const called = Fn.is(anything) ? anything(1n, "two", [3]) : undefined;
+expectType<
+  Same<typeof called, Fn.Data<unknown, { readonly _tag: string }, Fn.Mutability> | undefined>
+>();
+// @ts-expect-error until it is known to be a function, it may be an event or an error
+export const unknownKind = () => anything?.(1n);
+// @ts-expect-error nor is it known to only read
+export const notKnownToRead = () => called && Call.read({ to: NFT, data: called });

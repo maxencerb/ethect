@@ -3,7 +3,6 @@ import {
   Abi,
   type AbiError,
   type Address,
-  Call,
   Err,
   Fn,
   type Hex,
@@ -48,7 +47,10 @@ type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
 type Declared = InsufficientAllowance | ExceededMaxDeposit;
 
 // --- several calls --------------------------------------------------------------
-const calls = [approve.at(USDC)(VAULT, 100n), deposit.at(VAULT)(100n, user)] as const;
+const calls = [
+  { to: USDC, data: approve(VAULT, 100n) },
+  { to: VAULT, data: deposit(100n, user) },
+] as const;
 const simulation = Tx.simulate(calls, { from: user });
 // the results are a tuple of what each call returns, and no signer is needed
 expectType<Same<Effect.Success<typeof simulation>["results"], readonly [boolean, bigint]>>();
@@ -60,9 +62,15 @@ expectType<Same<Effect.Success<typeof simulation>["gas"], ReadonlyArray<bigint> 
 export const shares = Effect.gen(function* () {
   const {
     results: [approved, minted],
-  } = yield* Tx.simulate([approve.at(USDC)(VAULT, 100n), deposit.at(VAULT)(100n, user)], {
-    from: user,
-  });
+  } = yield* Tx.simulate(
+    [
+      { to: USDC, data: approve(VAULT, 100n) },
+      { to: VAULT, data: deposit(100n, user) },
+    ],
+    {
+      from: user,
+    },
+  );
   expectType<Same<typeof approved, boolean>>();
   expectType<Same<typeof minted, bigint>>();
   return minted;
@@ -75,13 +83,16 @@ export const limits = Effect.gen(function* () {
 });
 
 // --- one call, a raw call, a function that returns nothing ------------------------
-const one = Tx.simulate(deposit.at(VAULT)(100n, user));
+const one = Tx.simulate({ to: VAULT, data: deposit(100n, user) });
 expectType<Same<Effect.Success<typeof one>["results"], readonly [bigint]>>();
-const mixed = Tx.simulate([burn.at(USDC)(1n), Call.make({ to: user, value: 1n })]);
+const mixed = Tx.simulate([
+  { to: USDC, data: burn(1n) },
+  { to: user, data: typed, value: 1n },
+]);
 expectType<Same<Effect.Success<typeof mixed>["results"], readonly [void, Hex.Hex]>>();
 expectType<Same<Effect.Error<typeof mixed>, Tx.Reverted<never> | Failure>>();
 // calls whose number is not known
-const many = Tx.simulate([user, user].map((to) => approve.at(USDC)(to, 1n)));
+const many = Tx.simulate([user, user].map((to) => ({ to: USDC, data: approve(to, 1n) })));
 expectType<Same<Effect.Success<typeof many>["results"], ReadonlyArray<boolean>>>();
 
 // --- a revert -----------------------------------------------------------------------
@@ -112,3 +123,5 @@ export const unknownMethod = () => Tx.simulate(calls, { method: "trace" });
 export const notAnAddress = () => Tx.simulate(calls, { from: typed });
 // @ts-expect-error what is simulated is calls, not functions
 export const notCalls = () => Tx.simulate([approve]);
+// @ts-expect-error data is no call: the address is the call's
+export const notACall = () => Tx.simulate([approve(VAULT, 1n)]);

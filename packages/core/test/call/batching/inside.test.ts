@@ -12,7 +12,7 @@ const hash = `0x${"ab".repeat(32)}` as const;
 const reverted = Exit.fail(new Revert.Unknown({ selector: "0x", data: "0x" }));
 
 /** The request a read of `call` is, at `block`. */
-const requestOf = (call: Call.View<unknown>, block: Call.Request["block"] = "latest") =>
+const requestOf = (call: Call.Read<unknown>, block: Call.Request["block"] = "latest") =>
   Effect.gen(function* () {
     const reader = FakeReader.make(() => word(0n));
     yield* Call.read(call, { block }).pipe(reader.provide);

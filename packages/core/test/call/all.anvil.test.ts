@@ -1,6 +1,7 @@
-import { assert } from "@effect/vitest";
+import { assert, expectTypeOf } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { Address, Call, Transport } from "../../src/index.ts";
+import { encodeFunctionData, encodeFunctionResult } from "viem";
+import { Address, Call, Erc20, type Hex, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Failed, Nft, NonexistentToken, Probe, Token } from "../contract/definitions.ts";
 import * as CompiledNft from "../fixtures/contracts/Nft.ts";
@@ -18,12 +19,18 @@ anvil("Call.all on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
       const counting = Counting.make();
       const [tuple, record, array] = yield* Effect.all([
-        Call.all([token.name(), token.decimals(), token.balanceOf(holders[1]!)]),
-        Call.all({ symbol: token.symbol(), supply: token.totalSupply() }),
-        Call.all(holders.map((holder) => token.balanceOf(holder))),
+        Call.all([
+          { to: address, data: Token.name() },
+          { to: address, data: Token.decimals() },
+          { to: address, data: Token.balanceOf(holders[1]!) },
+        ]),
+        Call.all({
+          symbol: { to: address, data: Token.symbol() },
+          supply: { to: address, data: Token.totalSupply() },
+        }),
+        Call.all(holders.map((holder) => ({ to: address, data: Token.balanceOf(holder) }))),
       ]).pipe(counting.provide);
       assert.deepStrictEqual(tuple, ["Test Token", 18, 2n]);
       assert.deepStrictEqual(record, { symbol: "TEST", supply: 15n });
@@ -40,10 +47,13 @@ anvil("Call.all on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
-      const nft = Nft.at(yield* deploy(CompiledNft));
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      const calls = [token.totalSupply(), nft.ownerOf(42n), probe.fail()] as const;
+      const nft = yield* deploy(CompiledNft);
+      const probe = yield* deploy(CompiledProbe);
+      const calls = [
+        { to: address, data: Token.totalSupply() },
+        { to: nft, data: Nft.ownerOf(42n) },
+        { to: probe, data: Probe.fail() },
+      ] as const;
       const failure = yield* Effect.flip(Call.all(calls));
       assert.instanceOf(failure, NonexistentToken);
       const counting = Counting.make();
@@ -57,11 +67,74 @@ anvil("Call.all on a node", (it) => {
     }),
   );
 
+  it.effect("reads a function, the block number and a balance in one eth_call, at one block", () =>
+    Effect.gen(function* () {
+      yield* deployed();
+      const address = yield* funded;
+      const [alice] = yield* Eth.accounts();
+      const read = Call.all([
+        { to: address, data: Erc20.balanceOf(holders[1]!) },
+        Call.blockNumber,
+        Call.balance(alice!),
+      ]);
+      expectTypeOf(read).toEqualTypeOf<
+        Effect.Effect<readonly [bigint, bigint, bigint], Call.Error, Transport.Transport>
+      >();
+      const expected = [2n, yield* Eth.blockNumber(), yield* Eth.getBalance(alice!)] as const;
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        // the first group of a node also asks what it has to know of it
+        assert.deepStrictEqual(yield* read, expected);
+        const asked = counting.requests.length;
+        assert.deepStrictEqual(yield* read, expected);
+        assert.deepStrictEqual(
+          counting.requests.slice(asked).map(({ method }) => method),
+          ["eth_call"],
+        );
+      }).pipe(counting.provide);
+      assert.deepStrictEqual(
+        callsOf(counting)
+          .slice(-1)
+          .map(({ block, calls }) => [block, calls]),
+        [["latest", [address, MULTICALL3, MULTICALL3]]],
+      );
+    }),
+  );
+
+  it.effect("gives the bytes a raw entry returned, beside what a function returns", () =>
+    Effect.gen(function* () {
+      yield* deployed();
+      const address = yield* funded;
+      const data = encodeFunctionData({
+        abi: CompiledToken.abi,
+        functionName: "balanceOf",
+        args: [holders[2]!],
+      });
+      const three = encodeFunctionResult({
+        abi: CompiledToken.abi,
+        functionName: "balanceOf",
+        result: 3n,
+      });
+      const counting = Counting.make();
+      const [raw, supply] = yield* Call.all([
+        { to: address, data },
+        { to: address, data: Token.totalSupply() },
+      ]).pipe(counting.provide);
+      expectTypeOf(raw).toEqualTypeOf<Hex.Hex>();
+      assert.deepStrictEqual([raw, supply], [three, 15n]);
+      assert.deepStrictEqual(
+        callsOf(counting).map(({ calls }) => calls),
+        [[address, address]],
+      );
+      const { bytes } = yield* Call.all({ bytes: { to: address, data } });
+      assert.strictEqual(bytes, three);
+    }),
+  );
+
   it.effect("reads the state of the chain inside the call that reads the rest", () =>
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
       const [alice] = yield* Eth.accounts();
       const head = (yield* Eth.getBlockByNumber("latest", false))!;
       const state = {
@@ -72,7 +145,7 @@ anvil("Call.all on a node", (it) => {
         limit: Call.gasLimit,
         ether: Call.balance(alice!),
         parent: Call.blockHash(head.number! - 1n),
-        supply: token.totalSupply(),
+        supply: { to: address, data: Token.totalSupply() },
       };
       const expected = {
         number: head.number!,
@@ -114,7 +187,9 @@ anvil("Call.all on a node", (it) => {
       );
       // each one alone is the plain method, with the same answer
       const alone = Counting.make();
-      assert.deepStrictEqual(yield* Effect.all(state).pipe(alone.provide), expected);
+      const reads: ReadonlyArray<Call.Read<unknown, unknown>> = Object.values(state);
+      const each = Effect.forEach(reads, (call) => Call.read(call));
+      assert.deepStrictEqual(yield* each.pipe(alone.provide), Object.values(expected));
       assert.deepStrictEqual(
         alone.requests.map(({ method }) => method),
         [
@@ -142,7 +217,7 @@ anvil("Call.all on a node", (it) => {
         Call.blockHash(3n),
         Call.blockHash(head.number! - 1n),
         Call.blockNumber,
-        Token.at(address).totalSupply(),
+        { to: address, data: Token.totalSupply() },
       ]);
       const counting = Counting.make();
       yield* Effect.gen(function* () {
@@ -175,7 +250,7 @@ anvil("Call.all on a node", (it) => {
         Call.read(Call.balance(alice!), { stateOverride }),
         Call.read(Call.blockNumber, { stateOverride }),
         Call.read(Call.baseFee, { stateOverride }),
-        Call.balance(alice!),
+        Call.read(Call.balance(alice!)),
       ]).pipe(counting.provide);
       // the balance the override says, and the number and the base fee of the block
       assert.deepStrictEqual([ether, number], [123n, head.number!]);
@@ -203,7 +278,6 @@ anvil("Call.all on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
       const counting = Counting.make();
       // a block is mined after every request: a piece at "latest" would read a later one
       const mining = Effect.updateService(Transport.Transport, (inner) =>
@@ -214,10 +288,10 @@ anvil("Call.all on a node", (it) => {
       );
       const [number, supply, time, ...balances] = yield* Call.all([
         Call.blockNumber,
-        token.totalSupply(),
+        { to: address, data: Token.totalSupply() },
         Call.timestamp,
-        token.balanceOf(holders[0]!),
-        token.balanceOf(holders[1]!),
+        { to: address, data: Token.balanceOf(holders[0]!) },
+        { to: address, data: Token.balanceOf(holders[1]!) },
       ]).pipe(counting.provide, mining, Effect.provide(Call.batching({ maxCalls: 2 })));
       const block = (yield* Eth.getBlockByNumber(number, false))!;
       assert.deepStrictEqual([supply, time, balances], [15n, block.timestamp, [1n, 2n]]);
@@ -241,10 +315,14 @@ anvil("Call.all on a node", (it) => {
   it.effect("reads at the block of its options, and of Call.withBlock", () =>
     Effect.gen(function* () {
       yield* deployed();
-      const token = Token.at(yield* deploy(CompiledToken));
-      const minted = yield* send(token.mint(holders[0]!, 10n));
-      yield* send(token.mint(holders[0]!, 5n));
-      const calls = [token.balanceOf(holders[0]!), Call.blockNumber, token.totalSupply()] as const;
+      const token = yield* deploy(CompiledToken);
+      const minted = yield* send({ to: token, data: Token.mint(holders[0]!, 10n) });
+      yield* send({ to: token, data: Token.mint(holders[0]!, 5n) });
+      const calls = [
+        { to: token, data: Token.balanceOf(holders[0]!) },
+        Call.blockNumber,
+        { to: token, data: Token.totalSupply() },
+      ] as const;
       const then = [10n, minted.blockNumber, 10n] as const;
       assert.deepStrictEqual(yield* Call.all(calls, { block: minted.blockNumber }), then);
       assert.deepStrictEqual(yield* Call.all(calls).pipe(Call.withBlock(minted.blockNumber)), then);
@@ -255,12 +333,16 @@ anvil("Call.all on a node", (it) => {
   it.effect("sends each call alone when the options keep it out of a group", () =>
     Effect.gen(function* () {
       yield* deployed();
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const probe = yield* deploy(CompiledProbe);
       const [alice] = yield* Eth.accounts();
       const counting = Counting.make();
-      const [who, value] = yield* Call.all([probe.who(), probe.value()], { from: alice! }).pipe(
-        counting.provide,
-      );
+      const [who, value] = yield* Call.all(
+        [
+          { to: probe, data: Probe.who() },
+          { to: probe, data: Probe.value() },
+        ],
+        { from: alice! },
+      ).pipe(counting.provide);
       assert.deepStrictEqual(who, { sender: alice!, origin: alice! });
       assert.strictEqual(value, 0n);
       assert.deepStrictEqual(
@@ -274,14 +356,15 @@ anvil("Call.all on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
+      const supply = { to: address, data: Token.totalSupply() };
       const counting = Counting.make();
       const read = Effect.all(
         [
-          Call.all([token.totalSupply(), token.balanceOf(holders[0]!)]),
-          Effect.all([token.totalSupply(), token.balanceOf(holders[1]!)], {
-            concurrency: "unbounded",
-          }),
+          Call.all([supply, { to: address, data: Token.balanceOf(holders[0]!) }]),
+          Effect.all(
+            [Call.read(supply), Call.read({ to: address, data: Token.balanceOf(holders[1]!) })],
+            { concurrency: "unbounded" },
+          ),
         ],
         { concurrency: "unbounded" },
       );

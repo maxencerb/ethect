@@ -1,9 +1,9 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Err, type Hash, Revert, Signer, Tx } from "../../src/index.ts";
+import { Call, Err, type Hash, Revert, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
-import { ExceededMaxDeposit } from "../contract/definitions.ts";
+import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
@@ -20,10 +20,13 @@ const Batching = TestSigner.layer({ atomic: "supported" });
  */
 const deposit = (assets: bigint, options?: Tx.SubmitOptions & { readonly held?: boolean }) =>
   Effect.gen(function* () {
-    const { alice, token, vault, vaultAt } = yield* setup;
+    const { alice, token, vault } = yield* setup;
     if (options?.held) yield* Chain.automine(false);
     const pending = yield* Tx.submit(
-      [token.approve(vaultAt, assets), vault.deposit(assets, alice)],
+      [
+        { to: token, data: Token.approve(vault, assets) },
+        { to: vault, data: Vault.deposit(assets, alice) },
+      ],
       options,
     );
     assert.strictEqual(pending._tag, "Handle");
@@ -43,7 +46,7 @@ anvil("Tx.wait: a handle", (it) => {
         receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
         [[pending.id as Hash.Hash, "success"]],
       );
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -98,10 +101,13 @@ anvil("Tx.wait: a handle", (it) => {
 
   it.effect("of a wallet, reverted: the reason is the wallet's, an index and then the error", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
+      const { alice, token, vault } = yield* setup;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const signed = Effect.provide(Signer.wallet(wallet.provider));
-      const calls = [token.approve(vaultAt, CAP + 1n), vault.deposit(CAP + 1n, alice)] as const;
+      const calls = [
+        { to: token, data: Token.approve(vault, CAP + 1n) },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
       const pending = yield* Tx.submit(calls).pipe(signed);
       const error = yield* Tx.wait(pending, { errors: Err.of(calls) }).pipe(Effect.flip, signed);
       assert.instanceOf(error, Tx.Reverted);
@@ -118,13 +124,16 @@ anvil("Tx.wait: a handle", (it) => {
 
   it.effect("asked of a wallet that did not take it: not dropped, and it is mined after", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
+      const { alice, token, vault } = yield* setup;
       const taker = yield* TestWallet.make({ accounts: [alice] });
       const other = yield* TestWallet.make({ accounts: [alice] });
       const through = (wallet: TestWallet.TestWallet) =>
         Effect.provide(Signer.wallet(wallet.provider));
       yield* Chain.automine(false);
-      const calls = [token.approve(vaultAt, 40n), vault.deposit(40n, alice)] as const;
+      const calls = [
+        { to: token, data: Token.approve(vault, 40n) },
+        { to: vault, data: Vault.deposit(40n, alice) },
+      ] as const;
       const pending = yield* Tx.submit(calls).pipe(through(taker));
       assert.strictEqual(pending._tag, "Handle");
 
@@ -143,7 +152,7 @@ anvil("Tx.wait: a handle", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(quickly),
   );
 });

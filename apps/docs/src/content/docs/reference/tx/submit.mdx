@@ -16,7 +16,7 @@ import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit(Erc20.at(usdc).transfer(to, 1_000_000n));
+    const pending = yield* Tx.submit({ to: usdc, data: Erc20.transfer(to, 1_000_000n) });
     // Signed and sent. Whether it is in a block is another question:
     const [receipt] = yield* Tx.wait(pending, { confirmations: 5 });
     return receipt;
@@ -64,7 +64,7 @@ import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const start = (usdc: Address.Address, to: Address.Address) =>
-  Tx.submit(Erc20.at(usdc).transfer(to, 1n)).pipe(
+  Tx.submit({ to: usdc, data: Erc20.transfer(to, 1n) }).pipe(
     Effect.map((pending) => localStorage.setItem("transfer", Tx.toJson(pending))),
   );
 
@@ -98,7 +98,7 @@ the node nothing before it sends.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigint) =>
-  Tx.submit(Erc20.at(usdc).transfer(to, 1n), {
+  Tx.submit({ to: usdc, data: Erc20.transfer(to, 1n) }, {
     transaction: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
 ```
@@ -111,7 +111,7 @@ it: nothing, sent to yourself, at that nonce. What the transaction went out with
 
 ```ts title="stuck.ts" {16,20-22,29,31}
 import { Effect } from "effect";
-import { type Address, Call, Erc20, Tx } from "@ethect/core";
+import { type Address, type Call, Erc20, Tx } from "@ethect/core";
 
 const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 
@@ -129,13 +129,13 @@ const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
 
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 const cancel = (me: Address.Address, sent: Tx.Fields) =>
-  Tx.submit(Call.make({ to: me }), {
+  Tx.submit({ to: me }, {
     transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
   });
 
 const transfer = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const call = Erc20.at(usdc).transfer(to, 1n);
+    const call = { to: usdc, data: Erc20.transfer(to, 1n) };
     const pending = yield* Tx.submit(call);
     // … and it is stuck. What it went out with is in what `Tx.submit` gave.
     const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
@@ -166,7 +166,7 @@ signer can resolve. `E` is the errors the calls declare.
 
 - **Type:** [`Tx.Step`](/reference/tx/plan/#txstep) `| Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
 
-A step of a plan, or calls to sign as one.
+A step of a plan, or [calls](/reference/call/) to sign as one: `{ to, data, value }`.
 
 ### options.from (optional)
 
@@ -193,7 +193,7 @@ one field read here: `optional`.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.submit(Erc20.at(usdc).transfer(to, 1n), {
+  Tx.submit({ to: usdc, data: Erc20.transfer(to, 1n) }, {
     capabilities: {
       // left out for a signer that cannot sponsor: the call is then a plain transaction
       paymasterService: { url, optional: true },

@@ -1,7 +1,17 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { encodeErrorResult, encodeFunctionData, encodeFunctionResult } from "viem";
-import { type Address, Call, type Hex, Revert, RpcError, TransportError } from "../../src/index.ts";
+import {
+  type Address,
+  Call,
+  Contract,
+  Erc20,
+  type Hex,
+  Revert,
+  RpcError,
+  type Transport,
+  TransportError,
+} from "../../src/index.ts";
 import { failureOf, requestOf, resultOf } from "../../src/call/read.ts";
 import { Failed, NonexistentToken, Nft, Probe, Token } from "../contract/definitions.ts";
 import * as CompiledNft from "../fixtures/contracts/Nft.ts";
@@ -14,7 +24,7 @@ const bob = "0x70997970c51812dc3a7c5e88d8f8f8a8a5d0a9d3" as Address.Address;
 const TOKEN = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 const NFT = "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512" as Address.Address;
 
-const balanceOf = Token.at(TOKEN).balanceOf(alice);
+const balanceOf = { to: TOKEN, data: Token.balanceOf(alice) };
 const data = encodeFunctionData({
   abi: CompiledToken.abi,
   functionName: "balanceOf",
@@ -101,22 +111,27 @@ describe("Call.read: the request it builds", () => {
     }),
   );
 
-  it.effect("is the one a call of a view gives when it is run as an effect", () =>
+  it.effect("is the same whichever definition made the data, and for the raw bytes of it", () =>
     Effect.gen(function* () {
       const reader = FakeReader.make(() => fortyTwo);
-      assert.strictEqual(yield* reader.provide(balanceOf), 42n);
-      assert.strictEqual(yield* reader.provide(balanceOf.pipe(Call.withBlock(3n))), 42n);
-      assert.deepStrictEqual(reader.requests, [
-        { to: TOKEN, data, block: "latest", batch: true },
-        { to: TOKEN, data, block: 3n, batch: true },
-      ]);
+      assert.strictEqual(yield* reader.provide(Call.read(balanceOf)), 42n);
+      const standard = { to: TOKEN, data: Erc20.balanceOf(alice) };
+      assert.strictEqual(yield* reader.provide(Call.read(standard)), 42n);
+      // raw bytes are not decoded: they give what came back
+      const raw = Call.read({ to: TOKEN, data });
+      expectTypeOf(raw).toEqualTypeOf<Effect.Effect<Hex.Hex, Call.Error, Transport.Transport>>();
+      assert.strictEqual(yield* reader.provide(raw), fortyTwo);
+      assert.deepStrictEqual(
+        reader.requests,
+        Array.from({ length: 3 }, () => ({ to: TOKEN, data, block: "latest", batch: true })),
+      );
     }),
   );
 
   it.effect("says which state of the chain a call reads, when the call says it", () =>
     Effect.gen(function* () {
       const state = { _tag: "balance", account: alice } as const;
-      const ofState = Object.assign(Token.at(TOKEN).balanceOf(alice), { state });
+      const ofState = { ...balanceOf, state };
       const request = yield* requestOf(ofState, { block: 5n });
       assert.deepStrictEqual(request, { to: TOKEN, data, block: 5n, batch: true, state });
     }),
@@ -132,7 +147,7 @@ describe("Call.read: what it gives", () => {
         result: [alice, bob],
       });
       const reader = FakeReader.make(() => who);
-      assert.deepStrictEqual(yield* reader.provide(Call.read(Probe.at(TOKEN).who())), {
+      assert.deepStrictEqual(yield* reader.provide(Call.read({ to: TOKEN, data: Probe.who() })), {
         sender: alice,
         origin: bob,
       });
@@ -147,7 +162,7 @@ describe("Call.read: what it gives", () => {
         args: [42n],
       });
       const reader = FakeReader.make(() => revert(nonexistent));
-      const ownerOf = Nft.at(NFT).ownerOf(42n);
+      const ownerOf = Call.read({ to: NFT, data: Nft.ownerOf(42n) });
       const failure = yield* Effect.flip(reader.provide(ownerOf));
       assert.instanceOf(failure, NonexistentToken);
       const owner = yield* reader.provide(
@@ -162,9 +177,34 @@ describe("Call.read: what it gives", () => {
         args: [alice, 7n],
       });
       const probe = FakeReader.make(() => revert(failed));
-      const reason = yield* Effect.flip(probe.provide(Call.read(Probe.at(TOKEN).fail())));
+      const reason = yield* Effect.flip(
+        probe.provide(Call.read({ to: TOKEN, data: Probe.fail() })),
+      );
       assert.instanceOf(reason, Failed);
       assert.strictEqual(reason._tag === "Failed" && reason.value, 7n);
+    }),
+  );
+
+  it.effect("fails with an error its contract declares, from any function of it", () =>
+    Effect.gen(function* () {
+      const failed = encodeErrorResult({
+        abi: CompiledProbe.abi,
+        errorName: "Failed",
+        args: [alice, 7n],
+      });
+      const reader = FakeReader.make(() => revert(failed));
+      // `value` declares no error of its own: those of the contract are its failures
+      const read = Call.read({ to: TOKEN, data: Probe.value() });
+      expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<Failed | Call.Error>();
+      assert.instanceOf(yield* Effect.flip(reader.provide(read)), Failed);
+      // a standard declares none: the same data is a plain revert of its function
+      const standard = Call.read({ to: TOKEN, data: Erc20.balanceOf(alice) });
+      assert.instanceOf(yield* Effect.flip(reader.provide(standard)), Revert.Unknown);
+      // and a contract that extends it declares its own
+      const Extended = Contract.extend(Erc20, { Failed });
+      const extended = Call.read({ to: TOKEN, data: Extended.balanceOf(alice) });
+      expectTypeOf<Effect.Error<typeof extended>>().toEqualTypeOf<Failed | Call.Error>();
+      assert.instanceOf(yield* Effect.flip(reader.provide(extended)), Failed);
     }),
   );
 
@@ -186,7 +226,7 @@ describe("Call.read: what it gives", () => {
       ] as const;
       for (const [reverted, tag, text] of cases) {
         const reader = FakeReader.make(() => revert(reverted));
-        const failure = yield* Effect.flip(reader.provide(balanceOf));
+        const failure = yield* Effect.flip(reader.provide(Call.read(balanceOf)));
         assert.strictEqual(failure._tag, tag);
         assert.strictEqual(failure.message, text);
       }
@@ -196,21 +236,23 @@ describe("Call.read: what it gives", () => {
   it.effect("fails with an AbiError when nothing came back: no contract may be there", () =>
     Effect.gen(function* () {
       const reader = FakeReader.make(() => "0x");
-      const failure = yield* Effect.flip(reader.provide(balanceOf));
+      const failure = yield* Effect.flip(reader.provide(Call.read(balanceOf)));
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
         `balanceOf: it returned no data: there may be no contract at ${TOKEN}`,
       );
       // a function that returns nothing reads nothing: no data is its answer
-      assert.isUndefined(yield* reader.provide(Call.read(Probe.at(TOKEN).fail())));
+      assert.isUndefined(yield* reader.provide(Call.read({ to: TOKEN, data: Probe.fail() })));
     }),
   );
 
   it.effect("fails with an AbiError before any request, on arguments it cannot encode", () =>
     Effect.gen(function* () {
       const reader = FakeReader.make(() => fortyTwo);
-      const failure = yield* Effect.flip(reader.provide(Nft.at(NFT).ownerOf(-1n)));
+      const failure = yield* Effect.flip(
+        reader.provide(Call.read({ to: NFT, data: Nft.ownerOf(-1n) })),
+      );
       assert.strictEqual(failure._tag, "AbiError");
       assert.lengthOf(reader.requests, 0);
     }),
@@ -225,7 +267,7 @@ describe("Call.read: what it gives", () => {
       });
       for (const error of [limited, down]) {
         const reader = FakeReader.make(() => Effect.fail(error));
-        assert.strictEqual(yield* Effect.flip(reader.provide(balanceOf)), error);
+        assert.strictEqual(yield* Effect.flip(reader.provide(Call.read(balanceOf))), error);
       }
     }),
   );
@@ -242,10 +284,13 @@ describe("the parts of a read", () => {
         errorName: "ERC721NonexistentToken",
         args: [42n],
       });
-      assert.instanceOf(failureOf(Nft.at(NFT).ownerOf(42n), nonexistent), NonexistentToken);
+      assert.instanceOf(
+        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, nonexistent),
+        NonexistentToken,
+      );
       assert.instanceOf(failureOf(balanceOf, "0x"), Revert.Unknown);
-      // a raw call is its bytes, and what it returns is bytes
-      const raw = Call.make({ to: TOKEN, data: "0xdeadbeef" });
+      // raw bytes are as they are, and what they return is bytes
+      const raw: Call.Raw = { to: TOKEN, data: "0xdeadbeef" };
       assert.strictEqual((yield* requestOf(raw)).data, "0xdeadbeef");
       assert.strictEqual(yield* Effect.fromResult(resultOf(raw, "0x1234")), "0x1234");
       assert.instanceOf(failureOf(raw, nonexistent), Revert.Unknown);

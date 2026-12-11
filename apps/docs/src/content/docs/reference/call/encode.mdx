@@ -14,7 +14,7 @@ import { Address, Call, Erc4626 } from "@ethect/core";
 const VAULT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Call.encode(Erc4626.at(VAULT).deposit(100n, USER));
+const program = Call.encode({ to: VAULT, data: Erc4626.deposit(100n, USER) });
 
 const encoded = await Effect.runPromise(program);
 // {
@@ -26,7 +26,8 @@ const encoded = await Effect.runPromise(program);
 
 You rarely call it yourself: reading and sending a call encode it. It is for what the library
 does not do for you: a transaction built by hand, a call handed to another tool, a multicall
-of your own.
+of your own. For the calldata alone, with no address, [`Fn.encode`](/reference/fn/encode/)
+encodes the data of a function.
 
 ### With the JSON-RPC layer
 
@@ -62,15 +63,17 @@ It needs no service: no node is asked.
 
 - **Type:** `Call.Call<any, any>`
 
-Any call: of a function that reads or writes, or a [raw call](/reference/call/make/).
+Any call: of a function that reads or writes, [raw bytes](/reference/call/#raw-bytes), ether
+alone, a deployment, or a state read such as `Call.blockNumber`.
 
 ## Behavior
 
 - **This is the only place a call is encoded.** Building a call encodes nothing, and reading
   or sending one goes through this.
-- **The calldata of a call of a function is what
-  [`Fn.encodeInput`](/reference/fn/encode-input/) gives** for its function and its arguments.
-- **A raw call is given back as it is.** Its bytes are not read.
+- **The calldata of a call of a function is what [`Fn.encode`](/reference/fn/encode/) gives**
+  for its data: `Fn.encode(Erc4626.deposit(100n, USER))`.
+- **Raw bytes are given back as they are.** They are not read. No `data` is `"0x"`, and no
+  `value` is `0n`.
 
 ## Errors
 

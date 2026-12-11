@@ -33,23 +33,46 @@ const items = <Kind extends "function" | "event" | "error">(abi: ViemAbi, kind: 
       item.type === kind && !(item.type === "event" && item.anonymous === true),
   );
 
-/** The names of the items that declare something: one that several share is each of their signatures. */
-const keysOf = (abi: ViemAbi, kind: "function" | "event" | "error", overloaded: boolean) => {
-  const signatures = new Map<string, Set<string>>();
-  for (const item of items(abi, kind)) {
-    const signature = toFunctionSignature(item as never);
-    signatures.set(item.name, (signatures.get(item.name) ?? new Set()).add(signature));
-  }
-  return [...signatures].flatMap(([name, shared]) =>
-    shared.size === 1 ? [name] : [...(overloaded ? [name] : []), ...shared],
+const kinds = ["function", "event", "error"] as const;
+
+/**
+ * The keys of the items that declare something. One that several of a kind share is each of
+ * their signatures, and the name too for functions. A name of two kinds, or `then`, is none of
+ * theirs: each is under its kind and its signature.
+ */
+const keysOf = (abi: ViemAbi) => {
+  const byKind = kinds.map((kind) => {
+    const signatures = new Map<string, Set<string>>();
+    for (const item of items(abi, kind)) {
+      const signature = toFunctionSignature(item as never);
+      signatures.set(item.name, (signatures.get(item.name) ?? new Set()).add(signature));
+    }
+    return [kind, signatures] as const;
+  });
+  const names = byKind.flatMap(([, signatures]) => [...signatures.keys()]);
+  const clashing = (name: string) =>
+    name === "then" || names.indexOf(name) !== names.lastIndexOf(name);
+  return byKind.flatMap(([kind, signatures]) =>
+    [...signatures].flatMap(([name, shared]) =>
+      clashing(name)
+        ? [...shared].map((signature) => `${kind} ${signature}`)
+        : shared.size === 1
+          ? [name]
+          : [...(kind === "function" ? [name] : []), ...shared],
+    ),
   );
 };
 
-/** A function of the contract: under its signature when its name is shared. */
-const functionOf = (contract: Declared, item: AbiFunction): Fn.Any => {
-  const signature = toFunctionSignature(item);
-  return functionAt(contract.fn, signature in contract.fn ? signature : item.name);
+/** The key of an item: its kind and its signature, its signature, or its name. */
+const keyOf = (contract: Declared, kind: string, item: { readonly name: string }): string => {
+  const signature = toFunctionSignature(item as never);
+  const keys = [`${kind} ${signature}`, signature, item.name];
+  return keys.find((key) => Object.hasOwn(contract, key)) ?? item.name;
 };
+
+/** A function of the contract, under its key. */
+const functionOf = (contract: Declared, item: AbiFunction): Fn.Any =>
+  functionAt(contract, keyOf(contract, "function", item));
 
 /** What a call returns, as this library gives it: nothing, the one value, or several. */
 const returned = (item: AbiFunction): unknown =>
@@ -68,9 +91,7 @@ const result = (item: AbiFunction): unknown =>
 const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
   describe(name, () => {
     it("has each function, each event and each error under its name", () => {
-      assert.sameMembers(Object.keys(contract.fn), keysOf(abi, "function", true));
-      assert.sameMembers(Object.keys(contract.ev), keysOf(abi, "event", false));
-      assert.sameMembers(Object.keys(contract.err), keysOf(abi, "error", false));
+      assert.sameMembers(Object.keys(contract), keysOf(abi));
     });
 
     it("gives each function the signature and the selector viem computes", () => {
@@ -87,12 +108,13 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
       Effect.gen(function* () {
         for (const item of items(abi, "function")) {
           const args = samples(item.inputs);
-          const call = functionOf(contract, item).at(CONTRACT)(...args);
+          const call = { to: CONTRACT, data: functionOf(contract, item)(...args) };
           const { data } = yield* Call.encode(call);
           assert.strictEqual(data, encodeFunctionData({ abi: [item], args } as never), item.name);
           // the name alone takes the same arguments, also when several functions share it
-          const named = contract.fn[item.name]!.at(CONTRACT)(...args);
-          assert.strictEqual((yield* Call.encode(named)).data, data, item.name);
+          const named = contract[item.name];
+          if (named === undefined || Ev.is(named) || Err.is(named)) continue;
+          assert.strictEqual(yield* Fn.encode(named(...args)), data, item.name);
         }
       }),
     );
@@ -102,7 +124,7 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
         for (const item of items(abi, "function")) {
           if (item.outputs.length === 0) continue;
           const data = encodeFunctionResult({ abi: [item], result: result(item) } as never);
-          const value = yield* Fn.decodeOutput(functionOf(contract, item), data);
+          const value = yield* Fn.decode(functionOf(contract, item), data);
           assert.deepStrictEqual(value, returned(item), item.name);
         }
       }),
@@ -110,7 +132,8 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
 
     it("gives each event the topic viem hashes, and decodes the log viem encodes", () => {
       for (const item of items(abi, "event") as ReadonlyArray<AbiEvent>) {
-        const event = contract.ev[toFunctionSignature(item as never)] ?? contract.ev[item.name]!;
+        const event = contract[keyOf(contract, "event", item)];
+        assert(Ev.is(event), item.name);
         assert.strictEqual(eventOf(event)?.signature, toFunctionSignature(item as never));
         assert.strictEqual(eventOf(event)?.topic, toEventSelector(item));
         // viem encodes by name: an event with a field that has none is compared by its topic alone
@@ -143,7 +166,8 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
 
     it("gives each error the selector viem hashes, and decodes the revert data viem encodes", () => {
       for (const item of items(abi, "error")) {
-        const error = contract.err[toFunctionSignature(item as never)] ?? contract.err[item.name]!;
+        const error = contract[keyOf(contract, "error", item)];
+        assert(!Ev.is(error) && Err.is(error), item.name);
         assert.strictEqual(errorOf(error)?.signature, toFunctionSignature(item as never));
         assert.strictEqual(errorOf(error)?.selector, toFunctionSelector(item as never));
         const args = samples(item.inputs);

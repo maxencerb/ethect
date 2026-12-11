@@ -7,6 +7,7 @@ import {
   Err,
   Fn,
   type Hash,
+  type Hex,
   type Revert,
   type Transport,
   type _,
@@ -40,7 +41,11 @@ const transfer = Fn.nonpayable<[to: _, value: _]>()("transfer", {
 
 // --- Call.all -------------------------------------------------------------------
 // a tuple gives a tuple
-const tuple = Call.all([symbol.at(TOKEN)(), balanceOf.at(TOKEN)(user), Call.blockNumber]);
+const tuple = Call.all([
+  { to: TOKEN, data: symbol() },
+  { to: TOKEN, data: balanceOf(user) },
+  Call.blockNumber,
+]);
 expectType<
   Same<
     typeof tuple,
@@ -49,18 +54,24 @@ expectType<
 >();
 
 // a record gives a record
-const record = Call.all({ symbol: symbol.at(TOKEN)(), balance: balanceOf.at(TOKEN)(user) });
+const record = Call.all({
+  symbol: { to: TOKEN, data: symbol() },
+  balance: { to: TOKEN, data: balanceOf(user) },
+});
 expectType<
   Same<Effect.Success<typeof record>, { readonly symbol: string; readonly balance: bigint }>
 >();
 expectType<Same<Effect.Error<typeof record>, ReadError>>();
 
 // an array gives an array
-const array = Call.all(holders.map((holder) => balanceOf.at(TOKEN)(holder)));
+const array = Call.all(holders.map((holder) => ({ to: TOKEN, data: balanceOf(holder) })));
 expectType<Same<Effect.Success<typeof array>, ReadonlyArray<bigint>>>();
 
 // the errors the calls declare are failures of the whole, caught by tag
-const owned = Call.all([symbol.at(TOKEN)(), ownerOf.at(TOKEN)(1n)]);
+const owned = Call.all([
+  { to: TOKEN, data: symbol() },
+  { to: TOKEN, data: ownerOf(1n) },
+]);
 expectType<Same<Effect.Error<typeof owned>, NonexistentToken | ReadError>>();
 const caught = owned.pipe(
   Effect.catchTag("ERC721NonexistentToken", (error) => Effect.succeed(error.tokenId)),
@@ -68,7 +79,13 @@ const caught = owned.pipe(
 expectType<Same<Effect.Error<typeof caught>, ReadError>>();
 
 // mode "result": each call has its own outcome, and only the node fails the whole
-const outcomes = Call.all([symbol.at(TOKEN)(), ownerOf.at(TOKEN)(1n)], { mode: "result" });
+const outcomes = Call.all(
+  [
+    { to: TOKEN, data: symbol() },
+    { to: TOKEN, data: ownerOf(1n) },
+  ],
+  { mode: "result" },
+);
 expectType<
   Same<
     typeof outcomes,
@@ -83,25 +100,41 @@ expectType<
   >
 >();
 
+// raw bytes are read as bytes, beside the rest
+declare const data: Hex.Hex;
+const mixed = Call.all([{ to: TOKEN, data: symbol() }, { to: TOKEN, data }, Call.blockNumber]);
+expectType<Same<Effect.Success<typeof mixed>, readonly [string, Hex.Hex, bigint]>>();
+const rawOutcomes = Call.all([{ to: TOKEN, data }], { mode: "result" });
+expectType<
+  Same<
+    Effect.Success<typeof rawOutcomes>,
+    readonly [Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>]
+  >
+>();
+
 // the options of a read apply to every call
-export const past = Call.all([symbol.at(TOKEN)()], { block: 19_000_000n });
-export const asSender = Call.all({ balance: balanceOf.at(TOKEN)(user) }, { from: user });
+export const past = Call.all([{ to: TOKEN, data: symbol() }], { block: 19_000_000n });
+export const asSender = Call.all({ balance: { to: TOKEN, data: balanceOf(user) } }, { from: user });
 // @ts-expect-error a write is sent, not read
-export const notRead = () => Call.all([transfer.at(TOKEN)(user, 1n)]);
+export const notRead = () => Call.all([{ to: TOKEN, data: transfer(user, 1n) }]);
 // @ts-expect-error the only mode there is to name is "result"
-export const noSuchMode = () => Call.all([symbol.at(TOKEN)()], { mode: "settled" });
+export const noSuchMode = () => Call.all([{ to: TOKEN, data: symbol() }], { mode: "settled" });
 
 // --- the state of the chain -----------------------------------------------------
-expectType<Same<typeof Call.blockNumber, Call.View<bigint>>>();
-expectType<Same<typeof Call.timestamp, Call.View<bigint>>>();
-expectType<Same<typeof Call.chainId, Call.View<number>>>();
-expectType<Same<typeof Call.baseFee, Call.View<bigint>>>();
-expectType<Same<typeof Call.gasLimit, Call.View<bigint>>>();
-expectType<Same<typeof Call.balance, (account: Address.Address) => Call.View<bigint>>>();
-expectType<Same<typeof Call.blockHash, (block: bigint) => Call.View<Hash.Hash>>>();
+expectType<Same<typeof Call.blockNumber, Call.Read<bigint>>>();
+expectType<Same<typeof Call.timestamp, Call.Read<bigint>>>();
+expectType<Same<typeof Call.chainId, Call.Read<number>>>();
+expectType<Same<typeof Call.baseFee, Call.Read<bigint>>>();
+expectType<Same<typeof Call.gasLimit, Call.Read<bigint>>>();
+expectType<Same<typeof Call.balance, (account: Address.Address) => Call.Read<bigint>>>();
+expectType<Same<typeof Call.blockHash, (block: bigint) => Call.Read<Hash.Hash>>>();
 
-// each is the effect of reading it, and a call to read beside others
-export const head: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.blockNumber;
+// each is a call: read alone, or beside others in one eth_call
+export const head: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.read(
+  Call.blockNumber,
+);
+// @ts-expect-error a call is data: it is no effect
+export const notAnEffect: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.blockNumber;
 const state = Call.all({ block: Call.blockNumber, chain: Call.chainId, ether: Call.balance(user) });
 expectType<
   Same<

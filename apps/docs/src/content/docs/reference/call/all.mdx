@@ -1,12 +1,12 @@
 ---
 title: Call.all
-description: Reads several calls together, in one request and at one block. A tuple of calls gives a tuple, a record a record, an array an array.
+description: Reads several calls together, in one eth_call and at one block. A tuple of calls gives a tuple, a record a record, an array an array.
 ---
 
 import { Phase, Request, Requests } from '~/components/docs';
 
-Reads several calls together, in one request and at one block. A tuple of calls gives a tuple,
-a record a record, an array an array.
+Reads several calls together, in one `eth_call` and at one block. A tuple of calls gives a
+tuple, a record a record, an array an array.
 
 ## Usage
 
@@ -22,8 +22,8 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const program = Effect.gen(function* () {
   // one eth_call: both are read at the same block
   return yield* Call.all({
-    symbol: Erc20.at(USDC).symbol(),
-    balance: Erc20.at(USDC).balanceOf(USER),
+    symbol: { to: USDC, data: Erc20.symbol() },
+    balance: { to: USDC, data: Erc20.balanceOf(USER) },
   });
 });
 
@@ -40,12 +40,15 @@ The examples below leave the transport out.
 
 A tuple of calls gives the tuple of what they return, each with its own type.
 
-```ts {5}
+```ts {5-8}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const read = (token: Address.Address, user: Address.Address) =>
-  Call.all([Erc20.at(token).symbol(), Erc20.at(token).balanceOf(user)]);
+  Call.all([
+    { to: token, data: Erc20.symbol() },
+    { to: token, data: Erc20.balanceOf(user) },
+  ]);
 // Effect<readonly [string, bigint], …>
 
 const shown = (token: Address.Address, user: Address.Address) =>
@@ -60,7 +63,7 @@ Any number of calls built at run time: a portfolio, the positions of a list of m
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
-  Call.all(tokens.map((token) => Erc20.at(token).balanceOf(user)));
+  Call.all(tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })));
 // Effect<ReadonlyArray<bigint>, …>
 ```
 
@@ -75,7 +78,7 @@ import { Call, Erc721, type Address } from "@ethect/core";
 
 const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
   Call.all(
-    ids.map((id) => Erc721.at(nft).ownerOf(id)),
+    ids.map((id) => ({ to: nft, data: Erc721.ownerOf(id) })),
     { mode: "result" },
   ).pipe(
     // a token that does not exist has no owner: its call reverted, the others did not
@@ -96,19 +99,38 @@ const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
     block: Call.blockNumber,
     ether: Call.balance(user),
-    tokens: Erc20.at(token).balanceOf(user),
+    tokens: { to: token, data: Erc20.balanceOf(user) },
   });
+```
+
+### Raw bytes
+
+[Raw bytes](/reference/call/#raw-bytes) are read beside the others, and give the bytes that
+came back.
+
+```ts {6}
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const supply = (token: Address.Address) =>
+  Call.all({
+    decimals: { to: token, data: Erc20.decimals() },
+    raw: { to: token, data: "0x18160ddd" }, // `totalSupply()`, by its selector
+  });
+// Effect<{ readonly decimals: number; readonly raw: Hex }, …>
 ```
 
 ### At a block
 
 The options are those of [`Call.read`](/reference/call/read/), applied to every call.
 
-```ts {4}
+```ts {6}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const settled = (token: Address.Address, user: Address.Address) =>
-  Call.all([Erc20.at(token).symbol(), Erc20.at(token).balanceOf(user)], { block: "finalized" });
+  Call.all(
+    [{ to: token, data: Erc20.symbol() }, { to: token, data: Erc20.balanceOf(user) }],
+    { block: "finalized" },
+  );
 ```
 
 ## Returns
@@ -121,7 +143,8 @@ const settled = (token: Address.Address, user: Address.Address) =>
 | a record `{ a, b }` | `{ readonly a: A; readonly b: B }` |
 | an array | `ReadonlyArray<A>` |
 
-It fails with the errors every call declares, and with [`Call.Error`](/reference/call/#what-a-read-fails-with).
+Raw bytes give a `Hex.Hex`: the bytes that came back. It fails with the errors every call
+declares, and with [`Call.Error`](/reference/call/#what-a-read-fails-with).
 
 With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each value is a
 `Result<A, E | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
@@ -130,11 +153,11 @@ With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each
 
 ### calls
 
-- **Type:** a tuple, an array or a record of `Call.View<A, E>`
+- **Type:** a tuple, an array or a record of `Call.Read<A, E>` or `Call.Raw`
 
-Calls of `view` or `pure` functions, as [`fn.at(address)(...args)`](/reference/fn/at/) builds
-them, and the [state of the chain](/reference/call/state/). A call of a function that writes
-is not read: it does not compile.
+Calls that read, `{ to, data: Erc20.balanceOf(owner) }`, [raw bytes](/reference/call/#raw-bytes),
+and the [state of the chain](/reference/call/state/). A call of a function that writes is not
+read: it does not compile.
 
 ### options.mode (optional)
 
@@ -155,12 +178,15 @@ The block every call is read at.
 As for [`Call.read`](/reference/call/read/#optionsfrom-optional). Each of them makes every
 call a request of its own: a multicall is one call, from one sender, over one state.
 
-```ts {5}
+```ts {7}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 // two eth_calls, each from `user`
 const asUser = (token: Address.Address, user: Address.Address) =>
-  Call.all([Erc20.at(token).symbol(), Erc20.at(token).balanceOf(user)], { from: user });
+  Call.all(
+    [{ to: token, data: Erc20.symbol() }, { to: token, data: Erc20.balanceOf(user) }],
+    { from: user },
+  );
 ```
 
 ### options.batch (optional)

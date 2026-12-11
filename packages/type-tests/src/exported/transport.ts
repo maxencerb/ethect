@@ -3,7 +3,7 @@ import { type Chain, type Eip1193, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
-import { read } from "./calls.js";
+import { balance } from "./calls.js";
 
 declare const provider: Eip1193.Provider;
 
@@ -15,8 +15,8 @@ export const chains = Transport.chains([
   connected,
   base.pipe(Transport.webSocket("wss://base.example")),
 ]);
-export const onBase = read.pipe(Transport.on(base));
-export const onMainnet = read.pipe(Transport.on(1));
+export const onBase = balance.pipe(Transport.on(base));
+export const onMainnet = balance.pipe(Transport.on(1));
 
 // several transports as one: each is a connector, and so is what they make
 export const either = Transport.fallback([http, Transport.webSocket("wss://rpc.example")], {

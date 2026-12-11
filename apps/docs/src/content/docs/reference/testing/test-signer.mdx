@@ -28,7 +28,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Call, Transport, Tx } from "@ethect/core";
+import { Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
@@ -49,7 +49,7 @@ layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it)
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();
       // sent from the signer's first account, and waited for
-      const receipt = yield* Tx.send(Call.make({ to: bob!, value: 1n }));
+      const receipt = yield* Tx.send({ to: bob!, value: 1n });
       assert.strictEqual(receipt.status, "success");
       assert.strictEqual(receipt.from, alice);
     }),

@@ -17,20 +17,27 @@ import { Http, httpUrl, report, summary } from "./harness.ts";
 if (httpUrl !== undefined) afterAll(() => console.log(summary()));
 
 const sender = "0x5a17e23ab9c4d7f18e06b3c2a9d4f5e6071829ab" as Address.Address;
-const probe = Probe.at("0x9c0be5a7d1f24e63b8a05d7c21e4f6a3b9d80c17" as Address.Address);
+const probe = "0x9c0be5a7d1f24e63b8a05d7c21e4f6a3b9d80c17" as Address.Address;
 const stateOverride = {
-  [probe.value().to!]: { code: CompiledProbe.runtime },
+  [probe]: { code: CompiledProbe.runtime },
   [sender]: { balance: 10n ** 18n },
 };
 
 /** Six calls, each seeing the ones before it: the last asks the sender the questions of a token. */
 const calls = [
-  probe.who(),
-  probe.set(7n),
-  probe.set(9n),
-  probe.value(),
-  probe.pay({ value: 5n }),
-  probe.hook(),
+  { to: probe, data: Probe.who() },
+  { to: probe, data: Probe.set(7n) },
+  { to: probe, data: Probe.set(9n) },
+  { to: probe, data: Probe.value() },
+  { to: probe, data: Probe.pay(), value: 5n },
+  { to: probe, data: Probe.hook() },
+] as const;
+
+/** A call that writes the value the next one sees, one that fails, and one more. */
+const failing = [
+  { to: probe, data: Probe.set(7n) },
+  { to: probe, data: Probe.fail() },
+  { to: probe, data: Probe.set(9n) },
 ] as const;
 
 /** What the calls after the first return, but for the last, whoever runs them. */
@@ -73,9 +80,7 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         report.notes.add(`override: served, with ${Hex.size(runtime)} bytes of code on the sender`);
 
         // a custom error, with the value the call before it wrote
-        const failure = yield* Effect.flip(
-          Tx.simulate([probe.set(7n), probe.fail(), probe.set(9n)], options),
-        );
+        const failure = yield* Effect.flip(Tx.simulate(failing, options));
         assert.instanceOf(failure, Tx.Reverted);
         assert.strictEqual(failure.call, 1);
         assert.deepStrictEqual(fieldsOf(failure.reason), { _tag: "Failed", sender, value: 7n });
@@ -95,9 +100,7 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         assert.isTrue(simulation.gas?.every((gas) => gas >= 21_000n));
         report.notes.add(`simulateV1: served, gas limits ${simulation.gas?.join(", ")}`);
 
-        const failure = yield* Effect.flip(
-          Tx.simulate([probe.set(7n), probe.fail(), probe.set(9n)], options),
-        );
+        const failure = yield* Effect.flip(Tx.simulate(failing, options));
         assert.instanceOf(failure, Tx.Reverted);
         assert.strictEqual(failure.call, 1);
         assert.deepStrictEqual(fieldsOf(failure.reason), { _tag: "Failed", sender, value: 7n });
@@ -124,17 +127,20 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
     it.effect("runs the calls of a sender with code with eth_simulateV1, or says it cannot", () =>
       Effect.gen(function* () {
         // the pool's code on the sender, and another pool that each call supplies back into it
-        const pool = Pool.at("0x7e1f0c4ab95d23e86f0a9b1c3d5e7f8091a2b3c4" as Address.Address);
+        const pool = "0x7e1f0c4ab95d23e86f0a9b1c3d5e7f8091a2b3c4" as Address.Address;
         const pooled = {
           [sender]: { code: CompiledPool.runtime },
-          [pool.supplied().to!]: { code: CompiledPool.runtime },
+          [pool]: { code: CompiledPool.runtime },
         };
         const given = yield* ifServed(
           "a sender given code",
-          Tx.simulate([pool.supplyBack(5n), pool.supplyBack(3n)], {
-            from: sender,
-            stateOverride: pooled,
-          }),
+          Tx.simulate(
+            [
+              { to: pool, data: Pool.supplyBack(5n) },
+              { to: pool, data: Pool.supplyBack(3n) },
+            ],
+            { from: sender, stateOverride: pooled },
+          ),
         );
         if (given !== undefined) {
           assert.deepStrictEqual(given.results, [5n, 8n]);
@@ -148,7 +154,13 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         }
         const deployed = yield* ifServed(
           "a contract sender",
-          Tx.simulate([probe.set(7n), probe.value()], { from: multicall3, stateOverride }),
+          Tx.simulate(
+            [
+              { to: probe, data: Probe.set(7n) },
+              { to: probe, data: Probe.value() },
+            ],
+            { from: multicall3, stateOverride },
+          ),
         );
         if (deployed === undefined) return;
         assert.deepStrictEqual(deployed.results, [0n, 7n]);

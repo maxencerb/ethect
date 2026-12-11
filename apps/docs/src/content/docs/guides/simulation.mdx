@@ -38,21 +38,25 @@ const { shares } = await preview(USDC, VAULT, USER, 100_000_000n).pipe(
 );
 ```
 ```ts title="vault.ts"
-import { Abi, Erc20, Erc4626, type Address } from "@ethect/core";
+import { Abi, Contract, Erc20, Erc4626, type Address } from "@ethect/core";
 
 // ERC-4626 declares no error. This adds the one the vault reverts with.
-export const Vault = Erc4626.extend(
+export const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
 /** The two calls of a deposit: the approval, then the deposit that needs it. */
 export const depositCalls = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
-  [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, user)] as const;
+  [
+    { to: usdc, data: Erc20.approve(vault, amount) },
+    { to: vault, data: Vault.deposit(amount, user) },
+  ] as const;
 ```
 </Files>
 
-- **`Erc20.at(usdc).approve(vault, amount)` is a call**: a plain value, not sent. The same calls go
-  to [`Tx.send`](/reference/tx/send/) when the user agrees.
+- **`{ to: usdc, data: Erc20.approve(vault, amount) }` is a call**: a plain value, not sent. The
+  same calls go to [`Tx.send`](/reference/tx/send/) when the user agrees.
 - **`Tx.simulate` needs a node and no signer.** `Effect.provide` gives it the node, and
   `yield*` is `await`.
 - **Give `from`.** Every contract sees it as `msg.sender`. Without it the sender is the zero

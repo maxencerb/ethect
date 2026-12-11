@@ -104,24 +104,16 @@ export const runAbi = async (file: string, extra: { readonly proposed?: boolean 
   {
     const [to, value] = S.erc20.transfer.args;
     const token = address(99) as never;
-    const transfer = S.Erc20.fn.transfer;
-    // the contract bound once, as a program keeps it
-    const bound = S.Erc20.at(token);
+    const transfer = S.Erc20.transfer;
     await compare(
       file,
       "calldata ERC-20 transfer ×1000",
       withProposed(
         {
-          "ethect Fn.encodeInput": times(K, () =>
-            run(Fn.encodeInput(transfer, to as never, value)),
-          ),
-          "ethect Call.encode(at().transfer())": times(
+          "ethect Fn.encode": times(K, () => run(Fn.encode(transfer(to as never, value)))),
+          "ethect Call.encode({ to, data })": times(
             K,
-            () => run(Call.encode(S.Erc20.at(token).transfer(to as never, value))).data,
-          ),
-          "ethect Call.encode(bound.transfer())": times(
-            K,
-            () => run(Call.encode(bound.transfer(to as never, value))).data,
+            () => run(Call.encode({ to: token, data: transfer(to as never, value) })).data,
           ),
           "ethect internal Result": times(K, () =>
             Result.getOrThrow(FnInternal.encodeInput(transfer, [to, value])),
@@ -151,13 +143,13 @@ export const runAbi = async (file: string, extra: { readonly proposed?: boolean 
   // ---------------------------------------------------------------- uint256 result
   {
     const data = S.erc20.balanceOf.data;
-    const balanceOf = S.Erc20.fn.balanceOf;
+    const balanceOf = S.Erc20.balanceOf;
     await compare(
       file,
       "result uint256 (balanceOf) ×1000",
       withProposed(
         {
-          "ethect Fn.decodeOutput": times(K, () => run(Fn.decodeOutput(balanceOf, data))),
+          "ethect Fn.decode": times(K, () => run(Fn.decode(balanceOf, data))),
           "ethect internal Result": times(K, () =>
             Result.getOrThrow(FnInternal.decodeOutput(balanceOf, data)),
           ),
@@ -185,7 +177,7 @@ export const runAbi = async (file: string, extra: { readonly proposed?: boolean 
       `result Position[${count}] (5 fields, dynamic array)`,
       withProposed(
         {
-          "ethect Fn.decodeOutput": () => run(Fn.decodeOutput(fn, data)),
+          "ethect Fn.decode": () => run(Fn.decode(fn, data)),
           "ethect bytes->plain only": () => Result.getOrThrow(decodeLayout(components, raw))[0],
           viem: () =>
             decodeFunctionResult({ abi: S.positionsFn.viem, functionName: "positions", data }),
@@ -237,7 +229,7 @@ export const runAbi = async (file: string, extra: { readonly proposed?: boolean 
       "calldata nested Order (bytes, string, Leg[10], uint256[10])",
       withProposed(
         {
-          "ethect Fn.encodeInput": () => run(Fn.encodeInput(fn, S.order as never)),
+          "ethect Fn.encode": () => run(Fn.encode(fn(S.order as never))),
           viem: () =>
             encodeFunctionData({ abi: S.submitFn.viem, functionName: "submit", args: [S.order] }),
           ox: () => OxAbiFunction.encodeData(S.submitOx, [S.order] as never),
@@ -252,7 +244,7 @@ export const runAbi = async (file: string, extra: { readonly proposed?: boolean 
       "result nested Order (bytes, string, Leg[10], uint256[10])",
       withProposed(
         {
-          "ethect Fn.decodeOutput": () => run(Fn.decodeOutput(fn, data)),
+          "ethect Fn.decode": () => run(Fn.decode(fn, data)),
           viem: () => decodeFunctionResult({ abi: S.submitFn.viem, functionName: "submit", data }),
           ox: () => OxAbiFunction.decodeResult(S.submitOx, data),
         },
@@ -264,7 +256,7 @@ export const runAbi = async (file: string, extra: { readonly proposed?: boolean 
 
   // ---------------------------------------------------------------- one event log
   for (const [name, log, Event, viemItem, oxItem] of [
-    ["ERC-20 Transfer", S.transferLog(1), S.Erc20.ev.Transfer, S.transferEvent, S.ox.Transfer],
+    ["ERC-20 Transfer", S.transferLog(1), S.Erc20.Transfer, S.transferEvent, S.ox.Transfer],
     ["Uniswap V3 Swap", S.swapLog(4), S.Swap, S.swapEvent, S.ox.Swap],
   ] as const) {
     await compare(

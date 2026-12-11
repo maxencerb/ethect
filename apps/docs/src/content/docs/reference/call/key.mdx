@@ -15,7 +15,7 @@ import { Call, Erc20, type Address } from "@ethect/core";
 const cache = new Map<string, bigint>();
 
 const remember = (token: Address.Address, user: Address.Address, balance: bigint) => {
-  const call = Erc20.at(token).balanceOf(user);
+  const call = { to: token, data: Erc20.balanceOf(user) };
   cache.set(Call.key(call), balance);
   // '["0xa0b8…eb48","balanceOf(address)",["0xf39f…2266"],"0"]'
 };
@@ -31,9 +31,10 @@ The address, the signature of the function, the arguments and the value, written
 
 | Call | Key |
 | --- | --- |
-| `Erc20.at(token).balanceOf(user)` | `["0xa0b8…","balanceOf(address)",["0xf39f…"],"0"]` |
-| `Erc4626.at(vault).deposit(100n, user)` | `["0x5fbd…","deposit(uint256,address)",["100","0xf39f…"],"0"]` |
-| `Call.make({ to: user, value: 10n ** 17n })` | `["0xf39f…","0x",[],"100000000000000000"]` |
+| `{ to: token, data: Erc20.balanceOf(user) }` | `["0xa0b8…","balanceOf(address)",["0xf39f…"],"0"]` |
+| `{ to: vault, data: Erc4626.deposit(100n, user) }` | `["0x5fbd…","deposit(uint256,address)",["100","0xf39f…"],"0"]` |
+| `{ to: token, data: "0x18160ddd" }` | `["0xa0b8…","0x18160ddd",[],"0"]` |
+| `{ to: user, value: 10n ** 17n }` | `["0xf39f…","0x",[],"100000000000000000"]` |
 
 ## Parameters
 
@@ -41,7 +42,8 @@ The address, the signature of the function, the arguments and the value, written
 
 - **Type:** `Call.Call<any, any>`
 
-Any call.
+Any call: a [`Call.Read`](/reference/call/#what-a-call-holds), raw bytes, a call to send, or a
+state read such as `Call.blockNumber`.
 
 ## Behavior
 

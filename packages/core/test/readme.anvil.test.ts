@@ -48,20 +48,23 @@ it.live("the program of the README: a balance is read, and half of it is sent", 
       // the fixture token, of which the first account holds a thousand
       const { bob, token } = yield* setup;
       // The README writes both as constants: here they are the token and an account of the test.
-      const usdc = Erc20.at(token.name().to!);
+      const USDC = token;
       const TO = bob;
 
       const program = Effect.gen(function* () {
-        // A read: the call is the effect of reading it.
-        const balance = yield* usdc.balanceOf(yield* Signer.address);
-        // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
-        const receipt = yield* Tx.send(usdc.transfer(TO, balance / 2n));
+        // A read: the call is plain data, a function's data at an address. `Call.read` reads it.
+        const balance = yield* Call.read({
+          to: USDC,
+          data: Erc20.balanceOf(yield* Signer.address),
+        });
+        // A write: the same shape. `Tx.send` signs it, sends it and waits for its block.
+        const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) });
         return { balance, block: receipt.blockNumber };
       });
 
       const result = yield* program;
       assert.deepStrictEqual(result, { balance: 1000n, block: yield* Eth.blockNumber() });
-      assert.strictEqual(yield* token.balanceOf(bob), 500n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Erc20.balanceOf(bob) }), 500n);
     }).pipe(Effect.provide(local(httpUrl)), quickly),
   ),
 );
@@ -80,8 +83,8 @@ it.live("quick start: three values in one read, then one ether sent", () =>
         balance: Call.balance(TO),
       });
       // One ether: signed with the key, sent, and waited for until it is in a block.
-      const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
-      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(TO) };
+      const receipt = yield* Tx.send({ to: TO, value: 10n ** 18n });
+      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.read(Call.balance(TO)) };
     });
 
     return program.pipe(

@@ -68,11 +68,11 @@ does both in one call.
 ### Calling a contract
 
 Put the contract in `to` and the calldata in `data`, as hex.
-[`Call.encode`](/reference/call/encode/) builds both from a call of a contract.
+[`Fn.encode`](/reference/fn/encode/) builds the calldata from a function and its arguments.
 
 ```ts {11-12}
 import { Effect } from "effect";
-import { Address, Call, Erc20 } from "@ethect/core";
+import { Address, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -81,7 +81,7 @@ const RECIPIENT = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 
 const hash = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument
-  const { data } = yield* Call.encode(Erc20.at(TOKEN).transfer(RECIPIENT, 10n ** 18n));
+  const data = yield* Fn.encode(Erc20.transfer(RECIPIENT, 10n ** 18n));
   return yield* Eth.sendTransaction({ from: FROM, to: TOKEN, data });
 });
 ```

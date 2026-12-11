@@ -82,59 +82,71 @@ const wrap = Fn.payable()("deposit", { inputs: [] });
 expectType<Same<typeof deposit.name, "deposit">>();
 expectType<Same<typeof deposit.selector, Hex.Hex>>();
 expectType<Same<typeof deposit.mutability, "nonpayable">>();
-type DepositArgs = Parameters<ReturnType<typeof deposit.at>>;
-expectType<Same<DepositArgs, [assets: bigint, receiver: Address.Address]>>();
-expectType<Same<Parameters<ReturnType<typeof getReserves.at>>, []>>();
+expectType<Same<Parameters<typeof deposit>, [assets: bigint, receiver: Address.Address]>>();
+expectType<Same<Parameters<typeof getReserves>, []>>();
 
-// a call of a view is an effect, and a write is not
-const read = maxWithdraw.at(VAULT)(user);
-expectType<Same<typeof read, Call.View<bigint, never>>>();
-export const asEffect: Effect.Effect<bigint, ReadError, Transport.Transport> = read;
-const write = deposit.at(VAULT)(100n, user);
-expectType<Same<typeof write, Call.Call<bigint, ExceededMaxDeposit>>>();
-// @ts-expect-error a write is sent, not read: it is no effect
-export const notAnEffect: Effect.Effect<unknown, unknown, unknown> = write;
-// @ts-expect-error and `Call.read` does not take it
+// a function gives its data, and the address is the call's
+const withdrawData = maxWithdraw(user);
+expectType<Same<typeof withdrawData, Fn.Data<bigint, never, "view">>>();
+const read = { to: VAULT, data: withdrawData };
+export const asEffect: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.read(read);
+// @ts-expect-error a call is data: it is no effect
+export const notAnEffect: Effect.Effect<unknown, unknown, unknown> = read;
+const write = { to: VAULT, data: deposit(100n, user) };
+expectType<Same<typeof write.data, Fn.Data<bigint, ExceededMaxDeposit, "nonpayable">>>();
+// @ts-expect-error a write is sent, not read: `Call.read` does not take it
 export const notRead = () => Call.read(write);
 
-// a call fails with the errors of its function, and with what any read fails with
-const owner = ownerOf.at(VAULT)(42n);
-expectType<Same<Effect.Error<typeof owner>, NonexistentToken | ReadError>>();
-expectType<Same<Effect.Success<typeof owner>, Address.Address>>();
-const caught = owner.pipe(
+// a read fails with the errors of its function, and with what any read fails with
+const owner = { to: VAULT, data: ownerOf(42n) };
+const ownerRead = Call.read(owner);
+expectType<Same<Effect.Error<typeof ownerRead>, NonexistentToken | ReadError>>();
+expectType<Same<Effect.Success<typeof ownerRead>, Address.Address>>();
+const caught = ownerRead.pipe(
   Effect.catchTag("ERC721NonexistentToken", (error) => Effect.succeed(error.tokenId)),
 );
 expectType<Same<Effect.Success<typeof caught>, Address.Address | bigint>>();
 expectType<Same<Effect.Error<typeof caught>, ReadError>>();
 
-// only a payable function takes a value
-export const paid = wrap.at(VAULT)({ value: 10n ** 18n });
-export const unpaid = wrap.at(VAULT)();
+// a value goes with the data of a payable function, with raw bytes, or alone
+export const paid: Call.Call = { to: VAULT, data: wrap(), value: 10n ** 18n };
+export const unpaid: Call.Call = { to: VAULT, data: wrap() };
+export const rawPaid: Call.Call = { to: VAULT, data, value: 1n };
+export const etherAlone: Call.Call = { to: VAULT, value: 1n };
 // @ts-expect-error a function that is not payable takes no value
-export const notPayable = () => deposit.at(VAULT)(100n, user, { value: 1n });
+export const notPayable: Call.Call = { to: VAULT, data: deposit(100n, user), value: 1n };
 // @ts-expect-error an amount is a bigint
-export const notAnAmount = () => deposit.at(VAULT)(100, user);
+export const notAnAmount = () => deposit(100, user);
 // @ts-expect-error the names are one for each input
 export const misnamed = Fn.view<[owner: _, spender: _]>()("balanceOf", { inputs: [Abi.address] });
 
 // several returned values are an object of them, and a struct is its class
-const reserves = getReserves.at(VAULT)();
+const reserves = Call.read({ to: VAULT, data: getReserves() });
 expectType<
   Same<
     Effect.Success<typeof reserves>,
     { readonly reserve0: bigint; readonly reserve1: bigint; readonly blockTimestampLast: number }
   >
 >();
-const mine = position.at(VAULT)(data, user);
-expectType<Same<typeof mine, Call.View<Position, never>>>();
+const mine = position(data, user);
+expectType<Same<typeof mine, Fn.Data<Position, never, "view">>>();
 
 // encoding and decoding by hand
-const input = Fn.encodeInput(deposit, 100n, user);
+const input = Fn.encode(deposit(100n, user));
 expectType<Same<typeof input, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
-const output = Fn.decodeOutput(position, data);
+const output = Fn.decode(position, data);
 expectType<Same<typeof output, Effect.Effect<Position, AbiError.AbiError>>>();
 // @ts-expect-error the arguments are those of the function
-export const tooFew = () => Fn.encodeInput(deposit, 100n);
+export const tooFew = () => deposit(100n);
+
+// a definition is told apart by what it is
+declare const anything: Contract.Definition;
+export const selector = Fn.is(anything) ? anything.selector : undefined;
+expectType<Same<typeof selector, Hex.Hex | undefined>>();
+export const emitted = Ev.is(anything) ? Ev.decode(anything, logs) : [];
+export const thrown = Err.is(anything) ? Err.decode([anything], data) : undefined;
+// @ts-expect-error a name that several functions share has no selector
+export const noSelector = () => anything.selector;
 
 // --- a contract ---------------------------------------------------------------
 export class ExceededMaxWithdraw extends Err.make("ERC4626ExceededMaxWithdraw", {
@@ -154,24 +166,32 @@ export const Vault = Contract.make({
 });
 type VaultError = ExceededMaxDeposit | ExceededMaxWithdraw;
 
-expectType<Same<keyof typeof Vault.fn, "deposit" | "maxWithdraw" | "wrap">>();
+expectType<Same<keyof Contract.Functions<typeof Vault>, "deposit" | "maxWithdraw" | "wrap">>();
 expectType<
-  Same<typeof Vault.ev, { readonly Deposit: typeof Deposit; readonly Transfer: typeof Transfer }>
+  Same<
+    Contract.Events<typeof Vault>,
+    { readonly Deposit: typeof Deposit; readonly Transfer: typeof Transfer }
+  >
 >();
-expectType<Same<keyof typeof Vault.err, "ExceededMaxDeposit" | "ExceededMaxWithdraw">>();
+expectType<
+  Same<keyof Contract.Errors<typeof Vault>, "ExceededMaxDeposit" | "ExceededMaxWithdraw">
+>();
+expectType<Same<typeof Vault.Transfer, typeof Transfer>>();
 
 // the errors of a contract are failures of every one of its functions
-const vault = Vault.at(VAULT);
-const withdrawable = vault.maxWithdraw(user);
-expectType<Same<typeof withdrawable, Call.View<bigint, VaultError>>>();
-const deposited = vault.deposit(100n, user);
-expectType<Same<typeof deposited, Call.Call<bigint, VaultError>>>();
-const unbound = Vault.fn.maxWithdraw.at(VAULT)(user);
-expectType<Same<typeof unbound, Call.View<bigint, VaultError>>>();
-expectType<Same<Parameters<typeof vault.deposit>, [assets: bigint, receiver: Address.Address]>>();
-expectType<Same<Parameters<typeof vault.wrap>, [options?: Fn.Payment]>>();
+const withdrawable = Vault.maxWithdraw(user);
+expectType<Same<typeof withdrawable, Fn.Data<bigint, VaultError, "view">>>();
+const deposited = { to: VAULT, data: Vault.deposit(100n, user) };
+expectType<Same<typeof deposited.data, Fn.Data<bigint, VaultError, "nonpayable">>>();
+const withdrawn = Call.read({ to: VAULT, data: withdrawable });
+expectType<Same<Effect.Error<typeof withdrawn>, VaultError | ReadError>>();
+expectType<Same<Parameters<typeof Vault.deposit>, [assets: bigint, receiver: Address.Address]>>();
+expectType<Same<Parameters<typeof Vault.wrap>, []>>();
+expectType<Same<typeof Vault.deposit.name, "deposit">>();
+// the function alone fails with its own errors
+expectType<Same<ReturnType<typeof deposit>, Fn.Data<bigint, ExceededMaxDeposit, "nonpayable">>>();
 // @ts-expect-error a contract has the functions it was given
-export const missing = () => vault.withdraw(1n);
+export const missing = () => Vault.withdraw(1n);
 
 // A function that returns nothing returns `void`, also when it is written in the contract. An
 // entry is where a type is expected, and what a function returns is never read from that type:
@@ -191,39 +211,34 @@ const Token = Contract.make({
   }),
   ExceededMaxDeposit,
 });
-/** What a call returns. `Same` refuses `any`, where two calls that differ by it are assignable. */
-type Returned<C> = C extends Call.Call<infer A, any> ? A : never;
-const token = Token.at(VAULT);
-const minted = token.mint(user, 1n);
+/** What a function returns. `Same` refuses `any`, where two data that differ by it are assignable. */
+type Returned<D> = D extends Fn.Data<infer A, any, any> ? A : never;
+const minted = Token.mint(user, 1n);
 expectType<Same<Returned<typeof minted>, void>>();
-expectType<Same<typeof minted, Call.Call<void, ExceededMaxDeposit>>>();
-const wrapped = token.wrap({ value: 1n });
+expectType<Same<typeof minted, Fn.Data<void, ExceededMaxDeposit, "nonpayable">>>();
+const wrapped = Token.wrap();
 expectType<Same<Returned<typeof wrapped>, void>>();
-const synced = token.sync();
+const synced = Call.read({ to: VAULT, data: Token.sync() });
 expectType<Same<Effect.Success<typeof synced>, void>>();
-const payment = token.pay(user, { value: 1n });
+const payment = Token.pay(user);
 expectType<Same<Returned<typeof payment>, boolean>>();
-const pooled = token.getReserves();
+const pooled = Call.read({ to: VAULT, data: Token.getReserves() });
 expectType<
   Same<Effect.Success<typeof pooled>, { readonly reserve0: bigint; readonly reserve1: bigint }>
 >();
-const supplied = token.supply(1n);
+const supplied = Token.supply(1n);
 expectType<Same<Returned<typeof supplied>, { readonly assets: bigint; readonly shares: bigint }>>();
-expectType<Same<Returned<ReturnType<ReturnType<typeof Token.fn.mint.at>>>, void>>();
+expectType<Same<Returned<ReturnType<typeof Token.mint>>, void>>();
 // defined first and given by name, a payable function that returns nothing is the same
-const unpaidThrough = vault.wrap();
+const unpaidThrough = Vault.wrap();
 expectType<Same<Returned<typeof unpaidThrough>, void>>();
 
 // --- a contract, however it was made ------------------------------------------
-// A function that takes a `Contract.Contract` takes one written by hand, one parsed from
-// signatures and one read from a JSON ABI. A parsed one can hold a name that several functions
-// share: it is no function, and it is bound at an address as a function is.
-const bind = <Fns, Evs, Errs>(
-  contract: Contract.Contract<Fns, Evs, Errs>,
-  to: Address.Address,
-): Contract.Bound<Fns> => contract.at(to);
-export const namesOf = (contract: Contract.Contract<object, object, object>) =>
-  Object.keys(contract.fn);
+// A function that takes a `Contract.Any` takes one written by hand, one parsed from signatures
+// and one read from a JSON ABI. A parsed one can hold a name that several functions share: it
+// is no function of its own, and it gives data as a function does.
+export const namesOf = (contract: Contract.Any) => Object.keys(contract);
+const functionsOf = <const C extends Contract.Any>(contract: C): Contract.Functions<C> => contract;
 
 const Parsed = Abi.parse([
   "function ownerOf(uint256 tokenId) view returns (address)",
@@ -260,45 +275,37 @@ const Read = Abi.fromJson([
 declare const loaded: ReadonlyArray<unknown>;
 const Loose = Abi.fromJson(loaded);
 
-/** A contract as the `Contract.Contract` of its three parts. */
-type Parts<C extends { fn: unknown; ev: unknown; err: unknown }> = Contract.Contract<
-  C["fn"],
-  C["ev"],
-  C["err"]
->;
-expectType<Same<typeof Vault, Parts<typeof Vault>>>();
-expectType<Same<typeof Parsed, Parts<typeof Parsed>>>();
-expectType<Same<typeof Read, Parts<typeof Read>>>();
-expectType<Same<typeof Loose, Parts<typeof Loose>>>();
-
-const vaultBound = bind(Vault, VAULT);
-expectType<Same<typeof vaultBound, ReturnType<typeof Vault.at>>>();
-const parsedBound = bind(Parsed, VAULT);
-expectType<Same<typeof parsedBound, ReturnType<typeof Parsed.at>>>();
-const readBound = bind(Read, VAULT);
-expectType<Same<typeof readBound, ReturnType<typeof Read.at>>>();
-const looseBound = bind(Loose, VAULT);
-expectType<Same<typeof looseBound, ReturnType<typeof Loose.at>>>();
 export const names = [namesOf(Vault), namesOf(Parsed), namesOf(Read), namesOf(Loose)];
+const parsedFunctions = functionsOf(Parsed);
+expectType<
+  Same<
+    keyof typeof parsedFunctions,
+    | "ownerOf"
+    | "safeTransferFrom"
+    | "safeTransferFrom(address,address,uint256)"
+    | "safeTransferFrom(address,address,uint256,bytes)"
+  >
+>();
+expectType<Same<keyof typeof Parsed, keyof typeof parsedFunctions | "ERC721NonexistentToken">>();
 
 // the name two functions share takes each of their argument lists, and each is under its signature
 type Transfers =
   | [Address.Address, Address.Address, bigint]
   | [Address.Address, Address.Address, bigint, Hex.Hex];
-expectType<Same<Parameters<typeof parsedBound.safeTransferFrom>, Transfers>>();
-expectType<Same<Parameters<typeof readBound.safeTransferFrom>, Transfers>>();
-expectType<Same<Returned<ReturnType<typeof parsedBound.safeTransferFrom>>, void>>();
-expectType<Same<Effect.Success<ReturnType<typeof parsedBound.ownerOf>>, Address.Address>>();
+expectType<Same<Parameters<typeof Parsed.safeTransferFrom>, Transfers>>();
+expectType<Same<Parameters<typeof Read.safeTransferFrom>, Transfers>>();
+expectType<Same<Returned<ReturnType<typeof Parsed.safeTransferFrom>>, void>>();
+expectType<Same<Returned<ReturnType<typeof Parsed.ownerOf>>, Address.Address>>();
 expectType<
   Same<
-    Parameters<(typeof readBound)["safeTransferFrom(address,address,uint256,bytes)"]>,
+    Parameters<(typeof Read)["safeTransferFrom(address,address,uint256,bytes)"]>,
     [Address.Address, Address.Address, bigint, Hex.Hex]
   >
 >();
 // the name itself is no function: it has no signature of its own
-expectType<Same<typeof Parsed.fn.safeTransferFrom.signature, undefined>>();
+expectType<Same<typeof Parsed.safeTransferFrom.signature, undefined>>();
 // @ts-expect-error neither of the two argument lists
-export const tooFewToTransfer = () => parsedBound.safeTransferFrom(user, user);
+export const tooFewToTransfer = () => Parsed.safeTransferFrom(user, user);
 
 // --- errors -------------------------------------------------------------------
 const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
@@ -400,10 +407,13 @@ expectType<Same<typeof ExceededMaxDeposit.signature, string>>();
 expectType<Same<typeof ExceededMaxDeposit.selector, Hex.Hex>>();
 
 // --- calls --------------------------------------------------------------------
-const raw = Call.make({ to: VAULT, data, value: 1n });
-expectType<Same<typeof raw, Call.Call<Hex.Hex, never>>>();
+const raw = { to: VAULT, data, value: 1n };
+const rawRead = Call.read({ to: VAULT, data });
+expectType<Same<typeof rawRead, Effect.Effect<Hex.Hex, ReadError, Transport.Transport>>>();
 const encoded = Call.encode(deposited);
 expectType<Same<typeof encoded, Effect.Effect<Call.Encoded, AbiError.AbiError>>>();
+const encodedRaw = Call.encode(raw);
+expectType<Same<typeof encodedRaw, Effect.Effect<Call.Encoded, AbiError.AbiError>>>();
 expectType<Same<ReturnType<typeof Call.key>, string>>();
 const past = Call.read(owner, { block: 19_000_000n, from: user });
 expectType<
@@ -412,7 +422,7 @@ expectType<
     Effect.Effect<Address.Address, NonexistentToken | ReadError, Transport.Transport>
   >
 >();
-const pinned = owner.pipe(Call.withBlock("finalized"));
+const pinned = Call.read(owner).pipe(Call.withBlock("finalized"));
 expectType<
   Same<
     typeof pinned,

@@ -8,9 +8,9 @@ failures caught by their tag.
 
 ## Usage
 
-```ts {5-9,15,23,24}
+```ts {5-9,15,21,22}
 import { Effect } from "effect";
-import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
+import { Abi, Call, Err, Fn, type Address, type _ } from "@ethect/core";
 
 // error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
@@ -27,14 +27,12 @@ const previewDeposit = Fn.view<[assets: _]>()("previewDeposit", {
 });
 
 const shares = (vault: Address.Address, assets: bigint) =>
-  previewDeposit
-    .at(vault)(assets)
-    .pipe(
-      // the read failed with the error: its fields are typed
-      Effect.catchTag("ERC4626ExceededMaxDeposit", (error) =>
-        previewDeposit.at(vault)(error.max),
-      ),
-    );
+  Call.read({ to: vault, data: previewDeposit(assets) }).pipe(
+    // the read failed with the error: its fields are typed
+    Effect.catchTag("ERC4626ExceededMaxDeposit", (error) =>
+      Call.read({ to: vault, data: previewDeposit(error.max) }),
+    ),
+  );
 ```
 
 Extend the result, so the error has a name of its own in your types. The first argument is the

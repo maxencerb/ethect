@@ -23,9 +23,9 @@ import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Statu
 
 <Section eyebrow="one type" title="A program is a description">
 
-A call to a contract is a value. Its type says what it returns, how it can fail, and what it
-needs: a node, and someone who signs. Which node and which signer is decided where the program
-runs.
+A call to a contract is plain data. Sending it is an `Effect`, and its type says what it
+returns, how it can fail, and what it needs: a node, and someone who signs. Which node and which
+signer is decided where the program runs.
 
 <Anatomy />
 
@@ -85,11 +85,9 @@ import { Address, Call, Erc20 } from "@ethect/core";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
-const usdc = Erc20.at(USDC);
-
 export const holding = Call.all({
-  symbol: usdc.symbol(),
-  balance: usdc.balanceOf(OWNER),
+  symbol: { to: USDC, data: Erc20.symbol() },
+  balance: { to: USDC, data: Erc20.balanceOf(OWNER) },
 }).pipe(
   // the node is down: a value, not an exception
   Effect.catchReason("TransportError", "Unreachable", () =>

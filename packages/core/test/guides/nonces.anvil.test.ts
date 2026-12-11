@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
-import { type Address, Call, Signer, Transport, Tx } from "../../src/index.ts";
+import { type Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -37,7 +37,7 @@ anvil("guides/nonces", (it) => {
       const program = Effect.gen(function* () {
         // Twenty transfers, all at once.
         const receipts = yield* Effect.forEach(
-          Array.from({ length: 20 }, () => Call.make({ to: TO, value: 10n ** 15n })),
+          Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n })),
           (transfer) => Tx.send(transfer),
           { concurrency: 20 },
         );
@@ -71,7 +71,7 @@ anvil("guides/nonces", (it) => {
         nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
       });
       const receipts = yield* Effect.forEach(
-        Array.from({ length: 20 }, () => Call.make({ to, value: 1n })),
+        Array.from({ length: 20 }, () => ({ to, value: 1n })),
         (transfer) => Tx.send(transfer),
         { concurrency: 20 },
       ).pipe(Effect.provide(Bot));
@@ -83,10 +83,10 @@ anvil("guides/nonces", (it) => {
     Effect.gen(function* () {
       const to = yield* recipient;
       // More ether than the account has: the node refuses the transaction.
-      const tooMuch = Call.make({ to, value: 10n ** 30n });
+      const tooMuch = { to, value: 10n ** 30n };
       const refused = yield* Effect.flip(Tx.submit(tooMuch, { transaction: { gas: 21_000n } }));
       assert.strictEqual(refused._tag, "RpcError");
-      const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+      const receipt = yield* Tx.send({ to, value: 1n });
       assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -112,16 +112,19 @@ anvil("guides/nonces", (it) => {
 
       /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
       const cancel = (me: Address.Address, sent: Tx.Fields) =>
-        Tx.submit(Call.make({ to: me }), {
-          transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
-        });
+        Tx.submit(
+          { to: me },
+          {
+            transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+          },
+        );
 
       /** What the first transaction of a pending went out with. A wallet does not say: undefined. */
       const sentWith = (pending: Tx.Pending) =>
         pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
 
       yield* Chain.automine(false);
-      const transfer = Call.make({ to, value: 1n });
+      const transfer = { to, value: 1n };
 
       // The first transfer is stuck, and is sent again: with what `Tx.submit` gave, and no more.
       const first = yield* Tx.submit(transfer);
@@ -184,11 +187,9 @@ anvil("guides/nonces", (it) => {
       const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
       const outcomes = yield* Effect.all(
         [
-          Effect.result(Tx.submit(Call.make({ to, value: 1n }), { transaction: fees })),
+          Effect.result(Tx.submit({ to, value: 1n }, { transaction: fees })),
           Effect.result(
-            Tx.submit(Call.make({ to, value: 2n }), { transaction: fees }).pipe(
-              Effect.provide(other),
-            ),
+            Tx.submit({ to, value: 2n }, { transaction: fees }).pipe(Effect.provide(other)),
           ),
         ],
         { concurrency: "unbounded" },

@@ -54,7 +54,7 @@ import { type Address, Err, type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
 
 const paid = (usdc: Address.Address, to: Address.Address, hash: Hash.Hash) => {
-  const call = Token.at(usdc).transfer(to, 1_000_000n);
+  const call = { to: usdc, data: Token.transfer(to, 1_000_000n) };
   // none: not in a block yet. A receipt: it is paid.
   return Tx.receipt(hash, { errors: Err.of([call]) }).pipe(
     Effect.map(Option.isSome),
@@ -66,10 +66,11 @@ const paid = (usdc: Address.Address, to: Address.Address, hash: Hash.Hash) => {
 ```
 
 ```ts title="token.ts"
-import { Abi, Erc20 } from "@ethect/core";
+import { Abi, Contract, Erc20 } from "@ethect/core";
 
 // ERC-20 is built in, and declares no error. This adds the one the token reverts with.
-export const Token = Erc20.extend(
+export const Token = Contract.extend(
+  Erc20,
   Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
 );
 ```

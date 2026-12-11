@@ -90,8 +90,8 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const send = Effect.gen(function* () {
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send(Call.make({ to: TO, value: 10n ** 18n }));
-  return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
+  const receipt = yield* Tx.send({ to: TO, value: 10n ** 18n });
+  return { block: receipt.blockNumber, balance: yield* Call.read(Call.balance(TO)) };
 });
 
 // A signer and a node. The key is read as a secret: it cannot end up in a log.
@@ -109,9 +109,11 @@ console.log(await send.pipe(Effect.provide(Local), Effect.runPromise));
 ```
 
 `Effect.gen` is an `async` function, and `yield*` is its `await`: the two lines run one after
-the other. [`Tx.send`](/reference/tx/send/) needs a [`Signer`](/reference/signer/) beside the
-node, and the type of `send` says so: provide the node alone, and it does not compile. `Local`
-is a `Layer`, which is what gives a program the services it needs.
+the other. A call is a plain object: `{ to, value }` sends ether alone, and
+[`Call.read`](/reference/call/read/) reads `Call.balance(TO)`. [`Tx.send`](/reference/tx/send/)
+needs a [`Signer`](/reference/signer/) beside the node, and the type of `send` says so: provide
+the node alone, and it does not compile. `Local` is a `Layer`, which is what gives a program the
+services it needs.
 
 ## When it fails
 

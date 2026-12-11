@@ -10,7 +10,7 @@ sent, and no signer is needed.
 
 ## Usage
 
-```ts {13-19}
+```ts {13-22}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -27,7 +27,10 @@ const program = Effect.gen(function* () {
   const {
     results: [approved, shares],
   } = yield* Tx.simulate(
-    [Erc20.at(USDC).approve(VAULT, amount), Vault.at(VAULT).deposit(amount, USER)],
+    [
+      { to: USDC, data: Erc20.approve(VAULT, amount) },
+      { to: VAULT, data: Vault.deposit(amount, USER) },
+    ],
     { from: USER },
   );
   return shares; // what `deposit` returns: a bigint
@@ -41,10 +44,11 @@ const shares = await program.pipe(
 ```
 
 ```ts title="vault.ts"
-import { Abi, Erc4626, Fn } from "@ethect/core";
+import { Abi, Contract, Erc4626, Fn } from "@ethect/core";
 
 // ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
-export const Vault = Erc4626.extend(
+export const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -64,15 +68,19 @@ The simulation fails with [`Tx.Reverted`](/reference/tx/failures/#txreverted). `
 and `reason` is one of the errors the calls declare, or a
 [plain revert](/reference/revert/).
 
-```ts {10-13}
+```ts {14-17}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
-  Tx.simulate([Erc20.at(usdc).approve(vault, 100n), Vault.at(vault).deposit(100n, user)], {
-    from: user,
-  }).pipe(
+  Tx.simulate(
+    [
+      { to: usdc, data: Erc20.approve(vault, 100n) },
+      { to: vault, data: Vault.deposit(100n, user) },
+    ],
+    { from: user },
+  ).pipe(
     Effect.map(({ results }) => results[1]),
     // One reason of a `TxReverted`: the vault takes less, and this is how much. Any other
     // revert, and any other failure, goes on as it is.
@@ -88,16 +96,19 @@ A call that depends on one that is not mined cannot be estimated on its own. `"s
 measures each call as its own transaction, after the ones before it. With that method named,
 `gas` is a list and never `undefined`: there is nothing to check before reading it.
 
-```ts {6-9}
+```ts {11-12}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
-  Tx.simulate([Erc20.at(usdc).approve(vault, 100n), Vault.at(vault).deposit(100n, user)], {
-    from: user,
-    method: "simulateV1",
-  }).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
+  Tx.simulate(
+    [
+      { to: usdc, data: Erc20.approve(vault, 100n) },
+      { to: vault, data: Vault.deposit(100n, user) },
+    ],
+    { from: user, method: "simulateV1" },
+  ).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
 ```
 
 ### One call
@@ -110,7 +121,7 @@ import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
 const preview = (vault: Address.Address, user: Address.Address) =>
-  Tx.simulate(Vault.at(vault).deposit(100n, user), { from: user }).pipe(
+  Tx.simulate({ to: vault, data: Vault.deposit(100n, user) }, { from: user }).pipe(
     Effect.map(({ results: [shares] }) => shares),
   );
 ```
@@ -125,7 +136,7 @@ import { Tx, type Address } from "@ethect/core";
 import { wrap } from "./vault";
 
 const wrapped = (weth: Address.Address, user: Address.Address) =>
-  Tx.simulate([wrap.at(weth)({ value: 10n ** 18n })], {
+  Tx.simulate([{ to: weth, data: wrap(), value: 10n ** 18n }], {
     from: user,
     stateOverride: { [user]: { balance: 10n ** 18n } },
     block: "finalized",
@@ -140,7 +151,7 @@ A `Tx.Simulation`:
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `results` | a tuple, one entry per call | what each call returned, typed by its function. A [raw call](/reference/call/make/) gives the bytes it returned |
+| `results` | a tuple, one entry per call | what each call returned, typed by its function. [Raw bytes](/reference/call/#raw-bytes) give the bytes returned, as a `Hex.Hex` |
 | `gas` | `ReadonlyArray<bigint> \| undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
 
 `E` is the errors the calls declare, all of them. It comes from the type of `calls`: a list
@@ -160,9 +171,9 @@ calls keeps it with a `const` type parameter: see [Calls passed to a function](/
 
 - **Type:** `Call.Call<A, E>`, or an array of them
 
-One call or several, as [`fn.at(address)(...args)`](/reference/fn/at/) and
-[`Call.make`](/reference/call/make/) build them. They run in order, from one sender. A call of
-a `view` function is taken too.
+One [call](/reference/call/) or several, `{ to, data, value }`: the data of a function, or raw
+bytes. They run in order, from one sender. A call of a `view` function is taken too. `value`
+goes beside the data of a payable function, beside raw bytes, or alone.
 
 ### options.from (optional)
 
@@ -203,15 +214,18 @@ account that delegates. A call that reaches back to such a sender reaches the ex
 can revert where the transaction would not. See
 [what the executor cannot do](#what-the-executor-cannot-do).
 
-```ts {6}
+```ts {10}
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
-  Tx.simulate([Erc20.at(usdc).approve(vault, 100n), Vault.at(vault).deposit(100n, user)], {
-    method: "simulateV1",
-    from: user,
-  });
+  Tx.simulate(
+    [
+      { to: usdc, data: Erc20.approve(vault, 100n) },
+      { to: vault, data: Vault.deposit(100n, user) },
+    ],
+    { method: "simulateV1", from: user },
+  );
 ```
 
 ## The two methods

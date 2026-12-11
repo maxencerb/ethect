@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Cause, Effect, Schema } from "effect";
 import { decodeErrorResult, encodeErrorResult } from "viem";
-import { Abi, type Address, Call, Err, type Hex, Revert } from "../../src/index.ts";
+import { Abi, type Address, Erc20, Err, type Hex, Revert } from "../../src/index.ts";
 import * as CompiledNft from "../fixtures/contracts/Nft.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import * as CompiledVault from "../fixtures/contracts/Vault.ts";
@@ -18,6 +18,7 @@ import { fieldsOf } from "./logs.ts";
 
 const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
 const VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
+const TOKEN = "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512" as Address.Address;
 const word = (value: bigint | number) => value.toString(16).padStart(64, "0");
 
 const insufficient = encodeErrorResult({
@@ -133,11 +134,12 @@ describe("Err.decode", () => {
       [CompiledToken.abi, Token, "ERC20InsufficientAllowance", [alice, 3n, 4n]],
       [CompiledToken.abi, Token, "ERC20InvalidReceiver", [alice]],
       [CompiledVault.abi, Vault, "ERC4626ExceededMaxDeposit", [alice, 500n, 100n]],
-      [CompiledNft.abi, { err: { NonexistentToken } }, "ERC721NonexistentToken", [42n]],
+      [CompiledNft.abi, { NonexistentToken }, "ERC721NonexistentToken", [42n]],
     ] as const;
     for (const [abi, contract, errorName, args] of cases) {
       const data = encodeErrorResult({ abi, errorName, args } as never);
-      const decoded = Err.decode(Object.values(contract.err), data) as { readonly _tag: string };
+      const errors = Object.values(contract).filter(Err.is);
+      const decoded = Err.decode(errors, data) as { readonly _tag: string };
       const expected = decodeErrorResult({ abi, data });
       assert.strictEqual(decoded._tag, expected.errorName);
       const { _tag, ...fields } = fieldsOf(decoded);
@@ -237,28 +239,32 @@ describe("Err.decode", () => {
 
 describe("Err.of", () => {
   it("gives the errors the functions of the calls declare, each once", () => {
-    const token = Token.at(VAULT);
-    const vault = Vault.at(VAULT);
-    const calls = [token.approve(VAULT, 1n), vault.deposit(1n, alice), token.transfer(alice, 1n)];
+    const calls = [
+      { to: TOKEN, data: Token.approve(VAULT, 1n) },
+      { to: VAULT, data: Vault.deposit(1n, alice) },
+      { to: TOKEN, data: Token.transfer(alice, 1n) },
+    ];
     const errors = Err.of(calls);
     // those of the token, then those the vault adds to them
-    assert.deepStrictEqual(
+    const declared = [...Object.values(Token), ...Object.values(Vault)].filter(Err.is);
+    assert.deepStrictEqual<ReadonlyArray<unknown>>(
       errors,
-      [...Object.values(Token.err), ...Object.values(Vault.err)].filter(
-        (error, index, all) => all.indexOf(error) === index,
-      ),
+      declared.filter((error, index, all) => all.indexOf(error) === index),
     );
     assert.strictEqual(new Set(errors).size, errors.length);
   });
 
   it("gives none for a raw call, and for a function that declares none", () => {
-    assert.deepStrictEqual(Err.of([Call.make({ to: VAULT, value: 1n })]), []);
-    assert.deepStrictEqual(Err.of([Probe.fn.set.at(VAULT)(1n)]), [Probe.err.Failed]);
+    assert.deepStrictEqual(Err.of([{ to: VAULT, value: 1n }]), []);
+    assert.deepStrictEqual(Err.of([{ to: VAULT, data: "0x12345678" }]), []);
+    assert.deepStrictEqual(Err.of([{ to: VAULT, data: Erc20.balanceOf(alice) }]), []);
+    // a function of a contract declares the errors of the contract
+    assert.deepStrictEqual(Err.of([{ to: VAULT, data: Probe.set(1n) }]), [Probe.Failed]);
     assert.deepStrictEqual(Err.of([]), []);
   });
 
   it("gives what Err.decode takes, to read a revert of one of the calls", () => {
-    const errors = Err.of([Vault.at(VAULT).deposit(1n, alice)]);
+    const errors = Err.of([{ to: VAULT, data: Vault.deposit(1n, alice) }]);
     const data = encodeErrorResult({
       abi: CompiledVault.abi,
       errorName: "ERC4626ExceededMaxDeposit",

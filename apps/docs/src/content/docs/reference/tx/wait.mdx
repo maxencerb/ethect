@@ -17,7 +17,7 @@ import { Token } from "./token";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit(Token.at(usdc).transfer(to, 1_000_000n));
+    const pending = yield* Tx.submit({ to: usdc, data: Token.transfer(to, 1_000_000n) });
     const receipts = yield* Tx.wait(pending); // one receipt per transaction, in order
     // deeper: the same transaction, once five blocks are on top of its own
     const [receipt] = yield* Tx.wait(pending, { confirmations: 6 });
@@ -29,10 +29,11 @@ const other = (hash: Hash.Hash) => Tx.wait(hash);
 ```
 
 ```ts title="token.ts"
-import { Abi, Erc20 } from "@ethect/core";
+import { Abi, Contract, Erc20 } from "@ethect/core";
 
 // ERC-20 is built in, and declares no error. This adds the one the token reverts with.
-export const Token = Erc20.extend(
+export const Token = Contract.extend(
+  Erc20,
   Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
 );
 ```
@@ -114,7 +115,7 @@ import { Token } from "./token";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const call = Token.at(usdc).transfer(to, 1_000_000n);
+    const call = { to: usdc, data: Token.transfer(to, 1_000_000n) };
     const pending = yield* Tx.submit(call, { transaction: { gas: 80_000n } });
     return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
       Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>

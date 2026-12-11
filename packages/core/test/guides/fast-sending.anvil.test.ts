@@ -17,6 +17,7 @@ import {
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { Token, Vault } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { anvil, everyPushTransport } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -49,10 +50,10 @@ const bot = (oracle: Address.Address) =>
   Block.watch.pipe(
     // One request per block: eth_sendRawTransaction.
     Stream.mapEffect((head) =>
-      Effect.map(Tx.submit(set.at(oracle)(head.number), { transaction: fields }), (pending) => ({
-        head,
-        pending,
-      })),
+      Effect.map(
+        Tx.submit({ to: oracle, data: set(head.number) }, { transaction: fields }),
+        (pending) => ({ head, pending }),
+      ),
     ),
   );
 
@@ -153,7 +154,7 @@ anvil("guides/fast-sending", (it) => {
     Effect.gen(function* () {
       const { bob } = yield* setup;
       const requests = Counting.make();
-      const transfer = Call.make({ to: bob, value: 1n });
+      const transfer = { to: bob, value: 1n };
       const counts = yield* Effect.gen(function* () {
         // The first send of all: the chain and the account's count are asked, once.
         yield* Tx.submit(transfer);
@@ -201,8 +202,11 @@ anvil("guides/fast-sending", (it) => {
 
   it.effect("every signature first: two calls that depend on each other, sent in a row", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
-      const calls = [token.approve(vaultAt, 40n), vault.deposit(40n, alice)];
+      const { alice, token, vault } = yield* setup;
+      const calls = [
+        { to: token, data: Token.approve(vault, 40n) },
+        { to: vault, data: Vault.deposit(40n, alice) },
+      ];
       const requests = Counting.make();
       const program = Effect.gen(function* () {
         const gas = yield* measure(calls, alice);
@@ -228,7 +232,7 @@ anvil("guides/fast-sending", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success", "success"],
       );
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -254,7 +258,7 @@ anvil("guides/fast-sending", (it) => {
       );
 
       const requests = Counting.make();
-      const receipt = yield* Tx.send(Call.make({ to: bob, value: 1n })).pipe(
+      const receipt = yield* Tx.send({ to: bob, value: 1n }).pipe(
         Effect.provide(ViaRelay),
         requests.provide,
       );
@@ -271,8 +275,8 @@ anvil("guides/fast-sending", (it) => {
       const { bob } = yield* setup;
       const before = yield* Eth.getTransactionCount(alice.address, "latest");
       const [one, two] = yield* bundle(
-        Call.make({ to: bob, value: 1n }),
-        Call.make({ to: bob, value: 2n }),
+        { to: bob, value: 1n },
+        { to: bob, value: 2n },
         { ...fields, gas: 21_000n },
       );
       assert.deepStrictEqual([one.nonce, two.nonce], [before, before + 1]);
@@ -282,7 +286,7 @@ anvil("guides/fast-sending", (it) => {
       assert.strictEqual(yield* Eth.sendRawTransaction(one.raw), one.hash);
       assert.strictEqual(yield* Eth.sendRawTransaction(two.raw), two.hash);
       // the counter did not see them: the next send finds out, and goes on
-      const receipt = yield* Tx.send(Call.make({ to: bob, value: 3n }));
+      const receipt = yield* Tx.send({ to: bob, value: 3n });
       const sent = yield* Eth.getTransactionByHash(receipt.transactionHash);
       assert.strictEqual(sent?.nonce, before + 2);
     }).pipe(Effect.provide(Alice), quickly),

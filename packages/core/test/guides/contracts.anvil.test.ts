@@ -14,7 +14,9 @@ import {
   type _,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { Token as Fixture } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice } from "../signer/local/kit.ts";
@@ -27,7 +29,8 @@ import { quickly, sendNow, setup } from "../tx/kit.ts";
 // --- the page ---------------------------------------------------------------------------------
 
 // "Write". The standard declares no error. This adds the one the token reverts with.
-const Token = Erc20.extend(
+const Token = Contract.extend(
+  Erc20,
   Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
 );
 
@@ -53,8 +56,20 @@ const ByHand = Contract.make({
   Failed,
 });
 
+// "A record is used as `Erc20` is"
+const update = (oracle: Address.Address, next: bigint) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.send({ to: oracle, data: Oracle.set(next) });
+    // the event, under its name in the same record
+    const [set] = Ev.decode(Oracle.Set, receipt.logs);
+    // the value it holds now
+    const value = yield* Call.read({ to: oracle, data: Oracle.value() });
+    return { sender: set?.sender, value };
+  });
+
 // "Extend a standard". ERC-20, a function this token adds, and an error it reverts with.
-const Mintable = Erc20.extend(
+const Mintable = Contract.extend(
+  Erc20,
   Abi.parse([
     "function mint(address to, uint256 value)",
     "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
@@ -68,27 +83,51 @@ anvil("guides/contracts", (it) => {
     Effect.gen(function* () {
       const fixture = yield* setup;
       // The page writes both as constants: here they are the fixture's.
-      const TOKEN = fixture.token.name().to!;
+      const TOKEN = fixture.token;
       const TO = fixture.bob;
-      const token = Erc20.at(TOKEN);
 
       const program = Effect.gen(function* () {
         const me = yield* Signer.address;
-        // A read: the call is the effect of reading it.
-        const balance = yield* token.balanceOf(me);
-        // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
-        const receipt = yield* Tx.send(token.transfer(TO, balance / 2n));
-        // The logs of the receipt, decoded with the event of the contract.
-        const [transfer] = Ev.decode(Erc20.ev.Transfer, receipt.logs);
+        // A read: the function's data, at the address of the token. `Call.read` reads it.
+        const balance = yield* Call.read({ to: TOKEN, data: Erc20.balanceOf(me) });
+        // A write: the same shape. `Tx.send` signs it, sends it and waits for its block.
+        const receipt = yield* Tx.send({ to: TOKEN, data: Erc20.transfer(TO, balance / 2n) });
+        // The logs of the receipt, decoded with the event of the standard.
+        const [transfer] = Ev.decode(Erc20.Transfer, receipt.logs);
         return { balance, sent: transfer?.value, block: receipt.blockNumber };
       });
 
       const result = yield* program;
       assert.deepStrictEqual([result.balance, result.sent], [1000n, 500n]);
       assert.strictEqual(result.block, yield* Eth.blockNumber());
-      assert.strictEqual(yield* token.balanceOf(fixture.bob), 500n);
-      assert.strictEqual(yield* token.balanceOf(fixture.alice), 500n);
+      assert.strictEqual(yield* Call.read({ to: TOKEN, data: Erc20.balanceOf(fixture.bob) }), 500n);
+      assert.strictEqual(
+        yield* Call.read({ to: TOKEN, data: Erc20.balanceOf(fixture.alice) }),
+        500n,
+      );
     }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a function gives data: the same data at two tokens is two calls", () =>
+    Effect.gen(function* () {
+      const { alice, token } = yield* setup;
+      const other = yield* deploy(TokenCode);
+      yield* sendNow(alice, { to: other, data: Fixture.mint(alice, 7n) });
+      const [USDC, DAI, ME] = [token, other, alice];
+
+      // The function and its arguments, `{ fn, args }`: no address, no request.
+      const data = Erc20.balanceOf(ME);
+      // Two calls: the same data, at two tokens.
+      const usdc = { to: USDC, data };
+      const dai = { to: DAI, data };
+
+      assert.deepStrictEqual(Object.keys(data).sort(), ["args", "fn"]);
+      assert.strictEqual(data.fn, Erc20.balanceOf);
+      assert.deepStrictEqual(data.args, [ME]);
+      assert.deepStrictEqual(yield* Call.all([usdc, dai]), [1000n, 7n]);
+      // the bytes, with no node: the selector of `balanceOf(address)`, then the owner
+      assert.match(yield* Fn.encode(data), /^0x70a08231/);
+    }),
   );
 
   it.effect("oracle.ts: the three ways to describe a contract build the same calls", () =>
@@ -98,26 +137,30 @@ anvil("guides/contracts", (it) => {
       // from the JSON ABI a compiler writes
       const FromJson = Abi.fromJson(ProbeCode.abi);
       const calls = yield* Effect.forEach(
-        [Oracle.at(oracle).set(7n), FromJson.at(oracle).set(7n), ByHand.at(oracle).set(7n)],
+        [
+          { to: oracle, data: Oracle.set(7n) },
+          { to: oracle, data: FromJson.set(7n) },
+          { to: oracle, data: ByHand.set(7n) },
+        ],
         Call.encode,
       );
       assert.deepStrictEqual(calls[0], calls[1]);
       assert.deepStrictEqual(calls[0], calls[2]);
 
-      // a write, its event by both definitions, and the read that sees it
-      const receipt = yield* Tx.send(Oracle.at(oracle).set(7n));
-      const [parsed] = Ev.decode(Oracle.ev.Set, receipt.logs);
+      // a write, its event, and the read that sees it, as the page has them
+      assert.deepStrictEqual(yield* update(oracle, 7n), { sender: alice, value: 7n });
+      // the event by hand decodes the same log, as an instance of its class
+      const receipt = yield* Tx.send({ to: oracle, data: ByHand.set(8n) });
       const [byHand] = Ev.decode(Set, receipt.logs);
-      assert.deepStrictEqual([parsed?.sender, parsed?.value], [alice, 7n]);
       assert.isTrue(byHand instanceof Set);
-      assert.deepStrictEqual([byHand?.sender, byHand?.value], [alice, 7n]);
+      assert.deepStrictEqual([byHand?.sender, byHand?.value], [alice, 8n]);
       assert.deepStrictEqual(
-        yield* Effect.all([
-          Oracle.at(oracle).value(),
-          FromJson.at(oracle).value(),
-          ByHand.at(oracle).value(),
+        yield* Call.all([
+          { to: oracle, data: Oracle.value() },
+          { to: oracle, data: FromJson.value() },
+          { to: oracle, data: ByHand.value() },
         ]),
-        [7n, 7n, 7n],
+        [8n, 8n, 8n],
       );
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -125,17 +168,17 @@ anvil("guides/contracts", (it) => {
   it.effect("a read, now and at a past block", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
-      const address = token.name().to!;
       const minted = yield* Eth.blockNumber();
-      yield* sendNow(alice, token.transfer(bob, 300n));
+      yield* sendNow(alice, { to: token, data: Erc20.transfer(bob, 300n) });
       const balances = (token: Address.Address, owner: Address.Address, block: bigint) =>
         Effect.gen(function* () {
-          const now = yield* Erc20.at(token).balanceOf(owner);
-          // `Call.read` is the same read, with options: a past block, a sender
-          const before = yield* Call.read(Erc20.at(token).balanceOf(owner), { block });
+          const call = { to: token, data: Erc20.balanceOf(owner) };
+          const now = yield* Call.read(call);
+          // The same call, with options: a past block, a sender
+          const before = yield* Call.read(call, { block });
           return now - before;
         });
-      assert.strictEqual(yield* balances(address, alice, minted), -300n);
+      assert.strictEqual(yield* balances(token, alice, minted), -300n);
     }),
   );
 
@@ -143,27 +186,25 @@ anvil("guides/contracts", (it) => {
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
       const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-        Tx.send(Token.at(token).transfer(to, amount)).pipe(
+        Tx.send({ to: token, data: Token.transfer(to, amount) }).pipe(
           Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
           // The token reverted with its own error: the reason, with typed fields.
           Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
             Effect.succeed(`You hold ${reason.balance} and need ${reason.needed}`),
           ),
         );
-      const address = token.name().to!;
       const sent = yield* Eth.getTransactionCount(alice, "pending");
-      assert.strictEqual(yield* pay(address, bob, 2000n), "You hold 1000 and need 2000");
+      assert.strictEqual(yield* pay(token, bob, 2000n), "You hold 1000 and need 2000");
       // found while the gas was estimated: nothing was sent
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), sent);
-      assert.match(yield* pay(address, bob, 1000n), /^Sent in block \d+$/);
+      assert.match(yield* pay(token, bob, 1000n), /^Sent in block \d+$/);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
   it.effect("the standard alone declares no error: the same revert is not typed", () =>
     Effect.gen(function* () {
       const { bob, token } = yield* setup;
-      const address = token.name().to!;
-      const reason = yield* Tx.send(Erc20.at(address).transfer(bob, 2000n)).pipe(
+      const reason = yield* Tx.send({ to: token, data: Erc20.transfer(bob, 2000n) }).pipe(
         // @ts-expect-error `Erc20` has no error of that name to catch
         Effect.catchReason("TxReverted", "ERC20InsufficientBalance", () => Effect.void),
         Effect.catchTag("TxReverted", (error) => Effect.succeed(error.reason._tag)),
@@ -175,12 +216,11 @@ anvil("guides/contracts", (it) => {
   it.effect("an extended standard: what the token adds, and its error on every function", () =>
     Effect.gen(function* () {
       const { bob, token } = yield* setup;
-      const mintable = Mintable.at(token.name().to!);
       // the function the token adds
-      yield* Tx.send(mintable.mint(bob, 5n));
+      yield* Tx.send({ to: token, data: Mintable.mint(bob, 5n) });
       // the functions of the standard are there, and fail with the error that was added
-      assert.strictEqual(yield* mintable.balanceOf(bob), 5n);
-      const needed = yield* Tx.send(mintable.transfer(bob, 2000n)).pipe(
+      assert.strictEqual(yield* Call.read({ to: token, data: Mintable.balanceOf(bob) }), 5n);
+      const needed = yield* Tx.send({ to: token, data: Mintable.transfer(bob, 2000n) }).pipe(
         Effect.as(0n),
         Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
           Effect.succeed(reason.needed),

@@ -13,14 +13,14 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
 // What is tested: a payment. It names no wallet and no node.
 const pay = (to: Address.Address) =>
-  Tx.send(Call.make({ to, value: 1n })).pipe(
+  Tx.send({ to, value: 1n }).pipe(
     Effect.as("paid" as const),
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
@@ -130,7 +130,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
@@ -146,7 +146,7 @@ const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.
 // What the button does: plan, then a signature and a wait for each step.
 const split = (friends: ReadonlyArray<Address.Address>) =>
   Effect.gen(function* () {
-    const calls = friends.map((to) => Call.make({ to, value: 1n }));
+    const calls = friends.map((to) => ({ to, value: 1n }));
     for (const step of yield* Tx.plan(calls)) {
       yield* Tx.wait(yield* Tx.submit(step)); // the wallet prompts at the submit
     }
@@ -197,26 +197,27 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("the split butto
 A call with no `to` is a deployment. Send the creation code your compiler gives, and the
 receipt has the address.
 
-```ts title="token.ts" {6-7,10-12,17-19}
+```ts title="token.ts" {6-7,10-13,18-20}
 import { Effect } from "effect";
-import { Abi, type Address, Call, Erc20, type Hex, Tx } from "@ethect/core";
+import { Abi, type Address, Contract, Erc20, type Hex, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
 
 /** Deploys a contract from its creation code, and gives its address. */
 export const deploy = (creation: Hex.Hex) =>
-  Effect.map(Tx.send(Call.make({ data: creation })), (receipt) => receipt.contractAddress!);
+  Effect.map(Tx.send({ data: creation }), (receipt) => receipt.contractAddress!);
 
 // ERC-20 is built in. This adds what the token of the test has more: anyone mints.
-export const Token = Erc20.extend(
+export const Token = Contract.extend(
+  Erc20,
   Abi.parse(["function mint(address to, uint256 value)"]),
 );
 
 /** In a test: a token of its own on the test's chain, with five units for `owner`. */
 export const staged = (creation: Hex.Hex, owner: Address.Address) =>
   Effect.gen(function* () {
-    const token = Token.at(yield* deploy(creation));
-    yield* Tx.send(token.mint(owner, 5n));
-    return token; // `yield* token.balanceOf(owner)` is 5n
+    const token = yield* deploy(creation);
+    yield* Tx.send({ to: token, data: Token.mint(owner, 5n) });
+    return token; // its address: `Token.balanceOf(owner)` read there is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 ```
 
@@ -235,14 +236,14 @@ A reorg replaces the last blocks of the chain by others. On the anvil of a test,
 
 ```ts title="reorg.ts" {10}
 import { Effect } from "effect";
-import { type Address, Call, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 
 /** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
 export const takenBack = (to: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+    const receipt = yield* Tx.send({ to, value: 1n });
     yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
     return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
   });

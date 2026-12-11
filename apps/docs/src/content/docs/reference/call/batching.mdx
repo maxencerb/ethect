@@ -22,7 +22,7 @@ import { mainnet } from "@ethect/core/chains";
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   // each read is issued on its own: a component, a loader, a function that knows no other.
   // Issued in the same tick, they leave as one eth_call
-  Effect.forEach(tokens, (token) => Erc20.at(token).balanceOf(user), {
+  Effect.forEach(tokens, (token) => Call.read({ to: token, data: Erc20.balanceOf(user) }), {
     concurrency: "unbounded",
   });
 

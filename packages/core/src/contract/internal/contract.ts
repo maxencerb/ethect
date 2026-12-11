@@ -23,9 +23,10 @@ export type Definitions = Readonly<Record<string, Definition>>;
 const isFunction = (definition: unknown): definition is Fn.Any =>
   typeof definition === "function" && FnTypeId in definition;
 const isEvent = (definition: unknown): definition is Ev.Any => eventOf(definition) !== undefined;
-// an error is what is none of the others, as `Contract.Errors` says
-const isError = (definition: unknown): definition is Err.Any =>
-  !isFunction(definition) && !isOverloaded(definition) && !isEvent(definition);
+// an error is a class `Err.make` built, as `Err.is` says
+const isError = (definition: unknown): definition is Err.Any => errorOf(definition) !== undefined;
+const isDefinition = (value: unknown): value is Definition =>
+  isFunction(value) || isOverloaded(value) || isEvent(value) || isError(value);
 
 /** The prefix of a key that holds a definition under its kind: `event Paused(address)`. */
 const KIND = /^(?:function|event|error) /;
@@ -48,7 +49,7 @@ const placed = (key: string, one: Definition): ReadonlyArray<readonly [string, D
   if (isFunction(one)) return [[`function ${one.signature}`, one]];
   const event = eventOf(one);
   if (event !== undefined) return [[`event ${event.signature}`, one]];
-  return [[`error ${errorOf(one)?.signature ?? `${one.name}()`}`, one]];
+  return [[`error ${errorOf(one)?.signature}`, one]];
 };
 
 /**
@@ -91,9 +92,20 @@ const failing = (
 const errorsIn = (definitions: Definitions): ReadonlyArray<Err.Any> =>
   Object.values(definitions).filter(isError);
 
+/**
+ * The definitions a value holds: what is not a function, a name several share, an event or an
+ * error is left out. What is no record holds none: the types refuse it, and nothing throws.
+ */
+const definitionsOf = (value: unknown): Definitions =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).filter(([, one]) => isDefinition(one)))
+    : {};
+
 /** The record of these definitions, the errors among them failures of every function. */
-export const make = (definitions: Definitions): Definitions =>
-  failing(definitions, errorsIn(definitions), []);
+export const make = (value: Definitions): Definitions => {
+  const definitions = definitionsOf(value);
+  return failing(definitions, errorsIn(definitions), []);
+};
 
 /**
  * The definitions of a contract and of another, in one record. What the other declares under a
@@ -101,7 +113,9 @@ export const make = (definitions: Definitions): Definitions =>
  * under a kind and a signature: whatever its kind. The errors of the record are failures of
  * every function, and the errors replaced are no longer.
  */
-export const extend = (base: Definitions, more: Definitions): Definitions => {
+export const extend = (contract: Definitions, extension: Definitions): Definitions => {
+  const base = definitionsOf(contract);
+  const more = definitionsOf(extension);
   const names = new Set(Object.keys(more).map(nameOf));
   const kept = Object.entries(base).filter(([key]) => !names.has(nameOf(key)));
   const merged = { ...Object.fromEntries(kept), ...more };

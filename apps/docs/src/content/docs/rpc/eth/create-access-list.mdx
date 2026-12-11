@@ -11,7 +11,7 @@ touches, and the gas it uses when sent with that list.
 ```ts {13-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Erc20, Transport } from "@ethect/core";
+import { Address, Erc20, Fn, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
@@ -21,7 +21,7 @@ const RECIPIENT = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 
 const program = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument
-  const { data } = yield* Call.encode(Erc20.at(TOKEN).transfer(RECIPIENT, 10n ** 18n));
+  const data = yield* Fn.encode(Erc20.transfer(RECIPIENT, 10n ** 18n));
   return yield* Eth.createAccessList({ from: FROM, to: TOKEN, data }, "latest");
 });
 

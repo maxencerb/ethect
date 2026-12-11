@@ -1,6 +1,17 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
-import { Abi, type Address, Call, Contract, Err, Fn, Signer, Tx, type _ } from "../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  Call,
+  Contract,
+  Erc20,
+  Err,
+  Fn,
+  Signer,
+  Tx,
+  type _,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import type { Receipt } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -41,13 +52,13 @@ const Vault = Contract.make({
 });
 
 /** The addresses the examples take: the fixture token as their USDC, and the vault over it. */
-const addresses = Effect.map(setup, ({ alice, bob, token, vault, vaultAt }) => ({
+const addresses = Effect.map(setup, ({ alice, bob, token, vault }) => ({
   me: alice,
   to: bob,
-  usdc: token.name().to!,
-  vault: vaultAt,
-  shares: (owner: Address.Address) => vault.balanceOf(owner),
-  balance: (owner: Address.Address) => token.balanceOf(owner),
+  usdc: token,
+  vault,
+  shares: (owner: Address.Address) => Call.read({ to: vault, data: Erc20.balanceOf(owner) }),
+  balance: (owner: Address.Address) => Call.read({ to: token, data: Erc20.balanceOf(owner) }),
 }));
 
 /** Mines a block every 30 ms beside the test, on a node that mines none by itself. */
@@ -66,8 +77,8 @@ anvil("reference: Tx.send", (it) => {
 
         // Signed, sent, and waited for. With a key: one receipt per call.
         const receipts = yield* Tx.send([
-          Token.at(usdc).approve(vault, amount),
-          Vault.at(vault).deposit(amount, me),
+          { to: usdc, data: Token.approve(vault, amount) },
+          { to: vault, data: Vault.deposit(amount, me) },
         ]);
         return receipts.map((receipt) => receipt.blockNumber);
       });
@@ -81,16 +92,16 @@ anvil("reference: Tx.send", (it) => {
     Effect.gen(function* () {
       const { usdc, to, balance } = yield* addresses;
       const pay = (usdc: Address.Address, to: Address.Address) =>
-        Tx.send(Token.at(usdc).transfer(to, 100n));
+        Tx.send({ to: usdc, data: Token.transfer(to, 100n) });
       assert.strictEqual((yield* pay(usdc, to)).status, "success");
 
-      const tip = (to: Address.Address) => Tx.send(Call.make({ to, value: 10n ** 17n }));
+      const tip = (to: Address.Address) => Tx.send({ to, value: 10n ** 17n });
       const before = yield* Eth.getBalance(to, "latest");
       yield* tip(to);
       assert.strictEqual(yield* Eth.getBalance(to, "latest"), before + 10n ** 17n);
 
       const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-        Effect.forEach(recipients, (to) => Tx.send(Token.at(usdc).transfer(to, 1n)), {
+        Effect.forEach(recipients, (to) => Tx.send({ to: usdc, data: Token.transfer(to, 1n) }), {
           concurrency: 20,
         });
       const receipts = yield* payAll(
@@ -106,7 +117,7 @@ anvil("reference: Tx.send", (it) => {
     Effect.gen(function* () {
       const { me, vault } = yield* addresses;
       const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
-        Tx.send(Vault.at(vault).deposit(amount, me)).pipe(
+        Tx.send({ to: vault, data: Vault.deposit(amount, me) }).pipe(
           Effect.catchTag("SignerRejected", () =>
             Effect.succeed("You refused the transaction" as const),
           ),
@@ -133,7 +144,10 @@ anvil("reference: Tx.send", (it) => {
           }
           return receipts;
         });
-      const calls = [Token.at(usdc).approve(vault, 7n), Token.at(usdc).transfer(vault, 7n)];
+      const calls = [
+        { to: usdc, data: Token.approve(vault, 7n) },
+        { to: usdc, data: Token.transfer(vault, 7n) },
+      ];
       const receipts = yield* send(calls, { batch: "never" });
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.status),
@@ -156,8 +170,8 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
       ) =>
         Effect.gen(function* () {
           const calls = [
-            Token.at(usdc).approve(vault, amount),
-            Vault.at(vault).deposit(amount, me),
+            { to: usdc, data: Token.approve(vault, amount) },
+            { to: vault, data: Vault.deposit(amount, me) },
           ];
           const steps = yield* Tx.plan(calls);
           for (const step of steps) {
@@ -176,7 +190,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
       const { usdc, to } = yield* addresses;
       const pay = (usdc: Address.Address, to: Address.Address) =>
         Effect.gen(function* () {
-          const pending = yield* Tx.submit(Token.at(usdc).transfer(to, 1_000n));
+          const pending = yield* Tx.submit({ to: usdc, data: Token.transfer(to, 1_000n) });
           // Signed and sent. Whether it is in a block is another question:
           const [receipt] = yield* Tx.wait(pending, { confirmations: 5 });
           return receipt;
@@ -205,9 +219,12 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
 
   /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
   const cancel = (me: Address.Address, sent: Tx.Fields) =>
-    Tx.submit(Call.make({ to: me }), {
-      transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
-    });
+    Tx.submit(
+      { to: me },
+      {
+        transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+      },
+    );
 
   /** What the first transaction of a pending went out with, when its signer said. */
   const sentOf = (pending: Tx.Pending) =>
@@ -220,7 +237,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     Effect.gen(function* () {
       const kit = yield* addresses;
       yield* Chain.automine(false);
-      const call = Token.at(kit.usdc).transfer(kit.to, 1n);
+      const call = { to: kit.usdc, data: Token.transfer(kit.to, 1n) };
       const pending = yield* Tx.submit(call, { transaction: fields });
       // nothing was kept aside: what it went out with is in what `Tx.submit` gave
       return { ...kit, call, pending, sent: sentOf(pending)! };
@@ -285,7 +302,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     Effect.gen(function* () {
       const { me, usdc, to } = yield* addresses;
       const wallet = yield* TestWallet.make({ accounts: [me] });
-      const pending = yield* Tx.submit(Token.at(usdc).transfer(to, 1n)).pipe(
+      const pending = yield* Tx.submit({ to: usdc, data: Token.transfer(to, 1n) }).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );
       assert.strictEqual(pending._tag, "Transactions");
@@ -313,14 +330,11 @@ anvil("reference: the failures of Tx", (it) => {
           // every failure has a message
           Effect.catch((error) => Effect.succeed(error.message)),
         );
-      const approve = Token.at(usdc).approve(vault, 1000n);
+      const approve = { to: usdc, data: Token.approve(vault, 1000n) };
       assert.strictEqual(yield* outcome([approve]), "Mined: 1 receipts");
-      // the error of the vault is not declared by a call of no error: a plain revert
-      const { to, data } = yield* Call.encode(Vault.at(vault).deposit(CAP + 1n, me));
-      assert.strictEqual(
-        yield* outcome([Call.make({ to: to!, data })]),
-        "Reverted, after 0 receipts",
-      );
+      // the error of the vault is not declared by raw bytes, which declare none: a plain revert
+      const data = yield* Fn.encode(Vault.deposit(CAP + 1n, me));
+      assert.strictEqual(yield* outcome([{ to: vault, data }]), "Reverted, after 0 receipts");
       const refusal = yield* outcome([approve]).pipe(
         Effect.provideService(Signer.Sender, {
           ...(yield* Signer.Sender),

@@ -36,15 +36,16 @@ const setup = (
   Effect.gen(function* () {
     const [from] = yield* Eth.accounts();
     const resolver = yield* deploy(Compiled);
-    const { data } = yield* Call.encode(
-      configure.at(resolver)(urls, BigInt(hops), sender, batched),
-    );
+    const { data } = yield* Call.encode({
+      to: resolver,
+      data: configure(urls, BigInt(hops), sender, batched),
+    });
     yield* Eth.sendTransactionSync({ from: from!, to: resolver, data });
     return { resolver, names: Ens.layer({ resolver }).pipe(Layer.provide(http.layer)) };
   });
 
 /** The call of a resolver that `Ens.text(name, key)` asks for, which a gateway is given. */
-const textCall = (name: string, key: string) => Fn.encodeInput(Resolver.text, namehash(name), key);
+const textCall = (name: string, key: string) => Fn.encode(Resolver.text(namehash(name), key));
 
 /** A text record as a gateway answers it. */
 const record = (value: string) =>

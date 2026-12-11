@@ -35,8 +35,8 @@ const program = Effect.gen(function* () {
 
   // Signed, sent, and waited for. With a key: one receipt per call.
   const receipts = yield* Tx.send([
-    Erc20.at(USDC).approve(VAULT, amount),
-    Vault.at(VAULT).deposit(amount, me),
+    { to: USDC, data: Erc20.approve(VAULT, amount) },
+    { to: VAULT, data: Vault.deposit(amount, me) },
   ]);
   return receipts.map((receipt) => receipt.blockNumber);
 });
@@ -48,7 +48,8 @@ const blocks = await program.pipe(Effect.provide(Script), Effect.runPromise);
 import { Abi, Contract, Erc4626, Fn } from "@ethect/core";
 
 // ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
-export const Vault = Erc4626.extend(
+export const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -68,7 +69,7 @@ One call gives one receipt.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
-  Tx.send(Erc20.at(usdc).transfer(to, 1_000_000n));
+  Tx.send({ to: usdc, data: Erc20.transfer(to, 1_000_000n) });
 // Effect<Receipt, Tx.Failure<never>, Sender | Transport>
 ```
 
@@ -77,13 +78,16 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
 Several calls give their receipts in order. How many signatures they take depends on the
 signer, and the code does not change.
 
-```ts {6}
-import { type Address, Erc20, Signer, Tx } from "@ethect/core";
+```ts {6-9}
+import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
-  // one signature or two: the same line
-  Tx.send([Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, me)]);
+  // one signature or two: the same code
+  Tx.send([
+    { to: usdc, data: Erc20.approve(vault, amount) },
+    { to: vault, data: Vault.deposit(amount, me) },
+  ]);
 ```
 
 | The signer | The calls go | You get |
@@ -113,25 +117,29 @@ const three = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => [
 
 ### Ether
 
-A payable function takes a value as its last argument. A plain transfer is a raw call.
+`value` goes beside the data of a payable function. Ether alone is a call with no data.
+Beside a function that is not payable, `value` does not compile.
 
 ```ts {5,7}
-import { type Address, Call, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 import { Weth } from "./vault";
 
 const wrap = (weth: Address.Address) =>
-  Tx.send(Weth.at(weth).deposit({ value: 10n ** 18n }));
+  Tx.send({ to: weth, data: Weth.deposit(), value: 10n ** 18n });
 const tip = (to: Address.Address) =>
-  Tx.send(Call.make({ to, value: 10n ** 17n }));
+  Tx.send({ to, value: 10n ** 17n });
 ```
 
 ### Another account, deeper
 
-```ts {4}
+```ts {6}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Tx.send(Erc20.at(usdc).transfer(to, 1n), { from: treasury, confirmations: "finalized" });
+  Tx.send(
+    { to: usdc, data: Erc20.transfer(to, 1n) },
+    { from: treasury, confirmations: "finalized" },
+  );
 ```
 
 ### Many at once
@@ -144,7 +152,7 @@ import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Tx.send(Erc20.at(usdc).transfer(to, 1n)), {
+  Effect.forEach(recipients, (to) => Tx.send({ to: usdc, data: Erc20.transfer(to, 1n) }), {
     concurrency: 20,
   });
 ```
@@ -158,7 +166,7 @@ signer that does not have it. Without `optional`, such a signer refuses.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.send(Erc20.at(usdc).transfer(to, 1n), {
+  Tx.send({ to: usdc, data: Erc20.transfer(to, 1n) }, {
     capabilities: { paymasterService: { url, optional: true } },
   });
 ```
@@ -175,7 +183,7 @@ import { type Address, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
-  Tx.send(Vault.at(vault).deposit(amount, me)).pipe(
+  Tx.send({ to: vault, data: Vault.deposit(amount, me) }).pipe(
     Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the transaction" as const)),
     // the vault's own error: its fields are typed
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
@@ -200,8 +208,10 @@ nothing.
 
 - **Type:** `Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
 
-One [call](/reference/call/), or several: what [`fn.at(address)(...args)`](/reference/fn/at/)
-and [`Call.make`](/reference/call/make/) build.
+One [call](/reference/call/), or several: `{ to, data, value }`. The data of a function,
+`{ to: usdc, data: Erc20.transfer(to, n) }`, [raw bytes](/reference/call/#raw-bytes), ether
+alone, `{ to, value }`, or a deployment, with no `to`. `value` goes beside the data of a
+payable function, beside raw bytes, or alone.
 
 ### options.batch (optional)
 

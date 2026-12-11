@@ -224,8 +224,7 @@ const signature = Signature.toHex(
 await run(
   "send: a local transaction, and the signature work inside it",
   () => ({
-    "ethect (Tx.submit, whole)": () =>
-      signing.runPromise(Tx.submit(Call.make({ to: RECIPIENT, value: 1n }))),
+    "ethect (Tx.submit, whole)": () => signing.runPromise(Tx.submit({ to: RECIPIENT, value: 1n })),
     "noble 2.4 sign (as ethect signs)": () =>
       secp256k1.sign((digestBytes as any).success, (keyBytes as any).success, {
         prehash: false,

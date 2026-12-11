@@ -10,7 +10,7 @@ Builds one function from its human-readable signature.
 ```ts {6,12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Fn, Transport } from "@ethect/core";
+import { Address, Call, Fn, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const balanceOf = Fn.parse("function balanceOf(address owner) view returns (uint256)");
@@ -19,7 +19,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // balanceOf(args_0: Address): one `eth_call`
-const program = balanceOf.at(USDC)(USER);
+const program = Call.read({ to: USDC, data: balanceOf(USER) });
 
 const balance = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
@@ -39,7 +39,7 @@ error: the errors of a contract come with the contract.
 
 A signature that uses a struct by its name takes the struct beside it, as its own signature.
 
-```ts {3-8,12}
+```ts {3-8,13,15}
 import { Fn, type Address } from "@ethect/core";
 
 const fill = Fn.parse("function fill(Order order) payable returns (bool)", {
@@ -49,9 +49,13 @@ const fill = Fn.parse("function fill(Order order) payable returns (bool)", {
   ],
 });
 
-const call = (exchange: Address.Address, maker: Address.Address) =>
-  // a struct is an object of its members, and a payable function takes a value
-  fill.at(exchange)({ maker, amount: 100n, legs: [{ kind: 1, data: "0x" }] }, { value: 1n });
+const call = (exchange: Address.Address, maker: Address.Address) => ({
+  to: exchange,
+  // a struct is an object of its members
+  data: fill({ maker, amount: 100n, legs: [{ kind: 1, data: "0x" }] }),
+  // the function is payable: the call carries a value
+  value: 1n,
+});
 ```
 
 ### A signature that does not parse
@@ -73,14 +77,14 @@ const Transfer = Fn.parse("event Transfer(address indexed from, address indexed 
 
 [`Fn.Fn<Name, Args, A, never, M>`](/reference/fn/#what-a-function-holds)
 
-The function: its `name`, `signature`, `selector` and `mutability`, and
-[`at(address)`](/reference/fn/at/), which builds its calls.
+The function: called with its arguments, it gives its [data](/reference/fn/#its-data). Its
+`name`, `length`, `signature`, `selector` and `mutability`.
 
 | Type parameter | Is |
 | --- | --- |
 | `Name` | the name in the signature, as a literal |
-| `Args` | the arguments of a call, by position |
-| `A` | what a call returns: nothing, the one value, an object of several values that all have a name, or a tuple |
+| `Args` | its arguments, by position |
+| `A` | what it returns: nothing, the one value, an object of several values that all have a name, or a tuple |
 | `M` | `view`, `pure`, `payable` or `nonpayable`, as the signature says. Without a word, `nonpayable` |
 
 A signature that is not a literal, such as a `string` read from a file, gives a function that
@@ -107,7 +111,8 @@ use another of the list.
 - **A signature that does not parse does not compile**, and the message says why. When the
   program runs it gives a function whose every use fails with an
   [`AbiError`](/reference/errors/abi-error/) that quotes the signature and says where it
-  stops. It is a view, so a call of it is an effect that fails. Nothing throws.
+  stops. It is a view: a read of it fails with that error, and nothing is sent. Nothing
+  throws.
 - **The function is the one a definer builds by hand**: same signature, same selector, same
   bytes.
 - **Names are read and not kept**, except those of several returned values and of the members

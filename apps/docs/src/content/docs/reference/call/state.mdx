@@ -22,13 +22,13 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
   // alone: the plain method, here eth_blockNumber
-  const head = yield* Call.blockNumber;
+  const head = yield* Call.read(Call.blockNumber);
   // beside others: one eth_call. The ether, the tokens, the time and `block` are of one block
   const position = yield* Call.all({
     block: Call.blockNumber,
     time: Call.timestamp,
     ether: Call.balance(USER),
-    tokens: Erc20.at(USDC).balanceOf(USER),
+    tokens: { to: USDC, data: Erc20.balanceOf(USER) },
   });
   return { head, ...position };
 });
@@ -40,9 +40,9 @@ const state = await program.pipe(
 );
 ```
 
-Each is a [`Call.View`](/reference/call/#what-a-call-holds): an effect, a value for
-[`Call.all`](/reference/call/all/), and a call [`Call.read`](/reference/call/read/) takes
-options for.
+Each is a [`Call.Read`](/reference/call/#what-a-call-holds): data, as any call, and nothing is
+asked until it is read. [`Call.read`](/reference/call/read/) reads it, with options, and
+[`Call.all`](/reference/call/all/) reads it beside others.
 
 ```ts {5,7}
 import { Call, type Address } from "@ethect/core";
@@ -109,7 +109,7 @@ const funded = (user: Address.Address) =>
 
 ## blockNumber
 
-`Call.View<bigint>`
+`Call.Read<bigint>`
 
 The number of the block the read is at. Beside others it is read inside their `eth_call`: it is
 the number of the block those reads ran at, and there is no request before it.
@@ -141,13 +141,13 @@ const snapshot = (user: Address.Address) =>
 
 ## timestamp
 
-`Call.View<bigint>`
+`Call.Read<bigint>`
 
 The time of the block, in seconds since 1970.
 
 ## chainId
 
-`Call.View<number>`
+`Call.Read<number>`
 
 The id of the chain. Alone it is [`Transport.chainId`](/reference/transport/chains/#chainid): not
 asked of a transport given for a chain, by [`Transport.layer`](/reference/transport/layer/) or
@@ -155,7 +155,7 @@ under [`Transport.on`](/reference/transport/chains/), and asked once of any othe
 
 ## baseFee
 
-`Call.View<bigint>`
+`Call.Read<bigint>`
 
 The base fee of the block, in wei per gas. On a chain that has none, the read fails with a
 [`Revert.Unknown`](/reference/revert/#what-is-unknown) that has no data.
@@ -183,13 +183,13 @@ Everywhere else it is read inside the call:
 
 ## gasLimit
 
-`Call.View<bigint>`
+`Call.Read<bigint>`
 
 The gas limit of the block.
 
 ## balance
 
-`(account: Address.Address) => Call.View<bigint>`
+`(account: Address.Address) => Call.Read<bigint>`
 
 The ether `account` holds, in wei.
 
@@ -199,7 +199,7 @@ address, and that balance is what it reads there.
 
 ## blockHash
 
-`(block: bigint) => Call.View<Hash.Hash>`
+`(block: bigint) => Call.Read<Hash.Hash>`
 
 The hash of the block of that number. For a block the node does not have, 32 zero bytes.
 
@@ -218,7 +218,7 @@ The block of the call itself has no hash yet inside the call: asked for, it is t
 
 ## Behavior
 
-- **Each is a view on a getter of Multicall3**, at `0xcA11bde05977b3631167028862bE2a173976CA11`.
+- **Each is the call of a getter of Multicall3**, at `0xcA11bde05977b3631167028862bE2a173976CA11`.
   That is what [`Call.encode`](/reference/call/encode/) and [`Call.key`](/reference/call/key/)
   say of it. The request says which state it reads, so a [reader](/reference/call/reader/)
   that sends it alone asks the node directly: no Multicall3 is needed to read one.
@@ -285,14 +285,14 @@ requests of its own:
 In a group, each is one more call of the `aggregate3` that carries the reads:
 
 <Requests>
-  <Phase when="`Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), token.balanceOf(a)])`">
+  <Phase when="`Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), { to: token, data: Erc20.balanceOf(a) }])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBlockNumber(), getCurrentBlockTimestamp(), getEthBalance(a), balanceOf(a) ]) }, "latest")' />
     <Case when="on ArbOS">the first call is `{ target: ArbSys, callData: arbBlockNumber() }`</Case>
   </Phase>
-  <Phase when="`Call.all([Call.baseFee, token.balanceOf(a)])`">
+  <Phase when="`Call.all([Call.baseFee, { to: token, data: Erc20.balanceOf(a) }])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^200 } })' />
   </Phase>
-  <Phase when="`Call.all([Call.blockHash(n), token.balanceOf(a)])`">
+  <Phase when="`Call.all([Call.blockHash(n), { to: token, data: Erc20.balanceOf(a) }])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ { target: 0x0000F908…2935, callData: n }, getBlockHash(n), balanceOf(a) ]) }, "latest")'>the first call is to the contract of EIP-2935. On ArbOS the second is `ArbSys.arbBlockHash(n)`</Request>
     <Case when="neither holds it">
       <Request to="node" method="eth_getBlockByNumber(n, false)" />
@@ -303,7 +303,7 @@ In a group, each is one more call of the `aggregate3` that carries the reads:
 Where the base fee is the node's:
 
 <Requests>
-  <Phase when="`Call.all([Call.baseFee, token.balanceOf(a)])`">
+  <Phase when="`Call.all([Call.baseFee, { to: token, data: Erc20.balanceOf(a) }])`">
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>its base fee, and its hash H</Request>
     <Request to="node" method="eth_call({ to: token, data: balanceOf(a) }, { blockHash: H })" />
   </Phase>

@@ -15,7 +15,7 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const { Transfer } = Erc20.ev;
+const { Transfer } = Erc20;
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
@@ -47,7 +47,7 @@ happens. No event comes twice.
 ```ts {7}
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 
 // every deposit of a user since a block, then each new one
 const deposits = (vault: Address.Address, user: Address.Address) =>
@@ -62,7 +62,7 @@ shallower than that is never seen.
 ```ts {7}
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 
 // each deposit, five blocks after it happened
 const settled = (vault: Address.Address) =>
@@ -78,7 +78,7 @@ The event then comes again, with `log.removed` set.
 import { Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 
 // the deposits that stand, as a running total
 const total = (vault: Address.Address) =>
@@ -98,7 +98,7 @@ Give an array. `_tag` tells the events apart.
 import { Effect, Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
-const { Deposit, Transfer } = Erc4626.ev;
+const { Deposit, Transfer } = Erc4626;
 
 const activity = (vault: Address.Address) =>
   Ev.watch([Transfer, Deposit], { address: vault }).pipe(

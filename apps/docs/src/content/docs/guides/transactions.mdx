@@ -9,14 +9,15 @@ Send one transaction or several, and wait for them. The example is a script that
 token, then deposits it in a vault.
 
 <Files>
-```ts title="deposit.ts" {7-9,15-18}
+```ts title="deposit.ts" {7-10,16-19}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Erc20, Erc4626, Signer, Transport, Tx, type Address } from "@ethect/core";
+import { Abi, Contract, Erc20, Erc4626, Signer, Transport, Tx, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // The standard, and the error this vault reverts with.
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -25,8 +26,8 @@ export const deposit = (usdc: Address.Address, vault: Address.Address, amount: b
     const me = yield* Signer.address;
     // Two calls. Each is signed, sent, and waited for until it is in a block.
     const receipts = yield* Tx.send([
-      Erc20.at(usdc).approve(vault, amount),
-      Vault.at(vault).deposit(amount, me),
+      { to: usdc, data: Erc20.approve(vault, amount) },
+      { to: vault, data: Vault.deposit(amount, me) },
     ]);
     return receipts.map((receipt) => receipt.transactionHash);
   });
@@ -55,12 +56,12 @@ const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 </Files>
 
-`Erc20.at(usdc).approve(vault, amount)` builds a call, which is plain data.
-[`Tx.send`](/reference/tx/send/) is what sends. It needs two things, both given by `Script`: a
-[`Signer`](/reference/signer/) that signs, and a [`Transport`](/reference/transport/) that
-reaches a node. The key and the URL are read as `Redacted` values, so neither can end up in a
-log or in an error. `Effect.gen` and `yield*` are the `async` and `await` of
-[Effect](/guides/effect-essentials/).
+`{ to: usdc, data: Erc20.approve(vault, amount) }` is a call: the address, and the data of a
+function, as plain data. [`Tx.send`](/reference/tx/send/) is what sends. It needs two things,
+both given by `Script`: a [`Signer`](/reference/signer/) that signs, and a
+[`Transport`](/reference/transport/) that reaches a node. The key and the URL are read as
+`Redacted` values, so neither can end up in a log or in an error. `Effect.gen` and `yield*` are
+the `async` and `await` of [Effect](/guides/effect-essentials/).
 
 ## What comes back
 
@@ -118,8 +119,8 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | `RpcError`, `TransportError` | The node refused, or did not answer | The transaction may be out: wait for it again before you send it again |
 
 A call often reverts with the error of another contract: a vault fails with the token's
-`ERC20InsufficientAllowance`. Give it to `extend` with the vault's own, or the reason is a
-`RevertUnknown` that holds raw data. [Failures](/reference/tx/failures/) has every field.
+`ERC20InsufficientAllowance`. Give it to `Contract.extend` with the vault's own, or the reason
+is a `RevertUnknown` that holds raw data. [Failures](/reference/tx/failures/) has every field.
 
 ## One step at a time
 

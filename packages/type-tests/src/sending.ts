@@ -3,7 +3,6 @@ import {
   Abi,
   type AbiError,
   type Address,
-  Call,
   Contract,
   Err,
   Fn,
@@ -51,8 +50,8 @@ const Vault = Contract.make({
   ExceededMaxDeposit,
 });
 
-const approve = Token.at(USDC).approve(VAULT, 100n);
-const deposit = Vault.at(VAULT).deposit(100n, me);
+const approve = { to: USDC, data: Token.approve(VAULT, 100n) };
+const deposit = { to: VAULT, data: Vault.deposit(100n, me) };
 const calls = [approve, deposit] as const;
 
 type Env = Signer.Sender | Transport.Transport;
@@ -68,8 +67,15 @@ expectType<
   Same<typeof several, Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<Declared>, Env>>
 >();
 // a raw call declares no error: its revert is a plain one
-export const ether = Tx.send(Call.make({ to: me, value: 1n }));
+export const ether = Tx.send({ to: me, value: 1n });
 expectType<Same<Effect.Error<typeof ether>, Tx.Failure<never>>>();
+// a value goes with a payable function or raw bytes, never with a function that is not payable
+declare const bytes: Hash.Hash;
+export const rawPaid = Tx.send({ to: VAULT, data: bytes, value: 1n });
+// @ts-expect-error `deposit` is not payable: it takes no value
+Tx.send({ to: VAULT, data: Vault.deposit(100n, me), value: 1n });
+// @ts-expect-error data is no call: the address is the call's
+Tx.send(Vault.deposit(100n, me));
 
 // everything a send can fail with, each told apart by its tag
 expectType<

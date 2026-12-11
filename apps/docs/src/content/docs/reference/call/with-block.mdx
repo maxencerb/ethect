@@ -17,8 +17,8 @@ import { Call, Erc4626, type Address } from "@ethect/core";
 // any program that reads
 const share = (vault: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
-    const assets = yield* Erc4626.at(vault).totalAssets();
-    const shares = yield* Erc4626.at(vault).balanceOf(user);
+    const assets = yield* Call.read({ to: vault, data: Erc4626.totalAssets() });
+    const shares = yield* Call.read({ to: vault, data: Erc4626.balanceOf(user) });
     return [assets, shares] as const;
   });
 
@@ -33,15 +33,17 @@ Without it, two reads in a row may land on two blocks: a block can be mined betw
 The `block` option of [`Call.read`](/reference/call/read/#optionsblock-optional) wins over the
 block of the program.
 
-```ts {6-8}
+```ts {7-9}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const change = (token: Address.Address, user: Address.Address) =>
-  Effect.all([
-    Erc20.at(token).balanceOf(user), // at 19_000_000
-    Call.read(Erc20.at(token).balanceOf(user), { block: 18_000_000n }), // at 18_000_000
+const change = (token: Address.Address, user: Address.Address) => {
+  const balance = { to: token, data: Erc20.balanceOf(user) };
+  return Effect.all([
+    Call.read(balance), // at 19_000_000
+    Call.read(balance, { block: 18_000_000n }), // at 18_000_000
   ]).pipe(Call.withBlock(19_000_000n));
+};
 ```
 
 ## Returns
@@ -62,8 +64,8 @@ an object that names the block by its hash.
 
 ## Behavior
 
-- **It applies to every read inside**, however deep: a read in a function you call, a call of
-  a view run with `yield*`.
+- **It applies to every read inside**, however deep: a read in a function you call, the
+  reads of a `Call.all`, a state read such as `Call.blockNumber`.
 - **The nearest one counts.** Inside an effect that has a block, a part given another block is
   read at its own.
 - **A tag is not a fixed block.** `"latest"` names whatever block is the last when each read

@@ -73,7 +73,16 @@ export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Reve
  * ```
  */
 export const read: {
-  <A, E>(call: Read<A, E>, options?: ReadOptions): Effect.Effect<A, E | Error, Transport.Transport>;
+  // what a call gives is read off its type, so that the data of a name several functions share,
+  // a union, gives each of theirs
+  <C extends Read<any, any>>(
+    call: C,
+    options?: ReadOptions,
+  ): Effect.Effect<
+    C extends Read<infer A, any> ? A : never,
+    (C extends Read<any, infer E> ? E : never) | Error,
+    Transport.Transport
+  >;
   (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
 } = (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
   Effect.gen(function* () {

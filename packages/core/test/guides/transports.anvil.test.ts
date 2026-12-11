@@ -20,7 +20,7 @@ import { setup } from "../tx/kit.ts";
  * `supply.ts`: a read of a contract. It names no node: it runs over any transport. The page
  * writes the token as a constant: here it is the one the test deployed.
  */
-const supplyOf = (USDC: Address.Address) => Erc20.at(USDC).totalSupply();
+const supplyOf = (USDC: Address.Address) => Call.read({ to: USDC, data: Erc20.totalSupply() });
 
 /** "Timeouts and retries". The page waits 200 milliseconds before the first retry. */
 const patient = <E extends { readonly _tag: string }, R>(
@@ -40,7 +40,7 @@ const patient = <E extends { readonly _tag: string }, R>(
 // --- what surrounds it ------------------------------------------------------------------------
 
 /** The token of the test, with its supply. */
-const deployed = Effect.map(setup, ({ token }) => token.name().to!);
+const deployed = Effect.map(setup, ({ token }) => token);
 
 everyTransport("guides/transports: the program does not change", (it) => {
   it.effect("supply.ts gives the same answer, whatever carries it", () =>
@@ -62,7 +62,7 @@ anvil("guides/transports", (it) => {
       // One runtime, one connection, for as long as the app lives.
       const runtime = ManagedRuntime.make(WebSocket);
       const total = yield* Effect.promise(() => runtime.runPromise(supply));
-      const block = yield* Effect.promise(() => runtime.runPromise(Call.blockNumber));
+      const block = yield* Effect.promise(() => runtime.runPromise(Call.read(Call.blockNumber)));
       assert.strictEqual(total, 1000n);
       assert.strictEqual(block, yield* Eth.blockNumber());
       // when the app shuts down: closes the connection

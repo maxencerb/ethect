@@ -41,20 +41,20 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {7,12,13}
+```ts {12,13}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// `Erc20` is built in, as `erc20Abi` is. An ABI of your own goes through `Abi.fromJson`.
-const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
+// `Erc20` is built in, as `erc20Abi` is. An ABI of your own goes through `Abi.fromJson`.
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
-  const balance = yield* usdc.balanceOf(me);
-  return yield* Tx.send(usdc.transfer(TO, balance / 2n)); // the receipt
+  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(me) });
+  return yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) }); // the receipt
 });
 
 const Script = Layer.unwrap(
@@ -71,9 +71,9 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | In viem | In ethect |
 | --- | --- |
 | `createPublicClient`, `createWalletClient` | no client: a [`Transport`](/reference/transport/) layer, and a [`Signer`](/reference/signer/) layer to send |
-| an action runs when you call it | a function returns an `Effect`: a description, run where the program ends |
+| an action runs when you call it | a read or a send is an `Effect`: a description, run where the program ends |
 | `await` | `yield*` inside `Effect.gen`, and `Effect.runPromise` at the edge |
-| `{ address, abi, functionName, args }` | `Erc20.at(address).balanceOf(owner)`: a [call](/reference/call/), which is a value |
+| `{ address, abi, functionName, args }` | `{ to: address, data: Erc20.balanceOf(owner) }`: a [call](/reference/call/), plain data. `Erc20.balanceOf(owner)` is the function and its arguments |
 | a failure is thrown | a failure is a value with a `_tag`, in the type of the program |
 | `chain: mainnet` | the transport is said for a chain: `mainnet.pipe(Transport.http(url))`. The node is asked once whether it is on it |
 | an address is any `` `0x${string}` ``, and sent as given | an [`Address`](/reference/primitives/address/) is checked once, lowercase, and sent in its EIP-55 form |
@@ -84,22 +84,22 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 
 | viem | ethect | What differs |
 | --- | --- | --- |
-| `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract: `fn`, `ev`, `err` and `at(address)` |
+| `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract: its functions, events and errors in one record, `Vault.deposit`, `Vault.Deposit` |
 | a JSON ABI `as const` | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | The same object works |
-| `erc20Abi` | [`Erc20`](/reference/standards/erc20/) | A contract, not an ABI: `Erc20.at(token).balanceOf(owner)`. The same items |
+| `erc20Abi` | [`Erc20`](/reference/standards/erc20/) | A module of definitions, not an ABI: `Erc20.balanceOf(owner)`. The same items |
 | `erc721Abi` | [`Erc721`](/reference/standards/erc721/) | `safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
-| `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`extend`](/reference/standards/erc1155/#extend) adds those of a token. `ApprovalForAll` has `owner` |
+| `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`Contract.extend`](/reference/contract/extend/) adds those of a token. `ApprovalForAll` has `owner` |
 | `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/) | The same items. `Deposit` has `owner`, as the EIP names it |
-| `getContract` | [`contract.at(address)`](/reference/contract/#at) | It holds no client: it builds calls |
-| `readContract` | `yield* token.balanceOf(owner)` | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
+| `getContract` | a [contract](/reference/contract/), and the address in each call: `{ to, data: Vault.deposit(…) }` | It holds no client and no address |
+| `readContract` | [`Call.read({ to: address, data: Erc20.balanceOf(owner) })`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`Call.read(call, { block, from, stateOverride })`](/reference/call/read/) | |
 | `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
-| `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Read in the same request, at the same block |
-| `writeContract` | [`Tx.send(token.transfer(to, amount))`](/reference/tx/send/) | It waits for the block and gives the receipt |
+| `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
+| `writeContract` | [`Tx.send({ to: address, data: Erc20.transfer(recipient, amount) })`](/reference/tx/send/) | It waits for the block and gives the receipt |
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it |
-| `deployContract` | [`Call.make({ data })`](/reference/call/make/) without `to`, given to `Tx.send` | |
-| `encodeFunctionData` | [`Call.encode(call)`](/reference/call/encode/), [`Fn.encodeInput`](/reference/fn/encode-input/) | |
-| `decodeFunctionResult` | [`Fn.decodeOutput`](/reference/fn/decode-output/) | |
+| `deployContract` | [`Tx.send({ data: bytecode })`](/reference/tx/send/): a call without `to` | The arguments of the constructor go after the code, encoded with [`Abi.encode`](/reference/abi/encode/) |
+| `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
+| `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
 | `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
@@ -112,7 +112,7 @@ See [Read and write a contract](/guides/contracts/).
 | --- | --- | --- |
 | `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
-| `sendTransaction({ to, value })` | `Tx.send(Call.make({ to, value }))` | |
+| `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`. viem gives a receipt with `status: "reverted"` |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
@@ -203,23 +203,24 @@ const describe = (error: unknown) => {
 
 ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
 
-```ts {11-15}
+```ts {12-16}
 import { Effect } from "effect";
-import { Abi, Erc721, type Address } from "@ethect/core";
+import { Abi, Call, Contract, Erc721, type Address } from "@ethect/core";
 
 // The standard declares no error. This adds the one the collection reverts with.
-const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(
+  Erc721,
+  Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]),
+);
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Nft.at(nft)
-    .ownerOf(tokenId)
-    .pipe(
-      Effect.catchTag("ERC721NonexistentToken", (error) =>
-        Effect.succeed(`no token ${error.tokenId}`),
-      ),
-      Effect.catchTag("TransportError", () => Effect.succeed("no answer from the node")),
-      Effect.catch((error) => Effect.succeed(error.message)),
-    );
+  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
+    Effect.catchTag("ERC721NonexistentToken", (error) =>
+      Effect.succeed(`no token ${error.tokenId}`),
+    ),
+    Effect.catchTag("TransportError", () => Effect.succeed("no answer from the node")),
+    Effect.catch((error) => Effect.succeed(error.message)),
+  );
 ```
 
 | viem | ethect |

@@ -12,7 +12,7 @@ const Pushed = Transport.layer(mainnet.pipe(Transport.webSocket(WSS))).pipe(
 const blocks = Block.watch.pipe(
   Stream.runForEach((head) => Effect.sync(() => console.log(head.number))),
 );
-const transfers = Ev.watch(Erc20.ev.Transfer, { address: Address.makeUnsafe(USDC) }).pipe(
+const transfers = Ev.watch(Erc20.Transfer, { address: Address.makeUnsafe(USDC) }).pipe(
   Stream.runForEach((transfer) => Effect.sync(() => console.log(transfer.value))),
 );
 

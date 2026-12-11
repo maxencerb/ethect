@@ -56,18 +56,14 @@ export const variantsOf = (shared: Overloaded<string, Fn.Any>): ReadonlyArray<Fn
  * take as many: the first whose types they fit. Arguments that fit none still
  * give data, of the first function that takes as many: encoding it fails.
  *
- * What it returns is an `Overloaded`, written out: under that name, a contract
- * that holds one could not be written in the declarations of a program.
+ * What it returns is a `Contract.Overloaded`, as what `Abi.parse` gives: a
+ * program names it through `@ethect/core/Contract` in its declarations.
  */
 export const overload = <const Name extends string, const Variants extends ReadonlyArray<Fn.Any>>(
   name: Name,
   // a tuple: inferred as one type, a function would stand for those that take more arguments
   variants: Variants,
-): {
-  (...args: Parameters<Variants[number]>): ReturnType<Variants[number]>;
-  readonly name: Name;
-  readonly signature?: undefined;
-} => {
+): Overloaded<Name, Variants[number]> => {
   const candidates = variants.map(candidate);
   const chosen = (args: ReadonlyArray<unknown>): Fn.Any => {
     const sized = candidates.filter(({ count }) => count(args));

@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Logger, Option, Schedule } from "effect";
-import { Abi, Address, type Call, Erc20, Erc4626, Signer, Tx } from "../../src/index.ts";
+import { Abi, Address, Call, Contract, Erc20, Erc4626, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -16,7 +16,8 @@ import { CAP, quickly, setup } from "../tx/kit.ts";
 // --- the page ---------------------------------------------------------------------------------
 
 // The standard, and the error this vault reverts with.
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -26,8 +27,8 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
     const me = yield* Signer.address;
     // Two calls. Each is signed, sent, and waited for until it is in a block.
     const receipts = yield* Tx.send([
-      Erc20.at(usdc).approve(vault, amount),
-      Vault.at(vault).deposit(amount, me),
+      { to: usdc, data: Erc20.approve(vault, amount) },
+      { to: vault, data: Vault.deposit(amount, me) },
     ]);
     return receipts.map((receipt) => receipt.transactionHash);
   });
@@ -64,11 +65,11 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 // --- what surrounds it ------------------------------------------------------------------------
 
 /** The addresses the page takes: the fixture token as its USDC, and the vault over it. */
-const addresses = Effect.map(setup, ({ alice, token, vault, vaultAt }) => ({
+const addresses = Effect.map(setup, ({ alice, token, vault }) => ({
   alice,
-  usdc: token.name().to!,
-  vault: vaultAt,
-  shares: vault.balanceOf(alice),
+  usdc: token,
+  vault,
+  shares: Call.read({ to: vault, data: Erc4626.balanceOf(alice) }),
 }));
 
 anvil("guides/transactions", (it) => {
@@ -137,17 +138,22 @@ anvil("guides/transactions", (it) => {
     Effect.gen(function* () {
       const { alice, vault } = yield* addresses;
       // No approval: the vault fails with the token's ERC20InsufficientAllowance.
-      const undeclared = yield* Effect.flip(Tx.send(Vault.at(vault).deposit(40n, alice)));
+      const undeclared = yield* Effect.flip(
+        Tx.send({ to: vault, data: Vault.deposit(40n, alice) }),
+      );
       assert.strictEqual(
         undeclared._tag === "TxReverted" && undeclared.reason._tag,
         "RevertUnknown",
       );
-      const Declared = Vault.extend(
+      const Declared = Contract.extend(
+        Vault,
         Abi.parse([
           "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
         ]),
       );
-      const declared = yield* Effect.flip(Tx.send(Declared.at(vault).deposit(40n, alice)));
+      const declared = yield* Effect.flip(
+        Tx.send({ to: vault, data: Declared.deposit(40n, alice) }),
+      );
       assert.strictEqual(
         declared._tag === "TxReverted" &&
           declared.reason._tag === "ERC20InsufficientAllowance" &&
@@ -166,7 +172,10 @@ anvil("guides/transactions", (it) => {
       });
       // Three blocks deep takes two more blocks: one is mined every 30 ms beside the test.
       yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-      const calls = [Erc20.at(usdc).approve(vault, 40n), Vault.at(vault).deposit(40n, alice)];
+      const calls = [
+        { to: usdc, data: Erc20.approve(vault, 40n) },
+        { to: vault, data: Vault.deposit(40n, alice) },
+      ];
       // a key signs both calls at one step
       assert.strictEqual(yield* steps(calls).pipe(Effect.provide(Logger.layer([logger]))), 1);
       assert.strictEqual(yield* shares, 40n);

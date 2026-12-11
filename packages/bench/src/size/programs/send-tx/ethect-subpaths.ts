@@ -4,7 +4,6 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Address from "@ethect/core/Address";
-import * as Call from "@ethect/core/Call";
 import * as Signer from "@ethect/core/Signer";
 import * as Transport from "@ethect/core/Transport";
 import * as Tx from "@ethect/core/Tx";
@@ -16,6 +15,6 @@ const Script = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.http(URL))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-void Tx.send(Call.make({ to: Address.makeUnsafe(TO), value: 1n }))
+void Tx.send({ to: Address.makeUnsafe(TO), value: 1n })
   .pipe(Effect.provide(Script), Effect.runPromise)
   .then((receipt) => console.log(receipt.blockNumber));

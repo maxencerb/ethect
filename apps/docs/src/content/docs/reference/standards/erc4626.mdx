@@ -1,17 +1,18 @@
 ---
 title: ERC-4626 vault (Erc4626)
-description: The ERC-4626 tokenized vault, built in. Its functions and its events at any address, those of the ERC-20 of its shares included, and what a vault adds to them.
+description: The ERC-4626 tokenized vault, built in. A module of its functions and its events, those of the ERC-20 of its shares included, for a vault at any address, and what a vault adds to them.
 ---
 
 import { Phase, Request, Requests } from '~/components/docs';
 
 The ERC-4626 tokenized vault, built in: the functions and the events of
 [EIP-4626](https://eips.ethereum.org/EIPS/eip-4626), with no ABI to write. A vault is the
-token of its shares, so `Erc4626` has the functions and the events of
-[`Erc20`](/reference/standards/erc20/) too. It is a [contract](/reference/contract/): at an
-address it gives its functions, and each one builds [calls](/reference/call/).
+token of its shares, so `Erc4626` exports everything [`Erc20`](/reference/standards/erc20/)
+does too. It is a module of definitions, as a [contract](/reference/contract/) is: a function
+gives data, and the address is the [call](/reference/call/)'s:
+`{ to: VAULT, data: Erc4626.deposit(assets, me) }`.
 
-```ts {9,10,15-19,21,23}
+```ts {12-16,18-21,23}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Erc4626, Ev, Signer, Transport, Tx } from "@ethect/core";
@@ -20,21 +21,21 @@ import { mainnet } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
-const usdc = Erc20.at(USDC);
-const vault = Erc4626.at(VAULT);
-
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
   // three reads, one `eth_call`
   const { symbol, decimals, balance } = yield* Call.all({
-    symbol: usdc.symbol(),
-    decimals: usdc.decimals(),
-    balance: usdc.balanceOf(me),
+    symbol: { to: USDC, data: Erc20.symbol() },
+    decimals: { to: USDC, data: Erc20.decimals() },
+    balance: { to: USDC, data: Erc20.balanceOf(me) },
   });
   // approve the vault, then deposit: each is signed, sent and waited for
-  const receipts = yield* Tx.send([usdc.approve(VAULT, balance), vault.deposit(balance, me)]);
+  const receipts = yield* Tx.send([
+    { to: USDC, data: Erc20.approve(VAULT, balance) },
+    { to: VAULT, data: Erc4626.deposit(balance, me) },
+  ]);
   // the transfers of both, the shares the vault minted among them
-  const transfers = Ev.decode(Erc20.ev.Transfer, receipts.flatMap((receipt) => receipt.logs));
+  const transfers = Ev.decode(Erc20.Transfer, receipts.flatMap((receipt) => receipt.logs));
   return { symbol, decimals, transfers };
 });
 
@@ -50,13 +51,25 @@ const Script = Layer.unwrap(
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-| Export | Kind | Description |
+Import it from the root, `import { Erc4626 } from "@ethect/core"`, or as a module of its own,
+`import * as Erc4626 from "@ethect/core/Erc4626"`: the same definitions.
+
+| Export | Kind | Gives |
 | --- | --- | --- |
-| [`Erc4626.at(address)`](#at) | function | The functions at a vault: each one builds calls. |
-| [`Erc4626.fn`](#fn-ev-and-err) | record | The functions, unbound: `Erc4626.fn.deposit`, and those of ERC-20. |
-| [`Erc4626.ev`](#fn-ev-and-err) | record | The events: `Deposit`, `Withdraw`, and those of ERC-20. |
-| [`Erc4626.err`](#fn-ev-and-err) | record | The errors: none. |
-| [`Erc4626.extend(more)`](#extend) | function | ERC-4626 and what a vault adds to it, in one contract. |
+| [`Erc4626.asset()`](#functions) | `view` | `Address.Address`: the token the vault holds |
+| `Erc4626.totalAssets()` | `view` | `bigint` |
+| `Erc4626.convertToShares(assets)`, `Erc4626.convertToAssets(shares)` | `view` | `bigint` |
+| `Erc4626.maxDeposit(receiver)`, `Erc4626.previewDeposit(assets)` | `view` | `bigint` |
+| `Erc4626.deposit(assets, receiver)` | `nonpayable` | `bigint`: the shares |
+| `Erc4626.maxMint(receiver)`, `Erc4626.previewMint(shares)` | `view` | `bigint` |
+| `Erc4626.mint(shares, receiver)` | `nonpayable` | `bigint`: the assets |
+| `Erc4626.maxWithdraw(owner)`, `Erc4626.previewWithdraw(assets)` | `view` | `bigint` |
+| `Erc4626.withdraw(assets, receiver, owner)` | `nonpayable` | `bigint`: the shares |
+| `Erc4626.maxRedeem(owner)`, `Erc4626.previewRedeem(shares)` | `view` | `bigint` |
+| `Erc4626.redeem(shares, receiver, owner)` | `nonpayable` | `bigint`: the assets |
+| [`Erc4626.Deposit`](#events) | event | `sender`, `owner`, `assets`, `shares` |
+| `Erc4626.Withdraw` | event | `sender`, `receiver`, `owner`, `assets`, `shares` |
+| `Erc4626.name`, `Erc4626.symbol`, `Erc4626.decimals`, `Erc4626.totalSupply`, `Erc4626.balanceOf`, `Erc4626.allowance`, `Erc4626.transfer`, `Erc4626.approve`, `Erc4626.transferFrom`, `Erc4626.Transfer`, `Erc4626.Approval` | the [ERC-20 of the shares](/reference/standards/erc20/) | the same definitions as `Erc20`'s |
 
 ## What it declares
 
@@ -101,72 +114,61 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 ```
 
 - **It declares no error.** The EIP has none: each vault reverts with its own, and
-  [`extend`](#extend) adds them.
-- **The EIP lets a vault have the permit of EIP-2612.** It is not here: add it with `extend`.
+  [`Contract.extend`](#extend) adds them.
+- **The EIP lets a vault have the permit of EIP-2612.** It is not here: add it with
+  `Contract.extend`.
 
-## at
+## Functions
 
-Gives the functions at a vault. Each takes the arguments of the function, by the names the
-EIP gives them: `withdraw(assets, receiver, owner)`.
+Each function takes the arguments of the EIP, by the names it gives them,
+`withdraw(assets, receiver, owner)`, and gives its [data](/reference/fn/#its-data). A call
+puts the data at the address of a vault: read it with [`Call.read`](/reference/call/read/),
+send it with [`Tx.send`](/reference/tx/send/).
 
-```ts {8,10,12}
+```ts {9,10,12}
 import { Effect } from "effect";
-import { Address, Erc4626 } from "@ethect/core";
+import { Address, Call, Erc4626 } from "@ethect/core";
 
-const vault = Erc4626.at(Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"));
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
 const position = (owner: Address.Address) =>
   Effect.gen(function* () {
-    const shares = yield* vault.balanceOf(owner); // of ERC-20: the shares
-    // a view: Call.View<bigint>, also the effect of reading it
-    const assets = yield* vault.convertToAssets(shares);
-    // a write: Call.Call<bigint>, to give to `Tx.send`
-    return { assets, exit: vault.redeem(shares, owner, owner) };
+    // of ERC-20: the shares
+    const shares = yield* Call.read({ to: VAULT, data: Erc4626.balanceOf(owner) });
+    const assets = yield* Call.read({ to: VAULT, data: Erc4626.convertToAssets(shares) });
+    // a write: a call to give to `Tx.send`
+    return { assets, exit: { to: VAULT, data: Erc4626.redeem(shares, owner, owner) } };
   });
 ```
 
-### Returns
+## Events
 
-[`Contract.Bound<Fns>`](/reference/contract/#at): an object with one key per function.
+The events are the classes [`Ev.make`](/reference/ev/make/) gives. Those of ERC-20 are the
+ones `Erc20` exports: a transfer of shares decodes as an `Erc20.Transfer`.
 
-### Parameters
-
-#### to
-
-- **Type:** [`Address.Address`](/reference/primitives/address/)
-
-The address of the vault.
-
-## fn, ev and err
-
-The definitions themselves, as a [contract](/reference/contract/) holds them. Those of ERC-20
-are the ones `Erc20` holds: a transfer of shares decodes as an `Erc20.ev.Transfer`.
-
-```ts {4,6,7,9}
+```ts {6,8}
 import { Erc20, Erc4626, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
-Erc4626.fn.deposit.selector; // "0x6e553f65"
 // what went in and what came out, in the order of the logs
 const flows = (logs: ReadonlyArray<Log.Log>) =>
-  Ev.decode([Erc4626.ev.Deposit, Erc4626.ev.Withdraw], logs);
+  Ev.decode([Erc4626.Deposit, Erc4626.Withdraw], logs);
 // the same class, not a copy
-Erc4626.ev.Transfer === Erc20.ev.Transfer; // true
+Erc4626.Transfer === Erc20.Transfer; // true
 ```
 
-`Erc4626.err` is an empty record.
+## Extend
 
-## extend
+[`Contract.extend(Erc4626, more)`](/reference/contract/extend/) gives ERC-4626 and what a
+vault adds to it, in one contract.
 
-Gives ERC-4626 and what a vault adds to it, in one contract. It is the
-[`extend` of any contract](/reference/contract/#extend), and takes a contract.
-
-```ts {5-10,16,20}
+```ts {5-11,17,21}
 import { Effect } from "effect";
-import { Abi, Erc4626, type Address } from "@ethect/core";
+import { Abi, Call, Contract, Erc4626, type Address } from "@ethect/core";
 
 // from signatures
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse([
     "function fee() view returns (uint96)",
     "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
@@ -177,31 +179,17 @@ const Vault = Erc4626.extend(
 declare const vaultAbi: readonly [
   { type: "function"; name: "skim"; stateMutability: "nonpayable"; inputs: []; outputs: [] },
 ];
-const MyVault = Erc4626.extend(Abi.fromJson(vaultAbi));
+const MyVault = Contract.extend(Erc4626, Abi.fromJson(vaultAbi));
 
 const room = (vault: Address.Address, user: Address.Address) =>
-  Vault.at(vault).maxDeposit(user).pipe(
+  Call.read({ to: vault, data: Vault.maxDeposit(user) }).pipe(
     Effect.catchTag("ERC4626ExceededMaxDeposit", (failure) => Effect.succeed(failure.max)),
   );
 ```
 
 The error is a failure of every function, those of the shares too. A function, an event or
 an error of a name the standard has takes its place: see
-[`contract.extend`](/reference/contract/#extend) for every case.
-
-### Returns
-
-[`Contract.Contract<Fns, Evs, Errs>`](/reference/contract/#extend)
-
-### Parameters
-
-#### more
-
-- **Type:** [`Contract.Contract`](/reference/contract/)
-
-The contract to add: one that [`Abi.parse`](/reference/abi/parse/),
-[`Abi.fromJson`](/reference/abi/from-json/) or [`Contract.make`](/reference/contract/#make)
-gave, or another built-in one.
+[`Contract.extend`](/reference/contract/extend/#a-name-both-declare) for every case.
 
 ## Compared with viem's `erc4626Abi`
 
@@ -217,14 +205,15 @@ of `maxMint` is `receiver` here, and `caller` in viem's ABI.
 
 ## Behavior
 
-- **Nothing is encoded or sent.** `Erc4626` is definitions. A call is built when you call a
-  function, and reaches a node when it is read or sent.
+- **Nothing is encoded or sent.** `Erc4626` is definitions. A function gives data when you
+  call it, and a call of it reaches a node when it is read or sent.
+- **Nothing is bound to an address.** The same `Erc4626.totalAssets()` reads any vault.
 - **The arguments have names.** An editor shows `deposit(assets, receiver)`.
-- **`asset()` is not read for you.** The token a vault holds is another contract:
-  `Erc20.at(yield* vault.asset())`.
-- **`extend` changes nothing of `Erc4626`.** It gives a new contract.
-- **A program ships what it uses.** One that imports `Erc4626` holds it and `Erc20`, and
-  nothing of the two other standards.
+- **`asset()` is not read for you.** The token a vault holds is another contract: read
+  `{ to: VAULT, data: Erc4626.asset() }`, then put `Erc20` data at the address it gives.
+- **`Contract.extend` changes nothing of `Erc4626`.** It gives a new contract.
+- **A program ships what it uses.** Each export is one definition, those of ERC-20 included,
+  and nothing of the two other standards.
 
 ## Errors
 
@@ -233,7 +222,7 @@ of `maxMint` is `receiver` here, and `caller` in viem's ABI.
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `extend`, when its signature did not parse |
+| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
 
 ## Under the hood
 
@@ -245,11 +234,11 @@ request is sent when a call is read or sent.
   <Phase when="`Call.all({ symbol, decimals, balance })`">
     <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([symbol(), decimals(), balanceOf(me)]) })">the three reads, in one request</Request>
   </Phase>
-  <Phase when="`Tx.send([usdc.approve(VAULT, balance), vault.deposit(balance, me)])`">
+  <Phase when="`Tx.send([approve, deposit])`">
     <Request to="node" method="eth_sendRawTransaction">with a key: once per call</Request>
     <Request to="wallet" method="wallet_sendCalls">with a wallet that batches: the two calls, in one prompt</Request>
   </Phase>
-  <Phase when="`Ev.decode(Erc20.ev.Transfer, logs)`">
+  <Phase when="`Ev.decode(Erc20.Transfer, logs)`">
     <Request to="program">no request: the logs are those of the receipts</Request>
   </Phase>
 </Requests>
