@@ -8,13 +8,15 @@
  *                           its result schema (built once per method), run
  * ethect (no checks)        the same, with `disableChecks`: transformations and Schema
  *                           machinery without the regexes and range checks (splits the cost)
- * ethect (rebuilt)          the schemas rebuilt in src/speed/rpc/shapes.ts from today's
+ * ethect (rebuilt)          the schemas rebuilt in src/speed/rpc/shapes.ts from the package's
  *                           primitives: a control, it must cost what `ethect` costs
- * ethect (type first)       rebuilt, with `type` first in each transaction struct
- * ethect (indexed union)    rebuilt, the union led by members whose wire `type` is a
- *                           literal Effect's Union indexes; today's union as the fallback
- * ethect (lean schema)      one transformation per value, no regex (lean primitives)
- * ethect (lean + indexed)   both
+ * ethect (union in order)   rebuilt, the transaction union as it was before it was indexed:
+ *                           its six members tried in turn
+ * ethect (type first)       the union in order, with `type` first in each transaction struct
+ * ethect (lean schema)      rebuilt, with primitives that check in their transformation and
+ *                           keep no check on the type side: what the package's one check
+ *                           per value costs (kept: it checks what is encoded, and shapes the
+ *                           values Schema generates)
  * ethect (hand-written)     a plain-JS validating fast path, Schema left for the error
  * viem                      its formatters: no validation, copies the wire object
  * ox                        X.fromRpc: no validation, copies the wire object
@@ -54,11 +56,10 @@ const FILE = "rpc-decode";
 const only = process.argv.slice(2);
 const wanted = (group: string) => only.length === 0 || only.some((word) => group.includes(word));
 
-const rebuilt = shapes({ primitives: today, typeFirst: false });
+const rebuilt = shapes({ primitives: today, typeFirst: false, sentinel: true });
+const inOrder = shapes({ primitives: today, typeFirst: false });
 const typeFirst = shapes({ primitives: today, typeFirst: true });
-const sentinel = shapes({ primitives: today, typeFirst: false, sentinel: true });
-const leanFirst = shapes({ primitives: lean, typeFirst: true });
-const leanSentinel = shapes({ primitives: lean, typeFirst: false, sentinel: true });
+const leanSchema = shapes({ primitives: lean, typeFirst: false, sentinel: true });
 
 /** What `Method` does with a result: `Schema.decodeUnknownEffect`, built once, run here. */
 const effectOf = (schema: Schema.Top) => {
@@ -86,13 +87,10 @@ const ethect = (
     "ethect (rebuilt)": () => Effect.runSync(decodeOf(rebuilt[key])(input)),
   };
   if (withTypeFirst) {
+    contenders["ethect (union in order)"] = () => Effect.runSync(decodeOf(inOrder[key])(input));
     contenders["ethect (type first)"] = () => Effect.runSync(decodeOf(typeFirst[key])(input));
-    contenders["ethect (indexed union)"] = () => Effect.runSync(decodeOf(sentinel[key])(input));
-    contenders["ethect (lean + indexed)"] = () =>
-      Effect.runSync(decodeOf(leanSentinel[key])(input));
-  } else {
-    contenders["ethect (lean schema)"] = () => Effect.runSync(decodeOf(leanFirst[key])(input));
   }
+  contenders["ethect (lean schema)"] = () => Effect.runSync(decodeOf(leanSchema[key])(input));
   contenders["ethect (hand-written)"] = () => hand[key](input);
   const reference = built.checked(input);
   const { ethect: _, ...variants } = contenders;
@@ -100,7 +98,7 @@ const ethect = (
     label,
     reference,
     Object.fromEntries(Object.entries(variants).map(([name, run]) => [name, run()])),
-    ["ethect (type first)", "ethect (lean schema)"],
+    ["ethect (type first)"],
   );
   return contenders;
 };
@@ -220,7 +218,7 @@ await run(
   );
 }
 
-// --- why the block is slow: the transaction union, member by member ------------------------
+// --- the transaction union, member by member: indexed, and in order as it was ---------------
 
 const firstOfType = (type: string) => block.transactions.find((tx: any) => tx.type === type);
 const memberOf: Record<string, keyof typeof rebuilt.members> = {
@@ -237,8 +235,8 @@ for (const type of ["0x0", "0x2", "0x3", "0x4"]) {
     () => ({
       "ethect (union, today)": () => Effect.runSync(decodeOf(rebuilt.transaction)(tx)),
       "ethect (member alone)": () => Effect.runSync(decodeOf(rebuilt.members[name])(tx)),
+      "ethect (union in order)": () => Effect.runSync(decodeOf(inOrder.transaction)(tx)),
       "ethect (union, type first)": () => Effect.runSync(decodeOf(typeFirst.transaction)(tx)),
-      "ethect (indexed union)": () => Effect.runSync(decodeOf(sentinel.transaction)(tx)),
       viem: () => formatTransaction(tx),
     }),
     { same: digest.transaction },
