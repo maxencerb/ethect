@@ -77,8 +77,23 @@ export const make = <Fns extends Functions, Evs extends Events, Errs extends Err
   fn,
   ev,
   err,
-  at: (to: Address.Address) =>
-    Object.fromEntries(Object.entries(fn).map(([name, one]) => [name, one.at(to)])) as never,
+  at: (to: Address.Address) => {
+    // a loop and no entries: `at(to).transfer(…)` is often written inline, once per call
+    const bound: Record<string, unknown> = {};
+    for (const name of Object.keys(fn)) {
+      const one = fn[name]!.at(to);
+      // a function named `__proto__` is a key of its own, as in `fn`, and not the prototype
+      if (name === "__proto__") {
+        Object.defineProperty(bound, name, {
+          value: one,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else bound[name] = one;
+    }
+    return bound as never;
+  },
   extend: (more: unknown) => {
     const errors = replaced(err, recordOf<Err.Any>(more, "err"));
     const all = Object.values(errors);

@@ -191,6 +191,28 @@ describe("Ev.decode", () => {
     );
   });
 
+  it("reads each topic as one word: a topic of another size is no field, even when two add up", () => {
+    const whole = transfer(5n, 0);
+    const [topic, from, to] = whole.topics as unknown as [Hex.Hex, Hex.Hex, Hex.Hex];
+    const shifted = [topic, from.slice(0, -2), `${to}00`] as unknown as typeof whole.topics;
+    const notHex = [topic, `0x${"z".repeat(64)}`, to] as unknown as typeof whole.topics;
+    const upper = [
+      topic,
+      from.toUpperCase().replace("0X", "0x"),
+      to,
+    ] as unknown as typeof whole.topics;
+    const events = Ev.decode(Transfer, [
+      { ...whole, topics: shifted },
+      { ...whole, topics: notHex, logIndex: 1 },
+      { ...whole, topics: upper, logIndex: 2 },
+    ]);
+    // hex in either case is read as the node may send it
+    assert.deepStrictEqual(
+      events.map((event) => [event.log.logIndex, event.from]),
+      [[2, alice]],
+    );
+  });
+
   it("leaves out a log that is not in a block yet, and keeps one a reorg took back", () => {
     const pending = { ...transfer(5n), blockHash: null, blockNumber: null, logIndex: null };
     const { removed: _, ...unmarked } = transfer(6n, 1);

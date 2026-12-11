@@ -1,15 +1,14 @@
 /** What an event holds of its definition, and logs read as events. */
 import { Predicate, Result } from "effect";
-import { bytesOf } from "../../abi/codec/hex.ts";
+import { bytesOf, wordsOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
 import type { Indexed, Type } from "../../abi/Type.ts";
 import type { Fields as Written } from "../../abi/types/struct.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import type * as Hash from "../../primitives/Hash.ts";
-import * as Hex from "../../primitives/Hex.ts";
 import type * as Wire from "../../rpc/shapes/chain/Log.ts";
 import type * as Ev from "../Ev.ts";
-import { type Fields, fieldsOf, named } from "./fields.ts";
+import { type Fields, fieldsOf } from "./fields.ts";
 import { hashOf, signatureOf } from "./signature.ts";
 
 /** The key under which an event class holds its definition. */
@@ -63,24 +62,33 @@ const inBlock = (log: Wire.Log): Ev.Log | undefined => {
     : { ...log, blockHash, blockNumber, transactionHash, logIndex, removed: log.removed ?? false };
 };
 
-/** The fields of an event, from a log of it: the topics after the first hold the indexed ones, one word each. */
+/**
+ * The fields of an event, from a log of it: the topics after the first hold
+ * the indexed ones, one word each. None when the log is not one of it.
+ */
 const fieldsIn = (
   { indexed, data, refused }: Definition,
   log: Wire.Log,
-): Result.Result<{ readonly [name: string]: unknown }, AbiError> => {
-  if (refused !== undefined) return Result.fail(refused);
-  const decode = (types: Part["types"], bytes: Hex.Hex) =>
-    Result.flatMap(bytesOf(bytes), (words) => decodeParameters(types, words));
-  return Result.flatMap(decode(indexed.types, Hex.concat(...log.topics.slice(1))), (topics) =>
-    Result.map(decode(data.types, log.data), (values) => ({
-      ...named(indexed.names, topics),
-      ...named(data.names, values),
-    })),
-  );
+): { [name: string]: unknown } | undefined => {
+  if (refused !== undefined) return undefined;
+  const words = wordsOf(log.topics, 1);
+  if (words === undefined) return undefined;
+  const topics = decodeParameters(indexed.types, words);
+  if (Result.isFailure(topics)) return undefined;
+  const body = bytesOf(log.data);
+  if (Result.isFailure(body)) return undefined;
+  const values = decodeParameters(data.types, body.success);
+  if (Result.isFailure(values)) return undefined;
+  // fields that are not refused are named by identifiers: none is `__proto__`
+  const fields: { [name: string]: unknown } = {};
+  for (let index = 0; index < indexed.names.length; index++) {
+    fields[indexed.names[index]!] = topics.success[index];
+  }
+  for (let index = 0; index < data.names.length; index++) {
+    fields[data.names[index]!] = values.success[index];
+  }
+  return fields;
 };
-
-/** How a log is looked up: by its first topic, and by how many topics follow it. */
-const keyOf = (topic: Hash.Hash | undefined, indexed: number) => `${topic}:${indexed}`;
 
 /**
  * Decodes logs in one pass. Each log is looked up once, among the events
@@ -95,24 +103,27 @@ export const decode = <Place>(
   emit: (place: Place, event: object) => void,
 ): void => {
   type Candidate = readonly [Place, new (value: object) => object, Definition];
-  const byKey = new Map<string, Array<Candidate>>();
+  const byTopic = new Map<string, Array<Candidate>>();
   for (const [place, event] of events) {
     const definition = definitionOf(event);
     if (definition === undefined) continue;
-    const key = keyOf(definition.topic, definition.indexed.names.length);
-    const candidates = byKey.get(key) ?? [];
+    const candidates = byTopic.get(definition.topic) ?? [];
     candidates.push([place, event as Candidate[1], definition]);
-    byKey.set(key, candidates);
+    byTopic.set(definition.topic, candidates);
   }
   for (const log of logs) {
-    const candidates = byKey.get(keyOf(log.topics[0], log.topics.length - 1));
+    const topic = log.topics[0];
+    const candidates = topic === undefined ? undefined : byTopic.get(topic);
     if (candidates === undefined) continue;
     const where = inBlock(log);
     if (where === undefined) continue;
     for (const [place, Event, definition] of candidates) {
+      if (definition.indexed.names.length !== log.topics.length - 1) continue;
       const fields = fieldsIn(definition, log);
-      if (Result.isFailure(fields)) continue;
-      emit(place, new Event({ ...fields.success, log: where }));
+      if (fields === undefined) continue;
+      // last, as it always came: it takes the place of a field named `log`
+      fields.log = where;
+      emit(place, new Event(fields));
       break;
     }
   }

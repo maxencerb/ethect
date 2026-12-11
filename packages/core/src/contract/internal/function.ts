@@ -63,8 +63,9 @@ export const encodeInput = (
 ): Result.Result<Hex.Hex, AbiError> =>
   of(
     fn,
-    Result.map(encodeParameters(fn[TypeId].inputs, args), (bytes) =>
-      Hex.concat(fn.selector, Hex.fromBytes(bytes)),
+    Result.map(
+      encodeParameters(fn[TypeId].inputs, args),
+      (bytes) => `${fn.selector}${Hex.fromBytes(bytes).slice(2)}` as Hex.Hex,
     ),
   );
 

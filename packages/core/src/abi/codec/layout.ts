@@ -13,7 +13,11 @@ import type { Component, Layout, Type } from "../Type.ts";
 const annotation = "@ethect/core/Abi/Layout";
 
 /** What a schema is annotated with: the layout of an elementary type, or that its parts give it. */
-type Mark = Layout | { readonly kind: "parts"; readonly length?: number | undefined };
+export type Mark = Layout | { readonly kind: "parts"; readonly length?: number | undefined };
+
+/** The mark of this AST itself, not of what a transformation of it encodes to. */
+export const markOf = (ast: SchemaAST.AST): Mark | undefined =>
+  ast.annotations?.[annotation] as Mark | undefined;
 
 /** A schema as a Solidity type. */
 export const laidOut = <S extends Schema.Top>(schema: S, mark: Mark): S["Rebuild"] =>
@@ -111,7 +115,7 @@ const encodedEnd = (ast: SchemaAST.AST): SchemaAST.AST => {
 const find = (ast: SchemaAST.AST): Layout => {
   if (ast.context?.isOptional === true) return optional;
   const end = encodedEnd(ast);
-  const mark = end.annotations?.[annotation] as Mark | undefined;
+  const mark = markOf(end);
   if (mark === undefined) return notAType;
   if (mark.kind !== "parts") return mark;
   if (SchemaAST.isObjects(end)) {
