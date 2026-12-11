@@ -45,6 +45,9 @@ const rt: Record<string, Runtime> = {
   httpBatch: await runtimeOf(ethectLayers.httpBatch),
   eip1193Direct: await runtimeOf(Layer.merge(ethectLayers.eip1193, Call.batching(false))),
   eip1193Window0: await runtimeOf(Layer.merge(ethectLayers.eip1193, Call.batching({ window: 0 }))),
+  eip1193Window5: await runtimeOf(
+    Layer.merge(ethectLayers.eip1193, Call.batching({ window: "5 millis" })),
+  ),
   eip1193Signer: await runtimeOf(Layer.merge(ethectLayers.eip1193, signerLayer)),
 };
 const viem = {
@@ -134,13 +137,14 @@ await run(
   { same: text },
 );
 
-// The default reader waits 5 ms for more reads before it sends a group: a read alone waits too.
+// The default reader waits one turn of the scheduler for more reads (window 0). With a window of
+// 5 ms, the old default, a read alone waits those 5 ms too.
 await run(
   "latency: one balanceOf read with each reader",
   () => ({
-    "ethect (default reader, 5 ms window)": () =>
+    "ethect (default reader, window 0)": () =>
       rt.eip1193!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
-    "ethect (window: 0)": () => rt.eip1193Window0!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
+    "ethect (window: 5 ms)": () => rt.eip1193Window5!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
     "ethect (batching(false))": () =>
       rt.eip1193Direct!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
     viem: () =>

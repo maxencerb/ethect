@@ -172,8 +172,9 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 
 ## Behavior
 
-- **It does not wait.** Reads issued separately wait a few milliseconds for each other.
-  `Call.all` is complete when it is called, so its request leaves at once.
+- **It does not wait.** Reads issued separately wait for the others of their tick, or for the
+  window `Call.batching` sets. `Call.all` is complete when it is called, so its request leaves
+  at once.
 - **One block.** Every call is answered from the same block, also when the calls take several
   requests: see [the limits](/reference/call/batching/#the-limits).
 - **The same call twice is asked once.** Both places get the answer.

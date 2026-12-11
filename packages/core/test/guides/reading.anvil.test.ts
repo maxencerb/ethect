@@ -118,7 +118,7 @@ anvil("guides/reading", (it) => {
     }),
   );
 
-  it.effect("reads issued together merge after their window, reads in a row do not", () =>
+  it.effect("reads issued together merge, reads in a row do not", () =>
     Effect.gen(function* () {
       const tokens = yield* twenty;
       const merged = Counting.make();

@@ -29,7 +29,7 @@ import { pieceOf } from "./piece.ts";
 
 /** What `Call.batching` is given, with every default filled in. */
 const settingsOf = (options: Batching) => ({
-  window: Option.getOrElse(Duration.fromInput(options.window ?? 5), () => Duration.millis(5)),
+  window: Option.getOrElse(Duration.fromInput(options.window ?? 0), () => Duration.zero),
   maxCalls: options.maxCalls ?? 1000,
   maxBytes: options.maxBytes ?? 256 * 1024,
   multicall: options.multicall,
@@ -94,7 +94,9 @@ const nodeOf = (
         Effect.updateContext<never, never>(Context.omit(Tracer.ParentSpan)),
       ),
   });
-  // without a window, a group leaves as soon as the reads issued together are in
+  // Without a window, a group leaves as soon as the reads issued together are in: the resolver
+  // waits one turn of the scheduler (`Effect.yieldNow`), and every fiber that reads in that turn
+  // joins the group. No clock is read, so a read leaves under a test clock too.
   return {
     group,
     resolver: Duration.isZero(window) ? resolver : RequestResolver.setDelay(resolver, window),

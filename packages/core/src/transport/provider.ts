@@ -6,6 +6,7 @@ import {
   Exit,
   identity,
   Layer,
+  LogLevel,
   Option,
   PubSub,
   Schema,
@@ -52,6 +53,10 @@ const logged =
       ),
     );
 
+// Whether a Debug log would be written, read where the request is made: below that level the
+// log, its clock and its annotations are not made at all.
+const debugging = LogLevel.isEnabled("Debug");
+
 /**
  * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
  * whichever chain its user has it on. Exported as `Eip1193.layer`.
@@ -72,16 +77,21 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
   Layer.effectContext(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
+      const sent = (method: string, params: JsonRpc.Params) =>
+        Effect.tryPromise({
+          try: () => provider.request({ method, params }),
+          catch: identity,
+        });
       const request: Transport["Service"]["request"] = (method, params) =>
-        Effect.flatMap(Clock.currentTimeMillis, (started) =>
-          Effect.tryPromise({
-            try: () => provider.request({ method, params }),
-            catch: identity,
-          }).pipe(
-            Effect.onExit(logged(method, params, started)),
-            Effect.mapError((error) =>
-              isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
-            ),
+        Effect.flatMap(debugging, (debug) =>
+          debug
+            ? Effect.flatMap(Clock.currentTimeMillis, (started) =>
+                Effect.onExit(sent(method, params), logged(method, params, started)),
+              )
+            : sent(method, params),
+        ).pipe(
+          Effect.mapError((error) =>
+            isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
           ),
         );
 

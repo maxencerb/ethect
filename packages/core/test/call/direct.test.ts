@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Address, Call, type Hex, Revert, RpcError, Transport } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
@@ -31,6 +32,7 @@ const node = (answers: Readonly<Record<string, Answer>> = {}) => {
   });
   return {
     chain,
+    transport,
     /** Every request the node got: its method, then its params. */
     calls: calls as ReadonlyArray<ReadonlyArray<unknown>>,
     call: (request: Partial<Call.Request>) =>
@@ -80,6 +82,63 @@ describe("Call.direct: a call", () => {
       yield* call({ to: undefined, data: "0x6000" });
       assert.deepStrictEqual(calls, [["eth_call", { data: "0x6000" }, "latest"]]);
     }),
+  );
+
+  it.effect("writes the params of a plain call as Eth.call encodes them, to the text", () =>
+    Effect.gen(function* () {
+      const plain: ReadonlyArray<Partial<Call.Request>> = [
+        {},
+        { block: 0n },
+        { block: 19_000_000n },
+        { block: "pending" },
+        { from: alice },
+        { to: undefined, data: "0x6000" },
+        { data: "0xABCDEF" },
+      ];
+      for (const request of plain) {
+        const direct = node({ eth_call: () => "0x" });
+        const encoded = node({ eth_call: () => "0x" });
+        yield* direct.call(request);
+        const { to, data, block, from } = {
+          to: TOKEN as Address.Address | undefined,
+          data: "0x18160ddd" as Hex.Hex,
+          block: "latest" as const,
+          ...request,
+        };
+        yield* Eth.call({ data, ...(to && { to }), ...(from && { from }) }, block).pipe(
+          Effect.provideService(Transport.Transport, encoded.transport),
+        );
+        assert.strictEqual(JSON.stringify(direct.calls), JSON.stringify(encoded.calls));
+      }
+    }),
+  );
+
+  it.effect("leaves to the schemas a block they refuse, and refuses it before sending", () =>
+    Effect.gen(function* () {
+      const { call, calls } = node({ eth_call: () => "0x" });
+      const failure = yield* Effect.flip(call({ block: -1n }));
+      assert.strictEqual(failure._tag, "TransportError");
+      assert.strictEqual(
+        failure._tag === "TransportError" ? failure.reason._tag : undefined,
+        "Unserializable",
+      );
+      assert.deepStrictEqual(calls, []);
+    }),
+  );
+
+  it.effect(
+    "leaves raw calldata that is not hex to the schemas, and refuses it before sending",
+    () =>
+      Effect.gen(function* () {
+        const { call, calls } = node({ eth_call: () => "0x" });
+        const failure = yield* Effect.flip(call({ data: "0xzz" as Hex.Hex }));
+        assert.strictEqual(failure._tag, "TransportError");
+        assert.strictEqual(
+          failure._tag === "TransportError" ? failure.reason._tag : undefined,
+          "Unserializable",
+        );
+        assert.deepStrictEqual(calls, []);
+      }),
   );
 
   it.effect("fails with the revert data, whichever way the node says it reverted", () =>

@@ -91,13 +91,17 @@ const define = <Name extends string, Params extends Codec, Result extends Codec>
   encode: (args: ReadonlyArray<unknown>) => Effect.Effect<Params["Encoded"], CodecError>,
 ): Method<Name, Params, Result> => {
   const decode = decodeResult(method, result);
+  // The stack a span captures by default would point here, whatever the call: none is taken.
+  const spanned = Effect.withSpan(method, { kind: "client" }, { captureStackTrace: false });
   const call = (...args: ReadonlyArray<unknown>) =>
-    Service.Transport.use((transport) =>
-      encode(args).pipe(
-        Effect.flatMap((params) => transport.request(method, params)),
-        Effect.flatMap(decode),
+    spanned(
+      Service.Transport.use((transport) =>
+        encode(args).pipe(
+          Effect.flatMap((params) => transport.request(method, params)),
+          Effect.flatMap(decode),
+        ),
       ),
-    ).pipe(Effect.withSpan(method, { kind: "client" }));
+    );
   return Object.assign(call, { method, params, result }) as Method<Name, Params, Result>;
 };
 
