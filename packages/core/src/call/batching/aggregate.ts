@@ -12,10 +12,10 @@ import { Effect } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
 import type * as Address from "../../primitives/Address.ts";
-import { call } from "../../rpc/namespaces/eth/execution.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../../transport/service.ts";
+import { ethCall } from "../direct.ts";
 import type { Request } from "../Reader.ts";
 import * as Multicall3 from "./multicall3.ts";
 
@@ -75,10 +75,9 @@ export const aggregateOf =
       const data = yield* Effect.fromResult(Multicall3.aggregate(requests));
       const paying = requests.some(readsFee);
       const override = { ...(placed && Multicall3.placedAt(address)), ...(paying && funding()) };
-      const answer = yield* call(
-        { to: address, data, ...(paying && FEE) },
-        block,
-        placed || paying ? override : undefined,
+      const answer = yield* ethCall(
+        { to: address, data, block, ...((placed || paying) && { stateOverride: override }) },
+        paying ? FEE : {},
       );
       // a call to an address with no code succeeds, and returns nothing
       if (answer === "0x") return undefined;
