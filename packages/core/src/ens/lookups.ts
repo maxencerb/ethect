@@ -77,10 +77,8 @@ const record = (
     const normal = yield* normalized(name);
     // what is asked of the resolver does not encode: a key that is no text
     const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
-    const resolve = Resolver.resolve.at(universal)(dnsEncoded(normal), data, [
-      Resolver.LOCAL_BATCH,
-    ]);
-    const answer = yield* answered(read(resolve));
+    const resolve = Resolver.resolve(dnsEncoded(normal), data, [Resolver.LOCAL_BATCH]);
+    const answer = yield* answered(read({ to: universal, data: resolve }));
     return Option.filter(
       Option.map(answer, ({ result }) => result),
       (result) => result !== "0x",
@@ -89,7 +87,7 @@ const record = (
 
 /** What a function of a resolver returned, from the bytes the Universal Resolver passed on. */
 const decoded = <A>(fn: Fn.Fn<string, any, A, any, any>, data: Hex.Hex) =>
-  Effect.mapError(Fn.decodeOutput(fn, data), ({ message }) =>
+  Effect.mapError(Fn.decode(fn, data), ({ message }) =>
     resolver(`The resolver of the name answered what is not a record: ${message}`),
   );
 
@@ -135,8 +133,8 @@ export const address =
       const coinType = chainId === undefined ? undefined : yield* coinTypeOf(chainId);
       const answer = yield* record(ens, name, (node) =>
         coinType === undefined
-          ? Fn.encodeInput(Resolver.addr, node)
-          : Fn.encodeInput(Resolver.addrOf, node, coinType),
+          ? Fn.encode(Resolver.addr(node))
+          : Fn.encode(Resolver.addrOf(node, coinType)),
       );
       if (Option.isNone(answer)) return Option.none();
       const found = yield* coinType === undefined
@@ -156,8 +154,8 @@ export const name =
     Effect.gen(function* () {
       // without a chain, the primary name is the one on Ethereum
       const coinType = yield* coinTypeOf(options?.chainId ?? 1);
-      const reverse = Resolver.reverse.at(ens.resolver)(address, coinType, [Resolver.LOCAL_BATCH]);
-      const answer = yield* answered(ens.read(reverse));
+      const reverse = Resolver.reverse(address, coinType, [Resolver.LOCAL_BATCH]);
+      const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
       return Option.filter(
         Option.map(answer, (primary) => primary.name),
         (primary) => primary !== "" && Result.getOrUndefined(normalize(primary)) === primary,
@@ -169,7 +167,7 @@ export const text =
   (ens: Resolving) =>
   (name: string, key: string): Lookup<string> =>
     Effect.gen(function* () {
-      const answer = yield* record(ens, name, (node) => Fn.encodeInput(Resolver.text, node, key));
+      const answer = yield* record(ens, name, (node) => Fn.encode(Resolver.text(node, key)));
       if (Option.isNone(answer)) return answer;
       const value = yield* decoded(Resolver.text, answer.value);
       return value === "" ? Option.none() : Option.some(value);

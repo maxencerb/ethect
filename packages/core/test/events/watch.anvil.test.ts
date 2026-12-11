@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { Block, Ev } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { Approval, Transfer } from "../contract/definitions.ts";
+import { Approval, Token, Transfer } from "../contract/definitions.ts";
 import { everyTransport } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { blocksLive, collecting, send, setup, told, watching } from "./kit.ts";
@@ -114,11 +114,11 @@ everyTransport("Ev.watch", (it) => {
 
   it.effect("gives the events of several definitions, told apart by their tag", () =>
     Effect.gen(function* () {
-      const { address, alice, bob, token, mint, probe } = yield* setup;
+      const { address, alice, bob, mint, probe } = yield* setup;
       const { until } = yield* watching(Ev.watch([Transfer, Approval], { address }), probe);
       yield* mint(alice, 5n);
-      yield* send(alice, token.approve(bob, 2n));
-      yield* send(alice, token.transfer(bob, 1n));
+      yield* send(alice, { to: address, data: Token.approve(bob, 2n) });
+      yield* send(alice, { to: address, data: Token.transfer(bob, 1n) });
       assert.deepStrictEqual(
         (yield* until(3)).map((event) => `${event._tag} ${event.value}`),
         ["Transfer 5", "Approval 2", "Transfer 1"],

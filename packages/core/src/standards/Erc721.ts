@@ -4,25 +4,24 @@
  * optional extensions, metadata and enumeration.
  *
  * `safeTransferFrom` is two functions. Under the name it is one that takes
- * the arguments of either, and each is under its signature.
+ * the arguments of either, and each is exported under its signature:
+ * `Erc721["safeTransferFrom(address,address,uint256,bytes)"]`.
  *
  * It declares no error. The standard has none: a token reverts with its own,
- * and `extend` adds them.
+ * and `Contract.extend` adds them.
  */
 import { bool, string } from "../abi/types/elementary.ts";
 import { bytes4 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
-import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
-import { make } from "../contract/internal/contract.ts";
 import { overload } from "../contract/internal/overload.ts";
 import type { _ } from "../internal/names.ts";
 
 // The four functions that move or approve a token are payable in the EIP.
-const safeTransferFrom = Fn.payable<[from: _, to: _, tokenId: _]>()("safeTransferFrom", {
+const safeTransferFromWithoutData = Fn.payable<[from: _, to: _, tokenId: _]>()("safeTransferFrom", {
   inputs: [address, address, uint256],
 });
 const safeTransferFromWithData = Fn.payable<[from: _, to: _, tokenId: _, data: _]>()(
@@ -30,80 +29,83 @@ const safeTransferFromWithData = Fn.payable<[from: _, to: _, tokenId: _, data: _
   { inputs: [address, address, uint256, bytes] },
 );
 
-const named = Contract.make({
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [address], output: uint256 }),
-  ownerOf: Fn.view<[tokenId: _]>()("ownerOf", { inputs: [uint256], output: address }),
-  transferFrom: Fn.payable<[from: _, to: _, tokenId: _]>()("transferFrom", {
-    inputs: [address, address, uint256],
-  }),
-  approve: Fn.payable<[approved: _, tokenId: _]>()("approve", { inputs: [address, uint256] }),
-  setApprovalForAll: Fn.nonpayable<[operator: _, approved: _]>()("setApprovalForAll", {
-    inputs: [address, bool],
-  }),
-  getApproved: Fn.view<[tokenId: _]>()("getApproved", { inputs: [uint256], output: address }),
-  isApprovedForAll: Fn.view<[owner: _, operator: _]>()("isApprovedForAll", {
-    inputs: [address, address],
-    output: bool,
-  }),
-  // ERC-165, which the standard requires
-  supportsInterface: Fn.view<[interfaceId: _]>()("supportsInterface", {
-    inputs: [bytes4],
-    output: bool,
-  }),
-  // the optional metadata extension
-  name: Fn.view()("name", { inputs: [], output: string }),
-  symbol: Fn.view()("symbol", { inputs: [], output: string }),
-  tokenURI: Fn.view<[tokenId: _]>()("tokenURI", { inputs: [uint256], output: string }),
-  // the optional enumeration extension
-  totalSupply: Fn.view()("totalSupply", { inputs: [], output: uint256 }),
-  tokenByIndex: Fn.view<[index: _]>()("tokenByIndex", { inputs: [uint256], output: uint256 }),
-  tokenOfOwnerByIndex: Fn.view<[owner: _, index: _]>()("tokenOfOwnerByIndex", {
-    inputs: [address, uint256],
-    output: uint256,
-  }),
-  Transfer: Ev.make("Transfer", {
-    from: indexed(address),
-    to: indexed(address),
-    tokenId: indexed(uint256),
-  }),
-  Approval: Ev.make("Approval", {
-    owner: indexed(address),
-    approved: indexed(address),
-    tokenId: indexed(uint256),
-  }),
-  ApprovalForAll: Ev.make("ApprovalForAll", {
-    owner: indexed(address),
-    operator: indexed(address),
-    approved: bool,
-  }),
+export const balanceOf = Fn.view<[owner: _]>()("balanceOf", { inputs: [address], output: uint256 });
+
+export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", { inputs: [uint256], output: address });
+
+export const transferFrom = Fn.payable<[from: _, to: _, tokenId: _]>()("transferFrom", {
+  inputs: [address, address, uint256],
 });
 
-const contract = make(
-  {
-    ...named.fn,
-    safeTransferFrom: overload("safeTransferFrom", [safeTransferFrom, safeTransferFromWithData]),
-    "safeTransferFrom(address,address,uint256)": safeTransferFrom,
-    "safeTransferFrom(address,address,uint256,bytes)": safeTransferFromWithData,
-  },
-  named.ev,
-  named.err,
-);
+export const approve = Fn.payable<[approved: _, tokenId: _]>()("approve", {
+  inputs: [address, uint256],
+});
 
-/** The functions, unbound: `Erc721.fn.ownerOf`. */
-export const fn = contract.fn;
+export const setApprovalForAll = Fn.nonpayable<[operator: _, approved: _]>()("setApprovalForAll", {
+  inputs: [address, bool],
+});
 
-/** The events: `Erc721.ev.Transfer`, `Erc721.ev.Approval`, `Erc721.ev.ApprovalForAll`. */
-export const ev = contract.ev;
+export const getApproved = Fn.view<[tokenId: _]>()("getApproved", {
+  inputs: [uint256],
+  output: address,
+});
 
-/** The errors: none. EIP-721 declares no error. */
-export const err = contract.err;
+export const isApprovedForAll = Fn.view<[owner: _, operator: _]>()("isApprovedForAll", {
+  inputs: [address, address],
+  output: bool,
+});
 
-/** The functions at a token: `Erc721.at(NFT).ownerOf(tokenId)`. */
-export const at = contract.at;
+// ERC-165, which the standard requires
+export const supportsInterface = Fn.view<[interfaceId: _]>()("supportsInterface", {
+  inputs: [bytes4],
+  output: bool,
+});
 
-/**
- * ERC-721 and another contract, in one: what a token adds to the standard, and
- * the errors it reverts with. It is the `extend` of any contract, which takes
- * a contract: signatures go through `Abi.parse`.
- */
-export const extend = contract.extend;
+// the optional metadata extension
+export const name = Fn.view()("name", { inputs: [], output: string });
+
+export const symbol = Fn.view()("symbol", { inputs: [], output: string });
+
+export const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", { inputs: [uint256], output: string });
+
+// the optional enumeration extension
+export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });
+
+export const tokenByIndex = Fn.view<[index: _]>()("tokenByIndex", {
+  inputs: [uint256],
+  output: uint256,
+});
+
+export const tokenOfOwnerByIndex = Fn.view<[owner: _, index: _]>()("tokenOfOwnerByIndex", {
+  inputs: [address, uint256],
+  output: uint256,
+});
+
+export const Transfer = Ev.make("Transfer", {
+  from: indexed(address),
+  to: indexed(address),
+  tokenId: indexed(uint256),
+});
+
+export const Approval = Ev.make("Approval", {
+  owner: indexed(address),
+  approved: indexed(address),
+  tokenId: indexed(uint256),
+});
+
+export const ApprovalForAll = Ev.make("ApprovalForAll", {
+  owner: indexed(address),
+  operator: indexed(address),
+  approved: bool,
+});
+
+/** Either of the two: the arguments say which. Each is also under its signature. */
+export const safeTransferFrom = overload("safeTransferFrom", [
+  safeTransferFromWithoutData,
+  safeTransferFromWithData,
+]);
+
+export {
+  safeTransferFromWithoutData as "safeTransferFrom(address,address,uint256)",
+  safeTransferFromWithData as "safeTransferFrom(address,address,uint256,bytes)",
+};

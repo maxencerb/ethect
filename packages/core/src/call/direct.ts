@@ -127,7 +127,7 @@ type Called = Pick<
  * with an `Address` and bytes it encoded, so the twenty fields of `TransactionRequest` and the
  * union of `BlockId` are not run through for it. Addresses go in EIP-55, as their schema writes
  * them. `data` goes as it is, as the schema sends it, once it is checked as the schema checks
- * it: the bytes of a raw `Call.make` are the program's, and what is not hex is refused before
+ * it: the raw bytes of a call are the program's, and what is not hex is refused before
  * it is sent. `undefined` for what is left to the schemas: data that is not hex, gas, a fee, an
  * override, and a block named by an object or by a number below zero, which they refuse.
  */

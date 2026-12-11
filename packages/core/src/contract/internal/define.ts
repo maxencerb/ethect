@@ -1,35 +1,29 @@
 /** A function from what it is made of: what every definer builds, by hand or from a signature. */
-import type * as Address from "../../primitives/Address.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
 import { type Definition, TypeId } from "./function.ts";
 import { selectorOf, signatureOf } from "./signature.ts";
-import { callOf } from "./view.ts";
 
-/** The function `name`, of one mutability. */
+/**
+ * The function `name`, of one mutability: called with arguments, it gives its data. Its own
+ * `name` is the Solidity name, and its `length` the number of its inputs.
+ */
 export const define = <M extends Fn.Mutability>(
   mutability: M,
   name: string,
   definition: Definition,
 ): Fn.Fn<string, any, any, any, M> => {
   const signature = signatureOf(name, definition.inputs);
-  const taken = definition.inputs.length;
-  const fn: Fn.Fn<string, any, any, any, M> = {
-    name,
-    signature,
-    selector: selectorOf(signature),
-    mutability,
-    [TypeId]: definition,
-    at:
-      (to: Address.Address) =>
-      (...args: ReadonlyArray<unknown>) => {
-        // Only a payable function takes a payment: it is there when there are more arguments than inputs.
-        const paid = mutability === "payable" && args.length > taken;
-        const payment = paid ? (args[taken] as Fn.Payment | undefined) : undefined;
-        return callOf(fn, to, paid ? args.slice(0, taken) : args, payment?.value ?? 0n) as never;
-      },
-  };
-  return fn;
+  const self = Object.assign(
+    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M> => ({ fn: self, args }),
+    { signature, selector: selectorOf(signature), mutability, [TypeId]: definition },
+  ) as unknown as Fn.Fn<string, any, any, any, M>;
+  // `name` and `length` are a function's own, and not writable: they are defined, not assigned
+  Object.defineProperties(self, {
+    name: { value: name },
+    length: { value: definition.inputs.length },
+  });
+  return self;
 };
 
 /**

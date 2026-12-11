@@ -11,7 +11,7 @@ export interface Resolving {
   /** The Universal Resolver. */
   readonly resolver: Address.Address;
   /** Reads a call on the transport of the names, at its latest block, offchain lookups followed. */
-  readonly read: <A, E>(call: Call.View<A, E>) => Effect.Effect<A, E | Call.Error | EnsError>;
+  readonly read: <A, E>(call: Call.Read<A, E>) => Effect.Effect<A, E | Call.Error | EnsError>;
   /** The chain the names are read on. */
   readonly chainId: Effect.Effect<number, Transport.Error>;
   /** Asks the servers that are not the node: the metadata of an NFT. */

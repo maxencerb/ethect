@@ -3,8 +3,9 @@
  * multicall and are answered at the same block. Read alone, they are the plain
  * `eth_` method.
  *
- * Each is a view on a getter of Multicall3, which says in `state` what it
- * reads: a reader that sends it alone asks the node directly.
+ * Each is a call of a getter of Multicall3, which says in `state` what it
+ * reads: a reader that sends it alone asks the node directly. They are data,
+ * as any call: `Call.read(Call.blockNumber)`, or an entry of `Call.all`.
  */
 import { Schema, SchemaGetter } from "effect";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
@@ -15,12 +16,15 @@ import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { address as multicall3 } from "./batching/multicall3.ts";
-import type { View } from "./Call.ts";
+import type { Read } from "./Call.ts";
 import type { OfState } from "./read.ts";
 
-/** The call of a getter, with the state it reads. */
-const reading = <A>(call: View<A>, state: OfState["state"]): View<A> =>
-  Object.assign(call, { state });
+/** The call of a getter of Multicall3, with the state it reads. */
+const reading = <A>(data: Read<A>["data"], state: OfState["state"]): Read<A> & OfState => ({
+  to: multicall3,
+  data,
+  state,
+});
 
 /** A chain id as a transport gives it: a `number`. */
 const id = uint256.pipe(
@@ -51,30 +55,30 @@ const getBlockHash = Fn.view<[blockNumber: _]>()("getBlockHash", {
 });
 
 /** The number of the block the read is at. */
-export const blockNumber: View<bigint> = reading(getBlockNumber.at(multicall3)(), {
+export const blockNumber: Read<bigint> = reading(getBlockNumber(), {
   _tag: "blockNumber",
 });
 
 /** The time of that block, in seconds. */
-export const timestamp: View<bigint> = reading(getCurrentBlockTimestamp.at(multicall3)(), {
+export const timestamp: Read<bigint> = reading(getCurrentBlockTimestamp(), {
   _tag: "timestamp",
 });
 
 /** The id of the chain. */
-export const chainId: View<number> = reading(getChainId.at(multicall3)(), { _tag: "chainId" });
+export const chainId: Read<number> = reading(getChainId(), { _tag: "chainId" });
 
 /** The base fee of that block, in wei per gas. It reverts on a chain that has none. */
-export const baseFee: View<bigint> = reading(getBasefee.at(multicall3)(), { _tag: "baseFee" });
+export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "baseFee" });
 
 /** The gas limit of that block. */
-export const gasLimit: View<bigint> = reading(getCurrentBlockGasLimit.at(multicall3)(), {
+export const gasLimit: Read<bigint> = reading(getCurrentBlockGasLimit(), {
   _tag: "gasLimit",
 });
 
 /** The ether an account holds, in wei. */
-export const balance = (account: Address.Address): View<bigint> =>
-  reading(getEthBalance.at(multicall3)(account), { _tag: "balance", account });
+export const balance = (account: Address.Address): Read<bigint> =>
+  reading(getEthBalance(account), { _tag: "balance", account });
 
 /** The hash of a block, by its number. */
-export const blockHash = (block: bigint): View<Hash.Hash> =>
-  reading(getBlockHash.at(multicall3)(block), { _tag: "blockHash", block });
+export const blockHash = (block: bigint): Read<Hash.Hash> =>
+  reading(getBlockHash(block), { _tag: "blockHash", block });

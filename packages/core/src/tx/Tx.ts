@@ -7,6 +7,7 @@
  */
 import type { Context, Effect, Schema } from "effect";
 import type * as Call from "../call/Call.ts";
+import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
@@ -273,8 +274,12 @@ export interface SimulateOptions {
 
 /** What simulated calls did. */
 export interface Simulation<C extends ReadonlyArray<Call.Call<any, any>>> {
-  /** What each call returned, typed by its function. */
-  readonly results: { readonly [I in keyof C]: C[I] extends Call.Call<infer A, any> ? A : never };
+  /** What each call returned, typed by its function. Raw bytes give the bytes returned. */
+  readonly results: {
+    readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any> }
+      ? A
+      : Hex.Hex;
+  };
   /** A gas limit for each call as its own transaction. Only from `eth_simulateV1`. */
   readonly gas: ReadonlyArray<bigint> | undefined;
 }

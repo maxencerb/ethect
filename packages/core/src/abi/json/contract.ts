@@ -1,14 +1,12 @@
 /** The contract a list of declarations makes: what `Abi.fromJson` and `Abi.parse` give. */
-import type * as Contract from "../../contract/Contract.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
+import type { Definitions } from "../../contract/internal/contract.ts";
 import { definitionOf as errorOf } from "../../contract/internal/error.ts";
 import { definitionOf as eventOf } from "../../contract/internal/event.ts";
-import { make } from "../../contract/internal/contract.ts";
 import { overload } from "../../contract/internal/overload.ts";
 import type { Declared } from "./item.ts";
-import type { Overloaded } from "./types.ts";
 
 /** What a definition is known by. */
 interface Named {
@@ -16,16 +14,11 @@ interface Named {
   readonly signature: string;
 }
 
-/**
- * Definitions under their names. One that is declared twice is there once.
- * Those that share a name are each under their signature, and the name itself
- * holds what `shared` makes of them, or nothing.
- */
-const sorted = <D, S = never>(
+/** Definitions of one kind, grouped by name, each signature once. */
+const grouped = <D>(
   definitions: ReadonlyArray<D>,
   known: (definition: D) => Named | undefined,
-  shared?: (name: string, variants: ReadonlyArray<D>) => S,
-): Readonly<Record<string, D | S>> => {
+): Map<string, Map<string, D>> => {
   const groups = new Map<string, Map<string, D>>();
   for (const definition of definitions) {
     const { name, signature } = known(definition) ?? { name: "", signature: "" };
@@ -33,39 +26,70 @@ const sorted = <D, S = never>(
     if (!group.has(signature)) group.set(signature, definition);
     groups.set(name, group);
   }
-  const entries = [...groups].flatMap(([name, group]): Array<[string, D | S]> => {
+  return groups;
+};
+
+/**
+ * Definitions of one kind under their keys. One that is alone under its name is under the
+ * name. Those that share a name are each under their signature, and the name holds what
+ * `shared` makes of them, or nothing. A name in `clashing` is none of theirs: each is under
+ * its kind and its signature.
+ */
+const sorted = <D, S = never>(
+  kind: "function" | "event" | "error",
+  groups: Map<string, Map<string, D>>,
+  clashing: ReadonlySet<string>,
+  shared?: (name: string, variants: ReadonlyArray<D>) => S,
+): ReadonlyArray<readonly [string, D | S]> =>
+  [...groups].flatMap(([name, group]): Array<readonly [string, D | S]> => {
+    if (clashing.has(name)) {
+      return [...group].map(([signature, one]) => [`${kind} ${signature}`, one]);
+    }
     if (group.size === 1) return [[name, [...group.values()][0]!]];
     return shared === undefined
       ? [...group]
       : [[name, shared(name, [...group.values()])], ...group];
   });
-  return Object.fromEntries(entries);
-};
-
-type Functions = Readonly<Record<string, Fn.Any | Overloaded<string, Fn.Any>>>;
 
 /**
- * The contract of what an ABI declares. Every error is a failure of every
- * function, as in `Contract.make`. A name that several functions share is one
- * function that takes each of their argument lists.
+ * The names that are none of their definitions': those that definitions of two kinds or more
+ * have, and `then`, under which a definition would make the record thenable.
  */
-export const contractOf = (
-  declarations: ReadonlyArray<Declared>,
-): Contract.Contract<
-  Functions,
-  Readonly<Record<string, Ev.Any>>,
-  Readonly<Record<string, Err.Any>>
-> => {
+const clashingOf = (...kinds: ReadonlyArray<ReadonlyMap<string, unknown>>): ReadonlySet<string> => {
+  const seen = new Map<string, number>();
+  for (const kind of kinds) {
+    for (const name of kind.keys()) seen.set(name, (seen.get(name) ?? 0) + 1);
+  }
+  return new Set(["then", ...[...seen].filter(([, count]) => count > 1).map(([name]) => name)]);
+};
+
+/**
+ * The contract of what an ABI declares: one record of its functions, events
+ * and errors. Every error is a failure of every function, as in
+ * `Contract.make`. A name that several functions share is one function that
+ * takes each of their argument lists.
+ *
+ * A name that a function, an event or an error share, which Solidity refuses
+ * in one contract but an ABI can hold (an event a library emits, an error it
+ * reverts with, ABIs merged), is none of theirs: each is under its kind and its
+ * signature, `event Paused(address)`. So is `then`, which would make the record
+ * thenable. Nothing is thrown, and the types say so.
+ */
+export const contractOf = (declarations: ReadonlyArray<Declared>): Definitions => {
   const only = <Kind extends Declared["kind"]>(kind: Kind) =>
     declarations.filter(
       (declaration): declaration is Extract<Declared, { kind: Kind }> => declaration.kind === kind,
     );
-  const errors = only("error").map(({ error }) => error);
-  const events = only("event").map(({ event }) => event);
-  const functions = only("function").map(({ define }) => define(errors));
-  return make(
-    sorted(functions, (one) => one, overload),
-    sorted(events, eventOf),
-    sorted(errors, errorOf),
-  ) as never;
+  const errors: ReadonlyArray<Err.Any> = only("error").map(({ error }) => error);
+  const events: ReadonlyArray<Ev.Any> = only("event").map(({ event }) => event);
+  const functions: ReadonlyArray<Fn.Any> = only("function").map(({ define }) => define(errors));
+  const fns = grouped(functions, (one) => one);
+  const evs = grouped(events, eventOf);
+  const errs = grouped(errors, errorOf);
+  const clashing = clashingOf(fns, evs, errs);
+  return Object.fromEntries([
+    ...sorted("function", fns, clashing, overload),
+    ...sorted("event", evs, clashing),
+    ...sorted("error", errs, clashing),
+  ]) as Definitions;
 };
