@@ -3,7 +3,7 @@
  * (`null` while pending). {@link schema} is the union of every type; `type`
  * tells them apart.
  */
-import { Effect, Option, Schema, Struct } from "effect";
+import { Effect, Option, Schema, SchemaGetter, Struct } from "effect";
 import * as AccessList from "./AccessList.ts";
 import * as Address from "../../../primitives/Address.ts";
 import * as Authorization from "./Authorization.ts";
@@ -140,15 +140,42 @@ export const unknownSchema = Schema.Struct({
 });
 export type Unknown = typeof unknownSchema.Type;
 
-/** Any transaction. */
+/** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
+const exactly = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
+  Schema.Literal(wire).pipe(
+    Schema.decodeTo(Schema.Literal(name), {
+      decode: SchemaGetter.transform(() => name),
+      encode: SchemaGetter.transform(() => wire),
+    }),
+  );
+
+/**
+ * Any transaction.
+ *
+ * A union tries its members in turn, and each of the six decodes the fields
+ * they share before it reads `type`. So the union starts with a copy of each
+ * named type whose `type` is its literal on the wire, by which Effect's union
+ * goes straight to the one member: an EIP-7702 transaction no longer decodes
+ * as four others first. The six follow for what the copies do not take, a type
+ * written with padding (`"0x02"`), no type, and types with no name, and decode
+ * as before.
+ */
 export const schema = Schema.Union([
+  legacySchema.mapFields(Struct.assign({ type: exactly("0x0", "legacy") })),
+  eip2930Schema.mapFields(Struct.assign({ type: exactly("0x1", "eip2930") })),
+  eip1559Schema.mapFields(Struct.assign({ type: exactly("0x2", "eip1559") })),
+  eip4844Schema.mapFields(Struct.assign({ type: exactly("0x3", "eip4844") })),
+  eip7702Schema.mapFields(Struct.assign({ type: exactly("0x4", "eip7702") })),
   legacySchema,
   eip2930Schema,
   eip1559Schema,
   eip4844Schema,
   eip7702Schema,
   unknownSchema,
-]);
+]).annotate({
+  // what a value that is no object is told, as before the copies, which would be listed by type
+  expected: "object",
+});
 export type Transaction = typeof schema.Type;
 
 // What a transaction gains by being signed and mined.
