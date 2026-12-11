@@ -56,7 +56,10 @@ When the effect runs, the call goes through three steps:
 2. **Request.** The transport sends the wire name and the encoded params. A JSON-RPC error
    fails with `RpcError`, no answer fails with `TransportError`.
 3. **Decode.** The answer goes through the `result` schema. An answer of another shape fails
-   with a `CodecError` on `"result"`.
+   with a `CodecError` on `"result"`. A decoder read off the schema on the first answer
+   decodes it, to the same value Schema gives. An answer that decoder does not take goes
+   through Schema, which says what is wrong. So for an answer that fails, the
+   transformations of the schema run twice.
 
 - **Optional params.** An argument left `undefined` at the end of the list is not sent:
   `Eth.getBalance(address)` sends one param.

@@ -4,9 +4,12 @@
  * group runs when its name contains one of the words given, all of them when none is.
  *
  * ```text
- * ethect                    what a method does today: Schema.decodeUnknownEffect of
- *                           its result schema (built once per method), run
- * ethect (no checks)        the same, with `disableChecks`: transformations and Schema
+ * ethect                    what a method does today: `decodeResult` of its result
+ *                           schema (built once per method), run. The decoder it reads off
+ *                           the schema takes the answer, Schema what that one refuses
+ * ethect (Schema alone)     Schema.decodeUnknownEffect of the result schema, run: what a
+ *                           method did before the decoder
+ * ethect (no checks)        Schema alone, with `disableChecks`: transformations and Schema
  *                           machinery without the regexes and range checks (splits the cost)
  * ethect (rebuilt)          the schemas rebuilt in src/speed/rpc/shapes.ts from the package's
  *                           primitives: a control, it must cost what `ethect` costs
@@ -46,6 +49,8 @@ import {
 // not exported from the package root: what `getFeeHistory` applies to the answer
 // @ts-expect-error a file of the package, not one of its entry points
 import { formatFeeHistory } from "../../node_modules/viem/_esm/utils/formatters/feeHistory.js";
+// not exported from the package root: what `Method` decodes a result with
+import { decodeResult } from "../../node_modules/@ethect/core/dist/internal/codec.mjs";
 import { wire } from "../fixtures/index.ts";
 import { type CompareOptions, compare, type Contenders } from "../harness.ts";
 import { assertSame, digest } from "./rpc/digest.ts";
@@ -61,11 +66,13 @@ const inOrder = shapes({ primitives: today, typeFirst: false });
 const typeFirst = shapes({ primitives: today, typeFirst: true });
 const leanSchema = shapes({ primitives: lean, typeFirst: false, sentinel: true });
 
-/** What `Method` does with a result: `Schema.decodeUnknownEffect`, built once, run here. */
+/** What `Method` does with a result: `decodeResult`, built once, run here; and Schema alone. */
 const effectOf = (schema: Schema.Top) => {
+  const method = decodeResult("bench", schema as Schema.Codec<unknown>);
   const decode = Schema.decodeUnknownEffect(schema as Schema.Codec<unknown>);
   return {
-    checked: (input: unknown) => Effect.runSync(decode(input)),
+    checked: (input: unknown) => Effect.runSync(method(input)),
+    schema: (input: unknown) => Effect.runSync(decode(input)),
     unchecked: (input: unknown) => Effect.runSync(decode(input, { disableChecks: true })),
   };
 };
@@ -83,6 +90,7 @@ const ethect = (
   const built = effectOf(method);
   const contenders: Record<string, () => unknown> = {
     ethect: () => built.checked(input),
+    "ethect (Schema alone)": () => built.schema(input),
     "ethect (no checks)": () => built.unchecked(input),
     "ethect (rebuilt)": () => Effect.runSync(decodeOf(rebuilt[key])(input)),
   };
