@@ -1,5 +1,6 @@
 /** `uintN` and `intN`: a `bigint` in ABI bytes, and a `number` in code when it always fits one. */
 import { Order, Schema, SchemaGetter } from "effect";
+import { direct, REFUSED, SAME } from "../codec/direct.ts";
 import { laidOut, word } from "../codec/layout.ts";
 import type { Layout, Type } from "../Type.ts";
 
@@ -36,19 +37,32 @@ const stored = (signed: boolean, bits: number) =>
   );
 
 /** An integer wider than 48 bits: a `bigint`. */
-export const wide = (signed: boolean, bits: number): Type<bigint> => stored(signed, bits);
+export const wide = (signed: boolean, bits: number): Type<bigint> => {
+  const [minimum, maximum] = bounds(signed, bits);
+  return direct(stored(signed, bits), {
+    toPlain: (value) =>
+      typeof value === "bigint" && value >= minimum && value <= maximum ? value : REFUSED,
+    fromPlain: SAME,
+  });
+};
 
 /** An integer of 48 bits or fewer: a `number`. */
 export const narrow = (signed: boolean, bits: Narrow): Type<number> => {
   const [minimum, maximum] = bounds(signed, bits);
-  return stored(signed, bits).pipe(
+  const [low, high] = [Number(minimum), Number(maximum)];
+  const type = stored(signed, bits).pipe(
     Schema.decodeTo(
       // an integer first: what is not one has no `bigint` to be written as
-      Schema.Number.check(
-        Schema.isInt(),
-        fits(nameOf(signed, bits), Order.Number, Number(minimum), Number(maximum)),
-      ),
+      Schema.Number.check(Schema.isInt(), fits(nameOf(signed, bits), Order.Number, low, high)),
       { decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(BigInt) },
     ),
   );
+  // within 48 bits, an integer is a safe one: what `Schema.isInt` asks
+  return direct(type, {
+    toPlain: (value) =>
+      typeof value === "number" && Number.isInteger(value) && value >= low && value <= high
+        ? BigInt(value)
+        : REFUSED,
+    fromPlain: (plain) => Number(plain as bigint),
+  });
 };
