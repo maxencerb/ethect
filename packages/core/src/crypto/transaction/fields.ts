@@ -59,22 +59,28 @@ const sized = (
     : Result.succeed(bytes);
 };
 
-/** An access list as a list of `[address, [storage keys]]`. */
+/**
+ * An access list as a list of `[address, [storage keys]]`. Loops that stop at
+ * the first failure, where `Result.all` of `map`s would build every item first.
+ */
 const accessList = (
   list: NonNullable<Tx.Fields["accessList"]>,
-): Result.Result<Rlp.Item, TransactionError> =>
-  Result.all(
-    list.map(({ address, storageKeys }, index) =>
-      Result.all([
-        sized(`accessList[${index}].address`, address, 20),
-        Result.all(
-          storageKeys.map((key, slot) =>
-            sized(`accessList[${index}].storageKeys[${slot}]`, key, 32),
-          ),
-        ),
-      ]),
-    ),
-  );
+): Result.Result<Rlp.Item, TransactionError> => {
+  const entries: Array<Rlp.Item> = [];
+  for (let index = 0; index < list.length; index++) {
+    const { address, storageKeys } = list[index]!;
+    const at = sized(`accessList[${index}].address`, address, 20);
+    if (Result.isFailure(at)) return at;
+    const keys: Array<Uint8Array> = [];
+    for (let slot = 0; slot < storageKeys.length; slot++) {
+      const each = sized(`accessList[${index}].storageKeys[${slot}]`, storageKeys[slot]!, 32);
+      if (Result.isFailure(each)) return each;
+      keys.push(each.success);
+    }
+    entries.push([at.success, keys]);
+  }
+  return Result.succeed(entries);
+};
 
 /** One field of a transaction as the item of its list. */
 export const item = (

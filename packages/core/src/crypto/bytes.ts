@@ -4,6 +4,9 @@
  */
 import * as Hex from "../primitives/Hex.ts";
 
+/** No byte at all. */
+const empty = Uint8Array.of();
+
 /** Joins byte arrays into one. */
 export const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   const joined = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
@@ -15,22 +18,39 @@ export const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   return joined;
 };
 
-/** The bytes of hex digits that are known to be digits, two to a byte. */
-export const fromDigits = (digits: string): Uint8Array =>
-  Uint8Array.from({ length: digits.length / 2 }, (_, index) =>
-    parseInt(digits.slice(index * 2, index * 2 + 2), 16),
-  );
+/** The value of each hex digit, by its character code: a table read is cheaper than a parse. */
+const DIGITS = (() => {
+  const values = new Uint8Array(128);
+  for (let digit = 0; digit < 10; digit++) values[48 + digit] = digit;
+  for (let letter = 0; letter < 6; letter++)
+    values[65 + letter] = values[97 + letter] = 10 + letter;
+  return values;
+})();
+
+/**
+ * The bytes of hex digits that are known to be digits, two to a byte, from
+ * the one at `start`: `fromDigits(hex, 2)` reads past the `0x` without
+ * copying the rest.
+ */
+export const fromDigits = (digits: string, start = 0): Uint8Array => {
+  const bytes = new Uint8Array((digits.length - start) >> 1);
+  for (let index = 0, at = start; index < bytes.length; index++, at += 2) {
+    bytes[index] = (DIGITS[digits.charCodeAt(at)]! << 4) | DIGITS[digits.charCodeAt(at + 1)]!;
+  }
+  return bytes;
+};
 
 /** The bytes of a hex string of exactly `size` bytes, or `undefined` when it is anything else. */
 export const sized = (hex: unknown, size: number): Uint8Array | undefined =>
-  Hex.isHex(hex) && hex.length === 2 + size * 2 ? fromDigits(hex.slice(2)) : undefined;
+  Hex.isHex(hex) && hex.length === 2 + size * 2 ? fromDigits(hex, 2) : undefined;
 
 /**
  * A non-negative integer as big-endian bytes with no leading zero, which makes
  * zero no byte at all: how RLP writes a number.
  */
 export const fromUint = (value: bigint): Uint8Array => {
-  const bytes: Array<number> = [];
-  for (let rest = value; rest > 0n; rest >>= 8n) bytes.unshift(Number(rest & 0xffn));
-  return Uint8Array.from(bytes);
+  if (value <= 0n) return empty;
+  // the engine writes the digits at once, where shifting a bigint makes one per byte
+  const digits = value.toString(16);
+  return fromDigits(digits.length % 2 === 0 ? digits : `0${digits}`);
 };
