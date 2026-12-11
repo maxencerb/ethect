@@ -1,0 +1,495 @@
+{
+  "measured": "2026-12-11T16:26:59.905Z",
+  "node": "v26.15.0",
+  "cpus": 18,
+  "loadavg": {
+    "before": [6.490234375, 4.28173828125, 4.06591796875],
+    "after": [6.0576171875, 4.4091796875, 4.11962890625]
+  },
+  "note": "importMs: await import() in a fresh process, ms; processMs: process.uptime() at the end; firstMs: layer or client built and one eth_getBalance answered in memory; bytes: source loaded, comments included",
+  "rows": [
+    {
+      "target": "effect",
+      "runs": 15,
+      "importMs": {
+        "p25": 68.3929375,
+        "median": 70.383459,
+        "p75": 72.1190625
+      },
+      "processMs": 82.033834,
+      "modules": 256,
+      "bytes": 5520521,
+      "byPackage": {
+        "effect": {
+          "modules": 256,
+          "bytes": 5520521
+        }
+      }
+    },
+    {
+      "target": "effect/Effect",
+      "runs": 15,
+      "importMs": {
+        "p25": 19.640103999999997,
+        "median": 20.357083000000003,
+        "p75": 20.39925
+      },
+      "processMs": 31.322750000000003,
+      "modules": 65,
+      "bytes": 1548454,
+      "byPackage": {
+        "effect": {
+          "modules": 65,
+          "bytes": 1548454
+        }
+      }
+    },
+    {
+      "target": "@ethect/core",
+      "runs": 15,
+      "importMs": {
+        "p25": 119.8798955,
+        "median": 120.731666,
+        "p75": 122.1455
+      },
+      "processMs": 132.286875,
+      "modules": 544,
+      "bytes": 6646937,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 258,
+          "bytes": 601358
+        },
+        "effect": {
+          "modules": 271,
+          "bytes": 5687764
+        },
+        "@noble/hashes": {
+          "modules": 6,
+          "bytes": 79588
+        },
+        "@noble/curves": {
+          "modules": 9,
+          "bytes": 278227
+        }
+      }
+    },
+    {
+      "target": "@ethect/core/rpc",
+      "runs": 15,
+      "importMs": {
+        "p25": 85.41654199999999,
+        "median": 86.816917,
+        "p75": 89.9813335
+      },
+      "processMs": 99.313542,
+      "modules": 340,
+      "bytes": 5717190,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 81,
+          "bytes": 148371
+        },
+        "effect": {
+          "modules": 256,
+          "bytes": 5520521
+        },
+        "@noble/hashes": {
+          "modules": 3,
+          "bytes": 48298
+        }
+      }
+    },
+    {
+      "target": "@ethect/core/chains",
+      "runs": 15,
+      "importMs": {
+        "p25": 69.87491700000001,
+        "median": 71.021375,
+        "p75": 72.886771
+      },
+      "processMs": 82.850625,
+      "modules": 269,
+      "bytes": 5528664,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 13,
+          "bytes": 8143
+        },
+        "effect": {
+          "modules": 256,
+          "bytes": 5520521
+        }
+      }
+    },
+    {
+      "target": "@ethect/core/Address",
+      "runs": 15,
+      "importMs": {
+        "p25": 70.293417,
+        "median": 70.962791,
+        "p75": 72.45531249999999
+      },
+      "processMs": 82.147875,
+      "modules": 263,
+      "bytes": 5579425,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 4,
+          "bytes": 10606
+        },
+        "effect": {
+          "modules": 256,
+          "bytes": 5520521
+        },
+        "@noble/hashes": {
+          "modules": 3,
+          "bytes": 48298
+        }
+      }
+    },
+    {
+      "target": "@ethect/core + chains + rpc",
+      "runs": 15,
+      "importMs": {
+        "p25": 123.5186665,
+        "median": 126.71116700000002,
+        "p75": 129.8237705
+      },
+      "processMs": 137.79733299999998,
+      "modules": 583,
+      "bytes": 6698224,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 297,
+          "bytes": 652645
+        },
+        "effect": {
+          "modules": 271,
+          "bytes": 5687764
+        },
+        "@noble/hashes": {
+          "modules": 6,
+          "bytes": 79588
+        },
+        "@noble/curves": {
+          "modules": 9,
+          "bytes": 278227
+        }
+      }
+    },
+    {
+      "target": "tree:@ethect/core",
+      "runs": 15,
+      "importMs": {
+        "p25": 113.824625,
+        "median": 115.65162500000001,
+        "p75": 119.2310415
+      },
+      "processMs": 126.335959,
+      "modules": 473,
+      "bytes": 5371013,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 258,
+          "bytes": 607900
+        },
+        "effect": {
+          "modules": 200,
+          "bytes": 4405298
+        },
+        "@noble/hashes": {
+          "modules": 6,
+          "bytes": 79588
+        },
+        "@noble/curves": {
+          "modules": 9,
+          "bytes": 278227
+        }
+      }
+    },
+    {
+      "target": "tree:@ethect/core/rpc",
+      "runs": 15,
+      "importMs": {
+        "p25": 65.142937,
+        "median": 66.566083,
+        "p75": 68.420604
+      },
+      "processMs": 77.85825,
+      "modules": 245,
+      "bytes": 4032500,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 81,
+          "bytes": 149667
+        },
+        "effect": {
+          "modules": 161,
+          "bytes": 3834535
+        },
+        "@noble/hashes": {
+          "modules": 3,
+          "bytes": 48298
+        }
+      }
+    },
+    {
+      "target": "tree:@ethect/core/chains",
+      "runs": 15,
+      "importMs": {
+        "p25": 8.2221245,
+        "median": 8.550041,
+        "p75": 9.2332295
+      },
+      "processMs": 20.403042,
+      "modules": 36,
+      "bytes": 303497,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 13,
+          "bytes": 7893
+        },
+        "effect": {
+          "modules": 23,
+          "bytes": 295604
+        }
+      }
+    },
+    {
+      "target": "tree:@ethect/core/Address",
+      "runs": 15,
+      "importMs": {
+        "p25": 43.4606045,
+        "median": 44.899625,
+        "p75": 45.751833500000004
+      },
+      "processMs": 55.546125,
+      "modules": 153,
+      "bytes": 3204846,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 4,
+          "bytes": 10439
+        },
+        "effect": {
+          "modules": 146,
+          "bytes": 3146109
+        },
+        "@noble/hashes": {
+          "modules": 3,
+          "bytes": 48298
+        }
+      }
+    },
+    {
+      "target": "tree:@ethect/core + chains + rpc",
+      "runs": 15,
+      "importMs": {
+        "p25": 122.6714585,
+        "median": 125.250041,
+        "p75": 126.889437
+      },
+      "processMs": 135.897917,
+      "modules": 512,
+      "bytes": 5422606,
+      "byPackage": {
+        "@ethect/core": {
+          "modules": 297,
+          "bytes": 659493
+        },
+        "effect": {
+          "modules": 200,
+          "bytes": 4405298
+        },
+        "@noble/hashes": {
+          "modules": 6,
+          "bytes": 79588
+        },
+        "@noble/curves": {
+          "modules": 9,
+          "bytes": 278227
+        }
+      }
+    },
+    {
+      "target": "viem",
+      "runs": 15,
+      "importMs": {
+        "p25": 63.402457999999996,
+        "median": 64.08425,
+        "p75": 66.53087500000001
+      },
+      "processMs": 75.909042,
+      "modules": 425,
+      "bytes": 1516605,
+      "byPackage": {
+        "viem": {
+          "modules": 345,
+          "bytes": 966002
+        },
+        "abitype": {
+          "modules": 22,
+          "bytes": 41673
+        },
+        "@noble/hashes": {
+          "modules": 11,
+          "bytes": 63993
+        },
+        "ox": {
+          "modules": 37,
+          "bytes": 282348
+        },
+        "@noble/curves": {
+          "modules": 7,
+          "bytes": 120857
+        },
+        "@scure/bip32": {
+          "modules": 1,
+          "bytes": 10475
+        },
+        "@scure/base": {
+          "modules": 1,
+          "bytes": 24662
+        },
+        "@scure/bip39": {
+          "modules": 1,
+          "bytes": 6595
+        }
+      }
+    },
+    {
+      "target": "viem + viem/chains",
+      "runs": 15,
+      "importMs": {
+        "p25": 137.045479,
+        "median": 138.660208,
+        "p75": 142.985542
+      },
+      "processMs": 150.136959,
+      "modules": 1263,
+      "bytes": 3166289,
+      "byPackage": {
+        "viem": {
+          "modules": 1129,
+          "bytes": 2126410
+        },
+        "abitype": {
+          "modules": 22,
+          "bytes": 41673
+        },
+        "@noble/hashes": {
+          "modules": 11,
+          "bytes": 63993
+        },
+        "ox": {
+          "modules": 89,
+          "bytes": 766053
+        },
+        "@noble/curves": {
+          "modules": 9,
+          "bytes": 126428
+        },
+        "@scure/bip32": {
+          "modules": 1,
+          "bytes": 10475
+        },
+        "@scure/base": {
+          "modules": 1,
+          "bytes": 24662
+        },
+        "@scure/bip39": {
+          "modules": 1,
+          "bytes": 6595
+        }
+      }
+    },
+    {
+      "target": "ox",
+      "runs": 15,
+      "importMs": {
+        "p25": 65.69749999999999,
+        "median": 67.605125,
+        "p75": 69.4255
+      },
+      "processMs": 78.743625,
+      "modules": 177,
+      "bytes": 1598196,
+      "byPackage": {
+        "ox": {
+          "modules": 106,
+          "bytes": 861568
+        },
+        "abitype": {
+          "modules": 22,
+          "bytes": 41673
+        },
+        "@noble/hashes": {
+          "modules": 15,
+          "bytes": 102464
+        },
+        "@noble/curves": {
+          "modules": 15,
+          "bytes": 246340
+        },
+        "@scure/bip39": {
+          "modules": 11,
+          "bytes": 178162
+        },
+        "@scure/base": {
+          "modules": 1,
+          "bytes": 24662
+        },
+        "@scure/bip32": {
+          "modules": 1,
+          "bytes": 10475
+        },
+        "@adraffy/ens-normalize": {
+          "modules": 1,
+          "bytes": 65918
+        },
+        "@noble/ciphers": {
+          "modules": 3,
+          "bytes": 57702
+        },
+        "eventemitter3": {
+          "modules": 2,
+          "bytes": 9232
+        }
+      }
+    },
+    {
+      "target": "first result: ethect",
+      "runs": 15,
+      "importMs": {
+        "p25": 129.088104,
+        "median": 130.504584,
+        "p75": 133.668146
+      },
+      "firstMs": 2.5200419999999895,
+      "processMs": 143.590667
+    },
+    {
+      "target": "first result: viem",
+      "runs": 15,
+      "importMs": {
+        "p25": 136.6523125,
+        "median": 137.974708,
+        "p75": 141.34031249999998
+      },
+      "firstMs": 0.6402920000000165,
+      "processMs": 149.181083
+    },
+    {
+      "target": "first result: ox",
+      "runs": 15,
+      "importMs": {
+        "p25": 65.9326045,
+        "median": 68.26033299999999,
+        "p75": 69.4531875
+      },
+      "firstMs": 0.05112499999999898,
+      "processMs": 79.757417
+    }
+  ]
+}

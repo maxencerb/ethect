@@ -1,0 +1,23 @@
+{
+  "name": "@ethect/bench",
+  "private": true,
+  "description": "Speed and bundle size of @ethect/core next to viem and ox, function by function",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ethect/core": "workspace:*",
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
+    "effect": "catalog:",
+    "esbuild": "0.28.2",
+    "ox": "0.14.67",
+    "tinybench": "^6.2.5",
+    "viem": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}
