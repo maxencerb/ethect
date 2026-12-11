@@ -208,7 +208,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("guides/testing:
 
 // --- Under a test clock ------------------------------------------------------------
 
-it.effect("guides/testing: under a test clock, a read needs a window of no length", () =>
+it.effect("guides/testing: under a test clock, a read waits for no clock", () =>
   Effect.gen(function* () {
     // A node that is no process: a provider that answers what it is told.
     const provider = MockProvider.make([
@@ -218,7 +218,7 @@ it.effect("guides/testing: under a test clock, a read needs a window of no lengt
     const token = Token.at(`0x${"11".repeat(20)}` as Address.Address);
     const balance = yield* token
       .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
-      .pipe(Effect.provide(Call.batching({ window: 0 })), Effect.provide(Eip1193.layer(provider)));
+      .pipe(Effect.provide(Eip1193.layer(provider)));
     assert.strictEqual(balance, 7n);
   }),
 );

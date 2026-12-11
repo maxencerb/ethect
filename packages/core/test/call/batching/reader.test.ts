@@ -28,15 +28,11 @@ const wire = Address.checksum;
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
 
 describe("the window", () => {
-  it.effect("holds reads issued separately until it closes, then sends them as one", () =>
+  it.effect("has no length by default: reads issued together leave as one, at no clock", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const reading = yield* Effect.forkChild(separately(reads(50)).pipe(node.provide));
-      yield* settle;
-      yield* TestClock.adjust("4 millis");
-      assert.lengthOf(node.requests, 0);
-      yield* TestClock.adjust("1 millis");
-      assert.deepStrictEqual(yield* Fiber.join(reading), upTo(50));
+      // the clock never moves: a read that waited for a window would never end
+      assert.deepStrictEqual(yield* separately(reads(50)).pipe(node.provide), upTo(50));
       assert.deepStrictEqual(
         callsOf(node).map(({ to, block, calls }) => [to, block, calls?.length]),
         [[MULTICALL3, "latest", 50]],
@@ -45,11 +41,62 @@ describe("the window", () => {
     }),
   );
 
+  it.effect("of no length merges the reads of fibers started together", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const fibers = yield* Effect.forEach(reads(3), (read) =>
+        Effect.forkChild(read.pipe(node.provide)),
+      );
+      assert.deepStrictEqual(yield* Effect.forEach(fibers, Fiber.join), upTo(3));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [3],
+      );
+    }),
+  );
+
+  it.effect("of no length merges the reads of programs run in the same tick", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      // each its own root fiber, as the handlers of a page run them, with nothing in common
+      const answers = yield* Effect.promise(() =>
+        Promise.all(reads(3).map((read) => Effect.runPromise(read.pipe(node.provide)))),
+      );
+      assert.deepStrictEqual(answers, upTo(3));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [3],
+      );
+    }),
+  );
+
+  it.effect("of no length does not merge reads in a row: each leaves alone", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const [first, second] = reads(2);
+      assert.strictEqual(yield* first!.pipe(node.provide), 0n);
+      assert.strictEqual(yield* second!.pipe(node.provide), 1n);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ to, calls }) => [to, calls]),
+        [
+          [TOKEN, undefined],
+          [TOKEN, undefined],
+        ],
+      );
+    }),
+  );
+
   it.effect("does not hold Call.all, which is complete when it is called", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      // the clock never moves: a read that waited for the window would never end
-      assert.deepStrictEqual(yield* Call.all(reads(50)).pipe(node.provide), upTo(50));
+      assert.deepStrictEqual(
+        yield* Call.all(reads(50)).pipe(
+          node.provide,
+          // the clock never moves: a read that waited for the window would never end
+          Effect.provide(Call.batching({ window: "20 millis" })),
+        ),
+        upTo(50),
+      );
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),
         [50],
@@ -60,9 +107,7 @@ describe("the window", () => {
   it.effect("sends a read that nothing joined as the plain eth_call it is", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const reading = yield* Effect.forkChild(echo.at(TOKEN)(7n).pipe(node.provide));
-      yield* TestClock.adjust("5 millis");
-      assert.strictEqual(yield* Fiber.join(reading), 7n);
+      assert.strictEqual(yield* echo.at(TOKEN)(7n).pipe(node.provide), 7n);
       const { data } = yield* Call.encode(echo.at(TOKEN)(7n));
       assert.deepStrictEqual(node.requests, [
         { method: "eth_call", params: [{ to: wire(TOKEN), data }, "latest"] },
@@ -70,35 +115,23 @@ describe("the window", () => {
     }),
   );
 
-  it.effect("lasts as long as Call.batching says", () =>
-    Effect.gen(function* () {
-      const node = FakeNode.make();
-      const reading = yield* separately(reads(3)).pipe(
-        node.provide,
-        Effect.provide(Call.batching({ window: "20 millis" })),
-        Effect.forkChild,
-      );
-      yield* TestClock.adjust("19 millis");
-      assert.lengthOf(node.requests, 0);
-      yield* TestClock.adjust("1 millis");
-      assert.deepStrictEqual(yield* Fiber.join(reading), upTo(3));
-      assert.lengthOf(node.requests, 1);
-    }),
-  );
-
-  it.effect("of no length merges the reads issued together, and waits for no clock", () =>
-    Effect.gen(function* () {
-      const node = FakeNode.make();
-      const answers = yield* separately(reads(50)).pipe(
-        node.provide,
-        Effect.provide(Call.batching({ window: 0 })),
-      );
-      assert.deepStrictEqual(answers, upTo(50));
-      assert.deepStrictEqual(
-        callsOf(node).map(({ calls }) => calls?.length),
-        [50],
-      );
-    }),
+  it.effect(
+    "lasts as long as Call.batching says, and holds reads issued separately till then",
+    () =>
+      Effect.gen(function* () {
+        const node = FakeNode.make();
+        const reading = yield* separately(reads(3)).pipe(
+          node.provide,
+          Effect.provide(Call.batching({ window: "20 millis" })),
+          Effect.forkChild,
+        );
+        yield* settle;
+        yield* TestClock.adjust("19 millis");
+        assert.lengthOf(node.requests, 0);
+        yield* TestClock.adjust("1 millis");
+        assert.deepStrictEqual(yield* Fiber.join(reading), upTo(3));
+        assert.lengthOf(node.requests, 1);
+      }),
   );
 
   it.effect("is not waited for by a read that cannot join a group", () =>
@@ -1134,6 +1167,9 @@ describe("the requests of a group", () => {
 });
 
 describe("a caller that gives up", () => {
+  /** Reads that wait 5 ms for each other: what a caller gives up on is still waiting. */
+  const windowed = Effect.provide(Call.batching({ window: "5 millis" }));
+
   /** A node whose answers wait for `gate`. */
   const held = Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
@@ -1144,7 +1180,7 @@ describe("a caller that gives up", () => {
     Effect.gen(function* () {
       const { gate, node } = yield* held;
       const fibers = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(read.pipe(node.provide)),
+        Effect.forkChild(read.pipe(node.provide, windowed)),
       );
       yield* TestClock.adjust("5 millis");
       // the request left, and waits for the node
@@ -1161,7 +1197,7 @@ describe("a caller that gives up", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const fibers = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(read.pipe(node.provide)),
+        Effect.forkChild(read.pipe(node.provide, windowed)),
       );
       yield* settle;
       yield* Fiber.interrupt(fibers[0]!);
@@ -1178,14 +1214,14 @@ describe("a caller that gives up", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const [first, ...others] = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(read.pipe(node.provide)),
+        Effect.forkChild(read.pipe(node.provide, windowed)),
       );
       yield* settle;
       // the group was opened by the first read: it does not close with it
       yield* Fiber.interrupt(first!);
       yield* TestClock.adjust("5 millis");
       assert.deepStrictEqual(yield* Effect.forEach(others, Fiber.join), [1n, 2n]);
-      const alone = yield* Effect.forkChild(echo.at(TOKEN)(9n).pipe(node.provide));
+      const alone = yield* Effect.forkChild(echo.at(TOKEN)(9n).pipe(node.provide, windowed));
       yield* settle;
       yield* Fiber.interrupt(alone);
       yield* TestClock.adjust("5 millis");

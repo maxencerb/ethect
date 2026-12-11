@@ -99,8 +99,7 @@ export const table = <E extends Call | Fetch>(exchanges: ReadonlyArray<E>) => {
 
 /**
  * One `eth_call` per read, as they were recorded and as viem sends them: what the
- * reader merges is no longer the request of one lookup. Under a test clock it is
- * also what a read needs: the window of a batch never closes there.
+ * reader merges is no longer the request of one lookup.
  */
 export const unbatched = Call.batching(false);
 

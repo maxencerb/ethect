@@ -77,8 +77,9 @@ released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
 | left out | builds it once: the tests of the block share the chain, and their order matters |
 | `excludeTestServices: true` | keeps the real clock. A node is a real process: under a test clock its answers never arrive |
 
-- **A test with no node runs under the test clock**, where time does not pass. A read then
-  waits for ever for others to join it: provide `Call.batching({ window: 0 })`.
+- **A test with no node runs under the test clock**, where time does not pass. Reads wait for
+  no clock and leave as they do anywhere else. A `window` given to `Call.batching` waits for
+  that clock: move it with `TestClock.adjust`.
 - **Over HTTP, new blocks are asked for every four seconds at first.** A test that mines its
   own blocks, and waits for a receipt, sets `Block.Interval`:
   `Effect.provideService(Block.Interval, "10 millis")`.
