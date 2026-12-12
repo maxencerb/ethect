@@ -55,12 +55,15 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
   const ask = aggregateOf(address);
 
   /** Tier 3, and the end of every halving: each call as a request of its own. */
-  const alone = (requests: Requests, block: BlockId.BlockId): Outcomes =>
-    Effect.flatMap(requests.length === 1 ? Effect.succeed(block) : pinned(block), (at) =>
-      Effect.forEach(requests, (request) => Effect.exit(direct.call({ ...request, block: at })), {
-        concurrency: "unbounded",
-      }),
+  const alone = (requests: Requests, block: BlockId.BlockId): Outcomes => {
+    const call = (at: BlockId.BlockId) => (request: Request) =>
+      Effect.exit(direct.call({ ...request, block: at }));
+    // one call is read at its block as it is
+    if (requests.length === 1) return Effect.map(call(block)(requests[0]!), (one) => [one]);
+    return Effect.flatMap(pinned(block), (at) =>
+      Effect.forEach(requests, call(at), { concurrency: "unbounded" }),
     );
+  };
 
   /** Each half of a piece, at one block. */
   const halved = (requests: Requests, block: BlockId.BlockId): Outcomes =>

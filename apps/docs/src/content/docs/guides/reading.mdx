@@ -78,8 +78,8 @@ const position = (token: Address.Address, user: Address.Address) =>
 ## Reads you did not group
 
 You do not have to gather the calls yourself. Reads issued at the same moment leave as one
-request: a read waits for the others issued in the same tick, and for no clock. A component, a
-loader or a function that knows no other can each read alone.
+request: a read waits for the others issued before the program waits for anything, and for no
+clock. A component, a loader or a function that knows no other can each read alone.
 
 ```ts {6,7,13,14}
 import { Effect } from "effect";
@@ -108,7 +108,7 @@ Without `concurrency`, `Effect.forEach` and `Effect.all` run one step after the 
 | A read | Goes |
 | --- | --- |
 | in a `Call.all` | with the others of that `Call.all`, at once |
-| issued together with others, on the same node and block | with them, in the same tick |
+| issued together with others, on the same node and block | with them, a microtask later |
 | after a `yield*` | in a request of its own: the one before has left |
 | with `from`, `gas` or a state override | alone |
 | with `batch: false` | alone |

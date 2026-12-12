@@ -193,12 +193,12 @@
 
 **latency: one balanceOf read with each reader**
 
-| contender                         |     time | ±rme |   ÷ viem |
-| --------------------------------- | -------: | ---: | -------: |
-| ethect (default reader, window 0) | 23.40 µs | 0.8% |   20.21x |
-| ethect (window: 5 ms)             |  6.31 ms | 0.9% | 5448.67x |
-| ethect (batching(false))          |  4.76 µs | 1.8% |    4.11x |
-| viem                              |  1.16 µs | 0.6% |    1.00x |
+| contender                         |    time | ±rme |   ÷ viem |
+| --------------------------------- | ------: | ---: | -------: |
+| ethect (default reader, window 0) | 5.64 µs | 1.6% |    5.04x |
+| ethect (window: 5 ms)             | 6.29 ms | 1.6% | 5616.07x |
+| ethect (batching(false))          | 4.65 µs | 2.1% |    4.15x |
+| viem                              | 1.12 µs | 0.8% |    1.00x |
 
 **batch: 100 balanceOf in one aggregate3 eth_call, asked as one list**
 
@@ -212,9 +212,9 @@
 
 | contender                         |      time | ±rme | ÷ viem |
 | --------------------------------- | --------: | ---: | -----: |
-| ethect (window: 0)                | 531.87 µs | 1.4% |  0.35x |
-| viem (batch.multicall, one chunk) |   1.52 ms | 3.5% |  1.00x |
-| viem (batch.multicall, default)   |   1.76 ms | 3.3% |  1.16x |
+| ethect (window: 0)                | 468.50 µs | 1.5% |  0.31x |
+| viem (batch.multicall, one chunk) |   1.51 ms | 3.7% |  1.00x |
+| viem (batch.multicall, default)   |   1.72 ms | 3.5% |  1.14x |
 
 **logs: eth_getLogs of 1,000 Transfer logs, decoded**
 

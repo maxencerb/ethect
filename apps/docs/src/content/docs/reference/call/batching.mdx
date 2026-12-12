@@ -21,7 +21,7 @@ import { mainnet } from "@ethect/core/chains";
 
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   // each read is issued on its own: a component, a loader, a function that knows no other.
-  // Issued in the same tick, they leave as one eth_call
+  // Issued together, before the program waits for anything: they leave as one eth_call
   Effect.forEach(tokens, (token) => Call.read({ to: token, data: Erc20.balanceOf(user) }), {
     concurrency: "unbounded",
   });
@@ -114,9 +114,9 @@ default reader with a memory of its own.
 - **Type:** `Duration.Input`
 - **Default:** `0`
 
-How long a group waits for more reads, from the first one. `0` waits for nothing but the reads
-issued in the same tick: one turn of Effect's scheduler, with no clock. A read alone leaves at
-once.
+How long a group waits for more reads, from the first one. `0` waits only for the reads issued
+together: those issued before the program waits for anything. The group leaves a microtask
+later, and no clock is read. A read alone leaves as soon as the code that issued it is done.
 
 ### options.maxCalls (optional)
 
@@ -157,8 +157,13 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 | [`Call.blockNumber` and its kind](/reference/call/state/) | into the group, as one more call of its `aggregate3` |
 | alone in its group when the window closes | as the request it would be without batching |
 
-- **Reads issued separately** merge when they are issued in the same tick, or within the
-  window when it has a length. Two `yield*` in a row are two groups of one, so two requests.
+- **Reads issued separately** merge when they are issued together, or within the window when
+  it has a length. Together means before the program waits for anything: the reads of fibers
+  started at once, as `Effect.all` and `Effect.forEach` with `concurrency` start them, and of
+  programs run at once. Two `yield*` in a row are two groups of one, so two requests.
+- **A forked fiber starts at the next turn of the scheduler**, after the reads its parent
+  issued meanwhile have left. Fibers forked one after the other start together, and their
+  reads merge.
 - **[`Call.all`](/reference/call/all/)** is a group that is complete: it leaves at once.
 
 ## The limits
@@ -213,8 +218,9 @@ Tried in order, and remembered for each transport.
   request reads the pending block as it is.
 - **One caller giving up cancels nothing.** A read that is interrupted before its group leaves
   is not asked for. After, the group goes on for the others.
-- **The requests of a group that waited are spans with no parent.** They are no reader's own.
-  The request of a `Call.all` is a child of its caller's span.
+- **The requests of a group are children of its readers' span when they share one.** A read
+  alone, the reads one caller forked and a `Call.all` are children of that caller's span. Reads
+  from several spans make requests with no parent, and a link to each reader's span.
 - **The state of the chain joins.** [`Call.blockNumber`, `Call.baseFee` and their
   kind](/reference/call/state/) are calls inside the `eth_call` of the group, most to
   Multicall3 itself. So they are of the block the other reads ran at, with nothing asked
@@ -230,6 +236,9 @@ The reader asks the `Transport` of whoever reads. With `calls` the reads of one 
 `Multicall3` the aggregator's address:
 
 <Requests>
+  <Phase when="a read that joins a group">
+    <Request to="program">waits for the others: a microtask without a window, the window from the first read with one. No request</Request>
+  </Phase>
   <Phase when="a group of one call">
     <Request to="node">the request of that call alone: see `Call.direct`</Request>
   </Phase>
