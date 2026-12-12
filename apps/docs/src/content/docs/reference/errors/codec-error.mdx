@@ -53,8 +53,10 @@ const status = (id: string) =>
 
 ## As a Schema
 
-`CodecError.CodecError` is its own Schema. Declared in the failure of a query or of a command,
-it is written as its tag and its fields, and read back as a `CodecError.CodecError`.
+`CodecError.CodecError` is a plain class, no Schema.
+[`Err.schema(CodecError.CodecError)`](/reference/err/schema/) is its Schema. Declared in the
+failure of a query or of a command, it is written as its tag and its fields, and read back as a
+`CodecError.CodecError`.
 
 ```json
 {

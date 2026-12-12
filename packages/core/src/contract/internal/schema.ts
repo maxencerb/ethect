@@ -1,56 +1,89 @@
 /**
- * The Schema of an error class that is no Schema: a custom error, or one of the package's.
- * Built when it is asked for, then kept: a program that never asks ships no Schema.
+ * The Schema of an error class: a custom error, or one of the package's. No error class is a
+ * Schema: its Schema is built when it is asked for, then kept, and a program that never asks
+ * ships none.
  */
 import { Predicate, Schema } from "effect";
-import type { AbiError as AbiErrorClass } from "../../errors/AbiError.ts";
+import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
+import { CodecError } from "../../errors/CodecError.ts";
+import { RpcError } from "../../errors/RpcError.ts";
+import * as Errors from "../../errors/schemas.ts";
+import { TransportError } from "../../errors/TransportError.ts";
+import { ofClass, type Tagged } from "../../internal/errorSchema.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
+import { TransportUnknownChain } from "../../transport/unknownChain.ts";
+import { TxDropped, TxPartial, TxReverted, TxUnsupported } from "../../tx/errors.ts";
+import * as Tx from "../../tx/schemas.ts";
 import type * as Err from "../Err.ts";
 import * as Revert from "../Revert.ts";
 import { definitionOf } from "./error.ts";
 import * as Known from "./known.ts";
 import { written } from "./written.ts";
 
-/**
- * An error class `Err.schema` gives the Schema of: one `Err.make` built, one of the package's,
- * or a class that is a Schema already, which is given as it is.
- */
+/** An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's. */
 export type Schemable =
   | Err.Declared<any>
-  | typeof AbiErrorClass
+  | typeof AbiError
   | typeof Revert.Reason
   | typeof Revert.Panic
   | typeof Revert.Unknown
   | typeof SignerError
   | typeof SignerRejected
-  | (Schema.Top & (new (value: any) => { readonly _tag: string }));
+  | typeof RpcError
+  | typeof TransportError
+  | typeof CodecError
+  | typeof TxReverted
+  | typeof TxDropped
+  | typeof TxUnsupported
+  | typeof TxPartial
+  | typeof TransportUnknownChain
+  | typeof EnsError;
+
+/**
+ * The package's own errors, with their Schemas. Made when a Schema is first asked for: the
+ * classes are read then, not when this module loads.
+ */
+const knownOf = (): Map<Function, () => Schema.Top> =>
+  new Map<Function, () => Schema.Top>([
+    [AbiError, Known.abiError],
+    [Revert.Reason, Known.revertReason],
+    [Revert.Panic, Known.revertPanic],
+    [Revert.Unknown, Known.revertUnknown],
+    [SignerError, Known.signerError],
+    [SignerRejected, Known.signerRejected],
+    [RpcError, Errors.rpcError],
+    [TransportError, Errors.transportError],
+    [CodecError, Errors.codecError],
+    [TxReverted, Tx.txReverted],
+    [TxDropped, Tx.txDropped],
+    [TxUnsupported, Tx.txUnsupported],
+    [TxPartial, Tx.txPartial],
+    [TransportUnknownChain, Known.unknownChain],
+    [EnsError, Known.ensError],
+  ]);
+
+let known: Map<Function, () => Schema.Top> | undefined;
 
 const schemas = new WeakMap<Function, Schema.Top>();
 
 const build = (error: Function): Schema.Top => {
-  if (Schema.isSchema(error)) return error;
   const definition = definitionOf(error);
   if (definition !== undefined) {
     const { names, types } = definition.fields;
     const fields = Object.fromEntries(
       names.flatMap((name, index) => (name === "_tag" ? [] : [[name, written(types[index]!)]])),
     );
-    return Known.ofClass(error as Known.Tagged, definition.name, fields);
+    return ofClass(error as Tagged, definition.name, fields);
   }
-  if (error === AbiError) return Known.abiError();
-  if (error === Revert.Reason) return Known.revertReason();
-  if (error === Revert.Panic) return Known.revertPanic();
-  if (error === Revert.Unknown) return Known.revertUnknown();
-  if (error === SignerError) return Known.signerError();
-  if (error === SignerRejected) return Known.signerRejected();
+  const make = (known ??= knownOf()).get(error);
   // a class neither the package nor `Err.make` built: its instances, which cross no wire
-  return Schema.instanceOf(error as Known.Tagged);
+  return make === undefined ? Schema.instanceOf(error as Tagged) : make();
 };
 
 /**
  * The Schema of an error class: one `Err.make` built, or one of the package's. Read back, an
- * error is an instance of its class. A class that is a Schema already is given as it is.
+ * error is an instance of its class.
  *
  * ```ts
  * error: Schema.Union([Err.schema(EnforcedPause), Err.schema(AbiError.AbiError), Call.Error]),

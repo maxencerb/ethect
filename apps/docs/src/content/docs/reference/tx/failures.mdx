@@ -41,11 +41,11 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 `TransportUnknownChain`, since a send waits on the transport it has just submitted on. `E` is
 the errors the calls declare.
 
-Each failure of a send has a Schema, which [`Err.schema(C)`](/reference/err/schema/) gives:
-the four failures of a send are their own Schemas, as `Transport.Error` and
-`Transport.UnknownChain` are, and `Signer.Rejected`, `Signer.Error` and `AbiError` are plain
-classes whose Schema `Err.schema` builds. Declared in the failure of a command, each is written
-as its tag and its fields, and read back as an instance of its class.
+Each failure of a send is a plain class, no Schema, and
+[`Err.schema(C)`](/reference/err/schema/) is its Schema: `Err.schema(Tx.Dropped)`,
+`Err.schema(Signer.Rejected)`. `Transport.Error` is a Schema already. Declared in the failure of
+a command, each is written as its tag and its fields, and read back as an instance of its
+class.
 `new` checks nothing: with fields of their types, it never throws. A `Tx.Reverted` reads its
 reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
 
@@ -186,8 +186,8 @@ read.reason instanceof EnforcedPause; // true
 ```
 
 The errors of calls are [`Err.of(calls)`](/reference/err/of/#the-schema-of-a-revert):
-`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`. `Tx.Reverted` alone is a Schema too,
-which lists no error.
+`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`. `Err.schema(Tx.Reverted)` is the Schema
+that lists no error.
 
 | The reason | Written as | Read back as |
 | --- | --- | --- |

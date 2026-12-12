@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { CodecError, Transport, TransportError } from "../../src/index.ts";
+import { CodecError, Err, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { assertSealed, marker, observed, written } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -200,7 +200,7 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
       const encoded = Schema.encodeUnknownSync(Transport.Error)(error);
       assert.isFalse("cause" in encoded);
       // the URL is in the message, as a plain URL is, and nowhere else
-      const { message, ...rest } = encoded as { readonly message: string };
+      const { message, ...rest } = encoded as { readonly _tag: string; readonly message: string };
       assert.include(message, marker);
       assert.notInclude(JSON.stringify(rest), marker);
 
@@ -210,7 +210,7 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
         message: "The HTTP request to <redacted> failed",
         cause: new Error(`connect ECONNREFUSED ${host}`, { cause: { apikey: marker } }),
       });
-      assert.notInclude(sent(TransportError.TransportError, planted), marker);
+      assert.notInclude(sent(Err.schema(TransportError.TransportError), planted), marker);
     }),
   );
 
@@ -223,7 +223,8 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
         ),
       );
       assert.isTrue(error._tag === "CodecError");
-      const encoded = Schema.encodeUnknownSync(CodecError.CodecError)(error) as {
+      const encoded = Schema.encodeUnknownSync(Err.schema(CodecError.CodecError))(error) as {
+        readonly _tag: string;
         readonly cause: object;
       };
       // the name and the message of the SchemaError, and no stack, no issue, no cause

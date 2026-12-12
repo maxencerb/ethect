@@ -10,7 +10,7 @@ import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
-import type { RpcError } from "../errors/RpcError.ts";
+import type * as RpcError from "../errors/RpcError.ts";
 import type { Constructors } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -225,7 +225,7 @@ export interface RevertedEncoded {
   readonly reason: ReasonEncoded;
   readonly call?: number;
   readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
-  readonly cause?: (typeof RpcError)["Encoded"];
+  readonly cause?: RpcError.Encoded;
 }
 
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */

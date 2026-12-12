@@ -44,9 +44,11 @@ const logged = Eth.chainId().pipe(
 
 ## As a Schema
 
-`RpcError.RpcError` is its own Schema. Declared in the failure of a query or of a command, it is
-written as its tag and its fields, and read back as an `RpcError.RpcError`: its `reason` is
-caught with `Effect.catchReason` on either side.
+`RpcError.RpcError` is a plain class, no Schema.
+[`Err.schema(RpcError.RpcError)`](/reference/err/schema/) is its Schema. Declared in the failure
+of a query or of a command, it is written as its tag and its fields, an `RpcError.Encoded`, and
+read back as an `RpcError.RpcError`: its `reason` is caught with `Effect.catchReason` on either
+side.
 
 | The error | Written as |
 | --- | --- |
@@ -233,3 +235,4 @@ isErrorObject(new Error("socket hang up")); // false: no numeric code
 | --- | --- |
 | `RpcError.RpcError` | the error class |
 | `RpcError.Reason` | the union of the reasons above |
+| `RpcError.Encoded` | an `RpcError` as its Schema writes it: `data` as JSON, and a revert without data with no `data` key in its `reason` |

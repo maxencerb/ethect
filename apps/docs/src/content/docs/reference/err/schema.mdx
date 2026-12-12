@@ -30,7 +30,7 @@ read instanceof InsufficientBalance; // true
 read.needed; // 1n
 ```
 
-An error class is no Schema: a program that never writes a failure ships none. Declared in the
+No error class is a Schema: a program that never writes a failure ships none. Declared in the
 failure of a query, of a command or of an RPC, the Schema `Err.schema` gives writes an error as
 its tag and its fields, and reads it back as an instance of its class, with its message.
 
@@ -96,7 +96,13 @@ The class.
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | its tag and its `message` |
 | [`Revert.Reason`, `Revert.Panic`, `Revert.Unknown`](/reference/revert/) | its tag and its fields: the `message`, the `code`, the `selector` and the `data` |
 | [`Signer.Error`, `Signer.Rejected`](/reference/signer/#failures) | its tag, its `reason` and its `message`, and its `cause` when it has one |
-| a class that is a Schema already: `Tx.Reverted`, `RpcError`… | the class is given as it is |
+| [`RpcError.RpcError`](/reference/errors/rpc-error/#as-a-schema) | its tag, its `code`, `message` and `reason`, and the `data` the node sent as JSON |
+| [`TransportError.TransportError`](/reference/errors/transport-error/#as-a-schema) | its tag, its `reason` and its `message`. Its `cause` is never written |
+| [`CodecError.CodecError`](/reference/errors/codec-error/#as-a-schema) | its tag, `method`, `on`, the `value` as JSON, and its `cause` as a name and a message |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | its tag and its fields, with every custom error as a `Revert.Unknown`: [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) lists the errors to read |
+| [`Tx.Dropped`, `Tx.Unsupported`, `Tx.Partial`](/reference/tx/failures/) | its tag and its fields: the receipts as a node writes them, what was sent as `Tx.pendingSchema` writes it |
+| [`Transport.UnknownChain`](/reference/transport/chains/) | its tag, its `chainId` and its `message` |
+| [`Ens.Error`](/reference/ens/) | its tag, its `reason` and its `message` |
 
 ## Behavior
 

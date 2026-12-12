@@ -2,66 +2,9 @@
  * The error a node or wallet answers a call with: a JSON-RPC error object,
  * classified by what Ethereum knows about its code.
  */
-import { Option, Predicate, Schema, SchemaTransformation } from "effect";
-import { OptionalJson } from "../internal/untyped.ts";
+import { Data, Predicate, Schema } from "effect";
+import { codes } from "../internal/rpcCodes.ts";
 import * as Hex from "../primitives/Hex.ts";
-
-/** What each known error code means, by the standard that defines it. */
-const codes = {
-  // JSON-RPC 2.0
-  ParseError: -32700,
-  InvalidRequest: -32600,
-  MethodNotFound: -32601,
-  InvalidParams: -32602,
-  InternalError: -32603,
-  // EIP-1474
-  InvalidInput: -32000,
-  ResourceNotFound: -32001,
-  ResourceUnavailable: -32002,
-  TransactionRejected: -32003,
-  MethodNotSupported: -32004,
-  LimitExceeded: -32005,
-  JsonRpcVersionNotSupported: -32006,
-  // execution-apis, for `eth_simulateV1`
-  ExecutionError: -32015,
-  ExecutionTimeout: -32016,
-  NonceTooLow: -38010,
-  NonceTooHigh: -38011,
-  BaseFeeTooLow: -38012,
-  IntrinsicGasTooLow: -38013,
-  InsufficientFunds: -38014,
-  BlockGasLimitExceeded: -38015,
-  BlockNumberNotIncreasing: -38020,
-  BlockTimestampNotIncreasing: -38021,
-  MovePrecompileToSelf: -38022,
-  SenderNotEoa: -38024,
-  MaxInitCodeSizeExceeded: -38025,
-  ClientLimitExceeded: -38026,
-  // EIP-7966, for `eth_sendRawTransactionSync`: `data` is the transaction's
-  // hash for the first two, and the nonce the node expected for the third
-  TransactionNotMinedInTime: 4,
-  TransactionNotReady: 5,
-  NonceGap: 6,
-  // EIP-1193
-  UserRejectedRequest: 4001,
-  Unauthorized: 4100,
-  UnsupportedMethod: 4200,
-  Disconnected: 4900,
-  ChainDisconnected: 4901,
-  // What wallets answer `wallet_switchEthereumChain` with for a chain they do
-  // not have, after MetaMask: no EIP defines it.
-  UnrecognizedChain: 4902,
-  // EIP-4444
-  PrunedHistoryUnavailable: 4444,
-  // EIP-5792
-  UnsupportedNonOptionalCapability: 5700,
-  UnsupportedChainId: 5710,
-  DuplicateId: 5720,
-  UnknownBundleId: 5730,
-  BundleTooLarge: 5740,
-  AtomicReadyWalletRejectedUpgrade: 5750,
-  AtomicityNotSupported: 5760,
-} as const;
 
 type Code = keyof typeof codes;
 
@@ -82,52 +25,32 @@ export type Reason =
   | { readonly [Tag in Code]: { readonly _tag: Tag } }[Code]
   | { readonly _tag: "Unknown" };
 
-/** A reason as it is written: revert data the node did not send is an absent key. */
-type ReasonEncoded =
-  | { readonly _tag: "ExecutionReverted"; readonly data?: string }
-  | Exclude<Reason, { readonly _tag: "ExecutionReverted" }>;
-
-const ReasonSchema = Schema.Union([
-  Schema.TaggedStruct("ExecutionReverted", {
-    data: Schema.optionalKey(Schema.toEncoded(Hex.schema)).pipe(
-      Schema.decodeTo(
-        Schema.UndefinedOr(Hex.schema),
-        SchemaTransformation.transformOptional<string | undefined, string>({
-          decode: (data) => Option.some(Option.getOrUndefined(data)),
-          encode: Option.flatMap(Option.fromUndefinedOr),
-        }),
-      ),
-    ),
-  }),
-  // One struct for every tag that carries nothing. Its type is one object with a union of tags,
-  // not the union of one object per tag that `Reason` is: hence the cast.
-  Schema.Struct({ _tag: Schema.Literals([...(Object.keys(codes) as Array<Code>), "Unknown"]) }),
-]) as unknown as Schema.Codec<Reason, ReasonEncoded>;
-
 /**
  * A JSON-RPC error. `code`, `message` and `data` are what the node sent;
  * `reason` is their classification, for `Effect.catchReason("RpcError", …)`.
  *
- * The class is its Schema. `data` is written as the JSON the node sent.
+ * It is no Schema: `Err.schema(RpcError)` is its Schema, which writes `data` as the JSON the
+ * node sent. `new` checks nothing, and never throws.
  */
-export class RpcError extends Schema.TaggedError<RpcError>()("RpcError", {
-  code: Schema.Number,
-  message: Schema.String,
-  data: OptionalJson,
-  reason: ReasonSchema,
-}) {
-  /** Checks nothing: with fields of their types, `new` never throws. */
-  constructor(
-    fields: {
-      readonly code: number;
-      readonly message: string;
-      readonly data?: unknown;
-      readonly reason: Reason;
-    },
-    options?: Schema.MakeOptions,
-  ) {
-    super(fields, { ...options, disableChecks: true });
-  }
+export class RpcError extends Data.TaggedError("RpcError")<{
+  readonly code: number;
+  readonly message: string;
+  readonly data?: unknown;
+  readonly reason: Reason;
+}> {}
+
+/**
+ * An `RpcError` as its Schema writes it: `data` as the JSON the node sent, and revert data the
+ * node did not send as an absent key.
+ */
+export interface Encoded {
+  readonly _tag: "RpcError";
+  readonly code: number;
+  readonly message: string;
+  readonly data?: Schema.Json;
+  readonly reason:
+    | { readonly _tag: "ExecutionReverted"; readonly data?: string }
+    | { readonly _tag: Exclude<Reason["_tag"], "ExecutionReverted"> };
 }
 
 /** The error object of a JSON-RPC response, or what an EIP-1193 provider rejects with. */

@@ -12,8 +12,7 @@ import { written } from "../contract/internal/text.ts";
 import * as Revert from "../contract/Revert.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import { RpcError } from "../errors/RpcError.ts";
-import { TransportError } from "../errors/TransportError.ts";
+import { rpcError, transportError } from "../errors/schemas.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -95,8 +94,8 @@ export const Error = Schema.Union([
   Known.revertPanic(),
   Known.revertUnknown(),
   Known.abiError(),
-  RpcError,
-  TransportError,
+  rpcError(),
+  transportError(),
 ]);
 
 /** A call as a transaction carries it. */

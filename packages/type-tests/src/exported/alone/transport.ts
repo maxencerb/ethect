@@ -5,6 +5,7 @@
  * transport, and of what several transports give as one.
  */
 import * as Chain from "@ethect/core/Chain";
+import * as Err from "@ethect/core/Err";
 import * as Transport from "@ethect/core/Transport";
 import { Effect, Schema, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
@@ -81,10 +82,10 @@ export const listing = <
 ) => Transport.chains(entries);
 export const needing = <R>(around: Transport.Wrap<R>) =>
   Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example"), around));
-export const Unknown = Schema.Union([Transport.UnknownChain]);
+export const Unknown = Schema.Union([Err.schema(Transport.UnknownChain)]);
 export const orUnknown = <const S extends Schema.Top>(schema: S) =>
-  Schema.Union([schema, Transport.UnknownChain]);
-export const Failure = Schema.Union([Transport.Error, Transport.UnknownChain]);
+  Schema.Union([schema, Err.schema(Transport.UnknownChain)]);
+export const Failure = Schema.Union([Transport.Error, Err.schema(Transport.UnknownChain)]);
 export const orFailure = <const S extends Schema.Top>(schema: S) =>
   Schema.Union([schema, Transport.Error]);
 export const encodeFailure = Schema.encodeUnknownSync(Transport.Error);
