@@ -9,25 +9,25 @@ No effect throws. A failure is a value: it has a `_tag` to match on and a `messa
 the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
 
-```ts title="nft.ts" {5,11,21-23}
+```ts title="nft.ts" {5,10,21-23}
 import { Effect } from "effect";
-import { Abi, Erc721, Signer, Tx, type Address } from "@ethect/core";
+import { Abi, Call, Contract, Erc721, Signer, Tx, type Address } from "@ethect/core";
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 // In a read, the error of the contract is the failure itself.
 export const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft.at(nft)
-    .ownerOf(tokenId)
-    .pipe(Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)));
+  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
+    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
+  );
 // Effect<Address | undefined, …>: the error is gone from the type
 
 // In a send, the failure is `TxReverted`, and the error of the contract is its `reason`.
 export const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    const receipt = yield* Tx.send(Nft.at(nft).transferFrom(me, to, tokenId));
+    const receipt = yield* Tx.send({ to: nft, data: Nft.transferFrom(me, to, tokenId) });
     return `Sent in block ${receipt.blockNumber}`;
   }).pipe(
     Effect.catchReason("TxReverted", "ERC721NonexistentToken", (reason) =>
@@ -83,7 +83,7 @@ calls keeps their errors with a `const` type parameter.
 
 ```ts title="action.ts" {5,9,25}
 import { Effect } from "effect";
-import { Abi, Erc20, Erc4626, Err, Tx, type Address, type Call } from "@ethect/core";
+import { Abi, Contract, Erc20, Erc4626, Err, Tx, type Address, type Call } from "@ethect/core";
 
 // `C` is the list as it was given: each call keeps the errors of its function.
 export const simulate = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(calls: C) =>
@@ -95,12 +95,16 @@ export const wait = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>
   calls: C,
 ) => Tx.wait(pending, { errors: Err.of(calls) });
 
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
 export const check = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
-  simulate([Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, user)]).pipe(
+  simulate([
+    { to: usdc, data: Erc20.approve(vault, amount) },
+    { to: vault, data: Vault.deposit(amount, user) },
+  ]).pipe(
     Effect.map(() => "The deposit would go through"),
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
       Effect.succeed(`The vault takes ${reason.max} more`),

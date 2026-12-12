@@ -33,10 +33,10 @@ anvil("batched reads on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
       const counting = Counting.make();
-      const read = token.balanceOf(holders[2]!);
-      const answers = yield* Effect.all([read, read, token.totalSupply(), read], {
+      const read = Call.read({ to: address, data: Token.balanceOf(holders[2]!) });
+      const supply = Call.read({ to: address, data: Token.totalSupply() });
+      const answers = yield* Effect.all([read, read, supply, read], {
         concurrency: "unbounded",
       }).pipe(counting.provide);
       assert.deepStrictEqual(answers, [3n, 3n, 15n, 3n]);
@@ -51,16 +51,15 @@ anvil("batched reads on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const probe = yield* deploy(CompiledProbe);
       const [alice] = yield* Eth.accounts();
       const counting = Counting.make();
       const [who, , , supply] = yield* Effect.all(
         [
-          Call.read(probe.who(), { from: alice! }),
-          token.balanceOf(holders[0]!),
-          token.balanceOf(holders[1]!),
-          Call.read(token.totalSupply(), { batch: false }),
+          Call.read({ to: probe, data: Probe.who() }, { from: alice! }),
+          Call.read({ to: address, data: Token.balanceOf(holders[0]!) }),
+          Call.read({ to: address, data: Token.balanceOf(holders[1]!) }),
+          Call.read({ to: address, data: Token.totalSupply() }, { batch: false }),
         ],
         { concurrency: "unbounded" },
       ).pipe(counting.provide);
@@ -72,7 +71,7 @@ anvil("batched reads on a node", (it) => {
       assert.lengthOf(sent.find(({ calls }) => calls !== undefined)?.calls ?? [], 2);
       assert.sameMembers(
         sent.filter(({ calls }) => calls === undefined).map(({ to }) => to),
-        [probe.who().to!, address],
+        [probe, address],
       );
     }),
   );
@@ -81,17 +80,16 @@ anvil("batched reads on a node", (it) => {
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
-      const token = Token.at(address);
-      const nft = Nft.at(yield* deploy(CompiledNft));
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const nft = yield* deploy(CompiledNft);
+      const probe = yield* deploy(CompiledProbe);
       const counting = Counting.make();
       const [balance, owner, failed, missing] = yield* Effect.all(
         [
-          token.balanceOf(holders[4]!),
-          Effect.flip(nft.ownerOf(42n)),
-          Effect.flip(probe.fail()),
+          Call.read({ to: address, data: Token.balanceOf(holders[4]!) }),
+          Effect.flip(Call.read({ to: nft, data: Nft.ownerOf(42n) })),
+          Effect.flip(Call.read({ to: probe, data: Probe.fail() })),
           // an address with no code returns nothing: the read says so
-          Effect.flip(Token.at(holders[9]!).totalSupply()),
+          Effect.flip(Call.read({ to: holders[9]!, data: Token.totalSupply() })),
         ],
         { concurrency: "unbounded" },
       ).pipe(counting.provide);
@@ -169,14 +167,19 @@ anvil("the three tiers", (it) => {
   it.effect("places Multicall3 at a block before it was deployed, and asks no block twice", () =>
     Effect.gen(function* () {
       const address = yield* funded;
-      const token = Token.at(address);
       const before = yield* Eth.blockNumber();
       yield* Chain.mine(3);
       yield* deployed();
       yield* Chain.mine(2);
       const counting = Counting.make();
       const at = (block: bigint | "latest") =>
-        Call.all([token.totalSupply(), token.balanceOf(holders[0]!)], { block });
+        Call.all(
+          [
+            { to: address, data: Token.totalSupply() },
+            { to: address, data: Token.balanceOf(holders[0]!) },
+          ],
+          { block },
+        );
       yield* Effect.gen(function* () {
         assert.deepStrictEqual(yield* at("latest"), [15n, 1n]);
         assert.deepStrictEqual(yield* at(before + 1n), [15n, 1n]);
@@ -201,11 +204,14 @@ anvil("the three tiers", (it) => {
   it.effect("uses the aggregator it is given, and looks for none when told there is none", () =>
     Effect.gen(function* () {
       const address = yield* funded;
-      const token = Token.at(address);
       const elsewhere = "0x00000000000000000000000000000000000000cc" as Address.Address;
       yield* deployed(elsewhere);
       const [alice] = yield* Eth.accounts();
-      const read = Call.all([token.totalSupply(), Call.chainId, Call.balance(alice!)]);
+      const read = Call.all([
+        { to: address, data: Token.totalSupply() },
+        Call.chainId,
+        Call.balance(alice!),
+      ]);
       const expected = [15n, 31337, yield* Eth.getBalance(alice!)] as const;
       const given = Counting.make();
       assert.deepStrictEqual(

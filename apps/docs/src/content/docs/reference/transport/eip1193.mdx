@@ -43,7 +43,7 @@ Pipe a chain into `Transport.eip1193(provider)`, as into any transport. The wall
 
 ```ts {9}
 import { Effect } from "effect";
-import { Address, type Eip1193, Erc20, Transport } from "@ethect/core";
+import { Address, Call, type Eip1193, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 declare const provider: Eip1193.Provider;
@@ -52,7 +52,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 // Mainnet, read through the wallet's node
 const ThroughWallet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
 
-const supply = Erc20.at(USDC).totalSupply().pipe(
+const supply = Call.read({ to: USDC, data: Erc20.totalSupply() }).pipe(
   Effect.provide(ThroughWallet),
   // the wallet is on another chain
   Effect.catchTag("TransportUnknownChain", () => Effect.succeed(undefined)),

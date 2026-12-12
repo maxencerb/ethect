@@ -12,13 +12,13 @@ library asks one of them or both, and its type says which.
 <TwoServices />
 
 ```ts {5,7}
-import { Erc20, Tx, type Address } from "@ethect/core";
+import { Call, Erc20, Tx, type Address } from "@ethect/core";
 
 const both = (token: Address.Address, user: Address.Address) => ({
   // Effect<bigint, …, Transport>: a read asks the node
-  balance: Erc20.at(token).balanceOf(user),
+  balance: Call.read({ to: token, data: Erc20.balanceOf(user) }),
   // Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
-  sent: Tx.send(Erc20.at(token).transfer(user, 1n)),
+  sent: Tx.send({ to: token, data: Erc20.transfer(user, 1n) }),
 });
 ```
 
@@ -99,14 +99,14 @@ Three layers sit on top of each other, and each is usable alone.
 
 | Layer | You write | It is |
 | --- | --- | --- |
-| The main APIs | `token.balanceOf(user)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
+| The main APIs | `Call.read(call)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
 | The [JSON-RPC layer](/rpc/) | `Eth.call({ to, data }, "latest")` | one typed function per method. From `@ethect/core/rpc` |
 | The transport | `transport.request("eth_call", […])` | one function that sends, and returns what the node answered |
 
 A read goes down through all three:
 
 <Requests>
-  <Phase when="`token.balanceOf(user)`">
+  <Phase when="`Call.read({ to: token, data: Erc20.balanceOf(user) })`">
     <Request to="program" label="encode">the selector of `balanceOf`, then the address. No request</Request>
     <Request to="program" label="Call.Reader">merges the reads issued together into one multicall</Request>
     <Request to="program" label="Eth.call">params through a schema: a block number becomes hex. No request</Request>

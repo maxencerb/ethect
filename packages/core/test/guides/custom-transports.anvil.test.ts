@@ -98,10 +98,11 @@ anvil("guides/custom-transports", (it) => {
       const LoggedHttp = Transport.layer(local.pipe(Transport.http(node.httpUrl), logged)).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
-      const read = yield* Effect.all([Transport.chainId, Eth.blockNumber(), Call.chainId]).pipe(
-        Effect.provide(LoggedHttp),
-        provide,
-      );
+      const read = yield* Effect.all([
+        Transport.chainId,
+        Eth.blockNumber(),
+        Call.read(Call.chainId),
+      ]).pipe(Effect.provide(LoggedHttp), provide);
       assert.deepStrictEqual(read, [31337, yield* Eth.blockNumber(), 31337]);
       // The chain was asked once, by the layer. Nothing asks it again: the wrap is the
       // transport of the chain, and what reads through it knows which chain that is.

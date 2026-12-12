@@ -1,10 +1,13 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { Call, Revert, TransportError } from "../../src/index.ts";
+import { type AbiError, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
 import { callsOf } from "./aggregates.ts";
 import * as FakeNode from "./fakeNode.ts";
 import * as FakeReader from "./fakeReader.ts";
 import { echo, TOKEN } from "./reads.ts";
+
+/** A read of `echo`, which returns its argument. */
+const echoed = (value: bigint) => ({ to: TOKEN, data: echo(value) });
 
 describe("Call.all", () => {
   it.effect("gives an empty tuple and an empty record without asking anyone", () =>
@@ -20,12 +23,49 @@ describe("Call.all", () => {
   it.effect("keeps the keys of a record with the values of their calls", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const read = Call.all({
-        b: echo.at(TOKEN)(2n),
-        a: echo.at(TOKEN)(1n),
-        7: echo.at(TOKEN)(7n),
-      });
+      const read = Call.all({ b: echoed(2n), a: echoed(1n), 7: echoed(7n) });
       assert.deepStrictEqual(yield* read.pipe(node.provide), { a: 1n, b: 2n, 7: 7n });
+    }),
+  );
+
+  it.effect("gives the bytes of a raw entry, in a tuple and in a record, in one eth_call", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const { data } = yield* Call.encode(echoed(5n));
+      const raw = { to: TOKEN, data };
+      const [bytes, six] = yield* Call.all([raw, echoed(6n)]).pipe(node.provide);
+      expectTypeOf(bytes).toEqualTypeOf<Hex.Hex>();
+      assert.deepStrictEqual([bytes, six], [FakeNode.word(5n), 6n]);
+      const record = yield* Call.all({ raw, seven: echoed(7n) }).pipe(node.provide);
+      expectTypeOf(record).toEqualTypeOf<{ readonly raw: Hex.Hex; readonly seven: bigint }>();
+      assert.deepStrictEqual(record, { raw: FakeNode.word(5n), seven: 7n });
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls),
+        [
+          [TOKEN, TOKEN],
+          [TOKEN, TOKEN],
+        ],
+      );
+    }),
+  );
+
+  it.effect("gives a raw entry its own outcome in mode result: its bytes, or a plain revert", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        contract: ({ data }) => (data.endsWith("07") ? { revert: "0xdeadbeef" } : undefined!),
+      });
+      const raw = (value: bigint) =>
+        Effect.map(Call.encode(echoed(value)), ({ data }) => ({ to: TOKEN, data }));
+      const [fine, reverted] = yield* Call.all([yield* raw(1n), yield* raw(7n)], {
+        mode: "result",
+      }).pipe(node.provide);
+      expectTypeOf(fine).toEqualTypeOf<Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>>();
+      assert.deepStrictEqual(fine, Result.succeed(FakeNode.word(1n)));
+      // bytes declare no error: what they revert with is a revert of its own
+      assert.deepStrictEqual(
+        reverted,
+        Result.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
+      );
     }),
   );
 
@@ -36,7 +76,7 @@ describe("Call.all", () => {
           ? Effect.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" }))
           : FakeNode.word(BigInt(`0x${data.slice(-64)}`)),
       );
-      const calls = [echo.at(TOKEN)(1n), echo.at(TOKEN)(7n), echo.at(TOKEN)(3n)] as const;
+      const calls = [echoed(1n), echoed(7n), echoed(3n)] as const;
       const [one, seven, three] = yield* Call.all(calls, { mode: "result", block: 5n }).pipe(
         reader.provide,
       );
@@ -61,7 +101,7 @@ describe("Call.all", () => {
         message: "The node cannot be reached",
       });
       const reader = FakeReader.make(() => Effect.fail(down));
-      const calls = [echo.at(TOKEN)(1n), echo.at(TOKEN)(2n)];
+      const calls = [echoed(1n), echoed(2n)];
       assert.strictEqual(yield* Effect.flip(Call.all(calls).pipe(reader.provide)), down);
       assert.strictEqual(
         yield* Effect.flip(Call.all(calls, { mode: "result" }).pipe(reader.provide)),
@@ -73,7 +113,7 @@ describe("Call.all", () => {
   it.effect("gives a call that cannot be encoded its own failure, and reads the others", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const calls = [echo.at(TOKEN)(1n), echo.at(TOKEN)(-1n), echo.at(TOKEN)(3n)] as const;
+      const calls = [echoed(1n), echoed(-1n), echoed(3n)] as const;
       const [one, refused, three] = yield* Call.all(calls, { mode: "result" }).pipe(node.provide);
       assert.deepStrictEqual([one, three], [Result.succeed(1n), Result.succeed(3n)]);
       assert.strictEqual(Result.isFailure(refused) && refused.failure._tag, "AbiError");
@@ -89,10 +129,12 @@ describe("Call.all", () => {
   it.effect("answers the same call asked twice with one sub-call", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const read = echo.at(TOKEN)(4n);
+      const read = echoed(4n);
+      // its bytes as raw data are the same call: each is given what it asks, decoded or not
+      const { data } = yield* Call.encode(read);
       assert.deepStrictEqual(
-        yield* Call.all([read, read, echo.at(TOKEN)(5n), read]).pipe(node.provide),
-        [4n, 4n, 5n, 4n],
+        yield* Call.all([read, read, echoed(5n), read, { to: TOKEN, data }]).pipe(node.provide),
+        [4n, 4n, 5n, 4n, FakeNode.word(4n)],
       );
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),

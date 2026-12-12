@@ -12,15 +12,16 @@ import {
   type _,
 } from "../../src/index.ts";
 import { Reverted } from "../../src/signer/Estimate.ts";
-import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
+import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
 import { onChain, scripted } from "./kit.ts";
 
 const TOKEN = `0x${"70".repeat(20)}` as Address.Address;
 const VAULT = `0x${"7a".repeat(20)}` as Address.Address;
+const PROBE = `0x${"9b".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
 
-const transfer = Token.at(TOKEN).transfer(bob, 2n);
-const deposit = Vault.at(VAULT).deposit(5n, bob);
+const transfer = { to: TOKEN, data: Token.transfer(bob, 2n) };
+const deposit = { to: VAULT, data: Vault.deposit(5n, bob) };
 
 const hashes: Tx.Pending = {
   _tag: "Transactions",
@@ -50,6 +51,34 @@ describe("Tx.submit: what the signer is asked", () => {
       ]);
       // one call needs no capability of the signer: it was not asked what it can do
       assert.deepStrictEqual(signer.asked.capabilities, []);
+    }),
+  );
+
+  it.effect("each shape of call, as a transaction carries it", () =>
+    Effect.gen(function* () {
+      const signer = scripted({
+        capabilities: () => Effect.succeed({ ...none, unattended: true }),
+        submit: () => Effect.succeed(hashes),
+      });
+      const bytecode: Hex.Hex = "0x6080604052";
+      yield* Tx.submit([
+        transfer,
+        // a payable function, and what it is paid
+        { to: PROBE, data: Probe.pay(), value: 5n },
+        // raw bytes, with ether
+        { to: PROBE, data: "0xd0e30db0", value: 3n },
+        // ether alone
+        { to: bob, value: 1n },
+        // no address: a deployment
+        { data: bytecode },
+      ]).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(signer.asked.submits[0]?.calls, [
+        { to: TOKEN, data: yield* Fn.encode(transfer.data), value: 0n },
+        { to: PROBE, data: Probe.pay.selector, value: 5n },
+        { to: PROBE, data: "0xd0e30db0", value: 3n },
+        { to: bob, data: "0x", value: 1n },
+        { to: undefined, data: bytecode, value: 0n },
+      ]);
     }),
   );
 
@@ -90,7 +119,7 @@ describe("Tx.submit: what the signer is asked", () => {
     Effect.gen(function* () {
       const signer = taking();
       const set = Fn.nonpayable<[value: _]>()("set", { inputs: [Abi.uint8] });
-      const error = yield* Tx.submit(set.at(TOKEN)(256n as never)).pipe(
+      const error = yield* Tx.submit({ to: TOKEN, data: set(256n as never) }).pipe(
         Effect.flip,
         signer.provide,
         onChain(1),
@@ -225,8 +254,14 @@ describe("Tx.submit: what the signer answers", () => {
       // Two errors of one signature: each contract has its own class for it.
       class PausedHere extends Err.make("Paused", {}) {}
       class PausedThere extends Err.make("Paused", {}) {}
-      const here = Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] }).at(TOKEN)();
-      const there = Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] }).at(VAULT)();
+      const here = {
+        to: TOKEN,
+        data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] })(),
+      };
+      const there = {
+        to: VAULT,
+        data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] })(),
+      };
       const paused = "0x9e87fac8"; // Paused()
       const failingAt = (call: number) =>
         Tx.submit([here, there]).pipe(

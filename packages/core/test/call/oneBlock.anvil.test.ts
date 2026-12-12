@@ -11,9 +11,10 @@ import { MULTICALL3 } from "./aggregates.ts";
 import { deployed, send } from "./onAnvil.ts";
 
 /** The hash of the block before the one a call runs in, as a contract sees it. */
-const parentHash = Fn.view()("getLastBlockHash", { inputs: [], output: Abi.bytes32 }).at(
-  MULTICALL3,
-)();
+const parentHash = {
+  to: MULTICALL3,
+  data: Fn.view()("getLastBlockHash", { inputs: [], output: Abi.bytes32 })(),
+};
 
 /** How many times each is read while the chain moves. */
 const RUNS = 300;
@@ -30,18 +31,18 @@ anvil("a group, while blocks are mined", (it) => {
     () =>
       Effect.gen(function* () {
         yield* deployed();
-        const probe = Probe.at(yield* deploy(CompiledProbe));
+        const probe = yield* deploy(CompiledProbe);
         // a miner: every block it mines changes the value the probe holds, to the number of that block
         const written = new Map<bigint, bigint>();
         const mine = Effect.gen(function* () {
           const next = (yield* Eth.blockNumber()) + 1n;
-          const receipt = yield* send(probe.set(next));
+          const receipt = yield* send({ to: probe, data: Probe.set(next) });
           written.set(receipt.blockNumber, next);
         });
         yield* mine;
         const miner = yield* Effect.forkChild(Effect.forever(mine));
 
-        const reads = { parent: parentHash, value: probe.value() };
+        const reads = { parent: parentHash, value: { to: probe, data: Probe.value() } };
         // the number inside the group: it is of the call that reads the rest
         const group = Call.all({ number: Call.blockNumber, ...reads });
         // the number with a request of its own, then the rest: nothing ties the two

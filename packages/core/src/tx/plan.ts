@@ -19,6 +19,7 @@
 import { Effect } from "effect";
 import { chainId } from "../internal/chainId.ts";
 import type * as Call from "../call/Call.ts";
+import type * as Fn from "../contract/Fn.ts";
 import type { Calls, Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
@@ -59,11 +60,11 @@ export const plan: <const I extends Call.Call<any, any> | ReadonlyArray<Call.Cal
   // a step holds the errors its calls declare: those of a list, or of the one call given
   ReadonlyArray<
     Step<
-      I extends ReadonlyArray<Call.Call<any, infer E>>
-        ? E
-        : I extends Call.Call<any, infer E>
+      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any> }
           ? E
           : never
+        : never
     >
   >,
   TxUnsupported | SignerError | Transport.Error,

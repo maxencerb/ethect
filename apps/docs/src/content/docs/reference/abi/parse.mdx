@@ -8,10 +8,10 @@ events and errors are the definitions you would write by hand.
 
 ## Usage
 
-```ts {6-11,13,17-18}
+```ts {6-11,17,18}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Transport } from "@ethect/core";
+import { Abi, Address, Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Erc20 = Abi.parse([
@@ -21,12 +21,12 @@ const Erc20 = Abi.parse([
   "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
 ]);
 
-const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
-  const balance = yield* usdc.balanceOf(USER); // a view: reading it is one `eth_call`
-  const call = usdc.transfer(USER, balance); // a write: plain data, to send
+  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(USER) }); // one `eth_call`
+  const call = { to: USDC, data: Erc20.transfer(USER, balance) }; // a write: plain data, to send
   return { balance, call };
 });
 
@@ -45,7 +45,7 @@ arguments, define the function with [`Fn.view`](/reference/fn/view/).
 A struct declared in the list is used by its name in the other signatures. It can be declared
 before or after them, and hold other structs.
 
-```ts {4,5,6,11}
+```ts {4,5,6,12,14}
 import { Abi, type Address } from "@ethect/core";
 
 const Exchange = Abi.parse([
@@ -54,9 +54,13 @@ const Exchange = Abi.parse([
   "function fill(Order order) payable returns (bool)",
 ]);
 
-const fill = (exchange: Address.Address, maker: Address.Address) =>
-  // a struct is an object of its members, and a payable function takes a value
-  Exchange.at(exchange).fill({ maker, amount: 100n, legs: [] }, { value: 10n ** 18n });
+const fill = (exchange: Address.Address, maker: Address.Address) => ({
+  to: exchange,
+  // a struct is an object of its members
+  data: Exchange.fill({ maker, amount: 100n, legs: [] }),
+  // the function is payable: the call carries a value
+  value: 10n ** 18n,
+});
 ```
 
 Parameters in parentheses are a type written in place. With a name on each, the value is an
@@ -65,26 +69,26 @@ object. With one name missing, it is a tuple.
 ```ts {4,5,9,10}
 import { Abi, type Address } from "@ethect/core";
 
-const { fn } = Abi.parse([
+const Positions = Abi.parse([
   "function open((address owner, uint256 amount) position)",
   "function batch((address, uint256)[] positions)",
 ]);
 
 const calls = (pool: Address.Address, owner: Address.Address) => [
-  fn.open.at(pool)({ owner, amount: 1n }),
-  fn.batch.at(pool)([[owner, 1n]]),
+  { to: pool, data: Positions.open({ owner, amount: 1n }) },
+  { to: pool, data: Positions.batch([[owner, 1n]]) },
 ];
 ```
 
 ### Events and errors
 
 An event and an error are the classes [`Ev.make`](/reference/ev/make/) and
-[`Err.make`](/reference/err/make/) give, under `ev` and `err`. Every error of the list is a
-typed failure of every function.
+[`Err.make`](/reference/err/make/) give, under their names, beside the functions. Every error
+of the list is a typed failure of every function.
 
-```ts {11,15,18}
+```ts {11,14,16}
 import { Effect, Option } from "effect";
-import { Abi, type Address, Ev } from "@ethect/core";
+import { Abi, Call, type Address, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
 const Nft = Abi.parse([
@@ -93,19 +97,46 @@ const Nft = Abi.parse([
   "error ERC721NonexistentToken(uint256 tokenId)",
 ]);
 
-const transfers = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Nft.ev.Transfer, logs);
+const transfers = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Nft.Transfer, logs);
 
 const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft.at(nft)
-    .ownerOf(tokenId)
-    .pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
-    );
+  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
+  );
 ```
 
 A parameter of an event or of an error that has no name is named by its place: `arg0`,
 `arg1`.
+
+### Names
+
+Each definition is under its name. A name that several functions share, a name that a
+function, an event or an error share, and a definition named `then` follow
+[the keys of a contract](/reference/contract/#the-keys-of-a-contract).
+
+```ts {12-14,18}
+import { Abi, type Address } from "@ethect/core";
+
+const Token = Abi.parse([
+  "function transfer(address to, uint256 value) returns (bool)",
+  "function transfer(address to, uint256 value, bytes data) returns (bool)",
+  "event Moved(uint256 amount)",
+  "error Moved()",
+]);
+
+const calls = (token: Address.Address, to: Address.Address) => [
+  // the arguments say which `transfer`, or its signature does
+  { to: token, data: Token.transfer(to, 1n) },
+  { to: token, data: Token.transfer(to, 1n, "0x") },
+  { to: token, data: Token["transfer(address,uint256,bytes)"](to, 1n, "0x") },
+];
+
+// a name an event and an error share is none of theirs: each is under its kind and signature
+const moved = [Token["event Moved(uint256)"], Token["error Moved()"]];
+```
+
+[Overloads](/reference/abi/from-json/#overloads) has how a shared name picks its function.
 
 ### A signature that does not parse
 
@@ -159,16 +190,16 @@ item a JSON ABI has for it.
 
 ## Returns
 
-[`Contract.Contract<Fns, Evs, Errs>`](/reference/contract/)
+A [contract](/reference/contract/): one record of the definitions, as
+[`Contract.make`](/reference/contract/#make) gives.
 
-A contract, as [`Contract.make`](/reference/contract/#make) gives:
-
-| Member | Holds |
+| Under | Is |
 | --- | --- |
-| `fn` | the functions, by name: each a [`Fn.Fn`](/reference/fn/#what-a-function-holds) |
-| `ev` | the events, by name: each the class [`Ev.make`](/reference/ev/make/) gives |
-| `err` | the errors, by name: each the class [`Err.make`](/reference/err/make/) gives |
-| `at(address)` | the functions [at an address](/reference/contract/#at): each one builds calls |
+| the name of a function | a [`Fn.Fn`](/reference/fn/#what-a-function-holds): called with its arguments, it gives its data |
+| the name of several functions | one function that picks by its arguments, a [`Contract.Overloaded`](/reference/contract/#several-functions-of-one-name). Each function is also under its signature |
+| the name of an event | the class [`Ev.make`](/reference/ev/make/) gives |
+| the name of an error | the class [`Err.make`](/reference/err/make/) gives |
+| `function`, `event` or `error`, then a signature | a definition whose name another kind shares, or that is named `then` |
 
 Signatures that are not literals, such as a `string[]` read from a file, give functions that
 take any arguments and return `unknown`: see
@@ -191,15 +222,20 @@ their text is what types the contract.
   it stops: `transfer: Cannot parse "function transfer(adress to, uint256 amount)": adress is
   not a type: it is no Solidity type, and no struct of that name is declared, at character 18:
   "adress to, uint256 amount)"`.
-- **Nothing throws.** A function that does not parse is a view, so a call of it is an effect
-  that fails. An event or an error that does not parse decodes nothing. A signature whose kind
-  or name cannot be read declares nothing.
+- **Nothing throws.** A function that does not parse is a view: a read of it fails with the
+  error, and nothing is sent. An event or an error that does not parse decodes nothing. A
+  signature whose kind or name cannot be read declares nothing.
 - **The types read less than the program does.** These compile, and are refused when the
   program runs: a name that is not a Solidity identifier, `indexed` outside an event, a
   location on a type that has none (`uint256 memory`), an array of no item (`uint256[0]`).
 - **An overloaded name** is one function that takes each of its argument lists, and each of
   its functions is also under its signature. See
   [overloads](/reference/abi/from-json/#overloads).
+- **A name that two kinds share belongs to neither.** Each is under its kind and its
+  signature, `event Moved(uint256)`, and nothing is under the name: see
+  [names that clash](/reference/abi/from-json/#names-that-clash).
+- **A definition named `then` is under its kind and its signature**, `function then(uint256)`:
+  under `then`, it would make the contract thenable.
 - **A signature that is there twice declares one definition.**
 - **A type nests 32 arrays and tuples at most**, structs included.
 - **Spaces between words do not count**, and a signature can run over several lines. The

@@ -5,8 +5,12 @@ import {
   type AbiError,
   Address,
   Call,
+  Contract,
+  Erc20,
+  Err,
   Fn,
   type Hash,
+  type Hex,
   type Revert,
   type Transport,
   type _,
@@ -30,21 +34,111 @@ const transfer = Fn.nonpayable<[to: _, value: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
   output: Abi.bool,
 });
+const deposit = Fn.payable()("deposit", { inputs: [] });
+
+class Paused extends Err.make("Paused", {}) {}
 
 /** What any read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
 
 // The assertions are checked by `vp check`: what runs here builds values and reads no node.
+describe("the types of a call", () => {
+  it("has a value only with a payable function, raw data, or no data", () => {
+    expectTypeOf({ to: TOKEN, data: deposit(), value: 1n }).toExtend<Call.Call<void>>();
+    expectTypeOf({ to: TOKEN, data: "0x" as Hex.Hex, value: 1n }).toExtend<Call.Call>();
+    expectTypeOf({ to: TOKEN, value: 1n }).toExtend<Call.Call>();
+    // no address: the bytes are the code of a deployment
+    expectTypeOf({ data: "0x6080" as Hex.Hex }).toExtend<Call.Call>();
+    // any function without one, and a value that is not there may be said
+    expectTypeOf({ to: TOKEN, data: transfer(user, 1n) }).toExtend<Call.Call<boolean>>();
+    expectTypeOf({ to: TOKEN, data: symbol(), value: undefined }).toExtend<Call.Call<string>>();
+    // @ts-expect-error a function that is not payable takes no ether
+    const sent: Call.Call<boolean> = { to: TOKEN, data: transfer(user, 1n), value: 1n };
+    // @ts-expect-error nor does a view
+    const read: Call.Call<string> = { to: TOKEN, data: symbol(), value: 1n };
+    void [sent, read];
+  });
+
+  it("is what the function returns and the errors it declares", () => {
+    expectTypeOf({ to: TOKEN, data: ownerOf(1n) }).toExtend<
+      Call.Call<Address.Address, NonexistentToken>
+    >();
+    expectTypeOf({ to: TOKEN, data: ownerOf(1n) }).toExtend<
+      Call.Read<Address.Address, NonexistentToken>
+    >();
+    expectTypeOf({ to: TOKEN, data: ownerOf(1n) }).not.toExtend<Call.Read<Address.Address>>();
+    expectTypeOf({ to: TOKEN, data: transfer(user, 1n) }).not.toExtend<Call.Read<boolean>>();
+  });
+});
+
+describe("the types of Call.read", () => {
+  it("gives what the function returns, and raw bytes as bytes", () => {
+    expectTypeOf(Call.read({ to: TOKEN, data: balanceOf(user) })).toEqualTypeOf<
+      Effect.Effect<bigint, ReadError, Transport.Transport>
+    >();
+    expectTypeOf(Call.read({ to: TOKEN, data: "0x70a08231" })).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Call.Error, Transport.Transport>
+    >();
+    // without an address, the bytes run as the code of a deployment
+    expectTypeOf(Call.read({ data: "0x6080" }, { block: 1n })).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Call.Error, Transport.Transport>
+    >();
+  });
+
+  it("reads only the data of a function that reads, at an address", () => {
+    // @ts-expect-error a transfer is sent, not read
+    void (() => Call.read({ to: TOKEN, data: transfer(user, 1n) }));
+    // @ts-expect-error nor is a payable function
+    void (() => Call.read({ to: TOKEN, data: deposit() }));
+    // @ts-expect-error the data of a function is read at an address
+    void (() => Call.read({ data: balanceOf(user) }));
+    // @ts-expect-error a read sends no ether
+    void (() => Call.read({ to: TOKEN, data: "0x", value: 1n }));
+  });
+
+  it("fails with the errors the function declares, and those of its contract", () => {
+    const own = Call.read({ to: TOKEN, data: ownerOf(1n) });
+    expectTypeOf<Effect.Error<typeof own>>().toEqualTypeOf<NonexistentToken | ReadError>();
+    const Market = Contract.make({ ownerOf, symbol, Paused });
+    const both = Call.read({ to: TOKEN, data: Market.ownerOf(1n) });
+    expectTypeOf<Effect.Error<typeof both>>().toEqualTypeOf<
+      NonexistentToken | Paused | ReadError
+    >();
+    const contracts = Call.read({ to: TOKEN, data: Market.symbol() });
+    expectTypeOf<Effect.Error<typeof contracts>>().toEqualTypeOf<Paused | ReadError>();
+    // a standard declares none, and a contract that extends it adds its own
+    const standard = Call.read({ to: TOKEN, data: Erc20.balanceOf(user) });
+    expectTypeOf<Effect.Error<typeof standard>>().toEqualTypeOf<ReadError>();
+    const Token = Contract.extend(Erc20, { Paused });
+    const extended = Call.read({ to: TOKEN, data: Token.balanceOf(user) });
+    expectTypeOf<Effect.Error<typeof extended>>().toEqualTypeOf<Paused | ReadError>();
+    // and one read from an ABI, by the class of its error
+    const Parsed = Abi.parse(["function value() view returns (uint256)", "error Halted()"]);
+    const parsed = Call.read({ to: TOKEN, data: Parsed.value() });
+    expectTypeOf<Effect.Success<typeof parsed>>().toEqualTypeOf<bigint>();
+    expectTypeOf<Effect.Error<typeof parsed>>().toEqualTypeOf<
+      InstanceType<typeof Parsed.Halted> | ReadError
+    >();
+  });
+});
+
 describe("the types of Call.all", () => {
   it("a tuple of calls gives the tuple of what they return", () => {
-    const read = Call.all([symbol.at(TOKEN)(), balanceOf.at(TOKEN)(user), Call.blockNumber]);
+    const read = Call.all([
+      { to: TOKEN, data: symbol() },
+      { to: TOKEN, data: balanceOf(user) },
+      Call.blockNumber,
+    ]);
     expectTypeOf(read).toEqualTypeOf<
       Effect.Effect<readonly [string, bigint, bigint], ReadError, Transport.Transport>
     >();
   });
 
   it("a record of calls gives a record of what they return, under the same keys", () => {
-    const read = Call.all({ symbol: symbol.at(TOKEN)(), balance: balanceOf.at(TOKEN)(user) });
+    const read = Call.all({
+      symbol: { to: TOKEN, data: symbol() },
+      balance: { to: TOKEN, data: balanceOf(user) },
+    });
     expectTypeOf(read).toEqualTypeOf<
       Effect.Effect<
         { readonly symbol: string; readonly balance: bigint },
@@ -55,21 +149,66 @@ describe("the types of Call.all", () => {
   });
 
   it("an array of calls gives an array", () => {
-    const calls = [user, user].map((owner) => balanceOf.at(TOKEN)(owner));
+    const calls = [user, user].map((owner) => ({ to: TOKEN, data: balanceOf(owner) }));
     expectTypeOf(Call.all(calls)).toEqualTypeOf<
       Effect.Effect<ReadonlyArray<bigint>, ReadError, Transport.Transport>
     >();
   });
 
+  it("a raw entry gives bytes, in a tuple, in a record, and as a result in mode result", () => {
+    const raw = { to: TOKEN, data: "0x70a08231" as Hex.Hex };
+    expectTypeOf(Call.all([raw, { to: TOKEN, data: symbol() }])).toEqualTypeOf<
+      Effect.Effect<readonly [Hex.Hex, string], ReadError, Transport.Transport>
+    >();
+    expectTypeOf(Call.all({ raw, symbol: { to: TOKEN, data: symbol() } })).toEqualTypeOf<
+      Effect.Effect<
+        { readonly raw: Hex.Hex; readonly symbol: string },
+        ReadError,
+        Transport.Transport
+      >
+    >();
+    expectTypeOf(
+      Call.all([raw, { to: TOKEN, data: ownerOf(1n) }], { mode: "result" }),
+    ).toEqualTypeOf<
+      Effect.Effect<
+        readonly [
+          Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>,
+          Result.Result<Address.Address, NonexistentToken | Revert.Revert | AbiError.AbiError>,
+        ],
+        Transport.Error,
+        Transport.Transport
+      >
+    >();
+    // written in place, as bytes
+    expectTypeOf(Call.all([{ to: TOKEN, data: "0x18160ddd" }])).toEqualTypeOf<
+      Effect.Effect<readonly [Hex.Hex], ReadError, Transport.Transport>
+    >();
+  });
+
   it("fails with the errors every call declares", () => {
-    const read = Call.all([symbol.at(TOKEN)(), ownerOf.at(TOKEN)(1n)]);
+    const read = Call.all([
+      { to: TOKEN, data: symbol() },
+      { to: TOKEN, data: ownerOf(1n) },
+    ]);
     expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<NonexistentToken | ReadError>();
-    const named = Call.all({ owner: ownerOf.at(TOKEN)(1n), symbol: symbol.at(TOKEN)() });
+    const named = Call.all({
+      owner: { to: TOKEN, data: ownerOf(1n) },
+      symbol: { to: TOKEN, data: symbol() },
+    });
     expectTypeOf<Effect.Error<typeof named>>().toEqualTypeOf<NonexistentToken | ReadError>();
+    const Market = Contract.make({ symbol, Paused });
+    const contracts = Call.all([{ to: TOKEN, data: Market.symbol() }, Call.chainId]);
+    expectTypeOf<Effect.Error<typeof contracts>>().toEqualTypeOf<Paused | ReadError>();
   });
 
   it("gives each call its own outcome in mode result, and fails only with the node's failures", () => {
-    const read = Call.all([symbol.at(TOKEN)(), ownerOf.at(TOKEN)(1n)], { mode: "result" });
+    const read = Call.all(
+      [
+        { to: TOKEN, data: symbol() },
+        { to: TOKEN, data: ownerOf(1n) },
+      ],
+      { mode: "result" },
+    );
     expectTypeOf(read).toEqualTypeOf<
       Effect.Effect<
         readonly [
@@ -81,7 +220,7 @@ describe("the types of Call.all", () => {
       >
     >();
     const many = Call.all(
-      [1n, 2n].map((id) => ownerOf.at(TOKEN)(id)),
+      [1n, 2n].map((id) => ({ to: TOKEN, data: ownerOf(id) })),
       { mode: "result" },
     );
     expectTypeOf<Effect.Success<typeof many>>().toEqualTypeOf<
@@ -93,28 +232,38 @@ describe("the types of Call.all", () => {
 
   it("takes the options of a read, and reads only what can be read", () => {
     const options: Call.ReadOptions = { block: "finalized", from: user, gas: 1n, batch: false };
-    expectTypeOf(Call.all([symbol.at(TOKEN)()], options)).toEqualTypeOf<
+    expectTypeOf(Call.all([{ to: TOKEN, data: symbol() }], options)).toEqualTypeOf<
       Effect.Effect<readonly [string], ReadError, Transport.Transport>
     >();
     // @ts-expect-error a write is sent, not read
-    void (() => Call.all([transfer.at(TOKEN)(user, 1n)]));
+    void (() => Call.all([{ to: TOKEN, data: transfer(user, 1n) }]));
     // @ts-expect-error nor in a record
-    void (() => Call.all({ sent: transfer.at(TOKEN)(user, 1n) }));
+    void (() => Call.all({ sent: { to: TOKEN, data: transfer(user, 1n) } }));
+    // @ts-expect-error the data of a function is read at an address
+    void (() => Call.all([{ data: symbol() }]));
     // @ts-expect-error the only mode there is to name is "result"
-    void (() => Call.all([symbol.at(TOKEN)()], { mode: "settled" }));
+    void (() => Call.all([{ to: TOKEN, data: symbol() }], { mode: "settled" }));
   });
 });
 
 describe("the types of the state of the chain", () => {
-  it("each is a view of what it reads, with no error of its own", () => {
-    expectTypeOf(Call.blockNumber).toEqualTypeOf<Call.View<bigint>>();
-    expectTypeOf(Call.timestamp).toEqualTypeOf<Call.View<bigint>>();
-    expectTypeOf(Call.chainId).toEqualTypeOf<Call.View<number>>();
-    expectTypeOf(Call.baseFee).toEqualTypeOf<Call.View<bigint>>();
-    expectTypeOf(Call.gasLimit).toEqualTypeOf<Call.View<bigint>>();
-    expectTypeOf(Call.balance).toEqualTypeOf<(account: Address.Address) => Call.View<bigint>>();
-    expectTypeOf(Call.blockHash).toEqualTypeOf<(block: bigint) => Call.View<Hash.Hash>>();
-    expectTypeOf<Effect.Error<typeof Call.blockNumber>>().toEqualTypeOf<ReadError>();
+  it("each is a read of what it reads, with no error of its own", () => {
+    expectTypeOf(Call.blockNumber).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf(Call.timestamp).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf(Call.chainId).toEqualTypeOf<Call.Read<number>>();
+    expectTypeOf(Call.baseFee).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf(Call.gasLimit).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf(Call.balance).toEqualTypeOf<(account: Address.Address) => Call.Read<bigint>>();
+    expectTypeOf(Call.blockHash).toEqualTypeOf<(block: bigint) => Call.Read<Hash.Hash>>();
+    expectTypeOf(Call.read(Call.blockNumber)).toEqualTypeOf<
+      Effect.Effect<bigint, ReadError, Transport.Transport>
+    >();
+    expectTypeOf(Call.read(Call.chainId)).toEqualTypeOf<
+      Effect.Effect<number, ReadError, Transport.Transport>
+    >();
+    expectTypeOf(Call.read(Call.blockHash(1n))).toEqualTypeOf<
+      Effect.Effect<Hash.Hash, ReadError, Transport.Transport>
+    >();
   });
 
   it("is read beside other calls, and with the options of a read", () => {
@@ -128,6 +277,14 @@ describe("the types of the state of the chain", () => {
       readonly chain: number;
       readonly ether: bigint;
     }>();
+    const beside = Call.all([
+      { to: TOKEN, data: Erc20.balanceOf(user) },
+      Call.blockNumber,
+      Call.balance(user),
+    ]);
+    expectTypeOf(beside).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, bigint, bigint], ReadError, Transport.Transport>
+    >();
     expectTypeOf(Call.read(Call.balance(user), { block: 1n })).toEqualTypeOf<
       Effect.Effect<bigint, ReadError, Transport.Transport>
     >();

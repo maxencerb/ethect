@@ -12,10 +12,10 @@ Each tag is the module's name, then the export's: `Revert.Unknown` is `"RevertUn
 
 ```ts {6-8}
 import { Effect } from "effect";
-import { Erc20, type Address } from "@ethect/core";
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const balance = (token: Address.Address, owner: Address.Address) =>
-  Erc20.at(token).balanceOf(owner).pipe(
+  Call.read({ to: token, data: Erc20.balanceOf(owner) }).pipe(
     Effect.catchTag("RevertReason", (revert) => Effect.succeed(revert.message)), // require(…, "paused")
     Effect.catchTag("RevertPanic", (panic) => Effect.succeed(panic.code)), // 0x11: an overflow
     Effect.catchTag("RevertUnknown", (unknown) => Effect.succeed(unknown.data)),

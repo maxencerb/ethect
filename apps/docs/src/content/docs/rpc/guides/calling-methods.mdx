@@ -193,11 +193,11 @@ const balanceOf = (token: Address.Address, owner: Address.Address) =>
 ```
 
 This works for a function with fixed-size arguments and one number as its result. For
-anything else, let the library encode: [`Fn.encodeInput`](/reference/fn/encode-input/) builds
-the calldata, and [`Fn.decodeOutput`](/reference/fn/decode-output/) reads the answer.
+anything else, let the library encode: [`Fn.encode`](/reference/fn/encode/) builds the
+calldata, and [`Fn.decode`](/reference/fn/decode/) reads the answer.
 
-A read through a contract does both, merges with the reads beside it, and types a revert:
-see [Read and write a contract](/guides/contracts/).
+[`Call.read`](/reference/call/read/) does both, merges with the reads beside it, and types a
+revert: see [Read and write a contract](/guides/contracts/).
 
 ## A method without a definition
 

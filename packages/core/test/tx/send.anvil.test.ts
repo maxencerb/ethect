@@ -1,12 +1,15 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
-import { type Address, Call, Err, RpcError, Signer, Tx } from "../../src/index.ts";
+import { type Address, Call, Err, Fn, Revert, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
-import { ExceededMaxDeposit } from "../contract/definitions.ts";
+import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { deploy } from "../harness/deploy.ts";
 import * as Refusing from "../harness/refusing.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { aLook, CAP, quickly, sendNow, setup } from "./kit.ts";
@@ -35,7 +38,10 @@ const wallet = (options: Omit<TestWallet.Options, "accounts">) =>
 const depositing = (assets = 40n) =>
   Effect.map(setup, (kit) => ({
     ...kit,
-    calls: [kit.token.approve(kit.vaultAt, assets), kit.vault.deposit(assets, kit.alice)] as const,
+    calls: [
+      { to: kit.token, data: Token.approve(kit.vault, assets) },
+      { to: kit.vault, data: Vault.deposit(assets, kit.alice) },
+    ] as const,
   }));
 
 /** Mines a block every 30 ms beside the test, on a node that mines none by itself. */
@@ -48,17 +54,17 @@ anvil("Tx.send: one call", (it) => {
   it.effect("gives its receipt, once it is in a block", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
-      const receipt = yield* Tx.send(token.transfer(bob, 10n));
+      const receipt = yield* Tx.send({ to: token, data: Token.transfer(bob, 10n) });
       assert.isFalse(Array.isArray(receipt));
       assert.deepStrictEqual([receipt.status, receipt.from], ["success", alice]);
-      assert.strictEqual(yield* token.balanceOf(bob), 10n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 10n);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 
   it.effect("a list of one call gives a list of one receipt, and no call gives none", () =>
     Effect.gen(function* () {
       const { bob, token } = yield* setup;
-      const receipts = yield* Tx.send([token.transfer(bob, 10n)]);
+      const receipts = yield* Tx.send([{ to: token, data: Token.transfer(bob, 10n) }]);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.status),
         ["success"],
@@ -73,7 +79,7 @@ anvil("Tx.send: one call", (it) => {
       const before = yield* Eth.getBalance(alice, "latest");
       const sent = yield* Eth.getTransactionCount(bob, "latest");
       const sending = yield* Effect.forkChild(
-        Tx.send(Call.make({ to: alice, value: 7n }), { from: bob, confirmations: 2 }),
+        Tx.send({ to: alice, value: 7n }, { from: bob, confirmations: 2 }),
       );
       // The transfer is in its block before the look: on a slow machine it would otherwise
       // reach the node after the block mined below, and wait for one that never comes.
@@ -96,7 +102,10 @@ anvil("Tx.send: one call", (it) => {
       const { prompts, approve } = user("eth_sendTransaction");
       const { sign } = yield* wallet({ approve });
       const before = yield* Eth.getTransactionCount(alice, "pending");
-      const error = yield* Tx.send(token.transfer(bob, 10n)).pipe(Effect.flip, sign);
+      const error = yield* Tx.send({ to: token, data: Token.transfer(bob, 10n) }).pipe(
+        Effect.flip,
+        sign,
+      );
       assert.instanceOf(error, Signer.Rejected);
       assert.deepStrictEqual(prompts, ["eth_sendTransaction"]);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
@@ -105,9 +114,9 @@ anvil("Tx.send: one call", (it) => {
 
   it.effect("fails with the typed error of the call, caught by its tag", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
-      yield* sendNow(alice, token.approve(vaultAt, 1000n));
-      const max = yield* Tx.send(vault.deposit(CAP + 1n, alice)).pipe(
+      const { alice, token, vault } = yield* setup;
+      yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
+      const max = yield* Tx.send({ to: vault, data: Vault.deposit(CAP + 1n, alice) }).pipe(
         Effect.as(undefined),
         Effect.catchTag("TxReverted", (error) =>
           Effect.succeed(
@@ -124,9 +133,12 @@ anvil("Tx.send: one call", (it) => {
       const { bob, token } = yield* setup;
       const { prompts, approve } = user();
       const { made, sign } = yield* wallet({ approve });
-      const receipt = yield* Tx.send(token.transfer(bob, 10n), {
-        capabilities: { paymasterService: { url: "https://paymaster.example", optional: true } },
-      }).pipe(sign);
+      const receipt = yield* Tx.send(
+        { to: token, data: Token.transfer(bob, 10n) },
+        {
+          capabilities: { paymasterService: { url: "https://paymaster.example", optional: true } },
+        },
+      ).pipe(sign);
       assert.strictEqual(receipt.status, "success");
       assert.deepStrictEqual(prompts, ["eth_sendTransaction"]);
       // the wallet was asked what it has, and not for a batch
@@ -142,12 +154,96 @@ anvil("Tx.send: one call", (it) => {
       Effect.gen(function* () {
         const { bob, token } = yield* setup;
         const { sign } = yield* wallet({});
-        const error = yield* Tx.send(token.transfer(bob, 10n), {
-          capabilities: { paymasterService: { url: "https://paymaster.example" } },
-        }).pipe(Effect.flip, sign);
+        const error = yield* Tx.send(
+          { to: token, data: Token.transfer(bob, 10n) },
+          {
+            capabilities: { paymasterService: { url: "https://paymaster.example" } },
+          },
+        ).pipe(Effect.flip, sign);
         assert.instanceOf(error, Tx.Unsupported);
         assert.strictEqual(error.reason, "capability");
       }).pipe(quickly),
+  );
+});
+
+anvil("Tx.send: each shape of call", (it) => {
+  /** The ether an account holds now. */
+  const etherOf = (account: Address.Address) => Call.read(Call.balance(account));
+
+  it.effect("a payable function: the value goes with the call", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const receipt = yield* Tx.send({ to: probe, data: Probe.pay(), value: 5n });
+      assert.strictEqual(receipt.status, "success");
+      const sent = yield* Eth.getTransactionByHash(receipt.transactionHash);
+      assert.deepStrictEqual([sent?.to, sent?.value], [probe, 5n]);
+      assert.strictEqual(yield* etherOf(probe), 5n);
+    }).pipe(Effect.provide(TestSigner.layer()), quickly),
+  );
+
+  it.effect("raw bytes, with ether: sent as they are", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const data = yield* Fn.encode(Probe.pay());
+      const receipt = yield* Tx.send({ to: probe, data, value: 3n });
+      const sent = yield* Eth.getTransactionByHash(receipt.transactionHash);
+      assert.deepStrictEqual([sent?.input, sent?.value], [data, 3n]);
+      assert.strictEqual(yield* etherOf(probe), 3n);
+    }).pipe(Effect.provide(TestSigner.layer()), quickly),
+  );
+
+  it.effect("no address: the bytes are the code of a deployment", () =>
+    Effect.gen(function* () {
+      const receipt = yield* Tx.send({ data: TokenCode.creation });
+      assert.strictEqual(receipt.status, "success");
+      assert.isNull(receipt.to);
+      const token = receipt.contractAddress!;
+      assert.strictEqual(yield* Eth.getCode(token, "latest"), TokenCode.runtime);
+      const me = receipt.from;
+      yield* Tx.send({ to: token, data: Token.mint(me, 7n) });
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(me) }), 7n);
+    }).pipe(Effect.provide(TestSigner.layer()), quickly),
+  );
+
+  it.effect("a list of every shape: one receipt each, in order", () =>
+    Effect.gen(function* () {
+      const { bob, token } = yield* setup;
+      const probe = yield* deploy(ProbeCode);
+      const before = yield* etherOf(bob);
+      const receipts = yield* Tx.send([
+        { to: token, data: Token.transfer(bob, 10n) },
+        { to: probe, data: Probe.pay(), value: 5n },
+        { to: probe, data: yield* Fn.encode(Probe.set(9n)) },
+        { to: bob, value: 1n },
+        { data: ProbeCode.creation },
+      ]);
+      assert.deepStrictEqual(
+        receipts.map((receipt) => receipt.status),
+        ["success", "success", "success", "success", "success"],
+      );
+      assert.isDefined(receipts[4]?.contractAddress);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 10n);
+      assert.strictEqual(yield* etherOf(probe), 5n);
+      assert.strictEqual(yield* Call.read({ to: probe, data: Probe.value() }), 9n);
+      assert.strictEqual(yield* etherOf(bob), before + 1n);
+    }).pipe(Effect.provide(TestSigner.layer()), quickly),
+  );
+
+  it.effect("raw bytes declare no error: the vault's reads as data nothing matches", () =>
+    Effect.gen(function* () {
+      const { alice, token, vault } = yield* setup;
+      yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
+      const deposit = Vault.deposit(CAP + 1n, alice);
+      // the function's data: the vault's own error, typed
+      const typed = yield* Effect.flip(Tx.send({ to: vault, data: deposit }));
+      assert.instanceOf(typed, Tx.Reverted);
+      assert.instanceOf(typed.reason, ExceededMaxDeposit);
+      // the same call as bytes: a plain revert, with the data the vault gave
+      const raw = yield* Effect.flip(Tx.send({ to: vault, data: yield* Fn.encode(deposit) }));
+      assert.instanceOf(raw, Tx.Reverted);
+      assert.instanceOf(raw.reason, Revert.Unknown);
+      assert.strictEqual(raw.reason.selector, ExceededMaxDeposit.selector);
+    }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 });
 
@@ -163,7 +259,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(quickly),
   );
 
@@ -181,7 +277,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
         ["success", "success"],
       );
       assert.isBelow(Number(receipts[0]!.blockNumber), Number(receipts[1]!.blockNumber));
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(quickly),
   );
 
@@ -193,7 +289,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const receipts = yield* Tx.send(calls).pipe(sign);
       assert.deepStrictEqual(prompts, ["eth_sendTransaction", "eth_sendTransaction"]);
       assert.strictEqual(receipts.length, 2);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
       assert.notInclude(
         (yield* made.requests).map((request) => request.method),
         "wallet_sendCalls",
@@ -209,7 +305,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const receipts = yield* Tx.send(calls).pipe(sign);
       assert.deepStrictEqual(prompts, ["upgrade", "eth_sendTransaction", "eth_sendTransaction"]);
       assert.strictEqual(receipts.length, 2);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(quickly),
   );
 
@@ -267,13 +363,13 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
 
   it.effect("a refusal of the second signature is SignerRejected: the first call stays sent", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt, calls } = yield* depositing();
+      const { alice, token, vault, calls } = yield* depositing();
       let asked = 0;
       const { sign } = yield* wallet({ atomic: "unsupported", approve: () => ++asked < 2 });
       const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
       assert.instanceOf(error, Signer.Rejected);
-      assert.strictEqual(yield* token.allowance(alice, vaultAt), 40n);
-      assert.strictEqual(yield* vault.balanceOf(alice), 0n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.allowance(alice, vault) }), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 0n);
     }).pipe(quickly),
   );
 });
@@ -307,7 +403,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
         [nonce, nonce + 1],
       );
       assert.strictEqual(receipts[0]!.blockNumber, receipts[1]!.blockNumber);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
       // their gas was measured in one request, since the second depends on the first
       assert.strictEqual(requests.count("eth_simulateV1"), 1);
       assert.strictEqual(requests.count("eth_estimateGas"), 0);
@@ -325,7 +421,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       );
       assert.strictEqual(receipts.length, 2);
       assert.isBelow(Number(receipts[0]!.blockNumber), Number(receipts[1]!.blockNumber));
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
       assert.strictEqual(requests.count("eth_simulateV1"), 1);
       assert.strictEqual(requests.count("eth_estimateGas"), 2);
     }).pipe(Effect.provide(Alice), quickly),
@@ -345,8 +441,11 @@ anvil("Tx.send: several calls, with a local key", (it) => {
   it.effect("a call that would revert is found before anything is sent, with its place", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
-      const { alice, token, vault, vaultAt } = yield* setup;
-      const calls = [token.approve(vaultAt, 1000n), vault.deposit(CAP + 1n, alice)] as const;
+      const { alice, token, vault } = yield* setup;
+      const calls = [
+        { to: token, data: Token.approve(vault, 1000n) },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
       const error = yield* Tx.send(calls).pipe(Effect.flip, requests.provide);
       assert.instanceOf(error, Tx.Reverted);
       assert.strictEqual(error.call, 1);
@@ -378,8 +477,11 @@ anvil("Tx.send: one signature per call", (it) => {
 
   it.effect("a later call that would revert: its place among the calls, after what was mined", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
-      const calls = [token.approve(vaultAt, 1000n), vault.deposit(CAP + 1n, alice)] as const;
+      const { alice, token, vault } = yield* setup;
+      const calls = [
+        { to: token, data: Token.approve(vault, 1000n) },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
       const error = yield* Tx.send(calls).pipe(Effect.flip, Effect.provide(each(alice)));
       assert.instanceOf(error, Tx.Reverted);
       assert.strictEqual(error.call, 1);
@@ -389,15 +491,21 @@ anvil("Tx.send: one signature per call", (it) => {
         error.receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* token.allowance(alice, vaultAt), 1000n);
+      assert.strictEqual(
+        yield* Call.read({ to: token, data: Token.allowance(alice, vault) }),
+        1000n,
+      );
       assert.include(error.message, "The call at index 1 reverted");
     }).pipe(quickly),
   );
 
   it.effect("waited for step by step, the same call is counted in its step: 0, not 1", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
-      const calls = [token.approve(vaultAt, 1000n), vault.deposit(CAP + 1n, alice)] as const;
+      const { alice, token, vault } = yield* setup;
+      const calls = [
+        { to: token, data: Token.approve(vault, 1000n) },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
       const transaction = { gas: 300_000n };
       const stepByStep = Effect.gen(function* () {
         const [approval, deposit] = yield* Tx.plan(calls, { batch: "never" });
@@ -415,7 +523,7 @@ anvil("Tx.send: one signature per call", (it) => {
 
   it.effect("a failure placed among the calls keeps what else it holds: what a node said", () =>
     Effect.gen(function* () {
-      const { alice, vaultAt, calls } = yield* depositing();
+      const { alice, vault, calls } = yield* depositing();
       const cause = RpcError.fromWire({ code: -32015, message: "out of gas" });
       const reason = Err.decode([], "0x");
       const outOfGas = new Tx.Reverted({ reason, call: 0, receipts: [], cause });
@@ -424,9 +532,7 @@ anvil("Tx.send: one signature per call", (it) => {
       const failing = Effect.updateService(Signer.Sender, (signer) => ({
         ...signer,
         submit: (request) =>
-          request.calls[0]?.to === vaultAt
-            ? Effect.fail(outOfGas as never)
-            : signer.submit(request),
+          request.calls[0]?.to === vault ? Effect.fail(outOfGas as never) : signer.submit(request),
       }));
       const error = yield* Tx.send(calls).pipe(Effect.flip, failing, Effect.provide(each(alice)));
       assert.instanceOf(error, Tx.Reverted);
@@ -446,8 +552,11 @@ anvil("Tx.send: one signature per call", (it) => {
 
   it.effect("a later call that reverts in its block: the same, with its receipt too", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
-      const calls = [token.approve(vaultAt, 1000n), vault.deposit(CAP + 1n, alice)] as const;
+      const { alice, token, vault } = yield* setup;
+      const calls = [
+        { to: token, data: Token.approve(vault, 1000n) },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
       const error = yield* Tx.send(calls, { transaction: { gas: 300_000n } }).pipe(
         Effect.flip,
         Effect.provide(each(alice)),

@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { Erc4626, Ev, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 
 const deposits = (transaction: Hash.Hash) =>
   Effect.map(Eth.getTransactionReceipt(transaction), (receipt) =>
@@ -34,7 +34,7 @@ apart.
 import { Erc4626, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 
-const { Deposit, Transfer } = Erc4626.ev;
+const { Deposit, Transfer } = Erc4626;
 
 const moved = (receipt: Receipt.Receipt) => {
   let total = 0n;
@@ -54,7 +54,7 @@ Give a record. The result has the same keys, each with the logs of its event.
 import { Erc4626, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 
-const { Deposit, Transfer } = Erc4626.ev;
+const { Deposit, Transfer } = Erc4626;
 
 const sorted = (receipt: Receipt.Receipt) => {
   const events = { transfers: Transfer, deposited: Deposit };
@@ -75,7 +75,7 @@ import type { Receipt } from "@ethect/core/rpc";
 
 // a log with two topics after the first is the transfer of a token, one with three of an NFT
 const both = (receipt: Receipt.Receipt) =>
-  Ev.decode({ tokens: Erc20.ev.Transfer, nfts: Erc721.ev.Transfer }, receipt.logs);
+  Ev.decode({ tokens: Erc20.Transfer, nfts: Erc721.Transfer }, receipt.logs);
 ```
 
 In an array, both have the tag `"Transfer"`: tell them apart with `instanceof`, or by a field.

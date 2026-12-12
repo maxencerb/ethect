@@ -42,7 +42,7 @@ describe.skipIf(httpUrl === undefined)("batched reads on a real node", () => {
             if (Result.isFailure(seen)) {
               // a chain without a base fee: the read reverts, in a group as alone
               assert.strictEqual(seen.failure._tag, "RevertUnknown");
-              const alone = yield* Effect.flip(Call.baseFee);
+              const alone = yield* Effect.flip(Call.read(Call.baseFee));
               assert.strictEqual(alone._tag, "RevertUnknown");
               report.notes.add(
                 "no base fee on this chain: Call.baseFee reverts, in a group and alone",

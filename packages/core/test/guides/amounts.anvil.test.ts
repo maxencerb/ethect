@@ -32,17 +32,16 @@ const parse = (text: string, decimals: number) => {
 
 const pay = (token: Address.Address, to: Address.Address, typed: string) =>
   Effect.gen(function* () {
-    const usdc = Erc20.at(token);
     const me = yield* Signer.address;
     // One request: how many decimals the token has, and what you hold.
     const { decimals, balance } = yield* Call.all({
-      decimals: usdc.decimals(),
-      balance: usdc.balanceOf(me),
+      decimals: { to: token, data: Erc20.decimals() },
+      balance: { to: token, data: Erc20.balanceOf(me) },
     });
     const amount = parse(typed, decimals);
     if (amount === undefined) return `"${typed}" is not an amount of this token`;
     if (amount > balance) return `You hold ${show(balance, decimals)} only`;
-    const { blockNumber } = yield* Tx.send(usdc.transfer(to, amount));
+    const { blockNumber } = yield* Tx.send({ to: token, data: Erc20.transfer(to, amount) });
     return `Sent ${show(amount, decimals)} of ${show(balance, decimals)} in block ${blockNumber}`;
   });
 
@@ -104,18 +103,20 @@ anvil("guides/amounts", (it) => {
     Effect.gen(function* () {
       yield* AnvilNode.placeMulticall3();
       const { alice, bob, token } = yield* setup;
-      const address = token.name().to!;
       // the fixture has 18 decimals: one and a half token, less the thousand units of the setup
-      yield* sendNow(alice, Token.at(address).mint(alice, 15n * 10n ** 17n - 1000n));
+      yield* sendNow(alice, { to: token, data: Token.mint(alice, 15n * 10n ** 17n - 1000n) });
       const counting = Counting.make();
-      const text = yield* pay(address, bob, "1.5").pipe(counting.provide);
+      const text = yield* pay(token, bob, "1.5").pipe(counting.provide);
       assert.match(text, /^Sent 1\.5 of 1\.5 in block \d+$/);
-      assert.strictEqual(yield* token.balanceOf(bob), 15n * 10n ** 17n);
+      assert.strictEqual(
+        yield* Call.read({ to: token, data: Token.balanceOf(bob) }),
+        15n * 10n ** 17n,
+      );
       // the two reads are one request
       assert.strictEqual(counting.count("eth_call"), 1);
-      assert.strictEqual(yield* pay(address, bob, "1.5"), "You hold 0 only");
+      assert.strictEqual(yield* pay(token, bob, "1.5"), "You hold 0 only");
       assert.strictEqual(
-        yield* pay(address, bob, "0.0000000000000000001"),
+        yield* pay(token, bob, "0.0000000000000000001"),
         '"0.0000000000000000001" is not an amount of this token',
       );
     }).pipe(Effect.provide(Alice), quickly),

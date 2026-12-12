@@ -1,5 +1,5 @@
 ---
-title: Fn.decodeOutput
+title: Fn.decode
 description: Decodes what a function returned, from the bytes a node answered a call with.
 ---
 
@@ -23,13 +23,14 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // a read written out by hand
 const balance = Effect.gen(function* () {
-  const data = yield* Fn.encodeInput(balanceOf, USER);
-  return yield* Fn.decodeOutput(balanceOf, yield* Eth.call({ to: USDC, data }, "latest"));
+  const data = yield* Fn.encode(balanceOf(USER));
+  return yield* Fn.decode(balanceOf, yield* Eth.call({ to: USDC, data }, "latest"));
 });
 ```
 
 You rarely call it yourself: [`Call.read`](/reference/call/read/) decodes what it reads. It is
-for bytes you got another way: a trace, a simulation, a multicall of your own.
+for bytes you got another way: a trace, a simulation, a multicall of your own, or a raw read,
+`Call.read({ to, data: "0x…" })`, which gives the bytes as they came.
 
 ### Several values
 
@@ -43,7 +44,7 @@ const getReserves = Fn.view()("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 
-const reserves = (data: Hex.Hex) => Fn.decodeOutput(getReserves, data);
+const reserves = (data: Hex.Hex) => Fn.decode(getReserves, data);
 // Effect<{ reserve0: bigint, reserve1: bigint, blockTimestampLast: number }, AbiError>
 ```
 
@@ -60,7 +61,8 @@ What the function returns, as its definition types it: the value of `output`, an
 
 - **Type:** `Fn.Fn<string, any, A, any, any>`
 
-The function, of any mutability.
+The function, of any mutability: the function itself, not its data. What came back is read
+by what the function returns, whatever its arguments were.
 
 ### data
 
@@ -78,6 +80,9 @@ The bytes a node returned for a call of the function.
   `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/errors/abi-error/). Bytes
   after the last value are ignored. See [`Abi.decode`](/reference/abi/decode/#behavior).
 - **It does not read revert data.** That is [`Err.decode`](/reference/err/decode/).
+- **A name that several functions share is not taken.** Each of them may return another
+  thing: give the one under its signature,
+  `Erc721["safeTransferFrom(address,address,uint256)"]`.
 
 ## Errors
 

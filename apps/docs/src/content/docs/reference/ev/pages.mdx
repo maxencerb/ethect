@@ -16,7 +16,7 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const { Transfer } = Erc20.ev;
+const { Transfer } = Erc20;
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
@@ -64,7 +64,7 @@ Save each page with the block after its last one: that is where to start again.
 import { Effect, Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
-const { Transfer } = Erc20.ev;
+const { Transfer } = Erc20;
 type Transfer = Ev.Of<typeof Transfer>; // one transfer, decoded
 
 /** Saves the events of a page and the cursor, together. */
@@ -93,7 +93,7 @@ covers it:
 ```ts {9-12}
 import { Erc20, Ev } from "@ethect/core";
 
-const { Transfer } = Erc20.ev;
+const { Transfer } = Erc20;
 type Transfer = Ev.Of<typeof Transfer>; // one transfer, decoded
 
 type Stored = { readonly events: ReadonlyArray<Transfer>; readonly cursor: bigint };
@@ -117,7 +117,7 @@ blocks behind.
 ```ts {6}
 import { Erc20, Ev, type Address } from "@ethect/core";
 
-const { Transfer } = Erc20.ev;
+const { Transfer } = Erc20;
 
 const settled = (token: Address.Address, cursor: bigint) =>
   Ev.pages(Transfer, { address: token, fromBlock: cursor, confirmations: 64 });
@@ -132,7 +132,7 @@ waits for it.
 import { Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
-const { Transfer } = Erc20.ev;
+const { Transfer } = Erc20;
 
 const backfill = (token: Address.Address) =>
   Ev.pages(Transfer, { address: token, fromBlock: 19_000_000n, toBlock: 19_999_999n }).pipe(

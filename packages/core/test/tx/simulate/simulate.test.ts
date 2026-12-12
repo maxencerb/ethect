@@ -50,8 +50,11 @@ const node = (answers: Answers) => {
   };
 };
 
-const probe = Probe.at(made(1));
-const calls = [probe.set(7n), probe.value()] as const;
+const probe = made(1);
+const calls = [
+  { to: probe, data: Probe.set(7n) },
+  { to: probe, data: Probe.value() },
+] as const;
 
 const refusal = (code: number, message: string) => RpcError.fromWire({ code, message });
 const noSuchMethod = refusal(-32601, "the method does not exist");
@@ -128,7 +131,13 @@ describe("Tx.simulate: what a node answers", () => {
               block(simulated({ returnData: `0x${word(0n)}` }), simulated(shape)),
           });
           const failure = yield* Effect.flip(
-            Tx.simulate([probe.set(7n), probe.fail()], { method: "simulateV1" }),
+            Tx.simulate(
+              [
+                { to: probe, data: Probe.set(7n) },
+                { to: probe, data: Probe.fail() },
+              ],
+              { method: "simulateV1" },
+            ),
           ).pipe(provide);
           assert.instanceOf(failure, Tx.Reverted, where);
           assert.strictEqual(failure.call, 1, where);
@@ -281,12 +290,16 @@ describe("Tx.simulate: what a node answers", () => {
       ]);
       // one call that reverts with no data, from a node that gives none
       const silent = node({ eth_call: () => refusal(3, "execution reverted") });
-      const failure = yield* Effect.flip(Tx.simulate(probe.value())).pipe(silent.provide);
+      const failure = yield* Effect.flip(Tx.simulate({ to: probe, data: Probe.value() })).pipe(
+        silent.provide,
+      );
       assert.instanceOf(failure, Tx.Reverted);
       assert.instanceOf(failure.reason, Revert.Unknown);
       // and a failure of one call that is no revert is the node's
       const down = node({ eth_call: () => refusal(-32000, "header not found") });
-      const passed = yield* Effect.flip(Tx.simulate(probe.value())).pipe(down.provide);
+      const passed = yield* Effect.flip(Tx.simulate({ to: probe, data: Probe.value() })).pipe(
+        down.provide,
+      );
       assert.strictEqual(passed._tag, "RpcError");
     }),
   );

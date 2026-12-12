@@ -86,7 +86,10 @@ anvil("AnvilNode.placeMulticall3", (it) => {
   /** Two reads issued together, with what they sent. */
   const together = (token: Address.Address, holder: Address.Address) => {
     const counting = Counting.make();
-    const reads = Call.all([Token.at(token).balanceOf(holder), Token.at(token).totalSupply()]);
+    const reads = Call.all([
+      { to: token, data: Token.balanceOf(holder) },
+      { to: token, data: Token.totalSupply() },
+    ]);
     return Effect.map(reads.pipe(counting.provide), (values) => ({ values, counting }));
   };
 

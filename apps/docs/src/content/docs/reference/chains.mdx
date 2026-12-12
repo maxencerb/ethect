@@ -20,7 +20,7 @@ const Public = Transport.layer(base);
 // Base, at your node
 const Mine = Transport.layer(base.pipe(Transport.http("https://base.example")));
 
-const block = await Call.blockNumber.pipe(
+const block = await Call.read(Call.blockNumber).pipe(
   Effect.provide(Mine),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,

@@ -7,7 +7,7 @@ Gives the custom errors that a set of calls declares, each once.
 
 ## Usage
 
-```ts {26,28}
+```ts {27-30,32}
 import { Abi, Err, Fn, type Address, type Hex, type _ } from "@ethect/core";
 
 class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
@@ -34,7 +34,10 @@ declare const vault: Address.Address;
 declare const me: Address.Address;
 
 const reasonOf = (data: Hex.Hex) => {
-  const calls = [approve.at(usdc)(vault, 100n), deposit.at(vault)(100n, me)];
+  const calls = [
+    { to: usdc, data: approve(vault, 100n) },
+    { to: vault, data: deposit(100n, me) },
+  ];
   // [InsufficientAllowance, ExceededMaxDeposit]
   const errors = Err.of(calls);
   // InsufficientAllowance | ExceededMaxDeposit | Revert.Revert
@@ -73,7 +76,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 declare const vault: Address.Address;
 declare const me: Address.Address;
 // Tx.RevertedSchema<ExceededMaxDeposit>: its reason reads back as an ExceededMaxDeposit
-const DepositReverted = Tx.Reverted.schema(Err.of([deposit.at(vault)(100n, me)]));
+const DepositReverted = Tx.Reverted.schema(Err.of([{ to: vault, data: deposit(100n, me) }]));
 ```
 
 ## Parameters
@@ -82,15 +85,15 @@ const DepositReverted = Tx.Reverted.schema(Err.of([deposit.at(vault)(100n, me)])
 
 - **Type:** `ReadonlyArray<Call.Call<any, any>>`
 
-The calls. They may be of different functions, with different errors.
+The calls, each `{ to, data }`. They may be of different functions, with different errors.
 
 ## Behavior
 
 - **An error is given once**, however many of the calls declare it.
-- **A call reached through a [`Contract`](/reference/contract/) declares the errors of the
+- **The data of a function of a [`Contract`](/reference/contract/) declares the errors of the
   contract** beside those of its function.
 - **A raw call declares none.** Neither does a function defined without `errors`.
-- **Nothing is encoded or sent.** It reads the definitions of the calls.
+- **Nothing is encoded or sent.** It reads the functions of the calls' data.
 - **`E` comes from the type of the calls.** Calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`
   give the same classes, and `E` is `unknown`. A function that takes any calls keeps their type
   with a `const` type parameter: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).

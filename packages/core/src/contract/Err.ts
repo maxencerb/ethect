@@ -2,17 +2,18 @@
  * Custom errors: each one a tagged error class, decoded from revert data and
  * caught by its tag. Each class is its own Schema.
  */
-import { type Cause, Schema } from "effect";
+import { type Cause, Predicate, Schema } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import type { Call } from "../call/Call.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import * as Internal from "./internal/error.ts";
+import { errorsOf } from "./internal/call.ts";
 import { fieldsOf } from "./internal/fields.ts";
-import { TypeId as FnTypeId } from "./internal/function.ts";
 import { selectorOf, signatureOf } from "./internal/signature.ts";
 import { written as text } from "./internal/text.ts";
 import { written } from "./internal/written.ts";
+import type * as Fn from "./Fn.ts";
 import type * as Revert from "./Revert.ts";
 
 /** Any custom error. */
@@ -109,6 +110,7 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
 
 /**
  * The errors a set of calls declares: those of their functions, each once.
+ * Raw calls declare none.
  *
  * The calls are taken as they are, so that calls of different functions give
  * the errors of them all: as one type argument, the errors of the first call
@@ -120,8 +122,22 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
  */
 export const of = <const C extends ReadonlyArray<Call<any, any>>>(
   calls: C,
-): ReadonlyArray<Declared<C extends ReadonlyArray<Call<any, infer E>> ? E : never>> =>
-  [...new Set(calls.flatMap((call) => call.fn?.[FnTypeId].errors ?? []))] as never;
+): ReadonlyArray<
+  Declared<
+    C[number] extends infer U
+      ? U extends { readonly data: Fn.Data<any, infer E, any> }
+        ? E
+        : never
+      : never
+  >
+> => [...new Set(calls.flatMap(errorsOf))] as never;
+
+/**
+ * Whether a definition is an error class `Err.make` built: what tells it from a function or an
+ * event in a contract read from an ABI that is not `as const`.
+ */
+export const is = (definition: unknown): definition is Any =>
+  Predicate.hasProperty(definition, Internal.TypeId);
 
 /** Revert data as one of these errors, or as a plain revert. It never fails. */
 export const decode = <const Errors extends ReadonlyArray<new (value: any) => unknown>>(

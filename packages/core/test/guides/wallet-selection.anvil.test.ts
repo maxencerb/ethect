@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Stream } from "effect";
-import { Call, Connection, Signer, Tx, Wallets } from "../../src/index.ts";
+import { Connection, Signer, Tx, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { MockProvider, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -196,7 +196,7 @@ anvil("guide: let the user pick a wallet", (it) => {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const { click } = yield* ethect(Wallets.of([wallet.wallet]));
-      const pay = Tx.send(Call.make({ to: bob, value: 1n }));
+      const pay = Tx.send({ to: bob, value: 1n });
 
       // Before any click: nothing can sign, and it says so as a value.
       const early = (yield* click(pay)).pipe(failure);

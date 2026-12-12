@@ -50,10 +50,10 @@ fees: only the fields you set are sent.
 
 ```ts {5-7}
 import { Effect } from "effect";
-import { type Address, Call, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
-  Tx.send(Call.make({ to, value }), {
+  Tx.send({ to, value }, {
     transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
   }).pipe(
     // the user said no: nothing was sent

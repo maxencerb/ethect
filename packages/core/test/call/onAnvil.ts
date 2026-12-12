@@ -28,13 +28,13 @@ export const send = (call: Call.Call<unknown, unknown>) =>
 export const funded = Effect.gen(function* () {
   const address = yield* deploy(CompiledToken);
   for (const [index, holder] of holders.slice(0, 5).entries()) {
-    yield* send(Token.at(address).mint(holder, BigInt(index + 1)));
+    yield* send({ to: address, data: Token.mint(holder, BigInt(index + 1)) });
   }
   return address;
 });
 
 /** The balance of every holder, each read issued on its own. */
 export const balances = (token: Address.Address) =>
-  Effect.forEach(holders, (holder) => Token.at(token).balanceOf(holder), {
+  Effect.forEach(holders, (holder) => Call.read({ to: token, data: Token.balanceOf(holder) }), {
     concurrency: "unbounded",
   });

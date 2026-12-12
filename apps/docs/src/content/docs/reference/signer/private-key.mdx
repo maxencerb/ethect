@@ -13,7 +13,7 @@ written anywhere.
 ```ts title="script.ts" {10-11,18-19}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // The key is read from the environment as a secret, and given as it is.
@@ -29,7 +29,7 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
   // Signed with the key, sent, and waited for: the receipt of the transfer.
-  return yield* Tx.send(Call.make({ to: TO, value: 10n ** 15n }));
+  return yield* Tx.send({ to: TO, value: 10n ** 15n });
 });
 
 const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);

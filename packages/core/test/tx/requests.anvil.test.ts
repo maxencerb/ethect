@@ -3,6 +3,7 @@ import { Effect, Fiber } from "effect";
 import { Block, type Hash, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
+import { Token, Vault } from "../contract/definitions.ts";
 import { anvil, everyPushTransport } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
@@ -35,11 +36,12 @@ const pendingTransfer = Effect.gen(function* () {
 
 /** A deposit over the cap, mined: its gas is set, so nothing is estimated and it is sent. */
 const overTheCap = Effect.gen(function* () {
-  const { alice, token, vault, vaultAt } = yield* setup;
-  yield* sendNow(alice, token.approve(vaultAt, 1000n));
-  const pending = yield* Tx.submit(vault.deposit(CAP + 1n, alice), {
-    transaction: { gas: 200_000n },
-  });
+  const { alice, token, vault } = yield* setup;
+  yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
+  const pending = yield* Tx.submit(
+    { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+    { transaction: { gas: 200_000n } },
+  );
   const hash = (pending as Tx.Transactions).hashes[0]!;
   // anvil answers `eth_sendTransaction` before it mines: a wait that is counted has to find
   // the transaction in its block, whatever the pace of the machine

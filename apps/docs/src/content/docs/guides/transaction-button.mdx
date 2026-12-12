@@ -13,12 +13,13 @@ unchanged: the runtime of the app, `run` and `useConnection`.
 <Files>
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useMemo } from "react";
-import { Abi, type Address, Erc20, Erc4626 } from "@ethect/core";
+import { Abi, type Address, Contract, Erc20, Erc4626 } from "@ethect/core";
 import { useConnection } from "./ethect";
 import { label, useFlow } from "./flow";
 
 // The standard, and the error this vault reverts with.
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -30,7 +31,10 @@ export function DepositButton({ usdc, vault, amount }: Props) {
   // Calls are plain data: building them sends nothing. The same array until an input changes.
   const calls = useMemo(() => {
     if (!account) return [];
-    return [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
+    return [
+      { to: usdc, data: Erc20.approve(vault, amount) },
+      { to: vault, data: Vault.deposit(amount, account) },
+    ];
   }, [usdc, vault, amount, account]);
   const flow = useFlow(calls, account);
 
@@ -66,9 +70,11 @@ export interface Row {
   readonly error?: { readonly _tag: string; readonly message: string };
 }
 
-// "approve + deposit": the calls name themselves.
+// "approve + deposit": the calls name themselves. A raw call has no function: "transfer".
 export const label = ({ step }: Row) =>
-  step.calls.map((call) => call.fn?.name ?? "transfer").join(" + ");
+  step.calls
+    .map(({ data }) => (typeof data === "object" ? data.fn.name : "transfer"))
+    .join(" + ");
 
 // One click: one signature, then its block. `update` is the `setState` of that row.
 const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
@@ -213,8 +219,8 @@ const Deposit = Schema.Struct({
 type Deposit = typeof Deposit.Type;
 
 const calls = ({ usdc, vault, amount, from }: Deposit) => [
-  Erc20.at(usdc).approve(vault, amount),
-  Erc4626.at(vault).deposit(amount, from),
+  { to: usdc, data: Erc20.approve(vault, amount) },
+  { to: vault, data: Erc4626.deposit(amount, from) },
 ];
 
 // Where the rows are shown: one per signature.

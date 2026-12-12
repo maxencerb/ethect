@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Address, Call, Signer, Transport, Tx } from "../../src/index.ts";
+import { Address, Signer, Transport, Tx } from "../../src/index.ts";
 
 /** What this test never calls: reaching it is a defect. */
 const unused = (name: string): Effect.Effect<never> =>
@@ -71,7 +71,7 @@ describe("Signer", () => {
   it.effect("what sends has accounts of its own: a smart account, signed for by its owner", () =>
     Effect.gen(function* () {
       // a transaction is sent from the first account of the sender
-      const [step] = yield* Tx.plan(Call.make({ to: bob, value: 1n })).pipe(onMainnet);
+      const [step] = yield* Tx.plan({ to: bob, value: 1n }).pipe(onMainnet);
       assert.strictEqual(step?.from, smart);
       // a message is signed by the first account of the signer
       assert.strictEqual(yield* Signer.address, alice);

@@ -32,6 +32,7 @@ const transfers = (receipt: Receipt.Receipt) =>
 | [`Ev.logs(events, filter?)`](/reference/ev/logs/) | function | Past events, in one array. |
 | [`Ev.watch(events, options?)`](/reference/ev/watch/) | function | Events as they happen, as a `Stream`. With `fromBlock`, the past ones first. |
 | [`Ev.pages(events, options?)`](/reference/ev/pages/) | function | Past then live, one range of blocks at a time. Each page says where it ends. |
+| [`Ev.is(definition)`](/reference/ev/is/) | function | Whether a definition is an event class, and not a function or an error: what tells them apart in a record read from an ABI that is not `as const`. |
 | [`Ev.Source`](/reference/ev/source/#source) | reference | How logs arrive. The default picks from what the transport can do. |
 | [`Ev.subscription`](/reference/ev/source/#subscription) | source | `eth_subscribe`: pushed by the node. |
 | [`Ev.filter`](/reference/ev/source/#filter) | source | `eth_newFilter`, then `eth_getFilterChanges` at every interval. |

@@ -5,8 +5,10 @@ import {
   Abi,
   type AbiError,
   Address,
-  type Call,
-  type Ev,
+  Call,
+  type Contract,
+  Err,
+  Ev,
   Fn,
   type Hash,
   type Hex,
@@ -35,72 +37,94 @@ const Vault = Abi.parse([
   "constructor(address owner)",
   "receive() external payable",
 ]);
-const vault = Vault.at(TOKEN);
 
 type Order = {
   readonly maker: Address.Address;
   readonly amounts: readonly [bigint, bigint];
   readonly legs: ReadonlyArray<{ readonly kind: number; readonly data: Hex.Hex }>;
 };
-type VaultError =
-  | InstanceType<typeof Vault.err.InsufficientBalance>
-  | InstanceType<typeof Vault.err.Bare>;
+type VaultError = InstanceType<typeof Vault.InsufficientBalance> | InstanceType<typeof Vault.Bare>;
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+
+/** A function of a contract that is only known when the program runs. */
+type LooseFn = Fn.Fn<
+  string,
+  ReadonlyArray<unknown>,
+  unknown,
+  { readonly _tag: string },
+  Fn.Mutability
+>;
 
 // The assertions are checked by `vp check`: what runs here builds values and reads no node.
 describe("the types of Abi.parse", () => {
   it("a function takes its arguments by position, without names", () => {
-    expectTypeOf(vault.balanceOf).parameters.toEqualTypeOf<[Address.Address]>();
-    expectTypeOf(vault.transfer).parameters.toEqualTypeOf<[Address.Address, bigint]>();
-    expectTypeOf(vault.version).parameters.toEqualTypeOf<[]>();
-    expectTypeOf(Vault.fn.transfer.name).toEqualTypeOf<"transfer">();
+    expectTypeOf(Vault.balanceOf).parameters.toEqualTypeOf<[Address.Address]>();
+    expectTypeOf(Vault.transfer).parameters.toEqualTypeOf<[Address.Address, bigint]>();
+    expectTypeOf(Vault.version).parameters.toEqualTypeOf<[]>();
+    expectTypeOf(Vault.transfer.name).toEqualTypeOf<"transfer">();
     // @ts-expect-error an amount is not an address
-    void (() => vault.balanceOf(1n));
+    void (() => Vault.balanceOf(1n));
     // @ts-expect-error both arguments are needed
-    void (() => vault.transfer(user));
+    void (() => Vault.transfer(user));
   });
 
-  it("a function is a view or a write by the word that says so, and only a payable one takes a value", () => {
-    expectTypeOf(Vault.fn.balanceOf.mutability).toEqualTypeOf<"view">();
-    expectTypeOf(Vault.fn.version.mutability).toEqualTypeOf<"pure">();
-    expectTypeOf(Vault.fn.transfer.mutability).toEqualTypeOf<"nonpayable">();
-    expectTypeOf(Vault.fn.deposit.mutability).toEqualTypeOf<"payable">();
-    expectTypeOf(vault.balanceOf(user)).toEqualTypeOf<Call.View<bigint, VaultError>>();
-    expectTypeOf(vault.balanceOf(user)).toExtend<
+  it("a function gives its data, a view or a write by the word that says so, and only a payable one's call carries a value", () => {
+    expectTypeOf(Vault.balanceOf.mutability).toEqualTypeOf<"view">();
+    expectTypeOf(Vault.version.mutability).toEqualTypeOf<"pure">();
+    expectTypeOf(Vault.transfer.mutability).toEqualTypeOf<"nonpayable">();
+    expectTypeOf(Vault.deposit.mutability).toEqualTypeOf<"payable">();
+    // called, a function gives its data: nothing is read, nothing is sent
+    expectTypeOf(Vault.balanceOf(user)).toEqualTypeOf<Fn.Data<bigint, VaultError, "view">>();
+    expectTypeOf(Vault.balanceOf(user)).not.toExtend<Effect.Effect<any, any, any>>();
+    expectTypeOf(Vault.version()).toEqualTypeOf<Fn.Data<string, VaultError, "pure">>();
+    expectTypeOf(Vault.transfer(user, 1n)).toEqualTypeOf<
+      Fn.Data<boolean, VaultError, "nonpayable">
+    >();
+    // the data of a view is read at an address, and that of any function is sent
+    expectTypeOf(Call.read({ to: TOKEN, data: Vault.balanceOf(user) })).toEqualTypeOf<
       Effect.Effect<bigint, VaultError | ReadError, Transport.Transport>
     >();
-    expectTypeOf(vault.version()).toEqualTypeOf<Call.View<string, VaultError>>();
-    expectTypeOf(vault.transfer(user, 1n)).toEqualTypeOf<Call.Call<boolean, VaultError>>();
-    expectTypeOf(vault.transfer(user, 1n)).not.toExtend<Effect.Effect<any, any, any>>();
-    expectTypeOf(vault.deposit).parameters.toEqualTypeOf<[options?: Fn.Payment]>();
-    expectTypeOf(vault.deposit({ value: 1n })).toEqualTypeOf<Call.Call<void, VaultError>>();
-    // @ts-expect-error a function that is not payable takes no value
-    void (() => vault.transfer(user, 1n, { value: 1n }));
+    expectTypeOf({ to: TOKEN, data: Vault.transfer(user, 1n) }).toExtend<
+      Call.Call<boolean, VaultError>
+    >();
+    // @ts-expect-error a write is not read
+    void (() => Call.read({ to: TOKEN, data: Vault.transfer(user, 1n) }));
+    // the value is the call's: no function takes it among its arguments
+    expectTypeOf(Vault.deposit).parameters.toEqualTypeOf<[]>();
+    expectTypeOf({ to: TOKEN, data: Vault.deposit(), value: 1n }).toExtend<
+      Call.Call<void, VaultError>
+    >();
+    expectTypeOf({ to: TOKEN, data: Vault.transfer(user, 1n), value: 1n }).not.toExtend<
+      Call.Call<boolean, VaultError>
+    >();
+    // @ts-expect-error a payable function takes no value: its call carries it
+    void (() => Vault.deposit({ value: 1n }));
   });
 
   it("returns one value, several with names as an object, and a tuple when one has none", () => {
-    expectTypeOf<Effect.Success<ReturnType<typeof vault.reserves>>>().toEqualTypeOf<{
+    const reserves = Call.read({ to: TOKEN, data: Vault.reserves() });
+    expectTypeOf<Effect.Success<typeof reserves>>().toEqualTypeOf<{
       readonly reserve0: bigint;
       readonly reserve1: bigint;
       readonly at: number;
     }>();
-    expectTypeOf<Effect.Success<ReturnType<typeof vault.pair>>>().toEqualTypeOf<
-      readonly [bigint, boolean]
+    expectTypeOf(Fn.decode(Vault.pair, data)).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, boolean], AbiError.AbiError>
     >();
   });
 
   it("a struct is an object of its members, an array of a fixed length a tuple, and parentheses a tuple", () => {
-    expectTypeOf(vault.fill).parameters.toEqualTypeOf<
-      [Order, ReadonlyArray<readonly [bigint, boolean]>, options?: Fn.Payment]
+    expectTypeOf(Vault.fill).parameters.toEqualTypeOf<
+      [Order, ReadonlyArray<readonly [bigint, boolean]>]
     >();
-    expectTypeOf(vault.fill).returns.toEqualTypeOf<Call.Call<Order, VaultError>>();
+    expectTypeOf(Vault.fill).returns.toEqualTypeOf<Fn.Data<Order, VaultError, "payable">>();
   });
 
   it("each elementary type is the type `Abi` gives it", () => {
-    const { fn } = Abi.parse([
+    const { take } = Abi.parse([
       "function take(address a, bool b, string c, bytes d, bytes4 e, bytes32 f, uint8 g, uint48 h, uint56 i, uint256 j, int24 k, int256 l, uint m, int n, address payable o)",
     ]);
-    expectTypeOf(fn.take.at(TOKEN)).parameters.toEqualTypeOf<
+    expectTypeOf(take).parameters.toEqualTypeOf<
       [
         Address.Address,
         boolean,
@@ -122,10 +146,10 @@ describe("the types of Abi.parse", () => {
   });
 
   it("an array of 32 items or fewer is a tuple, and a longer one a list", () => {
-    const { fn } = Abi.parse([
+    const { lists } = Abi.parse([
       "function lists(uint8[] any, uint8[1] one, uint8[32] many, uint8[33] more, uint8[2][] pairs, uint8[][2] two)",
     ]);
-    type Lists = Parameters<ReturnType<typeof fn.lists.at>>;
+    type Lists = Parameters<typeof lists>;
     expectTypeOf<Lists[0]>().toEqualTypeOf<ReadonlyArray<number>>();
     expectTypeOf<Lists[1]>().toEqualTypeOf<readonly [number]>();
     expectTypeOf<Lists[2]["length"]>().toEqualTypeOf<32>();
@@ -137,7 +161,7 @@ describe("the types of Abi.parse", () => {
   });
 
   it("structs and tuples nest five levels deep", () => {
-    const { fn } = Abi.parse([
+    const { deep } = Abi.parse([
       "struct A { B[] b; }",
       "struct B { C c; }",
       "struct C { D[2] d; }",
@@ -146,61 +170,67 @@ describe("the types of Abi.parse", () => {
       "function deep(A a) view returns (((((uint8 leaf) four) three) two) one)",
     ]);
     type D = { readonly e: { readonly pair: readonly [bigint, boolean] } };
-    expectTypeOf(fn.deep.at(TOKEN)).parameters.toEqualTypeOf<
+    expectTypeOf(deep).parameters.toEqualTypeOf<
       [{ readonly b: ReadonlyArray<{ readonly c: { readonly d: readonly [D, D] } }> }]
     >();
-    expectTypeOf<Effect.Success<ReturnType<ReturnType<typeof fn.deep.at>>>>().toEqualTypeOf<{
-      readonly two: { readonly three: { readonly four: { readonly leaf: number } } };
-    }>();
+    expectTypeOf(deep).returns.toEqualTypeOf<
+      Fn.Data<
+        { readonly two: { readonly three: { readonly four: { readonly leaf: number } } } },
+        never,
+        "view"
+      >
+    >();
   });
 
   it("an event is a class of its fields: an indexed one can be filtered on, as its hash where it is one", () => {
-    const transfer = new Vault.ev.Transfer({ from: user, to: user, value: 1n, log: {} as Ev.Log });
+    const transfer = new Vault.Transfer({ from: user, to: user, value: 1n, log: {} as Ev.Log });
     expectTypeOf(transfer._tag).toEqualTypeOf<"Transfer">();
     expectTypeOf(transfer.value).toEqualTypeOf<bigint>();
     expectTypeOf(transfer.log).toEqualTypeOf<Ev.Log>();
-    expectTypeOf(Vault.ev.Transfer.indexed).toEqualTypeOf<{
+    expectTypeOf(Vault.Transfer.indexed).toEqualTypeOf<{
       readonly from: Address.Address;
       readonly to: Address.Address;
     }>();
     // what it is known by, as on an event defined by hand
-    expectTypeOf(Vault.ev.Transfer.signature).toEqualTypeOf<string>();
-    expectTypeOf(Vault.ev.Transfer.topic).toEqualTypeOf<Hash.Hash>();
+    expectTypeOf(Vault.Transfer.signature).toEqualTypeOf<string>();
+    expectTypeOf(Vault.Transfer.topic).toEqualTypeOf<Hash.Hash>();
     // a text and a struct are stored as their hash, and a field without a name is named by its place
-    expectTypeOf(Vault.ev.Named.indexed).toEqualTypeOf<{
+    expectTypeOf(Vault.Named.indexed).toEqualTypeOf<{
       readonly id: bigint;
       readonly name: Hex.Hex;
       readonly order: Hex.Hex;
     }>();
-    type Named = InstanceType<typeof Vault.ev.Named>;
+    type Named = InstanceType<typeof Vault.Named>;
     expectTypeOf<Named["arg3"]>().toEqualTypeOf<Hex.Hex>();
     expectTypeOf<Named["label"]>().toEqualTypeOf<string>();
-    expectTypeOf<keyof typeof Vault.ev>().toEqualTypeOf<"Transfer" | "Named">();
+    expectTypeOf<keyof Contract.Events<typeof Vault>>().toEqualTypeOf<"Transfer" | "Named">();
   });
 
   it("an error is a class of its fields, and a failure of every function", () => {
-    const error = new Vault.err.InsufficientBalance({ available: 1n, required: 2n });
+    const error = new Vault.InsufficientBalance({ available: 1n, required: 2n });
     expectTypeOf(error._tag).toEqualTypeOf<"InsufficientBalance">();
     expectTypeOf(error.required).toEqualTypeOf<bigint>();
     expectTypeOf(error).toExtend<Cause.YieldableError>();
-    expectTypeOf(Vault.err.InsufficientBalance.selector).toEqualTypeOf<Hex.Hex>();
-    type Bare = InstanceType<typeof Vault.err.Bare>;
+    expectTypeOf(Vault.InsufficientBalance.selector).toEqualTypeOf<Hex.Hex>();
+    type Bare = InstanceType<typeof Vault.Bare>;
     expectTypeOf<Bare["arg0"]>().toEqualTypeOf<Address.Address>();
     expectTypeOf<Bare["arg1"]>().toEqualTypeOf<number>();
-    expectTypeOf<Effect.Error<ReturnType<typeof vault.balanceOf>>>().toEqualTypeOf<
-      VaultError | ReadError
+    const read = Call.read({ to: TOKEN, data: Vault.balanceOf(user) });
+    expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<VaultError | ReadError>();
+    expectTypeOf<keyof Contract.Errors<typeof Vault>>().toEqualTypeOf<
+      "InsufficientBalance" | "Bare"
     >();
     // @ts-expect-error a field is missing
-    void (() => new Vault.err.InsufficientBalance({ available: 1n }));
+    void (() => new Vault.InsufficientBalance({ available: 1n }));
   });
 
   it("spaces between words do not count, nor do lines", () => {
-    const { fn, ev } = Abi.parse([
+    const { fill, Filled } = Abi.parse([
       "  function fill( Order   order ,uint256[2] sizes )   external   view\n  returns( bool ok ,\tuint8 )  ",
       " struct Order{address maker;uint256 amount ; } ",
       "event  Filled ( address   indexed maker ,string  indexed note )",
     ]);
-    expectTypeOf(fn.fill).toEqualTypeOf<
+    expectTypeOf(fill).toEqualTypeOf<
       Fn.Fn<
         "fill",
         [{ readonly maker: Address.Address; readonly amount: bigint }, readonly [bigint, bigint]],
@@ -209,17 +239,26 @@ describe("the types of Abi.parse", () => {
         "view"
       >
     >();
-    expectTypeOf(ev.Filled.indexed).toEqualTypeOf<{
+    expectTypeOf(Filled.indexed).toEqualTypeOf<{
       readonly maker: Address.Address;
       readonly note: Hex.Hex;
     }>();
   });
 
-  it("a constructor, fallback, receive and a struct declare no definition", () => {
-    expectTypeOf<keyof typeof Vault.fn>().toEqualTypeOf<
-      "balanceOf" | "version" | "transfer" | "deposit" | "reserves" | "pair" | "fill"
+  it("a contract is one record of its functions, events and errors: a constructor, fallback, receive and a struct declare nothing", () => {
+    expectTypeOf<keyof typeof Vault>().toEqualTypeOf<
+      | "balanceOf"
+      | "version"
+      | "transfer"
+      | "deposit"
+      | "reserves"
+      | "pair"
+      | "fill"
+      | "Transfer"
+      | "Named"
+      | "InsufficientBalance"
+      | "Bare"
     >();
-    expectTypeOf<keyof typeof Vault.err>().toEqualTypeOf<"InsufficientBalance" | "Bare">();
   });
 
   it("an overloaded name takes each of its argument lists, and each function is under its signature", () => {
@@ -230,22 +269,23 @@ describe("the types of Abi.parse", () => {
       "function get(address owner) view returns (address)",
       "function ownerOf(uint256 tokenId) view returns (address)",
     ]);
-    const nft = Nft.at(TOKEN);
-    expectTypeOf(nft.safeTransferFrom).parameters.toEqualTypeOf<
+    expectTypeOf(Nft.safeTransferFrom).parameters.toEqualTypeOf<
       | [Address.Address, Address.Address, bigint]
       | [Address.Address, Address.Address, bigint, Hex.Hex]
     >();
-    expectTypeOf(nft.safeTransferFrom(user, user, 1n)).toEqualTypeOf<Call.Call<void, never>>();
-    expectTypeOf(nft.safeTransferFrom(user, user, 1n, data)).toEqualTypeOf<
-      Call.Call<void, never>
+    expectTypeOf(Nft.safeTransferFrom(user, user, 1n)).toEqualTypeOf<
+      Fn.Data<void, never, "nonpayable">
     >();
-    expectTypeOf(nft["safeTransferFrom(address,address,uint256)"]).parameters.toEqualTypeOf<
+    expectTypeOf(Nft.safeTransferFrom(user, user, 1n, data)).toEqualTypeOf<
+      Fn.Data<void, never, "nonpayable">
+    >();
+    expectTypeOf(Nft["safeTransferFrom(address,address,uint256)"]).parameters.toEqualTypeOf<
       [Address.Address, Address.Address, bigint]
     >();
     expectTypeOf(
-      Nft.fn["safeTransferFrom(address,address,uint256,bytes)"].name,
+      Nft["safeTransferFrom(address,address,uint256,bytes)"].name,
     ).toEqualTypeOf<"safeTransferFrom">();
-    expectTypeOf<keyof typeof Nft.fn>().toEqualTypeOf<
+    expectTypeOf<keyof typeof Nft>().toEqualTypeOf<
       | "safeTransferFrom"
       | "safeTransferFrom(address,address,uint256)"
       | "safeTransferFrom(address,address,uint256,bytes)"
@@ -255,32 +295,40 @@ describe("the types of Abi.parse", () => {
       | "ownerOf"
     >();
     // the name gives what one of its functions gives, and each of them what it gives
-    expectTypeOf(nft.get(1n)).toEqualTypeOf<
-      Call.View<bigint, never> | Call.View<Address.Address, never>
+    expectTypeOf(Nft.get(1n)).toEqualTypeOf<
+      Fn.Data<bigint, never, "view"> | Fn.Data<Address.Address, never, "view">
     >();
-    expectTypeOf(nft["get(uint256)"](1n)).toEqualTypeOf<Call.View<bigint, never>>();
-    expectTypeOf(Nft.fn.get.signature).toEqualTypeOf<undefined>();
+    expectTypeOf(Nft["get(uint256)"](1n)).toEqualTypeOf<Fn.Data<bigint, never, "view">>();
+    expectTypeOf(Nft.get.signature).toEqualTypeOf<undefined>();
     // @ts-expect-error no function of that name takes two arguments
-    void (() => nft.safeTransferFrom(user, user));
+    void (() => Nft.safeTransferFrom(user, user));
     // @ts-expect-error a name that one function has is not there under its signature
-    void (() => Nft.fn["ownerOf(uint256)"]);
+    void (() => Nft["ownerOf(uint256)"]);
   });
 
-  it("signatures that are only known when the program runs give loose functions", () => {
+  it("signatures that are only known when the program runs give a loose contract: Fn.is, Ev.is and Err.is tell its definitions apart", () => {
     const signatures: Array<string> = ["function anything()"];
     const loose = Abi.parse(signatures);
-    const fn = loose.fn["anything"]!;
-    expectTypeOf(fn.name).toEqualTypeOf<string>();
-    expectTypeOf(fn.at(TOKEN)).toBeCallableWith(1n, "anything", { value: 1n });
-    expectTypeOf(fn.at(TOKEN)).returns.toEqualTypeOf<
-      Call.View<unknown, { readonly _tag: string }> | Call.Call<unknown, { readonly _tag: string }>
-    >();
-    // a name that several functions share has no signature: that tells it from a function
-    if (fn.signature !== undefined) {
-      expectTypeOf(fn.selector).toEqualTypeOf<Hex.Hex>();
-      expectTypeOf(fn.mutability).toEqualTypeOf<Fn.Mutability>();
+    type Loose = LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any;
+    expectTypeOf(loose).toEqualTypeOf<Readonly<Record<string, Loose>>>();
+    const one = loose["anything"];
+    if (Fn.is(one)) {
+      expectTypeOf(one).toEqualTypeOf<LooseFn>();
+      expectTypeOf(one.name).toEqualTypeOf<string>();
+      expectTypeOf(one).toBeCallableWith(1n, "anything");
+      expectTypeOf(one).returns.toEqualTypeOf<
+        Fn.Data<unknown, { readonly _tag: string }, Fn.Mutability>
+      >();
+      expectTypeOf(one.selector).toEqualTypeOf<Hex.Hex>();
+      expectTypeOf(one.mutability).toEqualTypeOf<Fn.Mutability>();
+    } else if (Ev.is(one)) {
+      expectTypeOf(one).toEqualTypeOf<Ev.Any>();
+    } else if (Err.is(one)) {
+      expectTypeOf(one).toEqualTypeOf<Err.Any>();
+    } else {
+      // what is left is a name that several functions share, or nothing
+      expectTypeOf(one).toEqualTypeOf<Contract.Overloaded<string, LooseFn> | undefined>();
     }
-    expectTypeOf(loose.ev).toEqualTypeOf<Readonly<Record<string, Ev.Any>>>();
   });
 
   it("a signature that does not parse does not compile, and the message says why", () => {
@@ -350,8 +398,11 @@ describe("the types of Fn.parse", () => {
     expectTypeOf(balanceOf).toEqualTypeOf<
       Fn.Fn<"balanceOf", [Address.Address], bigint, never, "view">
     >();
-    expectTypeOf(balanceOf.at(TOKEN)(user)).toEqualTypeOf<Call.View<bigint, never>>();
-    expectTypeOf(Fn.encodeInput(balanceOf, user)).toEqualTypeOf<
+    expectTypeOf(balanceOf(user)).toEqualTypeOf<Fn.Data<bigint, never, "view">>();
+    expectTypeOf(Call.read({ to: TOKEN, data: balanceOf(user) })).toEqualTypeOf<
+      Effect.Effect<bigint, ReadError, Transport.Transport>
+    >();
+    expectTypeOf(Fn.encode(balanceOf(user))).toEqualTypeOf<
       Effect.Effect<Hex.Hex, AbiError.AbiError>
     >();
   });
@@ -363,9 +414,7 @@ describe("the types of Fn.parse", () => {
         "struct Leg { uint8 kind; bytes data; }",
       ],
     });
-    expectTypeOf(fill.at(TOKEN)).parameters.toEqualTypeOf<
-      [Order, Order["legs"], options?: Fn.Payment]
-    >();
+    expectTypeOf(fill).parameters.toEqualTypeOf<[Order, Order["legs"]]>();
     // @ts-expect-error a struct that is not given is no type
     void (() => Fn.parse("function fill(Order order)"));
     // @ts-expect-error nor is one whose own struct is missing

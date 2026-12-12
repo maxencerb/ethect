@@ -3,8 +3,9 @@ import { Effect, Exit, Fiber, Option, Schedule } from "effect";
 import {
   Abi,
   type Address,
-  type Call,
+  Call,
   Connection,
+  Contract,
   type Eip1193,
   Erc20,
   Erc4626,
@@ -28,7 +29,8 @@ import { asked, type Ethect, ethect, eventually, last, reasonOf, user } from "./
 // --- `DepositButton.tsx`: the vault, and the calls of a deposit -----------------------------
 
 // The standard, and the error this vault reverts with.
-const Vault = Erc4626.extend(
+const Vault = Contract.extend(
+  Erc4626,
   Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
 );
 
@@ -40,8 +42,15 @@ const callsOf = (
   account: Address.Address | undefined,
 ): Calls => {
   if (!account) return [];
-  return [Erc20.at(usdc).approve(vault, amount), Vault.at(vault).deposit(amount, account)];
+  return [
+    { to: usdc, data: Erc20.approve(vault, amount) },
+    { to: vault, data: Vault.deposit(amount, account) },
+  ];
 };
+
+/** The shares an account holds in the vault: what a deposit gave. */
+const sharesOf = (vault: Address.Address, owner: Address.Address) =>
+  Call.read({ to: vault, data: Vault.balanceOf(owner) });
 
 // --- `flow.tsx` and `settled.ts`, over the storage of one page ------------------------------
 
@@ -61,8 +70,9 @@ interface Row {
   readonly error?: { readonly _tag: string; readonly message: string };
 }
 
-// "approve + deposit": the calls name themselves.
-const label = ({ step }: Row) => step.calls.map((call) => call.fn?.name ?? "transfer").join(" + ");
+// "approve + deposit": the calls name themselves. A raw call has no function: "transfer".
+const label = ({ step }: Row) =>
+  step.calls.map(({ data }) => (typeof data === "object" ? data.fn.name : "transfer")).join(" + ");
 
 /** `localStorage`, as far as the page uses it. It outlives a page: a reload keeps it. */
 const storage = () => {
@@ -226,14 +236,14 @@ const depositing = (
 ) =>
   Effect.gen(function* () {
     const kit = yield* setup;
-    const usdc = kit.token.name().to!;
+    const usdc = kit.token;
     const wallet = yield* TestWallet.make({ accounts: [kit.alice], ...options });
     const app = yield* ethect(Wallets.of([listed(wallet)]));
     yield* app.click(Connection.connect(listed(wallet)));
     const localStorage = storage();
     /** The calls of the component, for the account connected. */
     const calls = (account: Address.Address | undefined) =>
-      callsOf(usdc, kit.vaultAt, amount, account);
+      callsOf(usdc, kit.vault, amount, account);
     const flow = page(localStorage).useFlow(app, calls(kit.alice), kit.alice);
     yield* eventually(() => flow.rows !== undefined);
     /** What the page stored for an account, read back. */
@@ -271,7 +281,7 @@ anvil("guide: a button with steps", (it) => {
       ]);
       assert.strictEqual(flow.button, "Done, disabled");
       assert.deepStrictEqual(asking.prompts, ["eth_requestAccounts", "wallet_sendCalls"]);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
       // The wallet was asked for its chain, for the batch, then where the batch stands.
       const methods = yield* since(wallet);
       assert.deepStrictEqual(methods.slice(0, 3), [
@@ -301,7 +311,7 @@ anvil("guide: a button with steps", (it) => {
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve: done", "deposit: done"]);
       assert.strictEqual(flow.button, "Done, disabled");
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
       assert.deepStrictEqual(asking.prompts, [
         "eth_requestAccounts",
         "eth_sendTransaction",
@@ -345,7 +355,7 @@ anvil("guide: a button with steps", (it) => {
       refusing.relent();
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve + deposit: done"]);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
     }),
   );
 
@@ -364,7 +374,7 @@ anvil("guide: a button with steps", (it) => {
       yield* flow.click;
       yield* flow.click;
       assert.strictEqual(flow.button, "Done, disabled");
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
       assert.deepStrictEqual(declining.prompts, [
         "eth_requestAccounts",
         "upgrade",
@@ -384,7 +394,7 @@ anvil("guide: a button with steps", (it) => {
       yield* flow.click;
       yield* flow.click;
       assert.strictEqual(flow.button, "Done, disabled");
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
     }),
   );
 
@@ -405,13 +415,13 @@ anvil("guide: a button with steps", (it) => {
       // Failed for good: nothing is left to wait for, and the same row can be signed again.
       assert.isUndefined(stored(alice));
       assert.strictEqual(flow.button, "deposit");
-      assert.strictEqual(yield* vault.balanceOf(alice), 0n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 0n);
     }),
   );
 
   it.effect("a call that reverts in a batch: the reason is what the wallet's code gave", () =>
     Effect.gen(function* () {
-      const { alice, vault, token, vaultAt, flow } = yield* depositing({}, CAP + 1n);
+      const { alice, vault, token, flow } = yield* depositing({}, CAP + 1n);
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve + deposit: failed"]);
       const error = flow.rows![0]!.error!;
@@ -421,8 +431,8 @@ anvil("guide: a button with steps", (it) => {
       assert.notInclude(error.message, "ERC4626ExceededMaxDeposit(");
       assert.include(error.message, "0x");
       // All or nothing: the approval of the batch did not stay either.
-      assert.strictEqual(yield* token.allowance(alice, vaultAt), 0n);
-      assert.strictEqual(yield* vault.balanceOf(alice), 0n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Erc20.allowance(alice, vault) }), 0n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 0n);
     }),
   );
 
@@ -521,7 +531,7 @@ anvil("guide: a button with steps", (it) => {
       again.render(calls(alice), alice);
       yield* eventually(() => stored(alice) === undefined);
       assert.include(yield* asked(wallet), "wallet_getCallsStatus");
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
       yield* eventually(() => again.rows !== undefined);
       assert.deepStrictEqual(again.shown, ["approve + deposit: todo"]);
     }),
@@ -606,7 +616,7 @@ anvil("guide: a button with steps", (it) => {
       const asking = yield* reloaded.click(reasonOf(Tx.wait(pending)));
       assert.deepStrictEqual(asking, Exit.succeed("UnknownBatch"));
       yield* Chain.mine();
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
     }),
   );
 
@@ -646,7 +656,7 @@ anvil("guide: a button with steps", (it) => {
       // It was still on its way: mined once, and not sent a second time.
       yield* Chain.mine();
       yield* Chain.automine(true);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
       yield* again.click;
       assert.notInclude(yield* asked(other), "wallet_sendCalls");
 
@@ -655,16 +665,16 @@ anvil("guide: a button with steps", (it) => {
       yield* again.click;
       assert.deepStrictEqual(again.shown, ["approve + deposit: done"]);
       assert.isUndefined(stored(alice));
-      assert.strictEqual(yield* vault.balanceOf(alice), 80n);
+      assert.strictEqual(yield* sharesOf(vault, alice), 80n);
     }),
   );
 
   it.effect("no wallet is connected: no row, and nothing is asked", () =>
     Effect.gen(function* () {
-      const { alice, token, vaultAt } = yield* setup;
+      const { alice, token, vault } = yield* setup;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const app = yield* ethect(Wallets.of([wallet.wallet]));
-      const none = callsOf(token.name().to!, vaultAt, 40n, undefined);
+      const none = callsOf(token, vault, 40n, undefined);
       const flow = page(storage()).useFlow(app, none, undefined);
       yield* Effect.sleep("50 millis");
       assert.isUndefined(flow.rows);

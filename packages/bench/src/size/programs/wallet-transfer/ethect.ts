@@ -12,6 +12,9 @@ const App = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.http(URL))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-void Tx.send(Erc20.at(Address.makeUnsafe(USDC)).transfer(Address.makeUnsafe(TO), 1_000_000n))
+void Tx.send({
+  to: Address.makeUnsafe(USDC),
+  data: Erc20.transfer(Address.makeUnsafe(TO), 1_000_000n),
+})
   .pipe(Effect.provide(App), Effect.runPromise)
   .then((receipt) => console.log(receipt.blockNumber));

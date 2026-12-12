@@ -1,18 +1,19 @@
 /** Several reads as one: issued together, they leave together. */
 import { Effect, Result } from "effect";
+import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import { settled } from "./batching/outcome.ts";
-import type { Call, Error, ReadOptions, View } from "./Call.ts";
+import type { Error, Raw, Read, ReadOptions } from "./Call.ts";
 import { failureOf, requestOf, resultOf } from "./read.ts";
 import { Reader } from "./Reader.ts";
 
-type Views = ReadonlyArray<View<any, any>>;
+type Reads = ReadonlyArray<Internal.Any>;
 
 /** What a call gave, from what its request was answered with: its result, or the error it reverted with. */
-const readOf = (call: View<any, any>, answer: Result.Result<Hex.Hex, Revert.Unknown>) =>
+const readOf = (call: Internal.Any, answer: Result.Result<Hex.Hex, Revert.Unknown>) =>
   Result.isSuccess(answer)
     ? resultOf(call, answer.success)
     : Result.fail(failureOf(call, answer.failure.data));
@@ -23,7 +24,7 @@ const readOf = (call: View<any, any>, answer: Result.Result<Hex.Hex, Revert.Unkn
  * one that does not gets them concurrently. Only a failure of the node fails
  * the whole.
  */
-const outcomesOf = (calls: Views, options: ReadOptions) =>
+const outcomesOf = (calls: Reads, options: ReadOptions) =>
   Effect.gen(function* () {
     const reader = yield* Reader;
     const requests = yield* Effect.forEach(calls, (call) =>
@@ -45,43 +46,45 @@ const outcomesOf = (calls: Views, options: ReadOptions) =>
   });
 
 /**
- * Reads several calls together, at one block: a tuple or a record of them.
+ * Reads several calls together, at one block, in one `eth_call`: a tuple or a record of them.
+ * Each is a call that reads, `{ to, data: Erc20.balanceOf(owner) }`, raw bytes, or a state read
+ * (`Call.blockNumber`).
  *
  * Its types are written with public names alone, no helper of `src/internal/`:
  * a program that exports what this gives has to be able to name it.
  */
 export const all: {
   /** `mode: "result"`: each call has its own outcome, and one that reverts fails nothing. */
-  <const C extends ReadonlyArray<View<any, any>>>(
+  <const C extends ReadonlyArray<Read<any, any> | Raw>>(
     calls: C,
     options: ReadOptions & { readonly mode: "result" },
   ): Effect.Effect<
     {
-      readonly [I in keyof C]: C[I] extends View<infer A, infer E>
+      readonly [I in keyof C]: C[I] extends Read<infer A, infer E>
         ? Result.Result<A, E | Revert.Revert | AbiError>
-        : never;
+        : Result.Result<Hex.Hex, Revert.Revert | AbiError>;
     },
     Transport.Error,
     Transport.Transport
   >;
-  <const C extends ReadonlyArray<View<any, any>>>(
+  <const C extends ReadonlyArray<Read<any, any> | Raw>>(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [I in keyof C]: C[I] extends Call<infer A, any> ? A : never },
-    (C extends ReadonlyArray<Call<any, infer E>> ? E : never) | Error,
+    { readonly [I in keyof C]: C[I] extends Read<infer A, any> ? A : Hex.Hex },
+    { readonly [I in keyof C]: C[I] extends Read<any, infer E> ? E : never }[number] | Error,
     Transport.Transport
   >;
-  <const C extends Readonly<Record<string, View<any, any>>>>(
+  <const C extends Readonly<Record<string, Read<any, any> | Raw>>>(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [K in keyof C]: C[K] extends View<infer A, any> ? A : never },
-    (C[keyof C] extends View<any, infer E> ? E : never) | Error,
+    { readonly [K in keyof C]: C[K] extends Read<infer A, any> ? A : Hex.Hex },
+    { readonly [K in keyof C]: C[K] extends Read<any, infer E> ? E : never }[keyof C] | Error,
     Transport.Transport
   >;
 } = (
-  calls: Views | Readonly<Record<string, View<any, any>>>,
+  calls: Reads | Readonly<Record<string, Internal.Any>>,
   options?: ReadOptions & { readonly mode?: "result" },
 ): Effect.Effect<any, any, Transport.Transport> =>
   Effect.gen(function* () {

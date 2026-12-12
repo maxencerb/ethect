@@ -8,6 +8,7 @@ import {
   type Address,
   Block,
   Call,
+  Contract,
   Eip1193,
   Erc20,
   type Hex,
@@ -25,7 +26,7 @@ import * as TokenCode from "../fixtures/contracts/Token.ts";
 
 // What is tested: a payment. It names no wallet and no node.
 const pay = (to: Address.Address) =>
-  Tx.send(Call.make({ to, value: 1n })).pipe(
+  Tx.send({ to, value: 1n }).pipe(
     Effect.as("paid" as const),
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
@@ -69,7 +70,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 // What the button does: plan, then a signature and a wait for each step.
 const split = (friends: ReadonlyArray<Address.Address>) =>
   Effect.gen(function* () {
-    const calls = friends.map((to) => Call.make({ to, value: 1n }));
+    const calls = friends.map((to) => ({ to, value: 1n }));
     for (const step of yield* Tx.plan(calls)) {
       yield* Tx.wait(yield* Tx.submit(step)); // the wallet prompts at the submit
     }
@@ -115,23 +116,23 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 
 /** Deploys a contract from its creation code, and gives its address. */
 const deploy = (creation: Hex.Hex) =>
-  Effect.map(Tx.send(Call.make({ data: creation })), (receipt) => receipt.contractAddress!);
+  Effect.map(Tx.send({ data: creation }), (receipt) => receipt.contractAddress!);
 
 // ERC-20 is built in. This adds what the token of the test has more: anyone mints.
-const Token = Erc20.extend(Abi.parse(["function mint(address to, uint256 value)"]));
+const Token = Contract.extend(Erc20, Abi.parse(["function mint(address to, uint256 value)"]));
 
 /** In a test: a token of its own on the test's chain, with five units for `owner`. */
 const staged = (creation: Hex.Hex, owner: Address.Address) =>
   Effect.gen(function* () {
-    const token = Token.at(yield* deploy(creation));
-    yield* Tx.send(token.mint(owner, 5n));
-    return token; // `yield* token.balanceOf(owner)` is 5n
+    const token = yield* deploy(creation);
+    yield* Tx.send({ to: token, data: Token.mint(owner, 5n) });
+    return token; // its address: `Token.balanceOf(owner)` read there is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 
 /** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
 const takenBack = (to: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+    const receipt = yield* Tx.send({ to, value: 1n });
     yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
     return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
   });
@@ -145,8 +146,10 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         Effect.gen(function* () {
           const [alice, bob] = yield* Eth.accounts();
           const token = yield* staged(TokenCode.creation, alice!);
-          assert.strictEqual(yield* token.balanceOf(alice!), 5n);
-          assert.strictEqual(yield* token.balanceOf(bob!), 0n);
+          const balanceOf = (owner: Address.Address) =>
+            Call.read({ to: token, data: Token.balanceOf(owner) });
+          assert.strictEqual(yield* balanceOf(alice!), 5n);
+          assert.strictEqual(yield* balanceOf(bob!), 0n);
         }),
     );
 
@@ -156,7 +159,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         const whale = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as Address.Address;
         yield* Anvil.setBalance(whale, 10n ** 18n);
         yield* Anvil.impersonateAccount(whale);
-        const receipt = yield* Tx.send(Call.make({ to: alice!, value: 1n }), { from: whale }).pipe(
+        const receipt = yield* Tx.send({ to: alice!, value: 1n }, { from: whale }).pipe(
           Effect.provide(TestSigner.layer({ accounts: [whale], unattended: true })),
         );
         assert.strictEqual(receipt.from, whale);
@@ -166,7 +169,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
     it.effect("a reorg takes a payment back: its receipt is gone, and the block is another", () =>
       Effect.gen(function* () {
         const [, bob] = yield* Eth.accounts();
-        const receipt = yield* Tx.send(Call.make({ to: bob!, value: 1n })).pipe(
+        const receipt = yield* Tx.send({ to: bob!, value: 1n }).pipe(
           Effect.provide(TestSigner.layer({ unattended: true })),
         );
         assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n + 1n);
@@ -194,7 +197,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("guides/testing:
     Effect.gen(function* () {
       const [, bob] = yield* Eth.accounts();
       yield* Anvil.setAutomine(false);
-      const pending = yield* Tx.submit(Call.make({ to: bob!, value: 1n }));
+      const pending = yield* Tx.submit({ to: bob!, value: 1n });
       const waiting = yield* Effect.forkChild(Tx.wait(pending));
       yield* Anvil.mine(1);
       const [receipt] = yield* Fiber.join(waiting);
@@ -215,10 +218,11 @@ it.effect("guides/testing: under a test clock, a read waits for no clock", () =>
       MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
       MockProvider.handler(Eth.call, () => Effect.succeed(`0x${"0".repeat(63)}7` as Hex.Hex)),
     ]);
-    const token = Token.at(`0x${"11".repeat(20)}` as Address.Address);
-    const balance = yield* token
-      .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
-      .pipe(Effect.provide(Eip1193.layer(provider)));
+    const token = `0x${"11".repeat(20)}` as Address.Address;
+    const balance = yield* Call.read({
+      to: token,
+      data: Token.balanceOf(`0x${"22".repeat(20)}` as Address.Address),
+    }).pipe(Effect.provide(Eip1193.layer(provider)));
     assert.strictEqual(balance, 7n);
   }),
 );

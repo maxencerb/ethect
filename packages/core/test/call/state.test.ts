@@ -2,8 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
 import { type Address, Call } from "../../src/index.ts";
-import { MULTICALL3 } from "./aggregates.ts";
+import { callsOf, MULTICALL3 } from "./aggregates.ts";
+import * as FakeNode from "./fakeNode.ts";
 import * as FakeReader from "./fakeReader.ts";
+import { echo, TOKEN } from "./reads.ts";
 
 const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
 
@@ -24,7 +26,7 @@ describe("the state of the chain, as calls", () => {
   it.effect("is a call of a getter of Multicall3, which says the state it reads", () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<
-        readonly [Call.View<unknown>, string, ReadonlyArray<unknown>, Call.Request["state"]]
+        readonly [Call.Read<unknown>, string, ReadonlyArray<unknown>, Call.Request["state"]]
       > = [
         [Call.blockNumber, "getBlockNumber", [], { _tag: "blockNumber" }],
         [Call.timestamp, "getCurrentBlockTimestamp", [], { _tag: "timestamp" }],
@@ -42,7 +44,7 @@ describe("the state of the chain, as calls", () => {
           data: encodeFunctionData({ abi: getters, functionName, args } as never),
           value: 0n,
         });
-        yield* call.pipe(reader.provide);
+        yield* Call.read(call).pipe(reader.provide);
         assert.deepStrictEqual(reader.requests.at(-1)?.state, state, functionName);
       }
       assert.lengthOf(reader.requests, 7);
@@ -56,13 +58,13 @@ describe("the state of the chain, as calls", () => {
         state?._tag === "blockHash" ? hash : word(31337n),
       );
       const read = Effect.all([
-        Call.blockNumber,
-        Call.timestamp,
-        Call.chainId,
-        Call.baseFee,
-        Call.gasLimit,
-        Call.balance(alice),
-        Call.blockHash(7n),
+        Call.read(Call.blockNumber),
+        Call.read(Call.timestamp),
+        Call.read(Call.chainId),
+        Call.read(Call.baseFee),
+        Call.read(Call.gasLimit),
+        Call.read(Call.balance(alice)),
+        Call.read(Call.blockHash(7n)),
       ]);
       assert.deepStrictEqual(yield* read.pipe(reader.provide), [
         31337n,
@@ -73,6 +75,32 @@ describe("the state of the chain, as calls", () => {
         31337n,
         hash,
       ]);
+    }),
+  );
+
+  it("is data, as any call: the getter's, at the address of Multicall3", () => {
+    assert.isFalse(Effect.isEffect(Call.blockNumber));
+    assert.strictEqual(Call.blockNumber.to, MULTICALL3);
+    assert.strictEqual(Call.blockNumber.data.fn.signature, "getBlockNumber()");
+    assert.deepStrictEqual(Call.blockNumber.data.args, []);
+    assert.deepStrictEqual(Call.balance(alice).data.args, [alice]);
+    assert.deepStrictEqual(Call.blockHash(7n).data.args, [7n]);
+  });
+
+  it.effect("is read beside the call of a function, in its eth_call, at its block", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const read = Call.all([{ to: TOKEN, data: echo(5n) }, Call.blockNumber, Call.timestamp]);
+      assert.deepStrictEqual(yield* read.pipe(node.provide), [5n, 9n, node.chain.at(9).timestamp]);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ block, calls }) => [block, calls]),
+        [["latest", [TOKEN, MULTICALL3, MULTICALL3]]],
+      );
+      // one eth_call: beside it, the node is asked once whether it is ArbOS
+      assert.deepStrictEqual(
+        node.requests.map(({ method }) => method),
+        ["eth_call", "eth_getCode"],
+      );
     }),
   );
 
@@ -87,7 +115,7 @@ describe("the state of the chain, as calls", () => {
     Effect.gen(function* () {
       const reader = FakeReader.make(() => word(1n));
       yield* Call.read(Call.balance(alice), { block: 5n }).pipe(reader.provide);
-      yield* Call.timestamp.pipe(Call.withBlock("finalized"), reader.provide);
+      yield* Call.read(Call.timestamp).pipe(Call.withBlock("finalized"), reader.provide);
       assert.deepStrictEqual(
         reader.requests.map(({ block, batch }) => [block, batch]),
         [

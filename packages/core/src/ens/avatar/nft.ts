@@ -102,7 +102,10 @@ export const image = (ens: Resolving, http: Http, record: string): Effect.Effect
   Effect.gen(function* () {
     const nft = yield* Effect.fromOption(parse(record));
     if (nft.chainId !== (yield* ens.chainId)) return yield* Effect.fail(undefined);
-    const tokenUri = yield* ens.read(standards[nft.standard].at(nft.contract)(nft.tokenId));
+    const tokenUri = yield* ens.read({
+      to: nft.contract,
+      data: standards[nft.standard](nft.tokenId),
+    });
     const metadataAt = yield* Effect.fromOption(locate(tokenUri, ens.gateways));
     const named = imageOf(yield* metadataOf(http, metadataAt, nft));
     return yield* Effect.fromOption(Option.flatMap(named, (uri) => imageAt(uri, ens.gateways)));

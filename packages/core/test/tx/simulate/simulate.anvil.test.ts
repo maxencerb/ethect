@@ -4,7 +4,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { getContractAddress } from "viem";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
-import { Address, Call, Hex, Revert, RpcError, Transport, Tx } from "../../../src/index.ts";
+import { Address, Call, Fn, Hex, Revert, RpcError, Transport, Tx } from "../../../src/index.ts";
 import { runtime } from "../../../src/internal/bytecode/Executor.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
@@ -21,7 +21,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
-import { alice, aliceKey, bob, bobKey, made, placed, Pool, send, Teller } from "./kit.ts";
+import { alice, aliceKey, bob, bobKey, made, placed, Pool, send, Teller, word } from "./kit.ts";
 import { alone } from "../../harness/transports.ts";
 
 /** Each way of running several calls, and the one the library picks. */
@@ -39,18 +39,19 @@ anvil("Tx.simulate", (it) => {
   it.effect("runs one call as a plain eth_call from the sender", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
-      const probe = Probe.at(address);
       const counting = Counting.make();
-      const simulation = yield* Tx.simulate(probe.pay({ value: 5n }), { from: bob }).pipe(
-        counting.provide,
-      );
+      const simulation = yield* Tx.simulate(
+        { to: address, data: Probe.pay(), value: 5n },
+        { from: bob },
+      ).pipe(counting.provide);
       assert.deepStrictEqual(simulation, { results: [5n], gas: undefined });
-      const { data } = yield* Call.encode(probe.pay());
+      const data = yield* Fn.encode(Probe.pay());
       const [sender, to] = [bob, address].map(Address.checksum);
       assert.deepStrictEqual(counting.requests, [
         { method: "eth_call", params: [{ from: sender, to, data, value: "0x5" }, "latest"] },
       ]);
-      const [who] = (yield* Tx.simulate([probe.who()], { from: bob })).results;
+      const [who] = (yield* Tx.simulate([{ to: address, data: Probe.who() }], { from: bob }))
+        .results;
       assert.deepStrictEqual(who, { sender: bob, origin: bob });
     }),
   );
@@ -58,13 +59,12 @@ anvil("Tx.simulate", (it) => {
   it.effect("runs several calls as the sender, each seeing the ones before it", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
-      const probe = Probe.at(address);
       const calls = [
-        probe.who(),
-        probe.set(7n),
-        probe.set(9n),
-        probe.value(),
-        probe.pay({ value: 5n }),
+        { to: address, data: Probe.who() },
+        { to: address, data: Probe.set(7n) },
+        { to: address, data: Probe.set(9n) },
+        { to: address, data: Probe.value() },
+        { to: address, data: Probe.pay(), value: 5n },
       ] as const;
       const block = yield* Eth.blockNumber();
       for (const way of ways) {
@@ -72,17 +72,36 @@ anvil("Tx.simulate", (it) => {
         assert.deepStrictEqual(results, [{ sender: bob, origin: bob }, 0n, 7n, 9n, 5n], way.method);
       }
       // nothing was written to the chain
-      assert.strictEqual(yield* probe.value(), 0n);
+      assert.strictEqual(yield* Call.read({ to: address, data: Probe.value() }), 0n);
       assert.strictEqual(yield* Eth.getBalance(address, "latest"), 0n);
       assert.strictEqual(yield* Eth.blockNumber(), block);
+    }),
+  );
+
+  it.effect("gives raw data the bytes it returned, and ether alone none", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(CompiledProbe);
+      const pay = yield* Fn.encode(Probe.pay());
+      const calls = [
+        { to: probe, data: Probe.pay(), value: 5n },
+        // the same call as bytes: what it returned is not decoded
+        { to: probe, data: pay, value: 5n },
+        { to: bob, value: 1n },
+      ] as const;
+      for (const way of ways) {
+        const { results } = yield* Tx.simulate(calls, { from: alice, ...way });
+        assert.deepStrictEqual(results, [5n, `0x${word(5n)}`, "0x"], way.method);
+      }
     }),
   );
 
   it.effect("is one eth_call for several calls of an account, the executor as its code", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
-      const probe = Probe.at(address);
-      const calls = [probe.set(7n), probe.pay({ value: 5n })] as const;
+      const calls = [
+        { to: address, data: Probe.set(7n) },
+        { to: address, data: Probe.pay(), value: 5n },
+      ] as const;
       const counting = Counting.make();
       const { gas } = yield* Tx.simulate(calls, { from: bob }).pipe(counting.provide);
       assert.isUndefined(gas);
@@ -105,7 +124,7 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("asks for the sender's code in the HTTP batch of the executor's call", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const probe = yield* deploy(CompiledProbe);
       const { httpUrl } = yield* AnvilNode.AnvilNode;
       const batches: Array<ReadonlyArray<string>> = [];
       const decoder = new TextDecoder();
@@ -115,7 +134,13 @@ anvil("Tx.simulate", (it) => {
           batches.push(body.map(({ method }: { method: string }) => method));
         }),
       );
-      const { results } = yield* Tx.simulate([probe.set(7n), probe.value()], { from: bob }).pipe(
+      const { results } = yield* Tx.simulate(
+        [
+          { to: probe, data: Probe.set(7n) },
+          { to: probe, data: Probe.value() },
+        ],
+        { from: bob },
+      ).pipe(
         Effect.provide(alone(Transport.http(httpUrl, { batch: {} }))),
         Effect.updateService(HttpClient.HttpClient, recorded),
         Effect.provide(FetchHttpClient.layer),
@@ -128,11 +153,19 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("uses the zero address as the sender when none is given", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const probe = yield* deploy(CompiledProbe);
       const nobody = { sender: Address.zero, origin: Address.zero };
-      assert.deepStrictEqual((yield* Tx.simulate(probe.who())).results, [nobody]);
+      assert.deepStrictEqual((yield* Tx.simulate({ to: probe, data: Probe.who() })).results, [
+        nobody,
+      ]);
       for (const way of ways) {
-        const { results } = yield* Tx.simulate([probe.who(), probe.set(1n)], way);
+        const { results } = yield* Tx.simulate(
+          [
+            { to: probe, data: Probe.who() },
+            { to: probe, data: Probe.set(1n) },
+          ],
+          way,
+        );
         assert.deepStrictEqual(results, [nobody, 0n], way.method);
       }
     }),
@@ -140,8 +173,12 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("fails with the custom error a call reverts with, and says which call", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      const calls = [probe.set(7n), probe.fail(), probe.set(9n)] as const;
+      const probe = yield* deploy(CompiledProbe);
+      const calls = [
+        { to: probe, data: Probe.set(7n) },
+        { to: probe, data: Probe.fail() },
+        { to: probe, data: Probe.set(9n) },
+      ] as const;
       for (const way of ways) {
         const failure = yield* Effect.flip(Tx.simulate(calls, { from: bob, ...way }));
         assert.instanceOf(failure, Tx.Reverted, way.method);
@@ -160,7 +197,9 @@ anvil("Tx.simulate", (it) => {
         );
       }
       // one call fails the same way
-      const alone = yield* Effect.flip(Tx.simulate(probe.fail(), { from: bob }));
+      const alone = yield* Effect.flip(
+        Tx.simulate({ to: probe, data: Probe.fail() }, { from: bob }),
+      );
       assert.instanceOf(alone, Tx.Reverted);
       assert.strictEqual(alone.call, 0);
       assert.deepStrictEqual(fieldsOf(alone.reason), { _tag: "Failed", sender: bob, value: 0n });
@@ -171,7 +210,7 @@ anvil("Tx.simulate", (it) => {
     Effect.gen(function* () {
       // code that is one invalid opcode: a call to it fails, and reverts with nothing
       const broken = made(1);
-      const calls = [Call.make({ to: bob, value: 1n }), Call.make({ to: broken })] as const;
+      const calls = [{ to: bob, value: 1n }, { to: broken }] as const;
       const options = { from: alice, stateOverride: placed({ [broken]: "0xfe" }) };
       const said = yield* Effect.flip(Tx.simulate(calls, { ...options, method: "simulateV1" }));
       assert.instanceOf(said, Tx.Reverted);
@@ -195,17 +234,16 @@ anvil("Tx.simulate", (it) => {
   it.effect("reads a revert with the errors of the call first, then with those of the others", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
-      const probe = Probe.at(address);
-      const { data } = yield* Call.encode(probe.fail());
+      const data = yield* Fn.encode(Probe.fail());
       // a raw call declares no error
-      const raw = Call.make({ to: address, data });
+      const raw = { to: address, data };
       const alone = yield* Effect.flip(Tx.simulate(raw, { from: bob }));
       assert.instanceOf(alone, Tx.Reverted);
       assert.instanceOf(alone.reason, Revert.Unknown);
       // next to a call of the contract, its revert is one of that contract's errors
       for (const way of ways) {
         const failure = yield* Effect.flip(
-          Tx.simulate([probe.set(3n), raw], { from: bob, ...way }),
+          Tx.simulate([{ to: address, data: Probe.set(3n) }, raw], { from: bob, ...way }),
         );
         assert.instanceOf(failure, Tx.Reverted);
         assert.strictEqual(failure.call, 1);
@@ -220,18 +258,18 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("answers what a contract asks the sender, where the sender has the executor", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      const teller = Teller.at(yield* deploy(CompiledTeller));
+      const probe = yield* deploy(CompiledProbe);
+      const teller = yield* deploy(CompiledTeller);
       const digest = `0x${"11".repeat(32)}` as const;
       const own = Signature.toHex(ok(Secp256k1.sign(digest, aliceKey)));
       const other = Signature.toHex(ok(Secp256k1.sign(digest, bobKey)));
       const calls = [
-        probe.hook(),
-        probe.signed(digest, own),
-        probe.signed(digest, other),
-        probe.poke(),
-        teller.refund({ value: 5n }),
-        teller.codeSize(),
+        { to: probe, data: Probe.hook() },
+        { to: probe, data: Probe.signed(digest, own) },
+        { to: probe, data: Probe.signed(digest, other) },
+        { to: probe, data: Probe.poke() },
+        { to: teller, data: Teller.refund(), value: 5n },
+        { to: teller, data: Teller.codeSize() },
       ] as const;
       const overridden = yield* Tx.simulate(calls, { from: alice, method: "override" });
       assert.deepStrictEqual(overridden.results, [
@@ -262,10 +300,14 @@ anvil("Tx.simulate", (it) => {
   it.effect("runs for a sender that has code and storage of its own, and leaves both", () =>
     Effect.gen(function* () {
       const sender = yield* deploy(CompiledProbe);
-      yield* send(alice, Probe.at(sender).set(7n));
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      const teller = Teller.at(yield* deploy(CompiledTeller));
-      const calls = [probe.who(), probe.pay({ value: 3n }), teller.codeSize()] as const;
+      yield* send(alice, { to: sender, data: Probe.set(7n) });
+      const probe = yield* deploy(CompiledProbe);
+      const teller = yield* deploy(CompiledTeller);
+      const calls = [
+        { to: probe, data: Probe.who() },
+        { to: probe, data: Probe.pay(), value: 3n },
+        { to: teller, data: Teller.codeSize() },
+      ] as const;
       const options: Tx.SimulateOptions = {
         from: sender,
         // what else is put on the sender stays next to the executor: the ether it pays with
@@ -286,16 +328,19 @@ anvil("Tx.simulate", (it) => {
       ]);
       // its own code and storage are as they were
       assert.strictEqual(yield* Eth.getCode(sender, "latest"), CompiledProbe.runtime);
-      assert.strictEqual(yield* Probe.at(sender).value(), 7n);
+      assert.strictEqual(yield* Call.read({ to: sender, data: Probe.value() }), 7n);
     }),
   );
 
   it.effect("runs the calls of a contract with its own code, which a call reaches back to", () =>
     Effect.gen(function* () {
       const sender = yield* deploy(CompiledPool);
-      const pool = Pool.at(yield* deploy(CompiledPool));
+      const pool = yield* deploy(CompiledPool);
       // each call supplies into the sender, as a vault funded by Morpho Blue supplies into Blue
-      const calls = [pool.supplyBack(5n), pool.supplyBack(3n)] as const;
+      const calls = [
+        { to: pool, data: Pool.supplyBack(5n) },
+        { to: pool, data: Pool.supplyBack(3n) },
+      ] as const;
       const counting = Counting.make();
       const { results, gas } = yield* Tx.simulate(calls, { from: sender }).pipe(counting.provide);
       assert.deepStrictEqual(results, [5n, 8n]);
@@ -310,18 +355,21 @@ anvil("Tx.simulate", (it) => {
       assert.instanceOf(failure.reason, Revert.Unknown);
       assert.strictEqual(failure.reason.data, "0x");
       // nothing was written to the chain
-      assert.strictEqual(yield* Pool.at(sender).supplied(), 0n);
+      assert.strictEqual(yield* Call.read({ to: sender, data: Pool.supplied() }), 0n);
     }),
   );
 
   it.effect("runs the calls of an account that delegates (EIP-7702) with eth_simulateV1", () =>
     Effect.gen(function* () {
       const delegate = yield* deploy(CompiledPool);
-      const pool = Pool.at(yield* deploy(CompiledPool));
+      const pool = yield* deploy(CompiledPool);
       // bob delegates to the pool's code: its code is the designator, 0xef0100 and the address
       yield* Anvil.setCode(bob, `0xef0100${delegate.slice(2)}`);
       assert.strictEqual(yield* Eth.getCode(bob, "latest"), `0xef0100${delegate.slice(2)}`);
-      const calls = [pool.supplyBack(5n), pool.supplyBack(3n)] as const;
+      const calls = [
+        { to: pool, data: Pool.supplyBack(5n) },
+        { to: pool, data: Pool.supplyBack(3n) },
+      ] as const;
       const counting = Counting.make();
       const { results } = yield* Tx.simulate(calls, { from: bob }).pipe(counting.provide);
       // the code it delegates to runs on its storage
@@ -338,15 +386,21 @@ anvil("Tx.simulate", (it) => {
     () =>
       Effect.gen(function* () {
         const sender = yield* deploy(CompiledPool);
-        const pool = Pool.at(yield* deploy(CompiledPool));
-        const probe = Probe.at(yield* deploy(CompiledProbe));
+        const pool = yield* deploy(CompiledPool);
+        const probe = yield* deploy(CompiledProbe);
         const counting = Counting.make();
         yield* Effect.gen(function* () {
           // calls that reach back to the sender, and calls that do not: the executor's answer is
           // taken for neither, since it cannot tell them apart
           for (const calls of [
-            [pool.supplyBack(5n), pool.supplyBack(3n)],
-            [probe.set(7n), probe.value()],
+            [
+              { to: pool, data: Pool.supplyBack(5n) },
+              { to: pool, data: Pool.supplyBack(3n) },
+            ],
+            [
+              { to: probe, data: Probe.set(7n) },
+              { to: probe, data: Probe.value() },
+            ],
           ] as const) {
             const failure = yield* Effect.flip(Tx.simulate(calls, { from: sender }));
             assert.instanceOf(failure, Tx.Unsupported);
@@ -357,7 +411,13 @@ anvil("Tx.simulate", (it) => {
             );
           }
           // the executor is still the way for an account
-          const { results } = yield* Tx.simulate([probe.set(9n), probe.value()], { from: bob });
+          const { results } = yield* Tx.simulate(
+            [
+              { to: probe, data: Probe.set(9n) },
+              { to: probe, data: Probe.value() },
+            ],
+            { from: bob },
+          );
           assert.deepStrictEqual(results, [0n, 9n]);
         }).pipe(counting.provide, Refusing.over({ methods: ["eth_simulateV1"] }));
         assert.deepStrictEqual(methodsOf(counting), [
@@ -376,20 +436,32 @@ anvil("Tx.simulate", (it) => {
   it.effect("takes the code a state override gives the sender, not the node's", () =>
     Effect.gen(function* () {
       const sender = yield* deploy(CompiledPool);
-      const pool = Pool.at(yield* deploy(CompiledPool));
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const pool = yield* deploy(CompiledPool);
+      const probe = yield* deploy(CompiledProbe);
       const counting = Counting.make();
       // an account given the pool's code: that code runs, with eth_simulateV1
-      const given = yield* Tx.simulate([pool.supplyBack(5n), pool.supplyBack(3n)], {
-        from: bob,
-        stateOverride: placed({ [bob]: CompiledPool.runtime }),
-      }).pipe(counting.provide);
+      const given = yield* Tx.simulate(
+        [
+          { to: pool, data: Pool.supplyBack(5n) },
+          { to: pool, data: Pool.supplyBack(3n) },
+        ],
+        {
+          from: bob,
+          stateOverride: placed({ [bob]: CompiledPool.runtime }),
+        },
+      ).pipe(counting.provide);
       assert.deepStrictEqual(given.results, [5n, 8n]);
       // a contract given no code: an account for the calls, which the executor runs
-      const taken = yield* Tx.simulate([probe.who(), probe.set(7n)], {
-        from: sender,
-        stateOverride: placed({ [sender]: "0x" }),
-      }).pipe(counting.provide);
+      const taken = yield* Tx.simulate(
+        [
+          { to: probe, data: Probe.who() },
+          { to: probe, data: Probe.set(7n) },
+        ],
+        {
+          from: sender,
+          stateOverride: placed({ [sender]: "0x" }),
+        },
+      ).pipe(counting.provide);
       assert.deepStrictEqual(taken.results, [{ sender, origin: sender }, 0n]);
       // and the node is asked for neither code
       assert.deepStrictEqual(methodsOf(counting), ["eth_simulateV1", "eth_call"]);
@@ -398,16 +470,15 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("gives the same results with the executor and with eth_simulateV1", () =>
     Effect.gen(function* () {
-      const token = Token.at(yield* deploy(CompiledToken));
-      const vaultAddress = yield* deploy(CompiledVault, token.name().to!, 100n);
-      const vault = Vault.at(vaultAddress);
+      const token = yield* deploy(CompiledToken);
+      const vault = yield* deploy(CompiledVault, token, 100n);
       const calls = [
-        token.mint(alice, 100n),
-        token.approve(vaultAddress, 100n),
-        vault.deposit(60n, alice),
-        vault.balanceOf(alice),
-        token.balanceOf(alice),
-        vault.maxDeposit(alice),
+        { to: token, data: Token.mint(alice, 100n) },
+        { to: token, data: Token.approve(vault, 100n) },
+        { to: vault, data: Vault.deposit(60n, alice) },
+        { to: vault, data: Vault.balanceOf(alice) },
+        { to: token, data: Token.balanceOf(alice) },
+        { to: vault, data: Vault.maxDeposit(alice) },
       ] as const;
       const [picked, overridden, simulated] = yield* Effect.forEach(ways, (way) =>
         Tx.simulate(calls, { from: alice, ...way }),
@@ -417,7 +488,7 @@ anvil("Tx.simulate", (it) => {
       assert.deepStrictEqual(picked, overridden);
 
       // and the same failure: the vault takes 100 at most
-      const over = [...calls, vault.deposit(41n, alice)] as const;
+      const over = [...calls, { to: vault, data: Vault.deposit(41n, alice) }] as const;
       for (const way of ways) {
         const failure = yield* Effect.flip(Tx.simulate(over, { from: alice, ...way }));
         assert.instanceOf(failure, Tx.Reverted);
@@ -434,16 +505,15 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("one reason of its revert is caught by name, as the page does: the rest goes on", () =>
     Effect.gen(function* () {
-      const token = Token.at(yield* deploy(CompiledToken));
-      const vaultAddress = yield* deploy(CompiledVault, token.name().to!, 100n);
-      const vault = Vault.at(vaultAddress);
+      const token = yield* deploy(CompiledToken);
+      const vault = yield* deploy(CompiledVault, token, 100n);
       // `sharesOrMax` of `reference/tx/simulate`, with the fixtures: the shares, or what is left
       const sharesOrMax = (assets: bigint, approved: bigint) =>
         Tx.simulate(
           [
-            token.mint(alice, 200n),
-            token.approve(vaultAddress, approved),
-            vault.deposit(assets, alice),
+            { to: token, data: Token.mint(alice, 200n) },
+            { to: token, data: Token.approve(vault, approved) },
+            { to: vault, data: Vault.deposit(assets, alice) },
           ],
           { from: alice },
         ).pipe(
@@ -464,8 +534,11 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("gives a gas limit per call with eth_simulateV1: enough for each call alone", () =>
     Effect.gen(function* () {
-      const token = Token.at(yield* deploy(CompiledToken));
-      const calls = [token.mint(alice, 10n), token.transfer(bob, 4n)] as const;
+      const token = yield* deploy(CompiledToken);
+      const calls = [
+        { to: token, data: Token.mint(alice, 10n) },
+        { to: token, data: Token.transfer(bob, 4n) },
+      ] as const;
       const { gas } = yield* Tx.simulate(calls, { from: alice, method: "simulateV1" });
       // what the node measured, and half as much again
       const encoded = yield* Effect.forEach(calls, Call.encode);
@@ -489,14 +562,17 @@ anvil("Tx.simulate", (it) => {
         });
         assert.strictEqual(receipt.status, "success", `call ${index}`);
       }
-      assert.strictEqual(yield* token.balanceOf(bob), 4n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 4n);
     }),
   );
 
   it.effect("falls back on eth_simulateV1 for a node that refuses overrides, and remembers", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      const calls = [probe.set(7n), probe.value()] as const;
+      const probe = yield* deploy(CompiledProbe);
+      const calls = [
+        { to: probe, data: Probe.set(7n) },
+        { to: probe, data: Probe.value() },
+      ] as const;
       const counting = Counting.make();
       yield* Effect.gen(function* () {
         const first = yield* Tx.simulate(calls, { from: bob });
@@ -522,14 +598,16 @@ anvil("Tx.simulate", (it) => {
         );
         assert.strictEqual(counting.count("eth_call"), 2);
         // one call needs no override
-        assert.deepStrictEqual((yield* Tx.simulate(probe.value())).results, [0n]);
+        assert.deepStrictEqual((yield* Tx.simulate({ to: probe, data: Probe.value() })).results, [
+          0n,
+        ]);
       }).pipe(counting.provide, Refusing.over({ stateOverrides: true }));
     }),
   );
 
   it.effect("falls back on eth_simulateV1 for a node that ignores overrides", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
+      const probe = yield* deploy(CompiledProbe);
       const counting = Counting.make();
       // a node that takes the third param of eth_call and does nothing with it
       const ignoring = Effect.updateService(Transport.Transport, (inner) =>
@@ -541,10 +619,13 @@ anvil("Tx.simulate", (it) => {
             ),
         }),
       );
-      const { results } = yield* Tx.simulate([probe.set(7n), probe.value()], { from: bob }).pipe(
-        counting.provide,
-        ignoring,
-      );
+      const { results } = yield* Tx.simulate(
+        [
+          { to: probe, data: Probe.set(7n) },
+          { to: probe, data: Probe.value() },
+        ],
+        { from: bob },
+      ).pipe(counting.provide, ignoring);
       // the sender has no code: nothing ran, and that is not read as two successes
       assert.deepStrictEqual(results, [0n, 7n]);
       assert.deepStrictEqual(methodsOf(counting), ["eth_getCode", "eth_call", "eth_simulateV1"]);
@@ -553,8 +634,11 @@ anvil("Tx.simulate", (it) => {
 
   it.effect("fails with TxUnsupported on a node that serves neither way", () =>
     Effect.gen(function* () {
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      const calls = [probe.set(7n), probe.value()] as const;
+      const probe = yield* deploy(CompiledProbe);
+      const calls = [
+        { to: probe, data: Probe.set(7n) },
+        { to: probe, data: Probe.value() },
+      ] as const;
       const neither = Refusing.over({ stateOverrides: true, methods: ["eth_simulateV1"] });
       const failure = yield* Effect.flip(Tx.simulate(calls, { from: bob })).pipe(neither);
       assert.instanceOf(failure, Tx.Unsupported);
@@ -584,11 +668,16 @@ anvil("Tx.simulate", (it) => {
   it.effect("runs a deployment among several calls with eth_simulateV1", () =>
     Effect.gen(function* () {
       const nonce = yield* Eth.getTransactionCount(alice, "latest");
-      const created = Probe.at(
-        getContractAddress({ from: alice, nonce: BigInt(nonce) }).toLowerCase() as Address.Address,
-      );
-      const deployment = Call.make({ data: CompiledProbe.creation });
-      const calls = [deployment, created.set(5n), created.value()] as const;
+      const created = getContractAddress({
+        from: alice,
+        nonce: BigInt(nonce),
+      }).toLowerCase() as Address.Address;
+      const deployment = { data: CompiledProbe.creation };
+      const calls = [
+        deployment,
+        { to: created, data: Probe.set(5n) },
+        { to: created, data: Probe.value() },
+      ] as const;
       const counting = Counting.make();
       const { results, gas } = yield* Tx.simulate(calls, { from: alice }).pipe(counting.provide);
       // a deployment returns the code of the contract, which the next calls reach
@@ -614,10 +703,16 @@ anvil("Tx.simulate", (it) => {
           failure.message,
           "The calls cannot be simulated: a call creates a contract, which the executor placed on the sender does not do, and the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",
         );
-        const { results } = yield* Tx.simulate([created.set(1n), created.value()], {
-          from: alice,
-          stateOverride: { [created.value().to!]: { code: CompiledProbe.runtime } },
-        });
+        const { results } = yield* Tx.simulate(
+          [
+            { to: created, data: Probe.set(1n) },
+            { to: created, data: Probe.value() },
+          ],
+          {
+            from: alice,
+            stateOverride: { [created]: { code: CompiledProbe.runtime } },
+          },
+        );
         assert.deepStrictEqual(results, [0n, 1n]);
       }).pipe(Refusing.over({ methods: ["eth_simulateV1"] }));
       // alone, a deployment is a plain eth_call
@@ -630,10 +725,12 @@ anvil("Tx.simulate", (it) => {
   it.effect("runs at the block and over the state the options give", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
-      const probe = Probe.at(address);
-      const { blockNumber } = yield* send(alice, probe.set(7n));
-      yield* send(alice, probe.set(9n));
-      const calls = [probe.set(1n), probe.value()] as const;
+      const { blockNumber } = yield* send(alice, { to: address, data: Probe.set(7n) });
+      yield* send(alice, { to: address, data: Probe.set(9n) });
+      const calls = [
+        { to: address, data: Probe.set(1n) },
+        { to: address, data: Probe.value() },
+      ] as const;
       for (const way of ways) {
         const now = yield* Tx.simulate(calls, { from: bob, ...way });
         assert.deepStrictEqual(now.results, [9n, 1n], way.method);
@@ -650,19 +747,25 @@ anvil("Tx.simulate", (it) => {
         });
         assert.deepStrictEqual(pretended.results, [42n, 1n], way.method);
       }
-      const alone = yield* Tx.simulate(probe.value(), {
-        block: blockNumber,
-        stateOverride: { [address]: { stateDiff: { "0x0": "0x2a" } } },
-      });
+      const alone = yield* Tx.simulate(
+        { to: address, data: Probe.value() },
+        {
+          block: blockNumber,
+          stateOverride: { [address]: { stateDiff: { "0x0": "0x2a" } } },
+        },
+      );
       assert.deepStrictEqual(alone.results, [42n]);
     }),
   );
 
   it.effect("fails with an AbiError for a call that does not encode, before any request", () =>
     Effect.gen(function* () {
-      const token = Token.at(yield* deploy(CompiledToken));
+      const token = yield* deploy(CompiledToken);
       const counting = Counting.make();
-      const calls = [token.mint(alice, 1n), token.transfer(bob, -1n)] as const;
+      const calls = [
+        { to: token, data: Token.mint(alice, 1n) },
+        { to: token, data: Token.transfer(bob, -1n) },
+      ] as const;
       const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice })).pipe(
         counting.provide,
       );
@@ -674,7 +777,10 @@ anvil("Tx.simulate", (it) => {
   it.effect("fails with an AbiError for a call that returned what its function does not", () =>
     Effect.gen(function* () {
       // an account has no code: the call succeeds and returns nothing
-      const calls = [Token.at(bob).balanceOf(alice), Token.at(bob).totalSupply()] as const;
+      const calls = [
+        { to: bob, data: Token.balanceOf(alice) },
+        { to: bob, data: Token.totalSupply() },
+      ] as const;
       for (const way of ways) {
         const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice, ...way }));
         assert.strictEqual(failure._tag, "AbiError", way.method);

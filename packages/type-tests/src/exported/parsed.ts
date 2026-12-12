@@ -1,12 +1,12 @@
 /**
  * Contracts from signatures and from a JSON ABI, in a program that emits its declarations.
  *
- * It imports `Abi` and `Fn`, and no other module of the library. Everything it exports is typed
- * by modules it does not import: a function, a call, an address, an event, an error, and the
- * contract itself, which is a `Contract.Contract`. And no type that computed a contract is left
- * in what it exports: a parsed contract is written as its functions, its events and its errors.
+ * It imports `Abi`, `Call` and `Fn`, and no other module of the library. Everything it exports
+ * is typed by modules it does not import: a function, its data, an address, an event, an error,
+ * and the contract itself, a record of its definitions. And no type that computed a contract is
+ * left in what it exports: a parsed contract is written as its functions, events and errors.
  */
-import { Abi, Fn } from "@ethect/core";
+import { Abi, Call, Fn } from "@ethect/core";
 import { Effect } from "effect";
 
 // --- declared ---------------------------------------------------------------------
@@ -69,45 +69,59 @@ export const open = Fn.parse("function open(Position position) payable returns (
 declare const loaded: ReadonlyArray<unknown>;
 export const Loose = Abi.fromJson(loaded);
 
+// a name that a function, an event and an error share is none of theirs, and neither is `then`
+export const Merged = Abi.fromJson([
+  { type: "function", name: "f", inputs: [], outputs: [], stateMutability: "nonpayable" },
+  { type: "function", name: "then", inputs: [], outputs: [], stateMutability: "view" },
+  {
+    type: "event",
+    name: "Moved",
+    inputs: [{ name: "amount", type: "uint256", indexed: false }],
+    anonymous: false,
+  },
+  { type: "error", name: "Moved", inputs: [] },
+] as const);
+export const moved = Merged["event Moved(uint256)"];
+export const movedError = Merged["error Moved()"];
+export const then = Merged["function then()"];
+
 // --- used ---------------------------------------------------------------------------
-// An address is what `at` takes: no module is imported for its type.
-declare const NFT: Parameters<typeof Erc721.at>[0];
+// An address is what a call's `to` takes: no module is imported for its type.
+declare const NFT: Call.Read["to"];
 declare const user: typeof NFT;
 
-// the functions at an address, and the calls they build
-export const nft = Erc721.at(NFT);
-export const exchange = Exchange.at(NFT);
-export const owner = nft.ownerOf(1n);
-export const sent = nft.safeTransferFrom(user, user, 1n);
-export const sentWith = nft["safeTransferFrom(address,address,uint256,bytes)"](
-  user,
-  user,
-  1n,
-  "0x",
-);
-export const overloaded = Erc721.fn.safeTransferFrom;
-export const filled = exchange.fill({ maker: user, amounts: [1n, 2n], legs: [] }, [[1n, true]], {
+// the data of each function, and the calls that put it at an address
+export const owner = { to: NFT, data: Erc721.ownerOf(1n) };
+export const sent = { to: NFT, data: Erc721.safeTransferFrom(user, user, 1n) };
+export const sentWith = {
+  to: NFT,
+  data: Erc721["safeTransferFrom(address,address,uint256,bytes)"](user, user, 1n, "0x"),
+};
+export const overloaded = Erc721.safeTransferFrom;
+export const filled = {
+  to: NFT,
+  data: Exchange.fill({ maker: user, amounts: [1n, 2n], legs: [] }, [[1n, true]]),
   value: 1n,
-});
-export const order = exchange.orderOf("0x");
-export const balanceAt = balanceOf.at(NFT);
-export const balance = balanceOf.at(NFT)(user);
-export const opened = open.at(NFT)({ owner: user, collateral: 1n });
+};
+export const order = { to: NFT, data: Exchange.orderOf("0x") };
+export const balance = { to: NFT, data: balanceOf(user) };
+export const opened = { to: NFT, data: open({ owner: user, collateral: 1n }), value: 1n };
 
 // an event and an error are classes
-export const Transfer = Erc721.ev.Transfer;
-export const Filled = Exchange.ev.Filled;
-export const tooLate = new Exchange.err.TooLate({ deadline: 1n, arg1: 2 });
-export const errors = Exchange.err;
+export const Transfer = Erc721.Transfer;
+export const Filled = Exchange.Filled;
+export const tooLate = new Exchange.TooLate({ deadline: 1n, arg1: 2 });
+export const Paused = Exchange.Paused;
 
 // a read is an effect: what it fails with and what it needs are named too
-export const caught = owner.pipe(
+export const caught = Call.read(owner).pipe(
   Effect.catchTag("ERC721NonexistentToken", (failure) => Effect.succeed(failure.tokenId)),
 );
 export const program = Effect.gen(function* () {
-  const { maker } = yield* exchange.orderOf("0x");
-  return { maker, call: nft.safeTransferFrom(maker, user, 1n) };
+  const { maker } = yield* Call.read({ to: NFT, data: Exchange.orderOf("0x") });
+  return { maker, call: { to: NFT, data: Erc721.safeTransferFrom(maker, user, 1n) } };
 });
 
-// what a loose contract gives
-export const anything = Loose.at(NFT)["anything"];
+// what a loose contract gives, and how its definitions are told apart
+export const anything = Loose["anything"];
+export const anyData = Fn.is(anything) ? anything(1n) : undefined;

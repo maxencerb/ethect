@@ -9,7 +9,7 @@ import {
   toFunctionSelector,
   toFunctionSignature,
 } from "viem";
-import type { Contract } from "../../src/index.ts";
+import { type Contract, Err, Ev, Fn } from "../../src/index.ts";
 import { definitionOf as errorOf } from "../../src/contract/internal/error.ts";
 import { definitionOf as eventOf } from "../../src/contract/internal/event.ts";
 import { topicsOf } from "../../src/contract/internal/topics.ts";
@@ -19,14 +19,29 @@ import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import * as CompiledVault from "../fixtures/contracts/Vault.ts";
 import { Nft, Probe, Token, Vault } from "./definitions.ts";
 
-type Defined = Contract.Contract<Record<string, any>, Record<string, any>, Record<string, any>>;
-
-const fixtures: ReadonlyArray<readonly [name: string, defined: Defined, abi: Abi]> = [
+const fixtures: ReadonlyArray<readonly [name: string, defined: Contract.Any, abi: Abi]> = [
   ["Token", Token, CompiledToken.abi],
   ["Vault", Vault, CompiledVault.abi],
   ["Nft", Nft, Compiled.abi],
   ["Probe", Probe, CompiledProbe.abi],
 ];
+
+/** What a node knows a function, an event or an error by, as each says it. */
+interface Known {
+  readonly signature: string;
+  readonly selector?: string;
+  readonly topic?: string;
+}
+
+/** The definitions of one kind in a record, under their keys. */
+const ofKind = <D>(
+  defined: Contract.Any,
+  is: (definition: unknown) => definition is D,
+): Readonly<Record<string, D & Known>> =>
+  Object.fromEntries(Object.entries(defined).filter(([, definition]) => is(definition))) as Record<
+    string,
+    D & Known
+  >;
 
 /** The items of one kind in a compiled ABI, by name. An overloaded name is left out: it is no single definition. */
 const items = <Kind extends Abi[number]["type"]>(abi: Abi, kind: Kind) => {
@@ -41,27 +56,30 @@ const items = <Kind extends Abi[number]["type"]>(abi: Abi, kind: Kind) => {
 describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
   it("has every function of the compiled ABI, with its signature and its selector", () => {
     const compiled = items(abi, "function") as ReadonlyArray<AbiFunction>;
+    const functions = ofKind(defined, Fn.is);
     assert.sameMembers(
-      Object.keys(defined.fn),
+      Object.keys(functions),
       compiled.map((item) => item.name),
     );
     for (const item of compiled) {
-      const fn = defined.fn[item.name];
-      assert.strictEqual(fn.name, item.name);
-      assert.strictEqual(fn.signature, toFunctionSignature(item));
-      assert.strictEqual(fn.selector, toFunctionSelector(item));
-      assert.strictEqual(fn.mutability, item.stateMutability);
+      const fn = functions[item.name];
+      assert.strictEqual(fn?.name, item.name);
+      assert.strictEqual(fn?.length, item.inputs.length);
+      assert.strictEqual(fn?.signature, toFunctionSignature(item));
+      assert.strictEqual(fn?.selector, toFunctionSelector(item));
+      assert.strictEqual(fn?.mutability, item.stateMutability);
     }
   });
 
   it("has every event, with the topic viem hashes from its signature", () => {
     const compiled = items(abi, "event") as ReadonlyArray<AbiEvent>;
+    const events = ofKind(defined, Ev.is);
     assert.sameMembers(
-      Object.keys(defined.ev),
+      Object.keys(events),
       compiled.map((item) => item.name),
     );
     for (const item of compiled) {
-      const event = defined.ev[item.name];
+      const event = events[item.name]!;
       assert.strictEqual(event.signature, toEventSignature(item));
       assert.strictEqual(event.topic, toEventSelector(item));
       assert.deepStrictEqual(Result.getOrThrow(topicsOf(event)), [toEventSelector(item)]);
@@ -74,11 +92,12 @@ describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
 
   it("has every error, with the selector viem hashes from its signature", () => {
     const compiled = items(abi, "error");
+    const errors = Object.values(ofKind(defined, Err.is));
     assert.sameMembers(
-      Object.keys(defined.err).map((key) => errorOf(defined.err[key])?.name),
+      errors.map((error) => errorOf(error)?.name),
       compiled.map((item) => item.name),
     );
-    for (const error of Object.values(defined.err)) {
+    for (const error of errors) {
       const item = compiled.find((candidate) => candidate.name === errorOf(error)?.name)!;
       // an error is called as a function is: by the first four bytes of the hash of its signature
       const asFunction = {

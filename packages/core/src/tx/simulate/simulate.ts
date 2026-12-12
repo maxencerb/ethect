@@ -18,6 +18,7 @@ import { Effect, Result } from "effect";
 import { type Call, encode } from "../../call/Call.ts";
 import { Block, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
+import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Input } from "../../internal/calls.ts";
@@ -162,7 +163,11 @@ export const simulate: {
       readonly gas: ReadonlyArray<bigint>;
     },
     | TxReverted<
-        I extends ReadonlyArray<Call<any, infer E>> ? E : I extends Call<any, infer E> ? E : never
+        (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+          ? U extends { readonly data: Fn.Data<any, infer E, any> }
+            ? E
+            : never
+          : never
       >
     | TxUnsupported
     | AbiError
@@ -175,7 +180,11 @@ export const simulate: {
   ): Effect.Effect<
     Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]>,
     | TxReverted<
-        I extends ReadonlyArray<Call<any, infer E>> ? E : I extends Call<any, infer E> ? E : never
+        (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+          ? U extends { readonly data: Fn.Data<any, infer E, any> }
+            ? E
+            : never
+          : never
       >
     | TxUnsupported
     | AbiError

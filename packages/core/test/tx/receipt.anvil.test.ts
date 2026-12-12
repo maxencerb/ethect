@@ -3,7 +3,7 @@ import { Effect, Option } from "effect";
 import { Err, type Hash, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
-import { ExceededMaxDeposit } from "../contract/definitions.ts";
+import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
@@ -16,9 +16,9 @@ const methods = (requests: ReturnType<typeof Counting.make>) =>
 
 /** A deposit over the cap, mined: its gas is set, so nothing is estimated and it is sent. */
 const overTheCap = Effect.gen(function* () {
-  const { alice, token, vault, vaultAt } = yield* setup;
-  yield* sendNow(alice, token.approve(vaultAt, 1000n));
-  const call = vault.deposit(CAP + 1n, alice);
+  const { alice, token, vault } = yield* setup;
+  yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
+  const call = { to: vault, data: Vault.deposit(CAP + 1n, alice) };
   const pending = yield* Tx.submit(call, { transaction: { gas: 200_000n } });
   const hash = (pending as Tx.Transactions).hashes[0]!;
   // anvil answers `eth_sendTransaction` before it mines: the tests below read a transaction

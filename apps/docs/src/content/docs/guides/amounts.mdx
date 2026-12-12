@@ -30,17 +30,16 @@ export const parse = (text: string, decimals: number) => {
 
 export const pay = (token: Address.Address, to: Address.Address, typed: string) =>
   Effect.gen(function* () {
-    const usdc = Erc20.at(token);
     const me = yield* Signer.address;
     // One request: how many decimals the token has, and what you hold.
     const { decimals, balance } = yield* Call.all({
-      decimals: usdc.decimals(),
-      balance: usdc.balanceOf(me),
+      decimals: { to: token, data: Erc20.decimals() },
+      balance: { to: token, data: Erc20.balanceOf(me) },
     });
     const amount = parse(typed, decimals);
     if (amount === undefined) return `"${typed}" is not an amount of this token`;
     if (amount > balance) return `You hold ${show(balance, decimals)} only`;
-    const { blockNumber } = yield* Tx.send(usdc.transfer(to, amount));
+    const { blockNumber } = yield* Tx.send({ to: token, data: Erc20.transfer(to, amount) });
     return `Sent ${show(amount, decimals)} of ${show(balance, decimals)} in block ${blockNumber}`;
   });
 ```
@@ -136,7 +135,7 @@ its two lines that reach a node.
   <Phase when="`Call.all({ decimals, balance })`">
     <Request to="node" method="eth_call">one, to Multicall3: both reads, at one block</Request>
   </Phase>
-  <Phase when="`Tx.send(usdc.transfer(to, amount))`">
+  <Phase when="`Tx.send({ to: token, data: Erc20.transfer(to, amount) })`">
     <Request to="node">the fees, the gas</Request>
     <Request to="node" method="eth_sendRawTransaction" />
     <Request to="node">the receipt</Request>

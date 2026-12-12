@@ -1,6 +1,7 @@
-import { assert } from "@effect/vitest";
+import { assert, expectTypeOf } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import { Address, Call, Err, Ev } from "../../src/index.ts";
+import { encodeFunctionData, encodeFunctionResult } from "viem";
+import { Address, Call, Erc20, Err, Ev, type Hex, type Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import {
   Deposit,
@@ -31,17 +32,40 @@ const send = (from: Address.Address, call: Call.Call<unknown, unknown>) =>
   );
 
 anvil("Call.read on a node", (it) => {
-  it.effect("reads a view, as an effect and with Call.read", () =>
+  it.effect("reads a view at an address: what its function returns", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const token = Token.at(yield* deploy(CompiledToken));
-      yield* send(alice, token.mint(alice, 10n));
-      yield* send(alice, token.transfer(bob, 4n));
-      assert.strictEqual(yield* token.balanceOf(alice), 6n);
-      assert.strictEqual(yield* Call.read(token.balanceOf(bob)), 4n);
-      assert.strictEqual(yield* token.name(), "Test Token");
-      assert.strictEqual(yield* token.decimals(), 18);
-      assert.strictEqual(yield* token.totalSupply(), 10n);
+      const token = yield* deploy(CompiledToken);
+      yield* send(alice, { to: token, data: Token.mint(alice, 10n) });
+      yield* send(alice, { to: token, data: Token.transfer(bob, 4n) });
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(alice) }), 6n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 4n);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.name() }), "Test Token");
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.decimals() }), 18);
+      assert.strictEqual(yield* Call.read({ to: token, data: Token.totalSupply() }), 10n);
+      // the definition of a standard reads the same
+      assert.strictEqual(yield* Call.read({ to: token, data: Erc20.balanceOf(alice) }), 6n);
+    }),
+  );
+
+  it.effect("reads raw bytes at an address: the bytes as they are returned", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const token = yield* deploy(CompiledToken);
+      yield* send(alice, { to: token, data: Token.mint(alice, 10n) });
+      const data = encodeFunctionData({
+        abi: CompiledToken.abi,
+        functionName: "balanceOf",
+        args: [alice],
+      });
+      const read = Call.read({ to: token, data });
+      expectTypeOf(read).toEqualTypeOf<Effect.Effect<Hex.Hex, Call.Error, Transport.Transport>>();
+      assert.strictEqual(
+        yield* read,
+        encodeFunctionResult({ abi: CompiledToken.abi, functionName: "balanceOf", result: 10n }),
+      );
+      // at an address with no code, nothing: raw bytes are not decoded, so nothing fails
+      assert.strictEqual(yield* Call.read({ to: alice, data }), "0x");
     }),
   );
 
@@ -50,8 +74,12 @@ anvil("Call.read on a node", (it) => {
       const { alice } = yield* users;
       const address = yield* deploy(CompiledToken);
       const counting = Counting.make();
-      const call = Token.at(address).balanceOf(alice);
-      yield* Effect.all([call, call, Call.read(call, { block: "latest" })]).pipe(counting.provide);
+      const call = { to: address, data: Token.balanceOf(alice) };
+      yield* Effect.all([
+        Call.read(call),
+        Call.read(call),
+        Call.read(call, { block: "latest" }),
+      ]).pipe(counting.provide);
       const { data } = yield* Call.encode(call);
       assert.deepStrictEqual(
         counting.requests,
@@ -66,10 +94,10 @@ anvil("Call.read on a node", (it) => {
   it.effect("fails with the custom error a view reverts with, caught by its tag", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const nft = Nft.at(yield* deploy(CompiledNft));
-      yield* send(alice, nft.mint(alice, 1n));
+      const nft = yield* deploy(CompiledNft);
+      yield* send(alice, { to: nft, data: Nft.mint(alice, 1n) });
       const ownerOf = (tokenId: bigint) =>
-        nft.ownerOf(tokenId).pipe(
+        Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
           Effect.map(Option.some),
           Effect.catchTag("ERC721NonexistentToken", () =>
             Effect.succeed(Option.none<Address.Address>()),
@@ -77,7 +105,7 @@ anvil("Call.read on a node", (it) => {
         );
       assert.deepStrictEqual(yield* ownerOf(1n), Option.some(alice));
       assert.deepStrictEqual(yield* ownerOf(42n), Option.none());
-      const failure = yield* Effect.flip(nft.ownerOf(42n));
+      const failure = yield* Effect.flip(Call.read({ to: nft, data: Nft.ownerOf(42n) }));
       assert.strictEqual(failure._tag, "ERC721NonexistentToken");
       assert.strictEqual(failure.message, "ERC721NonexistentToken(tokenId: 42)");
     }),
@@ -86,17 +114,18 @@ anvil("Call.read on a node", (it) => {
   it.effect("reads at a past block, with the option and for a whole program", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const token = Token.at(yield* deploy(CompiledToken));
-      const minted = yield* send(alice, token.mint(alice, 10n));
-      yield* send(alice, token.mint(alice, 5n));
+      const token = yield* deploy(CompiledToken);
+      const minted = yield* send(alice, { to: token, data: Token.mint(alice, 10n) });
+      yield* send(alice, { to: token, data: Token.mint(alice, 5n) });
       const before = minted.blockNumber - 1n;
-      assert.strictEqual(yield* token.balanceOf(alice), 15n);
-      assert.strictEqual(
-        yield* Call.read(token.balanceOf(alice), { block: minted.blockNumber }),
-        10n,
-      );
-      assert.strictEqual(yield* Call.read(token.balanceOf(alice), { block: before }), 0n);
-      const snapshot = Effect.all([token.balanceOf(alice), token.totalSupply()]);
+      const balance = { to: token, data: Token.balanceOf(alice) };
+      assert.strictEqual(yield* Call.read(balance), 15n);
+      assert.strictEqual(yield* Call.read(balance, { block: minted.blockNumber }), 10n);
+      assert.strictEqual(yield* Call.read(balance, { block: before }), 0n);
+      const snapshot = Effect.all([
+        Call.read(balance),
+        Call.read({ to: token, data: Token.totalSupply() }),
+      ]);
       assert.deepStrictEqual(yield* snapshot.pipe(Call.withBlock(minted.blockNumber)), [10n, 10n]);
       assert.deepStrictEqual(
         yield* snapshot.pipe(Call.withBlock({ blockHash: minted.blockHash })),
@@ -108,14 +137,16 @@ anvil("Call.read on a node", (it) => {
   it.effect("reads as the sender the options name", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const probe = Probe.at(yield* deploy(CompiledProbe));
-      assert.deepStrictEqual(yield* Call.read(probe.who(), { from: bob }), {
+      const probe = yield* deploy(CompiledProbe);
+      assert.deepStrictEqual(yield* Call.read({ to: probe, data: Probe.who() }, { from: bob }), {
         sender: bob,
         origin: bob,
       });
       // the error holds the sender: a revert is decoded for a read with options too
-      yield* send(alice, probe.set(7n));
-      const failure = yield* Effect.flip(Call.read(probe.fail(), { from: bob }));
+      yield* send(alice, { to: probe, data: Probe.set(7n) });
+      const failure = yield* Effect.flip(
+        Call.read({ to: probe, data: Probe.fail() }, { from: bob }),
+      );
       assert.instanceOf(failure, Failed);
       assert.deepStrictEqual(fieldsOf(failure), { _tag: "Failed", sender: bob, value: 7n });
     }),
@@ -125,19 +156,20 @@ anvil("Call.read on a node", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const address = yield* deploy(CompiledProbe);
-      const probe = Probe.at(address);
-      yield* send(alice, probe.set(7n));
+      const value = { to: address, data: Probe.value() };
+      yield* send(alice, { to: address, data: Probe.set(7n) });
       // `value` is the first slot of the contract
-      const overridden = yield* Call.read(probe.value(), {
+      const overridden = yield* Call.read(value, {
         stateOverride: { [address]: { stateDiff: { "0x0": "0x2a" } } },
       });
       assert.strictEqual(overridden, 42n);
-      assert.strictEqual(yield* probe.value(), 7n);
+      assert.strictEqual(yield* Call.read(value), 7n);
       // code placed at an address that has none
-      const nowhere = Probe.at("0x00000000000000000000000000000000000000aa" as Address.Address);
-      const placed = yield* Call.read(nowhere.value(), {
-        stateOverride: { [nowhere.value().to!]: { code: CompiledProbe.runtime } },
-      });
+      const nowhere = "0x00000000000000000000000000000000000000aa" as Address.Address;
+      const placed = yield* Call.read(
+        { to: nowhere, data: Probe.value() },
+        { stateOverride: { [nowhere]: { code: CompiledProbe.runtime } } },
+      );
       assert.strictEqual(placed, 0n);
     }),
   );
@@ -145,7 +177,7 @@ anvil("Call.read on a node", (it) => {
   it.effect("fails with an AbiError at an address that has no code", () =>
     Effect.gen(function* () {
       const { bob } = yield* users;
-      const failure = yield* Effect.flip(Token.at(bob).balanceOf(bob));
+      const failure = yield* Effect.flip(Call.read({ to: bob, data: Token.balanceOf(bob) }));
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
@@ -159,9 +191,9 @@ anvil("Call.read on a node", (it) => {
       const { alice, bob } = yield* users;
       const token = yield* deploy(CompiledToken);
       const vault = yield* deploy(CompiledVault, token, 100n);
-      yield* send(alice, Token.at(token).mint(alice, 500n));
-      yield* send(alice, Token.at(token).approve(vault, 500n));
-      const receipt = yield* send(alice, Vault.at(vault).deposit(60n, bob));
+      yield* send(alice, { to: token, data: Token.mint(alice, 500n) });
+      yield* send(alice, { to: token, data: Token.approve(vault, 500n) });
+      const receipt = yield* send(alice, { to: vault, data: Vault.deposit(60n, bob) });
       // the assets move to the vault, the shares are minted, then the deposit is said
       const events = Ev.decode([Transfer, Deposit], receipt.logs);
       assert.deepStrictEqual(
@@ -194,8 +226,8 @@ anvil("Call.read on a node", (it) => {
       assert.strictEqual(deposits[0]?.log.blockNumber, receipt.blockNumber);
       assert.strictEqual(deposits[0]?.log.transactionHash, receipt.transactionHash);
       // and what the vault now says is what was deposited
-      assert.strictEqual(yield* Vault.at(vault).totalAssets(), 60n);
-      assert.strictEqual(yield* Vault.at(vault).maxDeposit(bob), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.totalAssets() }), 60n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.maxDeposit(bob) }), 40n);
     }),
   );
 
@@ -204,13 +236,14 @@ anvil("Call.read on a node", (it) => {
       const { alice, bob } = yield* users;
       const token = yield* deploy(CompiledToken);
       const vault = yield* deploy(CompiledVault, token, 100n);
-      const { to, data } = yield* Call.encode(Vault.at(vault).deposit(500n, bob));
+      const deposit = { to: vault, data: Vault.deposit(500n, bob) };
+      const { to, data } = yield* Call.encode(deposit);
       const reverted = yield* Effect.flip(Eth.call({ from: alice, to: to!, data }));
       assert.strictEqual(reverted._tag, "RpcError");
       const reason = reverted._tag === "RpcError" ? reverted.reason : undefined;
       assert.strictEqual(reason?._tag, "ExecutionReverted");
       const error = Err.decode(
-        Err.of([Vault.at(vault).deposit(500n, bob)]),
+        Err.of([deposit]),
         reason?._tag === "ExecutionReverted" ? reason.data! : "0x",
       );
       assert.instanceOf(error, ExceededMaxDeposit);

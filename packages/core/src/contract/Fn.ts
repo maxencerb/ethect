@@ -1,14 +1,14 @@
 /**
  * Functions as definitions: a name, the types of what it takes and returns,
- * and the errors it can revert with. A definition at an address builds calls.
+ * and the errors it can revert with. Called with its arguments, a function
+ * gives its data: the function and the arguments, plain data. The address is
+ * the call's: `{ to, data: Erc20.balanceOf(owner) }`.
  */
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
-import type * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { TypeOf, Values } from "../internal/abi.ts";
 import type { Matching, Named, Unnamed } from "../internal/names.ts";
-import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
 import { define } from "./internal/define.ts";
@@ -19,12 +19,11 @@ export { parse } from "../abi/parse/fn.ts";
 /** What a function does to the chain, as Solidity says it. */
 export type Mutability = "pure" | "view" | "nonpayable" | "payable";
 
-/** What a call of a payable function can carry. */
-export interface Payment {
-  readonly value?: bigint;
-}
-
-/** A function of a contract. */
+/**
+ * A function of a contract. Call it with its arguments to get its data: nothing is encoded,
+ * and nothing is sent. Its own `name` is the Solidity name, and its `length` the number of its
+ * inputs.
+ */
 export interface Fn<
   Name extends string,
   Args extends ReadonlyArray<unknown>,
@@ -32,6 +31,7 @@ export interface Fn<
   E,
   M extends Mutability,
 > {
+  (...args: Args): Data<A, E, M>;
   readonly name: Name;
   /** `balanceOf(address)` */
   readonly signature: string;
@@ -40,12 +40,21 @@ export interface Fn<
   readonly mutability: M;
   /** What it is made of: the types of its inputs and outputs, and its errors. Read by the library. */
   readonly [Internal.TypeId]: Internal.Definition;
-  /** The function at a contract: call the result to build a call. */
-  readonly at: (
-    to: Address.Address,
-  ) => (
-    ...args: M extends "payable" ? [...Args, options?: Payment] : Args
-  ) => M extends "pure" | "view" ? Call.View<A, E> : Call.Call<A, E>;
+}
+
+/**
+ * A call of a function, as data: the function and its arguments. Nothing is encoded:
+ * `Fn.encode` gives the bytes, and a call puts it at an address, `{ to, data }`.
+ *
+ * ```text
+ * A   what the function returns: what a read gives
+ * E   the errors it reverts with: its own, and those of the contract it is reached through
+ * M   its mutability: a view or pure function is read, any is sent, a payable one takes `value`
+ * ```
+ */
+export interface Data<out A, out E = never, out M extends Mutability = Mutability> {
+  readonly fn: Fn<string, any, A, E, M>;
+  readonly args: ReadonlyArray<unknown>;
 }
 
 /** Any function, whatever it takes and returns. */
@@ -120,26 +129,31 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
       errors: written.errors ?? [],
     })) as Definer<M>;
 
-/** Defines a function that reads nothing of the chain. Its calls are effects, as those of a `view`. */
+/** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
 export const pure: Definer<"pure"> = definer("pure");
 
-/** Defines a function that reads the chain. A call of it is also the effect of reading it. */
+/** Defines a function that reads the chain. Its data is read: `Call.read({ to, data })`. */
 export const view: Definer<"view"> = definer("view");
 
-/** Defines a function that writes. Its calls are sent as transactions. */
+/** Defines a function that writes. Its data is sent: `Tx.send({ to, data })`. */
 export const nonpayable: Definer<"nonpayable"> = definer("nonpayable");
 
-/** Defines a function that writes and takes ether: its calls take `{ value }` as a last argument. */
+/** Defines a function that writes and takes ether: a call of it carries `value`. */
 export const payable: Definer<"payable"> = definer("payable");
 
-/** The calldata of a call of the function: its selector, then its arguments. */
-export const encodeInput = <Args extends ReadonlyArray<unknown>>(
-  fn: Fn<string, Args, any, any, any>,
-  ...args: Args
-): Effect.Effect<Hex.Hex, AbiError> => Effect.fromResult(Internal.encodeInput(fn, args));
+/**
+ * Whether a definition is a function, and not a name that several functions share, an event or
+ * an error: what tells them apart in a contract read from an ABI that is not `as const`.
+ */
+export const is = (definition: unknown): definition is Any =>
+  Predicate.hasProperty(definition, Internal.TypeId);
+
+/** The calldata of a call of a function: its selector, then its arguments. No network, no reader. */
+export const encode = (data: Data<any, any, any>): Effect.Effect<Hex.Hex, AbiError> =>
+  Effect.fromResult(Internal.encodeInput(data.fn, data.args));
 
 /** What the function returned, from the bytes a node answered. */
-export const decodeOutput = <A>(
+export const decode = <A>(
   fn: Fn<string, any, A, any, any>,
   data: Hex.Hex,
 ): Effect.Effect<A, AbiError> =>

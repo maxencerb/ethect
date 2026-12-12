@@ -659,7 +659,7 @@ describe("custom errors and reverts of a send, as Schemas", () => {
   });
 
   it("the errors of calls are listed with Err.of", () => {
-    const calls = [deposit.at(Address.makeUnsafe(TOKEN))(1n, Address.makeUnsafe(BOB))];
+    const calls = [{ to: Address.makeUnsafe(TOKEN), data: deposit(1n, Address.makeUnsafe(BOB)) }];
     const schema = Tx.Reverted.schema(Err.of(calls));
     const back = acrossJson(
       schema,

@@ -22,8 +22,8 @@ It reads and writes contracts, sends transactions, follows events and connects w
 
 ## Why
 
-ethect is a TypeScript library for Ethereum built on Effect. A call to a contract is a value,
-and a program is a description. Its type says what it returns, how it can fail, and what it
+ethect is a TypeScript library for Ethereum built on Effect. A call to a contract is plain
+data, and a program is a description. Its type says what it returns, how it can fail, and what it
 needs: a node, and someone who signs. Which node and which signer is decided where the program
 runs.
 
@@ -56,17 +56,17 @@ Read a balance of USDC, and send half of it.
 ```ts
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const usdc = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
-  // A read: the call is the effect of reading it.
-  const balance = yield* usdc.balanceOf(yield* Signer.address);
-  // A write: the call is plain data. `Tx.send` signs it, sends it and waits for its block.
-  const receipt = yield* Tx.send(usdc.transfer(TO, balance / 2n));
+  // A read: the call is plain data, a function's data at an address. `Call.read` reads it.
+  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(yield* Signer.address) });
+  // A write: the same shape. `Tx.send` signs it, sends it and waits for its block.
+  const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) });
   return { balance, block: receipt.blockNumber };
 });
 

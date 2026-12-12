@@ -172,7 +172,7 @@ export const ox = {
   Approval: OxAbiEvent.from(approvalEvent),
   Swap: OxAbiEvent.from(swapEvent),
 };
-export const ethectEvents = [Erc20.ev.Transfer, Erc20.ev.Approval, Swap] as const;
+export const ethectEvents = [Erc20.Transfer, Erc20.Approval, Swap] as const;
 
 /** A log as a node sends it once decoded from JSON: what `Ev.decode` and viem's `parseEventLogs` take. */
 export interface Log {

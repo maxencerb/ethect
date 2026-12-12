@@ -93,6 +93,17 @@ export const contractOf = <const D extends Readonly<Record<string, Fn.Any | Ev.A
   definitions: D,
 ) => Contract.make(definitions);
 export const made = contractOf({ totalAssets, Transfer, ExceededMaxDeposit });
-export const vaultFn = Vault.fn.deposit;
-export const vaultEvent = Vault.ev.Transfer;
-export const vaultError = Vault.err.ExceededMaxDeposit;
+export const vaultFn = Vault.deposit;
+export const vaultEvent = Vault.Transfer;
+export const vaultError = Vault.ExceededMaxDeposit;
+// a contract and another: what the second declares replaces what the first had under that name
+export const extended = Contract.extend(Vault, made);
+export const extendedOf = <
+  const Base extends Readonly<Record<string, Fn.Any | Ev.Any | Err.Any>>,
+  const More extends Readonly<Record<string, Fn.Any | Ev.Any | Err.Any>>,
+>(
+  base: Base,
+  more: More,
+) => Contract.extend(base, more);
+// a definition named `then` is under its kind and signature: the record is not thenable
+export const thenable = Contract.make({ then: balanceOf, totalAssets });

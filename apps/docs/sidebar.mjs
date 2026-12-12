@@ -115,7 +115,15 @@ export const parts = [
       {
         label: "Contracts",
         items: [
-          { label: "Contracts", badge: "Contract", slug: "reference/contract" },
+          {
+            label: "Contracts",
+            badge: "Contract",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/contract" },
+              { label: "extend", slug: "reference/contract/extend" },
+            ],
+          },
           { label: "ERC-20 token", badge: "Erc20", slug: "reference/standards/erc20" },
           { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },
@@ -128,9 +136,9 @@ export const parts = [
               { label: "Overview", slug: "reference/fn" },
               { label: "view, pure, nonpayable, payable", slug: "reference/fn/view" },
               { label: "parse", slug: "reference/fn/parse" },
-              { label: "at", slug: "reference/fn/at" },
-              { label: "encodeInput", slug: "reference/fn/encode-input" },
-              { label: "decodeOutput", slug: "reference/fn/decode-output" },
+              { label: "encode", slug: "reference/fn/encode" },
+              { label: "decode", slug: "reference/fn/decode" },
+              { label: "is", slug: "reference/fn/is" },
             ],
           },
           {
@@ -145,6 +153,7 @@ export const parts = [
               { label: "watch", slug: "reference/ev/watch" },
               { label: "pages", slug: "reference/ev/pages" },
               { label: "Source", slug: "reference/ev/source" },
+              { label: "is", slug: "reference/ev/is" },
             ],
           },
           {
@@ -156,6 +165,7 @@ export const parts = [
               { label: "make", slug: "reference/err/make" },
               { label: "decode", slug: "reference/err/decode" },
               { label: "of", slug: "reference/err/of" },
+              { label: "is", slug: "reference/err/is" },
             ],
           },
           { label: "Reverts", badge: "Revert", slug: "reference/revert" },
@@ -192,7 +202,6 @@ export const parts = [
               { label: "all", slug: "reference/call/all" },
               { label: "batching", slug: "reference/call/batching" },
               { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
-              { label: "make", slug: "reference/call/make" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },
               { label: "withBlock", slug: "reference/call/with-block" },

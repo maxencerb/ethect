@@ -17,8 +17,8 @@ import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   Effect.gen(function* () {
     const calls = [
-      Erc20.at(usdc).approve(vault, amount),
-      Erc4626.at(vault).deposit(amount, me),
+      { to: usdc, data: Erc20.approve(vault, amount) },
+      { to: vault, data: Erc4626.deposit(amount, me) },
     ];
     const steps = yield* Tx.plan(calls);
     // One step on a wallet that batches or with a local key, two on a wallet that does not.
@@ -55,13 +55,17 @@ What `batch` gives for several calls, by what the signer says of itself
 
 `batch: "never"` gives one step per call from any signer, and asks the signer nothing.
 
-```ts {5}
+```ts {9}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
+/** The name of the function a call runs, or "transfer" for raw bytes and ether alone. */
+const label = ({ data }: Call.Call<unknown, unknown>) =>
+  typeof data === "object" ? data.fn.name : "transfer";
+
 const rows = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.plan(calls, { batch: "never" }).pipe(
-    Effect.map((steps) => steps.map((step) => step.calls[0]?.fn?.name ?? "transfer")),
+    Effect.map((steps) => steps.map((step) => step.calls.map(label).join(", "))),
   );
 ```
 
@@ -125,8 +129,8 @@ One thing to sign. An open union, told apart by `_tag`: today it has one member,
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that signs |
 | `chainId` | `number` | the chain they are for |
 
-A step is plain data. It names its calls, so a page can label a button with them:
-`step.calls.map((call) => call.fn?.name)`.
+A step is plain data. It holds its calls as you gave them, so a page can label a button with
+them: the `data` of a call of a function holds that function, `call.data.fn.name`.
 
 ## Parameters
 

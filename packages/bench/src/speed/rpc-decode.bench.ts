@@ -210,7 +210,7 @@ await run(
   await run(
     "events: 1,000 Transfer logs to events, after the wire decode",
     () => ({
-      "ethect (Ev.decode)": () => Ev.decode(Erc20.ev.Transfer, ethectLogs),
+      "ethect (Ev.decode)": () => Ev.decode(Erc20.Transfer, ethectLogs),
       "viem (parseEventLogs)": () =>
         parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: viemLogs }),
     }),

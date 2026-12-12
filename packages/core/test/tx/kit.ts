@@ -2,7 +2,7 @@
 import { Clock, Effect } from "effect";
 import { type Address, Block, Call, Signer, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { Token, Vault } from "../contract/definitions.ts";
+import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -23,15 +23,16 @@ export const sendNow = (from: Address.Address, call: Call.Call<any, any>) =>
   );
 
 /**
- * A token and a vault over it that takes `CAP` at most. The first account of the node holds a
- * thousand tokens, and the vault may take none of them yet.
+ * A token and a vault over it that takes `CAP` at most, by their addresses: the calls are
+ * `{ to: token, data: Token.transfer(…) }`. The first account of the node holds a thousand
+ * tokens, and the vault may take none of them yet.
  */
 export const setup = Effect.gen(function* () {
   const [alice, bob] = (yield* Eth.accounts()) as [Address.Address, Address.Address];
-  const token = Token.at(yield* deploy(TokenCode));
-  const vaultAt = yield* deploy(VaultCode, token.name().to!, CAP);
-  yield* sendNow(alice, token.mint(alice, 1000n));
-  return { alice, bob, token, vault: Vault.at(vaultAt), vaultAt };
+  const token = yield* deploy(TokenCode);
+  const vault = yield* deploy(VaultCode, token, CAP);
+  yield* sendNow(alice, { to: token, data: Token.mint(alice, 1000n) });
+  return { alice, bob, token, vault };
 });
 
 type Service = Signer.Sender["Service"];

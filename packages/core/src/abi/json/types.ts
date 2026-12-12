@@ -8,15 +8,13 @@
  *
  * Every type here that a program can come to hold ends with `& {}`. It is then
  * shown, and written in the declarations a program emits, as the object it
- * is: a contract reads as its functions, its events and its errors, and no
- * name of this file, which nothing outside the package can import, is left
- * in what a program exports.
+ * is: a contract reads as its definitions, and no name of this file, which
+ * nothing outside the package can import, is left in what a program exports.
  */
-import type * as Contract from "../../contract/Contract.ts";
+import type { Overloaded } from "../../contract/Contract.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
-import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { Indexed, Type } from "../Type.ts";
 import type { Fields as Written } from "../types/struct.ts";
@@ -235,56 +233,69 @@ type Named<Items, Kind extends string> = {
   ]: Item;
 };
 
-/** The items whose name several of them share. */
-type Overloads<Groups> = {
-  [Name in keyof Groups]: Shared<Groups[Name]> extends true ? Groups[Name] : never;
-}[keyof Groups];
-
-/**
- * Several functions under the name they share: one function that takes each
- * of their argument lists. Each of them is also there under its signature.
- */
-export type Overloaded<Name extends string, Variants extends Fn.Any> = {
-  readonly name: Name;
-  /** It has none of its own: that is what tells it from a function. */
-  readonly signature?: undefined;
-  /** The function at a contract: the arguments say which of the functions is called. */
-  readonly at: (
-    to: Address.Address,
-  ) => (...args: Parameters<ReturnType<Variants["at"]>>) => ReturnType<ReturnType<Variants["at"]>>;
-} & {};
-
 /** Two records as the one object they make. */
 type Merged<Records> = { readonly [Key in keyof Records]: Records[Key] } & {};
 
 /**
+ * The names that are none of their items': those that items of two kinds or more share, a
+ * function, an event and an error of one name, and `then`, under which a definition would make
+ * the contract thenable.
+ */
+type Clashing<Items> =
+  | (keyof Named<Items, "function"> & keyof Named<Items, "event">)
+  | (keyof Named<Items, "function"> & keyof Named<Items, "error">)
+  | (keyof Named<Items, "event"> & keyof Named<Items, "error">)
+  | "then";
+
+/**
  * The functions of an ABI. A name that several functions share is one
  * function taking each of their argument lists, and each of them is under its
- * signature too: `fn["safeTransferFrom(address,address,uint256)"]`.
+ * signature too: `Token["safeTransferFrom(address,address,uint256)"]`. A name
+ * that clashes is none of theirs: each function of it is under `function` and
+ * its signature.
  */
-type Functions<Items, E, Groups = Named<Items, "function">> = Merged<
-  {
-    readonly [Name in keyof Groups]: Shared<Groups[Name]> extends true
-      ? Overloaded<Name & string, FunctionOf<Groups[Name], E>>
-      : FunctionOf<Groups[Name], E>;
-  } & BySignature<Overloads<Groups>, E>
->;
+type Functions<Items, E, Clash, Groups = Named<Items, "function">> = {
+  readonly [Name in keyof Groups as Name extends Clash ? never : Name]: Shared<
+    Groups[Name]
+  > extends true
+    ? Overloaded<Name & string, FunctionOf<Groups[Name], E>>
+    : FunctionOf<Groups[Name], E>;
+} & BySignature<Overloads<Groups, Clash>, E, ""> &
+  BySignature<Clashed<Groups, Clash>, E, "function ">;
 
 /**
  * The events or the errors of an ABI. Those that share a name are each under
- * their signature, and nothing is under the name.
+ * their signature, and nothing is under the name. A name that clashes is none
+ * of theirs: each is under its kind and its signature, `event Paused(address)`.
  */
-type Classes<Items, Kind extends string, Groups = Named<Items, Kind>> = Merged<
-  {
-    readonly [
-      Name in keyof Groups as Shared<Groups[Name]> extends true ? never : Name
-    ]: DefinitionOf<Groups[Name], never>;
-  } & BySignature<Overloads<Groups>, never>
->;
+type Classes<Items, Kind extends string, Clash, Groups = Named<Items, Kind>> = {
+  readonly [
+    Name in keyof Groups as Name extends Clash
+      ? never
+      : Shared<Groups[Name]> extends true
+        ? never
+        : Name
+  ]: DefinitionOf<Groups[Name], never>;
+} & BySignature<Overloads<Groups, Clash>, never, ""> &
+  BySignature<Clashed<Groups, Clash>, never, `${Kind} `>;
 
-/** Definitions under their signatures. */
-type BySignature<Items, E> = {
-  readonly [Item in Items as SignatureOf<Item>]: DefinitionOf<Item, E>;
+/** The items whose name several of them share, among names that do not clash. */
+type Overloads<Groups, Clash> = {
+  [Name in keyof Groups]: Name extends Clash
+    ? never
+    : Shared<Groups[Name]> extends true
+      ? Groups[Name]
+      : never;
+}[keyof Groups];
+
+/** The items whose name clashes. */
+type Clashed<Groups, Clash> = {
+  [Name in keyof Groups]: Name extends Clash ? Groups[Name] : never;
+}[keyof Groups];
+
+/** Definitions under their signatures, after a prefix. */
+type BySignature<Items, E, Prefix extends string> = {
+  readonly [Item in Items as `${Prefix}${SignatureOf<Item>}`]: DefinitionOf<Item, E>;
 };
 
 // --- a contract ---------------------------------------------------------------
@@ -293,36 +304,33 @@ type BySignature<Items, E> = {
 type Failures<Errs> = InstanceType<Extract<Errs[keyof Errs], Err.Any>>;
 
 /**
- * The contract a JSON ABI declares, a `Contract.Contract` as `Contract.make`
- * gives one: typed when the ABI is `as const`, loose otherwise. A list of
+ * The contract a JSON ABI declares, one record as `Contract.make` gives one: its functions,
+ * events and errors side by side, typed when the ABI is `as const`, loose otherwise. A list of
  * signatures declares the contract of the items it is read into.
  *
- * `Contract.Contract` is written in each branch, and not under a name of this
- * file: an alias of an interface keeps its name, and a contract would be shown
- * as that alias of the items of its ABI. Written here, it is shown as a
- * contract of its functions, its events and its errors.
- *
- * A loose contract is the one of an ABI that is only known when the program
- * runs: its functions take any arguments and return `unknown`. The type of
- * such a function is written out twice, for the same reason.
+ * A loose contract is the one of an ABI that is only known when the program runs: under any
+ * name, a definition of any kind, whose function takes any arguments and returns `unknown`.
+ * `Fn.is`, `Ev.is` and `Err.is` tell them apart.
  */
 export type FromJson<Json extends ReadonlyArray<unknown>> = number extends Json["length"]
-  ? Contract.Contract<
-      Readonly<
-        Record<
-          string,
-          | Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
-          | Overloaded<
-              string,
-              Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
-            >
-        >
-      >,
-      Readonly<Record<string, Ev.Any>>,
-      Readonly<Record<string, Err.Any>>
+  ? Readonly<
+      Record<
+        string,
+        | Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
+        | Overloaded<
+            string,
+            Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>
+          >
+        | Ev.Any
+        | Err.Any
+      >
     >
-  : Contract.Contract<
-      Functions<Json[number], Failures<Classes<Json[number], "error">>>,
-      Classes<Json[number], "event">,
-      Classes<Json[number], "error">
+  : Merged<
+      Functions<
+        Json[number],
+        Failures<Classes<Json[number], "error", Clashing<Json[number]>>>,
+        Clashing<Json[number]>
+      > &
+        Classes<Json[number], "event", Clashing<Json[number]>> &
+        Classes<Json[number], "error", Clashing<Json[number]>>
     >;

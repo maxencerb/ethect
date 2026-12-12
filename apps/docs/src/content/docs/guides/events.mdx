@@ -14,12 +14,12 @@ import { Effect, Stream } from "effect";
 import { Call, Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
 // The events of a vault are built in: its own, and those of the token of its shares.
-const { Deposit, Transfer } = Erc4626.ev;
+const { Deposit, Transfer } = Erc4626;
 
 export const program = (vault: Address.Address) =>
   Effect.gen(function* () {
     // From the past: the deposits of the last thousand blocks, in one array.
-    const head = yield* Call.blockNumber;
+    const head = yield* Call.read(Call.blockNumber);
     const past = yield* Ev.logs(Deposit, { address: vault, fromBlock: head - 1000n });
     yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
 
@@ -56,7 +56,7 @@ await program(VAULT).pipe(
 ```
 </Files>
 
-`Erc4626.ev.Deposit` is a class, and a decoded event is an instance of it: its fields by
+`Erc4626.Deposit` is a class, and a decoded event is an instance of it: its fields by
 name, a `_tag` that is the name of the event, and `log`, which says where it comes from. An
 event of a contract that is not a standard is defined by its signature, `indexed` included:
 see [Read and write a contract](/guides/contracts/#a-contract-that-is-not-a-standard).
@@ -71,7 +71,7 @@ fields, which are the only ones a node can match.
 ```ts {6,7,11}
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
-const { Deposit } = Erc4626.ev;
+const { Deposit } = Erc4626;
 
 // The deposits of one owner, or of several: a list is "one of these".
 const theirs = (vault: Address.Address, owners: ReadonlyArray<Address.Address>, since: bigint) =>
@@ -107,8 +107,8 @@ import { Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
 const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Erc4626.at(vault).deposit(assets, me));
-    const [deposit] = Ev.decode(Erc4626.ev.Deposit, receipt.logs);
+    const receipt = yield* Tx.send({ to: vault, data: Erc4626.deposit(assets, me) });
+    const [deposit] = Ev.decode(Erc4626.Deposit, receipt.logs);
     return deposit?.shares; // what the vault gave for the assets
   });
 ```
@@ -155,7 +155,7 @@ with `deposit.log.removed` set to `true`.
 Three requests come before the stream. Then the node is asked again and again, or pushes.
 
 <Requests>
-  <Request to="node" method="eth_blockNumber">`Call.blockNumber`</Request>
+  <Request to="node" method="eth_blockNumber">`Call.read(Call.blockNumber)`</Request>
   <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
   <Request to="node" method="eth_getTransactionReceipt(hash)">`Tx.wait(hash)`: it is in a block, and no block is watched</Request>
   <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>

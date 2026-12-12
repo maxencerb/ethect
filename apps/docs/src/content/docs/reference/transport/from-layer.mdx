@@ -31,7 +31,10 @@ const Canned = Layer.succeed(Transport.Transport)({
 
 const Base = Transport.layer(base.pipe(Transport.fromLayer(Canned)));
 
-const block = await Call.blockNumber.pipe(Effect.provide(Base), Effect.runPromise); // 16n
+const block = await Call.read(Call.blockNumber).pipe(
+  Effect.provide(Base),
+  Effect.runPromise,
+); // 16n
 ```
 
 The layer is one node. It is not told the chain: [`Transport.layer`](/reference/transport/layer/)

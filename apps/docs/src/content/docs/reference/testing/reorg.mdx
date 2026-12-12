@@ -12,14 +12,14 @@ gone, neither mined nor pending.
 
 ```ts {10}
 import { Effect } from "effect";
-import { type Address, Call, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 
 /** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
 const takenBack = (to: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Call.make({ to, value: 1n }));
+    const receipt = yield* Tx.send({ to, value: 1n });
     yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
     return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
   });

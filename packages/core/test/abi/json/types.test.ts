@@ -1,7 +1,18 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import type { Cause, Effect } from "effect";
 import { erc20Abi, erc721Abi } from "viem";
-import { Abi, Address, type Call, type Err, type Ev, Fn, type Hex } from "../../../src/index.ts";
+import {
+  type AbiError,
+  Abi,
+  Address,
+  Call,
+  type Contract,
+  Err,
+  Ev,
+  Fn,
+  type Hex,
+  type Transport,
+} from "../../../src/index.ts";
 
 const TOKEN = Address.zero;
 const user = Address.zero;
@@ -99,73 +110,89 @@ const abi = [
 ] as const;
 
 const contract = Abi.fromJson(abi);
-const at = contract.at(TOKEN);
 
 type Order = {
   readonly maker: Address.Address;
   readonly amounts: readonly [bigint, bigint];
   readonly legs: ReadonlyArray<readonly [number, Hex.Hex]>;
 };
-type TooLate = InstanceType<typeof contract.err.TooLate>;
+type TooLate = InstanceType<typeof contract.TooLate>;
+
+/** A function of a contract that is only known when the program runs. */
+type LooseFn = Fn.Fn<
+  string,
+  ReadonlyArray<unknown>,
+  unknown,
+  { readonly _tag: string },
+  Fn.Mutability
+>;
 
 // The assertions are checked by `vp check`: what runs here builds values and reads no node.
 describe("the types of Abi.fromJson", () => {
-  it("a function takes its arguments by position, and is what its stateMutability says", () => {
-    expectTypeOf(at.balanceOf).parameters.toEqualTypeOf<[Address.Address]>();
-    expectTypeOf(at.balanceOf(user)).toEqualTypeOf<Call.View<bigint, TooLate>>();
-    expectTypeOf(at.wrap).parameters.toEqualTypeOf<[Address.Address, options?: Fn.Payment]>();
-    expectTypeOf(at.wrap(user, { value: 1n })).toEqualTypeOf<Call.Call<void, TooLate>>();
-    expectTypeOf(contract.fn.fill).toEqualTypeOf<
+  it("a function takes its arguments by position, gives its data, and is what its stateMutability says", () => {
+    expectTypeOf(contract.balanceOf).parameters.toEqualTypeOf<[Address.Address]>();
+    expectTypeOf(contract.balanceOf(user)).toEqualTypeOf<Fn.Data<bigint, TooLate, "view">>();
+    expectTypeOf(Call.read({ to: TOKEN, data: contract.balanceOf(user) })).toEqualTypeOf<
+      Effect.Effect<bigint, TooLate | Call.Error, Transport.Transport>
+    >();
+    // a payable one takes no value: its call carries it
+    expectTypeOf(contract.wrap).parameters.toEqualTypeOf<[Address.Address]>();
+    expectTypeOf({ to: TOKEN, data: contract.wrap(user), value: 1n }).toExtend<
+      Call.Call<void, TooLate>
+    >();
+    expectTypeOf(contract.fill).toEqualTypeOf<
       Fn.Fn<"fill", [Order, ReadonlyArray<number>], Order, TooLate, "nonpayable">
     >();
     // one from before `stateMutability` says it with `constant` and `payable`
-    expectTypeOf(contract.fn.old.mutability).toEqualTypeOf<"view">();
-    expectTypeOf(at.old()).toEqualTypeOf<Call.View<Hex.Hex, TooLate>>();
+    expectTypeOf(contract.old.mutability).toEqualTypeOf<"view">();
+    expectTypeOf(contract.old()).toEqualTypeOf<Fn.Data<Hex.Hex, TooLate, "view">>();
     // @ts-expect-error an amount is not an address
-    void (() => at.balanceOf(1n));
+    void (() => contract.balanceOf(1n));
     // @ts-expect-error a struct is not given by position
-    void (() => at.fill([user, [1n, 2n], []], []));
+    void (() => contract.fill([user, [1n, 2n], []], []));
   });
 
   it("one output is that value, several with names an object, and one without a name makes them a tuple", () => {
-    expectTypeOf<Effect.Success<ReturnType<typeof at.reserves>>>().toEqualTypeOf<{
-      readonly reserve0: bigint;
-      readonly at: number;
-    }>();
-    expectTypeOf<Effect.Success<ReturnType<typeof at.pair>>>().toEqualTypeOf<
-      readonly [bigint, boolean]
+    expectTypeOf(contract.reserves).returns.toEqualTypeOf<
+      Fn.Data<{ readonly reserve0: bigint; readonly at: number }, TooLate, "view">
+    >();
+    expectTypeOf(Fn.decode(contract.pair, data)).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, boolean], AbiError.AbiError>
     >();
   });
 
   it("an event and an error are the classes Ev.make and Err.make give", () => {
-    expectTypeOf(contract.ev.Filled).toExtend<Ev.Any>();
-    expectTypeOf(contract.ev.Filled.indexed).toEqualTypeOf<{
+    expectTypeOf(contract.Filled).toExtend<Ev.Any>();
+    expectTypeOf(contract.Filled.indexed).toEqualTypeOf<{
       readonly maker: Address.Address;
       // a topic holds the hash of a text and of a struct
       readonly note: Hex.Hex;
       readonly order: Hex.Hex;
     }>();
-    type Filled = InstanceType<typeof contract.ev.Filled>;
+    type Filled = InstanceType<typeof contract.Filled>;
     expectTypeOf<Filled["_tag"]>().toEqualTypeOf<"Filled">();
     expectTypeOf<Filled["arg3"]>().toEqualTypeOf<bigint>();
     expectTypeOf<Filled["log"]>().toEqualTypeOf<Ev.Log>();
-    expectTypeOf(contract.err.TooLate).toExtend<Err.Any>();
-    const error = new contract.err.TooLate({ deadline: 1n, arg1: 2 });
+    expectTypeOf(contract.TooLate).toExtend<Err.Any>();
+    const error = new contract.TooLate({ deadline: 1n, arg1: 2 });
     expectTypeOf(error._tag).toEqualTypeOf<"TooLate">();
     expectTypeOf(error.arg1).toEqualTypeOf<number>();
     expectTypeOf(error).toExtend<Cause.YieldableError>();
   });
 
-  it("a constructor, receive and an anonymous event declare nothing", () => {
-    expectTypeOf<keyof typeof contract.fn>().toEqualTypeOf<
+  it("a contract is one record of its functions, events and errors: a constructor, receive and an anonymous event declare nothing", () => {
+    expectTypeOf<keyof typeof contract>().toEqualTypeOf<
+      "balanceOf" | "wrap" | "reserves" | "pair" | "fill" | "old" | "Filled" | "TooLate"
+    >();
+    expectTypeOf<keyof Contract.Functions<typeof contract>>().toEqualTypeOf<
       "balanceOf" | "wrap" | "reserves" | "pair" | "fill" | "old"
     >();
-    expectTypeOf<keyof typeof contract.ev>().toEqualTypeOf<"Filled">();
-    expectTypeOf<keyof typeof contract.err>().toEqualTypeOf<"TooLate">();
+    expectTypeOf<keyof Contract.Events<typeof contract>>().toEqualTypeOf<"Filled">();
+    expectTypeOf<keyof Contract.Errors<typeof contract>>().toEqualTypeOf<"TooLate">();
   });
 
   it("an ABI written in the call is typed as one declared `as const`", () => {
-    const { fn } = Abi.fromJson([
+    const { ownerOf } = Abi.fromJson([
       {
         type: "function",
         name: "ownerOf",
@@ -174,46 +201,47 @@ describe("the types of Abi.fromJson", () => {
         outputs: [{ name: "", type: "address" }],
       },
     ]);
-    expectTypeOf(fn.ownerOf).toEqualTypeOf<
+    expectTypeOf(ownerOf).toEqualTypeOf<
       Fn.Fn<"ownerOf", [bigint], Address.Address, never, "view">
     >();
   });
 
   it("the ABIs viem exports are typed", () => {
-    const erc20 = Abi.fromJson(erc20Abi).at(TOKEN);
-    expectTypeOf(erc20.allowance).parameters.toEqualTypeOf<[Address.Address, Address.Address]>();
-    expectTypeOf(erc20.decimals()).toEqualTypeOf<Call.View<number, never>>();
-    expectTypeOf(erc20.transfer(user, 1n)).toEqualTypeOf<Call.Call<boolean, never>>();
+    const Erc20 = Abi.fromJson(erc20Abi);
+    expectTypeOf(Erc20.allowance).parameters.toEqualTypeOf<[Address.Address, Address.Address]>();
+    expectTypeOf(Erc20.decimals()).toEqualTypeOf<Fn.Data<number, never, "view">>();
+    expectTypeOf(Erc20.transfer(user, 1n)).toEqualTypeOf<Fn.Data<boolean, never, "nonpayable">>();
   });
 
   it("an overloaded name takes each of its argument lists, and each function is under its signature", () => {
     const Erc721 = Abi.fromJson(erc721Abi);
-    const nft = Erc721.at(TOKEN);
-    // in the ABI viem exports, the one without `data` is payable: it also takes a value
-    expectTypeOf(nft.safeTransferFrom).parameters.toEqualTypeOf<
-      | [Address.Address, Address.Address, bigint, options?: Fn.Payment]
+    expectTypeOf(Erc721.safeTransferFrom).parameters.toEqualTypeOf<
+      | [Address.Address, Address.Address, bigint]
       | [Address.Address, Address.Address, bigint, Hex.Hex]
     >();
-    expectTypeOf(nft.safeTransferFrom(user, user, 1n)).toEqualTypeOf<Call.Call<void, never>>();
-    expectTypeOf(nft.safeTransferFrom(user, user, 1n, data)).toEqualTypeOf<
-      Call.Call<void, never>
+    // in the ABI viem exports, the one without `data` is payable: the name gives the data of either
+    expectTypeOf(Erc721.safeTransferFrom(user, user, 1n)).toEqualTypeOf<
+      Fn.Data<void, never, "payable"> | Fn.Data<void, never, "nonpayable">
     >();
-    expectTypeOf(nft.safeTransferFrom(user, user, 1n, { value: 1n })).toEqualTypeOf<
-      Call.Call<void, never>
-    >();
-    expectTypeOf(nft["safeTransferFrom(address,address,uint256,bytes)"]).parameters.toEqualTypeOf<
-      [Address.Address, Address.Address, bigint, Hex.Hex]
-    >();
-    expectTypeOf(Erc721.fn["safeTransferFrom(address,address,uint256)"]).toEqualTypeOf<
+    expectTypeOf(
+      Erc721["safeTransferFrom(address,address,uint256,bytes)"],
+    ).parameters.toEqualTypeOf<[Address.Address, Address.Address, bigint, Hex.Hex]>();
+    expectTypeOf(Erc721["safeTransferFrom(address,address,uint256)"]).toEqualTypeOf<
       Fn.Fn<"safeTransferFrom", [Address.Address, Address.Address, bigint], void, never, "payable">
     >();
-    expectTypeOf(Erc721.fn.safeTransferFrom.name).toEqualTypeOf<"safeTransferFrom">();
+    // under its signature, the payable one's call carries a value
+    expectTypeOf({
+      to: TOKEN,
+      data: Erc721["safeTransferFrom(address,address,uint256)"](user, user, 1n),
+      value: 1n,
+    }).toExtend<Call.Call<void>>();
+    expectTypeOf(Erc721.safeTransferFrom.name).toEqualTypeOf<"safeTransferFrom">();
     // @ts-expect-error a name that several functions share is no function: it has no selector
-    void (() => Erc721.fn.safeTransferFrom.selector);
+    void (() => Erc721.safeTransferFrom.selector);
     // @ts-expect-error a name that one function has is not there under its signature
-    void (() => Erc721.fn["ownerOf(uint256)"]);
+    void (() => Erc721["ownerOf(uint256)"]);
     // a signature writes `uint` as `uint256`, and a tuple as its components
-    const { fn } = Abi.fromJson([
+    const set = Abi.fromJson([
       {
         type: "function",
         name: "set",
@@ -229,27 +257,36 @@ describe("the types of Abi.fromJson", () => {
         outputs: [],
       },
     ]);
-    expectTypeOf<keyof typeof fn>().toEqualTypeOf<
+    expectTypeOf<keyof typeof set>().toEqualTypeOf<
       "set" | "set(uint256,int256[2])" | "set((address,uint256[2],(uint8,bytes)[])[])"
     >();
   });
 
-  it("an ABI that is not `as const` gives loose functions", () => {
+  it("an ABI that is not `as const` gives a loose contract: Fn.is, Ev.is and Err.is narrow what a key holds", () => {
     const loaded: ReadonlyArray<unknown> = [
       { type: "function", name: "anything", stateMutability: "view", inputs: [] },
     ];
     const loose = Abi.fromJson(loaded);
-    const fn = loose.fn["anything"]!;
-    expectTypeOf(fn.name).toEqualTypeOf<string>();
-    expectTypeOf(fn.at(TOKEN)).toBeCallableWith(1n, "anything", { value: 1n });
-    expectTypeOf(fn.at(TOKEN)).returns.toEqualTypeOf<
-      Call.View<unknown, { readonly _tag: string }> | Call.Call<unknown, { readonly _tag: string }>
+    expectTypeOf(loose).toEqualTypeOf<
+      Readonly<Record<string, LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any>>
     >();
-    expectTypeOf(loose.at(TOKEN)["anything"]!).returns.toEqualTypeOf<
-      Call.View<unknown, { readonly _tag: string }> | Call.Call<unknown, { readonly _tag: string }>
-    >();
-    expectTypeOf(loose.ev).toEqualTypeOf<Readonly<Record<string, Ev.Any>>>();
-    expectTypeOf(loose.err).toEqualTypeOf<Readonly<Record<string, Err.Any>>>();
+    const one = loose["anything"];
+    if (Fn.is(one)) {
+      expectTypeOf(one).toEqualTypeOf<LooseFn>();
+      expectTypeOf(one.name).toEqualTypeOf<string>();
+      expectTypeOf(one).toBeCallableWith(1n, "anything", { value: 1n });
+      expectTypeOf(one).returns.toEqualTypeOf<
+        Fn.Data<unknown, { readonly _tag: string }, Fn.Mutability>
+      >();
+    }
+    if (Ev.is(one)) {
+      expectTypeOf(one).toEqualTypeOf<Ev.Any>();
+      expectTypeOf(one.indexed).toEqualTypeOf<object>();
+    }
+    if (Err.is(one)) {
+      expectTypeOf(one).toExtend<Err.Any>();
+      expectTypeOf<InstanceType<typeof one>["_tag"]>().toEqualTypeOf<string>();
+    }
     // what `JSON.parse` gives is no more known
     expectTypeOf(Abi.fromJson(JSON.parse("[]"))).toEqualTypeOf<typeof loose>();
     // @ts-expect-error an ABI is a list of items
@@ -257,7 +294,7 @@ describe("the types of Abi.fromJson", () => {
   });
 
   it("what is not an item of an ABI is not typed: the function refuses it when the program runs", () => {
-    const { fn } = Abi.fromJson([
+    const odd = Abi.fromJson([
       {
         type: "function",
         name: "odd",
@@ -268,8 +305,8 @@ describe("the types of Abi.fromJson", () => {
       { type: "function", name: "bare", stateMutability: "view" },
       { type: "funtion", name: "typo", inputs: [] },
     ]);
-    expectTypeOf(fn.odd.at(TOKEN)).parameters.toEqualTypeOf<[unknown]>();
-    expectTypeOf<keyof typeof fn>().toEqualTypeOf<"odd" | "bare">();
-    expectTypeOf(fn.bare).toEqualTypeOf<never>();
+    expectTypeOf(odd.odd).parameters.toEqualTypeOf<[unknown]>();
+    expectTypeOf<keyof typeof odd>().toEqualTypeOf<"odd" | "bare">();
+    expectTypeOf(odd.bare).toEqualTypeOf<never>();
   });
 });

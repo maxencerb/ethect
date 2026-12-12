@@ -22,12 +22,14 @@ export const chain = Call.chainId;
 export const balance = Call.balance(user);
 export const hash = Call.blockHash(1n);
 export const withState = Call.all({ balance: read, height: Call.blockNumber, at: Call.timestamp });
+export const heightAlone = Call.read(Call.blockNumber);
 
 // a function of one's own over any calls: its type is said with the calls it is given
-export const readAll = <const C extends ReadonlyArray<Call.View<any, any>>>(calls: C) =>
+export const readAll = <const C extends ReadonlyArray<Call.Read<any, any> | Call.Raw>>(calls: C) =>
   Call.all(calls);
-export const readEach = <const C extends ReadonlyArray<Call.View<any, any>>>(calls: C) =>
+export const readEach = <const C extends ReadonlyArray<Call.Read<any, any> | Call.Raw>>(calls: C) =>
   Call.all(calls, { mode: "result" });
-export const readRecord = <const C extends Readonly<Record<string, Call.View<any, any>>>>(
+export const readRecord = <const C extends Readonly<Record<string, Call.Read<any, any>>>>(
   calls: C,
 ) => Call.all(calls);
+export const readOne = <A, E>(call: Call.Read<A, E>) => Call.read(call);

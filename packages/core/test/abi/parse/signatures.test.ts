@@ -16,7 +16,7 @@ const same = (one: ReadonlyArray<string>, other: ReadonlyArray<string>) =>
 
 describe("Abi.parse: the grammar", () => {
   it("a function is the one a definer builds by hand", () => {
-    const { fn } = Abi.parse([
+    const contract = Abi.parse([
       "function balanceOf(address owner) view returns (uint256)",
       "function transfer(address to, uint256 amount) returns (bool)",
       "function deposit() payable",
@@ -32,14 +32,33 @@ describe("Abi.parse: the grammar", () => {
       version: Fn.pure()("version", { inputs: [], output: Abi.string }),
     };
     for (const [name, defined] of Object.entries(byHand)) {
-      const parsed = fn[name as keyof typeof byHand];
+      const parsed = contract[name as keyof typeof byHand];
       assert.deepStrictEqual(shapeOfFunction(parsed), shapeOfFunction(defined), name);
     }
-    assert.strictEqual(fn.balanceOf.selector, "0x70a08231");
+    assert.strictEqual(contract.balanceOf.selector, "0x70a08231");
+  });
+
+  it("a function is a JS function: called, it gives its data, and its name and length are its own", () => {
+    const { balanceOf, transfer, version } = Abi.parse([
+      "function balanceOf(address owner) view returns (uint256)",
+      "function transfer(address to, uint256 amount) returns (bool)",
+      "function version() pure returns (string)",
+    ]);
+    assert.deepStrictEqual(balanceOf(alice), { fn: balanceOf, args: [alice] });
+    assert.deepStrictEqual(transfer(alice, 1n), { fn: transfer, args: [alice, 1n] });
+    assert.deepStrictEqual(version(), { fn: version, args: [] });
+    // nothing is read or sent: the data is plain, and the address is the call's
+    assert.isFalse(Effect.isEffect(balanceOf(alice)));
+    assert.typeOf(balanceOf, "function");
+    assert.strictEqual(balanceOf.name, "balanceOf");
+    assert.strictEqual(transfer.name, "transfer");
+    assert.strictEqual(balanceOf.length, 1);
+    assert.strictEqual(transfer.length, 2);
+    assert.strictEqual(version.length, 0);
   });
 
   it("a function says what it does to the chain with one word, and writes without one", () => {
-    const { fn } = Abi.parse([
+    const contract = Abi.parse([
       "function a()",
       "function b() nonpayable",
       "function c() payable",
@@ -49,7 +68,7 @@ describe("Abi.parse: the grammar", () => {
       "function g() public view",
       "function h() external payable returns (bool)",
     ]);
-    const mutabilities = Object.values(fn).map((one) => one.mutability);
+    const mutabilities = Object.values(contract).map((one) => one.mutability);
     assert.deepStrictEqual(mutabilities, [
       "nonpayable",
       "nonpayable",
@@ -69,18 +88,18 @@ describe("Abi.parse: the grammar", () => {
       ],
       ["function send(address, bytes, uint256[], string)"],
     );
-    const { fn } = Abi.parse([
+    const { send } = Abi.parse([
       "function send(address to, bytes calldata data, uint256[] memory amounts)",
     ]);
-    assert.strictEqual(fn.send.signature, "send(address,bytes,uint256[])");
-    assert.deepStrictEqual(fn.send.at(TOKEN)(alice, "0x", [1n]).args, [alice, "0x", [1n]]);
+    assert.strictEqual(send.signature, "send(address,bytes,uint256[])");
+    assert.deepStrictEqual(send(alice, "0x", [1n]).args, [alice, "0x", [1n]]);
   });
 
   it.effect(
     "returns one value, several with names as an object, and a tuple when one has none",
     () =>
       Effect.gen(function* () {
-        const { fn } = Abi.parse([
+        const { one, named, mixed, none, spaced } = Abi.parse([
           "function one() view returns (uint256 total)",
           "function named() view returns (uint112 reserve0, uint112 reserve1)",
           "function mixed() view returns (uint256 first, bool)",
@@ -88,25 +107,25 @@ describe("Abi.parse: the grammar", () => {
           "function spaced() view returns(uint8)",
         ]);
         const words = `0x${"00".repeat(31)}01${"00".repeat(31)}01` as const;
-        assert.strictEqual(yield* Fn.decodeOutput(fn.one, words), 1n);
-        assert.deepStrictEqual(yield* Fn.decodeOutput(fn.named, words), {
+        assert.strictEqual(yield* Fn.decode(one, words), 1n);
+        assert.deepStrictEqual(yield* Fn.decode(named, words), {
           reserve0: 1n,
           reserve1: 1n,
         });
-        assert.deepStrictEqual(yield* Fn.decodeOutput(fn.mixed, words), [1n, true]);
-        assert.isUndefined(yield* Fn.decodeOutput(fn.none, "0x"));
-        assert.strictEqual(yield* Fn.decodeOutput(fn.spaced, words), 1);
+        assert.deepStrictEqual(yield* Fn.decode(mixed, words), [1n, true]);
+        assert.isUndefined(yield* Fn.decode(none, "0x"));
+        assert.strictEqual(yield* Fn.decode(spaced, words), 1);
       }),
   );
 
   it("an event is the one Ev.make builds: an indexed field is stored in a topic", () => {
-    const { ev } = Abi.parse([
+    const { Transfer, Named, Bare } = Abi.parse([
       "event Transfer(address indexed from, address indexed to, uint256 value)",
       "event Named(uint256 indexed id, string indexed name, bytes32[] indexed proof, string label)",
       "event Bare(address indexed, uint256)",
     ]);
     assert.deepStrictEqual(
-      shapeOfEvent(ev.Transfer),
+      shapeOfEvent(Transfer),
       shapeOfEvent(
         Ev.make("Transfer", {
           from: Abi.indexed(Abi.address),
@@ -117,7 +136,7 @@ describe("Abi.parse: the grammar", () => {
     );
     // a topic holds the hash of a text or of a list: the field is that hash
     assert.deepStrictEqual(
-      shapeOfEvent(ev.Named),
+      shapeOfEvent(Named),
       shapeOfEvent(
         Ev.make("Named", {
           id: Abi.indexed(Abi.uint256),
@@ -129,30 +148,30 @@ describe("Abi.parse: the grammar", () => {
     );
     // a field without a name is named by its place
     assert.deepStrictEqual(
-      shapeOfEvent(ev.Bare),
+      shapeOfEvent(Bare),
       shapeOfEvent(Ev.make("Bare", { arg0: Abi.indexed(Abi.address), arg1: Abi.uint256 })),
     );
   });
 
   it("an error is the one Err.make builds", () => {
-    const { err } = Abi.parse([
+    const { InsufficientBalance, Paused, Bare } = Abi.parse([
       "error InsufficientBalance(uint256 available, uint256 required)",
       "error Paused()",
       "error Bare(address, uint256 amount)",
     ]);
     assert.deepStrictEqual(
-      shapeOfError(err.InsufficientBalance),
+      shapeOfError(InsufficientBalance),
       shapeOfError(
         Err.make("InsufficientBalance", { available: Abi.uint256, required: Abi.uint256 }),
       ),
     );
-    assert.deepStrictEqual(shapeOfError(err.Paused), shapeOfError(Err.make("Paused", {})));
+    assert.deepStrictEqual(shapeOfError(Paused), shapeOfError(Err.make("Paused", {})));
     assert.deepStrictEqual(
-      shapeOfError(err.Bare),
+      shapeOfError(Bare),
       shapeOfError(Err.make("Bare", { arg0: Abi.address, amount: Abi.uint256 })),
     );
     assert.strictEqual(
-      new err.Bare({ arg0: alice, amount: 1n }).message,
+      new Bare({ arg0: alice, amount: 1n }).message,
       `Bare(arg0: ${alice}, amount: 1)`,
     );
   });
@@ -165,12 +184,12 @@ describe("Abi.parse: the grammar", () => {
       "struct Order { address maker; uint256 amount; Leg[] legs; }",
       "struct Leg { uint8 kind; bytes data; }",
     ] as const;
-    const { fn, ev, err } = Abi.parse(signatures);
+    const { fill, Filled, Unfillable: parsed } = Abi.parse(signatures);
     const Leg = Abi.struct({ kind: Abi.uint8, data: Abi.bytes });
     const Order = Abi.struct({ maker: Abi.address, amount: Abi.uint256, legs: Abi.array(Leg) });
     const Unfillable = Err.make("Unfillable", { order: Order });
     assert.deepStrictEqual(
-      shapeOfFunction(fn.fill),
+      shapeOfFunction(fill),
       shapeOfFunction(
         Fn.payable()("fill", {
           inputs: [Order, Abi.array(Abi.array(Leg, 2))],
@@ -180,14 +199,14 @@ describe("Abi.parse: the grammar", () => {
       ),
     );
     assert.strictEqual(
-      fn.fill.signature,
+      fill.signature,
       "fill((address,uint256,(uint8,bytes)[]),(uint8,bytes)[2][])",
     );
     assert.deepStrictEqual(
-      shapeOfEvent(ev.Filled),
+      shapeOfEvent(Filled),
       shapeOfEvent(Ev.make("Filled", { order: Order, leg: Abi.indexed(Leg, "hash") })),
     );
-    assert.deepStrictEqual(shapeOfError(err.Unfillable), shapeOfError(Unfillable));
+    assert.deepStrictEqual(shapeOfError(parsed), shapeOfError(Unfillable));
     // what viem makes of the same list declares the same
     assert.deepStrictEqual(
       shapeOf(Abi.parse(signatures)),
@@ -199,15 +218,15 @@ describe("Abi.parse: the grammar", () => {
     "parameters in parentheses are a struct when each has a name, and a tuple when one has none",
     () =>
       Effect.gen(function* () {
-        const { fn } = Abi.parse([
+        const { set } = Abi.parse([
           "function set((address owner, uint256 amount) entry, (uint256, bool)[] pairs, ((uint8 a, uint8 b) inner, bytes data) nested)",
         ]);
         assert.strictEqual(
-          fn.set.signature,
+          set.signature,
           "set((address,uint256),(uint256,bool)[],((uint8,uint8),bytes))",
         );
         assert.deepStrictEqual(
-          shapeOfFunction(fn.set),
+          shapeOfFunction(set),
           shapeOfFunction(
             Fn.nonpayable()("set", {
               inputs: [
@@ -218,11 +237,14 @@ describe("Abi.parse: the grammar", () => {
             }),
           ),
         );
-        const call = fn.set.at(TOKEN)({ owner: alice, amount: 1n }, [[2n, true]], {
-          inner: { a: 1, b: 2 },
-          data: "0x",
-        });
-        assert.isTrue((yield* Call.encode(call)).data.startsWith(fn.set.selector));
+        const call = {
+          to: TOKEN,
+          data: set({ owner: alice, amount: 1n }, [[2n, true]], {
+            inner: { a: 1, b: 2 },
+            data: "0x",
+          }),
+        };
+        assert.isTrue((yield* Call.encode(call)).data.startsWith(set.selector));
       }),
   );
 
@@ -242,9 +264,7 @@ describe("Abi.parse: the grammar", () => {
       "receive() external payable",
       "function owner() view returns (address)",
     ]);
-    assert.deepStrictEqual(Object.keys(contract.fn), ["owner"]);
-    assert.deepStrictEqual(contract.ev, {});
-    assert.deepStrictEqual(contract.err, {});
+    assert.deepStrictEqual(Object.keys(contract), ["owner"]);
   });
 
   it("spaces between words do not count", () => {
@@ -263,17 +283,19 @@ describe("Abi.parse: the grammar", () => {
   });
 
   it("a signature that is there twice declares one definition", () => {
-    const { fn } = Abi.parse([
+    const contract = Abi.parse([
       "function symbol() view returns (string)",
       "function symbol() view returns (string)",
       "function symbol() view returns (string memory)",
     ]);
-    assert.deepStrictEqual(Object.keys(fn), ["symbol"]);
-    assert.strictEqual(fn.symbol.selector, "0x95d89b41");
+    assert.deepStrictEqual(Object.keys(contract), ["symbol"]);
+    assert.strictEqual(contract.symbol.selector, "0x95d89b41");
   });
 
   it("a name with $ or _ in it is a name", () => {
-    const { fn } = Abi.parse(["function $_fill_6GL6yc(uint256 _amount$) view returns (uint256)"]);
-    assert.strictEqual(fn.$_fill_6GL6yc.signature, "$_fill_6GL6yc(uint256)");
+    const { $_fill_6GL6yc } = Abi.parse([
+      "function $_fill_6GL6yc(uint256 _amount$) view returns (uint256)",
+    ]);
+    assert.strictEqual($_fill_6GL6yc.signature, "$_fill_6GL6yc(uint256)");
   });
 });

@@ -92,8 +92,8 @@ const declare = {
 
 /**
  * A function of that name whose every use fails with `reason`. It is a view,
- * so that a call of it is both an effect that fails and a call that does not
- * encode: whatever is done with it fails, and nothing throws.
+ * so that its data can be read as well as sent, and it does not encode:
+ * whatever is done with it fails, and nothing throws.
  */
 export const failingFunction = (name: string, reason: string): Define => {
   const outputs: Outputs = {

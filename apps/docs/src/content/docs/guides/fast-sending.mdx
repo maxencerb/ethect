@@ -8,7 +8,7 @@ import { Phase, Request, Requests } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {23-27,29-32}
+```ts title="bot.ts" {23-27,29-34}
 import { Config, Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Abi, Address, Block, Fn, Signer, Transport, Tx, type _ } from "@ethect/core";
@@ -39,7 +39,9 @@ const fields = {
 
 const bot = Block.watch.pipe(
   // One request per block: eth_sendRawTransaction.
-  Stream.runForEach((head) => Tx.submit(set.at(ORACLE)(head.number), { transaction: fields })),
+  Stream.runForEach((head) =>
+    Tx.submit({ to: ORACLE, data: set(head.number) }, { transaction: fields }),
+  ),
 );
 
 await bot.pipe(Effect.provide(Bot), Effect.runPromise);

@@ -152,7 +152,7 @@ describe("bundle", { timeout: 60_000 }, () => {
       Erc4626: `"previewRedeem"`,
     };
     const using = (name: string) =>
-      bundled(`import { ${name} } from ${entry("index")}; console.log(${name}.at);`);
+      bundled(`import { ${name} } from ${entry("index")}; console.log(${name});`);
     const holds = (code: string) =>
       Object.entries(only).flatMap(([name, definition]) =>
         code.includes(definition) ? [name] : [],
@@ -161,9 +161,15 @@ describe("bundle", { timeout: 60_000 }, () => {
     const none = await bundled(
       `import { Abi, Contract, Fn } from ${entry("index")};
        const balanceOf = Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
-       console.log(Contract.make({ balanceOf }).extend(Abi.parse(["error Paused()"])));`,
+       console.log(Contract.extend(Contract.make({ balanceOf }), Abi.parse(["error Paused()"])));`,
     );
     assert.deepStrictEqual(holds(none), []);
+    // a standard is a module of definitions: a program ships the one it names, not its siblings
+    const one = await bundled(
+      `import { Erc20 } from ${entry("index")}; console.log({ to: "0x", data: Erc20.transfer("0x", 1n) });`,
+    );
+    assert.include(one, `"transfer"`);
+    assert.deepStrictEqual(holds(one), []);
     assert.deepStrictEqual(holds(await using("Erc20")), ["Erc20"]);
     assert.deepStrictEqual(holds(await using("Erc721")), ["Erc721"]);
     assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
@@ -176,21 +182,24 @@ describe("bundle", { timeout: 60_000 }, () => {
     const reader = "A struct has one member or more";
     const made = `Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) })`;
     const without = [
-      // the calls and the events of a token and of a vault
+      // the functions and the events of a token and of a vault
       `import { Erc20, Erc4626 } from ${entry("index")};
-       console.log(Erc20.at, Erc4626.at, Erc20.ev.Transfer, Erc4626.fn.deposit);`,
+       console.log(Erc20.transfer, Erc4626.deposit, Erc20.Transfer, Erc4626.Deposit);`,
       // a built-in contract extended with one made by hand
-      `import { Contract, Erc20, Fn } from ${entry("index")}; console.log(Erc20.extend(${made}));`,
-      // a contract extended with a built-in one: its module is passed whole, `extend` and all
-      `import { Contract, Erc721, Fn } from ${entry("index")}; console.log(${made}.extend(Erc721));`,
+      `import { Contract, Erc20, Fn } from ${entry("index")};
+       console.log(Contract.extend(Erc20, ${made}));`,
+      // a contract extended with a built-in one: its module is passed whole
+      `import { Contract, Erc721, Fn } from ${entry("index")};
+       console.log(Contract.extend(${made}, Erc721));`,
       // a built-in contract extended with another
-      `import { Erc1155, Erc4626 } from ${entry("index")}; console.log(Erc4626.extend(Erc1155));`,
+      `import { Contract, Erc1155, Erc4626 } from ${entry("index")};
+       console.log(Contract.extend(Erc4626, Erc1155));`,
     ];
     for (const program of without) assert.notInclude(await bundled(program), reader);
     // signatures are parsed in the open: the program that writes some names `Abi.parse`
     const parsing = await bundled(
-      `import { Abi, Erc20 } from ${entry("index")};
-       console.log(Erc20.extend(Abi.parse(["error Paused()"])));`,
+      `import { Abi, Contract, Erc20 } from ${entry("index")};
+       console.log(Contract.extend(Erc20, Abi.parse(["error Paused()"])));`,
     );
     assert.include(parsing, reader);
   });
@@ -319,5 +328,29 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.include(verifying, validator);
     assert.include(verifying, "eth_call");
+  });
+
+  it("a program that encodes and decodes ships none of the reads", async () => {
+    // a function gives data, and the data is encoded in the open: nothing of a node, of the
+    // reader or of Multicall3 comes with it
+    const abi = await bundled(
+      `import { Effect } from "effect";
+       import { Erc20, Fn } from ${entry("index")};
+       console.log(
+         Effect.runSync(Fn.encode(Erc20.transfer("0x0000000000000000000000000000000000000001", 1n))),
+         Effect.runSync(Fn.decode(Erc20.balanceOf, "0x01")),
+       );`,
+    );
+    assert.include(abi, `"transfer"`);
+    assert.notInclude(abi, "eth_call");
+    assert.notInclude(abi, "aggregate3");
+    assert.notInclude(abi, "Transport");
+    // a program that reads ships them
+    const read = await bundled(
+      `import { Call, Erc20 } from ${entry("index")};
+       console.log(Call.read({ to: "0x0000000000000000000000000000000000000001", data: Erc20.decimals() }));`,
+    );
+    assert.include(read, "eth_call");
+    assert.include(read, "aggregate3");
   });
 });

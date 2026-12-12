@@ -4,7 +4,7 @@ import { Socket } from "effect/socket";
 import { Block, Ev, type Hash, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
-import { Transfer } from "../contract/definitions.ts";
+import { Token, Transfer } from "../contract/definitions.ts";
 import { queue, setup } from "../events/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
@@ -110,7 +110,7 @@ anvil("a watch started while the chain moves, over a WebSocket", (it) => {
     "Ev.watch has every event the chain has when it stops: none waits for a next one",
     () =>
       Effect.gen(function* () {
-        const { address, alice, carol, token } = yield* setup;
+        const { address, alice, carol } = yield* setup;
         const socket = yield* webSocket;
         const late: Array<string> = [];
         let value = 0n;
@@ -123,7 +123,10 @@ anvil("a watch started while the chain moves, over a WebSocket", (it) => {
             let last: Hash.Hash | undefined;
             const { stop, stopped } = yield* repeating(
               Effect.suspend(() =>
-                Effect.map(queue(alice, token.mint(carol, ++value)), (hash) => void (last = hash)),
+                Effect.map(
+                  queue(alice, { to: address, data: Token.mint(carol, ++value) }),
+                  (hash) => void (last = hash),
+                ),
               ),
             );
             // The watch starts once the chain holds an event for it: the first thing it gives is

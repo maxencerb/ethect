@@ -30,7 +30,7 @@ const count = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   });
 
 const twice = (token: Address.Address, user: Address.Address) => {
-  const balance = Erc20.at(token).balanceOf(user);
+  const balance = Call.read({ to: token, data: Erc20.balanceOf(user) });
   return count(Effect.all([balance, balance])); // [[…, …], 2]
 };
 ```
@@ -43,7 +43,7 @@ still reads. The default merges reads into multicalls:
 
 A reader that answers from memory tests a program without a node.
 
-```ts {4-6,12}
+```ts {4-6,10}
 import { Effect } from "effect";
 import { Call, Erc20, Transport, type Address, type Hex } from "@ethect/core";
 
@@ -52,16 +52,14 @@ const fortyTwo: Hex.Hex = `0x${"2a".padStart(64, "0")}`;
 const fake: Call.Reader = { call: () => Effect.succeed(fortyTwo) };
 
 const balance = (token: Address.Address, user: Address.Address) =>
-  Erc20.at(token)
-    .balanceOf(user)
-    .pipe(
-      Effect.provideService(Call.Reader, fake),
-      // a read is typed as needing a transport: this one is never asked
-      Effect.provideService(
-        Transport.Transport,
-        Transport.Transport.of({ request: () => Effect.die("no node in this test") }),
-      ),
-    ); // 42n
+  Call.read({ to: token, data: Erc20.balanceOf(user) }).pipe(
+    Effect.provideService(Call.Reader, fake),
+    // a read is typed as needing a transport: this one is never asked
+    Effect.provideService(
+      Transport.Transport,
+      Transport.Transport.of({ request: () => Effect.die("no node in this test") }),
+    ),
+  ); // 42n
 ```
 
 ## Reader

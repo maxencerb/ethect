@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { Ev } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { Approval, Transfer } from "../contract/definitions.ts";
+import { Approval, Token, Transfer } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import * as Refusing from "../harness/refusing.ts";
@@ -149,10 +149,10 @@ anvil("Ev.logs", (it) => {
 
   it.effect("gives the events of several definitions in one request, told apart by their tag", () =>
     Effect.gen(function* () {
-      const { address, alice, bob, token, mint } = yield* setup;
+      const { address, alice, bob, mint } = yield* setup;
       yield* mint(alice, 5n);
-      yield* send(alice, token.approve(bob, 2n));
-      yield* send(alice, token.transfer(bob, 1n));
+      yield* send(alice, { to: address, data: Token.approve(bob, 2n) });
+      yield* send(alice, { to: address, data: Token.transfer(bob, 1n) });
       const counting = Counting.make();
       const events = yield* Ev.logs([Transfer, Approval], { address, fromBlock: 0n }).pipe(
         counting.provide,

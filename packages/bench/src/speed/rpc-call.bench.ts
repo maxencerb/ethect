@@ -88,7 +88,7 @@ await run(
     "ethect (eip1193)": () => rt.eip1193!.runPromise(Eth.getBalance(ACCOUNT, "latest")),
     "ethect (own promise layer)": () => rt.promise!.runPromise(Eth.getBalance(ACCOUNT, "latest")),
     "ethect (raw sync service)": () => rt.raw!.runPromise(Eth.getBalance(ACCOUNT, "latest")),
-    "ethect (Call.balance)": () => rt.eip1193Direct!.runPromise(Call.balance(ACCOUNT)),
+    "ethect (Call.balance)": () => rt.eip1193Direct!.runPromise(Call.read(Call.balance(ACCOUNT))),
     viem: () => viem.custom.getBalance({ address: ACCOUNT }),
   }),
   { same: text },
@@ -125,7 +125,7 @@ await run(
   "call: ERC-20 balanceOf, one eth_call, no batching",
   () => ({
     "ethect (Call.batching(false))": () =>
-      rt.eip1193Direct!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
+      rt.eip1193Direct!.runPromise(Call.read({ to: USDC, data: Erc20.balanceOf(ACCOUNT) })),
     viem: () =>
       viem.custom.readContract({
         address: USDC,
@@ -143,10 +143,11 @@ await run(
   "latency: one balanceOf read with each reader",
   () => ({
     "ethect (default reader, window 0)": () =>
-      rt.eip1193!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
-    "ethect (window: 5 ms)": () => rt.eip1193Window5!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
+      rt.eip1193!.runPromise(Call.read({ to: USDC, data: Erc20.balanceOf(ACCOUNT) })),
+    "ethect (window: 5 ms)": () =>
+      rt.eip1193Window5!.runPromise(Call.read({ to: USDC, data: Erc20.balanceOf(ACCOUNT) })),
     "ethect (batching(false))": () =>
-      rt.eip1193Direct!.runPromise(Erc20.at(USDC).balanceOf(ACCOUNT)),
+      rt.eip1193Direct!.runPromise(Call.read({ to: USDC, data: Erc20.balanceOf(ACCOUNT) })),
     viem: () =>
       viem.custom.readContract({
         address: USDC,
@@ -160,7 +161,8 @@ await run(
 
 // --- many reads -------------------------------------------------------------------------------
 
-const views = OWNERS.map((owner) => Erc20.at(USDC).balanceOf(owner));
+const views = OWNERS.map((owner) => ({ to: USDC, data: Erc20.balanceOf(owner) }));
+const reads = views.map((view) => Call.read(view));
 const contracts = OWNERS.map(
   (owner) => ({ address: USDC, abi: erc20Abi, functionName: "balanceOf", args: [owner] }) as const,
 );
@@ -182,7 +184,7 @@ await run(
   "batch: 100 balanceOf issued separately, merged by the client",
   () => ({
     "ethect (window: 0)": () =>
-      rt.eip1193Window0!.runPromise(Effect.all(views, { concurrency: "unbounded" })),
+      rt.eip1193Window0!.runPromise(Effect.all(reads, { concurrency: "unbounded" })),
     "viem (batch.multicall, one chunk)": () =>
       Promise.all(contracts.map((contract) => viem.customMulticallOne.readContract(contract))),
     "viem (batch.multicall, default)": () =>
@@ -209,7 +211,7 @@ await run(
   "logs: eth_getLogs of 1,000 Transfer logs, decoded",
   () => ({
     "ethect (Ev.logs)": () =>
-      rt.eip1193!.runPromise(Ev.logs(Erc20.ev.Transfer, { address: [USDT, USDC, WETH], ...range })),
+      rt.eip1193!.runPromise(Ev.logs(Erc20.Transfer, { address: [USDT, USDC, WETH], ...range })),
     "viem (getLogs, event)": () =>
       viem.custom.getLogs({ address: [USDT, USDC, WETH], event: transfer, ...range }),
   }),
@@ -222,7 +224,7 @@ await run(
   "send: prepare, sign with a local key, eth_sendRawTransaction",
   () => ({
     "ethect (Tx.submit)": () =>
-      rt.eip1193Signer!.runPromise(Tx.submit(Call.make({ to: RECIPIENT, value: 1n }))),
+      rt.eip1193Signer!.runPromise(Tx.submit({ to: RECIPIENT, value: 1n })),
     "viem (sendTransaction)": () => viem.wallet.sendTransaction({ to: RECIPIENT, value: 1n }),
   }),
   {

@@ -11,7 +11,7 @@ import { PACKAGE_NAME } from "../../../site.mjs";
 export const facts = [
   {
     term: "A contract from its signatures",
-    detail: "Functions, events and errors, typed. A call is a value: it is read, or sent.",
+    detail: "Functions, events and errors, typed. A call is plain data: it is read, or sent.",
   },
   {
     term: "Reads merge by themselves",
@@ -104,24 +104,24 @@ export const runs: ReadonlyArray<Run> = [
     title: "Three reads, one request",
     description: "Reads issued together leave as one multicall, at one block.",
     code: `const holding = Call.all({
-  symbol: usdc.symbol(),
-  decimals: usdc.decimals(),
-  balance: usdc.balanceOf(OWNER),
+  symbol: { to: USDC, data: Erc20.symbol() },
+  decimals: { to: USDC, data: Erc20.decimals() },
+  balance: { to: USDC, data: Erc20.balanceOf(OWNER) },
 });`,
     total: 1300,
     lanes: [
       {
-        who: "usdc.symbol()",
+        who: "symbol()",
         segments: [{ t0: 0, t1: 1200, kind: "wait", text: "merged" }],
         out: { at: 1200, text: '"USDC"', tone: "ok" },
       },
       {
-        who: "usdc.decimals()",
+        who: "decimals()",
         segments: [{ t0: 0, t1: 1200, kind: "wait", text: "merged" }],
         out: { at: 1200, text: "6", tone: "ok" },
       },
       {
-        who: "usdc.balanceOf()",
+        who: "balanceOf()",
         segments: [{ t0: 0, t1: 1200, kind: "wait", text: "merged" }],
         out: { at: 1200, text: "42191050n", tone: "ok" },
       },
@@ -137,9 +137,12 @@ export const runs: ReadonlyArray<Run> = [
   {
     id: "tx-send",
     api: "Tx.send",
-    title: "One line sends",
+    title: "One call sends",
     description: "Signed, sent and waited for. The node and the signer are provided where it runs.",
-    code: `const receipt = yield* Tx.send(usdc.transfer(TO, balance / 2n));
+    code: `const receipt = yield* Tx.send({
+  to: USDC,
+  data: Erc20.transfer(TO, balance / 2n),
+});
 // Effect<Receipt, Failure<E>, Sender | Transport>`,
     total: 3000,
     lanes: [
@@ -175,7 +178,8 @@ export const runs: ReadonlyArray<Run> = [
     title: "A failure is a value",
     description:
       "The wallet says no. The failure has a tag, and catching it takes it out of the type.",
-    code: `Tx.send(vault.deposit(amount, ME)).pipe(
+    code: `const deposit = { to: VAULT, data: Erc4626.deposit(amount, ME) };
+Tx.send(deposit).pipe(
   Effect.catchTag("SignerRejected", () =>
     Effect.succeed("You refused to sign")),
 );`,

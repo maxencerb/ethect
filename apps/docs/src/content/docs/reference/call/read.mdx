@@ -1,16 +1,16 @@
 ---
 title: Call.read
-description: Reads a call of a view function. It gives what the function returns, or fails with the error it reverts with.
+description: Reads a call, { to, data }. It gives what the function returns, or fails with the error it reverts with. Raw bytes give the bytes returned.
 ---
 
 import { Case, Phase, Request, Requests } from '~/components/docs';
 
-Reads a call of a view function. It gives what the function returns, or fails with the error
-it reverts with.
+Reads a call, `{ to, data: Erc20.balanceOf(owner) }`. It gives what the function returns, or
+fails with the error it reverts with. Raw bytes give the bytes returned.
 
 ## Usage
 
-```ts {11,13}
+```ts {12,14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -20,10 +20,11 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
-  // a call of a view is the effect of reading it: these two are the same read
-  const now = yield* Erc20.at(USDC).balanceOf(USER);
-  // `Call.read` takes options
-  const before = yield* Call.read(Erc20.at(USDC).balanceOf(USER), { block: 19_000_000n });
+  // a call: the token's address, and the data of `balanceOf`. Nothing is sent
+  const balance = { to: USDC, data: Erc20.balanceOf(USER) };
+  const now = yield* Call.read(balance);
+  // the same read, at a past block
+  const before = yield* Call.read(balance, { block: 19_000_000n });
   return now - before;
 });
 
@@ -34,8 +35,8 @@ const change = await program.pipe(
 );
 ```
 
-`yield* call` is `Call.read(call)`. Use `Call.read` when a read needs an option. The examples
-below leave the transport out.
+A call is data, and `Call.read` is the effect that reads it. The examples below leave the
+transport out.
 
 ### As another sender
 
@@ -46,7 +47,7 @@ without it, a read that merged with others is called by Multicall3.
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const asUser = (token: Address.Address, user: Address.Address) =>
-  Call.read(Erc20.at(token).balanceOf(user), { from: user });
+  Call.read({ to: token, data: Erc20.balanceOf(user) }, { from: user });
 ```
 
 ### Over a state that does not exist
@@ -59,7 +60,7 @@ import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // What would the balance be if this slot of the token held one million?
 const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
-  Call.read(Erc20.at(token).balanceOf(user), {
+  Call.read({ to: token, data: Erc20.balanceOf(user) }, {
     stateOverride: {
       [token]: { stateDiff: { [slot]: "0xf4240" } },
     },
@@ -74,16 +75,47 @@ one by its tag.
 
 ```ts {5,9-10}
 import { Effect, Option } from "effect";
-import { Abi, Call, Erc721, type Address } from "@ethect/core";
+import { Abi, Call, Contract, Erc721, type Address } from "@ethect/core";
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Erc721.extend(Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Call.read(Nft.at(nft).ownerOf(tokenId)).pipe(
+  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );
+```
+
+### Raw bytes
+
+[Raw bytes](/reference/call/#raw-bytes) are read as they come back: a `Hex.Hex`, not decoded.
+They declare no error, so a revert is a plain [`Revert`](/reference/revert/).
+
+```ts {5}
+import { Call, type Address, type Hex } from "@ethect/core";
+
+// calldata built elsewhere: the bytes it returns
+const raw = (target: Address.Address, data: Hex.Hex) =>
+  Call.read({ to: target, data });
+// Effect<Hex, Call.Error, Transport>
+```
+
+### The state of the chain
+
+[`Call.blockNumber`](/reference/call/state/) and its kind are calls: `Call.read` reads them as
+any other. Alone, the read is the plain method, here `eth_blockNumber`. Beside other reads, it
+is one more call of their `eth_call`, and of their block.
+
+```ts {5,7}
+import { Call, type Address } from "@ethect/core";
+
+const now = (user: Address.Address) => [
+  // eth_blockNumber
+  Call.read(Call.blockNumber),
+  // eth_getBalance, at the last finalized block
+  Call.read(Call.balance(user), { block: "finalized" }),
+];
 ```
 
 ## Returns
@@ -93,14 +125,18 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 What the function returns, as its definition types it. `E` is the errors the function
 declares, and `Call.Error` is what any read can fail with: see [Errors](#errors).
 
+`Effect<Hex.Hex, Call.Error, Transport>` for raw bytes: the bytes that came back.
+
 ## Parameters
 
 ### call
 
-- **Type:** `Call.View<A, E>`
+- **Type:** `Call.Read<A, E> | Call.Raw`
 
-A call of a `view` or a `pure` function, as [`fn.at(address)(...args)`](/reference/fn/at/)
-builds it. A call of a function that writes is not read: it does not compile.
+A call that reads: the data of a `view` or a `pure` function at an address,
+`{ to, data: Erc20.balanceOf(owner) }`, or raw bytes, `{ to, data: "0x…" }`. A state read such
+as `Call.blockNumber` is one too. A call of a function that writes is not read: it does not
+compile. See [what a call holds](/reference/call/#what-a-call-holds).
 
 ### options.block (optional)
 
@@ -109,13 +145,16 @@ builds it. A call of a function that writes is not read: it does not compile.
 
 The block to read at: a number, a tag, or an object that names the block by its hash.
 
-```ts {4-5}
+```ts {6-7}
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const settled = (token: Address.Address, user: Address.Address) => [
-  Call.read(Erc20.at(token).balanceOf(user), { block: "finalized" }),
-  Call.read(Erc20.at(token).balanceOf(user), { block: { blockHash: `0x${"ab".repeat(32)}` } }),
-];
+const settled = (token: Address.Address, user: Address.Address) => {
+  const balance = { to: token, data: Erc20.balanceOf(user) };
+  return [
+    Call.read(balance, { block: "finalized" }),
+    Call.read(balance, { block: { blockHash: `0x${"ab".repeat(32)}` } }),
+  ];
+};
 ```
 
 ### options.from (optional)
@@ -163,7 +202,8 @@ one than take a state override.
 
 - **Five steps, and nothing else.** The call is encoded. The request is built. The
   [reader](/reference/call/reader/) is asked. A revert is decoded with the errors of the
-  function. What came back is decoded as what the function returns.
+  function. What came back is decoded as what the function returns, or given as it is for raw
+  bytes.
 - **A read with `from`, `gas` or an override is never batched.** A batch is one call from one
   sender, over one state. The request says so, whatever `batch` is.
 - **The block is decided before the reader is asked.** The option wins over `Call.withBlock`,
@@ -173,6 +213,9 @@ one than take a state override.
 - **A function that returns nothing reads nothing.** Its result is `void`, whatever came back.
 - **One read alone is one request**, sent once the reads issued in the same tick are in: those
   [merge into one](/reference/call/batching/). Two `yield*` in a row are two requests.
+- **A state read alone is the plain method.** `Call.read(Call.blockNumber)` asks
+  `eth_blockNumber`. Merged with other reads, it is a getter of Multicall3 in their `eth_call`:
+  see [`Call.blockNumber`](/reference/call/state/).
 
 ## Errors
 

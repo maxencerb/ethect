@@ -11,7 +11,17 @@ import {
   toFunctionSelector,
   toHex,
 } from "viem";
-import { Abi, type Address, Call, Err, Ev, Fn, type Hex, Revert } from "../../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  Call,
+  type Contract,
+  Err,
+  Ev,
+  Fn,
+  type Hex,
+  Revert,
+} from "../../../src/index.ts";
 import { fieldsOf, logOf } from "../../contract/logs.ts";
 import * as Reader from "../../call/fakeReader.ts";
 import { jsonAbis } from "./abis.ts";
@@ -121,21 +131,45 @@ const abi = [
 ] as const;
 
 const contract = Abi.fromJson(abi);
-const at = contract.at(CONTRACT);
 
 describe("Abi.fromJson: what each item becomes", () => {
-  it("a function is a view, a pure, a nonpayable or a payable one, by its stateMutability", () => {
-    assert.strictEqual(contract.fn.balanceOf.mutability, "view");
-    assert.strictEqual(contract.fn.version.mutability, "pure");
-    assert.strictEqual(contract.fn.pause.mutability, "nonpayable");
-    assert.strictEqual(contract.fn.wrap.mutability, "payable");
-    // a call of one that only reads is the effect of reading it, and a write is plain data
-    assert.isTrue(Effect.isEffect(at.balanceOf(alice)));
-    assert.isTrue(Effect.isEffect(at.version()));
-    assert.isFalse(Effect.isEffect(at.pause()));
-    // only a payable one takes a value
-    assert.strictEqual(at.wrap(alice, { value: 5n }).value, 5n);
-    assert.deepStrictEqual(at.wrap(alice, { value: 5n }).args, [alice]);
+  it.effect(
+    "a function is a view, a pure, a nonpayable or a payable one, by its stateMutability",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(contract.balanceOf.mutability, "view");
+        assert.strictEqual(contract.version.mutability, "pure");
+        assert.strictEqual(contract.pause.mutability, "nonpayable");
+        assert.strictEqual(contract.wrap.mutability, "payable");
+        // whatever it is, a call of it is plain data: one that only reads is read, any is sent
+        assert.isFalse(Effect.isEffect(contract.balanceOf(alice)));
+        assert.isFalse(Effect.isEffect(contract.pause()));
+        // the value is the call's, beside the data of a payable one
+        const wrap = { to: CONTRACT, data: contract.wrap(alice), value: 5n };
+        assert.deepStrictEqual(contract.wrap(alice).args, [alice]);
+        assert.deepStrictEqual(yield* Call.encode(wrap), {
+          to: CONTRACT,
+          data: encodeFunctionData({ abi, functionName: "wrap", args: [alice] }),
+          value: 5n,
+        });
+      }),
+  );
+
+  it("a function is a JS function: called, it gives its data, and its name and length are its own", () => {
+    const { balanceOf, pause, fill } = contract;
+    assert.deepStrictEqual(balanceOf(alice), { fn: balanceOf, args: [alice] });
+    assert.deepStrictEqual(pause(), { fn: pause, args: [] });
+    const order = { maker: alice, amounts: [1n, 2n] } as const;
+    assert.deepStrictEqual(fill(order, [[1, true]], [[1, 2]]), {
+      fn: fill,
+      args: [order, [[1, true]], [[1, 2]]],
+    });
+    assert.typeOf(balanceOf, "function");
+    assert.strictEqual(balanceOf.name, "balanceOf");
+    assert.strictEqual(fill.name, "fill");
+    assert.strictEqual(balanceOf.length, 1);
+    assert.strictEqual(pause.length, 0);
+    assert.strictEqual(fill.length, 3);
   });
 
   it("a function is the one a definer builds by hand", () => {
@@ -162,12 +196,12 @@ describe("Abi.fromJson: what each item becomes", () => {
       }),
     };
     for (const [name, fn] of Object.entries(byHand)) {
-      const built = contract.fn[name as keyof typeof byHand];
+      const built = contract[name as keyof typeof byHand];
       assert.deepStrictEqual(shapeOfFunction(built), shapeOfFunction(fn), name);
     }
-    assert.deepStrictEqual(shapeOfError(contract.err.TooLate), shapeOfError(TooLate));
+    assert.deepStrictEqual(shapeOfError(contract.TooLate), shapeOfError(TooLate));
     assert.deepStrictEqual(
-      shapeOfEvent(contract.ev.Filled),
+      shapeOfEvent(contract.Filled),
       shapeOfEvent(
         Ev.make("Filled", {
           maker: Abi.indexed(Abi.address),
@@ -183,26 +217,22 @@ describe("Abi.fromJson: what each item becomes", () => {
     "one output is that value, several with names are an object, and one without a name makes them a tuple",
     () =>
       Effect.gen(function* () {
-        const encoded = (functionName: keyof typeof contract.fn, result: unknown) =>
-          encodeFunctionResult({ abi, functionName, result } as never);
-        assert.strictEqual(
-          yield* Fn.decodeOutput(contract.fn.balanceOf, encoded("balanceOf", 7n)),
-          7n,
-        );
+        const encoded = (
+          functionName: keyof Contract.Functions<typeof contract>,
+          result: unknown,
+        ) => encodeFunctionResult({ abi, functionName, result } as never);
+        assert.strictEqual(yield* Fn.decode(contract.balanceOf, encoded("balanceOf", 7n)), 7n);
         assert.deepStrictEqual(
-          yield* Fn.decodeOutput(contract.fn.reserves, encoded("reserves", [1n, 2n, 3])),
+          yield* Fn.decode(contract.reserves, encoded("reserves", [1n, 2n, 3])),
           { reserve0: 1n, reserve1: 2n, at: 3 },
         );
-        assert.deepStrictEqual(
-          yield* Fn.decodeOutput(contract.fn.pair, encoded("pair", [1n, true])),
-          [1n, true],
-        );
-        assert.isUndefined(yield* Fn.decodeOutput(contract.fn.pause, "0x"));
+        assert.deepStrictEqual(yield* Fn.decode(contract.pair, encoded("pair", [1n, true])), [
+          1n,
+          true,
+        ]);
+        assert.isUndefined(yield* Fn.decode(contract.pause, "0x"));
         const value = { maker: alice, amounts: [1n, 2n] } as const;
-        assert.deepStrictEqual(
-          yield* Fn.decodeOutput(contract.fn.fill, encoded("fill", value)),
-          value,
-        );
+        assert.deepStrictEqual(yield* Fn.decode(contract.fill, encoded("fill", value)), value);
       }),
   );
 
@@ -222,23 +252,21 @@ describe("Abi.fromJson: what each item becomes", () => {
           ],
         ] as const;
         assert.strictEqual(
-          yield* Fn.encodeInput(contract.fn.fill, ...args),
+          yield* Fn.encode(contract.fill(...args)),
           encodeFunctionData({ abi, functionName: "fill", args }),
         );
         // the struct by position, or the tuple by name, is not what the type takes
-        const wrong = contract.fn.fill.at(CONTRACT) as (
-          ...args: Array<unknown>
-        ) => Call.Call<unknown>;
-        const failure = yield* Effect.flip(Call.encode(wrong([alice, [1n, 2n]], [], [])));
+        const wrong = contract.fill as (...args: Array<unknown>) => Fn.Data<unknown, unknown>;
+        const failure = yield* Effect.flip(Fn.encode(wrong([alice, [1n, 2n]], [], [])));
         assert.include(failure.message, "fill: Cannot encode (address,uint256[2])");
         // an array of a fixed length takes that many items
-        const short = yield* Effect.flip(Call.encode(wrong(args[0], args[1], [[1]])));
+        const short = yield* Effect.flip(Fn.encode(wrong(args[0], args[1], [[1]])));
         assert.include(short.message, "fill: Cannot encode int24[2][]");
       }),
   );
 
   it("an event has its indexed fields in topics, and a field without a name is named by its place", () => {
-    const { Filled } = contract.ev;
+    const { Filled } = contract;
     assert.sameMembers(Object.keys(Filled.indexed), ["maker", "note", "order"]);
     assert.strictEqual(Filled.signature, "Filled(address,string,(address,uint256[2]),uint256)");
     assert.strictEqual(Filled.topic, toEventSelector(Filled.signature));
@@ -265,7 +293,7 @@ describe("Abi.fromJson: what each item becomes", () => {
   });
 
   it("an error has its fields by name, and one without a name by its place", () => {
-    const { TooLate, Paused } = contract.err;
+    const { TooLate, Paused } = contract;
     assert.strictEqual(TooLate.signature, "TooLate(uint256,uint48)");
     assert.strictEqual(TooLate.selector, toFunctionSelector(TooLate.signature));
     const data = encodeErrorResult({ abi, errorName: "TooLate", args: [100n, 5] });
@@ -282,26 +310,31 @@ describe("Abi.fromJson: what each item becomes", () => {
 
   it.effect("every error of the ABI is a failure of every function", () =>
     Effect.gen(function* () {
-      const { TooLate, Paused } = contract.err;
-      assert.sameMembers([...Err.of([at.balanceOf(alice)])], [TooLate, Paused]);
-      assert.sameMembers([...Err.of([at.pause()])], [TooLate, Paused]);
+      const { TooLate, Paused } = contract;
+      const balance = { to: CONTRACT, data: contract.balanceOf(alice) };
+      assert.sameMembers([...Err.of([balance])], [TooLate, Paused]);
+      assert.sameMembers(
+        [...Err.of([{ to: CONTRACT, data: contract.pause() }])],
+        [TooLate, Paused],
+      );
       const data = encodeErrorResult({ abi, errorName: "TooLate", args: [100n, 5] });
       const reverting = Reader.make(() =>
         Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data })),
       );
-      const failure = yield* reverting.provide(Effect.flip(at.balanceOf(alice)));
+      const failure = yield* reverting.provide(Effect.flip(Call.read(balance)));
       assert.instanceOf(failure, TooLate);
       const caught = yield* reverting.provide(
-        at
-          .balanceOf(alice)
-          .pipe(Effect.catchTag("TooLate", (error) => Effect.succeed(error.deadline))),
+        Call.read(balance).pipe(
+          Effect.catchTag("TooLate", (error) => Effect.succeed(error.deadline)),
+        ),
       );
       assert.strictEqual(caught, 100n);
     }),
   );
 
-  it("a constructor, fallback, receive and an anonymous event declare nothing", () => {
-    assert.sameMembers(Object.keys(contract.fn), [
+  it("a contract is one record of its functions, events and errors: a constructor, fallback, receive and an anonymous event declare nothing", () => {
+    // an anonymous event has no topic that says which event a log is
+    assert.sameMembers(Object.keys(contract), [
       "balanceOf",
       "version",
       "pause",
@@ -309,22 +342,20 @@ describe("Abi.fromJson: what each item becomes", () => {
       "reserves",
       "pair",
       "fill",
+      "Filled",
+      "TooLate",
+      "Paused",
     ]);
-    // an anonymous event has no topic that says which event a log is
-    assert.sameMembers(Object.keys(contract.ev), ["Filled"]);
-    assert.sameMembers(Object.keys(contract.err), ["TooLate", "Paused"]);
   });
 
   it("an item that is there twice declares one definition", () => {
     const twice = Abi.fromJson([abi[3], abi[3], abi[10], abi[10], abi[12], abi[12]]);
-    assert.deepStrictEqual(Object.keys(twice.fn), ["balanceOf"]);
-    assert.strictEqual(twice.fn.balanceOf.selector, "0x70a08231");
-    assert.deepStrictEqual(Object.keys(twice.ev), ["Filled"]);
-    assert.deepStrictEqual(Object.keys(twice.err), ["TooLate"]);
+    assert.deepStrictEqual(Object.keys(twice), ["balanceOf", "Filled", "TooLate"]);
+    assert.strictEqual(twice.balanceOf.selector, "0x70a08231");
   });
 
   it("uint and int are 256 bits, as Solidity reads them", () => {
-    const { fn } = Abi.fromJson([
+    const { f } = Abi.fromJson([
       {
         type: "function",
         name: "f",
@@ -333,16 +364,16 @@ describe("Abi.fromJson: what each item becomes", () => {
         outputs: [],
       },
     ]);
-    assert.strictEqual(fn.f.signature, "f(uint256,int256[2])");
+    assert.strictEqual(f.signature, "f(uint256,int256[2])");
   });
 
   it("an ABI from before stateMutability says it with constant and payable", () => {
     // the registry of ENS, as it was compiled in 2017
     const [, ens] = jsonAbis.find(([name]) => name === "ensAbi")!;
-    const { fn } = Abi.fromJson(ens);
+    const registry = Abi.fromJson(ens);
     assert.isFalse(ens.some((item) => "stateMutability" in item));
-    assert.strictEqual(functionAt(fn, "resolver").mutability, "view");
-    assert.strictEqual(functionAt(fn, "setOwner").mutability, "nonpayable");
+    assert.strictEqual(functionAt(registry, "resolver").mutability, "view");
+    assert.strictEqual(functionAt(registry, "setOwner").mutability, "nonpayable");
     const old = Abi.fromJson([
       {
         type: "function",
@@ -361,7 +392,7 @@ describe("Abi.fromJson: what each item becomes", () => {
         outputs: [{ type: "uint256" }],
       },
     ]);
-    assert.strictEqual(old.fn.deposit.mutability, "payable");
-    assert.strictEqual(old.fn.total.mutability, "view");
+    assert.strictEqual(old.deposit.mutability, "payable");
+    assert.strictEqual(old.total.mutability, "view");
   });
 });

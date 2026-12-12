@@ -114,7 +114,7 @@ export const following = (reader: Call.Reader, client: HttpClient.HttpClient): F
  */
 export const read =
   (reader: Following) =>
-  <A, E>(call: Call.View<A, E>): Effect.Effect<A, E | Call.Error | EnsError, Transport.Transport> =>
+  <A, E>(call: Call.Read<A, E>): Effect.Effect<A, E | Call.Error | EnsError, Transport.Transport> =>
     Call.read(call, { block: "latest" }).pipe(
       Effect.provideService(Call.Reader, reader as Call.Reader),
     );

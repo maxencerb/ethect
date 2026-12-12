@@ -11,12 +11,12 @@ reads a contract over HTTP.
 
 <Files>
 ```ts title="supply.ts" {6}
-import { Address, Erc20 } from "@ethect/core";
+import { Address, Call, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 /** A read of a contract. It names no node: it runs over any transport. */
-export const supply = Erc20.at(USDC).totalSupply();
+export const supply = Call.read({ to: USDC, data: Erc20.totalSupply() });
 ```
 ```ts title="main.ts" {7-9,11}
 import { Effect, Layer } from "effect";
@@ -183,7 +183,7 @@ An app on several chains gives them all at once, with
 
 ## The program does not change
 
-`supply` names a contract and a function, and no transport. It is written once, and where it
+`supply` names an address and a function, and no transport. It is written once, and where it
 runs is decided at the edge: the four examples above run the same value.
 
 The type of a program says what it needs. A read needs a `Transport`. A program that
@@ -225,7 +225,7 @@ const WebSocket = Transport.layer(
 const runtime = ManagedRuntime.make(WebSocket);
 
 const total = await runtime.runPromise(supply);
-const block = await runtime.runPromise(Call.blockNumber);
+const block = await runtime.runPromise(Call.read(Call.blockNumber));
 
 // when the app shuts down: closes the connection
 await runtime.dispose();

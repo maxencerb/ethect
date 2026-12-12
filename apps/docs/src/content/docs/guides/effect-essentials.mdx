@@ -12,18 +12,18 @@ transfer and handles one failure: the five are numbered in it.
 ```ts title="pay.ts" {9-10,12-14,17-18,21,30-31}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 // 1. A description: calling `pay` sends nothing.
 const pay = (amount: bigint) =>
   Effect.gen(function* () {
     // 2. `yield*` is `await`: a read, then a send.
-    const balance = yield* token.balanceOf(yield* Signer.address);
-    const receipt = yield* Tx.send(token.transfer(TO, amount));
+    const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(yield* Signer.address) });
+    const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, amount) });
     return `Sent in block ${receipt.blockNumber}. You had ${balance}`;
   }).pipe(
     // 3. A failure is a value, caught by its tag.
@@ -45,7 +45,7 @@ const message = await pay(1_000_000n).pipe(Effect.provide(Script), Effect.runPro
 
 | | With promises | With Effect |
 | --- | --- | --- |
-| 1 | the call starts when you make it | the call starts when you run the program |
+| 1 | the request leaves when you call the function | the request leaves when you run the program |
 | 2 | `async function`, `await` | `Effect.gen(function* () { … })`, `yield*` |
 | 3 | `try { … } catch (error) { … }` | `Effect.catchTag("TxReverted", (error) => …)` |
 | 4 | a `client` object passed around | a node and a signer, provided once with `Effect.provide` |
@@ -53,27 +53,27 @@ const message = await pay(1_000_000n).pipe(Effect.provide(Script), Effect.runPro
 
 ## A program is a description
 
-A call to a contract builds a value that describes the read. Nothing is asked. `Effect.gen` is
-the `async` function of Effect, and `yield*` is its `await`: it runs a step and gives its
-result.
+`Erc20.balanceOf(a)` is data: the function and its argument. `Call.read` puts it at an address
+and gives a value that describes the read. Nothing is asked. `Effect.gen` is the `async`
+function of Effect, and `yield*` is its `await`: it runs a step and gives its result.
 
 ```ts {6,9-10}
 import { Effect } from "effect";
-import { Erc20, type Address } from "@ethect/core";
+import { Call, Erc20, type Address } from "@ethect/core";
 
 const richer = (token: Address.Address, a: Address.Address, b: Address.Address) => {
   // A description of a read: it can run once, twice, or never.
-  const read = Erc20.at(token).balanceOf(a);
+  const read = Call.read({ to: token, data: Erc20.balanceOf(a) });
   return Effect.gen(function* () {
     // `first` is a bigint, and not an Effect. The steps run in order.
     const first = yield* read;
-    const second = yield* Erc20.at(token).balanceOf(b);
+    const second = yield* Call.read({ to: token, data: Erc20.balanceOf(b) });
     return first > second ? a : b;
   });
 };
 ```
 
-- **A `Promise` is a call already under way.** An `Effect` is the call itself, which is why it
+- **A `Promise` is work already under way.** An `Effect` is the work itself, which is why it
   can be retried, timed out or cancelled.
 - **`Effect.all([a, b], { concurrency: "unbounded" })` is `Promise.all`.** Reads started
   together leave as one request: see [Read many things at once](/guides/reading/).
@@ -91,7 +91,7 @@ import { Effect } from "effect";
 import { Erc20, Tx, type Address } from "@ethect/core";
 
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Tx.send(Erc20.at(token).transfer(to, amount)).pipe(
+  Tx.send({ to: token, data: Erc20.transfer(to, amount) }).pipe(
     Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
     // one failure, by its tag
     Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
@@ -119,14 +119,14 @@ program runs.
 ```ts {9-10,13-15,19}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { Address, Call, Erc20, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const read = token.balanceOf(TO); // Effect<bigint, …, Transport>
-const send = Tx.send(token.transfer(TO, 1n)); // Effect<Receipt, …, Sender | Transport>
+const read = Call.read({ to: USDC, data: Erc20.balanceOf(TO) }); // Effect<bigint, …, Transport>
+const send = Tx.send({ to: USDC, data: Erc20.transfer(TO, 1n) }); // Effect<Receipt, …, Sender | Transport>
 
 // A layer builds a service. This one builds the `Transport`, and is given the `fetch` it uses.
 const Node = Transport.layer(mainnet).pipe(
@@ -169,8 +169,8 @@ a node.
   <Request to="program">`Effect.provide(Script)`: nothing, the layers are built when the program runs</Request>
   <Request to="program">`Effect.runPromise`: the program starts</Request>
   <Request to="program">`Signer.address`: nothing, the address is computed from the key</Request>
-  <Request to="node" method="eth_call">`token.balanceOf(me)`</Request>
-  <Request to="node">`Tx.send(token.transfer(…))`: the fees</Request>
+  <Request to="node" method="eth_call">`Call.read`: `balanceOf(me)` at `USDC`</Request>
+  <Request to="node">`Tx.send`: the fees of `transfer(TO, amount)`</Request>
   <Request to="node" method="eth_estimateGas" />
   <Request to="node" method="eth_sendRawTransaction" />
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each block until it is mined">asked first</Request>

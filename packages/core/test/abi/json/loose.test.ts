@@ -1,7 +1,22 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { encodeFunctionData, encodeFunctionResult, erc20Abi, toEventSelector } from "viem";
-import { Abi, AbiError, type Address, Call, Err, Ev, Fn } from "../../../src/index.ts";
+import {
+  encodeFunctionData,
+  encodeFunctionResult,
+  erc20Abi,
+  erc721Abi,
+  toEventSelector,
+} from "viem";
+import {
+  Abi,
+  AbiError,
+  type Address,
+  Call,
+  type Contract,
+  Err,
+  Ev,
+  Fn,
+} from "../../../src/index.ts";
 import { topicsOf } from "../../../src/contract/internal/topics.ts";
 import * as Reader from "../../call/fakeReader.ts";
 import { logOf } from "../../contract/logs.ts";
@@ -14,32 +29,101 @@ const TOKEN = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 const loaded = (abi: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
   JSON.parse(JSON.stringify(abi)) as ReadonlyArray<unknown>;
 
+/** A function of a contract that is only known when the program runs. */
+type LooseFn = Fn.Fn<
+  string,
+  ReadonlyArray<unknown>,
+  unknown,
+  { readonly _tag: string },
+  Fn.Mutability
+>;
+
 describe("Abi.fromJson of an ABI that is not `as const`", () => {
   it.effect(
     "reads a valid ABI: its functions take any arguments, and are checked when encoded",
     () =>
       Effect.gen(function* () {
         const Erc20 = Abi.fromJson(loaded(erc20Abi));
-        const token = Erc20.at(TOKEN);
-        const call = token["balanceOf"]!(alice);
+        const balanceOf = Erc20["balanceOf"];
+        assert(Fn.is(balanceOf), "balanceOf is a function");
         assert.strictEqual(
-          (yield* Call.encode(call)).data,
+          yield* Fn.encode(balanceOf(alice)),
           encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [alice] }),
         );
         // what comes back is unknown to the types, and is the value all the same
         const answering = Reader.make(() =>
           encodeFunctionResult({ abi: erc20Abi, functionName: "balanceOf", result: 7n }),
         );
-        const balance = yield* answering.provide(Call.read(call as Call.View<unknown>));
+        const call = { to: TOKEN, data: balanceOf(alice) } as Call.Read;
+        const balance = yield* answering.provide(Call.read(call));
         assert.strictEqual(balance, 7n);
-        // an argument of the wrong type builds a call, and fails when it is encoded
-        const failure = yield* Effect.flip(Call.encode(token["balanceOf"]!(7n)));
+        // an argument of the wrong type gives data, and fails when it is encoded
+        const failure = yield* Effect.flip(Fn.encode(balanceOf(7n)));
         assert.instanceOf(failure, AbiError.AbiError);
         assert.include(failure.message, "balanceOf: Cannot encode address");
-        assert.strictEqual(functionAt(Erc20.fn, "transfer").selector, "0xa9059cbb");
-        assert.sameMembers(Object.keys(Erc20.ev), ["Approval", "Transfer"]);
+        assert.strictEqual(functionAt(Erc20, "transfer").selector, "0xa9059cbb");
+        assert.sameMembers(
+          Object.keys(Erc20).filter((key) => Ev.is(Erc20[key])),
+          ["Approval", "Transfer"],
+        );
       }),
   );
+
+  it("each key holds a function, a name several share, an event or an error: Fn.is, Ev.is and Err.is pick each", () => {
+    const Nft = Abi.fromJson(
+      loaded([
+        ...erc721Abi,
+        { type: "error", name: "Paused", inputs: [] },
+        { type: "error", name: "TooLate", inputs: [{ name: "deadline", type: "uint256" }] },
+      ]),
+    );
+    const picked = (is: (definition: unknown) => boolean) =>
+      Object.keys(Nft).filter((key) => is(Nft[key]));
+    // a name that several functions share is no function: each of them is, under its signature
+    assert.sameMembers(picked(Fn.is), [
+      "approve",
+      "balanceOf",
+      "getApproved",
+      "isApprovedForAll",
+      "name",
+      "ownerOf",
+      "safeTransferFrom(address,address,uint256)",
+      "safeTransferFrom(address,address,uint256,bytes)",
+      "setApprovalForAll",
+      "supportsInterface",
+      "symbol",
+      "tokenByIndex",
+      "tokenOfOwnerByIndex",
+      "tokenURI",
+      "totalSupply",
+      "transferFrom",
+    ]);
+    assert.sameMembers(picked(Ev.is), ["Approval", "ApprovalForAll", "Transfer"]);
+    assert.sameMembers(picked(Err.is), ["Paused", "TooLate"]);
+    assert.deepStrictEqual(
+      picked((one) => !Fn.is(one) && !Ev.is(one) && !Err.is(one)),
+      ["safeTransferFrom"],
+    );
+    // and each narrows what a key holds to its kind
+    for (const one of Object.values(Nft)) {
+      expectTypeOf(one).toEqualTypeOf<
+        LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any
+      >();
+      if (Fn.is(one)) {
+        expectTypeOf(one).toEqualTypeOf<LooseFn>();
+        assert.deepStrictEqual(one(1n).args, [1n]);
+      } else if (Ev.is(one)) {
+        expectTypeOf(one).toEqualTypeOf<Ev.Any>();
+        assert.include(["Approval", "ApprovalForAll", "Transfer"], new one({})._tag);
+      } else if (Err.is(one)) {
+        expectTypeOf(one).toEqualTypeOf<Err.Any>();
+        assert.include(["Paused", "TooLate"], new one({ deadline: 1n })._tag);
+      } else {
+        expectTypeOf(one).toEqualTypeOf<Contract.Overloaded<string, LooseFn>>();
+        assert.strictEqual(one.name, "safeTransferFrom");
+      }
+    }
+  });
 
   // Each of these has a kind and a name, and something else that is not of an ABI.
   const broken = [
@@ -93,29 +177,32 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       Effect.gen(function* () {
         const item = { type: "function", name: "broken", stateMutability: "view", ...parts };
         const contract = Abi.fromJson(loaded([item, ...erc20Abi]));
-        const fn = functionAt(contract.fn, "broken");
+        const fn = functionAt(contract, "broken");
         assert.strictEqual(fn.name, "broken");
-        const call = contract.at(TOKEN)["broken"]!();
-        const encoding = yield* Effect.flip(Call.encode(call));
+        const encoding = yield* Effect.flip(Call.encode({ to: TOKEN, data: fn() }));
         assert.instanceOf(encoding, AbiError.AbiError);
         assert.strictEqual(encoding.message, `broken: ${reason}`);
-        assert.strictEqual((yield* Effect.flip(Fn.encodeInput(fn))).message, `broken: ${reason}`);
+        assert.strictEqual((yield* Effect.flip(Fn.encode(fn()))).message, `broken: ${reason}`);
         // the functions beside it are not touched
-        assert.strictEqual(functionAt(contract.fn, "transfer").selector, "0xa9059cbb");
+        assert.strictEqual(functionAt(contract, "transfer").selector, "0xa9059cbb");
       }),
   );
 
   it.effect("a function that cannot be read is a view: reading it fails, and nothing throws", () =>
     Effect.gen(function* () {
       const contract = Abi.fromJson(loaded([{ type: "function", name: "broken", inputs: 1 }]));
-      const call = contract.at(TOKEN)["broken"]!(1n, 2n);
-      assert.isTrue(Effect.isEffect(call));
+      const fn = functionAt(contract, "broken");
+      assert.strictEqual(fn.mutability, "view");
+      // called, it gives its data all the same
+      const data = fn(1n, 2n);
+      assert.deepStrictEqual(data, { fn, args: [1n, 2n] });
       const silent = Reader.make(() => "0x");
-      const failure = yield* silent.provide(Effect.flip(Call.read(call as Call.View<unknown>)));
+      const failure = yield* silent.provide(
+        Effect.flip(Call.read({ to: TOKEN, data } as Call.Read)),
+      );
       assert.instanceOf(failure, AbiError.AbiError);
       assert.lengthOf(silent.requests, 0);
-      const fn = functionAt(contract.fn, "broken");
-      assert.instanceOf(yield* Effect.flip(Fn.decodeOutput(fn, "0x")), AbiError.AbiError);
+      assert.instanceOf(yield* Effect.flip(Fn.decode(fn, "0x")), AbiError.AbiError);
     }),
   );
 
@@ -131,11 +218,10 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
         },
       ]),
     );
-    const call = contract.at(TOKEN)["get"]!();
+    const get = functionAt(contract, "get");
+    const call = { to: TOKEN, data: get() };
     assert.isTrue(Result.isSuccess(Effect.runSync(Effect.result(Call.encode(call)))));
-    const decoded = Effect.runSync(
-      Effect.flip(Fn.decodeOutput(functionAt(contract.fn, "get"), `0x${"00".repeat(32)}`)),
-    );
+    const decoded = Effect.runSync(Effect.flip(Fn.decode(get, `0x${"00".repeat(32)}`)));
     assert.strictEqual(decoded.message, "get: uint257 is not a Solidity type");
   });
 
@@ -154,8 +240,9 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
         },
       ]),
     );
-    const Sent = contract.ev["Sent"]!;
-    const Failed = contract.err["Failed"]!;
+    const { Sent, Failed, Twice } = contract;
+    assert(Ev.is(Sent) && Ev.is(Twice), "Sent and Twice are events");
+    assert(Err.is(Failed), "Failed is an error");
     const topic = toEventSelector("Sent(address)");
     assert.deepStrictEqual(
       Ev.decode(Sent, [logOf(TOKEN, [topic, `0x${"00".repeat(32)}`], "0x")]),
@@ -168,10 +255,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       "adress is not a Solidity type",
     );
     assert.strictEqual(
-      Result.getOrThrowWith(
-        Result.flip(topicsOf(contract.ev["Twice"]!)),
-        () => new Error("it was read"),
-      ).message,
+      Result.getOrThrowWith(Result.flip(topicsOf(Twice)), () => new Error("it was read")).message,
       "Two fields are named a",
     );
   });
@@ -193,7 +277,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
           stateMutability: "view",
           inputs: [input],
         });
-        const { fn } = Abi.fromJson([
+        const contract = Abi.fromJson([
           taking("deep", nesting(32)),
           taking("deeper", nesting(33)),
           taking("lists", { type: `uint8${"[]".repeat(33)}` }),
@@ -201,10 +285,12 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
           taking("endless", nesting(20_000)),
           taking("endlessLists", { type: `uint8${"[2]".repeat(20_000)}` }),
         ] as ReadonlyArray<unknown>);
-        assert.isTrue(functionAt(fn, "deep").signature.startsWith(`deep(${"(".repeat(32)}uint8`));
+        assert.isTrue(
+          functionAt(contract, "deep").signature.startsWith(`deep(${"(".repeat(32)}uint8`),
+        );
         const reason = "A type nests 32 arrays and tuples at most";
         for (const name of ["deeper", "lists", "endless", "endlessLists"]) {
-          const failure = yield* Effect.flip(Fn.encodeInput(functionAt(fn, name), 1));
+          const failure = yield* Effect.flip(Fn.encode(functionAt(contract, name)(1)));
           assert.strictEqual(failure.message, `${name}: ${reason}`);
         }
       }),
@@ -223,10 +309,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
         { name: "transfer", inputs: [] },
       ]),
     );
-    assert.deepStrictEqual(contract.fn, {});
-    assert.deepStrictEqual(contract.ev, {});
-    assert.deepStrictEqual(contract.err, {});
-    assert.deepStrictEqual(contract.at(TOKEN), {});
+    assert.deepStrictEqual(contract, {});
   });
 
   it("what is no list declares nothing, and nothing throws", () => {
@@ -234,8 +317,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       const contract = Abi.fromJson(notAList as never) as ReturnType<
         typeof Abi.fromJson<Array<unknown>>
       >;
-      assert.deepStrictEqual(contract.fn, {});
-      assert.deepStrictEqual(contract.at(TOKEN), {});
+      assert.deepStrictEqual(contract, {});
     }
   });
 });

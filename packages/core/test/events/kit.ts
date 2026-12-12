@@ -22,18 +22,17 @@ export const queue = (from: Address.Address, call: Call.Call<unknown, unknown>) 
 export const setup = Effect.gen(function* () {
   const [alice, bob, carol] = yield* Eth.accounts();
   const address = yield* deploy(CompiledToken);
-  const token = Token.at(address);
   return {
     /** Where the token is. */
     address,
     alice: alice!,
     bob: bob!,
     carol: carol!,
-    token,
     /** A mint of nothing, to carol: a `Transfer` of value 0, which a test takes as a probe. */
-    probe: send(alice!, token.mint(carol!, 0n)),
+    probe: send(alice!, { to: address, data: Token.mint(carol!, 0n) }),
     /** Mints to an account, in a block of its own: one `Transfer` from the zero address. */
-    mint: (to: Address.Address, value: bigint) => send(alice!, token.mint(to, value)),
+    mint: (to: Address.Address, value: bigint) =>
+      send(alice!, { to: address, data: Token.mint(to, value) }),
     /** Mints in one block, one transaction each: as many `Transfer` as there are values. */
     mintTogether: (
       to: Address.Address | ((value: bigint) => Address.Address),
@@ -42,7 +41,10 @@ export const setup = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* Chain.automine(false);
         yield* Effect.forEach(values, (value) =>
-          queue(alice!, token.mint(typeof to === "function" ? to(value) : to, value)),
+          queue(alice!, {
+            to: address,
+            data: Token.mint(typeof to === "function" ? to(value) : to, value),
+          }),
         );
         yield* Chain.mine();
         yield* Chain.automine(true);

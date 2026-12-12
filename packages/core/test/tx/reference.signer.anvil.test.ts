@@ -23,7 +23,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
       const before = yield* Eth.getBalance(to, "latest");
       const program = Effect.gen(function* () {
         // Signed with the key, sent, and waited for: the receipt of the transfer.
-        return yield* Tx.send(Call.make({ to, value: 10n ** 15n }));
+        return yield* Tx.send({ to, value: 10n ** 15n });
       });
       const receipt = yield* program;
       assert.strictEqual(receipt.status, "success");
@@ -35,7 +35,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const payAll = (recipients: ReadonlyArray<Address.Address>) =>
-        Effect.forEach(recipients, (to) => Tx.send(Call.make({ to, value: 1n })), {
+        Effect.forEach(recipients, (to) => Tx.send({ to, value: 1n }), {
           concurrency: 20,
         });
       const first = yield* Eth.getTransactionCount(alice, "latest");
@@ -73,7 +73,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
           },
         });
       yield* Chain.automine(false);
-      const call = Call.make({ to: bob, value: 1n });
+      const call = { to: bob, value: 1n };
       const nonce = yield* Eth.getTransactionCount(alice, "pending");
       const sent: Sent = { nonce, gas: 21_000n, ...fees };
       const stuck = yield* Tx.submit(call, { transaction: sent });
@@ -100,9 +100,12 @@ anvil("reference: Signer.wallet", (it) => {
     });
 
   const pay = (to: Address.Address, value: bigint) =>
-    Tx.send(Call.make({ to, value }), {
-      transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
-    }).pipe(
+    Tx.send(
+      { to, value },
+      {
+        transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
+      },
+    ).pipe(
       // the user said no: nothing was sent
       Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
     );
@@ -128,7 +131,7 @@ anvil("reference: Signer.wallet", (it) => {
 
   it.effect("several calls as one: a handle, which the wallet is asked about", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
+      const { alice, token, vault } = yield* setup;
       const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id?: string) =>
         Effect.gen(function* () {
           // `id` is yours, to ask about the batch after a reload
@@ -139,12 +142,12 @@ anvil("reference: Signer.wallet", (it) => {
       const { made, sign } = yield* wallet({ atomic: "supported" });
       const id = `0x${"b4".repeat(32)}`;
       const calls = [
-        Token.fn.approve.at(token.name().to!)(vaultAt, 40n),
-        Vault.fn.deposit.at(vaultAt)(40n, alice),
+        { to: token, data: Token.approve(vault, 40n) },
+        { to: vault, data: Vault.deposit(40n, alice) },
       ];
       const receipts = yield* together(calls, id).pipe(sign);
       assert.strictEqual(receipts.length, 1);
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
       const asked = (yield* made.requests).filter(
         (request) => request.method === "wallet_getCallsStatus",
       );
@@ -161,10 +164,9 @@ anvil("reference: Signer.wallet", (it) => {
           capabilities: { paymasterService: { url, optional: true } },
         });
       const { made, sign } = yield* wallet({});
-      const receipt = yield* sponsored(
-        Call.make({ to: bob, value: 1n }),
-        "https://paymaster.example",
-      ).pipe(sign);
+      const receipt = yield* sponsored({ to: bob, value: 1n }, "https://paymaster.example").pipe(
+        sign,
+      );
       assert.strictEqual(receipt.status, "success");
       assert.include(
         (yield* made.requests).map((request) => request.method),
@@ -190,10 +192,7 @@ anvil("reference: Signer.wallet", (it) => {
           Effect.provide(Strict),
         );
       yield* made.setChain(1);
-      assert.strictEqual(
-        yield* send(Call.make({ to: bob, value: 1n })),
-        "ask the user to change chain",
-      );
+      assert.strictEqual(yield* send({ to: bob, value: 1n }), "ask the user to change chain");
       assert.notInclude(
         (yield* made.requests).map((request) => request.method),
         "wallet_switchEthereumChain",
@@ -207,7 +206,7 @@ anvil("reference: TestSigner", (it) => {
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();
       // sent from the signer's first account, and waited for
-      const receipt = yield* Tx.send(Call.make({ to: bob!, value: 1n }));
+      const receipt = yield* Tx.send({ to: bob!, value: 1n });
       assert.strictEqual(receipt.status, "success");
       assert.strictEqual(receipt.from, alice);
     }).pipe(Effect.provide(TestSigner.layer({ unattended: true })), quickly),
@@ -215,7 +214,7 @@ anvil("reference: TestSigner", (it) => {
 
   it.effect("several calls as one: a handle, then one receipt for them all", () =>
     Effect.gen(function* () {
-      const { alice, token, vault, vaultAt } = yield* setup;
+      const { alice, token, vault } = yield* setup;
       const Batching = TestSigner.layer({ atomic: "supported" });
 
       const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
@@ -226,12 +225,15 @@ anvil("reference: TestSigner", (it) => {
           // one receipt: the calls ran as one transaction
         }).pipe(Effect.provide(Batching));
 
-      const receipts = yield* together([token.approve(vaultAt, 40n), vault.deposit(40n, alice)]);
+      const receipts = yield* together([
+        { to: token, data: Token.approve(vault, 40n) },
+        { to: vault, data: Vault.deposit(40n, alice) },
+      ]);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
     }).pipe(quickly),
   );
 
@@ -249,10 +251,10 @@ anvil("reference: TestSigner", (it) => {
       const before = yield* Eth.getTransactionCount(alice, "pending");
       // nothing was approved: the token refuses to move
       assert.match(
-        yield* careful(vault.deposit(1n, alice)),
+        yield* careful({ to: vault, data: Vault.deposit(1n, alice) }),
         /^call 0 would revert: The call at index 0 reverted: ERC20InsufficientAllowance\(/,
       );
-      assert.strictEqual(yield* careful(Call.make({ to: bob, value: 1n })), "sent: Transactions");
+      assert.strictEqual(yield* careful({ to: bob, value: 1n }), "sent: Transactions");
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before + 1);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );

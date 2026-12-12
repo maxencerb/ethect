@@ -7,7 +7,9 @@ import { ACCOUNT, TOKENS, URL } from "../constants.ts";
 
 const user = Address.makeUnsafe(ACCOUNT);
 
-void Call.all(TOKENS.map((token) => Erc20.at(Address.makeUnsafe(token)).balanceOf(user)))
+void Call.all(
+  TOKENS.map((token) => ({ to: Address.makeUnsafe(token), data: Erc20.balanceOf(user) })),
+)
   .pipe(
     Effect.provide(Transport.layer(mainnet.pipe(Transport.http(URL)))),
     Effect.provide(FetchHttpClient.layer),

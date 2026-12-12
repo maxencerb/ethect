@@ -21,7 +21,10 @@ const Base = Transport.layer(base.pipe(Transport.http("https://base.example"))).
   Layer.provide(FetchHttpClient.layer),
 );
 
-const block = await Call.blockNumber.pipe(Effect.provide(Base), Effect.runPromise);
+const block = await Call.read(Call.blockNumber).pipe(
+  Effect.provide(Base),
+  Effect.runPromise,
+);
 ```
 
 [`Transport.http(url)`](/reference/transport/http/) alone is no layer. It is the way to reach
@@ -32,7 +35,7 @@ Forgetting the chain does not compile.
 import { Effect } from "effect";
 import { Call, Transport } from "@ethect/core";
 
-const block = Call.blockNumber.pipe(
+const block = Call.read(Call.blockNumber).pipe(
   // nothing says which chain the node is on
   // @ts-expect-error
   Effect.provide(Transport.http("https://base.example")),

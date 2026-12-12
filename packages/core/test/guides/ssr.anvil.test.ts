@@ -126,7 +126,7 @@ const server = (url: string) => {
   const header = Effect.gen(function* () {
     const state = yield* Connection.get;
     const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-    return account && { account, balance: yield* Call.balance(account) };
+    return account && { account, balance: yield* Call.read(Call.balance(account)) };
   });
 
   return (request: Request) =>
@@ -208,7 +208,7 @@ anvil("guide: render on the server", (it) => {
       const app = yield* loaded(undefined, Wallets.browser);
       assert.deepStrictEqual(yield* app.click(Wallets.get), Exit.succeed([]));
       // Reads go to the node. Nothing signs, and it says so at once.
-      const balance = yield* app.click(Call.balance(alice));
+      const balance = yield* app.click(Call.read(Call.balance(alice)));
       assert.isTrue(Exit.isSuccess(balance) && balance.value > 0n);
       const signed = yield* app.click(reasonOf(Signer.signMessage("Sign in to Example")));
       assert.deepStrictEqual(signed, Exit.succeed("Disconnected"));

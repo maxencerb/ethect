@@ -2,13 +2,12 @@
 import { Context, Effect } from "effect";
 import * as Internal from "../contract/internal/call.ts";
 import { decode as revertOf } from "../contract/internal/error.ts";
-import { TypeId as FnTypeId } from "../contract/internal/function.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
-import type { Call, Error, ReadOptions, View } from "./Call.ts";
+import type { Error, Raw, Read, ReadOptions } from "./Call.ts";
 import { Reader, type Request } from "./Reader.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
@@ -42,7 +41,7 @@ const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
  * override keeps it out of a batch, since a batch is one call from one sender.
  */
 export const requestOf = (
-  call: Call<any, any>,
+  call: Internal.Any,
   options: ReadOptions = {},
 ): Effect.Effect<Request, AbiError> =>
   Effect.gen(function* () {
@@ -59,19 +58,38 @@ export const requestOf = (
   });
 
 /** What a call that reverted fails with: an error its function declares, or a plain revert. */
-export const failureOf = <E>(call: Call<any, E>, data: Hex.Hex): E | Revert.Revert =>
-  revertOf(call.fn?.[FnTypeId].errors ?? [], data) as E | Revert.Revert;
+export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Revert =>
+  revertOf(Internal.errorsOf(call), data) as E | Revert.Revert;
 
-/** Reads a call: what its function returns, or the error it reverts with. */
-export const read = <A, E>(
-  call: View<A, E>,
-  options?: ReadOptions,
-): Effect.Effect<A, E | Error, Transport.Transport> =>
+/**
+ * Reads a call, `{ to, data: Erc20.balanceOf(owner) }`: what its function returns, or the error
+ * it reverts with. Raw bytes give the bytes returned. A state read, `Call.blockNumber`, is a
+ * call too.
+ *
+ * ```text
+ * service   Call.Reader (a reference: its default batches)
+ * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
+ *           With `batch: false`, `from`, `gas` or an override: its own eth_call
+ * ```
+ */
+export const read: {
+  // what a call gives is read off its type, so that the data of a name several functions share,
+  // a union, gives each of theirs
+  <C extends Read<any, any>>(
+    call: C,
+    options?: ReadOptions,
+  ): Effect.Effect<
+    C extends Read<infer A, any> ? A : never,
+    (C extends Read<any, infer E> ? E : never) | Error,
+    Transport.Transport
+  >;
+  (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
+} = (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
   Effect.gen(function* () {
     const request = yield* requestOf(call, options);
     const reader = yield* Reader;
     const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
       Effect.fail(failureOf(call, revert.data)),
     );
-    return (yield* Effect.fromResult(Internal.resultOf(call, data))) as A;
+    return yield* Effect.fromResult(Internal.resultOf(call, data));
   });

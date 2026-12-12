@@ -1,41 +1,56 @@
 ---
 title: ERC-1155 token (Erc1155)
-description: The ERC-1155 multi-token, built in. Its functions and its events at any address, with no ABI to write, and what a token adds to them.
+description: The ERC-1155 multi-token, built in. A module of its functions and its events, with no ABI to write, for a token at any address, and what a token adds to them.
 ---
 
 import { Phase, Request, Requests } from '~/components/docs';
 
 The ERC-1155 multi-token, built in: the functions and the events of
-[EIP-1155](https://eips.ethereum.org/EIPS/eip-1155), with no ABI to write. It is a
-[contract](/reference/contract/): at an address it gives its functions, and each one builds
-[calls](/reference/call/).
+[EIP-1155](https://eips.ethereum.org/EIPS/eip-1155), with no ABI to write. `Erc1155` is a
+module of definitions, as a [contract](/reference/contract/) is: `Erc1155.balanceOfBatch` is a
+function, and `Erc1155.TransferBatch` an event. A function gives data, and the address is the
+[call](/reference/call/)'s: `{ to: ITEMS, data: Erc1155.uri(id) }`.
 
-```ts {7,13,15}
+```ts {11-14,16-19}
 import { Effect } from "effect";
-import { Address, Erc1155, Signer, Tx } from "@ethect/core";
+import { Address, Call, Erc1155, Signer, Tx } from "@ethect/core";
 
 const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const items = Erc1155.at(ITEMS);
 
 const give = (ids: ReadonlyArray<bigint>) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     // one read for the balances of several ids
-    const balances = yield* items.balanceOfBatch(ids.map(() => me), ids);
+    const balances = yield* Call.read({
+      to: ITEMS,
+      data: Erc1155.balanceOfBatch(ids.map(() => me), ids),
+    });
     // and one transaction that moves them all
-    return yield* Tx.send(items.safeBatchTransferFrom(me, TO, ids, balances, "0x"));
+    return yield* Tx.send({
+      to: ITEMS,
+      data: Erc1155.safeBatchTransferFrom(me, TO, ids, balances, "0x"),
+    });
   });
 ```
 
-| Export | Kind | Description |
+Import it from the root, `import { Erc1155 } from "@ethect/core"`, or as a module of its own,
+`import * as Erc1155 from "@ethect/core/Erc1155"`: the same definitions.
+
+| Export | Kind | Gives |
 | --- | --- | --- |
-| [`Erc1155.at(address)`](#at) | function | The functions at a token: each one builds calls. |
-| [`Erc1155.fn`](#fn-ev-and-err) | record | The functions, unbound: `Erc1155.fn.balanceOfBatch`. |
-| [`Erc1155.ev`](#fn-ev-and-err) | record | The events: `TransferSingle`, `TransferBatch`, `ApprovalForAll`, `URI`. |
-| [`Erc1155.err`](#fn-ev-and-err) | record | The errors: none. |
-| [`Erc1155.extend(more)`](#extend) | function | ERC-1155 and what a token adds to it, in one contract. |
+| [`Erc1155.balanceOf(owner, id)`](#functions) | `view` | `bigint` |
+| `Erc1155.balanceOfBatch(owners, ids)` | `view` | `ReadonlyArray<bigint>` |
+| `Erc1155.setApprovalForAll(operator, approved)` | `nonpayable` | `void` |
+| `Erc1155.isApprovedForAll(owner, operator)` | `view` | `boolean` |
+| `Erc1155.safeTransferFrom(from, to, id, value, data)` | `nonpayable` | `void` |
+| `Erc1155.safeBatchTransferFrom(from, to, ids, values, data)` | `nonpayable` | `void` |
+| `Erc1155.supportsInterface(interfaceId)` | `view` | `boolean` |
+| `Erc1155.uri(id)` | `view` | `string`. Optional: metadata |
+| [`Erc1155.TransferSingle`](#events) | event | `operator`, `from`, `to`, `id`, `value` |
+| `Erc1155.TransferBatch` | event | `operator`, `from`, `to`, `ids`, `values` |
+| `Erc1155.ApprovalForAll` | event | `owner`, `operator`, `approved` |
+| `Erc1155.URI` | event | `value`, `id` |
 
 ## What it declares
 
@@ -65,62 +80,53 @@ event URI(string value, uint256 indexed id)
 
 - **The metadata extension is optional.** On a token without it, reading `uri` fails.
 - **It declares no error.** The EIP has none: each token reverts with its own, and
-  [`extend`](#extend) adds them.
+  [`Contract.extend`](#extend) adds them.
 
-## at
+## Functions
 
-Gives the functions at a token. Each takes the arguments of the function, by the names the
-EIP gives them. An array is a `ReadonlyArray`.
+Each function takes the arguments of the EIP, by the names it gives them, and gives its
+[data](/reference/fn/#its-data). An array is a `ReadonlyArray`. A call puts the data at the
+address of a token: read it with [`Call.read`](/reference/call/read/), send it with
+[`Tx.send`](/reference/tx/send/).
 
-```ts {6,8}
+```ts {6,8-11}
 import { Address, Erc1155 } from "@ethect/core";
 
-const items = Erc1155.at(Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77"));
+const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
 
-// a view: Call.View<bigint>, also the effect of reading it
-const balance = (owner: Address.Address) => items.balanceOf(owner, 1n);
-// a write: Call.Call<void>, to give to `Tx.send`
-const approval = (operator: Address.Address) => items.setApprovalForAll(operator, true);
+// a view: its data is read at the token
+const balance = (owner: Address.Address) => ({ to: ITEMS, data: Erc1155.balanceOf(owner, 1n) });
+// a write: its data is sent
+const approval = (operator: Address.Address) => ({
+  to: ITEMS,
+  data: Erc1155.setApprovalForAll(operator, true),
+});
 ```
 
-### Returns
+## Events
 
-[`Contract.Bound<Fns>`](/reference/contract/#at): an object with one key per function.
+The events are the classes [`Ev.make`](/reference/ev/make/) gives.
 
-### Parameters
-
-#### to
-
-- **Type:** [`Address.Address`](/reference/primitives/address/)
-
-The address of the token.
-
-## fn, ev and err
-
-The definitions themselves, as a [contract](/reference/contract/) holds them.
-
-```ts {4,6,7}
+```ts {6}
 import { Erc1155, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
-Erc1155.fn.uri.selector; // "0x0e89341c"
 // the transfers among logs, of one id or of several: told apart by `_tag`
 const moved = (logs: ReadonlyArray<Log.Log>) =>
-  Ev.decode([Erc1155.ev.TransferSingle, Erc1155.ev.TransferBatch], logs);
+  Ev.decode([Erc1155.TransferSingle, Erc1155.TransferBatch], logs);
 ```
 
-`Erc1155.err` is an empty record.
+## Extend
 
-## extend
+[`Contract.extend(Erc1155, more)`](/reference/contract/extend/) gives ERC-1155 and what a token
+adds to it, in one contract.
 
-Gives ERC-1155 and what a token adds to it, in one contract. It is the
-[`extend` of any contract](/reference/contract/#extend), and takes a contract.
-
-```ts {4-10,14}
+```ts {4-11,14}
 import { Effect } from "effect";
-import { Abi, Erc1155, type Address } from "@ethect/core";
+import { Abi, Call, Contract, Erc1155, type Address } from "@ethect/core";
 
-const Items = Erc1155.extend(
+const Items = Contract.extend(
+  Erc1155,
   Abi.parse([
     "function totalSupply(uint256 id) view returns (uint256)",
     "error ERC1155InsufficientBalance(address sender, uint256 balance, uint256 needed, uint256 tokenId)",
@@ -129,29 +135,15 @@ const Items = Erc1155.extend(
 );
 
 const balance = (items: Address.Address, owner: Address.Address) =>
-  Items.at(items).balanceOf(owner, 1n).pipe(
+  Call.read({ to: items, data: Items.balanceOf(owner, 1n) }).pipe(
     Effect.catchTag("ERC1155MissingApprovalForAll", () => Effect.succeed(0n)),
   );
 ```
 
 The errors are failures of every function. A function, an event or an error of a name the
-standard has takes its place: see [`contract.extend`](/reference/contract/#extend) for every
-case, and [`Erc20.extend`](/reference/standards/erc20/#extend) for a JSON ABI and a contract
+standard has takes its place: see [`Contract.extend`](/reference/contract/extend/#a-name-both-declare)
+for every case, and [ERC-20](/reference/standards/erc20/#extend) for a JSON ABI and a contract
 made by hand.
-
-### Returns
-
-[`Contract.Contract<Fns, Evs, Errs>`](/reference/contract/#extend)
-
-### Parameters
-
-#### more
-
-- **Type:** [`Contract.Contract`](/reference/contract/)
-
-The contract to add: one that [`Abi.parse`](/reference/abi/parse/),
-[`Abi.fromJson`](/reference/abi/from-json/) or [`Contract.make`](/reference/contract/#make)
-gave, or another built-in one.
 
 ## Compared with viem's `erc1155Abi`
 
@@ -162,18 +154,19 @@ The same eight functions and four events, by signature and by mutability. Two th
 | errors | none: the EIP declares none | seven, those of [ERC-6093](https://eips.ethereum.org/EIPS/eip-6093) |
 | the first field of `ApprovalForAll` | `owner`, as the EIP names it | `account` |
 
-A token that reverts with the errors of ERC-6093 takes them through `extend`, as above. The
-ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
+A token that reverts with the errors of ERC-6093 takes them through `Contract.extend`, as
+above. The ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 
 ## Behavior
 
-- **Nothing is encoded or sent.** `Erc1155` is definitions. A call is built when you call a
-  function, and reaches a node when it is read or sent.
+- **Nothing is encoded or sent.** `Erc1155` is definitions. A function gives data when you
+  call it, and a call of it reaches a node when it is read or sent.
+- **Nothing is bound to an address.** The same `Erc1155.uri(1n)` reads any token.
 - **The arguments have names.** An editor shows `balanceOf(owner, id)`.
-- **The lengths of the arrays are not checked.** `ids` and `values` of two lengths build a
-  call, and the token reverts.
-- **`extend` changes nothing of `Erc1155`.** It gives a new contract.
-- **A program ships what it uses.** One that does not import `Erc1155` holds nothing of it.
+- **The lengths of the arrays are not checked.** `ids` and `values` of two lengths give data,
+  and the token reverts.
+- **`Contract.extend` changes nothing of `Erc1155`.** It gives a new contract.
+- **A program ships what it uses.** Each export is one definition.
 
 ## Errors
 
@@ -182,7 +175,7 @@ ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `extend`, when its signature did not parse |
+| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
 
 ## Under the hood
 
@@ -191,10 +184,10 @@ ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 is read or sent.
 
 <Requests>
-  <Phase when="`Erc1155.at(ITEMS).balanceOfBatch(owners, ids)`">
-    <Request to="program">no request: the call is plain data, `{ to: ITEMS, fn: balanceOfBatch, args: [owners, ids] }`</Request>
+  <Phase when="`Erc1155.balanceOfBatch(owners, ids)`">
+    <Request to="program">no request: the data is plain, `{ fn: balanceOfBatch, args: [owners, ids] }`</Request>
   </Phase>
-  <Phase when="`yield*` that call">
+  <Phase when="`Call.read({ to: ITEMS, data })`">
     <Request to="node" method="eth_call({ to: ITEMS, data: 0x4e1273f4 + owners + ids })">the read</Request>
   </Phase>
 </Requests>

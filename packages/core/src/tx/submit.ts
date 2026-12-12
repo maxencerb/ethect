@@ -12,6 +12,7 @@
  */
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
+import type * as Fn from "../contract/Fn.ts";
 import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
@@ -82,11 +83,11 @@ export const submit: <
   | TxReverted<
       I extends Step<infer E>
         ? E
-        : I extends ReadonlyArray<Call.Call<any, infer E>>
-          ? E
-          : I extends Call.Call<any, infer E>
+        : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+          ? U extends { readonly data: Fn.Data<any, infer E, any> }
             ? E
             : never
+          : never
     >
   | AbiError
   | SignerError

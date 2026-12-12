@@ -15,6 +15,7 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
+import type * as Fn from "../contract/Fn.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
@@ -66,9 +67,14 @@ const placed =
     return error;
   };
 
-/** All of it: `plan`, then `submit` and `wait` for each signature. */
+/**
+ * All of it: `plan`, then `submit` and `wait` for each signature. A call is `{ to, data, value }`:
+ * `{ to: USDC, data: Erc20.transfer(to, amount) }`, raw bytes, or ether alone. `value` goes only
+ * with a payable function, raw bytes or no data.
+ */
 export const send: {
-  <A, E>(
+  // a raw call infers nothing: it declares no error
+  <A = unknown, E = never>(
     call: Call.Call<A, E>,
     options?: SendOptions,
   ): Effect.Effect<Receipt.Receipt, Failure<E>, Sender | Transport.Transport>;
@@ -77,7 +83,13 @@ export const send: {
     options?: SendOptions,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    Failure<C extends ReadonlyArray<Call.Call<any, infer E>> ? E : never>,
+    Failure<
+      C[number] extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any> }
+          ? E
+          : never
+        : never
+    >,
     Sender | Transport.Transport
   >;
 } = (input: Input, options: SendOptions = {}): Effect.Effect<any, Failure<unknown>, Needs> =>

@@ -16,11 +16,13 @@ import { type Address, Call, Erc20 } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
 
 /** In a test: two reads that leave as one request, which a counter of requests can hold. */
-const position = (address: Address.Address, user: Address.Address) =>
+const position = (token: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
     yield* AnvilNode.placeMulticall3();
-    const token = Erc20.at(address);
-    return yield* Call.all({ symbol: token.symbol(), balance: token.balanceOf(user) });
+    return yield* Call.all({
+      symbol: { to: token, data: Erc20.symbol() },
+      balance: { to: token, data: Erc20.balanceOf(user) },
+    });
     // one eth_call, to 0xcA11bde05977b3631167028862bE2a173976CA11
   });
 ```

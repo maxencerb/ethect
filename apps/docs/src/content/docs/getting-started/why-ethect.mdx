@@ -10,33 +10,36 @@ you get, what the package holds, and what it does not have.
 
 ## What it looks like
 
-```ts {4-5,8-9}
+```ts {4-5,9-10}
 import { Effect } from "effect";
-import { Address, Erc20, Signer, Tx } from "@ethect/core";
+import { Address, Call, Erc20, Signer, Tx } from "@ethect/core";
 
-const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
-  const balance = yield* token.balanceOf(yield* Signer.address); // bigint
-  return yield* Tx.send(token.transfer(TO, balance / 2n)); // the receipt, once in a block
+  const me = yield* Signer.address;
+  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(me) }); // bigint
+  return yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) }); // the receipt
 });
 // Effect<Receipt, …, Sender | Transport>
 ```
 
-The type of the program says what it returns, how it can fail, and what it needs: a node, and
-someone who signs. Which node and which signer is decided where the program runs: see the
+`Erc20.balanceOf(me)` is data: the function and its argument. A call puts it at an address,
+`{ to, data }`, and [`Call.read`](/reference/call/read/) reads it. The type of the program says
+what it returns, how it can fail, and what it needs: a node, and someone who signs. Which node
+and which signer is decided where the program runs: see the
 [quick start](/getting-started/quick-start/).
 
 ## What you get
 
 - **Tokens and vaults, with no ABI to write.** [`Erc20`](/reference/standards/erc20/),
   [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
-  [`Erc4626`](/reference/standards/erc4626/) are built in, and `extend` adds what a contract
-  has more.
+  [`Erc4626`](/reference/standards/erc4626/) are built in, and
+  [`Contract.extend`](/reference/contract/extend/) adds what a contract has more.
 - **Any other contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
   as text, [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call
-  is a value: it is built, passed around, and sent or read later.
+  is plain data, `{ to, data }`: it is built, passed around, and read or sent later.
 - **Reads merge by themselves.** Reads issued together leave as
   [one multicall](/guides/reading/), at one block. Nothing has to be gathered by hand.
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
@@ -100,8 +103,8 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 
 | | viem | ethect |
 | --- | --- | --- |
-| A read | `await client.readContract({ address, abi, functionName, args })` | `yield* token.balanceOf(owner)` |
-| A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Tx.send(token.transfer(to, amount))` |
+| A read | `await client.readContract({ address, abi, functionName, args })` | `yield* Call.read({ to: token, data: Erc20.balanceOf(owner) })` |
+| A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Tx.send({ to: token, data: Erc20.transfer(recipient, amount) })` |
 | When it runs | when you call it | when you run the program |
 | Where it goes | the client you created | the transport and the signer you provide |
 | Several reads | `multicall`, or `batch.multicall` on the client | merged without asking |
@@ -116,7 +119,7 @@ counterpart.
 
 ## When not to use ethect
 
-- **You do not use Effect and do not want to.** Every call is an `Effect`. The
+- **You do not use Effect and do not want to.** Every read and every send is an `Effect`. The
   [essentials](/guides/effect-essentials/) fit on one page, but they are not optional.
 - **You need something of the table above.** WalletConnect and a React package are the ones
   an application misses first.

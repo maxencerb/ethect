@@ -1,7 +1,8 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Err, Signer, Tx } from "../../src/index.ts";
+import { Address, Call, Err, Signer, Tx } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
+import { Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import { CAP, quickly, setup } from "./kit.ts";
 
@@ -68,8 +69,8 @@ const depositing = (options: Omit<TestWallet.Options, "accounts">, assets: bigin
     const { prompts, approve } = user();
     const wallet = yield* TestWallet.make({ accounts: [kit.alice], approve, ...options });
     const calls = [
-      kit.token.approve(kit.vaultAt, assets),
-      kit.vault.deposit(assets, kit.alice),
+      { to: kit.token, data: Token.approve(kit.vault, assets) },
+      { to: kit.vault, data: Vault.deposit(assets, kit.alice) },
     ] as const;
     return { ...kit, prompts, wallet, calls };
   });
@@ -98,7 +99,7 @@ for (const { name, options, expected } of wallets) {
           return steps;
         }).pipe(Effect.provide(Signer.wallet(wallet.provider)));
 
-        assert.strictEqual(yield* vault.balanceOf(alice), 40n);
+        assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
         const { batches } = expected({ account: alice, as: yield* capabilitiesAsked(wallet) });
         assert.deepStrictEqual(
           steps.map((step) => step.calls.length),
@@ -113,10 +114,7 @@ for (const { name, options, expected } of wallets) {
 
     it.effect("over the cap of the vault: TxReverted, and the vault takes nothing", () =>
       Effect.gen(function* () {
-        const { alice, token, vault, vaultAt, wallet, calls } = yield* depositing(
-          options,
-          CAP + 1n,
-        );
+        const { alice, token, vault, wallet, calls } = yield* depositing(options, CAP + 1n);
         const error = yield* Tx.plan(calls).pipe(
           Effect.flatMap(run),
           Effect.flip,
@@ -124,16 +122,22 @@ for (const { name, options, expected } of wallets) {
         );
 
         assert.instanceOf(error, Tx.Reverted);
-        assert.strictEqual(yield* vault.balanceOf(alice), 0n);
+        assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 0n);
         const { batches } = expected({ account: alice, as: yield* capabilitiesAsked(wallet) });
         if (batches) {
           // mined and reverted, all of it: the approval with the deposit
           assert.strictEqual(error.receipts.length, 1);
-          assert.strictEqual(yield* token.allowance(alice, vaultAt), 0n);
+          assert.strictEqual(
+            yield* Call.read({ to: token, data: Token.allowance(alice, vault) }),
+            0n,
+          );
         } else {
           // the approval went through. The deposit would revert, and was not sent
           assert.strictEqual(error.reason._tag, "ERC4626ExceededMaxDeposit");
-          assert.strictEqual(yield* token.allowance(alice, vaultAt), CAP + 1n);
+          assert.strictEqual(
+            yield* Call.read({ to: token, data: Token.allowance(alice, vault) }),
+            CAP + 1n,
+          );
         }
       }).pipe(quickly),
     );

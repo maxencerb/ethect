@@ -112,13 +112,13 @@ Every module also has a path of its own, the entry point it belongs to followed 
 through that path in a declaration it emits, and you can import the module from it.
 
 ```ts
-// balances.d.ts, emitted for `export const balance = Erc20.at(USDC).balanceOf(user)`
-export declare const balance: import("@ethect/core/Call").View<bigint, never>;
+// balances.d.ts, emitted for `export const data = Erc20.balanceOf(user)`
+export declare const data: import("@ethect/core/Fn").Data<bigint, never, "view">;
 ```
 
 This is what lets a program that emits declarations, a library or a package of a monorepo
-built with `composite`, export a call or a contract from a file that imports neither `Call`
-nor `Address`.
+built with `composite`, export a call, a read or a contract from a file that imports neither
+`Fn` nor `Transport`.
 
 | Path | Modules |
 | --- | --- |

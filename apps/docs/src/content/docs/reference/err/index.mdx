@@ -9,7 +9,7 @@ read and in a send.
 
 ```ts {5-7,13,19}
 import { Effect, Option } from "effect";
-import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
+import { Abi, Call, Err, Fn, type Address, type _ } from "@ethect/core";
 
 // error ERC721NonexistentToken(uint256 tokenId)
 class NonexistentToken extends Err.make("ERC721NonexistentToken", {
@@ -24,7 +24,7 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  ownerOf.at(nft)(tokenId).pipe(
+  Call.read({ to: nft, data: ownerOf(tokenId) }).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );
@@ -35,6 +35,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | [`Err.make(name, fields)`](/reference/err/make/) | function | A custom error: a class to extend, whose instances hold the fields and have the name as `_tag`. |
 | [`Err.decode(errors, data)`](/reference/err/decode/) | function | Revert data as one of these errors, or as a plain [`Revert`](/reference/revert/). |
 | [`Err.of(calls)`](/reference/err/of/) | function | The errors that a set of calls declares. |
+| [`Err.is(definition)`](/reference/err/is/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |
 | `Err.Any` | type | Any custom error class. |
 | [`Err.Class<Name, F>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, and its Schema. |
 | [`Err.Instance<Name, F>`](/reference/err/make/#returns) | type | An instance of it: an error, its fields, and its tag. |
@@ -48,7 +49,7 @@ A call fails with the errors its function knows. There are two places to say the
 | Declared | The error is a failure of |
 | --- | --- |
 | in the `errors` of a [function](/reference/fn/view/#errors) | the calls of that function |
-| as an entry of a [`Contract`](/reference/contract/) | the calls of every function reached through the contract |
+| as an entry of a [`Contract`](/reference/contract/) | the calls of every function of the contract |
 
 Revert data that is none of them is a plain [`Revert`](/reference/revert/): a message, a
 panic, or data that nothing reads.

@@ -1,7 +1,8 @@
 /**
- * Calls: a message to a contract as a plain value. Building one does nothing.
- * A call of a view function is also the effect of reading it, and any call
- * can be sent as a transaction.
+ * Calls: a message to a contract as a plain object, the shape of an `eth_call`
+ * or of a transaction: `{ to, data, value }`. The data is a function's
+ * (`Erc20.balanceOf(owner)`) or raw bytes. Building one does nothing:
+ * `Call.read` reads one, and `Tx.send` sends one.
  */
 import { type Context, type Duration, Effect, type Result, Schema } from "effect";
 import type * as Fn from "../contract/Fn.ts";
@@ -26,25 +27,57 @@ export { direct } from "./direct.ts";
 export { read } from "./read.ts";
 export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp } from "./state.ts";
 
-/** The key under which a call holds what reading it gives and fails with. */
-export const TypeId = "~@ethect/core/Call";
-
-/** A message to a contract. Plain data: building one does nothing. */
-export interface Call<out A, out E = never> {
-  readonly [TypeId]: { readonly _A: (_: never) => A; readonly _E: (_: never) => E };
-  /** The function called. Absent for a raw call. */
-  readonly fn: Fn.Any | undefined;
-  /** Absent for a deployment. */
-  readonly to: Address.Address | undefined;
-  readonly args: ReadonlyArray<unknown>;
-  readonly value: bigint;
-  /** The bytes of a raw call. */
-  readonly data?: Hex.Hex;
+/**
+ * A call that reads: the data of a function that only reads (`view` or `pure`), at an
+ * address. `A` is what it gives, `E` the errors it reverts with.
+ */
+export interface Read<out A = unknown, out E = never> {
+  readonly to: Address.Address;
+  readonly data: Fn.Data<A, E, "view" | "pure">;
+  /** A read sends no ether. */
+  readonly value?: undefined;
 }
 
-/** A call of a view or pure function: also the effect of reading it. */
-export interface View<out A, out E = never>
-  extends Call<A, E>, Effect.Effect<A, E | Error, Transport.Transport> {}
+/** Raw bytes at an address, read as bytes. Without `to`, the bytes run as the code of a deployment. */
+export interface Raw {
+  readonly to?: Address.Address | undefined;
+  readonly data: Hex.Hex;
+}
+
+/**
+ * A call to send or simulate: a function's data at an address, raw bytes, or ether alone.
+ * `value` is there only where the function is payable, or beside raw bytes. Without `to`, a
+ * deployment. `A` is what its function returns, `E` the errors it reverts with.
+ *
+ * ```text
+ * { to, data: Weth.deposit(), value }      a payable function: value allowed
+ * { to, data: Erc20.transfer(to, n) }      any function: no value
+ * { to, data: "0x…", value }               raw bytes
+ * { to, value }                            ether alone
+ * { data: bytecode }                       no `to`: a deployment
+ * ```
+ *
+ * The data of a function whose mutability is not known, one of a JSON ABI read at run time,
+ * goes without a value, as that of a name several functions share when one of them is not
+ * payable.
+ */
+export type Call<A = unknown, E = never> =
+  | {
+      readonly to: Address.Address;
+      readonly data: Fn.Data<A, E, "payable">;
+      /** Wei sent with the call. */
+      readonly value?: bigint | undefined;
+    }
+  | {
+      readonly to: Address.Address;
+      readonly data: Fn.Data<A, E>;
+      readonly value?: undefined;
+    }
+  | {
+      readonly to?: Address.Address | undefined;
+      readonly data?: Hex.Hex | undefined;
+      readonly value?: bigint | undefined;
+    };
 
 /** What any read can fail with, beyond the errors its function declares. */
 export type Error = Revert.Revert | AbiError | Transport.Error;
@@ -141,27 +174,17 @@ export interface Reader {
 /** The reader reads go through: a reference, whose default is the one that batches them. */
 export const Reader: Context.Reference<Reader> = reader;
 
-/** A raw call: no ABI, the bytes as they are. Without `to`, a deployment. */
-export const make = (call: {
-  readonly to?: Address.Address;
-  readonly data?: Hex.Hex;
-  readonly value?: bigint;
-}): Call<Hex.Hex, never> => ({
-  [TypeId]: Internal.variance,
-  fn: undefined,
-  to: call.to,
-  args: [],
-  value: call.value ?? 0n,
-  data: call.data ?? "0x",
-});
-
 /**
  * A stable name for a call: a cache key. The address, the signature of the
  * function, the arguments and the value, as text. Nothing is encoded, so it
  * cannot fail.
  */
 export const key = (call: Call<any, any>): string =>
-  written([call.to, call.fn?.signature ?? call.data, call.args, call.value]);
+  written(
+    typeof call.data === "object"
+      ? [call.to, call.data.fn.signature, call.data.args, call.value ?? 0n]
+      : [call.to, call.data ?? "0x", [], call.value ?? 0n],
+  );
 
 /** The call as a transaction carries it. The only place a call is encoded. */
 export const encode = (call: Call<any, any>): Effect.Effect<Encoded, AbiError> =>

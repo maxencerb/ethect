@@ -20,12 +20,12 @@ import { eventually, quickly, sendNow } from "../tx/kit.ts";
 // --- the page ---------------------------------------------------------------------------------
 
 // The events of a vault are built in: its own, and those of the token of its shares.
-const { Deposit, Transfer } = Erc4626.ev;
+const { Deposit, Transfer } = Erc4626;
 
 const program = (vault: Address.Address) =>
   Effect.gen(function* () {
     // From the past: the deposits of the last thousand blocks, in one array.
-    const head = yield* Call.blockNumber;
+    const head = yield* Call.read(Call.blockNumber);
     const past = yield* Ev.logs(Deposit, { address: vault, fromBlock: head - 1000n });
     yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
 
@@ -53,8 +53,8 @@ const theirs = (vault: Address.Address, owners: ReadonlyArray<Address.Address>, 
 // "From a receipt"
 const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Erc4626.at(vault).deposit(assets, me));
-    const [deposit] = Ev.decode(Erc4626.ev.Deposit, receipt.logs);
+    const receipt = yield* Tx.send({ to: vault, data: Erc4626.deposit(assets, me) });
+    const [deposit] = Ev.decode(Erc4626.Deposit, receipt.logs);
     return deposit?.shares; // what the vault gave for the assets
   });
 
@@ -72,13 +72,13 @@ const logged = () => {
 /** A vault a thousand blocks into its chain, with two deposits of the first account. */
 const deposited = Effect.gen(function* () {
   const [alice] = (yield* Eth.accounts()) as [Address.Address];
-  const token = Token.at(yield* deploy(TokenCode));
-  const vault = yield* deploy(VaultCode, token.name().to!, 10n ** 18n);
-  yield* sendNow(alice, token.mint(alice, 10n ** 18n));
-  yield* sendNow(alice, token.approve(vault, 10n ** 18n));
+  const token = yield* deploy(TokenCode);
+  const vault = yield* deploy(VaultCode, token, 10n ** 18n);
+  yield* sendNow(alice, { to: token, data: Token.mint(alice, 10n ** 18n) });
+  yield* sendNow(alice, { to: token, data: Token.approve(vault, 10n ** 18n) });
   yield* Chain.mine(1000);
   const deposit = (assets: bigint) =>
-    sendNow(alice, VaultFixture.fn.deposit.at(vault)(assets, alice));
+    sendNow(alice, { to: vault, data: VaultFixture.deposit(assets, alice) });
   yield* deposit(30n);
   yield* deposit(12n);
   return { alice, vault, deposit };

@@ -1,9 +1,9 @@
 ---
-title: Fn.encodeInput
-description: Encodes the arguments of a function to the calldata of a call. The selector, then the arguments.
+title: Fn.encode
+description: Encodes the data a function gives to the calldata of a call. The selector, then the arguments.
 ---
 
-Encodes the arguments of a function to the calldata of a call: the selector, then the
+Encodes the data a function gives to the calldata of a call: the selector, then the
 arguments.
 
 ## Usage
@@ -20,7 +20,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 
 const RECEIVER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Fn.encodeInput(deposit, 100n, RECEIVER);
+const program = Fn.encode(deposit(100n, RECEIVER));
 
 const data = await Effect.runPromise(program);
 // 0x6e553f65
@@ -30,7 +30,8 @@ const data = await Effect.runPromise(program);
 
 You rarely call it yourself: reading or sending a call encodes it.
 [`Call.encode`](/reference/call/encode/) gives the same bytes with the address and the value
-of a call.
+of a call. `Fn.encode` is for a program that only encodes, such as a backend that hands
+calldata to another: it asks no node, and a program that uses it alone ships no reader.
 
 ### An argument that does not fit
 
@@ -45,7 +46,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 });
 
 const message = (receiver: Address.Address) =>
-  Fn.encodeInput(deposit, 2n ** 256n, receiver).pipe(
+  Fn.encode(deposit(2n ** 256n, receiver)).pipe(
     Effect.catchTag("AbiError", (error) => Effect.succeed(error.message)),
   );
 // "deposit: Cannot encode uint256, value 0 of (uint256,address):
@@ -61,26 +62,23 @@ asked.
 
 ## Parameters
 
-### fn
+### data
 
-- **Type:** `Fn.Fn<string, Args, any, any, any>`
+- **Type:** [`Fn.Data<any, any, any>`](/reference/fn/#its-data)
 
-The function, of any mutability.
+The data a function gives: the function called with its arguments, `deposit(100n, receiver)`.
+Of any mutability. The data of a name that several functions share is that of the function
+its arguments picked.
 
-### args
-
-- **Type:** `Args`, the arguments of the function
-
-One value for each input. A payable function takes no `{ value }` here: the value of a call is
-not in its calldata.
+A payable function takes no `{ value }`: the value of a call is not in its calldata.
 
 ```ts {4}
 import { Fn } from "@ethect/core";
 
 const deposit = Fn.payable()("deposit", { inputs: [] });
-const data = Fn.encodeInput(deposit); // "0xd0e30db0": the selector alone
-// @ts-expect-error a payment is not an argument
-const wrong = () => Fn.encodeInput(deposit, { value: 1n });
+const data = Fn.encode(deposit()); // "0xd0e30db0": the selector alone
+// @ts-expect-error a value is not an argument: it is the call's
+const wrong = () => Fn.encode(deposit({ value: 1n }));
 ```
 
 ## Behavior
@@ -89,6 +87,8 @@ const wrong = () => Fn.encodeInput(deposit, { value: 1n });
   [`Abi.encode`](/reference/abi/encode/) writes a list of values.
 - **Every argument is checked before a byte is written.** What each type checks is in
   [this table](/reference/abi/types/#what-each-type-is).
+- **It reads the function and the arguments, and nothing else.** The data has no address and
+  no value: those are the call's.
 
 ## Errors
 
