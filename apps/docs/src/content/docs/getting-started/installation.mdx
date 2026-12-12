@@ -113,7 +113,7 @@ through that path in a declaration it emits, and you can import the module from 
 
 ```ts
 // balances.d.ts, emitted for `export const data = Erc20.balanceOf(user)`
-export declare const data: import("@ethect/core/Fn").Data<bigint, never, "view">;
+export declare const data: import("@ethect/core/Fn").Data<bigint, never, "view", never>;
 ```
 
 This is what lets a program that emits declarations, a library or a package of a monorepo

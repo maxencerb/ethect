@@ -35,10 +35,11 @@ struct, or in the inputs of a function.
 
 ## Returns
 
-[`Abi.Reference<{ readonly [name]: T }>`](/reference/abi/#reference-types)
+[`Abi.Reference<{ readonly [name]: T }, E>`](/reference/abi/#reference-types)
 
 The struct type. A value is an object with every field, each of its field's type. It is an
-`Abi.Type` that says it is a reference type.
+`Abi.Type` that says it is a reference type. `E` is what the fields of a [type of your own](/reference/abi/#types-of-your-own)
+fail with, `never` when there is none.
 
 ## Parameters
 

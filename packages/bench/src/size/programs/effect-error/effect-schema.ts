@@ -1,5 +1,5 @@
 // Effect alone, failing with one `Schema.TaggedError` class: the least a program pays for
-// Schema. The errors of ethect are Schema classes.
+// Schema. No error of ethect is one: they are `Data` classes, and `Err.schema` gives a Schema.
 import { Effect, Schema } from "effect";
 
 class Failed extends Schema.TaggedError<Failed>()("Failed", { message: Schema.String }) {}
