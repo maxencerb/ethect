@@ -205,155 +205,154 @@
 
 | contender                      |   time | ±rme | vs fastest | vs viem |
 | ------------------------------ | -----: | ---: | ---------: | ------: |
-| ethect Abi.encode              | 324 ns | 0.6% |      1.36x |   1.36x |
-| ethect encodeParameters        | 323 ns | 0.6% |      1.35x |   1.35x |
-| viem                           | 239 ns | 0.3% |    fastest |   1.00x |
-| ox                             | 399 ns | 0.7% |      1.67x |   1.67x |
-| ethect (proposed)              | 321 ns | 1.0% |      1.34x |   1.34x |
-| ethect (proposed, Schema kept) | 355 ns | 0.7% |      1.49x |   1.49x |
+| ethect Abi.encode              | 282 ns | 0.7% |      1.20x |   1.20x |
+| ethect encodeParameters        | 276 ns | 0.7% |      1.17x |   1.17x |
+| viem                           | 235 ns | 0.3% |    fastest |   1.00x |
+| ox                             | 368 ns | 0.4% |      1.56x |   1.56x |
+| ethect (proposed)              | 310 ns | 0.6% |      1.32x |   1.32x |
+| ethect (proposed, Schema kept) | 328 ns | 0.6% |      1.39x |   1.39x |
 
 **abi decode (uint256,address) ×1000** (time per operation)
 
 | contender                      |   time | ±rme | vs fastest | vs viem |
 | ------------------------------ | -----: | ---: | ---------: | ------: |
-| ethect Abi.decode              | 399 ns | 0.7% |      1.29x |   0.72x |
-| ethect decodeParameters        | 339 ns | 0.8% |      1.10x |   0.61x |
-| viem                           | 555 ns | 1.0% |      1.80x |   1.00x |
-| ox                             | 807 ns | 0.5% |      2.61x |   1.45x |
-| ethect (proposed)              | 309 ns | 1.1% |    fastest |   0.56x |
-| ethect (proposed, Schema kept) | 447 ns | 0.7% |      1.45x |   0.81x |
+| ethect Abi.decode              | 354 ns | 0.6% |      1.20x |   0.66x |
+| ethect decodeParameters        | 296 ns | 0.7% |    fastest |   0.55x |
+| viem                           | 536 ns | 0.9% |      1.81x |   1.00x |
+| ox                             | 781 ns | 0.6% |      2.64x |   1.46x |
+| ethect (proposed)              | 315 ns | 1.0% |      1.07x |   0.59x |
+| ethect (proposed, Schema kept) | 493 ns | 2.3% |      1.67x |   0.92x |
 
 **calldata ERC-20 transfer ×1000** (time per operation)
 
-| contender                            |   time | ±rme | vs fastest | vs viem |
-| ------------------------------------ | -----: | ---: | ---------: | ------: |
-| ethect Fn.encodeInput                | 403 ns | 0.8% |      1.10x |   1.01x |
-| ethect Call.encode(at().transfer())  | 534 ns | 0.5% |      1.46x |   1.33x |
-| ethect Call.encode(bound.transfer()) | 418 ns | 0.7% |      1.14x |   1.05x |
-| ethect internal Result               | 398 ns | 0.7% |      1.09x |   0.99x |
-| viem (erc20Abi)                      | 400 ns | 0.4% |      1.09x |   1.00x |
-| viem (one item)                      | 395 ns | 1.0% |      1.08x |   0.99x |
-| ox                                   | 494 ns | 0.6% |      1.35x |   1.24x |
-| ethect (proposed)                    | 366 ns | 1.0% |    fastest |   0.92x |
+| contender                        |   time | ±rme | vs fastest | vs viem |
+| -------------------------------- | -----: | ---: | ---------: | ------: |
+| ethect Fn.encode                 | 362 ns | 0.6% |      1.01x |   0.86x |
+| ethect Call.encode({ to, data }) | 366 ns | 0.6% |      1.02x |   0.87x |
+| ethect internal Result           | 358 ns | 0.6% |    fastest |   0.85x |
+| viem (erc20Abi)                  | 422 ns | 0.7% |      1.18x |   1.00x |
+| viem (one item)                  | 420 ns | 1.1% |      1.17x |   0.99x |
+| ox                               | 489 ns | 0.6% |      1.37x |   1.16x |
+| ethect (proposed)                | 359 ns | 0.7% |      1.00x |   0.85x |
 
 **result uint256 (balanceOf) ×1000** (time per operation)
 
 | contender              |   time | ±rme | vs fastest | vs viem |
 | ---------------------- | -----: | ---: | ---------: | ------: |
-| ethect Fn.decodeOutput | 272 ns | 1.2% |      1.04x |   0.83x |
-| ethect internal Result | 264 ns | 1.1% |      1.01x |   0.80x |
-| viem (erc20Abi)        | 329 ns | 1.1% |      1.26x |   1.00x |
-| ox                     | 583 ns | 0.7% |      2.22x |   1.77x |
-| ethect (proposed)      | 262 ns | 1.0% |    fastest |   0.80x |
+| ethect Fn.decode       | 250 ns | 1.0% |      1.01x |   0.76x |
+| ethect internal Result | 247 ns | 0.9% |    fastest |   0.75x |
+| viem (erc20Abi)        | 331 ns | 0.8% |      1.34x |   1.00x |
+| ox                     | 590 ns | 0.8% |      2.39x |   1.78x |
+| ethect (proposed)      | 261 ns | 0.9% |      1.06x |   0.79x |
 
 **result Position[100] (5 fields, dynamic array)**
 
 | contender                      |      time | ±rme | vs fastest | vs viem |
 | ------------------------------ | --------: | ---: | ---------: | ------: |
-| ethect Fn.decodeOutput         |  33.48 µs | 0.5% |      1.15x |   0.41x |
-| ethect bytes->plain only       |  29.22 µs | 0.3% |    fastest |   0.36x |
-| viem                           |  80.98 µs | 0.3% |      2.77x |   1.00x |
-| ox                             | 219.80 µs | 0.6% |      7.52x |   2.71x |
-| ethect (proposed)              |  32.61 µs | 0.3% |      1.12x |   0.40x |
-| ethect (proposed, Schema kept) |  77.19 µs | 0.4% |      2.64x |   0.95x |
+| ethect Fn.decode               |  33.33 µs | 0.6% |      1.14x |   0.40x |
+| ethect bytes->plain only       |  29.34 µs | 0.5% |    fastest |   0.35x |
+| viem                           |  83.94 µs | 0.8% |      2.86x |   1.00x |
+| ox                             | 218.04 µs | 0.5% |      7.43x |   2.60x |
+| ethect (proposed)              |  32.23 µs | 0.3% |      1.10x |   0.38x |
+| ethect (proposed, Schema kept) |  71.49 µs | 0.3% |      2.44x |   0.85x |
 
 **result Position[1000] (5 fields, dynamic array)**
 
 | contender                      |      time | ±rme | vs fastest | vs viem |
 | ------------------------------ | --------: | ---: | ---------: | ------: |
-| ethect Fn.decodeOutput         | 329.01 µs | 0.6% |      1.14x |   0.41x |
-| ethect bytes->plain only       | 288.40 µs | 0.4% |    fastest |   0.36x |
-| viem                           | 808.52 µs | 1.0% |      2.80x |   1.00x |
-| ox                             |   2.40 ms | 1.1% |      8.33x |   2.97x |
-| ethect (proposed)              | 332.02 µs | 0.7% |      1.15x |   0.41x |
-| ethect (proposed, Schema kept) | 856.80 µs | 0.8% |      2.97x |   1.06x |
+| ethect Fn.decode               | 319.96 µs | 0.5% |      1.13x |   0.41x |
+| ethect bytes->plain only       | 282.39 µs | 0.4% |    fastest |   0.36x |
+| viem                           | 775.34 µs | 0.5% |      2.75x |   1.00x |
+| ox                             |   2.35 ms | 0.8% |      8.33x |   3.03x |
+| ethect (proposed)              | 318.82 µs | 0.5% |      1.13x |   0.41x |
+| ethect (proposed, Schema kept) | 759.52 µs | 0.6% |      2.69x |   0.98x |
 
 **abi encode Position[1000]**
 
 | contender                |      time | ±rme | vs fastest | vs viem |
 | ------------------------ | --------: | ---: | ---------: | ------: |
-| ethect Abi.encode        | 740.92 µs | 0.8% |      2.35x |   2.35x |
-| ethect plain->bytes only | 350.49 µs | 0.9% |      1.11x |   1.11x |
-| viem                     | 314.91 µs | 0.5% |    fastest |   1.00x |
-| ox                       |   1.15 ms | 0.9% |      3.67x |   3.67x |
-| ethect (proposed)        | 699.53 µs | 1.1% |      2.22x |   2.22x |
+| ethect Abi.encode        | 691.21 µs | 0.6% |      2.14x |   2.14x |
+| ethect plain->bytes only | 333.94 µs | 0.7% |      1.04x |   1.04x |
+| viem                     | 322.28 µs | 0.7% |    fastest |   1.00x |
+| ox                       |   1.12 ms | 0.7% |      3.46x |   3.46x |
+| ethect (proposed)        | 650.51 µs | 0.6% |      2.02x |   2.02x |
 
 **calldata nested Order (bytes, string, Leg[10], uint256[10])**
 
-| contender             |     time | ±rme | vs fastest | vs viem |
-| --------------------- | -------: | ---: | ---------: | ------: |
-| ethect Fn.encodeInput |  6.95 µs | 0.3% |      1.19x |   1.19x |
-| viem                  |  5.84 µs | 0.4% |    fastest |   1.00x |
-| ox                    | 20.38 µs | 0.4% |      3.49x |   3.49x |
-| ethect (proposed)     |  7.77 µs | 1.8% |      1.33x |   1.33x |
+| contender         |     time | ±rme | vs fastest | vs viem |
+| ----------------- | -------: | ---: | ---------: | ------: |
+| ethect Fn.encode  |  6.79 µs | 0.3% |      1.20x |   1.20x |
+| viem              |  5.65 µs | 0.4% |    fastest |   1.00x |
+| ox                | 20.18 µs | 0.4% |      3.57x |   3.57x |
+| ethect (proposed) |  6.93 µs | 0.3% |      1.23x |   1.23x |
 
 **result nested Order (bytes, string, Leg[10], uint256[10])**
 
-| contender              |     time | ±rme | vs fastest | vs viem |
-| ---------------------- | -------: | ---: | ---------: | ------: |
-| ethect Fn.decodeOutput |  3.93 µs | 0.4% |      1.02x |   0.28x |
-| viem                   | 13.82 µs | 0.7% |      3.60x |   1.00x |
-| ox                     | 34.27 µs | 0.4% |      8.92x |   2.48x |
-| ethect (proposed)      |  3.84 µs | 0.4% |    fastest |   0.28x |
+| contender         |     time | ±rme | vs fastest | vs viem |
+| ----------------- | -------: | ---: | ---------: | ------: |
+| ethect Fn.decode  |  3.85 µs | 0.4% |      1.01x |   0.28x |
+| viem              | 13.80 µs | 0.4% |      3.61x |   1.00x |
+| ox                | 34.14 µs | 0.5% |      8.94x |   2.47x |
+| ethect (proposed) |  3.82 µs | 0.4% |    fastest |   0.28x |
 
 **event ERC-20 Transfer, one log ×1000** (time per operation)
 
 | contender           |    time | ±rme | vs fastest | vs viem |
 | ------------------- | ------: | ---: | ---------: | ------: |
-| ethect Ev.decode    |  896 ns | 0.6% |      1.07x |   0.41x |
-| viem decodeEventLog | 2.16 µs | 0.8% |      2.58x |   1.00x |
-| viem parseEventLogs | 2.46 µs | 0.9% |      2.93x |   1.14x |
-| ox                  | 1.50 µs | 0.7% |      1.78x |   0.69x |
-| ethect (proposed)   |  841 ns | 0.7% |    fastest |   0.39x |
+| ethect Ev.decode    |  837 ns | 0.8% |    fastest |   0.38x |
+| viem decodeEventLog | 2.22 µs | 0.6% |      2.65x |   1.00x |
+| viem parseEventLogs | 2.38 µs | 1.3% |      2.85x |   1.07x |
+| ox                  | 1.49 µs | 0.6% |      1.78x |   0.67x |
+| ethect (proposed)   |  850 ns | 0.7% |      1.02x |   0.38x |
 
 **event Uniswap V3 Swap, one log ×1000** (time per operation)
 
 | contender           |    time | ±rme | vs fastest | vs viem |
 | ------------------- | ------: | ---: | ---------: | ------: |
-| ethect Ev.decode    | 1.30 µs | 0.5% |      1.12x |   0.42x |
-| viem decodeEventLog | 3.07 µs | 0.5% |      2.65x |   1.00x |
-| viem parseEventLogs | 3.52 µs | 0.5% |      3.03x |   1.15x |
-| ox                  | 3.69 µs | 0.4% |      3.18x |   1.20x |
-| ethect (proposed)   | 1.16 µs | 0.6% |    fastest |   0.38x |
+| ethect Ev.decode    | 1.19 µs | 0.6% |      1.03x |   0.40x |
+| viem decodeEventLog | 3.00 µs | 0.5% |      2.59x |   1.00x |
+| viem parseEventLogs | 3.54 µs | 0.5% |      3.05x |   1.18x |
+| ox                  | 3.68 µs | 0.5% |      3.17x |   1.23x |
+| ethect (proposed)   | 1.16 µs | 0.6% |    fastest |   0.39x |
 
 **events 1,000 mixed logs (Transfer/Approval/Swap)**
 
 | contender                      |      time | ±rme | vs fastest | vs viem |
 | ------------------------------ | --------: | ---: | ---------: | ------: |
-| ethect Ev.decode               | 961.17 µs | 0.8% |      1.03x |   0.79x |
-| viem parseEventLogs            |   1.22 ms | 0.7% |      1.31x |   1.00x |
-| ox loop                        |   2.20 ms | 0.9% |      2.36x |   1.80x |
-| ethect (proposed)              | 933.07 µs | 0.9% |    fastest |   0.76x |
-| ethect (proposed, Schema kept) |   1.33 ms | 0.8% |      1.43x |   1.09x |
+| ethect Ev.decode               | 897.79 µs | 0.9% |    fastest |   0.75x |
+| viem parseEventLogs            |   1.20 ms | 0.7% |      1.34x |   1.00x |
+| ox loop                        |   2.23 ms | 1.1% |      2.48x |   1.86x |
+| ethect (proposed)              | 936.04 µs | 0.9% |      1.04x |   0.78x |
+| ethect (proposed, Schema kept) |   1.28 ms | 0.8% |      1.42x |   1.06x |
 
 **events 10,000 mixed logs (Transfer/Approval/Swap)**
 
 | contender                      |     time | ±rme | vs fastest | vs viem |
 | ------------------------------ | -------: | ---: | ---------: | ------: |
-| ethect Ev.decode               | 10.47 ms | 1.2% |      1.04x |   0.79x |
-| viem parseEventLogs            | 13.19 ms | 1.2% |      1.31x |   1.00x |
-| ox loop                        | 25.74 ms | 1.1% |      2.56x |   1.95x |
-| ethect (proposed)              | 10.04 ms | 1.5% |    fastest |   0.76x |
-| ethect (proposed, Schema kept) | 14.33 ms | 0.7% |      1.43x |   1.09x |
+| ethect Ev.decode               |  9.73 ms | 1.3% |    fastest |   0.75x |
+| viem parseEventLogs            | 12.89 ms | 1.0% |      1.33x |   1.00x |
+| ox loop                        | 25.60 ms | 1.1% |      2.63x |   1.99x |
+| ethect (proposed)              | 10.05 ms | 1.7% |      1.03x |   0.78x |
+| ethect (proposed, Schema kept) | 13.56 ms | 1.0% |      1.39x |   1.05x |
 
 **revert custom error (address,uint256,uint256) ×1000** (time per operation)
 
 | contender                   |    time | ±rme | vs fastest | vs viem |
 | --------------------------- | ------: | ---: | ---------: | ------: |
-| ethect Err.decode           | 2.64 µs | 0.5% |      2.99x |   0.77x |
-| viem                        | 3.45 µs | 3.9% |      3.91x |   1.00x |
-| ox                          | 1.46 µs | 0.5% |      1.66x |   0.42x |
-| ethect (proposed)           | 2.16 µs | 0.4% |      2.45x |   0.63x |
-| ethect (proposed, no stack) |  882 ns | 0.5% |    fastest |   0.26x |
+| ethect Err.decode           | 2.32 µs | 0.5% |      3.25x |   0.67x |
+| viem                        | 3.48 µs | 3.8% |      4.87x |   1.00x |
+| ox                          | 1.45 µs | 0.5% |      2.03x |   0.42x |
+| ethect (proposed)           | 2.02 µs | 0.5% |      2.83x |   0.58x |
+| ethect (proposed, no stack) |  715 ns | 0.6% |    fastest |   0.21x |
 
 **revert Error(string) ×1000** (time per operation)
 
 | contender         |    time | ±rme | vs fastest | vs viem |
 | ----------------- | ------: | ---: | ---------: | ------: |
-| ethect Err.decode | 2.11 µs | 0.4% |      2.40x |   2.40x |
-| viem              |  879 ns | 0.5% |    fastest |   1.00x |
-| ox                | 1.42 µs | 0.5% |      1.62x |   1.62x |
-| ethect (proposed) | 2.09 µs | 0.4% |      2.38x |   2.38x |
+| ethect Err.decode | 1.93 µs | 0.5% |      2.16x |   2.16x |
+| viem              |  896 ns | 0.6% |    fastest |   1.00x |
+| ox                | 1.41 µs | 0.6% |      1.57x |   1.57x |
+| ethect (proposed) | 1.93 µs | 0.5% |      2.16x |   2.16x |
 
 ### abi-jit
 

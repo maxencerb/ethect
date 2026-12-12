@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, LayerMap, Schema, Stream } from "effect";
+import { Context, Duration, Effect, Layer, LayerMap, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
@@ -8,24 +8,10 @@ import { type Connected, connect, isConnected } from "./connector.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
+import { TransportUnknownChain } from "./unknownChain.ts";
 import type { Needs, On, Provides } from "./Transport.ts";
 
-/**
- * A chain the program has no node for, or a node that is not on the chain it was given for.
- * Exported as `Transport.UnknownChain`. The class is its Schema.
- */
-export class TransportUnknownChain extends Schema.TaggedError<TransportUnknownChain>()(
-  "TransportUnknownChain",
-  { chainId: Schema.Number, message: Schema.String },
-) {
-  /** Checks nothing: with fields of their types, `new` never throws. */
-  constructor(
-    fields: { readonly chainId: number; readonly message: string },
-    options?: Schema.MakeOptions,
-  ) {
-    super(fields, { ...options, disableChecks: true });
-  }
-}
+export { TransportUnknownChain } from "./unknownChain.ts";
 
 /** Several chains, each transport built once and kept. */
 export class Chains extends Context.Service<

@@ -1,4 +1,5 @@
 /** Sending alone: it imports the module `Tx` by its own path, and never `@ethect/core`. */
+import * as Err from "@ethect/core/Err";
 import * as Tx from "@ethect/core/Tx";
 import { Schema } from "effect";
 
@@ -21,10 +22,14 @@ export const planOf = <const Calls extends Parameters<typeof Tx.plan>[0]>(calls:
 export const limitsOf = <const Calls extends Parameters<typeof Tx.plan>[0]>(calls: Calls) =>
   Tx.simulate(calls, { method: "simulateV1" });
 // what a send fails with, as Schemas of one's own
-export const Unsent = Schema.Union([Tx.Dropped, Tx.Unsupported]);
+export const Unsent = Schema.Union([Err.schema(Tx.Dropped), Err.schema(Tx.Unsupported)]);
 export const orDropped = <const S extends Schema.Top>(schema: S) =>
-  Schema.Union([schema, Tx.Dropped]);
-export const Reverted = Schema.Union([Tx.Reverted, Tx.Reverted.schema([]), Tx.Partial]);
+  Schema.Union([schema, Err.schema(Tx.Dropped)]);
+export const Reverted = Schema.Union([
+  Err.schema(Tx.Reverted),
+  Tx.Reverted.schema([]),
+  Err.schema(Tx.Partial),
+]);
 export const revertedOf = <const Errors extends Parameters<typeof Tx.Reverted.schema>[0]>(
   errors: Errors,
 ) => Tx.Reverted.schema(errors);

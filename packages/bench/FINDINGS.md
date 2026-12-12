@@ -36,6 +36,8 @@ The 7702 row is the bench's copy of the package's union, decoded by Schema; a me
 
 Since then, two API changes landed. #70: a program that only signs builds its signer with `Signing` and ships nothing that sends: `sign` 198.2 → 145.5 kB (viem 73.0). #72: a function gives data and the address is the call's, so a program ships the reader only if it reads: `abi` 156.2 → 100.8 kB, `transfer` 302.7 → 280.6 kB (viem 315.6), reads 3 to 4 kB less (rolldown, measured on #72's head). Then one change of speed, #73: with no window, the reader collects the reads issued together in a microtask, not a turn of the scheduler. One read through the default reader 23.4 → 5.64 µs (viem 1.12 µs), 1.21x a read with `Call.batching(false)` (4.65 µs); 100 reads issued separately 532 → 469 µs (load 3.7).
 
+Then #76 and #77: a type of `Abi` is a codec, not a Schema, and every error is a `Data` class, so a program that only encodes, decodes or signs ships no Schema. `abi` 100.8 → 43.4 kB (viem 33.8), `sign` 145.5 → 92.6 kB (viem 73.0); every network program 3.8 to 10.8 kB less: `erc20-read` 205.5 → 195.7 kB, `send-tx` 279.0 → 271.2, `ens` 262.7 → 251.9 (rolldown, `main` at `6f01957` against the head of #77). No ethect program grew. Speed: `Ev.decode`, `Err.decode` and the small `Abi` and `Fn` encodes and decodes 7 to 12% faster; `Position` and the nested `Order` within 5%, `Position[100]` decode 4% slower in two runs (load 2.5–2.9). `import "@ethect/core"` 110.3 → 112.2 ms, 478 → 488 modules (load 4.6–5.1).
+
 Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]` decode (2.5x), RLP (1.15–1.4x), `hashTypedData` (1.6x), `Hex.concat` (1.4x). A cold checksum went from 1.7x to 2.7x faster.
 
 ### Gaps that remain, largest first
@@ -47,10 +49,10 @@ Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]
 5. **One read through the default reader**: 5.0x viem (5.64 µs, 23.4 µs before #73), 1.21x a read with `Call.batching(false)` (4.65 µs, 4.2x viem). The window of 0 collects the reads issued together in a microtask: the turn of the scheduler it waited before (`setImmediate` in Node) was 15 µs of the 19 over the unbatched read, `RequestResolver` 1.9 µs, and the group of one 1.2 µs. What is left over the unbatched read is the collector (0.65 µs) and the group of one (0.55 µs); the rest is gap 2.
 6. **HTTP**: 3.5x. Effect's HttpClient costs 6.8 µs over `fetch`, 4.9 µs without its tracer; the span and `traceparent` stay (B3).
 7. **Blocks**: 3.3x (0.84 against 0.25 ms).
-8. **Reverts**: `Err.decode` of `Error(string)` 2.4x; a custom error is faster than viem's and 1.8x ox's. Most of it is the stack of `Schema.TaggedError` (B8).
+8. **Reverts**: `Err.decode` of `Error(string)` 2.2x; a custom error is faster than viem's and 1.6x ox's. Most of it is the stack the error class captures, a `Data.TaggedError` since #76 (B8).
 9. **`Quantity`**: 2.5x both ways. **Encoding `Position[1000]`**: 2.35x, still through Schema (bytes alone are 1.11x).
 10. **Sending and signing**: `Tx.submit` 2.0x, signing 1.6x. `@noble/curves` 2.4 signs 1.5x slower than viem's 1.9 (C); the service adds 17 µs.
-11. **Bytes**: `abi` 3.0x viem after #72 (100.8 kB: Effect's runtime is 20.0 kB of it and Schema's engine about 46 kB, which any use of Schema pays; ethect's own code is about 27 kB), `watch-ws` 3.3x, `get-logs` 3.2x, `sign` 2.0x with `Signing` (#70), `send-tx` 2.1x, getBalance 1.6x (36 kB on top of Effect). With esbuild, a program written from the barrels still ships 60 to 100 kB more than by path.
+11. **Bytes**: `get-logs` 3.1x viem, `watch-ws` 2.9x, `send-tx` 2.1x, getBalance 1.6x (28.7 kB on top of Effect). `abi` 1.3x since #76 and #77 (43.4 kB, 3.0x and 100.8 kB before: Effect is 25.8 kB of it, its runtime 20.0, and no Schema; ethect's own code 12.2 kB, `@noble/hashes` 5.2), `sign` 1.3x (92.6 kB, 2.0x before: Effect 43.0, `@noble` 40.5, ethect 8.6). With esbuild, a program written from the barrels still ships 60 to 100 kB more than by path.
 12. **Cold start**: 107 ms against 58 for viem and 67 for `effect` alone.
 
 ## Running it
@@ -128,14 +130,14 @@ Each was measured as a variant unless marked "est.".
 5. **One signer service holds signing and sending** (`signer/local/local.ts:192-286`): a program that only signs ships nonces, gas, fees and submission (−18.6 kB); a sign-only service with sending built on it would split them. **Taken**, not on `main` yet.
 6. **Multicall3 bytecode in every read** (`call/batching/multicall3.ts:19,75-77`), for chains without the contract: −6.5 kB. **Kept**: the gain is too small.
 7. **Paths for `Eth`, the other rpc namespaces and the standards**, so esbuild users can import them by path (additive exports). **Done in #66**: every module has a path.
-8. Revert and custom errors are `Schema.TaggedError`, which capture a stack: decoding `Error(string)` 2.26 µs against 0.91 µs without it. Cold path.
+8. Revert and custom errors capture a stack, as `Schema.TaggedError` and, since #76, as `Data.TaggedError`: decoding a custom error 2.02 µs against 0.71 µs without it. Cold path.
 
 ## Floors, class C
 
 - A validated Schema decode stays about 4x viem on blocks and 20x on receipts and logs after fixes 1–2: about 150–250 ns of Schema per field. On `main`, with #68's decoder: 3.3x on blocks, 15x and 14x on receipts and logs.
 - Effect over a provider: about 2.1 µs per call (6x viem), of which the span is 0.86 µs; `runPromise` on a warm runtime 150 ns; `runSync(gen)` 481 ns. On `main`: 1.47 µs (4.8x), the span 0.84 µs.
 - Effect's HttpClient: about 4.8 µs over bare `fetch`.
-- The first `Schema.TaggedError` in a program: 52 kB; network programs pay it anyway.
+- The first `Schema.TaggedError` in a program: 52 kB; network programs pay it anyway. No error of ethect is one since #77.
 - `@noble/curves` 2.4 signs about 1.5x slower than the 1.9 viem uses (and hashes 1.8x faster).
 
 ## Already ahead

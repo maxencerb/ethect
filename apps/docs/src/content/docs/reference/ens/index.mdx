@@ -114,7 +114,8 @@ const recipient = (typed: string) =>
 | `"Resolver"` | a contract reverted where it may not, answered what does not decode, or asked for a lookup it may not ask for | what it did |
 | `"Resolver"` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id | what was given |
 
-The class is its own Schema: it is written as its tag and its fields,
+The class is no Schema: [`Err.schema(Ens.Error)`](/reference/err/schema/) is its Schema. It is
+written as its tag and its fields,
 `{ "_tag": "EnsError", "reason": "InvalidName", "message": "…" }`, and read back as an
 `Ens.Error`. `new` checks nothing: with fields of their types, it never throws.
 

@@ -55,9 +55,10 @@ const head = Eth.blockNumber().pipe(
 
 ## As a Schema
 
-`TransportError.TransportError` is its own Schema. Declared in the failure of a query or of a
-command, it is written as its tag, its `reason` and its `message`, and read back as a
-`TransportError.TransportError`.
+`TransportError.TransportError` is a plain class, no Schema.
+[`Err.schema(TransportError.TransportError)`](/reference/err/schema/) is its Schema. Declared in
+the failure of a query or of a command, it is written as its tag, its `reason` and its
+`message`, and read back as a `TransportError.TransportError`.
 
 | The error | Written as |
 | --- | --- |

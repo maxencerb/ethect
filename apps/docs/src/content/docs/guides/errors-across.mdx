@@ -215,7 +215,7 @@ Schema.decodeUnknownSync(Reverted)(written).reason instanceof EnforcedPause; // 
 | `RevertReason`, `RevertPanic`, `RevertUnknown` | the same |
 | a custom error the list does not name | a `RevertUnknown`, with the revert data it was read from: [`Err.decode`](/reference/err/decode/) reads it as the error later |
 
-`Tx.Reverted` alone is a Schema too, which lists no error: every custom error crosses as a
+`Err.schema(Tx.Reverted)` lists no error: every custom error crosses as a
 `RevertUnknown`.
 
 ## What each cause becomes

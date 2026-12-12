@@ -30,8 +30,9 @@ import {
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
-import { RpcError } from "../errors/RpcError.ts";
-import { TransportError } from "../errors/TransportError.ts";
+import type { RpcError } from "../errors/RpcError.ts";
+import { rpcError, transportError } from "../errors/schemas.ts";
+import type { TransportError } from "../errors/TransportError.ts";
 import type { Chains, TransportUnknownChain } from "./chains.ts";
 import type { Transport } from "./service.ts";
 
@@ -61,7 +62,7 @@ export type Error = RpcError | TransportError;
  * The Schema of {@link Error}: an `RpcError` or a `TransportError`, each written as its tag
  * and its fields, and read back as its class.
  */
-export const Error = Schema.Union([RpcError, TransportError]);
+export const Error = Schema.Union([rpcError(), transportError()]);
 
 /** The `params` of a request: positional, or by name for the few methods that want an object. */
 export type Params = ReadonlyArray<unknown> | { readonly [name: string]: unknown };

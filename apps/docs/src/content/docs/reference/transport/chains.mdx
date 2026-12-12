@@ -283,7 +283,8 @@ A chain the program has no node for, or a node that is not on the chain it was g
 | `chainId` | `number` | the chain that was asked for |
 | `message` | `string` | which of the two cases, with the chains involved |
 
-The class is its own Schema: it is written as
+The class is no Schema: [`Err.schema(Transport.UnknownChain)`](/reference/err/schema/) is its
+Schema. It is written as
 `{ "_tag": "TransportUnknownChain", "chainId": 10, "message": "No transport was given for chain 10: …" }`
 and read back as a `Transport.UnknownChain`. `new` checks nothing: with fields of their types, it never throws. Its tag was `"UnknownChain"`
 in 0.1.0-alpha.0.

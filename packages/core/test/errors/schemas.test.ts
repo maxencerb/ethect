@@ -221,6 +221,27 @@ describe("errors and their Schemas", () => {
     assert.deepStrictEqual(encodedBy(error, instance), encoded);
   });
 
+  it("no error class is a Schema: Err.schema gives one, the same each time", () => {
+    const classes = [
+      ...new Set([
+        ...crossing.map(([Class]) => Class),
+        CodecError.CodecError,
+        Tx.Reverted,
+        Tx.Partial,
+        Signer.Rejected,
+      ]),
+    ];
+    for (const Class of classes) {
+      assert.isFalse(Schema.isSchema(Class), Class.name);
+      assert.isTrue(Schema.isSchema(Err.schema(Class)), Class.name);
+      assert.strictEqual(Err.schema(Class), Err.schema(Class));
+    }
+    // @ts-expect-error an error class is no Schema
+    Schema.Union([RpcError.RpcError]);
+    // @ts-expect-error nor is a custom error
+    Schema.Union([EnforcedPause]);
+  });
+
   it.each(crossing)("%o is read back as itself, its message included", (Class, error) => {
     const back = across(Err.schema(Class), error) as typeof error;
     assert.instanceOf(back, Class);
