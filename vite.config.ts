@@ -16,8 +16,9 @@ export default defineConfig({
       "packages/core/src/internal/bytecode/**",
       "packages/core/test/fixtures/contracts/**",
       // Written by changesets in its own style (`format: false` in `.changeset/config.json`):
-      // a changeset, and the changelog of the "version packages" pull request.
-      ".changeset/*.md",
+      // a changeset, the same file once a prerelease has taken it (`.changeset/pre`), and the
+      // changelog of the "version packages" pull request.
+      ".changeset/**/*.md",
       "**/CHANGELOG.md",
     ],
   },
