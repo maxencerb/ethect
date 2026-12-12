@@ -10,7 +10,7 @@
  *                       issued together, till the code that issued them gives the thread back
  * ```
  */
-import { Context, Duration, Effect, Equal, Option, Request, RequestResolver, Tracer } from "effect";
+import { Context, Duration, Effect, Equal, Option, Request, RequestResolver } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf } from "../../internal/chain.ts";
@@ -28,6 +28,7 @@ import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
 import { type Outcome, settled } from "./outcome.ts";
 import { pieceOf } from "./piece.ts";
+import { ofReaders } from "./spans.ts";
 
 /** What `Call.batching` is given, with every default filled in. */
 const settingsOf = (options: Batching) => ({
@@ -72,8 +73,8 @@ const Waiting = Request.of<Waiting>();
 
 /**
  * Reads that wait `window` for others, then leave by block: a resolver whose delay is a sleep.
- * The group is asked of the node of whoever read first, which all of them read: its requests
- * are no reader's own, so they are spans with no parent, not those of the first.
+ * The group is asked of the node of whoever read first, which all of them read. Its requests
+ * are children of the readers' span when they share one, else of none, linked to each.
  */
 const windowed = (group: Group, window: Duration.Duration) => {
   const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
@@ -83,8 +84,8 @@ const windowed = (group: Group, window: Duration.Duration) => {
         Effect.map((outcomes) =>
           entries.forEach((entry, index) => entry.completeUnsafe(outcomes[index]!)),
         ),
+        ofReaders(entries.map(({ context }) => context)),
         Effect.provideService(Transport, Context.get(entries[0].context, Transport)),
-        Effect.updateContext<never, never>(Context.omit(Tracer.ParentSpan)),
       ),
   });
   const delayed = RequestResolver.setDelay(resolver, window);

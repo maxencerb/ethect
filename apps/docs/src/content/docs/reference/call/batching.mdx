@@ -218,8 +218,9 @@ Tried in order, and remembered for each transport.
   request reads the pending block as it is.
 - **One caller giving up cancels nothing.** A read that is interrupted before its group leaves
   is not asked for. After, the group goes on for the others.
-- **The requests of a group that waited are spans with no parent.** They are no reader's own.
-  The request of a `Call.all` is a child of its caller's span.
+- **The requests of a group are children of its readers' span when they share one.** A read
+  alone, the reads one caller forked and a `Call.all` are children of that caller's span. Reads
+  from several spans make requests with no parent, and a link to each reader's span.
 - **The state of the chain joins.** [`Call.blockNumber`, `Call.baseFee` and their
   kind](/reference/call/state/) are calls inside the `eth_call` of the group, most to
   Multicall3 itself. So they are of the block the other reads ran at, with nothing asked

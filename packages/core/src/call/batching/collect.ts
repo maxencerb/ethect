@@ -6,19 +6,20 @@
  * the first read        opens a batch, and queues the microtask that sends it
  * a read before then    joins it: those of fibers started together, and of programs run together
  * a read that gives up  leaves it; a batch that every read left sends nothing
- * the batch             is asked in the context of its first read, with no span as its parent:
- *                       its requests are no reader's own
+ * the batch             is asked in the context of its first read, in the span of its readers
+ *                       when they share one, else in none with a link to each (`spans.ts`)
  * ```
  *
  * No clock is read, and no turn of the scheduler is waited for: a read alone
  * waits only for the end of the code that issued it.
  */
-import { Context, Effect, Exit, Tracer } from "effect";
+import { type Context, Effect, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type { Request as Read } from "../Reader.ts";
 import type { Outcome } from "./outcome.ts";
+import { ofReaders } from "./spans.ts";
 
 /** Answers the reads of a batch: an outcome for each, in order. */
 export type Answer = (
@@ -28,6 +29,8 @@ export type Answer = (
 /** A read in a batch, and how the fiber that waits for it goes on. */
 interface Waiting {
   readonly read: Read;
+  /** The context it was read in: its span. */
+  readonly context: Context.Context<Transport>;
   readonly resume: (outcome: Effect.Effect<Hex.Hex, Revert.Unknown | Error>) => void;
 }
 
@@ -45,7 +48,10 @@ export const collector = (answer: Answer) => {
     open = undefined;
     const waiting = Array.from(batch.waiting);
     if (waiting.length === 0) return;
-    Effect.runCallbackWith(batch.context)(answer(waiting.map(({ read }) => read)), {
+    const answered = answer(waiting.map(({ read }) => read)).pipe(
+      ofReaders(waiting.map(({ context }) => context)),
+    );
+    Effect.runCallbackWith(batch.context)(answered, {
       // a defect is everyone's
       onExit: (exit) =>
         waiting.forEach(({ resume }, index) =>
@@ -55,7 +61,7 @@ export const collector = (answer: Answer) => {
   };
 
   const opened = (context: Context.Context<Transport>): Batch => {
-    const batch: Batch = { context: Context.omit(Tracer.ParentSpan)(context), waiting: new Set() };
+    const batch: Batch = { context, waiting: new Set() };
     open = batch;
     queueMicrotask(() => send(batch));
     return batch;
@@ -65,7 +71,7 @@ export const collector = (answer: Answer) => {
     Effect.contextWith((context: Context.Context<Transport>) =>
       Effect.callback<Hex.Hex, Revert.Unknown | Error>((resume) => {
         const { waiting } = open ?? opened(context);
-        const entry = { read, resume };
+        const entry = { read, resume, context };
         waiting.add(entry);
         return Effect.sync(() => void waiting.delete(entry));
       }),
