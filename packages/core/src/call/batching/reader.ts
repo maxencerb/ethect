@@ -6,7 +6,8 @@
  * where Multicall3 is   what the chain of that transport says, when it was given for one
  * what joins a group    a request with `batch: true` and an address to call
  * everything else       goes straight to Call.direct
- * the window            how long a group waits for more reads
+ * the window            how long a group waits for more reads; with none, it takes the reads
+ *                       issued together, till the code that issued them gives the thread back
  * ```
  */
 import { Context, Duration, Effect, Equal, Option, Request, RequestResolver, Tracer } from "effect";
@@ -20,6 +21,7 @@ import { Transport, type Error } from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
+import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
@@ -68,10 +70,31 @@ interface Waiting extends Request.Request<Hex.Hex, Revert.Unknown | Error, Trans
 }
 const Waiting = Request.of<Waiting>();
 
-/** What one node is asked through: how a group is answered, and where reads wait for theirs. */
+/**
+ * Reads that wait `window` for others, then leave by block: a resolver whose delay is a sleep.
+ * The group is asked of the node of whoever read first, which all of them read: its requests
+ * are no reader's own, so they are spans with no parent, not those of the first.
+ */
+const windowed = (group: Group, window: Duration.Duration) => {
+  const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
+    key: ({ request }) => request.read.block,
+    resolver: (entries) =>
+      group(entries.map(({ request }) => request.read)).pipe(
+        Effect.map((outcomes) =>
+          entries.forEach((entry, index) => entry.completeUnsafe(outcomes[index]!)),
+        ),
+        Effect.provideService(Transport, Context.get(entries[0].context, Transport)),
+        Effect.updateContext<never, never>(Context.omit(Tracer.ParentSpan)),
+      ),
+  });
+  const delayed = RequestResolver.setDelay(resolver, window);
+  return (read: Read) => Effect.request(Waiting({ read }), delayed);
+};
+
+/** What one node is asked through: how a group is answered, and how a read waits for others. */
 interface Node {
   readonly group: Group;
-  readonly resolver: RequestResolver.RequestResolver<Waiting>;
+  readonly wait: (read: Read) => Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport>;
 }
 
 const nodeOf = (
@@ -81,25 +104,13 @@ const nodeOf = (
   const { address, since } = placeOf(multicall, chain);
   const memory = Memory.make(since);
   const group = groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory));
-  const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
-    key: ({ request }) => request.read.block,
-    resolver: (entries) =>
-      group(entries.map(({ request }) => request.read)).pipe(
-        Effect.map((outcomes) =>
-          entries.forEach((entry, index) => entry.completeUnsafe(outcomes[index]!)),
-        ),
-        // the group is asked of the node of whoever read first: all of them read the same one
-        Effect.provideService(Transport, Context.get(entries[0].context, Transport)),
-        // it is no reader's own: its requests are spans with no parent, not those of the first
-        Effect.updateContext<never, never>(Context.omit(Tracer.ParentSpan)),
-      ),
-  });
-  // Without a window, a group leaves as soon as the reads issued together are in: the resolver
-  // waits one turn of the scheduler (`Effect.yieldNow`), and every fiber that reads in that turn
-  // joins the group. No clock is read, so a read leaves under a test clock too.
+  // Without a window, a read waits for those issued with it, till the code that issued them
+  // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock too.
   return {
     group,
-    resolver: Duration.isZero(window) ? resolver : RequestResolver.setDelay(resolver, window),
+    wait: Duration.isZero(window)
+      ? collector((reads) => answered(group, reads))
+      : windowed(group, window),
   };
 };
 
@@ -128,6 +139,25 @@ const together = (reads: ReadonlyArray<Read>): ReadonlyArray<ReadonlyArray<numbe
   return sets;
 };
 
+/** The outcome of each read, in order: those that join a group leave together, by block. */
+const answered = (group: Group, reads: ReadonlyArray<Read>) => {
+  const sets = together(reads);
+  // the reads of one block that all join are one group
+  if (sets.length === 1) return group(reads);
+  return Effect.map(
+    Effect.forEach(sets, (set) => group(set.map((index) => reads[index]!)), {
+      concurrency: "unbounded",
+    }),
+    (answers) => {
+      const outcomes: Array<Outcome> = [];
+      for (const [at, set] of sets.entries()) {
+        for (const [place, index] of set.entries()) outcomes[index] = answers[at]![place]!;
+      }
+      return outcomes;
+    },
+  );
+};
+
 /** A reader that batches as `options` say. Each has its own memory of the nodes it asked. */
 export const make = (options: Batching = {}): Reader => {
   const settings = settingsOf(options);
@@ -145,30 +175,16 @@ export const make = (options: Batching = {}): Reader => {
   return {
     call: (read) =>
       joins(read)
-        ? Effect.request(
-            Waiting({ read }),
-            Effect.map(node, ({ resolver }) => resolver),
-          )
+        ? Effect.flatMap(node, ({ wait }) => wait(read))
         : // what cannot join is a group of one: it leaves at once
           Effect.flatMap(node, ({ group }) =>
             Effect.flatMap(group([read]), ([outcome]) => outcome ?? direct.call(read)),
           ),
     // complete when called: nothing more can join, so nothing is waited for
     callMany: (reads) =>
-      Effect.gen(function* () {
-        const { group } = yield* node;
-        const sets = together(reads);
-        const answered = yield* Effect.forEach(
-          sets,
-          (set) => group(set.map((index) => reads[index]!)),
-          { concurrency: "unbounded" },
-        );
-        const outcomes: Array<Outcome> = [];
-        for (const [at, set] of sets.entries()) {
-          for (const [place, index] of set.entries()) outcomes[index] = answered[at]![place]!;
-        }
-        return yield* Effect.forEach(outcomes, settled);
-      }),
+      Effect.flatMap(node, ({ group }) =>
+        Effect.flatMap(answered(group, reads), (outcomes) => Effect.forEach(outcomes, settled)),
+      ),
   };
 };
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Option, Result, Tracer } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import {
   Abi,
@@ -151,6 +151,97 @@ describe("the window", () => {
       assert.deepStrictEqual(
         node.requests.map(({ method }) => method),
         ["eth_call", "eth_call", "eth_call", "eth_call", "eth_call"],
+      );
+    }),
+  );
+});
+
+describe("a window of no length", () => {
+  it.effect("sends a read alone before the scheduler turns", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const [answer, turned] = yield* Effect.promise(() => {
+        let turned = false;
+        // a read that waited for a turn of the scheduler would be answered after this
+        setImmediate(() => void (turned = true));
+        return Effect.runPromise(Call.read({ to: TOKEN, data: echo(7n) }).pipe(node.provide)).then(
+          (answer) => [answer, turned] as const,
+        );
+      });
+      assert.deepStrictEqual([answer, turned], [7n, false]);
+      assert.lengthOf(node.requests, 1);
+    }),
+  );
+
+  it.effect("merges the reads that run together under a bounded concurrency", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      assert.deepStrictEqual(
+        yield* Effect.forEach(reads(4), (read) => Call.read(read), { concurrency: 2 }).pipe(
+          node.provide,
+        ),
+        upTo(4),
+      );
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [2, 2],
+      );
+    }),
+  );
+
+  it.effect("does not wait for a fiber that starts after the read", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const [first, second] = reads(2);
+      // a forked fiber starts at the next turn of the scheduler: the read of its parent has left
+      const fiber = yield* Effect.forkChild(Call.read(first!).pipe(node.provide));
+      assert.strictEqual(yield* Call.read(second!).pipe(node.provide), 1n);
+      assert.strictEqual(yield* Fiber.join(fiber), 0n);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ to, calls }) => [to, calls]),
+        [
+          [TOKEN, undefined],
+          [TOKEN, undefined],
+        ],
+      );
+    }),
+  );
+
+  it.effect("sends nothing for a read that gives up before it leaves", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const fibers = yield* Effect.sync(() => {
+        // started at once, and given up in the same run: before the batch leaves
+        const fibers = reads(3).map((read) => Effect.runFork(Call.read(read).pipe(node.provide)));
+        fibers[0]!.interruptUnsafe();
+        return fibers;
+      });
+      assert.deepStrictEqual(yield* Effect.forEach(fibers.slice(1), Fiber.join), [1n, 2n]);
+      assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(fibers[0]!)));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [2],
+      );
+      const alone = yield* Effect.sync(() => {
+        const fiber = Effect.runFork(Call.read({ to: TOKEN, data: echo(9n) }).pipe(node.provide));
+        fiber.interruptUnsafe();
+        return fiber;
+      });
+      assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(alone)));
+      yield* settle;
+      assert.lengthOf(node.requests, 1);
+    }),
+  );
+
+  it.effect("fails every read of a group that dies with its defect", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ before: () => Effect.die("the node broke") });
+      const exits = yield* Effect.forEach(reads(2), (read) => Effect.exit(Call.read(read)), {
+        concurrency: "unbounded",
+      }).pipe(node.provide);
+      assert.deepStrictEqual(
+        exits.map((exit) => Exit.isFailure(exit) && Cause.hasDies(exit.cause)),
+        [true, true],
       );
     }),
   );
@@ -1179,6 +1270,36 @@ describe("the requests of a group", () => {
         node.provide,
         Effect.provide(Call.batching({ window: 0 })),
         Effect.provideService(Tracer.Tracer, recording),
+      );
+    }),
+  );
+
+  it.effect("are spans with no parent for a read that left alone, with a window or without", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const spans: Array<Tracer.Span> = [];
+      const native = yield* Tracer.Tracer;
+      const recording = Tracer.make({
+        span: (options) => {
+          const span = native.span(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const alone = Effect.withSpan(Call.read({ to: TOKEN, data: echo(1n) }), "a reader");
+      yield* alone.pipe(node.provide, Effect.provideService(Tracer.Tracer, recording));
+      const reading = yield* alone.pipe(
+        node.provide,
+        Effect.provide(Call.batching({ window: "5 millis" })),
+        Effect.provideService(Tracer.Tracer, recording),
+        Effect.forkChild,
+      );
+      yield* settle;
+      yield* TestClock.adjust("5 millis");
+      yield* Fiber.join(reading);
+      assert.deepStrictEqual(
+        spans.filter(({ name }) => name === "eth_call").map(({ parent }) => parent),
+        [Option.none(), Option.none()],
       );
     }),
   );

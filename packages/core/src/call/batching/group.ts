@@ -148,6 +148,8 @@ export const groupOf = (
     const reads = distinct(asked);
     const [first] = reads;
     if (first === undefined) return Effect.succeed([]);
+    // a group of one request: its outcome is the one of that read alone
+    if (asked.length === 1) return alone(first);
     return Effect.map(
       reads.length === 1 ? alone(first) : together(reads, first.block),
       (outcomes) => {

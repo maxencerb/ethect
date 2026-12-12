@@ -211,8 +211,9 @@ one than take a state override.
 - **Nothing is sent when the arguments do not encode.** The read fails with an `AbiError`
   first.
 - **A function that returns nothing reads nothing.** Its result is `void`, whatever came back.
-- **One read alone is one request**, sent once the reads issued in the same tick are in: those
-  [merge into one](/reference/call/batching/). Two `yield*` in a row are two requests.
+- **One read alone is one request**, sent a microtask after it is issued, once the reads
+  issued together are in: those [merge into one](/reference/call/batching/). Two `yield*` in a
+  row are two requests.
 - **A state read alone is the plain method.** `Call.read(Call.blockNumber)` asks
   `eth_blockNumber`. Merged with other reads, it is a getter of Multicall3 in their `eth_call`:
   see [`Call.blockNumber`](/reference/call/state/).
