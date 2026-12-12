@@ -119,7 +119,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   );
 ```
 
-- **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown, unknown>>`
+- **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown>>`
   types every call alike, and `reason` is `unknown`.
 - **`Tx.wait` still needs `Err.of(calls)`.** A pending holds hashes or the id of a batch, not
   the calls: the wait decodes a revert with the errors you give it, whatever the type says.

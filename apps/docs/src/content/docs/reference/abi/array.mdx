@@ -42,16 +42,17 @@ const Orders = Abi.array(Order); // (address,uint256)[]
 
 ## Returns
 
-[`Abi.Reference<ReadonlyArray<T>>`](/reference/abi/#reference-types)
+[`Abi.Reference<ReadonlyArray<T>, E>`](/reference/abi/#reference-types)
 
 The array type. A value is a readonly array of the item's values. It is an `Abi.Type` that says
-it is a reference type.
+it is a reference type. `E` is the item's: what a [type of your own](/reference/abi/#types-of-your-own) fails with, `never`
+for every other.
 
 ## Parameters
 
 ### item
 
-- **Type:** `Abi.Type<T>`
+- **Type:** `Abi.Type<T, E>`
 
 The type of every item: an elementary type, a struct, a tuple, another array, or a
 [type of your own](/reference/abi/#types-of-your-own).

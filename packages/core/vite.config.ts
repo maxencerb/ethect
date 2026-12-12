@@ -43,9 +43,9 @@ interface Insert {
  * With the marks, a bundler drops the definitions an application does not use.
  *
  * A class's base is wrapped in a function that is called at once, and that call is marked:
- * `extends (/* @__PURE__ *\/ (() => Schema.TaggedError<X>()("X", { … }))())`. Marked as it is,
- * the call of the base would still have its arguments evaluated, and an argument such as
- * `Schema.String` reads a property of an imported namespace, which a bundler keeps, and with it
+ * `extends (/* @__PURE__ *\/ (() => Err.make("X", { amount: Abi.uint256 }))())`. Marked as it
+ * is, the call of the base would still have its arguments evaluated, and an argument such as
+ * `Abi.uint256` reads a property of an imported namespace, which a bundler keeps, and with it
  * the module it comes from. Wrapped, nothing of the base is evaluated unless the class is used.
  */
 export const pureDefinitions = {

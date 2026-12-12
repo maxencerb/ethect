@@ -257,7 +257,8 @@ const causeOf = (cause: Cause.Cause<unknown>): string => {
  * ```
  *
  * A Schema that is built on no type of `Abi` is no Solidity type: every use of
- * it fails, and says so.
+ * it fails, and says so. The Schema is synchronous and needs no service: one
+ * that waits fails with an `AbiError`.
  */
 export const fromSchema = <T>(schema: Schema.Codec<T, any, never, never>): Type<T> => {
   const base = typeAt(schema.ast);

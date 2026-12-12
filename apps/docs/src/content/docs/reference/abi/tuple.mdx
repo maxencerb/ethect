@@ -26,16 +26,17 @@ the same bytes.
 
 ## Returns
 
-[`Abi.Reference<readonly [A, B, …]>`](/reference/abi/#reference-types)
+[`Abi.Reference<readonly [A, B, …], E>`](/reference/abi/#reference-types)
 
 The tuple type. A value has one element per component, each of its component's type. It is an
-`Abi.Type` that says it is a reference type.
+`Abi.Type` that says it is a reference type. `E` is what the components of a [type of your own](/reference/abi/#types-of-your-own)
+fail with, `never` when there is none.
 
 ## Parameters
 
 ### items
 
-- **Type:** `ReadonlyArray<Abi.Type<any>>`
+- **Type:** `ReadonlyArray<Abi.Type<any, any>>`
 
 The types of the components, in order. At least one.
 

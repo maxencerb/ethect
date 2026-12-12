@@ -62,7 +62,7 @@ export const map =
  * ```
  *
  * A function that throws is a defect, as with `Abi.map`. A conversion that needs an effect or
- * a service is a Schema transformation: `Abi.fromSchema` with `SchemaGetter.transformOrFail`.
+ * a service is not a type: decode with the type, then run it on what you decoded.
  */
 export const mapOrFail =
   <A, B, E1, E2>(transformation: {
