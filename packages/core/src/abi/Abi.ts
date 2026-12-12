@@ -18,6 +18,7 @@ import { type Codec, TypeId } from "./Type.ts";
 type Types = ReadonlyArray<Type<any, any>>;
 
 export { fromJson } from "./json/fromJson.ts";
+export type { FromJson } from "./json/types.ts";
 export { parse } from "./parse/abi.ts";
 export { array } from "./types/array.ts";
 export { Class } from "./types/Class.ts";
