@@ -99,8 +99,8 @@ class Unauthorized extends Err.make("Unauthorized", {}) {}
 
 `Err.Class<Name, F>`
 
-A class, and its Schema. An instance is an `Err.Instance<Name, F>`: an `Error` with the fields
-of the error as properties, and a failure of an `Effect`: `yield*` on one fails with it.
+A class. An instance is an `Err.Instance<Name, F>`: an `Error` with the fields of the error as
+properties, and a failure of an `Effect`: `yield*` on one fails with it.
 
 | On the class | Type | Is |
 | --- | --- | --- |
@@ -109,19 +109,20 @@ of the error as properties, and a failure of an `Effect`: `yield*` on one fails 
 
 | Type | Is |
 | --- | --- |
-| `Err.Class<Name, F>` | the class: `new (value) => Err.Instance<Name, F>`, a `Schema.Class`, `signature` and `selector` |
+| `Err.Class<Name, F>` | the class: `new (value) => Err.Instance<Name, F>`, `signature` and `selector` |
 | `Err.Instance<Name, F>` | `YieldableError & Fields & { readonly _tag: Name }`: what decoding gives, typed. At run time it is an instance of your class |
-| `Err.Listed` | any custom error class, as a Schema that needs no service: what [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes |
 
 ## As a Schema
 
-The class is its own Schema. Declared in the failure of a query or of a command, an error is
-written as its tag and its fields, and read back as an instance of your class, with its
-message.
+The class is no Schema: a program that only reads and sends ships none.
+[`Err.schema(C)`](/reference/err/schema/) gives its Schema, to declare in the failure of a
+query or of a command. An error is written as its tag and its fields, each
+[by its Solidity type](/reference/err/schema/#how-a-field-is-written), and read back as an
+instance of your class, with its message.
 
-```ts {10,14,17}
+```ts {10}
 import { Schema } from "effect";
-import { Abi, Err, type Address } from "@ethect/core";
+import { Abi, Err } from "@ethect/core";
 
 class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
   sender: Abi.address,
@@ -129,38 +130,9 @@ class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
   needed: Abi.uint256,
 }) {}
 
-const Json = Schema.toCodecJson(InsufficientBalance);
-
-declare const sender: Address.Address;
-const error = new InsufficientBalance({ sender, balance: 0n, needed: 1n });
-const written = Schema.encodeSync(Json)(error);
+const Json = Schema.toCodecJson(Err.schema(InsufficientBalance));
 // { _tag: "ERC20InsufficientBalance", sender: "0xf39F…2266", balance: "0", needed: "1" }
-
-const read = Schema.decodeUnknownSync(Json)(written);
-read instanceof InsufficientBalance; // true
-read.needed; // 1n
 ```
-
-A field is written by its [Solidity type](/reference/abi/types/):
-
-| Field | Plain `Schema.encode` | In JSON, through `Schema.toCodecJson` |
-| --- | --- | --- |
-| an integer: `uint256`, `int8`, `uint48`… | a `bigint` | a decimal string: `"1000000"` |
-| `address` | text, in [EIP-55](/reference/primitives/address/) | the same |
-| `bool`, `string`, `bytes`, `bytesN` | as the value | the same |
-| a list, a struct | each item by its type | the same |
-
-Effect's RPC and HTTP API write JSON through `Schema.toCodecJson`. Plain `Schema.encode` gives
-a `bigint`, which `JSON.stringify` refuses: write JSON yourself through `Schema.toCodecJson` too.
-
-- **An address is read in any case.** It is written in EIP-55, however deep in a list or a
-  struct, as every address the package writes is. Read back, it is lowercase, as a decoded
-  revert holds it.
-- **Reading checks every field.** An integer out of the range of its type, an address that is
-  not 20 bytes, a number where a decimal string is due: the error is not read, and the failure
-  is a `SchemaError`.
-- **The message is not written.** It is made from the fields, on either side. A field named
-  `message` is written, as any field is.
 
 ## Parameters
 

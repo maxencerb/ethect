@@ -53,7 +53,7 @@ type Thrown<C> = InstanceType<Extract<Errors<C>[keyof Errors<C>], Err.Any>>;
 
 /** The data of a function that can also fail with `E`. */
 type FailingData<D, E> =
-  D extends Fn.Data<infer A, infer Own, infer M> ? Fn.Data<A, Own | E, M> : D;
+  D extends Fn.Data<infer A, infer Own, infer M, infer Types> ? Fn.Data<A, Own | E, M, Types> : D;
 
 /**
  * A definition whose calls can also fail with `E`: the errors of the contract it is reached
@@ -61,8 +61,8 @@ type FailingData<D, E> =
  * functions it stands for, and fails with `E` as theirs does. An event or an error is as it is.
  */
 type Failing<F, E> =
-  F extends Fn.Fn<infer Name, infer Args, infer A, infer Own, infer M>
-    ? Fn.Fn<Name, Args, A, Own | E, M>
+  F extends Fn.Fn<infer Name, infer Args, infer A, infer Own, infer M, infer Types>
+    ? Fn.Fn<Name, Args, A, Own | E, M, Types>
     : F extends {
           (...args: infer Args): infer D;
           readonly name: infer Name;

@@ -70,10 +70,10 @@ const data = Abi.encode(Abi.uint8, 256).pipe(
 
 ## Returns
 
-`Effect<Hex.Hex, AbiError>`
+`Effect<Hex.Hex, AbiError | E>`
 
 The encoding, as lowercase [hex](/reference/primitives/hex/). It needs no service: no node is
-asked.
+asked. `E` is what a [type of your own](/reference/abi/#abimaporfail) fails with, `never` for every other type.
 
 ## Parameters
 
@@ -82,7 +82,7 @@ asked.
 - **Type:** `Abi.Type<T>`, or a list of them
 
 The Solidity type: one of [`Abi`'s](/reference/abi/types/), or a
-[type of your own](/reference/abi/#custom-types). A list of types encodes several values. An
+[type of your own](/reference/abi/#types-of-your-own). A list of types encodes several values. An
 empty list encodes to `0x`.
 
 ### value
@@ -104,7 +104,7 @@ const short = Abi.encode([Abi.uint24, Abi.bool], [3000]);
 
 ## Behavior
 
-- **Two steps.** The type's schema turns the value into the plain ABI value, checking it. Then
+- **Two steps.** The type's codec turns the value into the plain ABI value, checking it. Then
   the layout writes the bytes: heads first, then tails, each dynamic value by its offset.
 - **Every value is checked before a byte is written.** What each type checks is in
   [this table](/reference/abi/types/#what-each-type-is).
@@ -113,7 +113,7 @@ const short = Abi.encode([Abi.uint24, Abi.bool], [3000]);
 - **One type is a list of one.** `Abi.encode(Abi.string, "one")` and
   `Abi.encode([Abi.string], ["one"])` are the same bytes. A dynamic value starts with its
   offset, `0x20`.
-- **A type is told from a list with `Array.isArray`.** A type is a schema, never an array.
+- **A type is told from a list with `Array.isArray`.** A type is an object or a class, never an array.
 - **This is not the calldata of a call.** Calldata is a selector followed by the encoding of
   the arguments.
 
@@ -123,5 +123,6 @@ const short = Abi.encode([Abi.uint24, Abi.bool], [3000]);
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | a value is not one its type takes: out of range, of the wrong length, a field missing |
 | `AbiError` | a list of types is given another number of values |
-| `AbiError` | a type is not a Solidity type: a schema that was not built from `Abi` |
+| `AbiError` | a type is not a Solidity type: an `Abi.fromSchema` of a Schema that was not built on the Schema of a type |
 | `AbiError` | a type is a definition Solidity has no type for: `T[0]`, a tuple of nothing, a field named `0` |
+| `E` | a [type of your own](/reference/abi/#abimaporfail) refuses the value, with its error |

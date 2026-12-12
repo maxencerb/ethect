@@ -1,4 +1,5 @@
 /** Signers alone: it imports the module `Signer` by its own path, and never `@ethect/core`. */
+import * as Err from "@ethect/core/Err";
 import * as Signer from "@ethect/core/Signer";
 import { Schema } from "effect";
 
@@ -11,6 +12,6 @@ export const walletOf = (provider: Provider) => Signer.wallet(provider);
 export const either = <const Layers extends Parameters<typeof Signer.all>>(...layers: Layers) =>
   Signer.all(...layers);
 // a refusal, as a Schema of one's own
-export const Refused = Schema.Union([Signer.Rejected]);
+export const Refused = Schema.Union([Err.schema(Signer.Rejected)]);
 export const orRefused = <const S extends Schema.Top>(schema: S) =>
-  Schema.Union([schema, Signer.Rejected]);
+  Schema.Union([schema, Err.schema(Signer.Rejected)]);

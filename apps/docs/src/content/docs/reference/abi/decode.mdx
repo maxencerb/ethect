@@ -60,11 +60,11 @@ const flag = Abi.decode(Abi.bool, `0x${"00".repeat(31)}02`).pipe(
 
 ## Returns
 
-`Effect<T, AbiError>`, or `Effect<readonly [A, B, …], AbiError>` for a list
+`Effect<T, AbiError | E>`, or `Effect<readonly [A, B, …], AbiError | E>` for a list
 
 The value, or for a list of types a readonly tuple of the values. What `T` is for each type
 is in [this table](/reference/abi/types/#what-each-type-is). It needs no service: no node is
-asked.
+asked. `E` is what a [type of your own](/reference/abi/#abimaporfail) fails with, `never` for every other type.
 
 ## Parameters
 
@@ -73,7 +73,7 @@ asked.
 - **Type:** `Abi.Type<T>`, or a list of them
 
 The Solidity type the bytes hold: one of [`Abi`'s](/reference/abi/types/), or a
-[type of your own](/reference/abi/#custom-types). A list of types reads several values. An
+[type of your own](/reference/abi/#types-of-your-own). A list of types reads several values. An
 empty list reads none, whatever the data.
 
 ### data
@@ -113,8 +113,8 @@ What is let through, as Solidity lets it through:
 ## Behavior
 
 - **Two steps.** The layout reads the plain ABI value from the bytes, checking them. Then the
-  type's schema turns it into the value: a [custom type](/reference/abi/#custom-types)
-  transforms it there.
+  type's codec turns it into the value: a [type of your own](/reference/abi/#types-of-your-own)
+  converts it there.
 - **The work is bounded by the data.** Decoding reads at most 32 times as many bytes as the
   data has. A usual encoding reads each byte once, and values that share their bytes are read
   once each. Data whose offsets all point at the same array, to make it be read a million
@@ -132,5 +132,6 @@ What is let through, as Solidity lets it through:
 | Error | When |
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | the data fails one of the [checks](#what-is-checked) |
-| `AbiError` | a custom type refuses the decoded value, with a check or a transformation of its own |
+| `AbiError` | a type made with `Abi.fromSchema` refuses the decoded value, with a check or a transformation of its own |
+| `E` | a [type of your own](/reference/abi/#abimaporfail) refuses the decoded value, with its error |
 | `AbiError` | `type` is not a Solidity type |

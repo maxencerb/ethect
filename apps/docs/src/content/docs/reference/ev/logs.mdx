@@ -115,7 +115,7 @@ use [`Ev.pages`](/reference/ev/pages/): it gives one range of blocks at a time.
 
 ## Returns
 
-`Effect<ReadonlyArray<Ev.Of<E>>, Transport.Error | AbiError, Transport>`
+`Effect<ReadonlyArray<Ev.Of<E>>, Transport.Error | AbiError | Ev.FilterError<E>, Transport>`
 
 The events, in the order of the chain. `Ev.Of<E>` is an instance of the event, or of one of
 the events of an array.
@@ -187,6 +187,7 @@ The last block of the range.
 | Error | When |
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
+| `Ev.FilterError<E>` | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node refused a range of one block |
 | `RpcError` | the node has no logs for these blocks, such as history it pruned |
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer. The range is not halved for that. |

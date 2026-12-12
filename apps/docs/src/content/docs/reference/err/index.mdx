@@ -35,12 +35,13 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | [`Err.make(name, fields)`](/reference/err/make/) | function | A custom error: a class to extend, whose instances hold the fields and have the name as `_tag`. |
 | [`Err.decode(errors, data)`](/reference/err/decode/) | function | Revert data as one of these errors, or as a plain [`Revert`](/reference/revert/). |
 | [`Err.of(calls)`](/reference/err/of/) | function | The errors that a set of calls declares. |
+| [`Err.schema(error)`](/reference/err/schema/) | function | The Schema of an error class, a custom error or one of the package's: to write a failure as JSON and read it back as its class. |
 | [`Err.is(definition)`](/reference/err/is/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |
 | `Err.Any` | type | Any custom error class. |
-| [`Err.Class<Name, F>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, and its Schema. |
+| [`Err.Class<Name, F>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, with its `signature` and its `selector`. |
 | [`Err.Instance<Name, F>`](/reference/err/make/#returns) | type | An instance of it: an error, its fields, and its tag. |
-| [`Err.Listed`](/reference/err/make/#as-a-schema) | type | Any custom error class as a Schema: what [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes. |
-| [`Err.Declared<E>`](/reference/err/of/#returns) | type | One of the classes `Err.of` gives: a class of `E`, and its Schema. |
+| [`Err.Declared<E>`](/reference/err/of/#returns) | type | One of the classes `Err.of` gives: a class of `E`, with its `signature` and its `selector`. |
+| [`Err.Schemable`](/reference/err/schema/#error) | type | An error class `Err.schema` takes. |
 
 ## Where an error is declared
 
@@ -56,10 +57,11 @@ panic, or data that nothing reads.
 
 ## As a Schema
 
-Each class is its own Schema. Declared in the failure of a query or of a command, an error is
-written as its tag and its fields, and read back as an instance of its class. A field is
-written by its Solidity type: in JSON, a `uint` is a decimal string and an `address` is in
-EIP-55. See [`Err.make`](/reference/err/make/#as-a-schema).
+A class is no Schema: a program that never writes a failure ships none.
+[`Err.schema(C)`](/reference/err/schema/) gives its Schema, to declare in the failure of a query
+or of a command. An error is written as its tag and its fields, and read back as an instance of
+its class. A field is written by its Solidity type: in JSON, a `uint` is a decimal string and
+an `address` is in EIP-55.
 
 In a send, the error is the `reason` of a `TxReverted`: list the errors it may be with
-[`Tx.Reverted.schema(Err.of(calls))`](/reference/tx/failures/#txrevertedschema).
+[`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`](/reference/tx/failures/#txrevertedschema).

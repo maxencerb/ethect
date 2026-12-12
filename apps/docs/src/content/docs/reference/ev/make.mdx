@@ -108,7 +108,7 @@ A class. An instance holds the fields of the event, its `_tag`, and `log`: where
 | --- | --- | --- |
 | `signature` | `string` | the name of the event and the types of its fields: `Transfer(address,address,uint256)` |
 | `topic` | `Hash.Hash` | the hash of the signature: the first topic of its logs |
-| `indexed` | | there for its type: the indexed fields, with the value a filter takes for each |
+| `indexed` | `{ [field]: Abi.Indexed<T, E> }` | there for its type: the type of each indexed field, which says the value a filter takes for it |
 
 ## Parameters
 

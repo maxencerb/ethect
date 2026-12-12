@@ -12,12 +12,15 @@ export const define = <M extends Fn.Mutability>(
   mutability: M,
   name: string,
   definition: Definition,
-): Fn.Fn<string, any, any, any, M> => {
+): Fn.Fn<string, any, any, any, M, any> => {
   const signature = signatureOf(name, definition.inputs);
   const self = Object.assign(
-    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M> => ({ fn: self, args }),
+    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M, unknown> => ({
+      fn: self,
+      args,
+    }),
     { signature, selector: selectorOf(signature), mutability, [TypeId]: definition },
-  ) as unknown as Fn.Fn<string, any, any, any, M>;
+  ) as unknown as Fn.Fn<string, any, any, any, M, any>;
   // `name` and `length` are a function's own, and not writable: they are defined, not assigned
   Object.defineProperties(self, {
     name: { value: name },

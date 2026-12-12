@@ -4,7 +4,7 @@ import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
 import { numberOf } from "./blocks.ts";
-import { criteriaOf } from "./criteria.ts";
+import { criteriaFor } from "./criteria.ts";
 import { pages } from "./pages.ts";
 import { Source } from "./Source.ts";
 
@@ -12,10 +12,11 @@ import { Source } from "./Source.ts";
 export const watch: <const E extends Ev.Events>(
   events: E,
   options?: Ev.WatchOptions<E>,
-) => Stream.Stream<Ev.Of<E>, Transport.Error | AbiError, Transport.Transport> = (
-  events,
-  options = {},
-) => {
+) => Stream.Stream<
+  Ev.Of<E>,
+  Transport.Error | AbiError | Ev.FilterError<E>,
+  Transport.Transport
+> = (events, options = {}) => {
   // Events that are deep enough are the pages, one event after the other.
   if ((options.confirmations ?? 0) > 0) {
     return pages(events, options).pipe(
@@ -26,7 +27,7 @@ export const watch: <const E extends Ev.Events>(
   const { fromBlock, interval } = options;
   const live = Stream.unwrap(
     Effect.gen(function* () {
-      const criteria = yield* Effect.fromResult(criteriaOf(events, options));
+      const criteria = yield* criteriaFor(events, options);
       // no log can match: none ever comes
       if (criteria === undefined) return Stream.never;
       const source = yield* Source;

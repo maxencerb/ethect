@@ -14,7 +14,7 @@ import {
   type _,
 } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
-import { type Cause, Effect, Schema } from "effect";
+import { type Brand, type Cause, Effect, Schema } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 declare const VAULT: Address.Address;
@@ -353,12 +353,19 @@ expectType<Same<Ev.Log["blockNumber"], bigint>>();
 expectType<Same<Ev.Log["logIndex"], number>>();
 expectType<Same<Ev.Log["removed"], boolean>>();
 expectType<Same<Log.Log["blockNumber"], bigint | null>>();
+// the types of its indexed fields, which encode what a filter is given
 expectType<
-  Same<typeof Transfer.indexed, { readonly from: Address.Address; readonly to: Address.Address }>
+  Same<
+    typeof Transfer.indexed,
+    {
+      readonly from: Abi.Indexed<Address.Address>;
+      readonly to: Abi.Indexed<Address.Address>;
+    }
+  >
 >();
 
 // an indexed field that Solidity stores as its hash is the hash, and its type says so
-const Alias = Abi.string.pipe(Schema.brand("Alias"));
+const Alias = Abi.string.pipe(Abi.schema, Schema.brand("Alias"), Abi.fromSchema);
 export class Named extends Ev.make("Named", {
   id: Abi.indexed(Abi.uint256),
   name: Abi.indexed(Abi.string),
@@ -375,10 +382,10 @@ expectType<
   Same<
     typeof Named.indexed,
     {
-      readonly id: bigint;
-      readonly name: Hex.Hex;
-      readonly path: Hex.Hex;
-      readonly alias: Hex.Hex;
+      readonly id: Abi.Indexed<bigint>;
+      readonly name: Abi.Indexed<Hex.Hex>;
+      readonly path: Abi.Indexed<Hex.Hex>;
+      readonly alias: Abi.Indexed<Hex.Hex>;
     }
   >
 >();
@@ -398,7 +405,7 @@ const keptAddress = Abi.indexed(Abi.address);
 expectType<Same<typeof keptAddress, Abi.Indexed<Address.Address>>>();
 // a type of one's own, without the word, is typed as its values: it fails where it is used
 const unmarked = Abi.indexed(Alias);
-expectType<Same<typeof unmarked.Type, typeof Alias.Type>>();
+expectType<Same<typeof unmarked, Abi.Indexed<string & Brand.Brand<"Alias">>>>();
 
 // an event and an error say what a node knows them by
 expectType<Same<typeof Transfer.signature, string>>();

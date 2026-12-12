@@ -15,6 +15,7 @@
  * ```
  */
 import { Effect, Result } from "effect";
+import { fromCodec } from "../../abi/codec/parameters.ts";
 import { type Call, encode } from "../../call/Call.ts";
 import { Block, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
@@ -134,12 +135,16 @@ const answerOf = (
  * the others: a call often reverts with an error of a contract it calls, such
  * as the token a vault pulls from.
  */
-const settle = <E>(calls: ReadonlyArray<Call<unknown, E>>, outcomes: ReadonlyArray<Outcome>) =>
+const settle = <E>(
+  calls: ReadonlyArray<Call<unknown, E, unknown>>,
+  outcomes: ReadonlyArray<Outcome>,
+) =>
   Effect.forEach(
     outcomes,
-    ({ success, data, cause }, index): Effect.Effect<unknown, TxReverted<E> | AbiError> => {
+    // an `AbiError`, or what a type of your own fails with: the signatures say which
+    ({ success, data, cause }, index): Effect.Effect<unknown, unknown> => {
       const call = calls[index]!;
-      if (success) return Effect.fromResult(resultOf(call, data));
+      if (success) return fromCodec(resultOf(call, data));
       const reason = Err.decode(Err.of([call, ...calls]), data);
       return Effect.fail(
         new TxReverted({ call: index, reason, receipts: [], ...(cause && { cause }) }),
@@ -155,37 +160,49 @@ const settle = <E>(calls: ReadonlyArray<Call<unknown, E>>, outcomes: ReadonlyArr
 /** Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer. */
 export const simulate: {
   /** With `"simulateV1"` named, the node measures every call: `gas` is always there. */
-  <const I extends Call<any, any> | ReadonlyArray<Call<any, any>>>(
+  <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
     calls: I,
     options: SimulateOptions & { readonly method: "simulateV1" },
   ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]> & {
+    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I]> & {
       readonly gas: ReadonlyArray<bigint>;
     },
     | TxReverted<
         (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any> }
+          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
             ? E
             : never
           : never
       >
+    // what a type of your own in the calls fails with
+    | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+          ? F
+          : never
+        : never)
     | TxUnsupported
     | AbiError
     | Transport.Error,
     Transport.Transport
   >;
-  <const I extends Call<any, any> | ReadonlyArray<Call<any, any>>>(
+  <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
     calls: I,
     options?: SimulateOptions,
   ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any>> ? I : readonly [I]>,
+    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I]>,
     | TxReverted<
         (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any> }
+          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
             ? E
             : never
           : never
       >
+    // what a type of your own in the calls fails with
+    | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+          ? F
+          : never
+        : never)
     | TxUnsupported
     | AbiError
     | Transport.Error,
@@ -195,7 +212,7 @@ export const simulate: {
   calls: Input,
   options?: SimulateOptions,
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
-): Effect.Effect<any, TxReverted<any> | TxUnsupported | AbiError | Transport.Error, any> =>
+): Effect.Effect<any, unknown, any> =>
   Effect.gen(function* () {
     const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
     const answer = yield* answerOf(options?.method, {

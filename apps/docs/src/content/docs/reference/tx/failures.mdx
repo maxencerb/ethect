@@ -41,9 +41,11 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 `TransportUnknownChain`, since a send waits on the transport it has just submitted on. `E` is
 the errors the calls declare.
 
-The four failures of a send are their own Schemas, as `Signer.Rejected`, `Signer.Error`,
-`AbiError`, `Transport.Error` and `Transport.UnknownChain` are: declared in the failure of a
-command, each is written as its tag and its fields, and read back as an instance of its class.
+Each failure of a send has a Schema, which [`Err.schema(C)`](/reference/err/schema/) gives:
+the four failures of a send are their own Schemas, as `Transport.Error` and
+`Transport.UnknownChain` are, and `Signer.Rejected`, `Signer.Error` and `AbiError` are plain
+classes whose Schema `Err.schema` builds. Declared in the failure of a command, each is written
+as its tag and its fields, and read back as an instance of its class.
 `new` checks nothing: with fields of their types, it never throws. A `Tx.Reverted` reads its
 reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
 
@@ -157,7 +159,9 @@ The call at index 1 reverted: Reverted without data (the node said: out of gas)
 
 `Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, or a
 plain [`Revert`](/reference/revert/). A custom error is known by its class: a revert crosses a
-wire with its reason only when the class of the reason is listed.
+wire with its reason only when the class of the reason is listed. `errors` are the Schemas of
+the classes, [`Err.schema`](/reference/err/schema/) of each: a program that sends ships none of
+the machinery of custom errors.
 
 ```ts {11,14,18}
 import { Schema } from "effect";
@@ -170,7 +174,7 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   max: Abi.uint256,
 }) {}
 
-const DepositReverted = Tx.Reverted.schema([EnforcedPause, ExceededMaxDeposit]);
+const DepositReverted = Tx.Reverted.schema([EnforcedPause, ExceededMaxDeposit].map(Err.schema));
 const Json = Schema.toCodecJson(DepositReverted);
 
 const written = Schema.encodeSync(Json)(
@@ -182,12 +186,12 @@ read.reason instanceof EnforcedPause; // true
 ```
 
 The errors of calls are [`Err.of(calls)`](/reference/err/of/#the-schema-of-a-revert):
-`Tx.Reverted.schema(Err.of(calls))`. `Tx.Reverted` alone is a Schema too, which lists no
-error.
+`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`. `Tx.Reverted` alone is a Schema too,
+which lists no error.
 
 | The reason | Written as | Read back as |
 | --- | --- | --- |
-| an error the list names | its tag and its fields, [by their Solidity types](/reference/err/make/#as-a-schema) | an instance of its class |
+| an error the list names | its tag and its fields, [by their Solidity types](/reference/err/schema/#how-a-field-is-written) | an instance of its class |
 | a `Revert.Reason`, a `Revert.Panic`, a `Revert.Unknown` | [its tag and its fields](/reference/revert/#as-a-schema) | the same |
 | a custom error the list does not name | a `Revert.Unknown`: its `selector`, and as `data` the revert data it was read from | a `Revert.Unknown`. [`Err.decode`](/reference/err/decode/) reads its `data` as the error |
 | a reason no `Err.make` class built | a `Revert.Unknown` whose `selector` and `data` are `0x` | the same |

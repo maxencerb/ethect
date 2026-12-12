@@ -164,10 +164,10 @@ describe("the types of Abi.fromJson", () => {
   it("an event and an error are the classes Ev.make and Err.make give", () => {
     expectTypeOf(contract.Filled).toExtend<Ev.Any>();
     expectTypeOf(contract.Filled.indexed).toEqualTypeOf<{
-      readonly maker: Address.Address;
+      readonly maker: Abi.Indexed<Address.Address>;
       // a topic holds the hash of a text and of a struct
-      readonly note: Hex.Hex;
-      readonly order: Hex.Hex;
+      readonly note: Abi.Indexed<Hex.Hex>;
+      readonly order: Abi.Indexed<Hex.Hex>;
     }>();
     type Filled = InstanceType<typeof contract.Filled>;
     expectTypeOf<Filled["_tag"]>().toEqualTypeOf<"Filled">();

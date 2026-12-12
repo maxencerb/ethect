@@ -39,7 +39,11 @@ export const aggregate = (
   requests: ReadonlyArray<Pick<Request, "to" | "data">>,
 ): Result.Result<Hex.Hex, AbiError> =>
   Result.map(
-    encodeParameters([calls], [requests.map(({ to, data }) => [to, true, data])]),
+    // the types of `Abi` alone: they fail with an `AbiError`, never with an error of your own
+    encodeParameters([calls], [requests.map(({ to, data }) => [to, true, data])]) as Result.Result<
+      Uint8Array,
+      AbiError
+    >,
     (encoded) => Hex.concat(aggregate3, Hex.fromBytes(encoded)),
   );
 
@@ -52,7 +56,10 @@ export const outcomesOf = (
   count: number,
 ): Result.Result<ReadonlyArray<Exit.Exit<Hex.Hex, Revert.Unknown>>, AbiError> =>
   bytesOf(data).pipe(
-    Result.flatMap((returned) => decodeParameters([results], returned)),
+    Result.flatMap(
+      (returned) =>
+        decodeParameters([results], returned) as Result.Result<ReadonlyArray<unknown>, AbiError>,
+    ),
     Result.flatMap(([decoded]) => {
       const outcomes = decoded as ReadonlyArray<readonly [boolean, Hex.Hex]>;
       return outcomes.length === count

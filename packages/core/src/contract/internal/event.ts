@@ -32,11 +32,11 @@ export interface Definition {
 /** Some of the fields of an event: their names and their types, in order. */
 type Part = Pick<Fields, "names" | "types">;
 
-const isIndexed = (type: Type<any>): type is Indexed<any> =>
+const isIndexed = (type: Type<any, any>): type is Indexed<any, any> =>
   "indexed" in type && type.indexed === true;
 
 /** The type Solidity declares for a field: an indexed one that is hashed is declared as what is hashed. */
-const declared = (type: Type<any>): Type<any> => (isIndexed(type) && type.hashed) || type;
+const declared = (type: Type<any, any>): Type<any, any> => (isIndexed(type) && type.hashed) || type;
 
 /** The definition of the event `name`, from its fields as they are written. */
 export const define = (name: string, written: Written): Definition => {

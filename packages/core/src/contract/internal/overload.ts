@@ -1,5 +1,6 @@
 /** Several functions under the name they share: one function that takes each of their argument lists. */
-import { Predicate, Schema } from "effect";
+import { Predicate } from "effect";
+import { codecOf, isStop } from "../../abi/Type.ts";
 import type { Overloaded } from "../Contract.ts";
 import type * as Fn from "../Fn.ts";
 import { TypeId as FnTypeId } from "./function.ts";
@@ -30,7 +31,13 @@ const candidate = (fn: Fn.Any): Candidate => {
     fn,
     count: (args) => args.length === inputs.length,
     types: (args) => {
-      tests ??= inputs.map((type) => Schema.is(type));
+      tests ??= inputs.map((type) => (value: unknown) => {
+        try {
+          return !isStop(codecOf(type).toPlain(value));
+        } catch {
+          return false;
+        }
+      });
       return tests.every((test, index) => test(args[index]));
     },
   };

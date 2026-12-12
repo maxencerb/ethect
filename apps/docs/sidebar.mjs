@@ -165,6 +165,7 @@ export const parts = [
               { label: "make", slug: "reference/err/make" },
               { label: "decode", slug: "reference/err/decode" },
               { label: "of", slug: "reference/err/of" },
+              { label: "schema", slug: "reference/err/schema" },
               { label: "is", slug: "reference/err/is" },
             ],
           },

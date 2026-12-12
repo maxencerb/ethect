@@ -1,16 +1,139 @@
 /**
- * What a Solidity type is: a schema from the type a program uses to the plain
- * ABI value, with how that value is laid out in ABI bytes.
+ * What a Solidity type is: a codec from the value a program uses to the plain
+ * ABI value, with how that value is laid out in ABI bytes. No Schema: the
+ * Schema of a type is built when it is asked for, by `Abi.schema`.
  */
-import type { Reference, Type } from "./Abi.ts";
+import { Pipeable } from "effect";
+import type { Reference, Type, Value } from "./Abi.ts";
 
 // The four types a program names are declared in the file of their module, `Abi`: a
 // declaration names a type through the file that declares it.
 export type { Indexed, Reference, Type, Value } from "./Abi.ts";
-export { layoutOf } from "./codec/layout.ts";
+
+/** The key under which a type holds its codec. */
+export const TypeId = "~@ethect/core/Abi/Type";
+
+/**
+ * What a codec gives in place of a value: a refusal, which encoding and decoding fail with as
+ * an `AbiError`, or the failure of a type of your own (`Abi.mapOrFail`), which they fail with
+ * as it is. One class above both, so that a codec asks one `instanceof` of what it gets.
+ */
+export abstract class Stop {}
+
+/**
+ * Why a value is not one of a type: what the failure says, and where in the
+ * value, as Schema writes it (`["orders"][1]`).
+ */
+export class Refusal extends Stop {
+  readonly reason: string;
+  readonly path: Array<string | number>;
+  constructor(reason: string, path: Array<string | number> = []) {
+    super();
+    this.reason = reason;
+    this.path = path;
+  }
+  get message(): string {
+    if (this.path.length === 0) return this.reason;
+    const where = this.path
+      .map((at) => (typeof at === "number" ? `[${at}]` : `[${JSON.stringify(at)}]`))
+      .join("");
+    return `${this.reason}\n  at ${where}`;
+  }
+}
+
+/** The error a function of `Abi.mapOrFail` gave: encoding or decoding fails with it, as it is. */
+export class Failure<out E> extends Stop {
+  readonly error: E;
+  constructor(error: E) {
+    super();
+    this.error = error;
+  }
+}
+
+/** Whether a codec gave no value: a refusal, or the failure of a type of your own. */
+export const isStop = (value: unknown): value is Refusal | Failure<unknown> =>
+  value instanceof Stop;
+
+/**
+ * The same stop, one level further out: `at` is where it was in the value around it. A
+ * refusal says where; the failure of a type of your own is the error it is, wherever it was.
+ */
+export const within = <S extends Refusal | Failure<unknown>>(stop: S, at: string | number): S => {
+  if (stop instanceof Refusal) stop.path.unshift(at);
+  return stop;
+};
+
+/**
+ * Where a type comes from: what `Abi.schema` reads to build its Schema. A codec
+ * never reads it.
+ */
+export type Source =
+  | { readonly kind: "elementary" }
+  | { readonly kind: "struct"; readonly fields: { readonly [name: string]: Type<any, any> } }
+  | { readonly kind: "tuple"; readonly items: ReadonlyArray<Type<any, any>> }
+  | {
+      readonly kind: "array";
+      readonly item: Type<any, any>;
+      readonly length: number | undefined;
+    }
+  /** `Abi.map`: total functions. `Abi.mapOrFail`: functions that give a `Result`. */
+  | {
+      readonly kind: "map";
+      readonly from: Type<any, any>;
+      readonly decode: (value: any) => unknown;
+      readonly encode: (value: any) => unknown;
+      readonly fails: boolean;
+    }
+  | {
+      readonly kind: "class";
+      readonly struct: Type<any, any>;
+      readonly make: (value: any) => unknown;
+    }
+  /** A Schema a program made of a type's Schema: `Abi.fromSchema`. */
+  | { readonly kind: "schema"; readonly schema: unknown }
+  | { readonly kind: "invalid" };
+
+/**
+ * A type's values to plain ABI values and back. `E` is what a type of your own fails with
+ * (`Abi.mapOrFail`): `never` for every type `Abi` gives.
+ */
+export interface Codec<out T, out E = never> {
+  readonly layout: Layout;
+  /** The plain value of a value, checked, or why it is no value of the type. */
+  readonly toPlain: (value: unknown) => Value | Refusal | Failure<E>;
+  /**
+   * The value of a plain value the layout decoder read, or why it is none. It
+   * may change the plain value in place: it is new.
+   */
+  readonly fromPlain: (plain: Value) => T | Refusal | Failure<E>;
+  /** `fromPlain` gives the plain value as it is: nothing to do after the layout decoder. */
+  readonly same: boolean;
+  readonly source: Source;
+}
+
+const proto: Pipeable.Pipeable = {
+  pipe() {
+    // oxlint-disable-next-line prefer-rest-params
+    return Pipeable.pipeArguments(this, arguments);
+  },
+};
+
+/** A type of its codec. */
+export const make = <T, E = never>(codec: Codec<T, E>): Type<T, E> => {
+  const type = Object.create(proto) as { [TypeId]: Codec<T, E> };
+  type[TypeId] = codec;
+  return type as Type<T, E>;
+};
+
+/** Whether a value is a type: one `Abi` made, or one built on them. */
+export const isType = (u: unknown): u is Type<any, any> =>
+  (typeof u === "object" || typeof u === "function") && u !== null && TypeId in u;
+
+/** The codec of a type. */
+export const codecOf = <T, E>(type: Type<T, E>): Codec<T, E> => type[TypeId];
 
 /** Marks one of `Abi`'s own types as a reference type, for the type checker and when a program runs. */
-export const reference = <T>(type: Type<T>): Reference<T> =>
+export const reference = <T, E>(type: Type<T, E>): Reference<T, E> =>
   Object.assign(type, { reference: true as const });
 
 /** One value of a tuple or of a struct: a struct names its own. */
@@ -30,7 +153,7 @@ interface Laid {
 }
 
 /**
- * How a type is laid out in ABI bytes. Found on the schema, by its annotation.
+ * How a type is laid out in ABI bytes.
  *
  * `kind` says how the plain value is written: an integer is a `bigint`, an
  * address and bytes are hex, a tuple is an array and a struct an object.
@@ -44,3 +167,5 @@ export type Layout =
   | (Laid & { readonly kind: "tuple"; readonly components: ReadonlyArray<Component> })
   /** Not a Solidity type: every use of it fails with `reason`. */
   | (Laid & { readonly kind: "invalid"; readonly reason: string });
+
+export { layoutOf } from "./codec/layout.ts";

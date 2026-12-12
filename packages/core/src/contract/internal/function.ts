@@ -5,7 +5,7 @@
  */
 import { Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import { decodeParameters, encodeParameters } from "../../abi/codec/parameters.ts";
+import { decodeParameters, encodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import type { Type } from "../../abi/Type.ts";
 import type { Fields as Written } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
@@ -19,19 +19,22 @@ import { fieldsOf, named } from "./fields.ts";
 export const TypeId = "~@ethect/core/Fn";
 
 /** What a function returns: the types, in order, and what a call gives from their values. */
-export interface Outputs {
-  readonly types: ReadonlyArray<Type<any>>;
+export interface Outputs<out F = unknown> {
+  readonly types: ReadonlyArray<Type<any, F>>;
   /** Nothing, the one value there is, or all of them by name. */
   readonly result: (values: ReadonlyArray<unknown>) => unknown;
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
 }
 
-/** What a function is made of. */
-export interface Definition {
+/**
+ * What a function is made of. `F` is what its types of your own fail with: `Fn.Fn` says it of
+ * the definition it holds.
+ */
+export interface Definition<out F = unknown> {
   /** The types of its arguments, in order. */
-  readonly inputs: ReadonlyArray<Type<any>>;
-  readonly outputs: Outputs;
+  readonly inputs: ReadonlyArray<Type<any, F>>;
+  readonly outputs: Outputs<F>;
   /** The custom errors a call of it can revert with. */
   readonly errors: ReadonlyArray<Err.Any>;
 }
@@ -40,7 +43,7 @@ export interface Definition {
 export const nothing: Outputs = { types: [], result: () => undefined, refused: undefined };
 
 /** One returned value, a struct included. */
-export const one = (type: Type<any>): Outputs => ({
+export const one = (type: Type<any, any>): Outputs => ({
   types: [type],
   result: ([value]) => value,
   refused: undefined,
@@ -52,15 +55,19 @@ export const several = (outputs: Written): Outputs => {
   return { types, result: (values) => named(names, values), refused };
 };
 
-/** A failure of a function says which one. */
-const of = <A>(fn: Fn.Any, result: Result.Result<A, AbiError>): Result.Result<A, AbiError> =>
-  Result.mapError(result, ({ message }) => new AbiError({ message: `${fn.name}: ${message}` }));
+/** An `AbiError` of a function says which one. The error of a type of your own is as it is. */
+const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, Failed> =>
+  Result.mapError(result, (failure) =>
+    failure instanceof AbiError
+      ? new AbiError({ message: `${fn.name}: ${failure.message}` })
+      : failure,
+  );
 
 /** The calldata of a call: the selector, then the arguments. */
 export const encodeInput = (
   fn: Fn.Any,
   args: ReadonlyArray<unknown>,
-): Result.Result<Hex.Hex, AbiError> =>
+): Result.Result<Hex.Hex, Failed> =>
   of(
     fn,
     Result.map(
@@ -77,7 +84,7 @@ export const decodeOutput = (
   fn: Fn.Any,
   data: Hex.Hex,
   to?: Address.Address,
-): Result.Result<unknown, AbiError> => {
+): Result.Result<unknown, Failed> => {
   const { types, result, refused } = fn[TypeId].outputs;
   if (refused !== undefined) return of(fn, Result.fail(refused));
   if (types.length === 0) return Result.succeed(undefined);

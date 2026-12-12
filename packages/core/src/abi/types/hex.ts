@@ -1,28 +1,13 @@
 /** The types whose plain value is hex: `address`, `bytes` and `bytesN`. */
-import { Schema } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import { direct, REFUSED, SAME } from "../codec/direct.ts";
-import { laidOut, word } from "../codec/layout.ts";
-import { type Layout, type Reference, reference, type Type } from "../Type.ts";
-
-/** Hex whose digits match `digits`, a pattern written for lowercase. */
-const matching = (layout: Layout, digits: string, expected: string, flags: "" | "i") =>
-  laidOut(Schema.String, layout)
-    .check(
-      Schema.isPattern(new RegExp(`^0x${digits}$`, flags), {
-        expected,
-        // what the schema generates is lowercase, as what it decodes is
-        arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
-      }),
-    )
-    // the pattern has already established what the type says
-    .pipe(Schema.refine((value): value is Hex.Hex => value.startsWith("0x")));
+import { word } from "../codec/layout.ts";
+import { type Reference, Refusal, reference, type Type } from "../Type.ts";
+import { elementary } from "./make.ts";
 
 /**
  * Whether a value is `0x` and `length` characters in all, each after the prefix
- * a hex digit, lowercase only when `lower`: what the pattern of `matching` and
- * the refinement after it take.
+ * a hex digit, lowercase only when `lower`.
  */
 const isHex = (value: unknown, length: number, lower: boolean): value is Hex.Hex => {
   if (typeof value !== "string" || value.length !== length) return false;
@@ -38,44 +23,38 @@ const isHex = (value: unknown, length: number, lower: boolean): value is Hex.Hex
   return true;
 };
 
+// what is no text is refused as its Schema refuses it: before the hex is looked at. A refusal
+// is made each time: where it is found is written into it
+const notText = () => new Refusal("Expected string");
+
 /** `address`. Lowercase only, as an `Address.Address` is. */
-export const address: Type<Address.Address> = direct(
-  matching(
-    word("address", "address"),
-    "[0-9a-f]{40}",
-    "an address, 20 bytes of lowercase hex",
-    "",
-  ).pipe(Schema.brand("Address")),
-  { toPlain: (value) => (isHex(value, 42, true) ? value : REFUSED), fromPlain: SAME },
+export const address: Type<Address.Address> = elementary(word("address", "address"), (value) =>
+  isHex(value, 42, true)
+    ? value
+    : typeof value === "string"
+      ? new Refusal("Expected an address, 20 bytes of lowercase hex")
+      : notText(),
 );
 
 /** `bytes`: any number of whole bytes. */
 export const bytes: Reference<Hex.Hex> = reference(
-  direct(
-    matching(
-      { kind: "bytes", signature: "bytes", dynamic: true, headSize: 32 },
-      "(?:[0-9a-f]{2})*",
-      "hex of whole bytes",
-      "i",
-    ),
-    {
-      toPlain: (value) =>
-        typeof value === "string" && value.length % 2 === 0 && isHex(value, value.length, false)
-          ? value
-          : REFUSED,
-      fromPlain: SAME,
-    },
+  elementary({ kind: "bytes", signature: "bytes", dynamic: true, headSize: 32 }, (value) =>
+    typeof value !== "string"
+      ? notText()
+      : value.length % 2 === 0 && isHex(value, value.length, false)
+        ? value
+        : new Refusal("Expected hex of whole bytes"),
   ),
 );
 
 /** `bytesN`: exactly `size` bytes. */
-export const fixedBytes = (size: number): Type<Hex.Hex> =>
-  direct(
-    matching(
-      { ...word("fixedBytes", `bytes${size}`), size },
-      `[0-9a-f]{${size * 2}}`,
-      `${size} ${size === 1 ? "byte" : "bytes"} of hex`,
-      "i",
-    ),
-    { toPlain: (value) => (isHex(value, 2 + size * 2, false) ? value : REFUSED), fromPlain: SAME },
+export const fixedBytes = (size: number): Type<Hex.Hex> => {
+  const expected = `Expected ${size} ${size === 1 ? "byte" : "bytes"} of hex`;
+  return elementary({ ...word("fixedBytes", `bytes${size}`), size }, (value) =>
+    isHex(value, 2 + size * 2, false)
+      ? value
+      : typeof value === "string"
+        ? new Refusal(expected)
+        : notText(),
   );
+};

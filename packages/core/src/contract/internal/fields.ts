@@ -1,6 +1,6 @@
 /** Fields by name: those of an error, of an event, and the several values a function returns. */
 import { Result } from "effect";
-import { decodeParameters } from "../../abi/codec/parameters.ts";
+import { decodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import { layoutOf, type Type } from "../../abi/Type.ts";
 import { type Fields as Written, struct } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
@@ -8,7 +8,7 @@ import { AbiError } from "../../errors/AbiError.ts";
 /** The names of fields and their types, in the order they are written in. */
 export interface Fields {
   readonly names: ReadonlyArray<string>;
-  readonly types: ReadonlyArray<Type<any>>;
+  readonly types: ReadonlyArray<Type<any, any>>;
   /** Why they are not the fields of a definition, when they are not: every use of it fails with this. */
   readonly refused: AbiError | undefined;
 }
@@ -39,7 +39,7 @@ export const named = (
 export const decode = (
   fields: Fields,
   data: Uint8Array,
-): Result.Result<{ readonly [name: string]: unknown }, AbiError> =>
+): Result.Result<{ readonly [name: string]: unknown }, Failed> =>
   fields.refused === undefined
     ? Result.map(decodeParameters(fields.types, data), (values) => named(fields.names, values))
     : Result.fail(fields.refused);

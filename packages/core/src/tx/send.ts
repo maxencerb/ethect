@@ -20,7 +20,7 @@ import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxDropped, TxReverted } from "./errors.ts";
+import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
@@ -33,7 +33,7 @@ type Needs = Sender | Transport.Transport;
 const fieldsOf = (
   transaction: Fields | ReadonlyArray<Fields> | undefined,
   first: number,
-  { calls }: Step,
+  { calls }: Step<unknown, unknown>,
 ) => (Array.isArray(transaction) ? transaction.slice(first, first + calls.length) : transaction);
 
 /**
@@ -74,31 +74,37 @@ const placed =
  */
 export const send: {
   // a raw call infers nothing: it declares no error
-  <A = unknown, E = never>(
-    call: Call.Call<A, E>,
+  <A = unknown, E = never, F = never>(
+    call: Call.Call<A, E, F>,
     options?: SendOptions,
-  ): Effect.Effect<Receipt.Receipt, Failure<E>, Sender | Transport.Transport>;
-  <const C extends ReadonlyArray<Call.Call<any, any>>>(
+  ): Effect.Effect<Receipt.Receipt, Failure<E, F>, Sender | Transport.Transport>;
+  <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
     calls: C,
     options?: SendOptions,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
     Failure<
       C[number] extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any> }
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
           ? E
+          : never
+        : never,
+      C[number] extends infer U
+        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+          ? F
           : never
         : never
     >,
     Sender | Transport.Transport
   >;
-} = (input: Input, options: SendOptions = {}): Effect.Effect<any, Failure<unknown>, Needs> =>
+  // what it fails with is said by the signatures: what a type of your own fails with is unknown here
+} = (input: Input, options: SendOptions = {}): Effect.Effect<any, unknown, Needs> =>
   Effect.gen(function* () {
     const { batch = "auto", confirmations, transaction } = options;
     const receipts: Array<Receipt.Receipt> = [];
 
     /** One signature, and its receipts. `first` is the place of its first call among those sent. */
-    const sign = (step: Step, first: number) =>
+    const sign = (step: Step<unknown, unknown>, first: number) =>
       Effect.gen(function* () {
         const fields = fieldsOf(transaction, first, step);
         const pending = yield* submit(step, { ...options, ...(fields && { transaction: fields }) });
@@ -109,17 +115,23 @@ export const send: {
       }).pipe(Effect.mapError(placed(first, [...receipts])));
 
     /** The one rule: calls the signer refuses to take together are planned again, one each. */
-    const signOrSplit = (step: Step, first: number): Effect.Effect<void, Failure<unknown>, Needs> =>
+    const signOrSplit = (
+      step: Step<unknown, unknown>,
+      first: number,
+    ): Effect.Effect<void, unknown, Needs> =>
       batch !== "auto" || step.calls.length < 2
         ? sign(step, first)
-        : Effect.catchTag(sign(step, first), "TxUnsupported", () =>
-            Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
-              run(each, first),
-            ),
+        : Effect.catchIf(
+            sign(step, first),
+            (error) => error instanceof TxUnsupported,
+            () =>
+              Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
+                run(each, first),
+              ),
           );
 
     /** Each step in turn: one is signed once the one before it is in a block. */
-    const run = (steps: ReadonlyArray<Step>, first: number) =>
+    const run = (steps: ReadonlyArray<Step<unknown, unknown>>, first: number) =>
       Effect.gen(function* () {
         let at = first;
         for (const step of steps) {

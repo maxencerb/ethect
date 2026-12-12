@@ -20,8 +20,10 @@ import { AbiError } from "@ethect/core";
 
 ## As a Schema
 
-`AbiError.AbiError` is its own Schema. Declared in the failure of a query or of a command, it is
-written as its tag and its message, and read back as an `AbiError.AbiError`.
+`AbiError.AbiError` is a plain class, no Schema: a program that only encodes and decodes ships
+none. [`Err.schema(AbiError.AbiError)`](/reference/err/schema/) is its Schema. Declared in the
+failure of a query or of a command, it is written as its tag and its message, and read back as
+an `AbiError.AbiError`.
 
 | The error | Written as |
 | --- | --- |

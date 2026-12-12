@@ -41,8 +41,8 @@ export const handler = <M extends Mockable>(
 ): Handler => {
   const variants = ("variants" in method ? method.variants : [method as Method.Any]).map(
     (variant) => ({
-      decode: Schema.decodeUnknownResult(variant.params as Schema.Codec<unknown>),
-      encode: Schema.encodeEffect(variant.result as Schema.Codec<unknown>),
+      decode: Schema.decodeUnknownResult(variant.params as Schema.Codec<unknown, unknown>),
+      encode: Schema.encodeEffect(variant.result as Schema.Codec<unknown, unknown>),
     }),
   );
   // The variant called is the first whose params read the request's. When

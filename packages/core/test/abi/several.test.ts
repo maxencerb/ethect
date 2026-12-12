@@ -83,7 +83,7 @@ describe("several values", () => {
     Effect.gen(function* () {
       class Position extends Abi.Class<Position>("Position")({ shares: Abi.uint256 }) {}
       const Usdc = Schema.BigInt.pipe(Schema.brand("Usdc"));
-      const UsdcAmount = Abi.uint256.pipe(Schema.decodeTo(Usdc));
+      const UsdcAmount = Abi.uint256.pipe(Abi.schema, Schema.decodeTo(Usdc), Abi.fromSchema);
       const types = [Position, UsdcAmount, Abi.struct({ note: Abi.string })] as const;
       const values = [new Position({ shares: 5n }), Usdc.make(7n), { note: "one" }] as const;
       const data = yield* Abi.encode(types, values);
@@ -134,7 +134,12 @@ describe("several values", () => {
         "Cannot decode (uint256,bool): The word at byte 32 is not bool",
       );
       const noType = [Abi.bool, Schema.String] as never;
-      const refused = yield* Effect.flip(Abi.decode(noType, words("1") as Hex.Hex));
+      const refused = yield* Effect.flip(
+        Abi.decode(noType, words("1") as Hex.Hex) as Effect.Effect<
+          never,
+          { readonly message: string }
+        >,
+      );
       assert.strictEqual(
         refused.message,
         "Not a Solidity type: a type is built from the types of Abi",

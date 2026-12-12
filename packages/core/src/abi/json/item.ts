@@ -11,7 +11,7 @@ import { define } from "../../contract/internal/define.ts";
 import { nothing, one, type Outputs, several } from "../../contract/internal/function.ts";
 import { written } from "../../contract/internal/text.ts";
 import { AbiError } from "../../errors/AbiError.ts";
-import { refused } from "../codec/layout.ts";
+import { refused } from "../types/make.ts";
 import type { Type } from "../Type.ts";
 import type { Fields } from "../types/struct.ts";
 import { byName, nameOf, topicOf, typeOf } from "./type.ts";
@@ -69,7 +69,7 @@ const outputsOf = (outputs: ReadonlyArray<unknown>): Outputs => {
  */
 const fieldsOf = (
   inputs: ReadonlyArray<unknown>,
-  typeOf: (input: unknown) => Type<any>,
+  typeOf: (input: unknown) => Type<any, any>,
 ): Fields => {
   const names = inputs.map((input, index) => nameOf(input) ?? `arg${index}`);
   const twice = names.find((name, index) => names.indexOf(name) !== index);

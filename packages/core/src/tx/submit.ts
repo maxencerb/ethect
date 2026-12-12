@@ -25,7 +25,8 @@ import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 
-const isStep = (input: Input | Step): input is Step => "_tag" in input && input._tag === "Calls";
+const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
+  "_tag" in input && input._tag === "Calls";
 
 const notAsOne = () =>
   new TxUnsupported({
@@ -70,7 +71,10 @@ const offered = (
 
 /** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
 export const submit: <
-  const I extends Step<any> | Call.Call<any, any> | ReadonlyArray<Call.Call<any, any>>,
+  const I extends
+    | Step<any, any>
+    | Call.Call<any, any, any>
+    | ReadonlyArray<Call.Call<any, any, any>>,
 >(
   step: I,
   options?: SubmitOptions,
@@ -81,19 +85,27 @@ export const submit: <
   | TxPartial
   // the errors a step holds, or those the calls declare
   | TxReverted<
-      I extends Step<infer E>
+      I extends Step<infer E, any>
         ? E
         : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any> }
+          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
             ? E
             : never
           : never
     >
+  // what a type of your own in the calls fails with
+  | (I extends Step<any, infer F>
+      ? F
+      : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+          ? F
+          : never
+        : never)
   | AbiError
   | SignerError
   | Transport.Error,
   Sender | Transport.Transport
-> = (input: Input | Step, options: SubmitOptions = {}) =>
+> = (input: Input | Step<unknown, unknown>, options: SubmitOptions = {}) =>
   Effect.gen(function* () {
     const step = isStep(input) ? input : yield* together(input, options.from);
     const { calls, atomic, from, chainId } = step;

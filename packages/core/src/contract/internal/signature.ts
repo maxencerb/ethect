@@ -5,7 +5,7 @@ import * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 
 /** `transfer(address,uint256)`: a name, and the types it takes. */
-export const signatureOf = (name: string, types: ReadonlyArray<Type<any>>): string =>
+export const signatureOf = (name: string, types: ReadonlyArray<Type<any, any>>): string =>
   `${name}${listOf(types)}`;
 
 /** The hash of a signature: the first topic of an event. */

@@ -1,19 +1,16 @@
 /** `bool` and `string`: the elementary types whose plain value is neither hex nor an integer. */
-import { Schema } from "effect";
-import { direct, REFUSED, SAME } from "../codec/direct.ts";
-import { laidOut, word } from "../codec/layout.ts";
-import { type Reference, reference, type Type } from "../Type.ts";
+import { word } from "../codec/layout.ts";
+import { type Reference, Refusal, reference, type Type } from "../Type.ts";
+import { elementary } from "./make.ts";
 
 /** `bool`. */
-export const bool: Type<boolean> = direct(laidOut(Schema.Boolean, word("bool", "bool")), {
-  toPlain: (value) => (typeof value === "boolean" ? value : REFUSED),
-  fromPlain: SAME,
-});
+export const bool: Type<boolean> = elementary(word("bool", "bool"), (value) =>
+  typeof value === "boolean" ? value : new Refusal("Expected boolean"),
+);
 
 /** `string`: a text, written in UTF-8. */
 export const string: Reference<string> = reference(
-  direct(
-    laidOut(Schema.String, { kind: "string", signature: "string", dynamic: true, headSize: 32 }),
-    { toPlain: (value) => (typeof value === "string" ? value : REFUSED), fromPlain: SAME },
+  elementary({ kind: "string", signature: "string", dynamic: true, headSize: 32 }, (value) =>
+    typeof value === "string" ? value : new Refusal("Expected string"),
   ),
 );

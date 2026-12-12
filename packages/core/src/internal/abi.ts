@@ -21,17 +21,29 @@ export type Solidity<F> = {
  * can name.
  */
 export type TypeOf<F> = {
-  readonly [K in keyof F]: F[K] extends Type<infer T> ? T : never;
+  readonly [K in keyof F]: F[K] extends Type<infer T, any> ? T : never;
 } & {};
 
 /** What a tuple of these types is in TypeScript. */
 export type Values<Items> = {
-  readonly [I in keyof Items]: Items[I] extends Type<infer T> ? T : never;
+  readonly [I in keyof Items]: Items[I] extends Type<infer T, any> ? T : never;
 };
 
-/** The fields stored in topics, with what a filter takes for each. Shown as the object it is, as a struct is. */
+/**
+ * What values of these types fail with beside an `AbiError`: the errors of the types of your
+ * own among them (`Abi.mapOrFail`). Given the fields of a struct or the items of a tuple:
+ * `never` when none fails.
+ */
+export type ErrorOf<Types> =
+  Types extends ReadonlyArray<infer Item> ? ErrorOfType<Item> : ErrorOfType<Types[keyof Types]>;
+
+/** What one type fails with, for each of a union of types. */
+type ErrorOfType<T> = T extends Type<any, infer E> ? E : never;
+
+/**
+ * The fields stored in topics, by name: their types, which a filter encodes the values it is
+ * given with. Shown as the object it is, as a struct is.
+ */
 export type IndexedOf<F> = {
-  readonly [K in keyof F as F[K] extends Indexed<any> ? K : never]: F[K] extends Type<infer T>
-    ? T
-    : never;
+  readonly [K in keyof F as F[K] extends Indexed<any, any> ? K : never]: F[K];
 } & {};

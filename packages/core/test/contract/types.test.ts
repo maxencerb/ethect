@@ -638,7 +638,7 @@ describe("the types of Err", () => {
     expectTypeOf(Err.decode([], data)).toEqualTypeOf<Revert.Revert>();
   });
 
-  it("the errors of calls are those their functions declare, each a class and its Schema", () => {
+  it("the errors of calls are those their functions declare, each a class, and Err.schema their Schemas", () => {
     const calls = [
       { to: VAULT, data: deposit(1n, user) },
       { to: VAULT, data: ownerOf(1n) },
@@ -648,7 +648,9 @@ describe("the types of Err", () => {
     expectTypeOf(errors).toEqualTypeOf<
       ReadonlyArray<Err.Declared<ExceededMaxDeposit | NonexistentToken>>
     >();
-    expectTypeOf(Schema.Union(errors).Type).toEqualTypeOf<ExceededMaxDeposit | NonexistentToken>();
+    expectTypeOf(Schema.Union(errors.map(Err.schema)).Type).toEqualTypeOf<
+      ExceededMaxDeposit | NonexistentToken
+    >();
     expectTypeOf(Err.decode(errors, data)).toEqualTypeOf<
       ExceededMaxDeposit | NonexistentToken | Revert.Revert
     >();
@@ -713,8 +715,8 @@ describe("the types of Ev", () => {
 
   it("the indexed fields of an event are those marked, with what a filter takes for each", () => {
     expectTypeOf<typeof Transfer.indexed>().toEqualTypeOf<{
-      readonly from: Address.Address;
-      readonly to: Address.Address;
+      readonly from: Abi.Indexed<Address.Address>;
+      readonly to: Abi.Indexed<Address.Address>;
     }>();
     expectTypeOf<keyof typeof NftTransfer.indexed>().toEqualTypeOf<"from" | "to" | "tokenId">();
     class Ping extends Ev.make("Ping", { at: Abi.uint48 }) {}
@@ -727,7 +729,10 @@ describe("the types of Ev", () => {
       name: Abi.indexed(Abi.string),
       path: Abi.indexed(Abi.array(Abi.uint8)),
       // a type of one's own built on a string says it with the word
-      alias: Abi.indexed(Abi.string.pipe(Schema.brand("Alias")), "hash"),
+      alias: Abi.indexed(
+        Abi.string.pipe(Abi.schema, Schema.brand("Alias"), Abi.fromSchema),
+        "hash",
+      ),
       label: Abi.string,
     }) {}
     expectTypeOf(Ev.decode(Named, logs)).toEqualTypeOf<ReadonlyArray<Named>>();
@@ -738,10 +743,10 @@ describe("the types of Ev", () => {
     expectTypeOf<Named["label"]>().toEqualTypeOf<string>();
     // a filter takes what the topic holds: the hash
     expectTypeOf<typeof Named.indexed>().toEqualTypeOf<{
-      readonly id: bigint;
-      readonly name: Hex.Hex;
-      readonly path: Hex.Hex;
-      readonly alias: Hex.Hex;
+      readonly id: Abi.Indexed<bigint>;
+      readonly name: Abi.Indexed<Hex.Hex>;
+      readonly path: Abi.Indexed<Hex.Hex>;
+      readonly alias: Abi.Indexed<Hex.Hex>;
     }>();
   });
 

@@ -144,10 +144,12 @@ const settled = (token: Address.Address, user: Address.Address) =>
 | an array | `ReadonlyArray<A>` |
 
 Raw bytes give a `Hex.Hex`: the bytes that came back. It fails with the errors every call
-declares, and with [`Call.Error`](/reference/call/#what-a-read-fails-with).
+declares, with what their [types of your own](/reference/abi/#abimaporfail) fail with, and with
+[`Call.Error`](/reference/call/#what-a-read-fails-with).
 
 With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each value is a
-`Result<A, E | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
+`Result<A, E | F | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
+`F` is what the types of your own of its function fail with.
 
 ## Parameters
 

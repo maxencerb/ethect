@@ -50,10 +50,11 @@ const reserves = (data: Hex.Hex) => Fn.decode(getReserves, data);
 
 ## Returns
 
-`Effect<A, AbiError>`
+`Effect<A, AbiError | F>`
 
 What the function returns, as its definition types it: the value of `output`, an object of
-`outputs`, or `void`. It needs no service: no node is asked.
+`outputs`, or `void`. It needs no service: no node is asked. `F` is what the
+[types of your own](/reference/abi/#abimaporfail) of its outputs fail with, `never` when it has none.
 
 ## Parameters
 
@@ -91,3 +92,4 @@ The bytes a node returned for a call of the function.
 | [`AbiError`](/reference/errors/abi-error/) | the data is `0x` and the function returns a value |
 | `AbiError` | the data is not the ABI encoding of what the function returns |
 | `AbiError` | an output of the function is not a Solidity type, or is named by a number |
+| `F` | a [type of your own](/reference/abi/#abimaporfail) refuses what was decoded, with its error |

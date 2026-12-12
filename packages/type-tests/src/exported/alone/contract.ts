@@ -6,6 +6,7 @@
 import * as Abi from "@ethect/core/Abi";
 import * as Call from "@ethect/core/Call";
 import * as Contract from "@ethect/core/Contract";
+import * as Err from "@ethect/core/Err";
 import * as Fn from "@ethect/core/Fn";
 import * as Revert from "@ethect/core/Revert";
 import { Effect, Schema } from "effect";
@@ -33,6 +34,10 @@ export const Pausable = Contract.extend(Token, Paused);
 export const pausable = <const C extends Contract.Any>(contract: C) =>
   Contract.extend(contract, Paused);
 // a revert that is none of the contract's errors, as a Schema of one's own
-export const Reverts = Schema.Union([Revert.Reason, Revert.Panic, Revert.Unknown]);
+export const Reverts = Schema.Union([
+  Err.schema(Revert.Reason),
+  Err.schema(Revert.Panic),
+  Err.schema(Revert.Unknown),
+]);
 export const orReverted = <const S extends Schema.Top>(schema: S) =>
-  Schema.Union([schema, Revert.Reason, Revert.Panic, Revert.Unknown]);
+  Schema.Union([schema, Err.schema(Revert.Reason), Err.schema(Revert.Panic)]);

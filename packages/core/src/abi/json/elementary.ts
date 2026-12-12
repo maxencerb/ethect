@@ -21,8 +21,10 @@ const types = {
 };
 
 /** What a value of each elementary type is in TypeScript. */
-export type Elementary = { readonly [Name in keyof typeof types]: (typeof types)[Name]["Type"] };
+export type Elementary = {
+  readonly [Name in keyof typeof types]: (typeof types)[Name] extends Type<infer T> ? T : never;
+};
 
 /** The elementary type of that name. None for a name that is not one: an array, a tuple, a struct. */
-export const elementary = (name: string): Type<any> | undefined =>
+export const elementary = (name: string): Type<any, any> | undefined =>
   Object.hasOwn(types, name) ? types[name as keyof typeof types] : undefined;

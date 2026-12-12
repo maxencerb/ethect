@@ -55,10 +55,10 @@ const message = (receiver: Address.Address) =>
 
 ## Returns
 
-`Effect<Hex.Hex, AbiError>`
+`Effect<Hex.Hex, AbiError | F>`
 
 The calldata, as lowercase [hex](/reference/primitives/hex/). It needs no service: no node is
-asked.
+asked. `F` is what the [types of your own](/reference/abi/#abimaporfail) of its inputs fail with, `never` when it has none.
 
 ## Parameters
 
@@ -97,3 +97,4 @@ const wrong = () => Fn.encode(deposit({ value: 1n }));
 | [`AbiError`](/reference/errors/abi-error/) | an argument is not a value its type takes |
 | `AbiError` | the number of arguments is not the number of inputs |
 | `AbiError` | an input of the function is not a Solidity type |
+| `F` | a [type of your own](/reference/abi/#abimaporfail) refuses an argument, with its error |

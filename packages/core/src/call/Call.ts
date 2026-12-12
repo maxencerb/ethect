@@ -7,9 +7,11 @@
 import { type Context, type Duration, Effect, type Result, Schema } from "effect";
 import type * as Fn from "../contract/Fn.ts";
 import * as Internal from "../contract/internal/call.ts";
+import * as Known from "../contract/internal/known.ts";
 import { written } from "../contract/internal/text.ts";
 import * as Revert from "../contract/Revert.ts";
-import { AbiError } from "../errors/AbiError.ts";
+import { effectOf } from "../abi/codec/parameters.ts";
+import type { AbiError } from "../errors/AbiError.ts";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -29,11 +31,12 @@ export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp 
 
 /**
  * A call that reads: the data of a function that only reads (`view` or `pure`), at an
- * address. `A` is what it gives, `E` the errors it reverts with.
+ * address. `A` is what it gives, `E` the errors it reverts with, `F` what its types of your
+ * own fail with (`Abi.mapOrFail`).
  */
-export interface Read<out A = unknown, out E = never> {
+export interface Read<out A = unknown, out E = never, out F = never> {
   readonly to: Address.Address;
-  readonly data: Fn.Data<A, E, "view" | "pure">;
+  readonly data: Fn.Data<A, E, "view" | "pure", F>;
   /** A read sends no ether. */
   readonly value?: undefined;
 }
@@ -47,7 +50,8 @@ export interface Raw {
 /**
  * A call to send or simulate: a function's data at an address, raw bytes, or ether alone.
  * `value` is there only where the function is payable, or beside raw bytes. Without `to`, a
- * deployment. `A` is what its function returns, `E` the errors it reverts with.
+ * deployment. `A` is what its function returns, `E` the errors it reverts with, `F` what its
+ * types of your own fail with (`Abi.mapOrFail`).
  *
  * ```text
  * { to, data: Weth.deposit(), value }      a payable function: value allowed
@@ -61,16 +65,16 @@ export interface Raw {
  * goes without a value, as that of a name several functions share when one of them is not
  * payable.
  */
-export type Call<A = unknown, E = never> =
+export type Call<A = unknown, E = never, F = never> =
   | {
       readonly to: Address.Address;
-      readonly data: Fn.Data<A, E, "payable">;
+      readonly data: Fn.Data<A, E, "payable", F>;
       /** Wei sent with the call. */
       readonly value?: bigint | undefined;
     }
   | {
       readonly to: Address.Address;
-      readonly data: Fn.Data<A, E>;
+      readonly data: Fn.Data<A, E, Fn.Mutability, F>;
       readonly value?: undefined;
     }
   | {
@@ -87,10 +91,10 @@ export type Error = Revert.Revert | AbiError | Transport.Error;
  * each written as its tag and its fields, and read back as its class.
  */
 export const Error = Schema.Union([
-  Revert.Reason,
-  Revert.Panic,
-  Revert.Unknown,
-  AbiError,
+  Known.revertReason(),
+  Known.revertPanic(),
+  Known.revertUnknown(),
+  Known.abiError(),
   RpcError,
   TransportError,
 ]);
@@ -179,16 +183,19 @@ export const Reader: Context.Reference<Reader> = reader;
  * function, the arguments and the value, as text. Nothing is encoded, so it
  * cannot fail.
  */
-export const key = (call: Call<any, any>): string =>
+export const key = (call: Call<any, any, any>): string =>
   written(
     typeof call.data === "object"
       ? [call.to, call.data.fn.signature, call.data.args, call.value ?? 0n]
       : [call.to, call.data ?? "0x", [], call.value ?? 0n],
   );
 
-/** The call as a transaction carries it. The only place a call is encoded. */
-export const encode = (call: Call<any, any>): Effect.Effect<Encoded, AbiError> =>
-  Effect.fromResult(Internal.encode(call));
+/**
+ * The call as a transaction carries it. The only place a call is encoded. An argument a type
+ * of your own refuses fails with its error, beside `AbiError`.
+ */
+export const encode = <F = never>(call: Call<any, any, F>): Effect.Effect<Encoded, AbiError | F> =>
+  effectOf(() => Internal.encode(call)) as Effect.Effect<Encoded, AbiError | F>;
 
 /** Every read inside `effect` is made at `block`. */
 export const withBlock =

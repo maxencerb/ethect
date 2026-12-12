@@ -45,8 +45,9 @@ the errors you give it.
 
 ## As a Schema
 
-Each class is its own Schema. Declared in the failure of a query or of a command, a revert is
-written as its tag and its fields, and read back as an instance of its class.
+A class is no Schema: [`Err.schema(C)`](/reference/err/schema/) gives its Schema, as it does
+for a custom error. Declared in the failure of a query or of a command, a revert is written as
+its tag and its fields, and read back as an instance of its class.
 
 | The error | Written as |
 | --- | --- |

@@ -108,8 +108,9 @@ layer. These four belong to the base. The main APIs have their own, such as `TxR
 | [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
 | [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
-`AbiError.AbiError` is its own Schema: it can be declared in the failure of a query or of a
-command, and crosses a wire as its tag and its message. `Address.InvalidAddressError` and
+`AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
+can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
+message. `Address.InvalidAddressError` and
 `Hex.InvalidHexError` are not: they are what parsing a person's input fails with, and a program
 that only parses ships nothing of Schema. `AnvilError` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
