@@ -34,13 +34,13 @@ Measured 2026-12-11 on `df357bf`, same machine and versions, Node 26.15. One-min
 
 The 7702 row is the bench's copy of the package's union, decoded by Schema; a method decodes through #68's decoder, which is faster. The signer row now times the built `Signer.privateKey`; the baseline timed a copy of the old path. #68 adds 4.5 kB to every program that calls a method, `abi` too, since a `Fn` carries the read path (B4). #65 and #67 add 1.7 and 1.0 kB to `abi`. Every module now has a path, so the `ethect-subpaths` programs import `Eth` from `@ethect/core/rpc/Eth` and `Erc20` from `@ethect/core/Erc20`: getBalance by path is 172.5 kB with esbuild.
 
-Since then, two API changes landed. #70: a program that only signs builds its signer with `Signing` and ships nothing that sends: `sign` 198.2 → 145.5 kB (viem 73.0). #72: a function gives data and the address is the call's, so a program ships the reader only if it reads: `abi` 156.2 → 100.8 kB, `transfer` 302.7 → 280.6 kB (viem 315.6), reads 3 to 4 kB less (rolldown, measured on #72's head).
+Since then, two API changes landed. #70: a program that only signs builds its signer with `Signing` and ships nothing that sends: `sign` 198.2 → 145.5 kB (viem 73.0). #72: a function gives data and the address is the call's, so a program ships the reader only if it reads: `abi` 156.2 → 100.8 kB, `transfer` 302.7 → 280.6 kB (viem 315.6), reads 3 to 4 kB less (rolldown, measured on #72's head). Then one change of speed, #73: with no window, the reader collects the reads issued together in a microtask, not a turn of the scheduler. One read through the default reader 23.4 → 5.64 µs (viem 1.12 µs), 1.21x a read with `Call.batching(false)` (4.65 µs); 100 reads issued separately 532 → 469 µs (load 3.7).
 
 Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]` decode (2.5x), RLP (1.15–1.4x), `hashTypedData` (1.6x), `Hex.concat` (1.4x). A cold checksum went from 1.7x to 2.7x faster.
 
 ### Gaps that remain, largest first
 
-1. **One read through the default reader**: 20x viem (23.4 µs). The window of 0 still waits one turn of the scheduler, `setImmediate` in Node. A read with `Call.batching(false)` is 3.9x.
+1. **One read through the default reader**: 5.0x viem (5.64 µs, 23.4 µs before #73), 1.21x a read with `Call.batching(false)` (4.65 µs, 4.2x viem). The window of 0 collects the reads issued together in a microtask: the turn of the scheduler it waited before (`setImmediate` in Node) was 15 µs of the 19 over the unbatched read, `RequestResolver` 1.9 µs, and the group of one 1.2 µs. What is left over the unbatched read is the collector (0.65 µs) and the group of one (0.55 µs); the rest is gap 3.
 2. **Receipts and logs**: 15x and 14x viem; one receipt 17x, one EIP-7702 tx 19x. Every field is validated, and viem validates none. The hand-written decoder (0.65 / 2.84 ms) was declined. Next step left open by #68: plain leaves for the five primitives (15–40% measured).
 3. **`Eth.call` and per-call overhead**: `Eth.call` 12x, getBalance over a provider 6.4x. A bare sync service is 1.47 µs, of which the span is 0.84 µs: the floor (C).
 4. **Definitions, one-time**: `Contract.make` 6.7x, `Abi.parse` 5.5x, `Fn.parse` 4.0x. Selectors and topics stay hashed at definition (#65 says why).
@@ -121,7 +121,7 @@ Each was measured as a variant unless marked "est.".
 
 ## Decisions, class B (behaviour or API)
 
-1. **The reader's default 5 ms window** (`call/batching/reader.ts:32`). Every single read waits 5 ms (6.34 ms against 1.16 µs). A window of 0 still merged 100 reads issued together into one `eth_call`. Latency, not CPU, and the most visible number here. **Done in #64**: one read takes 23.4 µs.
+1. **The reader's default 5 ms window** (`call/batching/reader.ts:32`). Every single read waits 5 ms (6.34 ms against 1.16 µs). A window of 0 still merged 100 reads issued together into one `eth_call`. Latency, not CPU, and the most visible number here. **Done in #64**: one read takes 23.4 µs, and 5.64 µs since #73, which collects in a microtask.
 2. **A hand-written validating decoder** for blocks, transactions, receipts and logs that falls back to Schema on the first refusal, so errors stay the Schema's: block 0.455 ms (1.8x viem), logs 3.3x faster than today. It is a second definition of each shape, kept equal to the Schema by a test. The API does not change; maintenance does. **Declined**: one definition is kept. #68 decodes off the Schema instead, 1.3–1.7x faster; the hand-written decoder is still about 2x faster than that.
 3. **HttpClient span and `traceparent` header** on every request (`http.ts`, already off for a `Redacted` URL): −2.5 µs, but changes tracing. **Kept**: tracing stays.
 4. **A `Fn` definition carries the whole read path** (`contract/internal/define.ts:7,23-31` → `view.ts:30` → batching reader): ABI-only programs ship 51 kB they do not use. Today `Abi.encode`/`Abi.decode` avoids it. **Taken**, not on `main` yet.

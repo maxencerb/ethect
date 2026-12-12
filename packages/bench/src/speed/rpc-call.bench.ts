@@ -137,7 +137,7 @@ await run(
   { same: text },
 );
 
-// The default reader waits one turn of the scheduler for more reads (window 0). With a window of
+// The default reader (window 0) waits a microtask for the reads issued with it. With a window of
 // 5 ms, the old default, a read alone waits those 5 ms too.
 await run(
   "latency: one balanceOf read with each reader",
