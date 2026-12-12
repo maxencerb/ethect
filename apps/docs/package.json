@@ -6,7 +6,7 @@
     "build": "astro build",
     "check:coverage": "node scripts/check-coverage.ts",
     "check:snippets": "node scripts/check-snippets.ts",
-    "deploy": "astro build && wrangler deploy",
+    "deploy": "astro build && cf deploy dist",
     "dev": "astro dev",
     "preview": "astro preview",
     "typecheck": "astro check"
@@ -26,11 +26,11 @@
     "@ethect/core": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:docs",
+    "cf": "catalog:docs",
     "effect": "catalog:",
     "react": "catalog:docs",
     "typescript": "catalog:docs",
     "typescript-7": "catalog:docs",
-    "viem": "catalog:",
-    "wrangler": "catalog:docs"
+    "viem": "catalog:"
   }
 }
