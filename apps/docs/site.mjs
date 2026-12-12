@@ -3,8 +3,8 @@
 // the hero, the header and the llms outputs all import from here.
 
 /**
- * Where the site is served. Its hostname is also the one in the `routes` entry of
- * `wrangler.jsonc`.
+ * Where the site is served. Its hostname is also the one in the `domains` entry of
+ * `cloudflare.config.ts`.
  */
 export const SITE_URL = "https://ethect.dev";
 

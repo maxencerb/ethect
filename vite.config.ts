@@ -10,7 +10,7 @@ export default defineConfig({
       // snippet gate, and the prose is wrapped by hand.
       "apps/docs/src/content/**",
       "**/.astro/**",
-      "**/.wrangler/**",
+      "**/.cloudflare/**",
       "**/.snippets/**",
       // Written by `packages/core/scripts/bytecode.ts`, and compared with what it writes.
       "packages/core/src/internal/bytecode/**",
