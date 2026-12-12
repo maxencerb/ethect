@@ -40,11 +40,11 @@ Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]
 
 ### Gaps that remain, largest first
 
-1. **One read through the default reader**: 5.0x viem (5.64 µs, 23.4 µs before #73), 1.21x a read with `Call.batching(false)` (4.65 µs, 4.2x viem). The window of 0 collects the reads issued together in a microtask: the turn of the scheduler it waited before (`setImmediate` in Node) was 15 µs of the 19 over the unbatched read, `RequestResolver` 1.9 µs, and the group of one 1.2 µs. What is left over the unbatched read is the collector (0.65 µs) and the group of one (0.55 µs); the rest is gap 3.
-2. **Receipts and logs**: 15x and 14x viem; one receipt 17x, one EIP-7702 tx 19x. Every field is validated, and viem validates none. The hand-written decoder (0.65 / 2.84 ms) was declined. Next step left open by #68: plain leaves for the five primitives (15–40% measured).
-3. **`Eth.call` and per-call overhead**: `Eth.call` 12x, getBalance over a provider 6.4x. A bare sync service is 1.47 µs, of which the span is 0.84 µs: the floor (C).
-4. **Definitions, one-time**: `Contract.make` 6.7x, `Abi.parse` 5.5x, `Fn.parse` 4.0x. Selectors and topics stay hashed at definition (#65 says why).
-5. **`Tx.wait` of a mined transaction**: 6.1x (20.8 µs against 3.4 µs).
+1. **Receipts and logs**: 15x and 14x viem; one receipt 17x, one EIP-7702 tx 19x. Every field is validated, and viem validates none. The hand-written decoder (0.65 / 2.84 ms) was declined. Next step left open by #68: plain leaves for the five primitives (15–40% measured).
+2. **`Eth.call` and per-call overhead**: `Eth.call` 12x, getBalance over a provider 6.4x. A bare sync service is 1.47 µs, of which the span is 0.84 µs: the floor (C).
+3. **Definitions, one-time**: `Contract.make` 6.7x, `Abi.parse` 5.5x, `Fn.parse` 4.0x. Selectors and topics stay hashed at definition (#65 says why).
+4. **`Tx.wait` of a mined transaction**: 6.1x (20.8 µs against 3.4 µs).
+5. **One read through the default reader**: 5.0x viem (5.64 µs, 23.4 µs before #73), 1.21x a read with `Call.batching(false)` (4.65 µs, 4.2x viem). The window of 0 collects the reads issued together in a microtask: the turn of the scheduler it waited before (`setImmediate` in Node) was 15 µs of the 19 over the unbatched read, `RequestResolver` 1.9 µs, and the group of one 1.2 µs. What is left over the unbatched read is the collector (0.65 µs) and the group of one (0.55 µs); the rest is gap 2.
 6. **HTTP**: 3.5x. Effect's HttpClient costs 6.8 µs over `fetch`, 4.9 µs without its tracer; the span and `traceparent` stay (B3).
 7. **Blocks**: 3.3x (0.84 against 0.25 ms).
 8. **Reverts**: `Err.decode` of `Error(string)` 2.4x; a custom error is faster than viem's and 1.8x ox's. Most of it is the stack of `Schema.TaggedError` (B8).
