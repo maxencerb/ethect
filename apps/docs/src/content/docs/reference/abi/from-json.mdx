@@ -214,6 +214,17 @@ A [contract](/reference/contract/): one record of the definitions, as
 An ABI that is not `as const` gives `Readonly<Record<string, …>>`: any key, holding any
 [`Contract.Definition`](/reference/contract/#types).
 
+The type of that record is `Abi.FromJson<Json>`, with `Json` the type of the ABI. A function
+of your own that takes an ABI and gives its contract returns it, and a library that publishes
+its declarations names it there:
+
+```ts
+import { Abi } from "@ethect/core";
+
+export const load = <const Json extends ReadonlyArray<unknown>>(abi: Json): Abi.FromJson<Json> =>
+  Abi.fromJson(abi);
+```
+
 ## Parameters
 
 ### abi

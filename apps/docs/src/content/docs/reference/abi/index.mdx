@@ -47,6 +47,7 @@ const program = Effect.gen(function* () {
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | [`Abi.parse(signatures)`](/reference/abi/parse/) | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
+| [`Abi.FromJson<Json>`](/reference/abi/from-json/#returns) | type | The contract `Abi.fromJson` gives for a JSON ABI of type `Json`. |
 | [`Abi.Type<T>`](#a-type-is-a-schema) | type | A Solidity type whose values are a `T` in TypeScript. |
 | [`Abi.Reference<T>`](#reference-types) | type | A type that says it is a reference type: a `string`, `bytes`, an array, a tuple or a struct. |
 | [`Abi.Indexed<T>`](/reference/abi/indexed/#returns) | type | A type marked with `Abi.indexed`. |
