@@ -69,7 +69,7 @@ import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Tx.send(Erc20.at(usdc).transfer(to, 1_000_000n));
-// Effect<Receipt, Tx.Failure<never>, Signer | Transport>
+// Effect<Receipt, Tx.Failure<never>, Sender | Transport>
 ```
 
 ### Several calls
@@ -186,9 +186,9 @@ const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
 
 ## Returns
 
-`Effect<Receipt, Tx.Failure<E>, Signer | Transport>` for one call.
+`Effect<Receipt, Tx.Failure<E>, Sender | Transport>` for one call.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Failure<E>, Signer | Transport>` for a list of calls.
+`Effect<ReadonlyArray<Receipt>, Tx.Failure<E>, Sender | Transport>` for a list of calls.
 
 A [`Receipt`](/rpc/types/receipt/) is always a success: a transaction that reverted is a
 failure. `E` is the errors the calls declare. A list of no call gives no receipt, and asks

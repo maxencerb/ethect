@@ -1,7 +1,8 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Effect, Layer, type Scope } from "effect";
 import { Eip1193, Signer, Transport } from "../../../src/index.ts";
-import { make, type Options } from "../../../src/signer/wallet/make.ts";
+import type { Both } from "../../../src/signer/service.ts";
+import { make, type Options, signer } from "../../../src/signer/wallet/make.ts";
 import { MockProvider } from "../../../src/testing.ts";
 
 const provider = MockProvider.make([]);
@@ -9,7 +10,9 @@ const provider = MockProvider.make([]);
 // The assertions are checked by `vp check`: nothing built here is ever run.
 describe("types of the wallet signer", () => {
   it("is a signer that needs nothing and cannot fail to be built", () => {
-    expectTypeOf(Signer.wallet(provider)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signer.wallet(provider)).toEqualTypeOf<
+      Layer.Layer<Signer.Signer | Signer.Sender>
+    >();
     expectTypeOf(Signer.wallet).toBeCallableWith(provider, { onWrongChain: "switch" });
     expectTypeOf(Signer.wallet).toBeCallableWith(provider, { onWrongChain: "fail" });
     expectTypeOf(Signer.wallet).toBeCallableWith(provider, {});
@@ -24,14 +27,17 @@ describe("types of the wallet signer", () => {
   it("goes beside the transport of the application, and replaces none", () => {
     const Dapp = Layer.merge(Eip1193.layer(provider), Signer.wallet(provider));
     expectTypeOf(Dapp).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Transport.Subscriptions | Signer.Signer>
+      Layer.Layer<Transport.Transport | Transport.Subscriptions | Signer.Signer | Signer.Sender>
     >();
     // alone it provides no transport: a program that reads still needs its node
-    expectTypeOf<Layer.Success<ReturnType<typeof Signer.wallet>>>().toEqualTypeOf<Signer.Signer>();
+    expectTypeOf<Layer.Success<ReturnType<typeof Signer.wallet>>>().toEqualTypeOf<
+      Signer.Signer | Signer.Sender
+    >();
   });
 
   it("builds its service from a provider, in a scope", () => {
-    expectTypeOf(make(provider)).toEqualTypeOf<
+    expectTypeOf(make(provider)).toEqualTypeOf<Effect.Effect<Both, never, Scope.Scope>>();
+    expectTypeOf(signer(provider)).toEqualTypeOf<
       Effect.Effect<Signer.Signer["Service"], never, Scope.Scope>
     >();
     expectTypeOf(make).toBeCallableWith(provider, { onWrongChain: "fail" });

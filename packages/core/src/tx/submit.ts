@@ -3,9 +3,9 @@
  *
  * ```text
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
- * capabilities asked as optional   Signer.capabilities: one the signer does not have is left out
+ * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Signer.submit({ calls, atomic, from, chainId, id, capabilities, transaction })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, transaction })
  *   a call would revert            → TxReverted, read with the errors of that call first, then
  *                                    with those of the other calls. Nothing was sent
  * ```
@@ -18,7 +18,7 @@ import type { Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
-import { type Capabilities, Signer } from "../signer/service.ts";
+import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { origin, plan } from "./plan.ts";
@@ -91,13 +91,13 @@ export const submit: <
   | AbiError
   | SignerError
   | Transport.Error,
-  Signer | Transport.Transport
+  Sender | Transport.Transport
 > = (input: Input | Step, options: SubmitOptions = {}) =>
   Effect.gen(function* () {
     const step = isStep(input) ? input : yield* together(input, options.from);
     const { calls, atomic, from, chainId } = step;
     if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
-    const signer = yield* Signer;
+    const signer = yield* Sender;
     const capabilities = yield* offered(options.capabilities, () =>
       signer.capabilities(from, chainId),
     );

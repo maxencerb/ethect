@@ -1,14 +1,17 @@
 ---
 title: Signers (Signer)
-description: A signer holds accounts and makes them sign. A local key, a wallet, or the wallet an app is connected to, each a Layer that provides the Signer service.
+description: A signer holds accounts and makes them sign. A local key, a wallet, or the wallet an app is connected to, each a Layer that provides the Signer and Sender services.
 ---
 
 import { Phase, Request, Requests } from '~/components/docs';
 
 A signer holds accounts and makes them sign: a local key, a wallet, or the wallet an app is
-connected to. Each one is a `Layer` that provides the `Signer` service, which
-[`Tx`](/reference/tx/) sends through. A program that only reads needs no signer, and one that
-sends does not compile without one.
+connected to. Each one is a `Layer` that provides two services: `Signer`, which signs messages
+and typed data, and `Sender`, which [`Tx`](/reference/tx/) sends through. A program that only
+reads needs neither, and one that sends does not compile without a `Sender`.
+
+A program that only signs can use [`Signing`](/reference/signing/) instead: the same
+constructors, giving `Signer` alone. It ships none of the code that sends.
 
 ```ts
 import { Signer } from "@ethect/core";
@@ -29,7 +32,8 @@ import { Signer } from "@ethect/core";
 | [`Signer.signTypedData(data, options?)`](/reference/signer/sign-typed-data/) | function | Signs EIP-712 typed data. |
 | [`Signer.signTransaction(call, options?)`](/reference/signer/sign-transaction/) | function | Signs a call as a transaction, and sends nothing. |
 | [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
-| [`Signer.Signer`](#the-service) | service | What every signer provides. |
+| [`Signer.Signer`](#the-services) | service | What signs messages and typed data. |
+| [`Signer.Sender`](#the-services) | service | What sends: [`Tx`](/reference/tx/) asks for it. |
 | [`Signer.Error`](#failures) | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
 | [`Signer.Rejected`](#failures) | error | The user refused what the wallet asked: to connect, to sign, to switch chain. Its `_tag` is `"SignerRejected"`. |
 | `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
@@ -40,20 +44,48 @@ import { Signer } from "@ethect/core";
 | [`Signer.Unsigned`](/reference/signer/make/#unsigned) | type | A transaction with every field decided, as an `Account` signs it. |
 | [`Signer.LocalOptions`](/reference/signer/nonces/#localoptions) | type | The options of a signer that signs here: `nonces`. |
 
-## The service
+## The services
 
-A signer of your own is a layer that provides `Signer.Signer`. Calls arrive encoded: a signer
+Every constructor of `Signer` provides both services, built from the same key or wallet. Each
+of [`Signing`](/reference/signing/) provides `Signer.Signer` alone. A signer of your own is a
+layer that provides `Signer.Signer`, `Signer.Sender`, or both. Calls arrive encoded: a signer
 never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none of its own.
 
-| Member | Does |
+| Service | Member | Does |
+| --- | --- | --- |
+| `Signer.Signer` | `accounts` | The accounts it holds. |
+| | `signMessage(account, message)` | Signs the bytes of a message. |
+| | `signTypedData(account, data)` | Signs typed data. |
+| `Signer.Sender` | `accounts` | The accounts it sends from. |
+| | `capabilities(account, chainId)` | What it can do for an account on a chain. |
+| | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. |
+| | `status(handle)` | Where a `Tx.Handle` it gave stands: a `Tx.Handle.Status`, with hashes and no receipts. |
+| | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
+
+Which functions need which:
+
+| Needs | Functions |
 | --- | --- |
-| `accounts` | The accounts it holds. |
-| `capabilities(account, chainId)` | What it can do for an account on a chain. |
-| `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. |
-| `status(handle)` | Where a `Tx.Handle` it gave stands: a `Tx.Handle.Status`, with hashes and no receipts. |
-| `signMessage(account, message)` | Signs the bytes of a message. |
-| `signTypedData(account, data)` | Signs typed data. |
-| `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
+| `Signer.Signer` | [`Signer.accounts`](/reference/signer/accounts/), [`Signer.address`](/reference/signer/accounts/#address), [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
+| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
+| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.receipt`](/reference/tx/receipt/), and every read |
+
+The two `accounts` are the same for every constructor here. A signer of your own may give
+different ones: an owner who signs messages, and a smart account that sends.
+
+```ts {8,11}
+import { Effect, Layer } from "effect";
+import { Signer } from "@ethect/core";
+
+declare const signs: Signer.Signer["Service"]; // signs messages as the owner
+declare const sends: Signer.Sender["Service"]; // sends from the smart account
+
+// Before: one `Layer.succeed(Signer.Signer)` with every member. Now: one layer per service.
+const Smart = Layer.merge(Layer.succeed(Signer.Signer)(signs), Layer.succeed(Signer.Sender)(sends));
+
+// `Signer.address` is the owner. A send is from the smart account.
+const owner = Signer.address.pipe(Effect.provide(Smart));
+```
 
 ## Failures
 

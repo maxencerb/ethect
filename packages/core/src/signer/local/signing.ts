@@ -7,7 +7,7 @@ import type * as Transport from "../../transport/service.ts";
 import type { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
-import { type Signed, Signer, type TypedData } from "../service.ts";
+import { Sender, type Signed, Signer, type TypedData } from "../service.ts";
 import { sender } from "./sender.ts";
 
 /** Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. */
@@ -37,9 +37,9 @@ export const signTransaction = (
 ): Effect.Effect<
   Signed,
   SignerRejected | TxUnsupported | AbiError | SignerError | Transport.Error,
-  Signer | Transport.Transport
+  Sender | Transport.Transport
 > =>
-  Signer.use((signer) =>
+  Sender.use((signer) =>
     Effect.gen(function* () {
       const from = yield* sender(signer, options.from);
       const encoded = yield* Call.encode(call);

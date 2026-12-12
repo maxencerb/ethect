@@ -17,7 +17,7 @@ import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import { SignerError } from "../errors.ts";
-import type { Signer } from "../service.ts";
+import type { Sender, Signer } from "../service.ts";
 import type { Chain } from "./chain.ts";
 import { refusal } from "./failures.ts";
 import type { Link } from "./link.ts";
@@ -25,11 +25,13 @@ import * as Request from "./request.ts";
 import * as Signed from "./signed.ts";
 import * as TypedData from "./typedData.ts";
 
-type Signing = Pick<Signer["Service"], "signMessage" | "signTypedData" | "signTransaction">;
-
 const unknown = (message: string) => new SignerError({ reason: "Unknown", message });
 
-export const make = (wallet: Link, chain: Chain): Signing => ({
+/** What a wallet signs without sending, for its `Signer`: a message and typed data. */
+export const messages = (
+  wallet: Link,
+  chain: Chain,
+): Pick<Signer["Service"], "signMessage" | "signTypedData"> => ({
   signMessage: (account, message) =>
     wallet(Wallet.personalSign(message, account)).pipe(
       Effect.mapError(refusal("sign the message")),
@@ -47,8 +49,12 @@ export const make = (wallet: Link, chain: Chain): Signing => ({
         return chainId === undefined ? sign : chain.on(chainId, sign);
       }),
     ),
+});
 
-  signTransaction: (account, call, fields) =>
+/** What a wallet signs without sending, for its `Sender`: a transaction. */
+export const transaction =
+  (wallet: Link, chain: Chain): Sender["Service"]["signTransaction"] =>
+  (account, call, fields) =>
     Effect.gen(function* () {
       // the chain of the caller's transport is the chain the transaction is for
       const chainId = yield* chainOfTransport;
@@ -79,5 +85,4 @@ export const make = (wallet: Link, chain: Chain): Signing => ({
         });
       }
       return { raw, hash: Hash.keccak256(bytes), nonce: signed.nonce, from: account, chainId };
-    }),
-});
+    });

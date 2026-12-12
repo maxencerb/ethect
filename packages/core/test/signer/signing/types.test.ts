@@ -1,0 +1,119 @@
+import { describe, expectTypeOf, it } from "@effect/vitest";
+import { Effect, Layer, Redacted } from "effect";
+import {
+  Address,
+  type Call,
+  type Connection,
+  type Hex,
+  Signer,
+  Signing,
+  type Transport,
+  Tx,
+} from "../../../src/index.ts";
+import type * as Receipt from "../../../src/rpc/shapes/chain/Receipt.ts";
+import { MockProvider } from "../../../src/testing.ts";
+
+// Values that are never read: the layers and the effects built from them are never run.
+const key = Redacted.make("never read");
+const never = () => Effect.die("never asked");
+const provider = MockProvider.make([]);
+const call = {} as Call.Call<unknown, never>;
+const Node = Layer.empty as unknown as Layer.Layer<Transport.Transport>;
+const account: Signing.Account = {
+  address: Address.zero,
+  signMessage: never,
+  signTypedData: never,
+};
+
+// The assertions are checked by `vp check`.
+describe("types of the signers that only sign", () => {
+  it("each provides Signer.Signer alone, and fails and needs as its Signer.* twin does", () => {
+    expectTypeOf(Signing.privateKey(key)).toEqualTypeOf<Layer.Layer<Signer.Signer, Signer.Error>>();
+    const kms = Signing.fromSign({
+      address: Address.zero,
+      sign: (digest) => Effect.succeed(digest),
+    });
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signing.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signing.wallet(provider)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(Signing.connected()).toEqualTypeOf<
+      Layer.Layer<Signer.Signer, never, Connection.Connection>
+    >();
+  });
+
+  it("takes what its Signer.* twin takes, less what sends", () => {
+    // @ts-expect-error a private key is never a plain string
+    void Signing.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+    // @ts-expect-error nonces are for what sends
+    void Signing.privateKey(key, { nonces: Signer.Nonces.serial });
+    expectTypeOf(Signing.wallet).toBeCallableWith(provider, { onWrongChain: "fail" });
+    // @ts-expect-error capabilities are asked by what sends
+    void Signing.wallet(provider, { capabilitiesRequestTimeout: "1 second" });
+    expectTypeOf(Signing.connected).toBeCallableWith({ onWrongChain: "switch" });
+    // an account of Signer.make signs messages too: it is an account of Signing.make
+    const full: Signer.Account = { ...account, signTransaction: never };
+    expectTypeOf(Signing.make).toBeCallableWith(full);
+    expectTypeOf<Signing.Account["signMessage"]>().toEqualTypeOf<
+      (message: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error>
+    >();
+  });
+
+  it("is enough to sign, and a program that signs needs nothing more", () => {
+    const signIn = Effect.gen(function* () {
+      const from = yield* Signer.address;
+      return yield* Signer.signMessage(`${from} signs in`, { from });
+    });
+    expectTypeOf(signIn).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, Signer.Signer>
+    >();
+    const ready: Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never> = signIn.pipe(
+      Effect.provide(Signing.privateKey(key)),
+    );
+    void ready;
+  });
+
+  it("does not send: Signer.Sender is still required, and nothing fails at run time", () => {
+    const sent = Tx.send(call).pipe(Effect.provide(Layer.merge(Signing.privateKey(key), Node)));
+    expectTypeOf(sent).toEqualTypeOf<
+      Effect.Effect<Receipt.Receipt, Tx.Failure<never> | Signer.Error, Signer.Sender>
+    >();
+    // @ts-expect-error a signer that only signs is not a signer that sends
+    const asSender: Layer.Layer<Signer.Sender, Signer.Error> = Signing.privateKey(key);
+    // @ts-expect-error nor is the wallet that only signs
+    const walletSender: Layer.Layer<Signer.Sender> = Signing.wallet(provider);
+    void [asSender, walletSender];
+  });
+
+  it("one layer of Signer.* gives both, so a program that signs and sends needs only a node", () => {
+    const asSigner: Layer.Layer<Signer.Signer, Signer.Error> = Signer.privateKey(key);
+    void asSigner;
+    const both = Effect.gen(function* () {
+      yield* Signer.signMessage("hello");
+      return yield* Tx.send(call);
+    });
+    expectTypeOf(both).toEqualTypeOf<
+      Effect.Effect<
+        Receipt.Receipt,
+        Signer.Rejected | Signer.Error | Tx.Failure<never>,
+        Signer.Signer | Signer.Sender | Transport.Transport
+      >
+    >();
+    const provided = both.pipe(Effect.provide(Signer.privateKey(key)));
+    expectTypeOf(provided).toEqualTypeOf<
+      Effect.Effect<
+        Receipt.Receipt,
+        Signer.Rejected | Signer.Error | Tx.Failure<never>,
+        Transport.Transport
+      >
+    >();
+  });
+
+  it("a custom signer that only signs has three members", () => {
+    const custom = Layer.succeed(Signer.Signer)({
+      accounts: Effect.succeed([Address.zero]),
+      signMessage: never,
+      signTypedData: never,
+    });
+    expectTypeOf(custom).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+  });
+});

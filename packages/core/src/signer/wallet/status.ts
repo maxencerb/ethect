@@ -27,7 +27,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { SignerError } from "../errors.ts";
-import type { Signer } from "../service.ts";
+import type { Sender } from "../service.ts";
 import { failure } from "./failures.ts";
 import type { Link } from "./link.ts";
 import { KIND } from "./submit.ts";
@@ -65,7 +65,7 @@ const standing = (
 };
 
 export const make =
-  (wallet: Link): Signer["Service"]["status"] =>
+  (wallet: Link): Sender["Service"]["status"] =>
   (handle) =>
     handle.kind !== KIND
       ? Effect.fail(

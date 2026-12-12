@@ -101,7 +101,7 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
       TransportError: () => Effect.succeed("The node did not answer"),
     }),
   );
-// Effect<string, TxDropped | TxUnsupported | …, Signer | Transport>
+// Effect<string, TxDropped | TxUnsupported | …, Sender | Transport>
 ```
 
 - **`.pipe(a, b, c)`** applies `a`, then `b`, then `c` to the value on its left.
@@ -112,9 +112,9 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
 
 ## What it needs is provided
 
-The third type parameter is what a program needs: a `Transport` to read, and a `Signer` as
-well to send. Neither is an argument. `Effect.provide` gives them once, where the program
-runs.
+The third type parameter is what a program needs: a `Transport` to read, and the `Sender` of
+a signer as well to send. Neither is an argument. `Effect.provide` gives them once, where the
+program runs.
 
 ```ts {9-10,13-15,19}
 import { Effect, Layer } from "effect";
@@ -126,7 +126,7 @@ const token = Erc20.at(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE360
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const read = token.balanceOf(TO); // Effect<bigint, …, Transport>
-const send = Tx.send(token.transfer(TO, 1n)); // Effect<Receipt, …, Signer | Transport>
+const send = Tx.send(token.transfer(TO, 1n)); // Effect<Receipt, …, Sender | Transport>
 
 // A layer builds a service. This one builds the `Transport`, and is given the `fetch` it uses.
 const Node = Transport.layer(mainnet).pipe(

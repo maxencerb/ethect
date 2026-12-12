@@ -34,7 +34,7 @@ export const setup = Effect.gen(function* () {
   return { alice, bob, token, vault: Vault.at(vaultAt), vaultAt };
 });
 
-type Service = Signer.Signer["Service"];
+type Service = Signer.Sender["Service"];
 
 /** What was asked of a scripted signer. */
 export interface Asked {
@@ -45,7 +45,7 @@ export interface Asked {
 const unscripted = (what: string) => Effect.die(new Error(`The scripted signer has no ${what}`));
 
 /**
- * A signer that answers what a test says, and keeps what it was asked. What the test does not
+ * A signer that sends, and answers what a test says, and keeps what it was asked. What the test does not
  * say dies: a test that reaches it is wrong.
  */
 export const scripted = (answers: Partial<Service> & { readonly account?: Address.Address }) => {
@@ -54,8 +54,6 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
   const service: Service = {
     accounts: Effect.succeed([account]),
     status: () => unscripted("status"),
-    signMessage: () => unscripted("signMessage"),
-    signTypedData: () => unscripted("signTypedData"),
     signTransaction: () => unscripted("signTransaction"),
     ...answers,
     capabilities: (account, chainId) =>
@@ -69,7 +67,7 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
         return answers.submit?.(request) ?? unscripted("submit");
       }),
   };
-  return { asked, account, provide: Effect.provideService(Signer.Signer, service) };
+  return { asked, account, provide: Effect.provideService(Signer.Sender, service) };
 };
 
 /** A node that says its chain and nothing else: what planning asks of a transport. */

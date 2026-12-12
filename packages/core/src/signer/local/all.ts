@@ -1,29 +1,32 @@
 import { Context, Effect, Layer } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
-import { Signer } from "../service.ts";
+import { type Both, both, Sender, Signer } from "../service.ts";
 
-type Service = Signer["Service"];
+/** What holds accounts: a `Signer` or a `Sender`. */
+interface Holds {
+  readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
+}
 
 /**
- * Several signers as one. What is asked of an account goes to the signer that
- * holds it: the first one, when several do.
+ * Several services of one kind as one. `ask` runs what is asked of an account on the service
+ * that holds it: the first one, when several do.
  */
-const together = (signers: ReadonlyArray<Service>): Service => {
+const together = <S extends Holds>(services: ReadonlyArray<S>) => {
   /**
-   * The signer that holds `account`, each asked in turn for its accounts. One
+   * The service that holds `account`, each asked in turn for its accounts. One
    * that cannot say what it holds is passed over, and is why nobody was found
    * when no other holds the account.
    */
   const holder = (account: Address.Address) =>
     Effect.gen(function* () {
       let silent: SignerError | undefined;
-      for (const signer of signers) {
-        const accounts = yield* Effect.catch(signer.accounts, (error) => {
+      for (const service of services) {
+        const accounts = yield* Effect.catch(service.accounts, (error) => {
           silent ??= error;
           return Effect.succeed<ReadonlyArray<Address.Address>>([]);
         });
-        if (accounts.includes(account)) return signer;
+        if (accounts.includes(account)) return service;
       }
       return yield* (
         silent ??
@@ -34,46 +37,60 @@ const together = (signers: ReadonlyArray<Service>): Service => {
       );
     });
 
-  /** What is asked of `account`, asked of the signer that holds it. */
-  const asked = <A, E, R>(
-    account: Address.Address,
-    ask: (signer: Service) => Effect.Effect<A, E, R>,
-  ) => Effect.flatMap(holder(account), ask);
-
   return {
     accounts: Effect.map(
-      Effect.forEach(signers, (signer) => signer.accounts),
+      Effect.forEach(services, (service) => service.accounts),
       (held) => [...new Set(held.flat())],
     ),
-    capabilities: (account, chainId) =>
-      asked(account, (signer) => signer.capabilities(account, chainId)),
-    submit: (request) => asked(request.from, (signer) => signer.submit(request)),
-    status: (handle) => asked(handle.from, (signer) => signer.status(handle)),
-    signMessage: (account, message) =>
-      asked(account, (signer) => signer.signMessage(account, message)),
-    signTypedData: (account, data) =>
-      asked(account, (signer) => signer.signTypedData(account, data)),
-    signTransaction: (account, call, fields) =>
-      asked(account, (signer) => signer.signTransaction(account, call, fields)),
+    /** What is asked of `account`, asked of the service that holds it. */
+    ask: <A, E, R>(account: Address.Address, ask: (service: S) => Effect.Effect<A, E, R>) =>
+      Effect.flatMap(holder(account), ask),
+  };
+};
+
+/** Several signers as one: the `Signer` of each and the `Sender` of each, each kind together. */
+const joined = (built: ReadonlyArray<Both>): Both => {
+  const signers = together(built.map(({ signer }) => signer));
+  const senders = together(built.map(({ sender }) => sender));
+  return {
+    signer: {
+      accounts: signers.accounts,
+      signMessage: (account, message) =>
+        signers.ask(account, (signer) => signer.signMessage(account, message)),
+      signTypedData: (account, data) =>
+        signers.ask(account, (signer) => signer.signTypedData(account, data)),
+    },
+    sender: {
+      accounts: senders.accounts,
+      capabilities: (account, chainId) =>
+        senders.ask(account, (sender) => sender.capabilities(account, chainId)),
+      submit: (request) => senders.ask(request.from, (sender) => sender.submit(request)),
+      status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
+      signTransaction: (account, call, fields) =>
+        senders.ask(account, (sender) => sender.signTransaction(account, call, fields)),
+    },
   };
 };
 
 /** One of the signers, with what any of them can fail with and need. */
-type Built<L extends ReadonlyArray<Layer.Layer<Signer, any, any>>> = Layer.Layer<
-  Signer,
+type Built<L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>> = Layer.Layer<
+  Signer | Sender,
   Layer.Error<L[number]>,
   Layer.Services<L[number]>
 >;
 
-/** Several signers as one: `from` picks the account. */
-export const all = <const L extends ReadonlyArray<Layer.Layer<Signer, any, any>>>(
+/** Several signers as one: `from` picks the account. Each signs and sends. */
+export const all = <const L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>>(
   ...signers: L
-): Layer.Layer<Signer, Layer.Error<L[number]>, Layer.Services<L[number]>> =>
-  Layer.effect(Signer)(
+): Layer.Layer<Signer | Sender, Layer.Error<L[number]>, Layer.Services<L[number]>> =>
+  both(
     Effect.map(
       Effect.forEach(signers as ReadonlyArray<Built<L>>, (signer) =>
-        Effect.map(Layer.build(signer), Context.get(Signer)),
+        Effect.map(Layer.build(signer), (context) => ({
+          signer: Context.get(context, Signer),
+          sender: Context.get(context, Sender),
+        })),
       ),
-      together,
+      joined,
     ),
   );

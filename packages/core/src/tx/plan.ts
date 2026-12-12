@@ -2,9 +2,9 @@
  * How many signatures the calls take.
  *
  * ```text
- * from          the option, else the signer's first account      Signer.accounts
+ * from          the option, else the sender's first account      Sender.accounts
  * chainId       the chain of the transport                       eth_chainId, once per transport
- * capabilities  for several calls that may go together           Signer.capabilities(from, chainId)
+ * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
  *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
  *
@@ -23,7 +23,7 @@ import type { Calls, Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
-import { Signer } from "../signer/service.ts";
+import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "./errors.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
@@ -37,8 +37,8 @@ export const origin = (
 ): Effect.Effect<
   Pick<Step, "from" | "chainId">,
   SignerError | Transport.Error,
-  Signer | Transport.Transport
-> => Signer.use((signer) => Effect.all({ from: sender(signer, from), chainId }));
+  Sender | Transport.Transport
+> => Sender.use((signer) => Effect.all({ from: sender(signer, from), chainId }));
 
 const notAsOne = () =>
   new TxUnsupported({
@@ -67,7 +67,7 @@ export const plan: <const I extends Call.Call<any, any> | ReadonlyArray<Call.Cal
     >
   >,
   TxUnsupported | SignerError | Transport.Error,
-  Signer | Transport.Transport
+  Sender | Transport.Transport
 > = (input: Input, { batch = "auto", from: asked }: PlanOptions = {}) =>
   Effect.gen(function* () {
     const calls = isCalls(input) ? input : [input];
@@ -82,7 +82,7 @@ export const plan: <const I extends Call.Call<any, any> | ReadonlyArray<Call.Cal
     const each = calls.map((call) => step([call], true));
     // One call is one signature, and so is each call when none may go together: nothing to ask.
     if (calls.length < 2 || batch === "never") return each;
-    const signer = yield* Signer;
+    const signer = yield* Sender;
     const can = yield* signer.capabilities(from, chainId);
     if (can.atomic !== "unsupported") return [step(calls, true)];
     if (batch === "atomic") return yield* notAsOne();

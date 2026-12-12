@@ -17,7 +17,7 @@ import type * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Signer } from "../signer/service.ts";
+import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
 import { isCalls, plan } from "./plan.ts";
@@ -25,8 +25,8 @@ import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
 
-/** What sending needs: a signer to sign, a node to follow what was sent. */
-type Needs = Signer | Transport.Transport;
+/** What sending needs: a signer that sends, a node to follow what was sent. */
+type Needs = Sender | Transport.Transport;
 
 /** The transaction fields of the calls of one step: a list has one set per call sent. */
 const fieldsOf = (
@@ -71,14 +71,14 @@ export const send: {
   <A, E>(
     call: Call.Call<A, E>,
     options?: SendOptions,
-  ): Effect.Effect<Receipt.Receipt, Failure<E>, Signer | Transport.Transport>;
+  ): Effect.Effect<Receipt.Receipt, Failure<E>, Sender | Transport.Transport>;
   <const C extends ReadonlyArray<Call.Call<any, any>>>(
     calls: C,
     options?: SendOptions,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
     Failure<C extends ReadonlyArray<Call.Call<any, infer E>> ? E : never>,
-    Signer | Transport.Transport
+    Sender | Transport.Transport
   >;
 } = (input: Input, options: SendOptions = {}): Effect.Effect<any, Failure<unknown>, Needs> =>
   Effect.gen(function* () {

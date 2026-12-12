@@ -53,9 +53,9 @@ export const anatomy = [
   },
   {
     key: "r",
-    type: "Signer | Transport",
+    type: "Sender | Transport",
     term: "What it needs",
-    detail: "Someone who signs, and a node. Which ones is decided where it runs.",
+    detail: "Someone who signs and sends, and a node. Which ones is decided where it runs.",
   },
 ] as const;
 
@@ -140,7 +140,7 @@ export const runs: ReadonlyArray<Run> = [
     title: "One line sends",
     description: "Signed, sent and waited for. The node and the signer are provided where it runs.",
     code: `const receipt = yield* Tx.send(usdc.transfer(TO, balance / 2n));
-// Effect<Receipt, Failure<E>, Signer | Transport>`,
+// Effect<Receipt, Failure<E>, Sender | Transport>`,
     total: 3000,
     lanes: [
       {
@@ -313,7 +313,7 @@ const item = ({ text, note }: { readonly text: string; readonly note?: string })
  */
 export const landingMarkdown: Record<string, () => string[]> = {
   Anatomy: () => [
-    "`Effect<Receipt, Failure<E>, Signer | Transport>`",
+    "`Effect<Receipt, Failure<E>, Sender | Transport>`",
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
   ],

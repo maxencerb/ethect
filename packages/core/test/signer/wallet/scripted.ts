@@ -112,11 +112,16 @@ export const paramsOf = (
 ): ReadonlyArray<unknown> =>
   provider.requests.filter((request) => request.method === method).map(({ params }) => params);
 
-/** The signer over a provider, built once and kept for as long as the scope around it. */
+/**
+ * The signer over a provider, built once and kept for as long as the scope around it: its
+ * `Signer` and its `Sender` as one object, which share the wallet and how it is brought to a
+ * chain. Their `accounts` are the same.
+ */
 export const over = (provider: Eip1193.Provider, options?: Parameters<typeof Signer.wallet>[1]) =>
-  Effect.map(Layer.build(Signer.wallet(provider, options)), (context) =>
-    Context.get(context, Signer.Signer),
-  );
+  Effect.map(Layer.build(Signer.wallet(provider, options)), (context) => ({
+    ...Context.get(context, Signer.Signer),
+    ...Context.get(context, Signer.Sender),
+  }));
 
 /**
  * The node of the application, on `chainId`. It says its chain and nothing

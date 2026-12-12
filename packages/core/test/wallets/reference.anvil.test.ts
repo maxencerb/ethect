@@ -154,7 +154,7 @@ const toBase = Effect.gen(function* () {
 const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
   Effect.gen(function* () {
     yield* Connection.connect(wallet); // the wallet prompts
-    const signer = yield* Signer.Signer;
+    const signer = yield* Signer.Sender;
     return yield* signer.submit({
       calls: [{ to, data: "0x", value }],
       atomic: false,

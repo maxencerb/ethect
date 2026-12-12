@@ -241,6 +241,19 @@ export const parts = [
             ],
           },
           {
+            label: "Signers that only sign",
+            badge: "Signing",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/signing" },
+              { label: "privateKey", slug: "reference/signing/private-key" },
+              { label: "fromSign", slug: "reference/signing/from-sign" },
+              { label: "make", slug: "reference/signing/make" },
+              { label: "wallet", slug: "reference/signing/wallet" },
+              { label: "connected", slug: "reference/signing/connected" },
+            ],
+          },
+          {
             label: "Signatures",
             badge: "Signature",
             collapsed: true,

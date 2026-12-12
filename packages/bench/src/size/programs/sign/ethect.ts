@@ -1,6 +1,6 @@
-// A personal message and an EIP-712 permit, signed with a local key. No network.
+// A personal message and an EIP-712 permit, signed with a local key that sends nothing. No network.
 import { Effect, Redacted } from "effect";
-import { Signer } from "@ethect/core";
+import { Signer, Signing } from "@ethect/core";
 import { MESSAGE, KEY, PERMIT } from "../constants.ts";
 
 const program = Effect.gen(function* () {
@@ -10,5 +10,5 @@ const program = Effect.gen(function* () {
 });
 
 void program
-  .pipe(Effect.provide(Signer.privateKey(Redacted.make(KEY))), Effect.runPromise)
+  .pipe(Effect.provide(Signing.privateKey(Redacted.make(KEY))), Effect.runPromise)
   .then(console.log);

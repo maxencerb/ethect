@@ -35,7 +35,7 @@ export const set = (value: bigint) =>
   encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
 export const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
 
-type Request = Parameters<Signer.Signer["Service"]["submit"]>[0];
+type Request = Parameters<Signer.Sender["Service"]["submit"]>[0];
 
 /** Hands calls to the signer in context, on anvil's chain. They need not succeed or fail as one. */
 export const submit = (
@@ -43,7 +43,7 @@ export const submit = (
   calls: ReadonlyArray<Call.Encoded>,
   more: Partial<Request> = {},
 ) =>
-  Signer.Signer.use((signer) =>
+  Signer.Sender.use((signer) =>
     signer.submit({ calls, atomic: false, from, chainId: ANVIL, ...more }),
   );
 

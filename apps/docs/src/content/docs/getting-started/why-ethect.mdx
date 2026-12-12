@@ -21,7 +21,7 @@ const program = Effect.gen(function* () {
   const balance = yield* token.balanceOf(yield* Signer.address); // bigint
   return yield* Tx.send(token.transfer(TO, balance / 2n)); // the receipt, once in a block
 });
-// Effect<Receipt, …, Signer | Transport>
+// Effect<Receipt, …, Sender | Transport>
 ```
 
 The type of the program says what it returns, how it can fail, and what it needs: a node, and

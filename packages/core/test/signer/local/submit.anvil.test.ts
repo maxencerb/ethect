@@ -350,7 +350,7 @@ anvil("a local signer sends nothing", (it) => {
 
   it.effect("for a handle: it gives none", () =>
     Effect.gen(function* () {
-      const signer = yield* Signer.Signer;
+      const signer = yield* Signer.Sender;
       const handle: Tx.Handle = {
         _tag: "Handle",
         kind: "eip5792",

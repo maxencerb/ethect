@@ -1,5 +1,5 @@
 /** A signer for tests of sending, over the accounts a node has unlocked: no key, no signing code. */
-import { Effect, Layer } from "effect";
+import { Effect, type Layer } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { set } from "../internal/fields.ts";
@@ -12,7 +12,7 @@ import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
-import { Signer } from "../signer/service.ts";
+import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import type { Error } from "../transport/service.ts";
 import { TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
@@ -90,7 +90,7 @@ const unsupported = (reason: TxUnsupported["reason"], message: string) =>
 const service = (
   { atomic = "unsupported", unattended = false, accounts = anvilAccounts }: Options,
   batches: Batch.Batches,
-): Signer["Service"] => {
+): Both => {
   /** One call as its own transaction: its hash. */
   const one = (from: Address.Address, { to, data, value }: Call.Encoded, fields?: Tx.Fields) =>
     Effect.gen(function* () {
@@ -155,51 +155,62 @@ const service = (
       return handle;
     });
 
+  const held = Effect.succeed(accounts);
   return {
-    accounts: Effect.succeed(accounts),
-    capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-    submit: ({ calls, atomic: together, from, chainId, capabilities, transaction }) =>
-      Effect.gen(function* () {
-        const lacking = Batch.required(capabilities);
-        if (lacking !== undefined) {
-          return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
-        }
-        const fields = (index: number) => (isList(transaction) ? transaction[index] : transaction);
-        return calls.length > 1 && together
-          ? yield* asOne(from, chainId, calls, fields(0))
-          : yield* each(from, chainId, calls, fields);
-      }),
-    status: (handle) =>
-      Effect.gen(function* () {
-        if (handle.kind !== KIND) {
-          return yield* new SignerError({
-            reason: "Unknown",
-            message: `TestSigner gave no handle of the kind "${handle.kind}"`,
-          });
-        }
-        // Mined or dropped, the account that sent the calls has its own code back from here on.
-        yield* batches.settle;
-        const standing = yield* Batch.standing(handle.id as Hash.Hash);
-        if (typeof standing === "string") return { _tag: standing };
-        const hashes = [standing.transactionHash];
-        return { _tag: standing.status === "reverted" ? "reverted" : "included", hashes } as const;
-      }).pipe(
-        Effect.mapError((error) => (error._tag === "SignerError" ? error : unreachable(error))),
-      ),
-    signMessage: () => Effect.fail(noKey("message")),
-    signTypedData: () => Effect.fail(noKey("typed data")),
-    signTransaction: () =>
-      Effect.fail(
-        unsupported("signing", "TestSigner holds no key: it signs nothing without sending"),
-      ),
+    signer: {
+      accounts: held,
+      signMessage: () => Effect.fail(noKey("message")),
+      signTypedData: () => Effect.fail(noKey("typed data")),
+    },
+    sender: {
+      accounts: held,
+      capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
+      submit: ({ calls, atomic: together, from, chainId, capabilities, transaction }) =>
+        Effect.gen(function* () {
+          const lacking = Batch.required(capabilities);
+          if (lacking !== undefined) {
+            return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
+          }
+          const fields = (index: number) =>
+            isList(transaction) ? transaction[index] : transaction;
+          return calls.length > 1 && together
+            ? yield* asOne(from, chainId, calls, fields(0))
+            : yield* each(from, chainId, calls, fields);
+        }),
+      status: (handle) =>
+        Effect.gen(function* () {
+          if (handle.kind !== KIND) {
+            return yield* new SignerError({
+              reason: "Unknown",
+              message: `TestSigner gave no handle of the kind "${handle.kind}"`,
+            });
+          }
+          // Mined or dropped, the account that sent the calls has its own code back from here on.
+          yield* batches.settle;
+          const standing = yield* Batch.standing(handle.id as Hash.Hash);
+          if (typeof standing === "string") return { _tag: standing };
+          const hashes = [standing.transactionHash];
+          return {
+            _tag: standing.status === "reverted" ? "reverted" : "included",
+            hashes,
+          } as const;
+        }).pipe(
+          Effect.mapError((error) => (error._tag === "SignerError" ? error : unreachable(error))),
+        ),
+      signTransaction: () =>
+        Effect.fail(
+          unsupported("signing", "TestSigner holds no key: it signs nothing without sending"),
+        ),
+    },
   };
 };
 
 /**
- * A `Signer` over the accounts a node has unlocked: no key, for tests of `Tx`.
+ * A signer over the accounts a node has unlocked: no key, for tests of `Tx`. It provides
+ * `Signer.Sender`, and `Signer.Signer` for its accounts: it signs no message.
  * It sends with `eth_sendTransaction` on the transport of whoever calls it, and
  * says of itself what `options` say. When its scope closes, every account it
  * ran several calls as one from has the code it had.
  */
-export const layer = (options: Options = {}): Layer.Layer<Signer> =>
-  Layer.effect(Signer)(Effect.map(Batch.make, (batches) => service(options, batches)));
+export const layer = (options: Options = {}): Layer.Layer<Signer | Sender> =>
+  both(Effect.map(Batch.make, (batches) => service(options, batches)));

@@ -1,9 +1,10 @@
 /**
- * The service every signer provides: a local key, a wallet, the wallet an app
- * is connected to. Sending is written against it, and knows no wallet and no
- * key.
+ * The two services of a signer. `Signer` signs: messages and typed data. `Sender` sends:
+ * transactions, through the node or the wallet. A local key and a wallet provide both, and a
+ * signer of the `Signing` module provides `Signer` alone. Sending is written against `Sender`,
+ * and knows no wallet and no key.
  */
-import { Context, type Effect } from "effect";
+import { Context, Effect, Layer, type Scope } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -18,9 +19,29 @@ import type { Capabilities, Signed, TypedData } from "./Signer.ts";
 // Declared in the file of their module, `Signer`.
 export type { Capabilities, Signed, TypedData } from "./Signer.ts";
 
-/** A wallet: one or several accounts, and the way to make them sign. */
+/** What signs: the accounts it holds, and their signatures of messages and typed data. */
 export class Signer extends Context.Service<
   Signer,
+  {
+    readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
+    readonly signMessage: (
+      account: Address.Address,
+      message: Hex.Hex,
+    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+    readonly signTypedData: (
+      account: Address.Address,
+      data: TypedData,
+    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+  }
+>()("@ethect/core/Signer") {}
+
+/**
+ * What sends: the accounts it sends from, what it can do on a chain, and its transactions.
+ * Its accounts are its own: what sends is not always what signs. A smart account sends from
+ * its own address, and its owner's key signs for it.
+ */
+export class Sender extends Context.Service<
+  Sender,
   {
     readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
     readonly capabilities: (
@@ -50,14 +71,6 @@ export class Signer extends Context.Service<
     readonly status: (
       handle: Tx.Handle,
     ) => Effect.Effect<Tx.Handle.Status, SignerError, Transport.Transport>;
-    readonly signMessage: (
-      account: Address.Address,
-      message: Hex.Hex,
-    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
-    readonly signTypedData: (
-      account: Address.Address,
-      data: TypedData,
-    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
     readonly signTransaction: (
       account: Address.Address,
       call: Call.Encoded,
@@ -68,4 +81,20 @@ export class Signer extends Context.Service<
       Transport.Transport
     >;
   }
->()("@ethect/core/Signer") {}
+>()("@ethect/core/Signer/Sender") {}
+
+/** The two services of a signer that signs and sends, built together. */
+export interface Both {
+  readonly signer: Signer["Service"];
+  readonly sender: Sender["Service"];
+}
+
+/** A layer of both services, from what builds them together. */
+export const both = <E, R>(
+  build: Effect.Effect<Both, E, R>,
+): Layer.Layer<Signer | Sender, E, Exclude<R, Scope.Scope>> =>
+  Layer.effectContext(
+    Effect.map(build, ({ signer, sender }) =>
+      Context.add(Context.make(Signer, signer), Sender, sender),
+    ),
+  );

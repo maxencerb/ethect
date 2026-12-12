@@ -59,7 +59,7 @@ anvil("reference: TestSigner", (it) => {
   it.effect("is sent from the signer's first account", () =>
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();
-      const signer = yield* Signer.Signer;
+      const signer = yield* Signer.Sender;
       const pending = yield* signer.submit({
         calls: [{ to: bob!, data: "0x", value: 1n }],
         atomic: true,
@@ -78,7 +78,7 @@ anvil("reference: TestSigner", (it) => {
       yield* Anvil.setBalance(whale, 10n ** 18n);
       yield* Anvil.impersonateAccount(whale);
       const hash = yield* Effect.gen(function* () {
-        const signer = yield* Signer.Signer;
+        const signer = yield* Signer.Sender;
         const from = yield* Signer.address;
         const chainId = yield* Transport.chainId;
         const calls = [{ to: bob!, data: "0x", value: 1n }] as const;

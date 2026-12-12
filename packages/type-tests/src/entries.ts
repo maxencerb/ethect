@@ -13,7 +13,7 @@ export type { Deep };
 type Values = "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call";
 type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626";
-type Sending = "Tx" | "Signer" | "Signature" | "Wallets" | "Connection";
+type Sending = "Tx" | "Signer" | "Signing" | "Signature" | "Wallets" | "Connection";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
 expectType<Same<keyof typeof Core, Values | Contracts | Standards | Sending | Nodes | Errors>>();

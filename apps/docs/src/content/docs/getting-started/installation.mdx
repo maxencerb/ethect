@@ -122,7 +122,7 @@ nor `Address`.
 
 | Path | Modules |
 | --- | --- |
-| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
+| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `Signing`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
 | `@ethect/core/ens/<Module>` | `Ens` |
 | `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
@@ -174,6 +174,16 @@ the package take each module of Effect from its own path, so what is left is wha
 imports. With every module imported from its [own path](#module-paths), `import * as Eth from
 "@ethect/core/rpc/Eth"` and `import * as Effect from "effect/Effect"`, the ethect program is
 168.0 kB, 57.4 kB gzipped.
+
+A program that only signs, a login or a permit, builds its signer with
+[`Signing`](/reference/signing/). A constructor of `Signer` provides the
+[`Sender`](/reference/signer/#the-services) as well, and the program then ships the nonces,
+the gas, the fees and the submission that come with it.
+
+| One `Signer.signMessage` with a local key | Minified | Gzipped |
+| --- | --- | --- |
+| `Signing.privateKey(key)` | 144.9 kB | 50.2 kB |
+| `Signer.privateKey(key)` | 197.7 kB | 68.5 kB |
 
 ## Next steps
 

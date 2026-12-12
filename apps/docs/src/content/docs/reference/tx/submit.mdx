@@ -150,7 +150,7 @@ fails with `TxDropped`, and names the one that took its nonce. A pending read ba
 
 ## Returns
 
-`Effect<Tx.Pending, Signer.Rejected | Tx.Unsupported | Tx.Partial | Tx.Reverted<E> | AbiError | Signer.Error | Transport.Error, Signer | Transport>`
+`Effect<Tx.Pending, Signer.Rejected | Tx.Unsupported | Tx.Partial | Tx.Reverted<E> | AbiError | Signer.Error | Transport.Error, Sender | Transport>`
 
 A [`Tx.Pending`](/reference/tx/wait/#txpending): transaction hashes, or a handle only the
 signer can resolve. `E` is the errors the calls declare.

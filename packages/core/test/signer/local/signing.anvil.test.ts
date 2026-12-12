@@ -91,7 +91,7 @@ describe("a local signer signs", () => {
       const own = yield* Signer.signMessage("hello", { from: alice.address });
       assert.strictEqual(own, yield* Signer.signMessage("hello"));
       const others: ReadonlyArray<
-        Effect.Effect<unknown, Signer.Error | Signer.Rejected, Signer.Signer>
+        Effect.Effect<unknown, Signer.Error | Signer.Rejected, Signer.Signer | Signer.Sender>
       > = [
         Signer.signMessage("hello", { from: bob.address }),
         Signer.signTypedData(Fixtures.permit, { from: bob.address }),
@@ -129,8 +129,8 @@ describe("a local signer signs", () => {
   it.effect("or on the chain of the transport, which then has to say it", () =>
     Effect.gen(function* () {
       const asked: Array<number> = [];
-      const recording = Signer.Signer.of({
-        ...(yield* Signer.Signer),
+      const recording = Signer.Sender.of({
+        ...(yield* Signer.Sender),
         capabilities: (_account, chainId) =>
           Effect.sync(() => {
             asked.push(chainId);
@@ -139,7 +139,7 @@ describe("a local signer signs", () => {
       });
       const onChain = (answer: Effect.Effect<unknown, Transport.Error>) =>
         Signer.capabilities().pipe(
-          Effect.provideService(Signer.Signer, recording),
+          Effect.provideService(Signer.Sender, recording),
           Effect.provideService(Transport.Transport, { request: () => answer }),
         );
       assert.strictEqual((yield* onChain(Effect.succeed("0x2105"))).atomic, "supported");
@@ -265,7 +265,7 @@ describe("Signer.fromSign and Signer.make", () => {
 anvil("a local signer signs a transaction", (it) => {
   /** Signs `call` without sending it, as the signer in context. */
   const sign = (call: Call.Encoded, fields: Tx.Fields = {}, from = alice.address) =>
-    Signer.Signer.use((signer) => signer.signTransaction(from, call, fields));
+    Signer.Sender.use((signer) => signer.signTransaction(from, call, fields));
 
   const fees = { maxFeePerGas: 3n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
 
@@ -525,7 +525,7 @@ anvil("Signer.all", (it) => {
       const error = yield* Effect.flip(submit(carol.address, [pay(alice.address)]));
       assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
       assert.include(error.message, carol.address);
-      const signer = yield* Signer.Signer;
+      const signer = yield* Signer.Sender;
       const handle: Tx.Handle = {
         _tag: "Handle",
         kind: "eip5792",

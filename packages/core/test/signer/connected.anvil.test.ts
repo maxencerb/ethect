@@ -1,7 +1,15 @@
 import { assert } from "@effect/vitest";
 import { type Duration, Effect, Fiber, Layer } from "effect";
 import { hashMessage, recoverAddress } from "viem";
-import { type Address, Connection, Hex, Signer, type Transport, Wallets } from "../../src/index.ts";
+import {
+  type Address,
+  Connection,
+  Hex,
+  Signer,
+  Signing,
+  type Transport,
+  Wallets,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -37,7 +45,7 @@ const app = (
 /** Sends 1 wei from the active account, through whichever signer is provided. */
 const pay = (to: Address.Address, chainId = ANVIL) =>
   Effect.gen(function* () {
-    const signer = yield* Signer.Signer;
+    const signer = yield* Signer.Sender;
     const from = yield* Signer.address;
     const pending = yield* signer.submit({
       calls: [{ to, data: "0x", value: 1n }],
@@ -96,7 +104,7 @@ anvil("Signer.connected", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       yield* Effect.gen(function* () {
         yield* Connection.connect(wallet.wallet);
-        const signer = yield* Signer.Signer;
+        const signer = yield* Signer.Sender;
         // asked together, before any signer exists
         const [first, second] = yield* Effect.all(
           [signer.capabilities(alice, ANVIL), signer.capabilities(alice, ANVIL)],
@@ -207,6 +215,7 @@ anvil("Signer.connected", (it) => {
   it.effect("fails with Disconnected, at once, when no wallet is connected", () =>
     Effect.gen(function* () {
       const signer = yield* Signer.Signer;
+      const sender = yield* Signer.Sender;
       const call = { to: bob, data: "0x" as Hex.Hex, value: 1n };
       const typed = { domain: {}, types: {}, primaryType: "EIP712Domain", message: {} };
       const asking: ReadonlyArray<
@@ -216,9 +225,9 @@ anvil("Signer.connected", (it) => {
           Transport.Transport
         >
       > = [
-        signer.capabilities(alice, ANVIL),
-        signer.submit({ calls: [call], atomic: false, from: alice, chainId: ANVIL }),
-        signer.status({
+        sender.capabilities(alice, ANVIL),
+        sender.submit({ calls: [call], atomic: false, from: alice, chainId: ANVIL }),
+        sender.status({
           _tag: "Handle",
           kind: "eip5792",
           id: "0x01",
@@ -227,7 +236,7 @@ anvil("Signer.connected", (it) => {
         }),
         signer.signMessage(alice, "0x01"),
         signer.signTypedData(alice, typed),
-        signer.signTransaction(alice, call, {}),
+        sender.signTransaction(alice, call, {}),
       ];
       for (const error of yield* Effect.forEach(asking, Effect.flip)) {
         assert.strictEqual(tagged(error), "SignerError Disconnected");
@@ -340,5 +349,49 @@ anvil("Signer.connected", (it) => {
         assert.strictEqual(yield* count(wallet, "eth_sendTransaction"), 0);
       }).pipe(app(source.layer, { initial: stored, reconnectTimeout: "1 hour" }));
     }),
+  );
+});
+
+/** The layers of an app that only signs, over the node of the test. */
+const signingApp = (wallets: Layer.Layer<Wallets.Wallets>) =>
+  Effect.provide(
+    Signing.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(wallets)),
+  );
+
+anvil("Signing.connected", (it) => {
+  it.effect("signs with the connected wallet, and with another once that one is", () =>
+    Effect.gen(function* () {
+      const first = yield* TestWallet.make({ accounts: [alice] });
+      const second = yield* TestWallet.make({ accounts: [bob] });
+      const signedBy = (signature: Hex.Hex) =>
+        Effect.map(
+          Effect.promise(() => recoverAddress({ hash: hashMessage("hello"), signature })),
+          (address) => address.toLowerCase(),
+        );
+      yield* Effect.gen(function* () {
+        yield* Connection.connect(first.wallet);
+        assert.deepStrictEqual(yield* Signer.accounts, [alice]);
+        assert.strictEqual(yield* signedBy(yield* Signer.signMessage("hello")), alice);
+        // the connection listens to the wallet; the signer adds nothing for capabilities
+        assert.deepStrictEqual(yield* listening(first), [1, 1, 1, 1]);
+        assert.strictEqual(yield* count(first, "wallet_getCapabilities"), 0);
+
+        yield* Connection.connect({ ...second.wallet, id: "other.wallet" });
+        assert.deepStrictEqual(yield* Signer.accounts, [bob]);
+        assert.strictEqual(yield* signedBy(yield* Signer.signMessage("hello")), bob);
+        assert.deepStrictEqual(yield* listening(first), [0, 0, 0, 0]);
+      }).pipe(signingApp(Wallets.of([first.wallet])));
+    }),
+  );
+
+  it.effect("fails with Disconnected when no wallet is connected", () =>
+    Effect.gen(function* () {
+      const accounts = yield* Effect.flip(Signer.accounts);
+      assert.strictEqual(tagged(accounts), "SignerError Disconnected");
+      const signer = yield* Signer.Signer;
+      const message = yield* Effect.flip(signer.signMessage(alice, "0x01"));
+      assert.strictEqual(tagged(message), "SignerError Disconnected");
+      assert.strictEqual(message.message, "No wallet is connected");
+    }).pipe(signingApp(Wallets.of([]))),
   );
 });

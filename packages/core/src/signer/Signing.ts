@@ -1,0 +1,71 @@
+/**
+ * Signers that sign and send nothing: a local key, anything that signs a digest, an account,
+ * a wallet, or the wallet an app is connected to. Each is a `Layer` that provides
+ * `Signer.Signer` alone. A program that only signs ships no nonce, gas, fee or submission
+ * with one. A program that sends does not compile with one: it still needs `Signer.Sender`.
+ */
+import { Effect, Layer, type Redacted } from "effect";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hex from "../primitives/Hex.ts";
+import type * as Eip1193 from "../transport/Eip1193.ts";
+import type { Connection } from "../wallets/connection/service.ts";
+import { signing } from "./connected.ts";
+import type { SignerError, SignerRejected } from "./errors.ts";
+import { messages } from "./local/account.ts";
+import { type Digests, signatures as ofDigests } from "./local/fromSign.ts";
+import { signatures as ofKey } from "./local/privateKey.ts";
+import * as Local from "./local/signs.ts";
+import { Signer } from "./service.ts";
+import type { TypedData } from "./Signer.ts";
+import * as Wallet from "./wallet/make.ts";
+
+/**
+ * An account that signs messages and typed data itself: a `Signer.Account` without
+ * `signTransaction`. Each function gives a signature, `r ‖ s ‖ v` in 65 bytes or `r ‖ s` in 64.
+ */
+export interface Account {
+  readonly address: Address.Address;
+  readonly signMessage: (message: Hex.Hex) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+  readonly signTypedData: (data: TypedData) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+}
+
+/**
+ * A local key that signs, and sends nothing. Always a `Redacted`: a plain string does not
+ * compile, and the key is never written anywhere. A value that is not a key fails the layer
+ * with `SignerError` `"InvalidKey"`. No node is asked anything.
+ */
+export const privateKey = (key: Redacted.Redacted<string>): Layer.Layer<Signer, SignerError> =>
+  Layer.effect(Signer)(Effect.map(ofKey(key), Local.signer));
+
+/**
+ * Anything that signs a digest, a KMS or an HSM, as a signer that sends nothing. Every
+ * signature has to recover `address`.
+ */
+export const fromSign = (signer: Digests): Layer.Layer<Signer> =>
+  Layer.succeed(Signer)(Local.signer(ofDigests(signer)));
+
+/**
+ * An account that signs messages and typed data itself, as a signer that sends nothing. Every
+ * signature has to recover `address`.
+ */
+export const make = (account: Account): Layer.Layer<Signer> =>
+  Layer.succeed(Signer)(Local.signer(messages(account)));
+
+/**
+ * An EIP-1193 wallet that signs messages and typed data, and sends nothing: `eth_accounts`,
+ * `personal_sign`, `eth_signTypedData_v4`. Typed data for a chain is signed on that chain:
+ * `onWrongChain` says what happens when the wallet is on another one, as for `Signer.wallet`.
+ */
+export const wallet = (
+  provider: Eip1193.Provider,
+  options?: { readonly onWrongChain?: "switch" | "fail" },
+): Layer.Layer<Signer> => Layer.effect(Signer)(Wallet.signer(provider, options));
+
+/**
+ * The wallet the app is connected to, whichever it is at the time, as a signer that sends
+ * nothing. Its accounts are those of the connection. The options are those of
+ * `Signing.wallet`, for the signer of each wallet.
+ */
+export const connected = (options?: {
+  readonly onWrongChain?: "switch" | "fail";
+}): Layer.Layer<Signer, never, Connection> => signing(options);
