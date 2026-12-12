@@ -65,6 +65,11 @@ export const open = Fn.parse("function open(Position position) payable returns (
   structs: ["struct Position { address owner; uint128 collateral; }"],
 });
 
+// a JSON ABI held in a constant, typed by its own name
+const wethLike = [
+  { type: "function", name: "deposit", inputs: [], outputs: [], stateMutability: "payable" },
+] as const;
+
 // an ABI that is only known when the program runs
 declare const loaded: ReadonlyArray<unknown>;
 export const Loose = Abi.fromJson(loaded);
@@ -84,6 +89,19 @@ export const Merged = Abi.fromJson([
 export const moved = Merged["event Moved(uint256)"];
 export const movedError = Merged["error Moved()"];
 export const then = Merged["function then()"];
+
+// a function of your own that loads an ABI: its contract is named, as `Abi.FromJson`
+export const load = <const Json extends ReadonlyArray<unknown>>(abi: Json) => Abi.fromJson(abi);
+export const Loaded = load([
+  {
+    type: "function",
+    name: "total",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
+    stateMutability: "view",
+  },
+] as const);
+export const named: Abi.FromJson<typeof wethLike> = Abi.fromJson(wethLike);
 
 // --- used ---------------------------------------------------------------------------
 // An address is what a call's `to` takes: no module is imported for its type.
