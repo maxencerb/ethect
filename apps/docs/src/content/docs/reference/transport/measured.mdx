@@ -184,9 +184,9 @@ and its buckets double from 0.5 ms.
 
 - **It is asked for.** No transport records a metric by itself, and a program that does not
   name `Transport.measured` ships neither the metrics nor the wrap. Around `Transport.http` it
-  adds 6.3 kB to a minified bundle, 2.3 kB gzipped: 1.1 kB are
+  adds 6.3 kB to a minified bundle, 2.2 kB gzipped: 1.1 kB are
   [the wrap](/reference/transport/wrap/#behavior), and the rest is Effect's `Metric`. Around a
-  `Transport.fallback` it adds 5.7 kB, 2.0 kB gzipped.
+  `Transport.fallback` it adds 5.7 kB, 2.1 kB gzipped.
 - **It measures requests, and ships nothing of streams.** A program over HTTP that names it
   ships no code for subscriptions: those have
   [a wrap of their own](/reference/transport/measured-subscriptions/).

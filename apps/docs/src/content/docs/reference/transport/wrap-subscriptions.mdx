@@ -222,8 +222,8 @@ type does not compile.
   sees are already [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.webSocket(url), watched)` is a
   member. A wrap alone in the list of a merged transport does not compile.
-- **It ships the streams it follows.** Around `Transport.http` it adds 10.1 kB to a minified
-  bundle, 3.6 kB gzipped, which is why it is not part of `Transport.wrap`. A WebSocket and a
+- **It ships the streams it follows.** Around `Transport.http` it adds 11.2 kB to a minified
+  bundle, 3.9 kB gzipped, which is why it is not part of `Transport.wrap`. A WebSocket and a
   merged transport already ship most of it: around `Transport.webSocket` it adds 1.1 kB, and
   around a `Transport.fallback` 0.7 kB.
 

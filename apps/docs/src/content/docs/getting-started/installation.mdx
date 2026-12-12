@@ -142,26 +142,25 @@ rest, whatever the form of the import.
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 129.8 kB | 41.6 kB |
-| ethect: `Address`, `Transport`, `mainnet` and one `Eth.getBalance` | 165.4 kB | 55.4 kB |
+| ethect: `Address`, `Transport`, `mainnet` and one `Eth.getBalance` | 157.8 kB | 53.1 kB |
 
 Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
 for the browser and minified with rolldown 1.3.4, on `effect` 4.1.7.
 
 Most of a bundle is Effect itself, which an application that already uses Effect pays once.
-The errors of a node are [Schema classes](/reference/errors/#the-three-errors): a program
-that has no Schema class of its own pays 7.5 kB for them, 2.3 kB gzipped. The chain and the
+The chain and the
 check of the node against it, `Transport.layer(mainnet.pipe(Transport.http(url)))`, are
-3.5 kB, 1.2 kB gzipped. [`Transport.fallback`](/reference/transport/fallback/) over two URLs
-adds 12.9 kB, 4.7 kB gzipped.
+3.4 kB, 1.3 kB gzipped. [`Transport.fallback`](/reference/transport/fallback/) over two URLs
+adds 14.0 kB, 4.9 kB gzipped.
 
 What goes around a transport is asked for, and a program ships what it names:
 
 | Around `Transport.http` | Minified | Gzipped |
 | --- | --- | --- |
 | a [`Transport.wrap`](/reference/transport/wrap/) | 1.1 kB | 0.4 kB |
-| [`Transport.measured`](/reference/transport/measured/) | 6.3 kB | 2.3 kB |
-| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 10.1 kB | 3.6 kB |
-| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 14.4 kB | 5.1 kB |
+| [`Transport.measured`](/reference/transport/measured/) | 6.3 kB | 2.2 kB |
+| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 11.2 kB | 3.9 kB |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 15.5 kB | 5.3 kB |
 
 The last two follow what a transport pushes, which a program over HTTP does not ship
 otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
@@ -169,11 +168,11 @@ otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
 esbuild does not shake namespace re-exports: it keeps every definition of a namespace a
 program takes from an entry point, `Transport` from `@ethect/core` as `Effect` from `effect`.
 With esbuild 0.28.2, bundled from the built package with `--bundle --minify --format=esm
---platform=browser`, the same two programs are 403.8 kB and 256.8 kB minified. The modules of
+--platform=browser`, the same two programs are 403.8 kB and 256.9 kB minified. The modules of
 the package take each module of Effect from its own path, so what is left is what the program
 imports. With every module imported from its [own path](#module-paths), `import * as Eth from
 "@ethect/core/rpc/Eth"` and `import * as Effect from "effect/Effect"`, the ethect program is
-172.4 kB, 59.0 kB gzipped.
+165.5 kB, 56.7 kB gzipped.
 
 A program that only signs, a login or a permit, builds its signer with
 [`Signing`](/reference/signing/). A constructor of `Signer` provides the
@@ -182,8 +181,8 @@ the gas, the fees and the submission that come with it.
 
 | One `Signer.signMessage` with a local key | Minified | Gzipped |
 | --- | --- | --- |
-| `Signing.privateKey(key)` | 144.9 kB | 50.2 kB |
-| `Signer.privateKey(key)` | 197.7 kB | 68.5 kB |
+| `Signing.privateKey(key)` | 92.0 kB | 33.3 kB |
+| `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
 
 ## Next steps
 
