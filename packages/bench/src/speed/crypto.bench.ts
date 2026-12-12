@@ -7,7 +7,7 @@
  *
  * Groups whose name says `×N` time N operations per sample.
  */
-import { Address, Call, Hex, Signature, Signer, Transport } from "@ethect/core";
+import { Address, Hex, Signature, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Effect, Layer, ManagedRuntime, Redacted, Result } from "effect";
 import {
@@ -237,7 +237,7 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
   );
   await signer.runPromise(Effect.void);
   const { to: callee, value, data, ...fields } = eip1559;
-  const call = Call.make({ to: Address.makeUnsafe(callee), value, data });
+  const call = { to: Address.makeUnsafe(callee), value, data };
   const signed = Signer.signTransaction(call, { transaction: fields });
   /** The signer's steps without the Effect around it: hashed once, its own signature trusted. */
   const steps = (transaction: typeof eip1559) => {

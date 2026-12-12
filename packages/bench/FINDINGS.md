@@ -34,6 +34,8 @@ Measured 2026-12-11 on `df357bf`, same machine and versions, Node 26.15. One-min
 
 The 7702 row is the bench's copy of the package's union, decoded by Schema; a method decodes through #68's decoder, which is faster. The signer row now times the built `Signer.privateKey`; the baseline timed a copy of the old path. #68 adds 4.5 kB to every program that calls a method, `abi` too, since a `Fn` carries the read path (B4). #65 and #67 add 1.7 and 1.0 kB to `abi`. Every module now has a path, so the `ethect-subpaths` programs import `Eth` from `@ethect/core/rpc/Eth` and `Erc20` from `@ethect/core/Erc20`: getBalance by path is 172.5 kB with esbuild.
 
+Since then, two API changes landed. #70: a program that only signs builds its signer with `Signing` and ships nothing that sends: `sign` 198.2 → 145.5 kB (viem 73.0). #72: a function gives data and the address is the call's, so a program ships the reader only if it reads: `abi` 156.2 → 100.8 kB, `transfer` 302.7 → 280.6 kB (viem 315.6), reads 3 to 4 kB less (rolldown, measured on #72's head).
+
 Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]` decode (2.5x), RLP (1.15–1.4x), `hashTypedData` (1.6x), `Hex.concat` (1.4x). A cold checksum went from 1.7x to 2.7x faster.
 
 ### Gaps that remain, largest first
@@ -48,7 +50,7 @@ Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]
 8. **Reverts**: `Err.decode` of `Error(string)` 2.4x; a custom error is faster than viem's and 1.8x ox's. Most of it is the stack of `Schema.TaggedError` (B8).
 9. **`Quantity`**: 2.5x both ways. **Encoding `Position[1000]`**: 2.35x, still through Schema (bytes alone are 1.11x).
 10. **Sending and signing**: `Tx.submit` 2.0x, signing 1.6x. `@noble/curves` 2.4 signs 1.5x slower than viem's 1.9 (C); the service adds 17 µs.
-11. **Bytes**: `abi` 4.6x viem (99.5 kB with `Abi.encode`, B4), `watch-ws` 3.3x, `get-logs` 3.2x, `sign` 2.7x (B5), `send-tx` 2.1x, getBalance 1.6x (36 kB on top of Effect). With esbuild, a program written from the barrels still ships 60 to 100 kB more than by path.
+11. **Bytes**: `abi` 3.0x viem after #72 (100.8 kB: Effect's runtime is 20.0 kB of it and Schema's engine about 46 kB, which any use of Schema pays; ethect's own code is about 27 kB), `watch-ws` 3.3x, `get-logs` 3.2x, `sign` 2.0x with `Signing` (#70), `send-tx` 2.1x, getBalance 1.6x (36 kB on top of Effect). With esbuild, a program written from the barrels still ships 60 to 100 kB more than by path.
 12. **Cold start**: 107 ms against 58 for viem and 67 for `effect` alone.
 
 ## Running it
