@@ -47,7 +47,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | written out: every request, to a node or a wallet, and [`Tx.toJson`](/reference/tx/wait/#txtojson), [`Connection.toJson`](/reference/connection/json/) and [`Connection.toCookie`](/reference/connection/cookie/) | EIP-55 | the one form every wallet takes |
 | read in: every result, and what was stored | any case, made lowercase | a node writes either; the case is not read as a checksum |
 
-A checksum is a keccak, about 3 µs. An address read in is lowercased, which costs no hash: a
+A checksum is a keccak, about 2 µs. An address read in is lowercased, which costs no hash: a
 page of logs, receipts or ABI results holds many addresses. An address written out is
 checksummed once, and the last 8,192 checksums are kept, so writing it again costs a `Map`
 lookup. Some wallets refuse any other form: Ambire keeps an account under its checksum, and an
