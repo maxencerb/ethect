@@ -4,7 +4,7 @@
  */
 import { type Context, Data, type Duration, type Stream } from "effect";
 import type * as Abi from "../abi/Abi.ts";
-import type { IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
+import type { ErrorOf, IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -43,7 +43,7 @@ export interface Emitted {
 
 /** Any event. */
 export type Any = (new (value: any) => Emitted & { readonly _tag: string }) & {
-  /** The fields stored in topics. */
+  /** The types of the fields stored in topics. */
   readonly indexed: object;
 };
 
@@ -58,12 +58,29 @@ export type Of<E> =
       ? InstanceType<E>
       : never;
 
+/** The value of a field, from its type. */
+type ValueOf<T> = T extends Abi.Type<infer V, any> ? V : never;
+
+/**
+ * What a filter of these events fails with beside an `AbiError` and a transport's error: the
+ * errors of the types of your own of the indexed fields it matches (`Abi.mapOrFail`), which
+ * encode the values it is given. `never` for most events.
+ *
+ * A log whose fields do not decode is none of the events, whatever refused it: it is left
+ * out, as `Ev.decode` leaves it out.
+ */
+export type FilterError<E extends Events> = E extends Any ? ErrorOf<E["indexed"]> : never;
+
 /** Which logs to ask for. */
 export interface Filter<E extends Events> {
   readonly address?: Address.Address | ReadonlyArray<Address.Address>;
   /** Indexed fields to match, each one value or several. For one event. */
   readonly args?: E extends Any
-    ? { readonly [K in keyof E["indexed"]]?: E["indexed"][K] | ReadonlyArray<E["indexed"][K]> }
+    ? {
+        readonly [K in keyof E["indexed"]]?:
+          | ValueOf<E["indexed"][K]>
+          | ReadonlyArray<ValueOf<E["indexed"][K]>>;
+      }
     : never;
   readonly fromBlock?: BlockId.BlockId;
   readonly toBlock?: BlockId.BlockId;
@@ -105,8 +122,8 @@ export const Source: Context.Reference<Source> = source;
  * An instance is the fields and the `log` it comes from. `new` checks
  * nothing, so an instance built from a decoded log cannot throw. The class
  * says what a node knows the event by: its `signature` and its `topic`. Its
- * `indexed` is there for its type, the values a filter takes: when the program
- * runs it holds the types of those fields.
+ * `indexed` holds the types of the fields stored in topics, which a filter
+ * encodes its values with.
  */
 export const make = <const Name extends string, const F extends Abi.Fields>(
   name: Name,

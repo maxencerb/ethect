@@ -4,6 +4,7 @@ import { decodeAbiParameters, encodeAbiParameters, parseAbiParameters } from "vi
 import { Abi, Hex } from "../../src/index.ts";
 import { decodeParameters, encodeParameters, signatureOf } from "../../src/abi/codec/parameters.ts";
 import { typeAndValue, written } from "./generated.ts";
+import type { AbiError } from "../../src/errors/AbiError.ts";
 
 const address = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" as never;
 
@@ -70,7 +71,10 @@ describe("the same bytes as viem", () => {
       ] as const) {
         const refused = encodeParameters([types[name]!], [fit(value)]);
         assert.isTrue(Result.isFailure(refused), `${name} takes ${value}`);
-        assert.include(Result.getOrThrow(Result.flip(refused)).message, `does not fit in ${name}`);
+        assert.include(
+          (Result.getOrThrow(Result.flip(refused)) as AbiError).message,
+          `does not fit in ${name}`,
+        );
       }
     }
   });

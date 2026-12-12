@@ -4,7 +4,7 @@ import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Blocks, hashAt, numberOf, onChain, remember, remembered, settle } from "./blocks.ts";
-import { criteriaOf, logsIn } from "./criteria.ts";
+import { criteriaFor, logsIn } from "./criteria.ts";
 import * as Range from "./range.ts";
 
 /** How many of the blocks that no page covers yet are remembered: as many as `Block.watch` does. */
@@ -25,13 +25,14 @@ const depthOf = (confirmations = 0) =>
 export const pages: <const E extends Ev.Events>(
   events: E,
   options?: Ev.WatchOptions<E> & { readonly toBlock?: bigint },
-) => Stream.Stream<Ev.Page<E>, Transport.Error | AbiError, Transport.Transport> = (
-  events,
-  options = {},
-) =>
+) => Stream.Stream<
+  Ev.Page<E>,
+  Transport.Error | AbiError | Ev.FilterError<E>,
+  Transport.Transport
+> = (events, options = {}) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const criteria = yield* Effect.fromResult(criteriaOf(events, options));
+      const criteria = yield* criteriaFor(events, options);
       const depth = depthOf(options.confirmations);
       const { fromBlock, toBlock, interval } = options;
       let known: Blocks = [];

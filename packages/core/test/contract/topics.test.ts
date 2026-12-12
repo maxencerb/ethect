@@ -7,6 +7,7 @@ import * as CompiledNft from "../fixtures/contracts/Nft.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import * as CompiledVault from "../fixtures/contracts/Vault.ts";
 import { Approval, Deposit, NftTransfer, Transfer, Withdraw } from "./definitions.ts";
+import type { AbiError } from "../../src/errors/AbiError.ts";
 
 const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
 const bob = "0x70997970c51812dc3a7c5e88d8f8f8a8a5d0a9d3" as Address.Address;
@@ -14,7 +15,7 @@ const carol = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc" as Address.Address;
 
 const topics = (...given: Parameters<typeof topicsOf>) => Result.getOrThrow(topicsOf(...given));
 const reason = (...given: Parameters<typeof topicsOf>) =>
-  Result.getOrThrow(Result.flip(topicsOf(...given))).message;
+  (Result.getOrThrow(Result.flip(topicsOf(...given))) as AbiError).message;
 const signature = toEventSelector("Transfer(address,address,uint256)");
 
 /** viem asks `null` of every field it is given no value for: those at the end ask nothing. */
@@ -93,7 +94,7 @@ describe("topicsOf", () => {
     const expected = encodeEventTopics({ abi, eventName: "Named", args: { name: "alice" } });
     assert.deepStrictEqual(topics(Named, { name }), expected);
     // and the same for a type of one's own built on a string, marked with the word
-    const Label = Abi.string.pipe(Schema.brand("Label"));
+    const Label = Abi.string.pipe(Abi.schema, Schema.brand("Label"), Abi.fromSchema);
     class Labelled extends Ev.make("Named", {
       id: Abi.indexed(Abi.uint256),
       name: Abi.indexed(Label, "hash"),
@@ -123,7 +124,7 @@ describe("topicsOf", () => {
   });
 
   it("fails for an event that is no definition, with why it is none", () => {
-    const Label = Abi.string.pipe(Schema.brand("Label"));
+    const Label = Abi.string.pipe(Abi.schema, Schema.brand("Label"), Abi.fromSchema);
     class Unmarked extends Ev.make("Named", { name: Abi.indexed(Label) }) {}
     assert.strictEqual(
       reason(Unmarked),

@@ -43,6 +43,7 @@ const transfers = (receipt: Receipt.Receipt) =>
 | [`Ev.Events`](/reference/ev/logs/#events) | type | One event, or several. |
 | [`Ev.Of<E>`](/reference/ev/logs/#returns) | type | What the events decode to: an instance of one of them. |
 | [`Ev.Filter<E>`](/reference/ev/logs/#parameters) | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
+| [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | type | What the indexed fields of the events fail with when a filter is encoded: the errors of their [types of your own](/reference/abi/#abimaporfail), `never` for the others. |
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
 

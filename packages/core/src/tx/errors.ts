@@ -1,6 +1,6 @@
 import { identity, Predicate, Schema, SchemaTransformation } from "effect";
-import type { Listed } from "../contract/Err.ts";
 import { asUnknown } from "../contract/internal/error.ts";
+import * as Known from "../contract/internal/known.ts";
 import * as Revert from "../contract/Revert.ts";
 import { RpcError } from "../errors/RpcError.ts";
 import * as Hash from "../primitives/Hash.ts";
@@ -20,10 +20,19 @@ const named = (reason: unknown): string => {
  * list does not name is written as a plain revert, `Revert.Unknown`, with the revert data it
  * was read from: its selector, then its fields.
  */
-const reasonOf = (errors: ReadonlyArray<Listed>) => {
-  const classes: ReadonlyArray<Listed> = [...errors, Revert.Reason, Revert.Panic, Revert.Unknown];
-  const isListed = (reason: unknown) => classes.some((listed) => reason instanceof listed);
-  return Schema.Union(classes).pipe(
+const reasonOf = (schemas: ReadonlyArray<Schema.Top>) => {
+  const listed = schemas.map((schema) => Schema.is(schema));
+  const isListed = (reason: unknown) =>
+    reason instanceof Revert.Reason ||
+    reason instanceof Revert.Panic ||
+    reason instanceof Revert.Unknown ||
+    listed.some((is) => is(reason));
+  return Schema.Union([
+    ...schemas,
+    Known.revertReason(),
+    Known.revertPanic(),
+    Known.revertUnknown(),
+  ]).pipe(
     Schema.decodeTo(
       Schema.Unknown,
       SchemaTransformation.transform<unknown, unknown>({
@@ -78,13 +87,15 @@ export class TxReverted<out E = unknown> extends Schema.TaggedError<TxReverted>(
   }
 
   /**
-   * The Schema of a revert whose reason is one of these errors, or a plain revert. Read back,
-   * it is a `Tx.Reverted`, and its reason an instance of its class. A reason the list does not
-   * name is written as `Revert.Unknown`, with its revert data.
+   * The Schema of a revert whose reason is one of these errors, or a plain revert: the errors
+   * are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
+   * machinery of custom errors. Read back, it is a `Tx.Reverted`, and its reason an instance of
+   * its class. A reason the list does not name is written as `Revert.Unknown`, with its revert
+   * data.
    */
-  static schema<const Errors extends ReadonlyArray<Listed>>(
+  static schema<const Errors extends ReadonlyArray<Schema.Top>>(
     errors: Errors,
-  ): RevertedSchema<InstanceType<Errors[number]>> {
+  ): RevertedSchema<Errors[number]["Type"]> {
     return TxReverted.extend<TxReverted>("TxReverted")({ reason: reasonOf(errors) }) as never;
   }
 }

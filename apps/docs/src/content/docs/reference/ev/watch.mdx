@@ -110,7 +110,7 @@ const activity = (vault: Address.Address) =>
 
 ## Returns
 
-`Stream<Ev.Of<E>, Transport.Error | AbiError, Transport>`
+`Stream<Ev.Of<E>, Transport.Error | AbiError | Ev.FilterError<E>, Transport>`
 
 A stream of events. It does not end by itself: it stops when you stop reading it, with
 `Stream.take`, `Stream.runHead` or by interrupting its fiber.
@@ -188,6 +188,7 @@ How often a transport that cannot push is asked. It sets
 | Error | When |
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
+| [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
 

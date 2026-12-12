@@ -303,7 +303,7 @@ describe("an indexed field of a type a topic cannot hold", () => {
     label: Abi.string,
   }) {}
   // a type of one's own built on one of them no longer says it: the word does
-  const Label = Abi.string.pipe(Schema.brand("Label"));
+  const Label = Abi.string.pipe(Abi.schema, Schema.brand("Label"), Abi.fromSchema);
   // viem hashes a text and bytes for a topic, and refuses a list: its topic is written here, as
   // Solidity hashes it, each item in a word and no length
   const some = emitted(TOKEN, named, "Named", {

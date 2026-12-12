@@ -251,11 +251,21 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
     assert.strictEqual(Err.decode([Failed], "0x12345678")._tag, "RevertUnknown");
     // what asks for its logs is told why
     assert.strictEqual(
-      Result.getOrThrowWith(Result.flip(topicsOf(Sent)), () => new Error("it was read")).message,
+      (
+        Result.getOrThrowWith(
+          Result.flip(topicsOf(Sent)),
+          () => new Error("it was read"),
+        ) as AbiError.AbiError
+      ).message,
       "adress is not a Solidity type",
     );
     assert.strictEqual(
-      Result.getOrThrowWith(Result.flip(topicsOf(Twice)), () => new Error("it was read")).message,
+      (
+        Result.getOrThrowWith(
+          Result.flip(topicsOf(Twice)),
+          () => new Error("it was read"),
+        ) as AbiError.AbiError
+      ).message,
       "Two fields are named a",
     );
   });

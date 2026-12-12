@@ -119,7 +119,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   );
 ```
 
-- **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown>>`
+- **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown, unknown>>`
   types every call alike, and `reason` is `unknown`.
 - **`Tx.wait` still needs `Err.of(calls)`.** A pending holds hashes or the id of a batch, not
   the calls: the wait decodes a revert with the errors you give it, whatever the type says.
@@ -151,20 +151,23 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
-Every failure in the table but the last three is a class that is its own Schema: a custom
-error, the three reverts, the four failures of a send, `SignerRejected`, `SignerError`,
-`TransportUnknownChain`, `EnsError`, `AbiError`, `RpcError`, `TransportError` and
-`CodecError`. Declared in the failure of a query or of a command, each crosses a wire as its
-tag and its fields, and is read back as an instance of its class, with its message.
-`Call.Error` and `Transport.Error` are Schemas too, of the types of the same name.
-[Errors across a boundary](/guides/errors-across/) declares them in a query and a command.
+Every failure in the table but the last three has a Schema, which
+[`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the four
+failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
+`AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
+or of a command, each crosses a wire as its tag and its fields, and is read back as an instance
+of its class, with its message. A custom error, a revert, `AbiError` and the failures of a
+signer are plain classes, so a program that writes none of them ships no Schema; the others are
+their own Schema, which `Err.schema` gives as it is. `Call.Error` and `Transport.Error` are
+Schemas too, of the types of the same name. [Errors across a boundary](/guides/errors-across/)
+declares them in a query and a command.
 
 - **A custom error is written by its Solidity types.** In JSON, a `uint` is a decimal string
   and an `address` is in EIP-55, read back in any case. See
-  [`Err.make`](/reference/err/make/#as-a-schema).
+  [`Err.schema`](/reference/err/schema/#how-a-field-is-written).
 - **A `TxReverted` reads its reason with the errors you list:**
-  [`Tx.Reverted.schema(Err.of(calls))`](/reference/tx/failures/#txrevertedschema). A custom
-  error the list does not name is written as a `RevertUnknown`, with its revert data.
+  [`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`](/reference/tx/failures/#txrevertedschema).
+  A custom error the list does not name is written as a `RevertUnknown`, with its revert data.
 - **What a node sent is written as JSON:** the `data` of an `RpcError`, the `value` of a
   `CodecError`.
 - **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,

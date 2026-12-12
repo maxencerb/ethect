@@ -120,10 +120,11 @@ const now = (user: Address.Address) => [
 
 ## Returns
 
-`Effect<A, E | Call.Error, Transport>`
+`Effect<A, E | F | Call.Error, Transport>`
 
 What the function returns, as its definition types it. `E` is the errors the function
-declares, and `Call.Error` is what any read can fail with: see [Errors](#errors).
+declares, `F` what its [types of your own](/reference/abi/#abimaporfail) fail with (`never`
+when it has none), and `Call.Error` is what any read can fail with: see [Errors](#errors).
 
 `Effect<Hex.Hex, Call.Error, Transport>` for raw bytes: the bytes that came back.
 
@@ -229,6 +230,7 @@ one than take a state override.
 | [`AbiError`](/reference/errors/abi-error/) | an argument is not a value its type takes: nothing was sent |
 | `AbiError` | nothing came back and the function returns a value: there may be no contract at that address |
 | `AbiError` | what came back is not the encoding of what the function returns |
+| the error of a [type of your own](/reference/abi/#abimaporfail) | it refuses an argument, and nothing was sent, or what came back |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer |
 

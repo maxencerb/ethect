@@ -1,17 +1,17 @@
 ---
 title: Errors across a boundary
-description: A failure that crosses from a server to a browser, or into a message log, keeps its tag and its fields. Declare the errors as the error Schema of a query or a command, match them on the other side, and keep the secrets out.
+description: A failure that crosses from a server to a browser, or into a message log, keeps its tag and its fields. Declare the Schemas of the errors as the error of a query or a command, match them on the other side, and keep the secrets out.
 ---
 
 import { Files, Phase, Request, Requests } from '~/components/docs';
 
-Every failure of ethect is a class that is its own Schema. Declared as the `error` of a query,
-a command or an RPC, it is written as its tag and its fields, and read back on the other side
-as an instance of its class. There, `Effect.catchTag`, `Effect.catchReason` and `Match` work as
-they do where it failed.
+Every failure of ethect is a class with a Schema: [`Err.schema(C)`](/reference/err/schema/)
+gives it. Declared as the `error` of a query, a command or an RPC, a failure is written as its
+tag and its fields, and read back on the other side as an instance of its class. There,
+`Effect.catchTag`, `Effect.catchReason` and `Match` work as they do where it failed.
 
 <Files>
-```ts title="vault.ts" {17,21}
+```ts title="vault.ts" {11,17,21}
 import { Schema } from "effect";
 import { Abi, AbiError, Call, Contract, Erc4626, Err, Signer, Transport, Tx } from "@ethect/core";
 
@@ -24,7 +24,8 @@ export class EnforcedPause extends Err.make("EnforcedPause", {}) {}
 
 // ERC-4626, with the two errors this vault reverts with.
 export const Vault = Contract.extend(Erc4626, Contract.make({ ExceededMaxDeposit, EnforcedPause }));
-export const VaultErrors = [ExceededMaxDeposit, EnforcedPause] as const;
+// A custom error is no Schema: `Err.schema` gives its own, when a program asks for it.
+export const VaultErrors = [ExceededMaxDeposit, EnforcedPause].map(Err.schema);
 
 // What a read of the vault fails with: one of its errors, a plain revert, an `AbiError`, or a
 // failure of the node.
@@ -33,12 +34,12 @@ export const ReadFailure = Schema.Union([...VaultErrors, Call.Error]);
 // What a deposit fails with, `Tx.Failure`. The reason of a revert is read with the errors listed.
 export const DepositFailure = Schema.Union([
   Tx.Reverted.schema(VaultErrors),
-  Tx.Dropped,
-  Tx.Unsupported,
-  Tx.Partial,
-  Signer.Rejected,
-  Signer.Error,
-  AbiError.AbiError,
+  Err.schema(Tx.Dropped),
+  Err.schema(Tx.Unsupported),
+  Err.schema(Tx.Partial),
+  Err.schema(Signer.Rejected),
+  Err.schema(Signer.Error),
+  Err.schema(AbiError.AbiError),
   Transport.Error,
 ]);
 ```
@@ -80,10 +81,12 @@ export const shown = (error: unknown) =>
 </Files>
 
 The two sides share `vault.ts`: the classes, and the Schemas made of them. Nothing else is
-needed: the tag says which class a failure is, and the class reads its fields.
+needed: the tag says which class a failure is, and its Schema reads its fields.
 
-- **Declare a union.** A program fails with several errors, and `Schema.Union` of their classes
+- **Declare a union.** A program fails with several errors, and `Schema.Union` of their Schemas
   reads whichever was written. `Call.Error` and `Transport.Error` are such unions already.
+- **A program that writes no failure ships no Schema.** The classes are plain `Data` classes,
+  and `Err.schema` builds the Schema of one the first time it is asked for.
 - **Write JSON through `Schema.toCodecJson`.** Effect's RPC and HTTP API do. Plain
   `Schema.encode` keeps each `bigint`, which `JSON.stringify` refuses.
 - **Reading checks.** Data that is no failure of the union, or a field out of the range of its
@@ -184,9 +187,10 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
 
 ## The revert of a send
 
-A custom error is known by its class, so the Schema of a revert lists the classes its reason may
-be: [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema). For the calls a
-function builds, [`Err.of(calls)`](/reference/err/of/#the-schema-of-a-revert) gives that list.
+A custom error is known by its class, so the Schema of a revert lists the Schemas its reason
+may be: [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema). For the calls
+a function builds, [`Err.of(calls)`](/reference/err/of/#the-schema-of-a-revert) gives the
+classes, and `Err.schema` the Schema of each.
 
 ```ts {10,14}
 import { Schema } from "effect";
@@ -198,7 +202,7 @@ declare const me: Address.Address;
 const calls = [{ to: vault, data: Vault.deposit(100n, me) }];
 
 // Tx.RevertedSchema<ExceededMaxDeposit | EnforcedPause>: the errors the calls declare
-const Reverted = Schema.toCodecJson(Tx.Reverted.schema(Err.of(calls)));
+const Reverted = Schema.toCodecJson(Tx.Reverted.schema(Err.of(calls).map(Err.schema)));
 
 const written = Schema.encodeSync(Reverted)(new Tx.Reverted({ reason: new EnforcedPause({}), receipts: [] }));
 // { _tag: "TxReverted", reason: { _tag: "EnforcedPause" }, receipts: [] }
@@ -207,7 +211,7 @@ Schema.decodeUnknownSync(Reverted)(written).reason instanceof EnforcedPause; // 
 
 | The reason | Read back as |
 | --- | --- |
-| an error the list names | an instance of its class, its fields read by their [Solidity types](/reference/err/make/#as-a-schema) |
+| an error the list names | an instance of its class, its fields read by their [Solidity types](/reference/err/schema/#how-a-field-is-written) |
 | `RevertReason`, `RevertPanic`, `RevertUnknown` | the same |
 | a custom error the list does not name | a `RevertUnknown`, with the revert data it was read from: [`Err.decode`](/reference/err/decode/) reads it as the error later |
 
@@ -286,6 +290,6 @@ class reads the rest.
 </Requests>
 
 - [Errors](/guides/errors/#every-failure) lists every failure, and which are Schemas.
-- [`Err.make`](/reference/err/make/#as-a-schema) says how each Solidity type is written.
+- [`Err.schema`](/reference/err/schema/#how-a-field-is-written) says how each Solidity type is written.
 - [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) is the Schema of what was sent, for
   the arguments of a command or a message.

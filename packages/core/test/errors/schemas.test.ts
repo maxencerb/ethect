@@ -1,9 +1,9 @@
 /**
- * The errors that are their own Schema. Each crosses a boundary (encoded, written as JSON, read
- * back) as an instance of its class, with its tag, its fields and its message, and it behaves
- * as the `Data` class it was before: an `Error`, yielded and caught by its tag or its reason,
- * equal by its fields, printed by its tag and message. What has no type of its own (what a node
- * sent, the cause of a failure) is written as JSON, or not written at all.
+ * The errors and their Schemas, `Err.schema(C)`. Each crosses a boundary (encoded, written as
+ * JSON, read back) as an instance of its class, with its tag, its fields and its message, and it
+ * behaves as a `Data` class: an `Error`, yielded and caught by its tag or its reason, equal by
+ * its fields, printed by its tag and message. What has no type of its own (what a node sent, the
+ * cause of a failure) is written as JSON, or not written at all.
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Cause, Effect, Equal, Hash, Schema } from "effect";
@@ -62,8 +62,8 @@ const wire = {
 };
 const receipt = Schema.decodeUnknownSync(Receipt.schema)(wire);
 
-/** An error that is its own Schema. */
-type Crossing = Schema.Codec<any, any> & (new (...args: Array<any>) => Error);
+/** An error class, which `Err.schema` gives the Schema of. */
+type Crossing = Err.Schemable & (new (...args: Array<any>) => Error);
 
 /** A class, an instance of it, and the data that instance is written as. */
 const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: string }, unknown]> = [
@@ -206,20 +206,24 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
 ];
 
+/** What the Schema of an error class encodes an error to, as plain data to compare. */
+const encodedBy = (Class: Crossing | Err.Schemable, error: unknown): unknown =>
+  Schema.encodeUnknownSync(Err.schema(Class as Err.Schemable))(error);
+
 /** Encoded, written as JSON text and read back, as on the other side of a wire. */
 const across = (schema: Schema.Codec<any, any>, error: unknown): unknown =>
   Schema.decodeUnknownSync(schema)(
     JSON.parse(JSON.stringify(Schema.encodeUnknownSync(schema)(error))),
   );
 
-describe("errors as Schemas", () => {
-  it.each(crossing)("%o is written as its tag and its fields", (schema, error, encoded) => {
-    assert.deepStrictEqual(Schema.encodeUnknownSync(schema)(error), encoded);
+describe("errors and their Schemas", () => {
+  it.each(crossing)("%o is written as its tag and its fields", (error, instance, encoded) => {
+    assert.deepStrictEqual(encodedBy(error, instance), encoded);
   });
 
-  it.each(crossing)("%o is read back as itself, its message included", (schema, error) => {
-    const back = across(schema, error) as typeof error;
-    assert.instanceOf(back, schema);
+  it.each(crossing)("%o is read back as itself, its message included", (Class, error) => {
+    const back = across(Err.schema(Class), error) as typeof error;
+    assert.instanceOf(back, Class);
     assert.instanceOf(back, Error);
     assert.strictEqual(back._tag, error._tag);
     assert.strictEqual(back.name, error._tag);
@@ -230,7 +234,8 @@ describe("errors as Schemas", () => {
   });
 
   it("the receipts of a dropped transaction are written as a node writes them", () => {
-    const encoded = Schema.encodeUnknownSync(Tx.Dropped)(
+    const encoded = encodedBy(
+      Tx.Dropped,
       new Tx.Dropped({ transaction: hash, receipts: [receipt] }),
     );
     // bigints as hex quantities, the addresses in EIP-55 although they are lowercase in memory
@@ -275,7 +280,7 @@ describe("errors as Schemas", () => {
     const odd = "0xnot hex" as Hex.Hex;
     const error = new Revert.Unknown({ selector: odd, data: odd });
     assert.strictEqual(error.data, odd);
-    const decoded = Schema.decodeUnknownExit(Revert.Unknown)({
+    const decoded = Schema.decodeUnknownExit(Err.schema(Revert.Unknown))({
       _tag: "RevertUnknown",
       selector: odd,
       data: odd,
@@ -284,11 +289,16 @@ describe("errors as Schemas", () => {
   });
 
   it("an error is read by its tag alone: the tags it had before are not read", () => {
-    const read = Schema.decodeUnknownExit(Schema.Union([Signer.Rejected, Transport.UnknownChain]));
+    const read = Schema.decodeUnknownExit(
+      Schema.Union([Err.schema(Signer.Rejected), Err.schema(Transport.UnknownChain)]),
+    );
     assert.isTrue(read({ _tag: "Rejected", message: "No" })._tag === "Failure");
     assert.isTrue(read({ _tag: "UnknownChain", chainId: 1, message: "No" })._tag === "Failure");
     assert.instanceOf(
-      Schema.decodeUnknownSync(Signer.Rejected)({ _tag: "SignerRejected", message: "No" }),
+      Schema.decodeUnknownSync(Err.schema(Signer.Rejected))({
+        _tag: "SignerRejected",
+        message: "No",
+      }),
       Signer.Rejected,
     );
   });
@@ -296,7 +306,10 @@ describe("errors as Schemas", () => {
   it("an address in a field is read in any case", () => {
     // the receipt of a node that writes its addresses in lowercase
     const lower = { ...wire, from: BOB.toLowerCase(), to: TOKEN.toLowerCase() };
-    const read = Schema.decodeUnknownSync(Tx.Dropped)({ _tag: "TxDropped", receipts: [lower] });
+    const read = Schema.decodeUnknownSync(Err.schema(Tx.Dropped))({
+      _tag: "TxDropped",
+      receipts: [lower],
+    });
     assert.strictEqual(read.receipts[0]?.from, Address.makeUnsafe(BOB));
   });
 });
@@ -318,7 +331,7 @@ const unreadableAs = (value: unknown) =>
 
 const unreadable = unreadableAs({ id: "0x01" });
 
-describe("the errors of a node or a wallet, as Schemas", () => {
+describe("the errors of a node or a wallet, and their Schemas", () => {
   it.effect("a reason is caught by its tag, before and after a trip", () =>
     Effect.gen(function* () {
       const limited = RpcError.fromWire({ code: -32005, message: "Too many requests" });
@@ -360,19 +373,22 @@ describe("the errors of a node or a wallet, as Schemas", () => {
     });
     // where it was made, it is kept
     assert.strictEqual(error.cause, cause);
-    const encoded = Schema.encodeUnknownSync(TransportError.TransportError)(error);
+    const encoded = encodedBy(TransportError.TransportError, error);
     assert.deepStrictEqual(encoded, {
       _tag: "TransportError",
       reason: { _tag: "Unreachable" },
       message: "The HTTP request to <redacted> failed",
     });
-    const back = across(TransportError.TransportError, error) as TransportError.TransportError;
+    const back = across(
+      Err.schema(TransportError.TransportError),
+      error,
+    ) as TransportError.TransportError;
     assert.isFalse("cause" in back);
     assert.strictEqual(back.message, error.message);
   });
 
   it("a codec failure crosses with its value as JSON and its cause as a plain error", () => {
-    const encoded = Schema.encodeUnknownSync(CodecError.CodecError)(unreadable);
+    const encoded = encodedBy(CodecError.CodecError, unreadable);
     assert.deepStrictEqual(encoded, {
       _tag: "CodecError",
       method: "wallet_getCallsStatus",
@@ -380,7 +396,7 @@ describe("the errors of a node or a wallet, as Schemas", () => {
       value: { id: "0x01" },
       cause: { name: "SchemaError", message: unreadable.cause.message },
     });
-    const back = across(CodecError.CodecError, unreadable) as CodecError.CodecError;
+    const back = across(Err.schema(CodecError.CodecError), unreadable) as CodecError.CodecError;
     assert.instanceOf(back, CodecError.CodecError);
     // an `Error` with the same name and message, and nothing of the issue
     assert.instanceOf(back.cause, Error);
@@ -412,31 +428,37 @@ describe("the errors of a node or a wallet, as Schemas", () => {
       data: odd,
       reason: { _tag: "InvalidInput" },
     });
-    assert.deepInclude(Schema.encodeUnknownSync(RpcError.RpcError)(rpc), { data: json });
+    assert.deepInclude(encodedBy(RpcError.RpcError, rpc), {
+      data: json,
+    });
     const codec = unreadableAs(odd);
-    assert.deepInclude(Schema.encodeUnknownSync(CodecError.CodecError)(codec), { value: json });
+    assert.deepInclude(encodedBy(CodecError.CodecError, codec), {
+      value: json,
+    });
     const malformed = new TransportError.TransportError({
       reason: { _tag: "MalformedResponse", body: [odd] },
       message: "Malformed",
     });
-    assert.deepInclude(Schema.encodeUnknownSync(TransportError.TransportError)(malformed), {
+    assert.deepInclude(encodedBy(TransportError.TransportError, malformed), {
       reason: { _tag: "MalformedResponse", body: [json] },
     });
     // a missing result is `null`, and data set to `undefined` is no key
     const missing = unreadableAs(undefined);
-    assert.deepInclude(Schema.encodeUnknownSync(CodecError.CodecError)(missing), { value: null });
+    assert.deepInclude(encodedBy(CodecError.CodecError, missing), {
+      value: null,
+    });
     const none = new RpcError.RpcError({
       code: 1,
       message: "",
       data: undefined,
       reason: { _tag: "Unknown" },
     });
-    assert.isFalse("data" in Schema.encodeUnknownSync(RpcError.RpcError)(none));
+    assert.isFalse("data" in (encodedBy(RpcError.RpcError, none) as object));
     // a value that holds itself is written as its text
     const loop: { self?: unknown } = {};
     loop.self = loop;
     const looped = unreadableAs(loop);
-    assert.deepInclude(Schema.encodeUnknownSync(CodecError.CodecError)(looped), {
+    assert.deepInclude(encodedBy(CodecError.CodecError, looped), {
       value: "[object Object]",
     });
   });
@@ -447,7 +469,7 @@ describe("the errors of a node or a wallet, as Schemas", () => {
       message: "The wallet answered wallet_getCallsStatus with what cannot be read",
       cause: unreadable,
     });
-    const back = across(Signer.Error, error) as Signer.Error;
+    const back = across(Err.schema(Signer.Error), error) as Signer.Error;
     assert.instanceOf(back.cause, CodecError.CodecError);
     assert.strictEqual(back.cause?.message, unreadable.message);
   });
@@ -481,7 +503,7 @@ describe("the errors of a node or a wallet, as Schemas", () => {
       reason: { _tag: "ExecutionReverted", data: odd },
     });
     assert.isTrue(error.reason._tag === "ExecutionReverted" && error.reason.data === odd);
-    const read = Schema.decodeUnknownExit(RpcError.RpcError)({
+    const read = Schema.decodeUnknownExit(Err.schema(RpcError.RpcError))({
       _tag: "RpcError",
       code: 3,
       message: "execution reverted",
@@ -489,7 +511,7 @@ describe("the errors of a node or a wallet, as Schemas", () => {
     });
     assert.isTrue(read._tag === "Failure");
     // and a tag no standard defines is no reason
-    const unknown = Schema.decodeUnknownExit(RpcError.RpcError)({
+    const unknown = Schema.decodeUnknownExit(Err.schema(RpcError.RpcError))({
       _tag: "RpcError",
       code: 1,
       message: "",
@@ -532,29 +554,29 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   errors: [ExceededMaxDeposit, EnforcedPause],
 });
 
-describe("errors as Schemas, through effect's JSON boundaries", () => {
-  it.each(crossing)("%o is written as the plain encoding writes it", (schema, error, encoded) => {
-    assert.deepStrictEqual(writtenJson(schema, error), encoded);
-    assert.isTrue(Equal.equals(acrossJson(schema, error), error));
+describe("errors and their Schemas, through effect's JSON boundaries", () => {
+  it.each(crossing)("%o is written as the plain encoding writes it", (Class, error, encoded) => {
+    assert.deepStrictEqual(writtenJson(Err.schema(Class), error), encoded);
+    assert.isTrue(Equal.equals(acrossJson(Err.schema(Class), error), error));
   });
 });
 
-describe("custom errors and reverts of a send, as Schemas", () => {
+describe("custom errors and reverts of a send, and their Schemas", () => {
   it("a custom error is written by its Solidity types: a uint as a decimal string, an address in EIP-55", () => {
-    assert.deepStrictEqual(writtenJson(ExceededMaxDeposit, exceeded), {
+    assert.deepStrictEqual(writtenJson(Err.schema(ExceededMaxDeposit), exceeded), {
       _tag: "ERC4626ExceededMaxDeposit",
       receiver: BOB,
       assets: "1000000000000000000",
       max: "5",
     });
-    const back = acrossJson(ExceededMaxDeposit, exceeded) as ExceededMaxDeposit;
+    const back = acrossJson(Err.schema(ExceededMaxDeposit), exceeded) as ExceededMaxDeposit;
     assert.instanceOf(back, ExceededMaxDeposit);
     assert.strictEqual(back.receiver, BOB.toLowerCase());
     assert.strictEqual(back.message, exceeded.message);
     assert.isTrue(Equal.equals(back, exceeded));
-    const empty = acrossJson(EnforcedPause, new EnforcedPause({}));
+    const empty = acrossJson(Err.schema(EnforcedPause), new EnforcedPause({}));
     assert.instanceOf(empty, EnforcedPause);
-    assert.deepStrictEqual(writtenJson(EnforcedPause, new EnforcedPause({})), {
+    assert.deepStrictEqual(writtenJson(Err.schema(EnforcedPause), new EnforcedPause({})), {
       _tag: "EnforcedPause",
     });
   });
@@ -564,12 +586,12 @@ describe("custom errors and reverts of a send, as Schemas", () => {
       accounts: [Address.makeUnsafe(BOB), Address.makeUnsafe(TOKEN)],
       rule: { owner: Address.makeUnsafe(TOKEN), until: 1_700_000_000 },
     });
-    assert.deepStrictEqual(writtenJson(Blocked, blocked), {
+    assert.deepStrictEqual(writtenJson(Err.schema(Blocked), blocked), {
       _tag: "Blocked",
       accounts: [BOB, TOKEN],
       rule: { owner: TOKEN, until: "1700000000" },
     });
-    const read = Schema.decodeUnknownSync(Schema.toCodecJson(Blocked))({
+    const read = Schema.decodeUnknownSync(Schema.toCodecJson(Err.schema(Blocked)))({
       _tag: "Blocked",
       accounts: [BOB.toLowerCase(), TOKEN],
       rule: { owner: TOKEN.toUpperCase().replace("0X", "0x"), until: "1700000000" },
@@ -584,13 +606,19 @@ describe("custom errors and reverts of a send, as Schemas", () => {
     assert.instanceOf(decoded, Tagged);
     assert.strictEqual(decoded._tag, "Tagged");
     assert.strictEqual((decoded as unknown as { readonly amount: bigint }).amount, 8n);
-    assert.deepStrictEqual(writtenJson(Tagged, decoded), { _tag: "Tagged", amount: "8" });
+    assert.deepStrictEqual(writtenJson(Err.schema(Tagged), decoded), {
+      _tag: "Tagged",
+      amount: "8",
+    });
   });
 
   it("a revert with a listed reason is read back as a Tx.Reverted, its reason as its class", () =>
     Effect.gen(function* () {
       const reverted = new Tx.Reverted({ reason: exceeded, call: 1, receipts: [receipt] });
-      const schema = Tx.Reverted.schema([ExceededMaxDeposit, EnforcedPause]);
+      const schema = Tx.Reverted.schema([
+        Err.schema(ExceededMaxDeposit),
+        Err.schema(EnforcedPause),
+      ]);
       assert.deepStrictEqual(writtenJson(schema, reverted), {
         _tag: "TxReverted",
         reason: {
@@ -618,7 +646,10 @@ describe("custom errors and reverts of a send, as Schemas", () => {
 
   it("a reason the list does not name is written as Revert.Unknown, with its revert data", () => {
     const reverted = new Tx.Reverted({ reason: exceeded, receipts: [] });
-    for (const schema of [Tx.Reverted, Tx.Reverted.schema([EnforcedPause])]) {
+    for (const schema of [
+      Err.schema(Tx.Reverted),
+      Tx.Reverted.schema([Err.schema(EnforcedPause)]),
+    ]) {
       const back = acrossJson(schema, reverted) as Tx.Reverted;
       assert.instanceOf(back, Tx.Reverted);
       assert.instanceOf(back.reason, Revert.Unknown);
@@ -630,7 +661,7 @@ describe("custom errors and reverts of a send, as Schemas", () => {
     }
     // what no Err.make class built has no revert data
     const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });
-    const back = acrossJson(Tx.Reverted, odd) as Tx.Reverted;
+    const back = acrossJson(Err.schema(Tx.Reverted), odd) as Tx.Reverted;
     assert.deepInclude(back.reason, { selector: "0x", data: "0x" });
   });
 
@@ -641,7 +672,7 @@ describe("custom errors and reverts of a send, as Schemas", () => {
       receipts: [],
       cause: RpcError.fromWire({ code: -32015, message: "out of gas" }),
     });
-    assert.deepStrictEqual(writtenJson(Tx.Reverted, reverted), {
+    assert.deepStrictEqual(writtenJson(Err.schema(Tx.Reverted), reverted), {
       _tag: "TxReverted",
       reason: { _tag: "RevertPanic", code: 17 },
       call: 0,
@@ -653,14 +684,14 @@ describe("custom errors and reverts of a send, as Schemas", () => {
         reason: { _tag: "ExecutionError" },
       },
     });
-    const back = acrossJson(Tx.Reverted, reverted) as Tx.Reverted;
+    const back = acrossJson(Err.schema(Tx.Reverted), reverted) as Tx.Reverted;
     assert.isTrue(Equal.equals(back, reverted));
     assert.strictEqual(back.message, reverted.message);
   });
 
   it("the errors of calls are listed with Err.of", () => {
     const calls = [{ to: Address.makeUnsafe(TOKEN), data: deposit(1n, Address.makeUnsafe(BOB)) }];
-    const schema = Tx.Reverted.schema(Err.of(calls));
+    const schema = Tx.Reverted.schema(Err.of(calls).map(Err.schema));
     const back = acrossJson(
       schema,
       new Tx.Reverted({ reason: new EnforcedPause({}), receipts: [] }),
@@ -678,35 +709,36 @@ describe("custom errors and reverts of a send, as Schemas", () => {
       chainId: 1,
     };
     const partial = new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" });
-    const encoded = writtenJson(Tx.Partial, partial) as { readonly sent: unknown };
+    const encoded = writtenJson(Err.schema(Tx.Partial), partial) as { readonly sent: unknown };
     assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
-    assert.deepStrictEqual(Schema.encodeUnknownSync(Tx.Partial)(partial), {
+    assert.deepStrictEqual(encodedBy(Tx.Partial, partial), {
       _tag: "TxPartial",
       sent: Schema.encodeSync(Tx.pendingSchema)(sent),
       failedAt: 1,
       message: "The second call was refused",
     });
-    const back = acrossJson(Tx.Partial, partial) as Tx.Partial;
+    const back = acrossJson(Err.schema(Tx.Partial), partial) as Tx.Partial;
     assert.instanceOf(back, Tx.Partial);
     assert.isTrue(Equal.equals(back, partial));
     // a handle is no transactions: it is not read as what went out
     const handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from: BOB, chainId: 1 };
     assert.isTrue(
-      Schema.decodeUnknownExit(Tx.Partial)({ ...encoded, sent: handle })._tag === "Failure",
+      Schema.decodeUnknownExit(Err.schema(Tx.Partial))({ ...encoded, sent: handle })._tag ===
+        "Failure",
     );
   });
 
   it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {
     const DepositFailure = Schema.Union([
-      Tx.Reverted.schema([ExceededMaxDeposit, EnforcedPause]),
-      Tx.Dropped,
-      Tx.Unsupported,
-      Tx.Partial,
-      Signer.Rejected,
-      Signer.Error,
-      AbiError.AbiError,
+      Tx.Reverted.schema([Err.schema(ExceededMaxDeposit), Err.schema(EnforcedPause)]),
+      Err.schema(Tx.Dropped),
+      Err.schema(Tx.Unsupported),
+      Err.schema(Tx.Partial),
+      Err.schema(Signer.Rejected),
+      Err.schema(Signer.Error),
+      Err.schema(AbiError.AbiError),
       Transport.Error,
-      Transport.UnknownChain,
+      Err.schema(Transport.UnknownChain),
     ]);
     const failures = [
       new Tx.Reverted({ reason: exceeded, receipts: [] }),

@@ -102,13 +102,17 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
   readonly confirmations?: number | "safe" | "finalized";
 }
 
-/** One thing to sign, as `plan` decided it. An open union: other kinds of step can join it. */
-export type Step<E = unknown> = Step.Calls<E>;
+/**
+ * One thing to sign, as `plan` decided it. An open union: other kinds of step can join it.
+ * `E` is the errors its calls declare, `F` what a type of your own in them fails with
+ * (`Abi.mapOrFail`).
+ */
+export type Step<E = unknown, F = never> = Step.Calls<E, F>;
 export declare namespace Step {
   /** Calls to sign as one. */
-  interface Calls<out E = unknown> {
+  interface Calls<out E = unknown, out F = never> {
     readonly _tag: "Calls";
-    readonly calls: ReadonlyArray<Call.Call<unknown, E>>;
+    readonly calls: ReadonlyArray<Call.Call<unknown, E, F>>;
     /** Whether the calls succeed or fail as one. */
     readonly atomic: boolean;
     readonly from: Address.Address;
@@ -227,8 +231,11 @@ export interface RevertedEncoded {
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
 export interface RevertedSchema<E> extends Schema.Codec<TxReverted<E>, RevertedEncoded> {}
 
-/** Everything sending can fail with. `E` is the errors the calls declare. */
-export type Failure<E> =
+/**
+ * Everything sending can fail with. `E` is the errors the calls declare, `F` what a type of
+ * your own in them fails with (`Abi.mapOrFail`): none for the types of `Abi`.
+ */
+export type Failure<E, F = never> =
   | SignerRejected
   | TxReverted<E>
   | TxDropped
@@ -236,7 +243,8 @@ export type Failure<E> =
   | TxPartial
   | AbiError
   | SignerError
-  | Transport.Error;
+  | Transport.Error
+  | F;
 
 /**
  * How signed bytes reach the network. The default is `eth_sendRawTransaction`
@@ -273,10 +281,10 @@ export interface SimulateOptions {
 }
 
 /** What simulated calls did. */
-export interface Simulation<C extends ReadonlyArray<Call.Call<any, any>>> {
+export interface Simulation<C extends ReadonlyArray<Call.Call<any, any, any>>> {
   /** What each call returned, typed by its function. Raw bytes give the bytes returned. */
   readonly results: {
-    readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any> }
+    readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any, any> }
       ? A
       : Hex.Hex;
   };

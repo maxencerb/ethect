@@ -188,17 +188,17 @@ describe("the types of Abi.parse", () => {
     expectTypeOf(transfer.value).toEqualTypeOf<bigint>();
     expectTypeOf(transfer.log).toEqualTypeOf<Ev.Log>();
     expectTypeOf(Vault.Transfer.indexed).toEqualTypeOf<{
-      readonly from: Address.Address;
-      readonly to: Address.Address;
+      readonly from: Abi.Indexed<Address.Address>;
+      readonly to: Abi.Indexed<Address.Address>;
     }>();
     // what it is known by, as on an event defined by hand
     expectTypeOf(Vault.Transfer.signature).toEqualTypeOf<string>();
     expectTypeOf(Vault.Transfer.topic).toEqualTypeOf<Hash.Hash>();
     // a text and a struct are stored as their hash, and a field without a name is named by its place
     expectTypeOf(Vault.Named.indexed).toEqualTypeOf<{
-      readonly id: bigint;
-      readonly name: Hex.Hex;
-      readonly order: Hex.Hex;
+      readonly id: Abi.Indexed<bigint>;
+      readonly name: Abi.Indexed<Hex.Hex>;
+      readonly order: Abi.Indexed<Hex.Hex>;
     }>();
     type Named = InstanceType<typeof Vault.Named>;
     expectTypeOf<Named["arg3"]>().toEqualTypeOf<Hex.Hex>();
@@ -240,8 +240,8 @@ describe("the types of Abi.parse", () => {
       >
     >();
     expectTypeOf(Filled.indexed).toEqualTypeOf<{
-      readonly maker: Address.Address;
-      readonly note: Hex.Hex;
+      readonly maker: Abi.Indexed<Address.Address>;
+      readonly note: Abi.Indexed<Hex.Hex>;
     }>();
   });
 

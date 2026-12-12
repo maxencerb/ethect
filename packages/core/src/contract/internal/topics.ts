@@ -1,6 +1,6 @@
 /** The topics a node is asked for, to get the logs of events. */
 import { Result } from "effect";
-import { encodeParameters } from "../../abi/codec/parameters.ts";
+import { encodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import type { Type } from "../../abi/Type.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -20,14 +20,15 @@ export type Args = { readonly [field: string]: unknown };
 const fail = (message: string) => Result.fail(new AbiError({ message }));
 
 /** The word a topic holds for a value of an indexed field. */
-const topicOf = (field: string, type: Type<any>, value: unknown) =>
-  Result.mapError(
-    Result.map(encodeParameters([type], [value]), Hex.fromBytes),
-    ({ message }) => new AbiError({ message: `${field}: ${message}` }),
+const topicOf = (field: string, type: Type<any, any>, value: unknown) =>
+  Result.mapError(Result.map(encodeParameters([type], [value]), Hex.fromBytes), (failure) =>
+    failure instanceof AbiError
+      ? new AbiError({ message: `${field}: ${failure.message}` })
+      : failure,
   );
 
 /** What a topic is asked to be for a field: any value when none is given, the one given, or one of several. */
-const matching = (field: string, type: Type<any>, value: unknown) => {
+const matching = (field: string, type: Type<any, any>, value: unknown) => {
   if (value === undefined) return Result.succeed(null);
   if (!Array.isArray(value)) return topicOf(field, type, value);
   // a node reads an empty list as any value, where a list of none asks for no log at all
@@ -56,7 +57,7 @@ const fieldsOf = ({ name, indexed }: Definition, args: Args) => {
  * whose fields are not those of one, a value its type refuses, a list of no
  * value. The failure says which.
  */
-export const topicsOf = (events: Ev.Events, args: Args = {}): Result.Result<Topics, AbiError> => {
+export const topicsOf = (events: Ev.Events, args: Args = {}): Result.Result<Topics, Failed> => {
   const definitions: Array<Definition> = [];
   for (const event of typeof events === "function" ? [events] : events) {
     const definition = definitionOf(event);

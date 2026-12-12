@@ -137,8 +137,8 @@ const tooLarge = Effect.flip(Abi.encode(Abi.uint8, 256)); // "256 does not fit i
 
 ## Behavior
 
-- **A type is a schema.** `Schema.is(Abi.uint8)` is a guard for a whole number from 0 to 255.
-  See [A type is a schema](/reference/abi/#a-type-is-a-schema).
+- **A type is a codec, and has a Schema.** `Schema.is(Abi.schema(Abi.uint8))` is a guard for a
+  whole number from 0 to 255. See [A type is a codec](/reference/abi/#a-type-is-a-codec).
 - **One 32-byte word each**, except `bytes` and `string`, which are a length followed by their
   bytes.
 - **Nothing is rounded.** `1.5` is refused by every integer type, and so is a `bigint` where a

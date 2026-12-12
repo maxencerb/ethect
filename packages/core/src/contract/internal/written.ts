@@ -5,6 +5,7 @@
  */
 import { Predicate, Schema, SchemaTransformation } from "effect";
 import { layoutOf } from "../../abi/codec/layout.ts";
+import { schema } from "../../abi/schema.ts";
 import type { Layout, Type, Value } from "../../abi/Type.ts";
 import * as Address from "../../primitives/Address.ts";
 
@@ -75,12 +76,12 @@ const checksummed = recased((text) => Address.checksum(text as Address.Address))
  * The field of a custom error for a Solidity type: the type itself, or, for a type that holds
  * an address, the type with its addresses written in EIP-55 and read in any case.
  */
-export const written = (type: Type<any>): Schema.Top => {
+export const written = (type: Type<any, any>): Schema.Top => {
   const layout = layoutOf(type);
-  if (!holdsAddress(layout)) return type;
+  if (!holdsAddress(layout)) return schema(type);
   return plain(layout).pipe(
     Schema.decodeTo(
-      type,
+      schema(type),
       SchemaTransformation.transform<Value, unknown>({
         decode: (value) => lower(layout, value) as Value,
         encode: (value) => checksummed(layout, value),

@@ -1,18 +1,28 @@
 import type * as Hex from "../../primitives/Hex.ts";
-import { layoutOf, refused } from "../codec/layout.ts";
-import type { Indexed, Layout, Reference, Type } from "../Type.ts";
+import { layoutOf } from "../codec/layout.ts";
+import {
+  codecOf,
+  type Indexed,
+  isType,
+  type Layout,
+  make,
+  type Reference,
+  type Type,
+} from "../Type.ts";
 import { bytes32 } from "./fixedBytes.ts";
+import { refused } from "./make.ts";
 
 /** The types a topic cannot hold: Solidity stores the hash of their value in it. */
 const isHashed = ({ kind }: Layout): boolean =>
   kind === "string" || kind === "bytes" || kind === "array" || kind === "tuple";
 
 /** A type that says itself that a topic holds its hash: one of `Abi`'s own, as `Abi` gives it. */
-const isReference = (type: Type<any>): boolean => "reference" in type && type.reference === true;
+const isReference = (type: Type<any, any>): boolean =>
+  "reference" in type && type.reference === true;
 
-// the same schema as an object of its own: the type given is left as it is
-const marked = <T>(type: Type<T>): Indexed<T> =>
-  Object.assign(type.rebuild(type.ast) as Type<T>, { indexed: true as const });
+// the same codec as a type of its own: the type given is left as it is
+const marked = <T, E>(type: Type<T, E>): Indexed<T, never> =>
+  Object.assign(isType(type) ? make(codecOf(type)) : type, { indexed: true as const }) as never;
 
 /**
  * Marks an event field as stored in a topic.
@@ -25,15 +35,16 @@ const marked = <T>(type: Type<T>): Indexed<T> =>
  *
  * A `string`, `bytes`, an array, a tuple or a struct is only ever stored as
  * its hash. Those of `Abi` say so in their type (`Reference`), and the field
- * is typed as the hash it holds. A transformation of one is a new type that no
+ * is typed as the hash it holds. A type mapped from one is a new type that no
  * longer says it: `"hash"` does. A type marked the wrong way is not a type:
  * every use of it fails, and says which way to mark it.
  */
 export const indexed: {
-  <T>(type: Reference<T>): Indexed<Hex.Hex>;
-  <T>(type: Type<T>, stored: "hash"): Indexed<Hex.Hex>;
-  <T>(type: Type<T>): Indexed<T>;
-} = (type: Type<any>, stored?: "hash"): Indexed<any> => {
+  <T, E>(type: Reference<T, E>): Indexed<Hex.Hex>;
+  <T, E>(type: Type<T, E>, stored: "hash"): Indexed<Hex.Hex>;
+  <T, E>(type: Type<T, E>): Indexed<T, E>;
+  // typed without what its type fails with: the overloads say it
+} = (type: Type<any, any>, stored?: "hash"): Indexed<any, never> => {
   const layout = layoutOf(type);
   if (layout.kind === "invalid") return marked(type);
   const asHash = stored === "hash" || isReference(type);

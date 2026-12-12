@@ -90,12 +90,13 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 ## Failures
 
 A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`
-and nothing else. It is its own Schema, written as
+and nothing else. It is a plain class, and
+[`Err.schema(Signer.Rejected)`](/reference/err/schema/) is its Schema, written as
 `{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new` checks nothing: with fields of their types, it never throws. Its
 tag was `"Rejected"` in 0.1.0-alpha.0.
 
 Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`. It is
-its own Schema too, and its `cause` is written as its own class, an
+a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is written as its own class, an
 [`RpcError`](/reference/errors/rpc-error/#as-a-schema) or a
 [`CodecError`](/reference/errors/codec-error/#as-a-schema):
 `{ "_tag": "SignerError", "reason": "UnknownChain", "message": "…", "cause": { "_tag": "RpcError", "code": 4902, … } }`.

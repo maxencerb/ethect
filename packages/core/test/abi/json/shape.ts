@@ -8,7 +8,7 @@ import { definitionOf as eventOf } from "../../../src/contract/internal/event.ts
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { Err, Ev, Fn } from "../../../src/index.ts";
 
-const layouts = (types: ReadonlyArray<Type<any>>) => types.map(layoutOf);
+const layouts = (types: ReadonlyArray<Type<any, any>>) => types.map(layoutOf);
 
 /** A function: what it is called by, the layout of what it takes, and of what it returns. */
 export const shapeOfFunction = (fn: Fn.Any) => {

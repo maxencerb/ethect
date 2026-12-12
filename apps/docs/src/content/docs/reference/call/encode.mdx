@@ -47,7 +47,10 @@ const gasOf = (from: Address.Address, call: Call.Call<unknown, unknown>) =>
 
 ## Returns
 
-`Effect<Call.Encoded, AbiError>`
+`Effect<Call.Encoded, AbiError | F>`
+
+`F` is what the [types of your own](/reference/abi/#abimaporfail) of the function fail with,
+`never` when it has none.
 
 | `Call.Encoded` | Type | Is |
 | --- | --- | --- |

@@ -1,17 +1,21 @@
 /**
- * Solidity types as schemas, and the encoding and decoding of their values.
+ * Solidity types as codecs, and the encoding and decoding of their values.
  *
- * A type is an Effect `Schema`: a custom one is a transformation of the type
- * it is stored as, declared where it is used.
+ * A type is a value of its own, with no Schema in it: a program that only
+ * encodes and decodes ships no Schema. `Abi.schema(type)` gives the Schema of
+ * a type when one is wanted, and `Abi.fromSchema` makes a type of a Schema
+ * built on one.
  */
-import { Effect, Result, type Schema } from "effect";
+import type { Effect, Pipeable } from "effect";
+import { Result } from "effect";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { Values } from "../internal/abi.ts";
+import type { ErrorOf, Values } from "../internal/abi.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { bytesOf } from "./codec/hex.ts";
-import { decodeParameters, encodeParameters } from "./codec/parameters.ts";
+import { decodeParameters, effectOf, encodeParameters } from "./codec/parameters.ts";
+import { type Codec, TypeId } from "./Type.ts";
 
-type Types = ReadonlyArray<Type<any>>;
+type Types = ReadonlyArray<Type<any, any>>;
 
 export { fromJson } from "./json/fromJson.ts";
 export { parse } from "./parse/abi.ts";
@@ -22,10 +26,12 @@ export * from "./types/fixedBytes.ts";
 export { address, bytes } from "./types/hex.ts";
 export { indexed } from "./types/indexed.ts";
 export * from "./types/integers.ts";
+export { map, mapOrFail } from "./types/map.ts";
 export { struct } from "./types/struct.ts";
 export { tuple } from "./types/tuple.ts";
+export { fromSchema, schema } from "./schema.ts";
 
-/** What every ABI value is, before a schema gives it a nicer type. */
+/** What every ABI value is, before a type gives it a nicer type. */
 export type Value =
   | bigint
   | boolean
@@ -33,18 +39,28 @@ export type Value =
   | ReadonlyArray<Value>
   | { readonly [name: string]: Value };
 
-/** A Solidity type. A schema from the type you use to the plain ABI value. */
-export interface Type<out T> extends Schema.Codec<T, Value> {}
+/**
+ * A Solidity type: how a `T` is checked and written as a plain ABI value, and
+ * laid out in bytes. It is no Schema: `Abi.schema(type)` gives its Schema.
+ *
+ * `E` is what a type of your own fails with, `Abi.mapOrFail`'s: encoding and
+ * decoding a value of it fail with `E` beside an `AbiError`. It is `never` for
+ * every type `Abi` gives, and for a type made with `Abi.map`.
+ */
+export interface Type<out T, out E = never> extends Pipeable.Pipeable {
+  /** Its codec: read by the library. */
+  readonly [TypeId]: Codec<T, E>;
+}
 
 /**
  * A type whose values a topic cannot hold: a `string`, `bytes`, an array, a
  * tuple or a struct, which Solidity calls reference types. As an indexed field
  * of an event, a topic holds the hash of its value.
  *
- * `Abi` gives its own with the mark. A transformation of one is a new type,
+ * `Abi` gives its own with the mark. A type mapped from one is a new type,
  * which does not have it.
  */
-export interface Reference<out T> extends Type<T> {
+export interface Reference<out T, out E = never> extends Type<T, E> {
   readonly reference: true;
 }
 
@@ -52,17 +68,17 @@ export interface Reference<out T> extends Type<T> {
  * An event field stored in a topic: it can be filtered on. `T` is what the
  * topic gives: the value of the field, or its hash where Solidity stores no more.
  */
-export interface Indexed<out T> extends Type<T> {
+export interface Indexed<out T, out E = never> extends Type<T, E> {
   readonly indexed: true;
   /** The type Solidity declares, where the topic holds the hash of its value: the event's signature names it. */
-  readonly hashed?: Type<any>;
+  readonly hashed?: Type<any, any>;
 }
 
 /** The fields of a struct, an error or an event, by name and in order. */
-export type Fields = { readonly [name: string]: Type<any> };
+export type Fields = { readonly [name: string]: Type<any, any> };
 
-/** One type, or a list of them. A type is a schema, never an array. */
-const isList = (types: Type<any> | Types): types is Types => Array.isArray(types);
+/** One type, or a list of them. A type is never an array. */
+const isList = (types: Type<any, any> | Types): types is Types => Array.isArray(types);
 
 /**
  * The ABI encoding of a value, or of several, as `abi.encode` gives it.
@@ -73,21 +89,25 @@ const isList = (types: Type<any> | Types): types is Types => Array.isArray(types
  * ```
  *
  * What a value may be is said by the type alone: without `NoInfer`, `"1234"`
- * would pass for a `bytes`, as one more string beside `0x${string}`.
+ * would pass for a `bytes`, as one more string beside `0x${string}`. A type of
+ * your own that refuses a value fails with its own error, beside `AbiError`.
  */
 export const encode: {
-  <T>(type: Type<T>, value: NoInfer<T>): Effect.Effect<Hex.Hex, AbiError>;
+  <T, E>(type: Type<T, E>, value: NoInfer<T>): Effect.Effect<Hex.Hex, AbiError | E>;
   <const Items extends Types>(
     types: Items,
     values: NoInfer<Values<Items>>,
-  ): Effect.Effect<Hex.Hex, AbiError>;
-} = (types: Type<any> | Types, values: unknown) => {
-  // values that are no list count as one: there are then too few, or too many
-  const encoded = isList(types)
-    ? encodeParameters(types, Array.isArray(values) ? values : [values])
-    : encodeParameters([types], [values]);
-  return Effect.fromResult(Result.map(encoded, Hex.fromBytes));
-};
+  ): Effect.Effect<Hex.Hex, AbiError | ErrorOf<Items>>;
+} = (types: Type<any, any> | Types, values: unknown): Effect.Effect<Hex.Hex, any> =>
+  effectOf(() =>
+    // values that are no list count as one: there are then too few, or too many
+    Result.map(
+      isList(types)
+        ? encodeParameters(types, Array.isArray(values) ? values : [values])
+        : encodeParameters([types], [values]),
+      Hex.fromBytes,
+    ),
+  );
 
 /**
  * The value ABI-encoded bytes hold, or the values, as `abi.decode` reads them.
@@ -98,10 +118,13 @@ export const encode: {
  * ```
  */
 export const decode: {
-  <T>(type: Type<T>, data: Hex.Hex): Effect.Effect<T, AbiError>;
-  <const Items extends Types>(types: Items, data: Hex.Hex): Effect.Effect<Values<Items>, AbiError>;
-} = (types: Type<any> | Types, data: Hex.Hex): Effect.Effect<any, AbiError> =>
-  Effect.fromResult(
+  <T, E>(type: Type<T, E>, data: Hex.Hex): Effect.Effect<T, AbiError | E>;
+  <const Items extends Types>(
+    types: Items,
+    data: Hex.Hex,
+  ): Effect.Effect<Values<Items>, AbiError | ErrorOf<Items>>;
+} = (types: Type<any, any> | Types, data: Hex.Hex): Effect.Effect<any, any> =>
+  effectOf(() =>
     Result.flatMap(bytesOf(data), (bytes) =>
       isList(types)
         ? decodeParameters(types, bytes)

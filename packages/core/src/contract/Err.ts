@@ -1,8 +1,9 @@
 /**
  * Custom errors: each one a tagged error class, decoded from revert data and
- * caught by its tag. Each class is its own Schema.
+ * caught by its tag. No class is a Schema: `Err.schema(Paused)` is the Schema
+ * of one, built when it is asked for.
  */
-import { type Cause, Predicate, Schema } from "effect";
+import { type Cause, Data, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import type { Call } from "../call/Call.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
@@ -12,7 +13,6 @@ import { errorsOf } from "./internal/call.ts";
 import { fieldsOf } from "./internal/fields.ts";
 import { selectorOf, signatureOf } from "./internal/signature.ts";
 import { written as text } from "./internal/text.ts";
-import { written } from "./internal/written.ts";
 import type * as Fn from "./Fn.ts";
 import type * as Revert from "./Revert.ts";
 
@@ -23,19 +23,22 @@ export type Any = new (value: any) => { readonly _tag: string };
 const shown = (value: unknown): string =>
   typeof value === "object" && value !== null ? text(value) : String(value);
 
-/** An instance of a custom error: its fields, its tag, and what an error has. */
+/**
+ * An instance of a custom error: its fields, its tag, and what an error has. A field named
+ * `_tag` is not kept: the tag is the error's name.
+ */
 export type Instance<Name extends string, F extends Abi.Fields> = Cause.YieldableError &
-  TypeOf<F> & { readonly _tag: Name };
+  TypeOf<{ readonly [K in keyof F as K extends "_tag" ? never : K]: F[K] }> & {
+    readonly _tag: Name;
+  };
 
 /**
- * A custom error class, and its Schema. Its fields are written by their Solidity types: a
- * `uint` as a decimal string in JSON, an `address` in EIP-55, read in any case.
+ * A custom error class. It is no Schema: `Err.schema(C)` is its Schema, which writes its
+ * fields by their Solidity types: a `uint` as a decimal string in JSON, an `address` in EIP-55,
+ * read in any case.
  */
-export interface Class<Name extends string, F extends Abi.Fields> extends Schema.Class<
-  Instance<Name, F>,
-  Schema.TaggedStruct<Name, F>,
-  Cause.YieldableError
-> {
+export interface Class<Name extends string, F extends Abi.Fields> {
+  new (value: TypeOf<F>): Instance<Name, F>;
   /** `ERC20InsufficientBalance(address,uint256,uint256)` */
   readonly signature: string;
   /** The first four bytes of the hash of the signature: what its revert data starts with. */
@@ -43,28 +46,24 @@ export interface Class<Name extends string, F extends Abi.Fields> extends Schema
 }
 
 /**
- * Any custom error class, as a Schema that needs no service: what
- * `Tx.Reverted.schema` takes. `Err.make` gives one, and so does `Err.of`.
+ * A custom error class that calls declare, as `Err.of` gives it: what `Err.schema` takes.
+ * `Err.make` gives one.
  */
-export type Listed = Schema.Top &
-  (new (value: any) => { readonly _tag: string }) & {
-    readonly DecodingServices: never;
-    readonly EncodingServices: never;
-  };
-
-/**
- * A custom error class that calls declare, as `Err.of` gives it: its Schema, and a class of
- * `E`. The class comes last: it is what `InstanceType` reads.
- */
-export type Declared<E> = Schema.Codec<E, { readonly _tag: string }> & (new (value: any) => E);
+export interface Declared<out E> {
+  new (value: any): E;
+  /** `ERC20InsufficientBalance(address,uint256,uint256)` */
+  readonly signature: string;
+  /** The first four bytes of the hash of the signature: what its revert data starts with. */
+  readonly selector: Hex.Hex;
+}
 
 /** The fields given, without the tag: a field named `_tag` is not kept. */
 const untagged = (value: object): { readonly [field: string]: unknown } =>
   Object.fromEntries(Object.entries(value).filter(([field]) => field !== "_tag"));
 
 /**
- * A custom error: a tagged error class, decoded from revert data. The class is
- * its Schema.
+ * A custom error: a tagged error class, decoded from revert data. It is no
+ * Schema: `Err.schema` gives its Schema.
  *
  * Its `message` is the error as Solidity writes it, with its values:
  * `ERC20InsufficientBalance(sender: 0x…, balance: 0, needed: 1)`. `new` checks
@@ -85,20 +84,13 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
     selector: selectorOf(signature),
     fields: defined,
   };
-  const own = Object.fromEntries(
-    Object.entries(untagged(fields)).map(([field, type]) => [
-      field,
-      written(type as Abi.Type<any>),
-    ]),
-  ) as Schema.Struct.Fields;
-  return class extends Schema.TaggedError<any>()(name, own) {
+  return class extends Data.TaggedError(name)<any> {
     static readonly [Internal.TypeId] = definition;
     static readonly signature = signature;
     static readonly selector = definition.selector;
 
-    /** Checks nothing: with fields of their types, `new` never throws. */
-    constructor(value: object, options?: Schema.MakeOptions) {
-      super(untagged(value) as never, { ...options, disableChecks: true });
+    constructor(value: object) {
+      super(untagged(value));
     }
 
     override get message(): string {
@@ -116,16 +108,16 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
  * the errors of them all: as one type argument, the errors of the first call
  * would be asked of the others.
  *
- * Each is a class and its Schema: `Tx.Reverted.schema(Err.of(calls))`. Its type
+ * Each is a class: `Tx.Reverted.schema(Err.of(calls).map(Err.schema))` takes their Schemas. Its type
  * is written with public names alone, no helper of `src/internal/`: a program
  * that exports what this gives has to be able to name it.
  */
-export const of = <const C extends ReadonlyArray<Call<any, any>>>(
+export const of = <const C extends ReadonlyArray<Call<any, any, any>>>(
   calls: C,
 ): ReadonlyArray<
   Declared<
     C[number] extends infer U
-      ? U extends { readonly data: Fn.Data<any, infer E, any> }
+      ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
         ? E
         : never
       : never
@@ -138,6 +130,8 @@ export const of = <const C extends ReadonlyArray<Call<any, any>>>(
  */
 export const is = (definition: unknown): definition is Any =>
   Predicate.hasProperty(definition, Internal.TypeId);
+
+export { schema, type Schemable } from "./internal/schema.ts";
 
 /** Revert data as one of these errors, or as a plain revert. It never fails. */
 export const decode = <const Errors extends ReadonlyArray<new (value: any) => unknown>>(

@@ -7,10 +7,10 @@
  * reads: a reader that sends it alone asks the node directly. They are data,
  * as any call: `Call.read(Call.blockNumber)`, or an entry of `Call.all`.
  */
-import { Schema, SchemaGetter } from "effect";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address } from "../abi/types/hex.ts";
 import { uint256 } from "../abi/types/integers.ts";
+import { map } from "../abi/types/map.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -27,12 +27,7 @@ const reading = <A>(data: Read<A>["data"], state: OfState["state"]): Read<A> & O
 });
 
 /** A chain id as a transport gives it: a `number`. */
-const id = uint256.pipe(
-  Schema.decodeTo(Schema.Number, {
-    decode: SchemaGetter.transform(Number),
-    encode: SchemaGetter.transform(BigInt),
-  }),
-);
+const id = uint256.pipe(map({ decode: Number, encode: BigInt }));
 
 const getBlockNumber = Fn.view()("getBlockNumber", { inputs: [], output: uint256 });
 const getCurrentBlockTimestamp = Fn.view()("getCurrentBlockTimestamp", {

@@ -53,16 +53,24 @@ const notAsOne = () =>
 // `declaration: true`, has to be able to name every part of it.
 
 /** How many signatures the calls take, and what is in each. Asks nothing of the user. */
-export const plan: <const I extends Call.Call<any, any> | ReadonlyArray<Call.Call<any, any>>>(
+export const plan: <
+  const I extends Call.Call<any, any, any> | ReadonlyArray<Call.Call<any, any, any>>,
+>(
   calls: I,
   options?: PlanOptions,
 ) => Effect.Effect<
-  // a step holds the errors its calls declare: those of a list, or of the one call given
+  // a step holds the errors its calls declare, and what a type of your own in them fails with:
+  // those of a list, or of the one call given
   ReadonlyArray<
     Step<
       (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any> }
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
           ? E
+          : never
+        : never,
+      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+          ? F
           : never
         : never
     >
@@ -73,7 +81,7 @@ export const plan: <const I extends Call.Call<any, any> | ReadonlyArray<Call.Cal
   Effect.gen(function* () {
     const calls = isCalls(input) ? input : [input];
     const { from, chainId } = yield* origin(asked);
-    const step = (calls: Calls, atomic: boolean): Step => ({
+    const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({
       _tag: "Calls",
       calls,
       atomic,

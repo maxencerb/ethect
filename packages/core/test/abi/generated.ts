@@ -80,7 +80,7 @@ export const typeAndValue: Arbitrary.Arbitrary<Generated & { readonly value: unk
   Arbitrary.schema(Description).pipe(
     Arbitrary.flatMap((description) => {
       const generated = build(description);
-      return Arbitrary.schema(generated.type).pipe(
+      return Arbitrary.schema(Abi.schema(generated.type)).pipe(
         Arbitrary.map((value) => ({ ...generated, value })),
       );
     }),

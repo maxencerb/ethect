@@ -50,15 +50,16 @@ const hashes = (post: Posted): readonly [Hex.Hex, Hex.Hex] => [post.topic, post.
 
 ### A type of your own
 
-A transformation of a type is a new type, and it no longer says that it is a
+A type of your own is a new type, and it no longer says that it is a
 [reference type](/reference/abi/#reference-types). For a type of your own built on a
 `string`, `bytes`, an array, a tuple or a struct, say `"hash"`.
 
-```ts {4,8}
-import { Schema } from "effect";
+```ts {5,9}
+import { Brand } from "effect";
 import { Abi, Ev } from "@ethect/core";
 
-const Label = Abi.string.pipe(Schema.brand("Label"));
+type Label = string & Brand.Brand<"Label">;
+const Label = Abi.string.pipe(Abi.map({ decode: Brand.nominal<Label>(), encode: String }));
 
 // event Tagged(string indexed label, address by)
 class Tagged extends Ev.make("Tagged", {
@@ -72,9 +73,11 @@ is stored as it is, and `Abi.indexed(When)` is the date.
 
 ## Returns
 
-[`Abi.Indexed<T>`](/reference/abi/#a-type-is-a-schema)
+[`Abi.Indexed<T, E>`](/reference/abi/#a-type-is-a-codec)
 
-A type with `indexed: true`. It is an `Abi.Type<T>`, where `T` is what a topic gives.
+A type with `indexed: true`. It is an `Abi.Type<T, E>`, where `T` is what a topic gives and
+`E` what the type you gave fails with, if it is [one of your own](/reference/abi/#abimaporfail)
+that can.
 
 | Given | Returns | It is |
 | --- | --- | --- |
@@ -86,7 +89,7 @@ A type with `indexed: true`. It is an `Abi.Type<T>`, where `T` is what a topic g
 
 ### type
 
-- **Type:** `Abi.Type<T>`
+- **Type:** `Abi.Type<T, E>`
 
 The type of the field, as the contract declares it.
 
@@ -116,7 +119,7 @@ A type of your own built on one does.
   hash the text yourself to match it.
 - **A value type encodes the same.** `Abi.encode(Abi.indexed(Abi.address), owner)` gives the
   bytes of `Abi.encode(Abi.address, owner)`.
-- **The mark is on the value returned.** A transformation of an indexed type is a new type,
-  and is not indexed: mark it last.
+- **The mark is on the value returned.** A type of your own built on an indexed type is a new
+  type, and is not indexed: mark it last.
 - **It is for the fields of an event.** Leave the inputs of a function and the fields of a
   struct unmarked.

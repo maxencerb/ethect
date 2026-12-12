@@ -4,10 +4,11 @@
  * gives its data: the function and the arguments, plain data. The address is
  * the call's: `{ to, data: Erc20.balanceOf(owner) }`.
  */
-import { Effect, Predicate } from "effect";
+import { type Effect, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
+import { effectOf } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { TypeOf, Values } from "../internal/abi.ts";
+import type { ErrorOf, TypeOf, Values } from "../internal/abi.ts";
 import type { Matching, Named, Unnamed } from "../internal/names.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
@@ -23,6 +24,10 @@ export type Mutability = "pure" | "view" | "nonpayable" | "payable";
  * A function of a contract. Call it with its arguments to get its data: nothing is encoded,
  * and nothing is sent. Its own `name` is the Solidity name, and its `length` the number of its
  * inputs.
+ *
+ * `F` is what encoding its arguments or decoding its result fails with beside an `AbiError`:
+ * the errors of the types of your own it takes or returns (`Abi.mapOrFail`). `never` for any
+ * other function.
  */
 export interface Fn<
   Name extends string,
@@ -30,8 +35,9 @@ export interface Fn<
   A,
   E,
   M extends Mutability,
+  F = never,
 > {
-  (...args: Args): Data<A, E, M>;
+  (...args: Args): Data<A, E, M, F>;
   readonly name: Name;
   /** `balanceOf(address)` */
   readonly signature: string;
@@ -39,7 +45,7 @@ export interface Fn<
   readonly selector: Hex.Hex;
   readonly mutability: M;
   /** What it is made of: the types of its inputs and outputs, and its errors. Read by the library. */
-  readonly [Internal.TypeId]: Internal.Definition;
+  readonly [Internal.TypeId]: Internal.Definition<F>;
 }
 
 /**
@@ -50,15 +56,16 @@ export interface Fn<
  * A   what the function returns: what a read gives
  * E   the errors it reverts with: its own, and those of the contract it is reached through
  * M   its mutability: a view or pure function is read, any is sent, a payable one takes `value`
+ * F   what its types of your own fail with, encoded or decoded (`Abi.mapOrFail`): `never` for most
  * ```
  */
-export interface Data<out A, out E = never, out M extends Mutability = Mutability> {
-  readonly fn: Fn<string, any, A, E, M>;
+export interface Data<out A, out E = never, out M extends Mutability = Mutability, out F = never> {
+  readonly fn: Fn<string, any, A, E, M, F>;
   readonly args: ReadonlyArray<unknown>;
 }
 
 /** Any function, whatever it takes and returns. */
-export type Any = Fn<string, any, any, any, any>;
+export type Any = Fn<string, any, any, any, any, any>;
 
 /**
  * Defines a function of one mutability.
@@ -69,8 +76,8 @@ export type Any = Fn<string, any, any, any, any>;
  */
 type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unnamed>() => <
   const Name extends string,
-  const Inputs extends ReadonlyArray<Abi.Type<any>>,
-  Output extends Abi.Type<any> | undefined = undefined,
+  const Inputs extends ReadonlyArray<Abi.Type<any, any>>,
+  Output extends Abi.Type<any, any> | undefined = undefined,
   const Outputs extends Abi.Fields | undefined = undefined,
   const Errors extends ReadonlyArray<Err.Any> = readonly [],
 >(
@@ -89,7 +96,8 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
   Named<Values<Inputs>, Names>,
   Returned<Output, Outputs>,
   InstanceType<Errors[number]>,
-  M
+  M,
+  ErrorOf<readonly [...Inputs, Output]> | ErrorOf<Outputs>
 >;
 
 /**
@@ -101,14 +109,14 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
  */
 type Returned<Output, Outputs> = Outputs extends Abi.Fields
   ? TypeOf<Outputs>
-  : Output extends Abi.Type<infer A>
+  : Output extends Abi.Type<infer A, any>
     ? A
     : void;
 
 /** What a definer is given, whatever the types. */
 interface Written {
-  readonly inputs: ReadonlyArray<Abi.Type<any>>;
-  readonly output?: Abi.Type<any>;
+  readonly inputs: ReadonlyArray<Abi.Type<any, any>>;
+  readonly output?: Abi.Type<any, any>;
   readonly outputs?: Abi.Fields | undefined;
   readonly errors?: ReadonlyArray<Err.Any>;
 }
@@ -148,13 +156,16 @@ export const payable: Definer<"payable"> = definer("payable");
 export const is = (definition: unknown): definition is Any =>
   Predicate.hasProperty(definition, Internal.TypeId);
 
-/** The calldata of a call of a function: its selector, then its arguments. No network, no reader. */
-export const encode = (data: Data<any, any, any>): Effect.Effect<Hex.Hex, AbiError> =>
-  Effect.fromResult(Internal.encodeInput(data.fn, data.args));
+/**
+ * The calldata of a call of a function: its selector, then its arguments. No network, no reader.
+ * An argument a type of your own refuses fails with its error, beside `AbiError`.
+ */
+export const encode = <F>(data: Data<any, any, any, F>): Effect.Effect<Hex.Hex, AbiError | F> =>
+  effectOf(() => Internal.encodeInput(data.fn, data.args)) as Effect.Effect<Hex.Hex, AbiError | F>;
 
 /** What the function returned, from the bytes a node answered. */
-export const decode = <A>(
-  fn: Fn<string, any, A, any, any>,
+export const decode = <A, F>(
+  fn: Fn<string, any, A, any, any, F>,
   data: Hex.Hex,
-): Effect.Effect<A, AbiError> =>
-  Effect.fromResult(Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError>;
+): Effect.Effect<A, AbiError | F> =>
+  effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;

@@ -1,9 +1,9 @@
 /** One read: a call encoded, asked of the reader, and its answer decoded. */
 import { Context, Effect } from "effect";
+import { fromCodec } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { decode as revertOf } from "../contract/internal/error.ts";
 import type * as Revert from "../contract/Revert.ts";
-import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
@@ -43,9 +43,10 @@ const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
 export const requestOf = (
   call: Internal.Any,
   options: ReadOptions = {},
-): Effect.Effect<Request, AbiError> =>
+): Effect.Effect<Request, unknown> =>
   Effect.gen(function* () {
-    const { to, data } = yield* Effect.fromResult(Internal.encode(call));
+    // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
+    const { to, data } = yield* fromCodec(Internal.encode(call));
     const set = alone(options);
     return {
       to,
@@ -75,12 +76,12 @@ export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Reve
 export const read: {
   // what a call gives is read off its type, so that the data of a name several functions share,
   // a union, gives each of theirs
-  <C extends Read<any, any>>(
+  <C extends Read<any, any, any>>(
     call: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    C extends Read<infer A, any> ? A : never,
-    (C extends Read<any, infer E> ? E : never) | Error,
+    C extends Read<infer A, any, any> ? A : never,
+    (C extends Read<any, infer E, infer F> ? E | F : never) | Error,
     Transport.Transport
   >;
   (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
@@ -91,5 +92,5 @@ export const read: {
     const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
       Effect.fail(failureOf(call, revert.data)),
     );
-    return yield* Effect.fromResult(Internal.resultOf(call, data));
+    return yield* fromCodec(Internal.resultOf(call, data));
   });

@@ -18,6 +18,10 @@
  *    components, and the Schema decoder and encoder of each type.
  * 4. Logs: the topics are read into one buffer without joining hex strings,
  *    events are looked up by topic, and the fields go into one object.
+ *
+ * It was written when a type of `Abi` was its own Schema. A type is a codec now, which does
+ * 1 and 2 itself: this works on the Schema of each type, `Abi.schema(type)`, which is what the
+ * package encoded and decoded with then.
  */
 import { Cause, Exit, Result, Schema, SchemaAST } from "effect";
 import * as Encoding from "effect/encoding/Hex";
@@ -36,12 +40,18 @@ import {
 import { TypeId as FnTypeId } from "../../../../core/dist/contract/internal/function.mjs";
 import { Abi as AbiModule } from "@ethect/core";
 
-type Type = Abi.Type<any>;
+type Type = Abi.Type<any, any>;
 type Types = ReadonlyArray<Type>;
 type Value = Abi.Value;
 type Component = { readonly name: string | undefined; readonly layout: any };
 
-const ANNOTATION = "@ethect/core/Abi/Layout";
+/** What the Schema of a type is annotated with: the type. */
+const ANNOTATION = "@ethect/core/Abi/Type";
+/** Where a type keeps its codec, whose source says what it is built of. */
+const TYPE_ID = "~@ethect/core/Abi/Type";
+
+/** The Schema of a type, which the package encoded and decoded with when this was written. */
+const schemaOf = (type: Type): Schema.Codec<unknown, unknown> => AbiModule.schema(type);
 
 // ------------------------------------------------------------------ what a type is
 
@@ -57,15 +67,30 @@ type Decoder = (plain: any) => unknown;
 const NARROW = new Set(["8", "16", "24", "32", "40", "48"]);
 const elementary = new Map<SchemaAST.AST, { readonly narrow: boolean; readonly layout: any }>();
 for (const [name, type] of Object.entries(AbiModule)) {
-  if (!Schema.isSchema(type)) continue;
+  if (typeof type !== "object" || type === null || !(TYPE_ID in type)) continue;
   const layout = layoutOf(type as Type);
   if (layout.kind === "invalid" || layout.kind === "array" || layout.kind === "tuple") continue;
   const bits = /^u?int(\d+)$/.exec(name)?.[1];
-  elementary.set((type as Type).ast, { narrow: bits !== undefined && NARROW.has(bits), layout });
+  elementary.set(schemaOf(type as Type).ast, {
+    narrow: bits !== undefined && NARROW.has(bits),
+    layout,
+  });
 }
 
-const markOf = (ast: SchemaAST.AST) =>
-  ast.annotations?.[ANNOTATION] as { readonly kind: string; readonly length?: number } | undefined;
+/** A struct, a tuple or an array of `Abi`, as the type its Schema is annotated with says. */
+const markOf = (ast: SchemaAST.AST) => {
+  const type = ast.annotations?.[ANNOTATION] as
+    | {
+        readonly [TYPE_ID]: {
+          readonly source: { readonly kind: string; readonly length?: number };
+        };
+      }
+    | undefined;
+  const source = type?.[TYPE_ID].source;
+  return source !== undefined && ["struct", "tuple", "array"].includes(source.kind)
+    ? { kind: "parts", length: source.length }
+    : undefined;
+};
 
 /** Whether the AST is a struct, a tuple or an array of `Abi`, with no check or transformation the program added. */
 const partsOf = (ast: SchemaAST.AST) => {
@@ -317,10 +342,8 @@ const prepare = (types: Types): Prepared => {
   const reason = reasonAmong(components);
   const made: Prepared = {
     components: reason === undefined ? Result.succeed(components) : fail(reason),
-    decoders: types.map((type) => (Schema.isSchema(type) ? decoderOf(type.ast) : null)),
-    checked: types.map((type) =>
-      Schema.isSchema(type) && isOwn(type.ast) ? layoutOf(type) : undefined,
-    ),
+    decoders: types.map((type) => decoderOf(schemaOf(type).ast)),
+    checked: types.map((type) => (isOwn(schemaOf(type).ast) ? layoutOf(type) : undefined)),
     schemaDecode: [],
     schemaEncode: [],
   };
@@ -348,7 +371,9 @@ export const encodeParameters = (
         continue;
       }
     }
-    const schema = (ready.schemaEncode[index] ??= Schema.encodeUnknownExit(types[index]!) as never);
+    const schema = (ready.schemaEncode[index] ??= Schema.encodeUnknownExit(
+      schemaOf(types[index]!),
+    ) as never);
     const exit = schema(values[index]);
     if (Exit.isFailure(exit))
       return fail(`Cannot encode ${valueAt(types, index)}: ${reasonOf(exit.cause)}`);
@@ -374,7 +399,9 @@ export const decodeParameters = (
       values[index] = fast(values[index]);
       continue;
     }
-    const schema = (ready.schemaDecode[index] ??= Schema.decodeUnknownExit(types[index]!) as never);
+    const schema = (ready.schemaDecode[index] ??= Schema.decodeUnknownExit(
+      schemaOf(types[index]!),
+    ) as never);
     const exit = schema(values[index]);
     if (Exit.isFailure(exit))
       return fail(`Cannot decode ${valueAt(types, index)}: ${reasonOf(exit.cause)}`);

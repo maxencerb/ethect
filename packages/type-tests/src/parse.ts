@@ -273,7 +273,11 @@ expectType<Same<NonexistentToken["tokenId"], bigint>>();
 expectType<
   Same<
     typeof Erc721.Transfer.indexed,
-    { readonly from: Address.Address; readonly to: Address.Address; readonly tokenId: bigint }
+    {
+      readonly from: Abi.Indexed<Address.Address>;
+      readonly to: Abi.Indexed<Address.Address>;
+      readonly tokenId: Abi.Indexed<bigint>;
+    }
   >
 >();
 

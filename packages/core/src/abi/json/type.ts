@@ -4,7 +4,7 @@
  */
 import { Predicate } from "effect";
 import { written } from "../../contract/internal/text.ts";
-import { refused } from "../codec/layout.ts";
+import { refused } from "../types/make.ts";
 import type { Type } from "../Type.ts";
 import { array } from "../types/array.ts";
 import { indexed } from "../types/indexed.ts";
@@ -39,7 +39,7 @@ export const nameOf = (parameter: unknown): string | undefined =>
  */
 export const byName = (
   parameters: ReadonlyArray<unknown>,
-  types: ReadonlyArray<Type<any>>,
+  types: ReadonlyArray<Type<any, any>>,
 ): Fields | undefined => {
   const names = parameters.map(nameOf);
   const named = names.length > 0 && !names.includes(undefined);
@@ -59,7 +59,7 @@ export const DEPTH = 32;
 export const tooDeep = `A type nests ${DEPTH} arrays and tuples at most`;
 
 /** The components of a tuple: a struct when each has a name, a tuple when one has none. */
-const composite = (components: unknown, depth: number): Type<any> => {
+const composite = (components: unknown, depth: number): Type<any, any> => {
   if (!Array.isArray(components)) {
     return refused(`A tuple has components: ${written(components)} is no list of them`);
   }
@@ -69,7 +69,7 @@ const composite = (components: unknown, depth: number): Type<any> => {
 };
 
 /** The type a JSON ABI writes as `type`, with the components of the tuple in it. */
-const named = (type: string, components: unknown, depth: number): Type<any> => {
+const named = (type: string, components: unknown, depth: number): Type<any, any> => {
   const list = ARRAY.exec(type);
   if (list !== null || type === "tuple") {
     if (depth === DEPTH) return refused(tooDeep);
@@ -87,7 +87,7 @@ const writtenIn = (parameter: unknown): string | undefined =>
     : undefined;
 
 /** The type of a parameter that is `depth` arrays and tuples inside another. */
-const nested = (parameter: unknown, depth: number): Type<any> => {
+const nested = (parameter: unknown, depth: number): Type<any, any> => {
   const type = writtenIn(parameter);
   if (type === undefined) return refused(`A parameter has a type: ${written(parameter)} has none`);
   const components = Predicate.hasProperty(parameter, "components")
@@ -97,13 +97,13 @@ const nested = (parameter: unknown, depth: number): Type<any> => {
 };
 
 /** The type of a parameter. */
-export const typeOf = (parameter: unknown): Type<any> => nested(parameter, 0);
+export const typeOf = (parameter: unknown): Type<any, any> => nested(parameter, 0);
 
 /**
  * The type of a field of an event. An indexed one is stored in a topic: as it
  * is, or as its hash for a type a topic cannot hold.
  */
-export const topicOf = (parameter: unknown): Type<any> => {
+export const topicOf = (parameter: unknown): Type<any, any> => {
   const type = typeOf(parameter);
   if (!Predicate.hasProperty(parameter, "indexed") || parameter.indexed !== true) return type;
   return isReference(writtenIn(parameter) ?? "") ? indexed(type, "hash") : indexed(type);

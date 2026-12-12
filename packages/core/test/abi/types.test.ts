@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Brand, type Effect, Schema } from "effect";
+import { type Brand, Data, type Effect, Result, Schema } from "effect";
 import { Abi, type AbiError, type Address, type Hex } from "../../src/index.ts";
 
 class Position extends Abi.Class<Position>("Position")({
@@ -12,7 +12,7 @@ class Position extends Abi.Class<Position>("Position")({
 }
 
 /** The TypeScript type of the values of a Solidity type. */
-type Of<T extends Abi.Type<any>> = T["Type"];
+type Of<T extends Abi.Type<any, any>> = T extends Abi.Type<infer V, any> ? V : never;
 
 // The assertions are checked by `vp check`: nothing here depends on what runs.
 describe("the types of Abi", () => {
@@ -112,11 +112,15 @@ describe("the types of Abi", () => {
     expectTypeOf(Abi.bytes32).toEqualTypeOf<Abi.Type<Hex.Hex>>();
     expectTypeOf(Abi.address).not.toExtend<Abi.Reference<Address.Address>>();
     // nor does a type of one's own built on one that does: a transformation is a new type
-    expectTypeOf(Abi.string.pipe(Schema.brand("Label"))).not.toExtend<Abi.Reference<any>>();
-    expectTypeOf(Abi.string.annotate({ title: "a name" })).not.toExtend<Abi.Reference<any>>();
-    expectTypeOf(Abi.array(Abi.uint8).check(Schema.isMinLength(1))).not.toExtend<
+    expectTypeOf(Abi.string.pipe(Abi.schema, Schema.brand("Label"), Abi.fromSchema)).not.toExtend<
       Abi.Reference<any>
     >();
+    expectTypeOf(Abi.string.pipe(Abi.map({ decode: Number, encode: String }))).not.toExtend<
+      Abi.Reference<any>
+    >();
+    expectTypeOf(
+      Abi.fromSchema(Abi.schema(Abi.array(Abi.uint8)).check(Schema.isMinLength(1))),
+    ).not.toExtend<Abi.Reference<any>>();
   });
 
   it("indexed, a type a topic cannot hold is the hash the topic holds", () => {
@@ -133,7 +137,7 @@ describe("the types of Abi", () => {
     expectTypeOf(Abi.indexed(Position)).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
     // the word says the same, and is what a type of one's own needs
     expectTypeOf(Abi.indexed(Abi.string, "hash")).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
-    const Label = Abi.string.pipe(Schema.brand("Label"));
+    const Label = Abi.string.pipe(Abi.schema, Schema.brand("Label"), Abi.fromSchema);
     expectTypeOf(Abi.indexed(Label, "hash")).toEqualTypeOf<Abi.Indexed<Hex.Hex>>();
     // without it, such a type is typed as its values: it fails where it is used
     expectTypeOf(Abi.indexed(Label)).toEqualTypeOf<Abi.Indexed<string & Brand.Brand<"Label">>>();
@@ -195,8 +199,64 @@ describe("the types of Abi", () => {
     void (() => Abi.encode([Abi.uint256, Abi.string], 1n, "one"));
   });
 
+  it("a type is no Schema: its Schema is asked for, and a type of a Schema is made", () => {
+    expectTypeOf(Abi.schema(Abi.uint8)).toEqualTypeOf<Schema.Codec<number, Abi.Value>>();
+    expectTypeOf(Abi.schema(Position)).toEqualTypeOf<Schema.Codec<Position, Abi.Value>>();
+    expectTypeOf(Abi.fromSchema(Abi.schema(Abi.uint8))).toEqualTypeOf<Abi.Type<number>>();
+    expectTypeOf(Abi.uint8).not.toExtend<Schema.Top>();
+  });
+
+  it("a map is a type of what it maps to, and fails with what its functions fail with", () => {
+    const Usdc = Abi.uint256.pipe(
+      Abi.map({
+        decode: (units: bigint) => Number(units) / 1e6,
+        encode: (usdc: number) => BigInt(usdc * 1e6),
+      }),
+    );
+    expectTypeOf(Usdc).toEqualTypeOf<Abi.Type<number>>();
+    class OverHundred extends Data.TaggedError("OverHundred")<{ readonly value: number }> {}
+    const Percent = Abi.uint8.pipe(
+      Abi.mapOrFail({
+        decode: (value: number) =>
+          value > 100 ? Result.fail(new OverHundred({ value })) : Result.succeed(value / 100),
+        encode: (share: number) =>
+          share > 1
+            ? Result.fail(new OverHundred({ value: share * 100 }))
+            : Result.succeed(share * 100),
+      }),
+    );
+    expectTypeOf(Percent).toEqualTypeOf<Abi.Type<number, OverHundred>>();
+    expectTypeOf(Abi.encode(Percent, 0.5)).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, AbiError.AbiError | OverHundred>
+    >();
+    expectTypeOf(Abi.decode(Percent, "0x")).toEqualTypeOf<
+      Effect.Effect<number, AbiError.AbiError | OverHundred>
+    >();
+    // what is built of it fails with it, and a map of it too
+    expectTypeOf(Abi.struct({ fee: Percent, owner: Abi.address })).toEqualTypeOf<
+      Abi.Reference<{ readonly fee: number; readonly owner: Address.Address }, OverHundred>
+    >();
+    expectTypeOf(Abi.array(Percent)).toEqualTypeOf<
+      Abi.Reference<ReadonlyArray<number>, OverHundred>
+    >();
+    expectTypeOf(Abi.tuple([Abi.bool, Percent])).toEqualTypeOf<
+      Abi.Reference<readonly [boolean, number], OverHundred>
+    >();
+    expectTypeOf(Percent.pipe(Abi.map({ decode: String, encode: Number }))).toEqualTypeOf<
+      Abi.Type<string, OverHundred>
+    >();
+    expectTypeOf(Abi.indexed(Percent)).toEqualTypeOf<Abi.Indexed<number, OverHundred>>();
+    expectTypeOf(Abi.decode([Abi.uint256, Percent], "0x")).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, number], AbiError.AbiError | OverHundred>
+    >();
+    // a type of `Abi` fails with nothing more
+    expectTypeOf(Abi.decode([Abi.uint256, Abi.bool], "0x")).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, boolean], AbiError.AbiError>
+    >();
+  });
+
   it("a transformation of a type is a type, of what it transforms to", () => {
-    const Amount = Abi.uint256.pipe(Schema.brand("Amount"));
+    const Amount = Abi.uint256.pipe(Abi.schema, Schema.brand("Amount"), Abi.fromSchema);
     type Amount = bigint & Brand.Brand<"Amount">;
     expectTypeOf(Amount).toExtend<Abi.Type<Amount>>();
     expectTypeOf(Abi.decode(Amount, "0x")).toEqualTypeOf<

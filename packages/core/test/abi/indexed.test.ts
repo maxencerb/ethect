@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Schema, SchemaGetter } from "effect";
+import { Effect, Schema } from "effect";
 import { Abi, type Hex } from "../../src/index.ts";
 import { layoutOf } from "../../src/abi/Type.ts";
 
@@ -31,23 +31,15 @@ const references: ReadonlyArray<readonly [string, Abi.Reference<any>]> = [
 ];
 
 /** Types of one's own built on one of them: a transformation is a new type, which says nothing. */
-const Label = Abi.string.pipe(Schema.brand("Label"));
+const Label = Abi.string.pipe(Abi.schema, Schema.brand("Label"), Abi.fromSchema);
 const own: ReadonlyArray<readonly [string, Abi.Type<any>]> = [
   ["string", Label],
-  ["string", Abi.string.annotate({ title: "a name" })],
-  ["bytes", Abi.bytes.check(Schema.isMinLength(4))],
-  ["uint256[]", Abi.array(Abi.uint256).check(Schema.isMinLength(1))],
-  [
-    "string",
-    Abi.string.pipe(
-      Schema.decodeTo(Schema.Number, {
-        decode: SchemaGetter.transform(Number),
-        encode: SchemaGetter.transform(String),
-      }),
-    ),
-  ],
-  ["(address,uint256)", Order.annotate({ title: "an order" })],
-  ["(uint256)", Position.annotate({ title: "a position" })],
+  ["string", Abi.fromSchema(Abi.schema(Abi.string).annotate({ title: "a name" }))],
+  ["bytes", Abi.fromSchema(Abi.schema(Abi.bytes).check(Schema.isMinLength(4)))],
+  ["uint256[]", Abi.fromSchema(Abi.schema(Abi.array(Abi.uint256)).check(Schema.isMinLength(1)))],
+  ["string", Abi.string.pipe(Abi.map({ decode: Number, encode: String }))],
+  ["(address,uint256)", Abi.fromSchema(Abi.schema(Order).annotate({ title: "an order" }))],
+  ["(uint256)", Abi.fromSchema(Abi.schema(Position).annotate({ title: "a position" }))],
 ];
 
 const reasonOf = (type: Abi.Type<any>) => {
@@ -194,12 +186,7 @@ describe("Abi.indexed", () => {
 
   it("a type of one's own on a type a topic holds is stored as it is, whatever it is in code", () => {
     // an amount read as text is still one word
-    const Amount = Abi.uint256.pipe(
-      Schema.decodeTo(Schema.String, {
-        decode: SchemaGetter.transform(String),
-        encode: SchemaGetter.transform(BigInt),
-      }),
-    );
+    const Amount = Abi.uint256.pipe(Abi.map({ decode: String, encode: BigInt }));
     assert.strictEqual(layoutOf(Abi.indexed(Amount)).signature, "uint256");
     assert.strictEqual(layoutOf(Abi.indexed(Amount, "hash")).kind, "invalid");
   });

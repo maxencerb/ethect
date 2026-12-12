@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from "effect";
 import { Abi, type Address } from "../../src/index.ts";
 import { encodeParameters } from "../../src/abi/codec/parameters.ts";
 import { left, words } from "./words.ts";
+import type { AbiError } from "../../src/errors/AbiError.ts";
 
 const address = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" as Address.Address;
 
@@ -172,10 +173,11 @@ describe("a value its type refuses is a failure of encoding", () => {
   it.effect("what is not a Solidity type encodes and decodes nothing", () =>
     Effect.gen(function* () {
       const expected = "Not a Solidity type: a type is built from the types of Abi";
-      assert.strictEqual(yield* refused(Schema.BigInt, 1n), expected);
-      assert.strictEqual(yield* refused(Abi.array(Schema.String), ["a"]), expected);
+      // a Schema is no type of `Abi`
+      assert.strictEqual(yield* refused(Schema.BigInt as never, 1n), expected);
+      assert.strictEqual(yield* refused(Abi.array(Schema.String as never), ["a"]), expected);
       assert.strictEqual(
-        yield* refused(Abi.tuple([Abi.bool, Schema.Array(Abi.bool)]), [true, []]),
+        yield* refused(Abi.tuple([Abi.bool, Schema.Array(Schema.Boolean) as never]), [true, []]),
         expected,
       );
       assert.strictEqual(
@@ -183,7 +185,9 @@ describe("a value its type refuses is a failure of encoding", () => {
         expected,
       );
       assert.strictEqual(yield* refused(undefined as never, 1n), expected);
-      const decoding = yield* Effect.flip(Abi.decode(Schema.BigInt, words("1")));
+      const decoding = yield* Effect.flip(
+        Abi.decode(Schema.BigInt as never, words("1")) as Effect.Effect<never, AbiError>,
+      );
       assert.strictEqual(decoding.message, expected);
     }),
   );
@@ -196,10 +200,6 @@ describe("a value its type refuses is a failure of encoding", () => {
       );
       assert.include(yield* refused(Abi.array(Abi.bool, 1.5), [true]), "1.5 is no length");
       assert.strictEqual(yield* refused(Abi.tuple([]), []), "A tuple has one component or more");
-      assert.strictEqual(
-        yield* refused(Abi.tuple([Schema.optionalKey(Abi.bool) as never, Abi.bool]), [true]),
-        "Not a Solidity type: a value of one is never absent",
-      );
       // and so is what is built on it
       assert.include(yield* refused(Abi.array(Abi.array(Abi.bool, 0)), [[]]), "0 is no length");
     }),
@@ -208,7 +208,7 @@ describe("a value its type refuses is a failure of encoding", () => {
   it("the arguments of a call: as many as its types, and which one is refused", () => {
     const types = [Abi.address, Abi.uint256];
     const message = (values: ReadonlyArray<unknown>) =>
-      Result.getOrThrow(Result.flip(encodeParameters(types, values))).message;
+      (Result.getOrThrow(Result.flip(encodeParameters(types, values))) as AbiError).message;
     assert.strictEqual(message([address]), "(address,uint256) takes 2 values, not 1");
     assert.strictEqual(
       message([address, -5n]),

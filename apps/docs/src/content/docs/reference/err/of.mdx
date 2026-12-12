@@ -53,14 +53,15 @@ for [`Err.decode`](/reference/err/decode/) and for the `errors` of a wait.
 `ReadonlyArray<Err.Declared<E>>`
 
 The error classes, in the order the calls declare them. `E` is the union of the errors of the
-calls. Each is an `Err.Declared<E>`: a class of `E`, and its Schema.
+calls. Each is an `Err.Declared<E>`: a class of `E`, with its `signature` and its `selector`.
 
 ### The Schema of a revert
 
-The classes are what [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes:
-the Schema of a revert of these calls, to declare in the failure of a command.
+The Schemas of the classes, [`Err.schema`](/reference/err/schema/) of each, are what
+[`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes: the Schema of a revert
+of these calls, to declare in the failure of a command.
 
-```ts {16}
+```ts {15,17}
 import { Abi, Err, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
@@ -75,15 +76,16 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 
 declare const vault: Address.Address;
 declare const me: Address.Address;
+const errors = Err.of([{ to: vault, data: deposit(100n, me) }]);
 // Tx.RevertedSchema<ExceededMaxDeposit>: its reason reads back as an ExceededMaxDeposit
-const DepositReverted = Tx.Reverted.schema(Err.of([{ to: vault, data: deposit(100n, me) }]));
+const DepositReverted = Tx.Reverted.schema(errors.map(Err.schema));
 ```
 
 ## Parameters
 
 ### calls
 
-- **Type:** `ReadonlyArray<Call.Call<any, any>>`
+- **Type:** `ReadonlyArray<Call.Call<any, any, any>>`
 
 The calls, each `{ to, data }`. They may be of different functions, with different errors.
 
@@ -94,6 +96,6 @@ The calls, each `{ to, data }`. They may be of different functions, with differe
   contract** beside those of its function.
 - **A raw call declares none.** Neither does a function defined without `errors`.
 - **Nothing is encoded or sent.** It reads the functions of the calls' data.
-- **`E` comes from the type of the calls.** Calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`
+- **`E` comes from the type of the calls.** Calls typed `ReadonlyArray<Call.Call<unknown, unknown, unknown>>`
   give the same classes, and `E` is `unknown`. A function that takes any calls keeps their type
   with a `const` type parameter: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).

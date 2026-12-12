@@ -2,6 +2,7 @@
 import { Effect, Result } from "effect";
 import type * as Ev from "../contract/Ev.ts";
 import { type Args, type Topics, topicsOf } from "../contract/internal/topics.ts";
+import { type Failed, fromCodec } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import { ask } from "../internal/ask.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -35,12 +36,25 @@ const isEmptyList = (value: unknown) => Array.isArray(value) && value.length ===
 export const criteriaOf = (
   events: Ev.Events,
   { address, args = {} }: Matching,
-): Result.Result<Criteria | undefined, AbiError> =>
+): Result.Result<Criteria | undefined, Failed> =>
   isEmptyList(events) || isEmptyList(address) || Object.values(args).some(isEmptyList)
     ? Result.succeed(undefined)
     : Result.map(topicsOf(events, args as Args), (topics) =>
         address === undefined ? { topics } : { address, topics },
       );
+
+/**
+ * {@link criteriaOf} as an effect: what it fails with is an `AbiError`, or what a type of your own
+ * among the indexed fields fails with.
+ */
+export const criteriaFor = <E extends Ev.Events>(
+  events: E,
+  matching: Matching,
+): Effect.Effect<Criteria | undefined, AbiError | Ev.FilterError<E>> =>
+  fromCodec(criteriaOf(events, matching)) as Effect.Effect<
+    Criteria | undefined,
+    AbiError | Ev.FilterError<E>
+  >;
 
 /** The blocks a request for logs is about: a range, or the one block of a hash. */
 export type Blocks =

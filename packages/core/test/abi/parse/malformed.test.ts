@@ -133,8 +133,12 @@ describe("a signature that does not parse", () => {
     const reasonOf = (key: string) => {
       const event = contract[key];
       assert(Ev.is(event), `${key} is an event`);
-      return Result.getOrThrowWith(Result.flip(topicsOf(event)), () => new Error("it parsed"))
-        .message;
+      return (
+        Result.getOrThrowWith(
+          Result.flip(topicsOf(event)),
+          () => new Error("it parsed"),
+        ) as AbiError.AbiError
+      ).message;
     };
     assert.strictEqual(
       reasonOf("Transfer"),

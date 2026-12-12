@@ -1,5 +1,6 @@
 /** Several reads as one: issued together, they leave together. */
 import { Effect, Result } from "effect";
+import { unwrap } from "../abi/codec/parameters.ts";
 import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -13,9 +14,12 @@ import { Reader } from "./Reader.ts";
 type Reads = ReadonlyArray<Internal.Any>;
 
 /** What a call gave, from what its request was answered with: its result, or the error it reverted with. */
-const readOf = (call: Internal.Any, answer: Result.Result<Hex.Hex, Revert.Unknown>) =>
+const readOf = (
+  call: Internal.Any,
+  answer: Result.Result<Hex.Hex, Revert.Unknown>,
+): Result.Result<unknown, unknown> =>
   Result.isSuccess(answer)
-    ? resultOf(call, answer.success)
+    ? Result.mapError(resultOf(call, answer.success), unwrap)
     : Result.fail(failureOf(call, answer.failure.data));
 
 /**
@@ -55,32 +59,34 @@ const outcomesOf = (calls: Reads, options: ReadOptions) =>
  */
 export const all: {
   /** `mode: "result"`: each call has its own outcome, and one that reverts fails nothing. */
-  <const C extends ReadonlyArray<Read<any, any> | Raw>>(
+  <const C extends ReadonlyArray<Read<any, any, any> | Raw>>(
     calls: C,
     options: ReadOptions & { readonly mode: "result" },
   ): Effect.Effect<
     {
-      readonly [I in keyof C]: C[I] extends Read<infer A, infer E>
-        ? Result.Result<A, E | Revert.Revert | AbiError>
+      readonly [I in keyof C]: C[I] extends Read<infer A, infer E, infer F>
+        ? Result.Result<A, E | F | Revert.Revert | AbiError>
         : Result.Result<Hex.Hex, Revert.Revert | AbiError>;
     },
     Transport.Error,
     Transport.Transport
   >;
-  <const C extends ReadonlyArray<Read<any, any> | Raw>>(
+  <const C extends ReadonlyArray<Read<any, any, any> | Raw>>(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [I in keyof C]: C[I] extends Read<infer A, any> ? A : Hex.Hex },
-    { readonly [I in keyof C]: C[I] extends Read<any, infer E> ? E : never }[number] | Error,
+    { readonly [I in keyof C]: C[I] extends Read<infer A, any, any> ? A : Hex.Hex },
+    | { readonly [I in keyof C]: C[I] extends Read<any, infer E, infer F> ? E | F : never }[number]
+    | Error,
     Transport.Transport
   >;
-  <const C extends Readonly<Record<string, Read<any, any> | Raw>>>(
+  <const C extends Readonly<Record<string, Read<any, any, any> | Raw>>>(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [K in keyof C]: C[K] extends Read<infer A, any> ? A : Hex.Hex },
-    { readonly [K in keyof C]: C[K] extends Read<any, infer E> ? E : never }[keyof C] | Error,
+    { readonly [K in keyof C]: C[K] extends Read<infer A, any, any> ? A : Hex.Hex },
+    | { readonly [K in keyof C]: C[K] extends Read<any, infer E, infer F> ? E | F : never }[keyof C]
+    | Error,
     Transport.Transport
   >;
 } = (
