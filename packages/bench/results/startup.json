@@ -1,10 +1,10 @@
 {
-  "measured": "2026-12-11T22:50:48.545Z",
+  "measured": "2026-12-12T09:44:15.830Z",
   "node": "v26.15.0",
   "cpus": 18,
   "loadavg": {
-    "before": [3.56982421875, 4.17626953125, 4.412109375],
-    "after": [3.76806640625, 4.17626953125, 4.4052734375]
+    "before": [4.62158203125, 3.73681640625, 3.75634765625],
+    "after": [5.05810546875, 3.916015625, 3.81982421875]
   },
   "note": "importMs: await import() in a fresh process, ms; processMs: process.uptime() at the end; firstMs: layer or client built and one eth_getBalance answered in memory; bytes: source loaded, comments included",
   "rows": [
@@ -12,11 +12,11 @@
       "target": "effect",
       "runs": 15,
       "importMs": {
-        "p25": 65.57691650000001,
-        "median": 66.967084,
-        "p75": 68.6814995
+        "p25": 67.4534165,
+        "median": 69.635167,
+        "p75": 74.100896
       },
-      "processMs": 77.110625,
+      "processMs": 79.58324999999999,
       "modules": 256,
       "bytes": 5520521,
       "byPackage": {
@@ -30,11 +30,11 @@
       "target": "effect/Effect",
       "runs": 15,
       "importMs": {
-        "p25": 18.6320005,
-        "median": 18.810834,
-        "p75": 19.143479
+        "p25": 19.4978335,
+        "median": 19.8085,
+        "p75": 21.621
       },
-      "processMs": 29.382333,
+      "processMs": 30.677834,
       "modules": 65,
       "bytes": 1548454,
       "byPackage": {
@@ -48,17 +48,17 @@
       "target": "@ethect/core",
       "runs": 15,
       "importMs": {
-        "p25": 105.458709,
-        "median": 106.88825,
-        "p75": 109.59147899999999
+        "p25": 110.0595835,
+        "median": 112.221208,
+        "p75": 118.709896
       },
-      "processMs": 116.77250000000001,
-      "modules": 475,
-      "bytes": 5410385,
+      "processMs": 121.81224999999999,
+      "modules": 488,
+      "bytes": 5439628,
       "byPackage": {
         "@ethect/core": {
-          "modules": 260,
-          "bytes": 643404
+          "modules": 273,
+          "bytes": 672647
         },
         "effect": {
           "modules": 200,
@@ -78,17 +78,17 @@
       "target": "@ethect/core/rpc",
       "runs": 15,
       "importMs": {
-        "p25": 61.075874999999996,
-        "median": 61.549499999999995,
-        "p75": 65.8055835
+        "p25": 62.6707085,
+        "median": 63.22675,
+        "p75": 65.2386665
       },
-      "processMs": 72.215333,
+      "processMs": 73.69395800000001,
       "modules": 245,
-      "bytes": 4043961,
+      "bytes": 4040558,
       "byPackage": {
         "@ethect/core": {
           "modules": 82,
-          "bytes": 165770
+          "bytes": 162367
         },
         "effect": {
           "modules": 160,
@@ -104,11 +104,11 @@
       "target": "@ethect/core/chains",
       "runs": 15,
       "importMs": {
-        "p25": 7.544562,
-        "median": 7.762666000000001,
-        "p75": 7.905646000000001
+        "p25": 7.688603999999999,
+        "median": 7.843207999999999,
+        "p75": 8.097750000000001
       },
-      "processMs": 18.116,
+      "processMs": 18.628249999999998,
       "modules": 36,
       "bytes": 303497,
       "byPackage": {
@@ -126,11 +126,11 @@
       "target": "@ethect/core/Address",
       "runs": 15,
       "importMs": {
-        "p25": 40.241771,
-        "median": 40.476833,
-        "p75": 40.9400415
+        "p25": 41.4036665,
+        "median": 41.835292,
+        "p75": 43.792063
       },
-      "processMs": 50.647083,
+      "processMs": 52.751,
       "modules": 150,
       "bytes": 3197333,
       "byPackage": {
@@ -152,17 +152,17 @@
       "target": "@ethect/core + chains + rpc",
       "runs": 15,
       "importMs": {
-        "p25": 111.3679585,
-        "median": 113.061375,
-        "p75": 121.30237500000001
+        "p25": 118.6672085,
+        "median": 120.87216699999999,
+        "p75": 122.85512500000002
       },
-      "processMs": 124.037708,
-      "modules": 514,
-      "bytes": 5461978,
+      "processMs": 131.48720799999998,
+      "modules": 527,
+      "bytes": 5491221,
       "byPackage": {
         "@ethect/core": {
-          "modules": 299,
-          "bytes": 694997
+          "modules": 312,
+          "bytes": 724240
         },
         "effect": {
           "modules": 200,
@@ -182,11 +182,11 @@
       "target": "viem",
       "runs": 15,
       "importMs": {
-        "p25": 58.006375000000006,
-        "median": 58.28091599999999,
-        "p75": 62.2634585
+        "p25": 60.0616455,
+        "median": 60.572500000000005,
+        "p75": 64.96222900000001
       },
-      "processMs": 68.443833,
+      "processMs": 72.229084,
       "modules": 425,
       "bytes": 1516605,
       "byPackage": {
@@ -228,11 +228,11 @@
       "target": "viem + viem/chains",
       "runs": 15,
       "importMs": {
-        "p25": 128.5568745,
-        "median": 131.164375,
-        "p75": 135.6692085
+        "p25": 132.007354,
+        "median": 138.959292,
+        "p75": 144.5504585
       },
-      "processMs": 140.868041,
+      "processMs": 148.95029200000002,
       "modules": 1263,
       "bytes": 3166289,
       "byPackage": {
@@ -274,11 +274,11 @@
       "target": "ox",
       "runs": 15,
       "importMs": {
-        "p25": 63.0106665,
-        "median": 63.98733300000001,
-        "p75": 66.362979
+        "p25": 64.563729,
+        "median": 65.14274999999999,
+        "p75": 68.481625
       },
-      "processMs": 74.040666,
+      "processMs": 75.983959,
       "modules": 177,
       "bytes": 1598196,
       "byPackage": {
@@ -328,34 +328,34 @@
       "target": "first result: ethect",
       "runs": 15,
       "importMs": {
-        "p25": 130.474208,
-        "median": 132.51566699999998,
-        "p75": 135.600604
+        "p25": 135.2103125,
+        "median": 137.47120800000002,
+        "p75": 143.99545849999998
       },
-      "firstMs": 2.1616669999999942,
-      "processMs": 145.128083
+      "firstMs": 2.330916000000002,
+      "processMs": 150.59275
     },
     {
       "target": "first result: viem",
       "runs": 15,
       "importMs": {
-        "p25": 127.7348335,
-        "median": 128.731083,
-        "p75": 137.21864549999998
+        "p25": 132.4795835,
+        "median": 134.41925,
+        "p75": 142.460167
       },
-      "firstMs": 0.605290999999994,
-      "processMs": 139.38362500000002
+      "firstMs": 0.6191249999999968,
+      "processMs": 144.910667
     },
     {
       "target": "first result: ox",
       "runs": 15,
       "importMs": {
-        "p25": 63.269312500000005,
-        "median": 63.70254200000001,
-        "p75": 65.9853745
+        "p25": 64.66052099999999,
+        "median": 67.699708,
+        "p75": 69.42675
       },
-      "firstMs": 0.0449169999999981,
-      "processMs": 74.810417
+      "firstMs": 0.05345800000000622,
+      "processMs": 77.903416
     }
   ]
 }

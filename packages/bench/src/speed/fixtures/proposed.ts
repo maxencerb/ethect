@@ -50,8 +50,15 @@ const ANNOTATION = "@ethect/core/Abi/Type";
 /** Where a type keeps its codec, whose source says what it is built of. */
 const TYPE_ID = "~@ethect/core/Abi/Type";
 
+/**
+ * The elementary types of `Abi`, by their codec. `Abi.indexed(type)` is a new type with the same
+ * codec: its Schema is built again, and is not the one of the type it marks.
+ */
+const originals = new Map<unknown, Type>();
+
 /** The Schema of a type, which the package encoded and decoded with when this was written. */
-const schemaOf = (type: Type): Schema.Codec<unknown, unknown> => AbiModule.schema(type);
+const schemaOf = (type: Type): Schema.Codec<unknown, unknown> =>
+  AbiModule.schema(originals.get((type as any)[TYPE_ID]) ?? type);
 
 // ------------------------------------------------------------------ what a type is
 
@@ -71,6 +78,7 @@ for (const [name, type] of Object.entries(AbiModule)) {
   const layout = layoutOf(type as Type);
   if (layout.kind === "invalid" || layout.kind === "array" || layout.kind === "tuple") continue;
   const bits = /^u?int(\d+)$/.exec(name)?.[1];
+  originals.set((type as any)[TYPE_ID], type as Type);
   elementary.set(schemaOf(type as Type).ast, {
     narrow: bits !== undefined && NARROW.has(bits),
     layout,
