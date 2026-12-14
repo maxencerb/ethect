@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://ethect.dev">
-    <img alt="ethect: Ethereum, on Effect" src=".github/assets/banner.svg" width="100%">
+    <img alt="ethect — Ethereum, on Effect." src=".github/assets/banner.svg" width="100%">
   </a>
 </p>
 
