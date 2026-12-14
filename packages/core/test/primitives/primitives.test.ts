@@ -386,6 +386,38 @@ describe("Quantity", () => {
     Effect.flip(decode(value)),
   );
 
+  it.effect("reads a short quantity and a long one to the same number", () =>
+    Effect.gen(function* () {
+      const number = Schema.decodeUnknownEffect(Quantity.numberSchema);
+      // 13 digits are read one by one, 14 and more as a whole: both sides of that line
+      for (const digits of [1, 2, 12, 13, 14, 15, 16, 32, 64]) {
+        for (const digit of ["1", "9", "a", "F", "f"]) {
+          const hex = `0x${digit.repeat(digits)}`;
+          const value = BigInt(hex);
+          assert.strictEqual(yield* decode(hex), value);
+          assert.strictEqual(yield* decode(`0x00${hex.slice(2)}`), value);
+          if (value <= BigInt(Number.MAX_SAFE_INTEGER)) {
+            assert.strictEqual(yield* number(hex), Number(value));
+          } else yield* Effect.flip(number(hex));
+          // one character that is no digit, wherever it is
+          for (const at of [2, hex.length - 1]) {
+            const broken = `${hex.slice(0, at)}g${hex.slice(at + 1)}`;
+            yield* Effect.flip(decode(broken));
+            yield* Effect.flip(number(broken));
+          }
+        }
+      }
+      // an accented letter, and a digit one of full width: past the table of digits
+      const beyondAscii = [0xe9, 0xff11].map((code) => `0x${String.fromCharCode(code)}`);
+      assert.strictEqual(yield* number("0x1fffffffffffff"), Number.MAX_SAFE_INTEGER);
+      assert.strictEqual(yield* decode("0x1fffffffffffff"), BigInt(Number.MAX_SAFE_INTEGER));
+      for (const value of ["0x 1", "0x1 ", "0x+1", "0x1.5", "0x1e3g", ...beyondAscii]) {
+        yield* Effect.flip(decode(value));
+        yield* Effect.flip(number(value));
+      }
+    }),
+  );
+
   it.effect("reads no other text with the checks turned off", () =>
     Effect.gen(function* () {
       const unchecked = (value: unknown) =>
