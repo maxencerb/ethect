@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Schema, SchemaGetter } from "effect";
+import { Effect, Exit, Option, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import { Address, Hash, Hex, Quantity } from "../../src/index.ts";
 import { Log, Transaction } from "../../src/rpc.ts";
 import { decodeResult } from "../../src/internal/codec.ts";
@@ -241,6 +241,132 @@ describe("Decoder.compile", () => {
       { kind: "a" },
     ]) {
       agrees(schema, input);
+    }
+  });
+
+  it("reads a value or null as any other union, whichever member comes first", () => {
+    const record = Schema.Struct({ kind: Schema.Literal("a"), value: Schema.String });
+    const inputs = [
+      null,
+      undefined,
+      "a",
+      "0x1f",
+      1,
+      [],
+      ["a"],
+      {},
+      { kind: "a", value: "x" },
+      { kind: "b", value: "x" },
+    ];
+    for (const schema of [
+      Schema.NullOr(Schema.String),
+      Schema.Union([Schema.Null, Schema.String]),
+      Schema.NullOr(Quantity.schema),
+      Schema.NullOr(Hash.schema),
+      Schema.NullOr(record),
+      Schema.Union([Schema.Null, record]),
+      Schema.NullOr(Schema.Array(Schema.String)),
+      Schema.NullOr(Schema.Union([record, Schema.String])),
+      // a member that reads `null` itself comes first, and takes it
+      Schema.Union([Schema.NullOr(Schema.String), Schema.Null]),
+      // and one that reads it and refuses it leaves it to the next
+      Schema.Union([Schema.Null.check(Schema.makeFilter(() => false)), Schema.Null]),
+    ]) {
+      for (const input of inputs) agrees(schema, input);
+    }
+    assert.isTrue(agrees(Schema.NullOr(Quantity.schema), null));
+    assert.isTrue(agrees(Schema.NullOr(Quantity.schema), "0x1f"));
+    // a member that reads `null` to another value: it wins where it is first, and only there
+    const named = Schema.Null.pipe(
+      Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transform(() => "nothing"),
+        encode: SchemaGetter.transform(() => null),
+      }),
+    );
+    assert.strictEqual(compile(Schema.Union([named, Schema.Null]).ast, "shape")!(null), "nothing");
+    assert.strictEqual(compile(Schema.Union([Schema.Null, named]).ast, "shape")!(null), null);
+    assert.isTrue(agrees(Schema.Union([named, Schema.Null]), null));
+    assert.isTrue(agrees(Schema.Union([Schema.Null, named]), null));
+    // a member that fills what is absent is not asked: a union reads no absent key
+    const filled = Schema.String.pipe(
+      Schema.decodeTo(
+        Schema.String,
+        SchemaTransformation.transformOptional<string, string>({
+          decode: Option.orElseSome(() => "filled"),
+          encode: (value) => value,
+        }),
+      ),
+    );
+    assert.isTrue(agrees(Schema.Struct({ field: filled }), {}));
+    assert.isFalse(agrees(Schema.Struct({ field: Schema.NullOr(filled) }), {}));
+    assert.isFalse(agrees(Schema.Struct({ field: Schema.Union([filled, Schema.Number]) }), {}));
+    assert.isTrue(agrees(Schema.Struct({ field: Schema.NullOr(filled) }), { field: null }));
+    // a key that is absent is not `null`
+    const schema = Schema.Struct({
+      needed: Schema.NullOr(Schema.String),
+      maybe: optional(Schema.NullOr(Schema.String)),
+      nothing: nullish(Schema.NullOr(Schema.String)),
+    });
+    assert.isFalse(agrees(schema, {}));
+    assert.isFalse(agrees(schema, { needed: 1 }));
+    for (const input of [
+      { needed: null },
+      { needed: "a", maybe: null, nothing: null },
+      { needed: null, maybe: "b", nothing: "c" },
+      { needed: "a", maybe: undefined, nothing: undefined },
+    ]) {
+      assert.isTrue(agrees(schema, input));
+    }
+  });
+
+  it("decodes a list to a new one, and writes nothing to the answer", () => {
+    const schema = Schema.Array(
+      Schema.Struct({ at: Quantity.numberSchema, topics: Schema.Array(Hash.schema) }),
+    );
+    const answer = () => [
+      { at: "0x1", topics: [`0x${"Ab".repeat(32)}`, `0x${"cd".repeat(32)}`] },
+      { at: "0x2", topics: [] },
+    ];
+    // frozen all the way down: a write to it would throw
+    const frozen = Object.freeze(
+      answer().map((log) => Object.freeze({ ...log, topics: Object.freeze(log.topics) })),
+    );
+    assert.isTrue(agrees(schema, frozen));
+    assert.deepStrictEqual(frozen, answer());
+    const decoded = compile(schema.ast, "shape")!(frozen) as ReadonlyArray<{
+      readonly topics: ReadonlyArray<string>;
+    }>;
+    assert.notStrictEqual<unknown>(decoded, frozen);
+    assert.notStrictEqual<unknown>(decoded[0]!.topics, frozen[0]!.topics);
+    assert.deepStrictEqual(decoded[0]!.topics, [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(32)}`]);
+    // an element that does not decode, past ones that did
+    assert.isFalse(agrees(Schema.Array(Hash.schema), [`0x${"ab".repeat(32)}`, "0x12", 3]));
+    // a hole reads as `undefined`, as Schema reads it
+    const holed = ["a", "b"];
+    holed[3] = "d";
+    assert.isTrue(agrees(Schema.Array(Schema.UndefinedOr(Schema.String)), holed));
+    assert.isFalse(agrees(Schema.Array(Schema.String), holed));
+  });
+
+  it("runs every check of a node, in a group or not, and stops at the first that fails", () => {
+    const seen: Array<string> = [];
+    const noting = (name: string, pass: boolean) =>
+      Schema.makeFilter<number>((value) => {
+        seen.push(`${name}:${value}`);
+        return pass;
+      });
+    const schema = Schema.Number.check(
+      noting("first", true),
+      Schema.makeFilterGroup([noting("second", false), noting("third", true)]),
+    );
+    assert.strictEqual(compile(schema.ast, "shape")!(1), Decoder.invalid);
+    assert.deepStrictEqual(seen, ["first:1", "second:1"]);
+    for (const input of [0, 5, -1, 2 ** 53, 1.5, "1"]) {
+      agrees(Quantity.numberSchema, input);
+      agrees(
+        Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 4 })),
+        input,
+      );
     }
   });
 

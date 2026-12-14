@@ -69,8 +69,17 @@ const encoded = (ast: SchemaAST.AST, check: Check): Step => {
   const type = typeOfs[ast._tag];
   if (wire !== undefined && type !== undefined) {
     // a string read to a string or a bigint, the most common: one closure, the same steps
-    const transform = transforms[0]!;
     const test = tester(ast, check);
+    const read = reading(links[0]!.transformation);
+    if (read !== undefined) {
+      // and one call for the getter: a hash, an address, a quantity
+      return (input) => {
+        if (typeof input !== wire) return input === missing ? missing : invalid;
+        const value = read(input);
+        return typeof value === type && (test === undefined || test(value)) ? value : invalid;
+      };
+    }
+    const transform = transforms[0]!;
     return (input) => {
       if (input !== missing && typeof input !== wire) return invalid;
       const value = transform(input);
@@ -98,6 +107,20 @@ const encoded = (ast: SchemaAST.AST, check: Check): Step => {
     }
     return value === invalid ? invalid : own(value);
   };
+};
+
+/**
+ * The function of a getter that reads a value with no Effect and no option:
+ * its own, or the reading it says it does. What it answers for a value it
+ * fails on is of no type a leaf decodes to. `undefined` for any other getter.
+ */
+const reading = (
+  link: SchemaAST.Link["transformation"],
+): ((value: unknown) => unknown) | undefined => {
+  if (link._tag === "Middleware") return undefined;
+  const getter = link.decode;
+  if (getter._tag === "Transform") return getter.transform;
+  return getter._tag === "TransformEffect" ? Plain.readingOf(getter.transform) : undefined;
 };
 
 /** One getter of a transformation, read as the interpreter reads it. */
@@ -163,18 +186,30 @@ const checked = (ast: SchemaAST.AST, check: Check): Step => {
 
 // Whether a value passes the checks of `ast`, which a filter answers with no issue.
 const tester = (ast: SchemaAST.AST, check: Check): ((value: unknown) => boolean) | undefined => {
-  const checks = ast.checks;
-  if (checks === undefined) return undefined;
-  const [first] = checks;
-  if (checks.length === 1 && first._tag === "Filter") {
-    // the test the check says it runs, or its filter
-    const test = Plain.testOf(first, check);
-    if (test !== undefined) return test;
-    const run = first.run;
-    return (value) => run(value, ast, defaults) === undefined;
-  }
-  return (value) => passes(checks, value, ast, check);
+  if (ast.checks === undefined) return undefined;
+  const tests = testsOf(ast.checks, ast, check);
+  if (tests.length === 1) return tests[0];
+  return (value) => {
+    for (let index = 0; index < tests.length; index++) {
+      if (!tests[index]!(value)) return false;
+    }
+    return true;
+  };
 };
+
+// Each check as the test it says it runs, or as its filter, in the order Schema runs them.
+const testsOf = (
+  checks: SchemaAST.Checks,
+  ast: SchemaAST.AST,
+  as: Check,
+): ReadonlyArray<(value: unknown) => boolean> =>
+  checks.flatMap((check) => {
+    if (check._tag === "FilterGroup") return testsOf(check.checks, ast, as);
+    const run = check.run;
+    return [
+      Plain.testOf(check, as) ?? ((value: unknown) => run(value, ast, defaults) === undefined),
+    ];
+  });
 
 const typeOfs: { readonly [Tag in SchemaAST.AST["_tag"]]?: string } = {
   String: "string",
@@ -186,25 +221,6 @@ const typeOfs: { readonly [Tag in SchemaAST.AST["_tag"]]?: string } = {
 // What `typeof` says of a value that `ast` reads, for a node that is no more than that.
 const typeOf = (ast: SchemaAST.AST): string | undefined =>
   ast.encoding === undefined && ast.checks === undefined ? typeOfs[ast._tag] : undefined;
-
-const passes = (
-  checks: SchemaAST.Checks,
-  value: unknown,
-  ast: SchemaAST.AST,
-  as: Check,
-): boolean => {
-  for (const check of checks) {
-    if (check._tag === "FilterGroup") {
-      if (!passes(check.checks, value, ast, as)) return false;
-      continue;
-    }
-    const test = Plain.testOf(check, as);
-    if (test === undefined ? check.run(value, ast, defaults) !== undefined : !test(value)) {
-      return false;
-    }
-  }
-  return true;
-};
 
 const same =
   (expected: unknown): Step =>
@@ -297,12 +313,13 @@ const array = (ast: SchemaAST.Arrays, check: Check): Step => {
   return (input) => {
     if (input === missing) return missing;
     if (!Array.isArray(input)) return invalid;
-    const out: Array<unknown> = [];
-    for (let index = 0; index < input.length; index++) {
-      const value = element(input[index]);
+    // a copy, at its length from the start: each element is replaced by what it decodes to
+    const out: Array<unknown> = [...input];
+    for (let index = 0; index < out.length; index++) {
+      const value = element(out[index]);
       // an element that decodes to nothing leaves a hole, or fails: Schema says which
       if (value === invalid || value === missing) return invalid;
-      out.push(value);
+      out[index] = value;
     }
     return out;
   };
@@ -320,6 +337,21 @@ interface Member {
   readonly sentinel: { readonly key: string; readonly literal: unknown } | undefined;
 }
 
+/**
+ * For a union of `null` and one other member that reads no `null`, in either
+ * order, the step of that other member: `null` decodes to `null`, and any
+ * other value is that member's to decode. `undefined` for any other union.
+ */
+const orNull = (ast: SchemaAST.Union, members: ReadonlyArray<Member>): Step | undefined => {
+  if (members.length !== 2) return undefined;
+  const nothing = ast.types.findIndex(
+    (type) => type._tag === "Null" && type.checks === undefined && type.encoding === undefined,
+  );
+  if (nothing === -1) return undefined;
+  const other = members[1 - nothing]!;
+  return other.types !== undefined && !other.types.has("null") ? other.decode : undefined;
+};
+
 const union = (ast: SchemaAST.Union, check: Check): Step => {
   // one of: a value that two members read fails, which needs every member tried
   if (ast.options?.mode === "oneOf") throw new Unsupported();
@@ -327,6 +359,11 @@ const union = (ast: SchemaAST.Union, check: Check): Step => {
     const wire = mostEncoded(type);
     return { decode: step(type, check), types: readsOf(wire), sentinel: sentinelOf(wire) };
   });
+  const nullable = orNull(ast, members);
+  if (nullable !== undefined) {
+    // a value or `null`, as most fields of an answer that may be absent: no member to look for
+    return (input) => (input === null ? null : input === missing ? missing : nullable(input));
+  }
   return (input) => {
     if (input === missing) return missing;
     const type = input === null ? "null" : Array.isArray(input) ? "array" : typeof input;
