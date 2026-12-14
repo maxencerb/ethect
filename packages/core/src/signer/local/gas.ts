@@ -80,29 +80,28 @@ const measured = (
 };
 
 /** Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. */
-const several = (requests: ReadonlyArray<Request>) =>
-  Effect.gen(function* () {
-    const [block] = yield* ask(simulateV1({ blockStateCalls: [{ calls: requests }] })).pipe(
-      Effect.mapError((error) =>
-        unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
-      ),
-    );
-    if (block?.calls.length !== requests.length) {
-      return yield* unsupported("the node did not answer for each call");
-    }
-    return yield* Effect.forEach(block.calls, measured);
-  });
+const several = Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
+  const [block] = yield* ask(simulateV1({ blockStateCalls: [{ calls: requests }] })).pipe(
+    Effect.mapError((error) =>
+      unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
+    ),
+  );
+  if (block?.calls.length !== requests.length) {
+    return yield* unsupported("the node did not answer for each call");
+  }
+  return yield* Effect.forEach(block.calls, measured);
+});
 
 /**
  * The gas limit of each call, in order: the one its fields set, or the node's.
  * Nothing is asked when every limit is set.
  */
-export const of = (
+export const of: (
   from: Address.Address,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Tx.Fields>,
-): Effect.Effect<ReadonlyArray<bigint>, Reverted | TxUnsupported | Error, Transport> =>
-  Effect.gen(function* () {
+) => Effect.Effect<ReadonlyArray<bigint>, Reverted | TxUnsupported | Error, Transport> =
+  Effect.fnUntraced(function* (from, calls, fields) {
     const set = fields.map(({ gas }) => gas);
     if (set.every(Predicate.isNotUndefined)) return set;
     const [only] = calls;

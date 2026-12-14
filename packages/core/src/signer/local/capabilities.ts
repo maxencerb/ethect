@@ -29,13 +29,11 @@ export const capabilities: {
   (options?: {
     readonly from?: Address.Address;
   }): Effect.Effect<Capabilities, SignerError, Sender | Transport>;
-} = (
+} = Effect.fnUntraced(function* (
   options?: { readonly chainId?: number; readonly from?: Address.Address },
   // the transport is needed by the second form alone, which its signature says
-): Effect.Effect<Capabilities, SignerError, any> =>
-  Sender.use((signer) =>
-    Effect.gen(function* () {
-      const from = yield* sender(signer, options?.from);
-      return yield* signer.capabilities(from, options?.chainId ?? (yield* chain));
-    }),
-  );
+): Effect.fn.Return<Capabilities, SignerError, any> {
+  const signer = yield* Sender;
+  const from = yield* sender(signer, options?.from);
+  return yield* signer.capabilities(from, options?.chainId ?? (yield* chain));
+});

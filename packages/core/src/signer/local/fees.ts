@@ -69,8 +69,8 @@ const least = (a: bigint, b: bigint) => (a < b ? a : b);
  * | neither, with a base fee  | the tip, and a cap of twice the base fee plus the tip  |
  * | neither, and no base fee  | the suggested `gasPrice`                               |
  */
-export const of = (fields: Tx.Fields, market: Market): Asked<Fees> =>
-  Effect.gen(function* () {
+export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnUntraced(
+  function* (fields, market) {
     if (byGasPrice(fields)) return { gasPrice: fields.gasPrice ?? (yield* market.price) };
     const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = fields;
     if (cap !== undefined) {
@@ -81,4 +81,5 @@ export const of = (fields: Tx.Fields, market: Market): Asked<Fees> =>
     const paid = tip ?? (yield* market.tip);
     // twice the base fee: the cap holds while the base fee rises for five full blocks in a row
     return { maxFeePerGas: 2n * (base ?? 0n) + paid, maxPriorityFeePerGas: paid };
-  });
+  },
+);

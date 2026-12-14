@@ -1,4 +1,5 @@
 import { Context, Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import type * as Signer from "../Signer.ts";
 import * as Counter from "./counter.ts";
@@ -63,8 +64,8 @@ const attempt = <A, E, R>(
  * transactions wait behind. A hole that cannot be filled stays one: that is
  * logged, and is not the failure of the send that found it.
  */
-const fill = (counter: Counter.Counter, chainId: number) =>
-  Effect.gen(function* () {
+const fill = Effect.fnUntraced(
+  function* (counter: Counter.Counter, chainId: number) {
     const filler = yield* Filler;
     if (filler === undefined) return;
     for (const nonce of yield* Counter.gaps(counter)) {
@@ -76,14 +77,15 @@ const fill = (counter: Counter.Counter, chainId: number) =>
         Effect.sync(() => settle(counter, nonce, exit)),
       );
     }
-  }).pipe(
-    Effect.catch((error) =>
+  },
+  (filled, counter, chainId) =>
+    Effect.catch(filled, (error) =>
       Effect.logWarning(
         `A nonce of ${counter.account} on chain ${chainId} could not be filled`,
         error,
       ),
     ),
-  );
+);
 
 /**
  * Up to `inFlight` sends of an account at once. A send takes its nonce when
@@ -97,29 +99,32 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
     return flight;
   };
   return {
-    use: (account, chainId, send) =>
-      Effect.gen(function* () {
-        const counter = yield* Counter.of(account, chainId);
-        const flight = flightOf(counter);
-        const once = attempt(counter, send);
-        const exit = yield* Effect.acquireUseRelease(
-          Effect.sync(() => flight.asked++),
-          () =>
-            once.pipe(
-              // The account was used elsewhere: once more, from the node's count.
-              Effect.catchIf(
-                (error) => Refusals.of(error) === "nonceTooLow",
-                () => once,
-              ),
-              Semaphore.withPermit(flight.permits),
-              Effect.exit,
+    use: Effect.fnUntraced(function* <A, E, R>(
+      account: Address.Address,
+      chainId: number,
+      send: (nonce: number) => Effect.Effect<A, E, R>,
+    ) {
+      const counter = yield* Counter.of(account, chainId);
+      const flight = flightOf(counter);
+      const once = attempt(counter, send);
+      const exit = yield* Effect.acquireUseRelease(
+        Effect.sync(() => flight.asked++),
+        () =>
+          once.pipe(
+            // The account was used elsewhere: once more, from the node's count.
+            Effect.catchIf(
+              (error) => Refusals.of(error) === "nonceTooLow",
+              () => once,
             ),
-          () => Effect.sync(() => flight.asked--),
-        );
-        // Nothing else to send: a hole left now is a hole nobody comes to take.
-        if (gap === "fill" && flight.asked === 0) yield* fill(counter, chainId);
-        return yield* exit;
-      }),
+            Semaphore.withPermit(flight.permits),
+            Effect.exit,
+          ),
+        () => Effect.sync(() => flight.asked--),
+      );
+      // Nothing else to send: a hole left now is a hole nobody comes to take.
+      if (gap === "fill" && flight.asked === 0) yield* fill(counter, chainId);
+      return yield* exit;
+    }),
   };
 };
 
