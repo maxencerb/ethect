@@ -1,5 +1,69 @@
 # @ethect/core
 
+## 0.1.0-alpha.5
+
+### Minor Changes
+
+- [#84](https://github.com/maxencerb/ethect/pull/84) [`8d8f66f`](https://github.com/maxencerb/ethect/commit/8d8f66f242fefd876afa69841fa917e7968fc97d) Thanks [@maxencerb](https://github.com/maxencerb)! - **The hex of what a node answers is checked by its shape, and in full where a program asks. Decoding a large answer takes a little over half the time it takes with every digit read: 5,000 logs in 2.1 ms for 4.0 ms, the receipts of a block in 0.63 ms for 1.1 ms, a block with its 295 transactions in 0.43 ms for 0.73 ms.** Those are measured with the other changes of this release to the decoder.
+  
+  ```ts
+  import { Layer } from "effect";
+  import { Hex } from "@ethect/core";
+  import { Eth } from "@ethect/core/rpc";
+  
+  // by shape, the default: nothing to write
+  const logs = Eth.getLogs({ fromBlock: 19_000_000n, toBlock: 19_000_010n });
+  
+  // every digit of one answer
+  const checked = logs.pipe(Hex.withCheck("strict"));
+  
+  // every digit of every answer of a program
+  const Strict = Layer.succeed(Hex.Check, "strict");
+  
+  // by shape again for one call of a strict program
+  const receipts = Eth.getBlockReceipts("latest").pipe(Hex.withCheck("shape"));
+  ```
+  
+  | In an answer                             | `"shape"`, the default               | `"strict"`                      |
+  | ---------------------------------------- | ------------------------------------ | ------------------------------- |
+  | a hash                                   | 66 characters that start with `0x`   | and 64 hex digits               |
+  | an address                               | 42 characters that start with `0x`   | and 40 hex digits               |
+  | other bytes: calldata, code, a signature | a string that starts with `0x`       | and hex digits only             |
+  | a quantity                               | every digit is read                  | every digit is read             |
+  
+  **What changes for a program that does nothing.** An answer whose hash, address or bytes hold a character that is no hex digit failed with a `CodecError`, and is now decoded, in lowercase. A value of another type, of another length or with no `0x` fails as before, and so does a quantity that is no number. A node a program chose is trusted to send hex where hex goes: one that is not is read with `"strict"`, and so is an answer whose hex goes into HTML or a URL without being escaped.
+  
+  - `Hex.Check` is a reference, `"shape"` where nothing provides it, and `Hex.withCheck(check)` provides it to an effect, as `Call.withBlock` does a block. The nearest one counts. What a subscription pushes follows the check of the effect that runs the stream, or the one given to the stream with `Stream.provideService(stream, Hex.Check, "strict")`.
+  - Reads that leave in one `eth_call` share its answer: it is checked in full as soon as one of them asks for `"strict"`.
+  - Only answers are concerned. What a program passes in is read in full as before: an address made with `Address.make`, the params of a method, the arguments of a call. So is ABI data, and every schema decoded with Schema itself, `Hash.schema` and `Address.wireSchema` included. A schema made with `Hex.matching` has no shape of its own: its pattern runs on every answer.
+  - `Tx.simulate` reads the answer of its executor digit by digit, and asks for `"strict"` itself.
+
+### Patch Changes
+
+- [#84](https://github.com/maxencerb/ethect/pull/84) [`8d8f66f`](https://github.com/maxencerb/ethect/commit/8d8f66f242fefd876afa69841fa917e7968fc97d) Thanks [@maxencerb](https://github.com/maxencerb)! - **The decoder of a node's answers takes fewer steps for what answers are made of: 5,000 logs decode in 2.1 ms for 2.6 ms, the receipts of a block in 0.63 ms for 0.71 ms, and one transaction in 1.4 µs for 1.55 µs.** Every value is the same, with its keys in the same order.
+  
+  - A hash, an address or a quantity is read by one call of the schema's own getter, where a closure of the decoder stood between the two.
+  - A field that is a value or `null` is read with no member to look for.
+  - A list is copied at its length, then each element is replaced by what it decodes to. The list of the answer is not written to.
+  - The checks of a node are found once, when the decoder is built, and no longer for each value.
+
+- [#82](https://github.com/maxencerb/ethect/pull/82) [`1fb9d07`](https://github.com/maxencerb/ethect/commit/1fb9d07490ab1ec98bc9d380dd26ade59d12bad7) Thanks [@maxencerb](https://github.com/maxencerb)! - **The peer dependency now asks for `effect ^4.2.1`: the package is built, tested and documented on Effect 4.2.1.** An application on `effect` 4.1 has to move to 4.2.1 to take this version. Nothing else changes: no source file of the package needed a change, and the built files are the same code as on 4.1.7.
+  
+  - A call costs less, with nothing changed here. Effect 4.2 makes a span for less, and no longer rebuilds what a fiber keeps of its context when only the span changes. One `Eth.getBalance` over a transport that answers at once takes 1.0 µs instead of 1.4, 3.8 µs instead of 4.6 through `Transport.measured`, and one `Eth.call` 4.6 µs instead of 5.1. Encoding params and decoding an answer take what they took.
+  - A bundle is a little larger, by what Effect 4.2 adds to its runtime and to `HttpClient`. One `Eth.getBalance` over HTTP is 160.8 kB minified and 54.2 kB gzipped, where it was 157.8 and 53.1. A program that only signs a message is 93.7 kB, where it was 92.0.
+  - In a browser, Effect 4.2 no longer yields a fiber through a nested `setTimeout`, which a browser holds for 4 ms: it uses `scheduler.postTask`, or a `MessageChannel` in Safari. Not measured here.
+  - In the docs, the `effect/ui` example of "Errors across a boundary" is now type-checked with the others.
+
+- [#83](https://github.com/maxencerb/ethect/pull/83) [`62a6254`](https://github.com/maxencerb/ethect/commit/62a62544a9f2326c4dca722b21808185871048db) Thanks [@maxencerb](https://github.com/maxencerb)! - **A read, a batch of reads and a wait are 8 to 26% faster: the functions on those paths no longer make a generator function at each call.** `Effect.gen(function* () { … })` written inside a function makes a new generator function every time the function is called, and V8 sets each one up again on its first call: about 0.4 µs for each. Sixty-four of them are now defined once, with `Effect.fnUntraced`: in the reads, the local and wallet signers, `Tx.plan`, `Tx.submit`, `Tx.send`, `Tx.wait`, `Tx.simulate`, the ENS lookups and the wallet connections.
+  
+  A read alone takes 3.4 µs instead of 4.6 µs with `Call.batching(false)`, and 5.0 µs instead of 6.0 µs through the default reader. `Call.all` of 100 reads takes 370 µs instead of 408 µs, and `Tx.wait` of a transaction already mined 18.1 µs instead of 19.8 µs. `Tx.submit` with a local key takes what it did, about 300 µs.
+  
+  Nothing changes in what these functions do, give or fail with, nor in their types or their spans.
+
+- [#84](https://github.com/maxencerb/ethect/pull/84) [`8d8f66f`](https://github.com/maxencerb/ethect/commit/8d8f66f242fefd876afa69841fa917e7968fc97d) Thanks [@maxencerb](https://github.com/maxencerb)! - **Decoding what a node answers is 8 to 16% faster: the checks of `Hex`, `Hash`, `Address` and `Quantity` say the test they run, and a quantity how it is read with no Effect made.** The decoder of a method's answer calls those in place of Schema's filter and getter: 5,000 logs decode in 4.9 ms for 5.4 ms, a block with its 295 transactions in 0.80 ms for 0.91 ms, and one transaction in 1.9 µs for 2.3 µs. Schema still runs the filter and the getter themselves, so every value is the same and errors read as before.
+
+- [#84](https://github.com/maxencerb/ethect/pull/84) [`8d8f66f`](https://github.com/maxencerb/ethect/commit/8d8f66f242fefd876afa69841fa917e7968fc97d) Thanks [@maxencerb](https://github.com/maxencerb)! - **A quantity of up to 13 digits is read in one pass over its digits: a block number, an index, a nonce, a timestamp.** It was checked to be hex, then given to `BigInt` or `Number` to read again. 5,000 logs decode in 2.6 ms for 3.4 ms, and a block with its 295 transactions in 0.47 ms for 0.56 ms. A longer quantity, such as an amount in wei, is read as before, and every quantity decodes to the same number: leading zeros and `"0x"` included.
+
 ## 0.1.0-alpha.4
 
 ### Minor Changes
