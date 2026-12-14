@@ -11,6 +11,7 @@ interface Props {
   initial?: number;
   cases: {
     label: string;
+    summary?: string;
     tokens?: number;
     duration: number;
     stages: { start: number; name: string; title: string; caption: string; trace?: string }[];
@@ -29,10 +30,17 @@ const { duration } = cases[initial];
         {cases.length > 1 && (
           <div class:list={['choices', 'interactive', { sizes: cases[initial].tokens }]} role="group" aria-label={choiceLabel}>
             <strong>{choiceLabel}</strong>
-            {cases.map(({ label, tokens }, index) => (
-              <button type="button" data-case={index} data-tokens={tokens} aria-pressed={index === initial}>
+            {cases.map(({ label, tokens, summary }, index) => (
+              <button type="button" data-case={index} data-tokens={tokens} aria-description={summary?.replaceAll('`', '')} aria-pressed={index === initial}>
                 {label}
               </button>
+            ))}
+          </div>
+        )}
+        {cases.length > 1 && cases[initial].summary && (
+          <div class="summaries interactive" aria-live="polite">
+            {cases.map(({ summary }, index) => (
+              <p aria-hidden={index !== initial} set:html={inline(summary!)} />
             ))}
           </div>
         )}
@@ -194,6 +202,26 @@ const { duration } = cases[initial];
     color: var(--peak-action);
     background: var(--peak-mist);
   }
+  .choices:has(+ .summaries) { padding-bottom: .35rem; gap: .25rem; }
+  .summaries {
+    display: grid;
+    padding: .2rem 1.125rem .875rem;
+    color: var(--peak-text);
+    font-size: .9rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .summaries p { grid-area: 1 / 1; margin: 0; align-self: center; }
+  .summaries [aria-hidden='true'] { visibility: hidden; }
+  .summaries :global(code) { color: var(--peak-ink); font: .9em var(--peak-mono); }
+  @media (prefers-reduced-motion: no-preference) {
+    .choices button { transition: color .18s, background-color .18s; }
+    .choices button:active { transform: scale(.97); }
+    .summaries [aria-hidden='false'], .caption [aria-hidden='false'] {
+      animation: reveal .22s ease-out;
+    }
+  }
+  @keyframes reveal { from { opacity: .4; transform: translateY(3px); } }
   .controls {
     padding: 0 1rem 0.625rem;
   }
@@ -369,6 +397,7 @@ const { duration } = cases[initial];
     }
   }
   @container player (max-width: 28rem) {
+    .summaries { font-size: .84rem; padding-inline: .875rem; }
     .choices:not(.sizes) strong {
       display: none;
     }
@@ -397,6 +426,11 @@ const { duration } = cases[initial];
   @container player (max-width: 19.5rem) {
     .steps:has(> button:nth-child(5)) button {
       flex-basis: 33%;
+    }
+  }
+  @container player (16.5rem < width <= 30rem) {
+    .steps:has(> button:nth-child(7)) button {
+      flex-basis: 25%;
     }
   }
   @container player (max-width: 18rem) {

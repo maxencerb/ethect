@@ -19,57 +19,64 @@ const { size = 32, class: className, idle } = Astro.props;
   <path fill="#faf5ff" d="M10 2h2v3h-2v1H8v1H6V6h1V5h1V4h1V3h1ZM2 10h1v2H2v1H1v-2h1Z" />
   <path fill="#9374ff" d="M14 3h1v1h1v1h1v1h1v1h1v1h1v1H8V8h2V7h2V6h2Zm0 7h8v1h1v4h-1v1H2v-1h12Zm-4 7h9v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1h1v-1h2Z" />
   <path fill="#6840dc" d="M18 7h1v1h1v1h-3V8h1Zm3 3h1v1h1v4h-1v1h-4v-1h2v-2h1Zm-5 7h3v1h-1v1h-1v1h-2v1h-2v1h-2v-1h-1v-1h2v-1h2v-1h2Z" />
-  <path fill="#ff92aa" d="M2 14h2v1H2zm15 0h2v1h-2z" />
-  <path fill="#211932" d="M9 14h4v1H9Z" />
-  <rect x="6" y="11" width="2" height="3" />
-  <rect x="14" y="11" width="2" height="3" />
+  <g class="face">
+    <path fill="#ff92aa" d="M2 14h2v1H2zm15 0h2v1h-2z" />
+    <path fill="#211932" d="M9 14h4v1H9Z" />
+    <rect x="6" y="11" width="2" height="3" />
+    <rect x="14" y="11" width="2" height="3" />
+  </g>
 </svg>
 
 <style>
   .mark { flex: none; overflow: visible; }
   rect { fill: #211932; transform-box: fill-box; transform-origin: center; }
   :global([data-theme="dark"]) .mark { filter: drop-shadow(0 1px 0 #b199ff); }
-</style>
-
-<script>
-  function idle(svg: SVGSVGElement) {
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    const life = new AbortController();
-    const options = { signal: life.signal };
-    let timer: number;
-    let turn = 0;
-    let visible = false;
-    const stop = () => {
-      clearTimeout(timer);
-      svg.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
-    };
-    const schedule = () => {
-      stop();
-      if (!visible || reduced.matches || document.hidden || document.querySelector('[data-peak-playing]')) return;
-      timer = window.setTimeout(() => {
-        const blink = turn++ % 3 === 1;
-        const eyes = svg.querySelectorAll(blink ? 'rect' : 'rect:last-child');
-        for (const eye of eyes) {
-          eye.animate({ transform: ['scaleY(1)', 'scaleY(.28)', 'scaleY(.28)', 'scaleY(1)'] }, blink ? 145 : 235);
-        }
-        if (!blink) svg.animate({ transform: ['none', 'translateY(-1px) rotate(-4deg)', 'none'] }, 360);
-        timer = window.setTimeout(schedule, 390);
-      }, turn ? 11000 + Math.random() * 11000 : 4500);
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      schedule();
-    });
-    observer.observe(svg);
-    document.addEventListener('visibilitychange', schedule, options);
-    document.addEventListener('peak-playback', schedule, options);
-    reduced.addEventListener('change', schedule, options);
-    document.addEventListener('astro:before-swap', () => {
-      life.abort();
-      observer.disconnect();
-      stop();
-    }, options);
+  @media (prefers-reduced-motion: no-preference) {
+    [data-peak-header] {
+      transform-origin: 50% 90%;
+      animation: peek 8s ease-in-out infinite;
+    }
+    [data-peak-header] .face { animation: glance 8s steps(2) infinite; }
+    [data-peak-header] rect { animation: blink 4s steps(2) infinite; }
+    :global(body:has([data-peak-playing])) [data-peak-header],
+    :global(body:has([data-peak-playing])) [data-peak-header] :is(.face, rect) {
+      animation: none;
+    }
+    :global(.wordmark:is(:hover, :focus-visible)) [data-peak-header] {
+      animation: greet .64s ease-out;
+    }
+    :global(.wordmark:is(:hover, :focus-visible)) [data-peak-header] rect:last-child {
+      animation: wink .62s steps(2);
+    }
+    :global(peak-transfer) .face { animation: glance 7s steps(2) infinite; }
+    :global(peak-transfer) rect { animation: blink 3.75s steps(2) -1s infinite; }
+    :global(peak-transfer[data-peak-playing]) .face { transform: translate(-1px, .7px); animation: none; }
+    :global(peak-transfer[data-landed][data-peak-playing]) rect,
+    :global(peak-transfer .sprite:hover) rect:last-child { animation: wink .7s steps(2); }
   }
-  const header = document.querySelector<SVGSVGElement>('svg[data-peak-header]');
-  if (header) idle(header);
-</script>
+  @keyframes peek {
+    0%, 28%, 48%, 100% { transform: none; }
+    34% { transform: translateY(-2px) rotate(5deg); }
+    43% { transform: rotate(-3deg); }
+    76% { transform: translateY(-1px); }
+  }
+  @keyframes blink {
+    0%, 62%, 67%, 100% { transform: scaleY(1); }
+    64%, 65% { transform: scaleY(.26); }
+  }
+  @keyframes glance {
+    0%, 27%, 48%, 75%, 100% { transform: none; }
+    31%, 44% { transform: translateX(1.5px); }
+    79%, 86% { transform: translateX(-.75px); }
+  }
+  @keyframes greet {
+    18% { transform: scale(1.12,.86); }
+    44% { transform: translateY(-5px) rotate(-12deg); }
+    68% { transform: translateY(-2px) rotate(7deg); }
+    82% { transform: scale(1.05,.94); }
+  }
+  @keyframes wink {
+    0%, 32%, 76%, 100% { transform: scaleY(1); }
+    40%, 68% { transform: scaleY(.3); }
+  }
+</style>

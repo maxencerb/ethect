@@ -161,6 +161,14 @@ import { managers } from './content.ts';
     user-select: all;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .controls { transition: border-color .2s; }
+    .controls:is(:hover, :focus-within) { border-color: var(--peak-action); }
+    label :global(svg), button :global(svg) { transition: transform .18s; }
+    label:hover :global(svg) { transform: translateY(2px); }
+    button:active :global(svg) { transform: scale(.85); }
+  }
+
   @media (max-width: 1260px) {
     .controls {
       font-size: 0.75rem;

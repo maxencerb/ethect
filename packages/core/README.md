@@ -101,12 +101,12 @@ the program needs to run. `Effect.runPromise` runs it and gives a `Promise` of i
 ## Documentation
 
 The documentation is at [ethect.dev](https://ethect.dev): a guide per thing to do, a reference
-of every module, and a page per JSON-RPC method. Four pages to start with:
+of every module, and a page per JSON-RPC method. Five pages to start with:
 
 - [Quick start](https://ethect.dev/getting-started/quick-start/): read from a local node, then
   send it a transaction.
-- [Read and write a contract](https://ethect.dev/guides/contracts/): the program above, a
-  contract that is not a standard, and how to extend one.
+- [Read from a contract](https://ethect.dev/guides/contracts/) looks up a token balance.
+- [Write to a contract](https://ethect.dev/guides/write-contract/) sends USDC and decodes the receipt.
 - [Coming from viem](https://ethect.dev/getting-started/coming-from-viem/): each function you
   know, and its counterpart.
 - [Why ethect](https://ethect.dev/getting-started/why-ethect/): what the package holds, and

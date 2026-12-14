@@ -22,7 +22,8 @@ export function animateExample(svg: SVGSVGElement) {
   }
 
   function show(name: string, visible: boolean) {
-    set(name, "visibility", visible ? "visible" : "hidden");
+    // A visible SVG child can override a hidden group when replaying or seeking.
+    set(name, "visibility", visible ? "inherit" : "hidden");
     return visible;
   }
 
@@ -77,7 +78,7 @@ export function animateExample(svg: SVGSVGElement) {
     label(
       "heading",
       time < 2.5
-        ? "3 calls in memory"
+        ? "Collect token reads"
         : time < 4.28
           ? "Encode with aggregate3"
           : time < 6.5
@@ -117,7 +118,9 @@ export function animateExample(svg: SVGSVGElement) {
         );
         label(
           `read-${index}`,
-          grab > 0.9 ? "▰ ▬ ▰ ▬" : ["symbol()", "decimals()", "balanceOf()"][index],
+          grab > 0.9
+            ? ["0x95d89b41", "0x313ce567", "0x70a08231"][index]
+            : ["symbol()", "decimals()", "balanceOf()"][index],
         );
       }
       if (show(`result-${index}`, reveal > 0)) {
@@ -222,14 +225,20 @@ export function animateExample(svg: SVGSVGElement) {
         8 * (arc(sent) - arc(included)),
         time >= 6.7 ? spring(phase(6.7, 7.05)) * (1 - phase(7.56, 7.85)) : 1 - phase(4.35, 4.6),
       );
-      if (show("signature", time > 1.7)) move("signature", 31, 8, -9, spring(phase(1.7, 2.23)));
+      if (show("signature", time > 1.7)) move("signature", 53, 17, -9, spring(phase(1.7, 2.23)));
     }
     peak(
       mix(199, 236, sent),
-      153 - 42 * stamp + 26 * arc(sent) - 13 * arc(delivered),
+      153 - 42 * stamp + 26 * arc(sent) - 13 * arc(delivered) + 2 * Math.sin(time * 5),
       56,
       12 * stamp - 8 * arc(delivered),
-      time >= 8 ? "happy" : time >= 5 ? "oh" : "smile",
+      time >= 8
+        ? "happy"
+        : time >= 5 && time < 5.85
+          ? "oh"
+          : Math.sin(time * 4) > 0.98
+            ? "blink"
+            : "smile",
       0.13 * hop(1.76, 2.13),
     );
     if (show("stamp", time > 1.3 && time < 2.35))
@@ -288,7 +297,7 @@ export function animateExample(svg: SVGSVGElement) {
         18 * arc(pop),
       66,
       walk < 1 ? 8 * Math.sin(walk * 13) : Math.sin(24 * drop) * arc(drop) * 11 + caught * 7,
-      time < 3.3 ? "smile" : time < 7.2 ? "oh" : "happy",
+      time < 3.3 ? (Math.sin(time * 5) > 0.98 ? "blink" : "smile") : time < 7.2 ? "oh" : "happy",
       caught * 0.18,
     );
     if (show("basket", time > 3.7))
@@ -353,13 +362,111 @@ export function animateExample(svg: SVGSVGElement) {
       101 - 18 * leap - 22 * happy - 3 * Math.sin(time * 5),
       55,
       leap * 10 + happy * 12,
-      success ? "happy" : finished ? "oh" : "smile",
+      success
+        ? "happy"
+        : finished && leap < 0.45
+          ? "oh"
+          : Math.sin(time * 5) > 0.98
+            ? "blink"
+            : "smile",
       0.13 * hop(ends[attempt], ends[attempt] + 0.3),
     );
     burst(592, 92, phase(7.95, 8.85), 54);
   }
 
-  const draw = { batch, send, reject, retry }[svg.dataset.story as Run["id"]];
+  function watch() {
+    // All four deliveries start at the node. The queued duplicate bounces
+    // off the first slot and never contributes to Stream.take(3).
+    const stream = [
+      { start: 7.4, end: 8.9, slot: 0 },
+      { start: 9.1, end: 10.65, slot: 0 },
+      { start: 12, end: 13.38, slot: 1 },
+      { start: 13.5, end: 14.92, slot: 2 },
+    ];
+    const count = stream.filter(({ end }, i) => i !== 1 && time >= end).length;
+    const opened = time >= 4.5;
+    const closed = time >= 17;
+    label("counter", `${count} of 3`);
+    label("console", count ? `#${103 + count}` : ">_");
+    label("socket", closed ? "Closed" : opened ? "ID 0x7" : "Opening");
+    show("wire", opened && !closed);
+    for (let i = 0; i < 3; i++)
+      fill(`bulb-${i}`, closed ? "white" : Math.floor(time * 4) % 3 === i ? "gold" : "mint");
+
+    const subscribe = travel(0.55, 2.5);
+    const ack = travel(3, 4.5);
+    const read = travel(6.1, 7.35);
+    const close = travel(15.15, 16.9);
+    const outbound = time < 3 || (time >= 6 && time < 7.4) || time >= 15;
+    const trip = time < 3 ? subscribe : time < 6 ? ack : time < 7.4 ? read : close;
+    const left = 235 + 210 * (outbound ? trip : 1 - trip);
+    const sending = time < 7.4 || (time >= 15 && !closed);
+    if (show("message", sending)) {
+      label(
+        "payload",
+        time < 3 ? "newHeads" : time < 6 ? "ID 0x7" : time < 7.4 ? "latest" : "Stop 0x7",
+      );
+      fill("paper", outbound ? "gold" : "mint");
+      move("message", left, 145 - 8 * arc(trip), (outbound ? 4 : -4) * arc(trip));
+    }
+    label(
+      "heading",
+      time < 3
+        ? "Subscribe →"
+        : time < 6
+          ? "← Subscription ID"
+          : time < 7.4
+            ? "Read latest →"
+            : time < 9
+              ? "← Current head"
+              : time < 12
+                ? "Skip duplicate 104"
+                : time < 15
+                  ? "← New heads"
+                  : closed
+                    ? "104 → 105 → 106"
+                    : "Unsubscribe →",
+    );
+    let catchX = 0;
+    let catchY = 0;
+    for (const [i, { start, end, slot }] of stream.entries()) {
+      if (!show(`head-${i}`, time >= start && (i !== 1 || time < 11.6))) continue;
+      const arrive = travel(start, end);
+      const discard = i === 1 ? phase(end, 11.6) : 0;
+      const x = 231 + slot * 108;
+      const destination = i === 1 ? 155 : 239;
+      move(
+        `head-${i}`,
+        530 + (x - 530) * arrive + 60 * discard,
+        145 + (destination - 145) * arrive - 28 * arc(arrive) - 46 * arc(discard),
+        -10 * arc(arrive) + discard * 25,
+        spring(phase(start, start + 0.4)) * (1 - discard),
+      );
+      const caught = hop(end - 0.25, end + 0.25);
+      catchX += (x - 340) * caught;
+      catchY += 12 * caught;
+    }
+    const follow = travel(7.4, 8.3);
+    const courier =
+      time < 7.4
+        ? left
+        : time < 15
+          ? 445 - 105 * follow + catchX
+          : 340 - 105 * travel(15, 15.26) + 210 * close - 105 * travel(17, 17.65);
+    const nod = hop(10.47, 11.22);
+    peak(
+      courier,
+      92 + catchY - 5 * arc(trip) + 2 * Math.sin(time * 5),
+      56,
+      nod * Math.sin(time * 19) * 13 + (outbound ? 1 : -1) * arc(trip) * 8,
+      count === 3 ? "happy" : nod > 0.05 ? "oh" : "smile",
+      catchY * 0.01,
+    );
+    if (closed) burst(340, 99, phase(17.1, 17.98), 65);
+    else burst(340, 144, 0, 0);
+  }
+
+  const draw = { batch, send, reject, retry, watch }[svg.dataset.story as Run["id"]];
   return (position: number) => {
     time = position;
     draw();

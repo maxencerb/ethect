@@ -92,6 +92,49 @@
   box-shadow: 0 6px 16px #20193814;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .landing-wrap :is(.landing-primary, .landing-secondary, .landing-release) svg {
+    transition: transform 200ms var(--ethect-ease-out);
+  }
+  .landing-wrap :is(.landing-primary, .landing-secondary):hover svg {
+    transform: translateX(3px);
+  }
+  .landing-release:hover svg {
+    transform: translate(2px, -2px);
+  }
+  .landing-release {
+    transition:
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .landing-release::before {
+    animation: beacon 4.5s ease-out infinite;
+  }
+  .landing-wrap [data-copied] .copy-label {
+    animation: copied 0.22s ease-out;
+  }
+}
+
+@keyframes beacon {
+  0%,
+  60%,
+  100% {
+    box-shadow: 0 0 0 4px var(--peak-mist);
+  }
+  70% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--peak-action) 22%, transparent);
+  }
+  90% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+@keyframes copied {
+  from {
+    transform: translateY(3px);
+    opacity: 0.35;
+  }
+}
+
 @media (max-width: 1260px) {
   .landing-wrap :is(.landing-primary, .landing-secondary) {
     gap: 0.5rem;

@@ -19,7 +19,6 @@ export function createTimeline(
     const active = playing && visible && !document.hidden;
     if (active !== element.hasAttribute("data-peak-playing")) {
       element.toggleAttribute("data-peak-playing", active);
-      document.dispatchEvent(new Event("peak-playback"));
     }
     if (active) frame = requestAnimationFrame(tick);
   }
@@ -50,7 +49,6 @@ export function createTimeline(
     observer.disconnect();
     if (element.hasAttribute("data-peak-playing")) {
       element.removeAttribute("data-peak-playing");
-      document.dispatchEvent(new Event("peak-playback"));
     }
   }
 

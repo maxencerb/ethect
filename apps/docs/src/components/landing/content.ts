@@ -25,7 +25,7 @@ export const transferCode = `const transfer = Effect.gen(function* () {
   return receipt;
 });`;
 
-export const transferGuide = "/guides/effect-essentials/";
+export const transferGuide = "/guides/write-contract/";
 
 export const anatomy = [
   {

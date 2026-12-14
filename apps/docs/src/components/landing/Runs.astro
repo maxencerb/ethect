@@ -46,8 +46,8 @@ import { runs } from './examples.ts';
           </div>
           <div class="controls">
             <b data-status>
-              {run.cues.map(([at, text]) => (
-                <span data-at={at} aria-hidden={at !== 0}><ExampleText text={text} /></span>
+              {run.cues.map(([at, text, line]) => (
+                <span data-at={at} data-line={line} aria-hidden={at !== 0}><ExampleText text={text} /></span>
               ))}
             </b>
             <button type="button" data-action="Play" aria-label="Play" title="Play">
@@ -108,14 +108,16 @@ import { runs } from './examples.ts';
         const duration = Number(panel.dataset.duration);
         const cues = [...player.querySelectorAll<HTMLElement>('[data-at]')];
         const times = cues.map((item) => Number(item.dataset.at));
-        let current = cues.findIndex((cue) => cue.ariaHidden === 'false');
+        const lines = panel.querySelectorAll('pre .line');
+        let current = -1;
 
         const clock = createTimeline(player, duration, (time, playing) => {
           draw(time);
           const cue = times.findLastIndex((at) => time >= at);
           if (current !== cue) {
-            cues[current].ariaHidden = 'true';
-            cues[cue].ariaHidden = 'false';
+            cues.forEach((item, i) => { item.ariaHidden = String(i !== cue); });
+            const activeLine = Number(cues[cue].dataset.line);
+            lines.forEach((line, i) => line.toggleAttribute('data-current', i + 1 === activeLine));
             current = cue;
           }
           const action = playing ? 'Pause' : 'Play';
@@ -167,7 +169,8 @@ import { runs } from './examples.ts';
             End: tabs.length - 1,
           };
           if (tabs[0].offsetTop !== tabs[2].offsetTop) {
-            keys.ArrowUp = keys.ArrowDown = (index + 2) % tabs.length;
+            keys.ArrowUp = index >= 2 ? index - 2 : tabs.length - 1;
+            keys.ArrowDown = index === tabs.length - 1 ? 0 : Math.min(index + 2, tabs.length - 1);
           }
           const next = keys[event.key];
           if (next === undefined) return;
@@ -178,11 +181,11 @@ import { runs } from './examples.ts';
       });
 
       const observer = new IntersectionObserver(([entry]) => {
-        if (!entry.isIntersecting) return;
+        if (entry.intersectionRatio < .35) return;
         observer.disconnect();
         void start(active);
-      }, { rootMargin: '350px' });
-      observer.observe(this);
+      }, { threshold: .35 });
+      observer.observe(panels[active].querySelector('.player')!);
       this.cleanup = () => {
         observer.disconnect();
         life.abort();
@@ -213,7 +216,7 @@ import { runs } from './examples.ts';
     --row: 0;
     display: grid;
     isolation: isolate;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     gap: var(--gap);
     padding: var(--gap);
@@ -237,6 +240,8 @@ import { runs } from './examples.ts';
   .choices:has(:nth-child(2)[aria-selected='true']) { --column: 1; }
   .choices:has(:nth-child(3)[aria-selected='true']) { --column: 2; }
   .choices:has(:nth-child(4)[aria-selected='true']) { --column: 3; }
+
+  .choices:has(:nth-child(5)[aria-selected='true']) { --column: 4; }
 
   button, .learn a, summary {
     display: inline-flex;
@@ -372,6 +377,16 @@ import { runs } from './examples.ts';
   }
 
   .program :global(code) { font: inherit; }
+  .program :global(.line) { border-radius: .2em; }
+  .program :global(.line[data-current]) {
+    background: #a489ff20;
+    box-shadow: .35em 0 #a489ff20, -.35em 0 #a489ff20, -.52em 0 #ac95ff;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .program :global(.line) { transition: background-color .18s, box-shadow .18s; }
+    [data-at][aria-hidden='false'] { animation: cue .18s ease-out; }
+  }
+  @keyframes cue { from { opacity: .4; transform: translateY(3px); } }
 
   .player {
     container-type: inline-size;
@@ -548,12 +563,17 @@ import { runs } from './examples.ts';
     }
     .player { order: -1; }
     .program :global(pre) { font-size: 0.8125rem; }
+    .choices button { font-size: .8125rem; gap: .3rem; }
+    .choices button :global(svg) { width: 1rem; }
   }
-
-  @media (max-width: 48rem) {
+  @media (max-width: 49rem) {
     .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .choices:has(:nth-child(3)[aria-selected='true']) { --column: 0; --row: 1; }
     .choices:has(:nth-child(4)[aria-selected='true']) { --column: 1; --row: 1; }
+    .choices::before { transition-property: none; }
+    .choices button:last-child { grid-column: 1 / -1; }
+    .choices:has(:nth-child(5)[aria-selected='true']) { --column: 0; --row: 2; }
+    .choices:has(:nth-child(5)[aria-selected='true'])::before { width: calc(200% + var(--gap)); }
     .choices button { font-size: 0.875rem; min-height: 2.75rem; }
     .transcript ol { grid-template-columns: minmax(0, 1fr); }
   }

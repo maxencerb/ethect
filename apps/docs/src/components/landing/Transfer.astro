@@ -5,10 +5,10 @@ import PeakIcon from '../PeakIcon.astro';
 import { transferCode, transferGuide } from './content.ts';
 
 const steps = [
-  { name: 'Prepare', status: 'Preparing…', at: 0.65 },
-  { name: 'Sign', status: 'Signing…', at: 1.15 },
-  { name: 'Send', status: 'Sending…', at: 1.45 },
-  { name: 'Receipt', status: 'Waiting for a block…', at: 1.75 },
+  { name: 'Prepare', status: 'Encoding transfer…', at: 0 },
+  { name: 'Sign', status: 'Signing transaction…', at: 1.15 },
+  { name: 'Send', status: 'Sending signed bytes…', at: 2.2 },
+  { name: 'Receipt', status: 'Waiting for a block…', at: 3.25 },
 ];
 ---
 
@@ -19,7 +19,7 @@ const steps = [
   <div class="editor">
     <div class="bar">
       <span class="lights" aria-hidden="true"></span>
-      <a href={transferGuide} aria-label="Transfer excerpt: see complete setup in Effect essentials">
+      <a href={transferGuide} aria-label="See the complete transfer in Write to a contract">
         transfer.ts · excerpt <PeakIcon name="arrow" size={14} />
       </a>
       <button type="button" class="copy" aria-label="Copy transfer code" hidden>
@@ -73,16 +73,24 @@ const steps = [
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
       const controller = new AbortController();
       const { signal } = controller;
-      const receiptAt = 3.65;
+      const receiptAt = 4.95;
       let phase = -1;
       const timeline = createTimeline(this, receiptAt + 0.7, (time) => {
         const next = time >= receiptAt ? steps.length : steps.findLastIndex((step) => time >= step.at);
+        if (next < steps.length) {
+          const { item, at } = steps[next];
+          const end = steps[next + 1]?.at ?? receiptAt;
+          item.style.setProperty('--fill', `${100 * (time - at) / (end - at)}%`);
+        }
         if (phase === next) return;
         phase = next;
-        this.toggleAttribute('data-playing', phase >= 0);
+        this.dataset.phase = steps[phase]?.item.textContent ?? 'Done';
         this.toggleAttribute('data-landed', phase === steps.length);
         result.textContent = steps[phase]?.status ?? finished;
-        steps.forEach(({ item }, index) => item.toggleAttribute('data-active', index <= phase));
+        steps.forEach(({ item }, index) => {
+          item.toggleAttribute('data-active', index === phase);
+          if (index !== phase) item.style.setProperty('--fill', index < phase ? '100%' : '0%');
+        });
       });
 
       const configure = () => { replay.hidden = reduced.matches; };
@@ -254,17 +262,23 @@ const steps = [
     content: '';
     display: block;
     height: 4px;
-    background: #96efd5;
+    background: linear-gradient(to right, #96efd5 var(--fill, 100%), #38364c 0);
     border-radius: 4px;
     margin-bottom: 0.5rem;
   }
 
-  [data-playing] li:not([data-active]) {
-    color: #aba7c7;
-  }
+  [data-active] { color: #96efd5; }
+  [data-active] ~ li { color: #aba7c7; }
 
-  [data-playing] li:not([data-active])::before {
-    background: #38364c;
+  .editor :global(.line) {
+    border-radius: .2em;
+    box-decoration-break: clone;
+  }
+  [data-phase='Prepare'] .editor :global(.line:is(:nth-child(3), :nth-child(4))),
+  :is([data-phase='Sign'], [data-phase='Send'], [data-phase='Receipt']) .editor :global(.line:nth-child(2)),
+  [data-landed] .editor :global(.line:nth-child(6)) {
+    background: #a489ff20;
+    box-shadow: .35em 0 #a489ff20, -.35em 0 #a489ff20, -.52em 0 #ac95ff;
   }
 
   .result {
@@ -285,6 +299,17 @@ const steps = [
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    .editor :global(.line) { transition: background-color .24s, box-shadow .24s; }
+    .sprite { animation: idle 5.5s ease-in-out infinite; }
+    .sprite:hover { animation: bounce .65s ease-out; }
+    .spark :global(svg) { animation: glitter 3.6s ease-in-out infinite; }
+    .spark + .spark :global(svg) { animation-delay: -1.6s; }
+    [data-phase='Prepare'] .sprite { animation: inspect 1.15s ease-in-out; }
+    [data-phase='Sign'] .sprite { animation: stamp 1.05s ease-in-out; }
+    [data-phase='Send'] .sprite { animation: bounce 1.05s ease-in-out; }
+    [data-phase='Receipt'] .sprite { animation: wait 1.7s ease-in-out; }
+    .replay :global(svg) { transition: transform .35s ease; }
+    .replay:hover :global(svg) { transform: rotate(-90deg); }
     [data-peak-playing] [data-active] {
       animation: hop 500ms ease-out;
     }
@@ -298,6 +323,33 @@ const steps = [
     }
   }
 
+  @keyframes idle {
+    0%, 55%, 100% { transform: translateY(0); }
+    22% { transform: translateY(-5px) rotate(2deg); }
+    70% { transform: translateY(-2px) rotate(-4deg); }
+    78% { transform: translateY(-2px) rotate(-4deg); }
+  }
+  @keyframes inspect {
+    35%, 72% { transform: translateX(-8px) rotate(-10deg); }
+  }
+  @keyframes stamp {
+    30% { transform: translateY(-9px); }
+    45% { transform: scale(1.13,.85); }
+    62% { transform: scale(.97,1.05); }
+  }
+  @keyframes bounce {
+    18% { transform: scale(1.1,.9); }
+    48% { transform: translate(10px,-16px) rotate(9deg); }
+    76% { transform: scale(1.06,.92); }
+  }
+  @keyframes wait {
+    27% { transform: rotate(-6deg); }
+    73% { transform: rotate(6deg); }
+  }
+  @keyframes glitter {
+    0%, 100% { transform: scale(.75) rotate(-10deg); opacity: .6; }
+    48% { transform: scale(1.12) rotate(10deg); opacity: 1; }
+  }
   @keyframes hop {
     35% { transform: translateY(-6px) rotate(3deg); }
   }

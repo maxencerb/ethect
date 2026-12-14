@@ -23,7 +23,7 @@ const reads = [
   {
     story === 'batch' && (
       <>
-        <Sign part="heading" left={340} top={27} width={310} text="3 calls in memory" fill="var(--ink)" ink="var(--white)" />
+        <Sign part="heading" left={340} top={27} width={310} text="Collect token reads" fill="var(--ink)" ink="var(--white)" />
         <path d="M122 177H580" stroke="#887aca" stroke-width="2" stroke-dasharray="5 7" />
         <g data-part="node" transform="translate(589 176)">
           <path d="M-51-51h102V51H-51Z" fill="#53489d" stroke-width="4" />
@@ -207,6 +207,48 @@ const reads = [
       </>
     )
   }
+  {story === 'watch' && <>
+    <Sign left={83} top={32} width={142} text="App" />
+    <Sign left={597} top={32} width={142} text="Node" />
+    <Sign part="heading" left={340} top={32} width={310} text="Subscribe →" fill="var(--ink)" ink="var(--white)" />
+    <path d="M140 145H540" stroke="#9584ce" stroke-width="4" stroke-dasharray="6 8" />
+    <path data-part="wire" d="M140 145H540" stroke="var(--mint)" stroke-width="4" visibility="hidden" />
+    <g transform="translate(82 145)">
+      <path d="M-21 26H21V50H40V58H-40V50H-21Z" fill="var(--lilac)" />
+      <rect x="-61" y="-55" width="122" height="98" rx="6" fill="var(--lilac)" />
+      <rect x="-51" y="-45" width="102" height="74" rx="3" />
+      <text data-part="console" y="-1" fill="var(--mint)">&gt;_</text>
+      <path d="M33 36h16" stroke="var(--white)" />
+    </g>
+    <g transform="translate(598 145)">
+      <rect x="-51" y="-52" width="102" height="104" fill="#53489d" />
+      {[0, 1, 2].map(i => (
+        <g transform={`translate(0 ${32 * (i - 1)})`} stroke-width="2">
+          <rect x="-46" y="-13" width="92" height="26" fill="var(--lilac)" />
+          <rect data-part={`bulb-${i}`} x="-38" y="-5" width="10" height="10" fill="var(--white)" />
+          <path d="M-15 0h49" stroke-width="5" stroke-dasharray="5 4" />
+        </g>
+      ))}
+    </g>
+    <Sign part="counter" left={83} top={249} width={142} text="0 of 3" />
+    <Sign part="socket" left={597} top={249} width={142} text="Opening" />
+    {[0, 1, 2].map(i => (
+      <rect x={185 + 108 * i} y="203" width="92" height="71" rx="8" stroke="var(--slot)" stroke-width="2" stroke-dasharray="5 5" fill="none" />
+    ))}
+    <g data-part="message" transform="translate(235 145)">
+      <rect x="-83" y="-23" width="166" height="46" rx="6" fill="var(--gold)" data-part="paper" />
+      <text y="7" data-part="payload">newHeads</text>
+    </g>
+    {[104, 104, 105, 106].map((number, i) => (
+      <g data-part={`head-${i}`} visibility="hidden">
+        <path d="M-39-21L-15-33H39L18-21Z" fill="var(--white)" />
+        <path d="M18-21L39-33V14L18 26Z" fill={i === 1 ? '#c3527b' : '#459f9b'} />
+        <rect x="-39" y="-21" width="57" height="47" fill={i === 1 ? 'var(--rose)' : 'var(--mint)'} />
+        <text x="-10" y="10">{number}</text>
+      </g>
+    ))}
+    <use data-part="peak" href="#run-peak" transform="translate(235 92) scale(2.4)" />
+  </>}
   <use data-part="sparks" href="#run-sparks" visibility="hidden"></use>
 </svg>
 

@@ -6,6 +6,16 @@ export const guides = {
     paths: [
       {
         label: "1.5 USDC",
+        summary: "Scale 1.5 USDC to six decimals, send it and format the receipt.",
+        demo: {
+          api: 'pay(USDC, TO, "1.5")',
+          moves: [
+            ["Node", "USDC × 2", "Balance", "1500000n"],
+            ["pack", ["1.5", "× 10⁶"], "Amount", "1500000n"],
+            ["Node", "send 1500000", "Block", "#21000000"],
+            ["decode", "1500000n", "Amount", "1.5 USDC"],
+          ],
+        },
         names: ["Read", "Scale", "Send", "Format"],
         steps: [
           [
@@ -28,6 +38,15 @@ export const guides = {
       },
       {
         label: "Too many digits",
+        summary: "Try a nine-decimal amount and see why the transfer stops before signing.",
+        demo: {
+          api: 'pay(USDC, TO, "1.123456789")',
+          moves: [
+            ["Node", "USDC × 2", "Decimals", "6"],
+            ["decode", "1.123456789", "Digits", "9"],
+            ["test", ["9 digits", "6 allowed"], "Amount", "undefined", true],
+          ],
+        },
         names: ["Read", "Check", "Reject"],
         steps: [
           ["Node", "`Call.all` reads the balance and USDC’s 6 decimals.", "Balance · decimals"],
@@ -46,11 +65,30 @@ export const guides = {
     ],
   },
   "guides/contracts": {
-    family: "contract",
-    question: "Which parts of a balance read or transfer reach the node?",
+    family: "exchange",
+    question: "How does `Call.read` turn a USDC balance into a bigint?",
     paths: [
       {
         label: "Read",
+        summary:
+          "Read a sample balance of 42 raw units. Follow the address into the calldata and the result back to a bigint.",
+        exchange: {
+          moves: [
+            [0, "local", "Erc20", "balanceOf(me)"],
+            [1.5, "local", "me", "0xf39f…2266"],
+            [3, "encode", "selector", "0x70a08231"],
+            [4.5, "encode", "padded me", "0000…2266"],
+            [6, "send", "eth_call →", "0x70a0…2266"],
+            [7.6, "receive", "← uint256", "0x0000…002a"],
+            [9, "decode", "0x2a → bigint", "42n"],
+            [10.6, "local", "balance", "42n"],
+          ],
+          slots: [
+            ["Selector", [4, "0x70a08231"]],
+            ["Argument", [5.5, "0000…2266"]],
+            ["Balance", [10, "42n"]],
+          ],
+        },
         names: ["Describe", "Encode", "Call", "Decode"],
         steps: [
           [
@@ -70,15 +108,51 @@ export const guides = {
           ],
           [
             "Program",
-            "Decode the bytes into `balance`, a `bigint` in token units.",
+            "The last byte is `0x2a` and the others are zero. `Call.read` returns `42n` in raw token units.",
             "balance: bigint",
           ],
         ],
       },
+    ],
+  },
+  "guides/write-contract": {
+    family: "exchange",
+    question: "How does `Tx.send` go from a transfer to a receipt?",
+    paths: [
       {
         label: "Send",
-        names: ["Encode", "Prepare", "Sign", "Submit", "Decode"],
+        summary:
+          "Send half the USDC balance to `TO`. Sign locally, wait for a receipt and read the amount from its log.",
+        exchange: {
+          moves: [
+            [0, "send", "balanceOf →", "0xf39f…2266"],
+            [1.5, "receive", "← Balance", "42n"],
+            [3, "local", "transfer", "TO, 42n / 2n"],
+            [4.5, "encode", "selector", "0xa9059cbb"],
+            [6, "send", "Estimate →", "TO, 21n"],
+            [7.5, "receive", "← Fees + gas", "nonce 7"],
+            [9, "sign", "Local key", "Sign nonce 7"],
+            [10.5, "encode", "Signed bytes", "0x02f8…91ab"],
+            [12, "send", "Broadcast →", "0x02f8…91ab"],
+            [13.5, "receive", "← Tx hash", "0x9f3c…e21a"],
+            [15, "send", "Receipt? →", "0x9f3c…e21a"],
+            [16.5, "receive", "← Receipt", "Block #105"],
+            [18, "decode", "receipt.logs", "Transfer"],
+            [19.5, "local", "me → TO", "21n"],
+          ],
+          slots: [
+            ["Amount", [3, "42n / 2n"], [4.5, "21n"]],
+            ["Tx hash", [14.8, "0x9f3c…e21a"]],
+            ["Transfer", [19.5, "21n"]],
+          ],
+        },
+        names: ["Balance", "Encode", "Prepare", "Sign", "Submit", "Receipt", "Decode"],
         steps: [
+          [
+            "Node",
+            "`Call.read` looks up the signer’s USDC balance. Here it returns `42n` in raw units.",
+            "balanceOf(me)",
+          ],
           [
             "Program",
             "`Tx.send` encodes `Erc20.transfer(TO, balance / 2n)` locally. The first four bytes are `0xa9059cbb`.",
@@ -92,12 +166,17 @@ export const guides = {
           ],
           [
             "Node",
-            "The node returns a hash on submission. `Tx.send` waits for the receipt, which is available only once mined.",
-            "Hash → receipt",
+            "`eth_sendRawTransaction` submits the signed bytes. The node returns a hash to track the transfer.",
+            "Transaction hash",
+          ],
+          [
+            "Node",
+            "`Tx.send` asks for the receipt by hash. Here the first check finds the transfer in block 105.",
+            "Receipt at block 105",
           ],
           [
             "Program",
-            "`Ev.decode` reads `Transfer` from `receipt.logs` without a request.",
+            "`Ev.decode` reads `Transfer` from `receipt.logs` locally. Its `value` is half the balance, `21n`.",
             "Decode Transfer",
           ],
         ],
@@ -109,6 +188,17 @@ export const guides = {
     paths: [
       {
         label: "Success",
+        summary: "Run the payment with a signer and a node to get the block number and balance.",
+        demo: {
+          api: "pay(1_000_000n) → Effect.runPromise",
+          moves: [
+            ["pack", ["pay(1 USDC)", "Script"], "Effect", "Ready"],
+            ["store", "runPromise", "Effect", "Running"],
+            ["Node", "balanceOf", "Before", "3 USDC"],
+            ["Node", "send 1 USDC", "Block", "#105"],
+            ["pack", ["#105", "3 USDC"], "Effect", "Done"],
+          ],
+        },
         names: ["Describe", "Run", "Read", "Wait", "Return"],
         steps: [
           [
@@ -136,6 +226,16 @@ export const guides = {
       },
       {
         label: "Revert",
+        summary: "See how a failed gas estimate becomes a message for the user.",
+        demo: {
+          api: 'Effect.catchTag("TxReverted", …)',
+          moves: [
+            ["pack", ["1 USDC", "transfer"], "Send", "Prepared"],
+            ["Node", "estimateGas", "Estimate", "Revert", true],
+            ["decode", "Revert", "Send", "TxReverted", true],
+            ["store", "TxReverted", "Message", "Refused"],
+          ],
+        },
         names: ["Send", "Estimate", "Revert", "Handle"],
         steps: [
           ["Program", "After the balance read, `pay` runs `Tx.send`.", "Tx.send"],
@@ -159,6 +259,15 @@ export const guides = {
     paths: [
       {
         label: "Read",
+        summary: "Look up a missing NFT and return `undefined` for that specific error.",
+        demo: {
+          api: "Call.read → Effect.catchTag",
+          moves: [
+            ["Node", "ownerOf(42)", "Revert", "0x7e27…2a", true],
+            ["decode", "0x7e27…2a", "Token", "42n"],
+            ["store", "Missing #42", "Owner", "undefined"],
+          ],
+        },
         names: ["Read", "Decode", "Recover"],
         steps: [
           [
@@ -180,6 +289,15 @@ export const guides = {
       },
       {
         label: "Local key",
+        summary: "Catch a missing token during gas estimation, before signing.",
+        demo: {
+          api: "Tx.send → catchReason",
+          moves: [
+            ["Node", "estimate #42", "Estimate", "Revert", true],
+            ["decode", "TxReverted", "Reason", "No #42"],
+            ["store", "No #42", "UI", "Not found"],
+          ],
+        },
         names: ["Estimate", "Reason", "Handle"],
         steps: [
           [
@@ -201,6 +319,16 @@ export const guides = {
       },
       {
         label: "Mined revert",
+        summary: "Replay a failed transfer to recover the reason missing from its receipt.",
+        demo: {
+          api: "Tx.send → TxReverted.reason",
+          moves: [
+            ["Wallet", "send #42", "Hash", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Block", "#105 ✕", true],
+            ["Node", "replay #104", "Reason", "0x7e27…2a", true],
+            ["decode", "0x7e27…2a", "Reason", "No #42"],
+          ],
+        },
         names: ["Transfer", "Receipt", "Replay", "Decode"],
         steps: [
           ["Wallet", "Send `transferFrom` and return a transaction hash.", "transferFrom(…)"],
@@ -224,6 +352,17 @@ export const guides = {
     paths: [
       {
         label: "Read failure",
+        summary: "Send a typed read error across the network and rebuild it in the browser.",
+        demo: {
+          api: "ReadFailure → Effect.catchTag",
+          moves: [
+            ["Node", "maxDeposit", "Vault", "Paused", true],
+            ["decode", "0xd93c0665", "Server", "EnforcedPause"],
+            ["pack", ["_tag", "EnforcedPause"], "Server", "JSON"],
+            ["decode", "JSON", "Browser", "EnforcedPause"],
+            ["store", "EnforcedPause", "Browser", "Paused"],
+          ],
+        },
         names: ["Read", "Revert", "Encode", "Restore", "Handle"],
         steps: [
           [
@@ -251,6 +390,16 @@ export const guides = {
       },
       {
         label: "Send failure",
+        summary: "Preserve a vault’s custom revert reason when serializing a failed send.",
+        demo: {
+          api: "Tx.Reverted.schema(…)",
+          moves: [
+            ["pack", ["approve", "deposit"], "Calls", "2"],
+            ["pack", ["Err.of", "Reverted"], "Schema", "Ready"],
+            ["pack", ["TxReverted", "EnforcedPause"], "Reason", "JSON"],
+            ["decode", "JSON", "Reason", "EnforcedPause"],
+          ],
+        },
         names: ["Errors", "Schema", "Encode", "Restore"],
         steps: [
           [
@@ -283,9 +432,10 @@ export const guides = {
     paths: [
       {
         label: "History",
+        summary: "Search the last thousand blocks for vault deposits and decode them in order.",
         names: ["Head", "Range", "Fetch", "Decode"],
         steps: [
-          ["Node", "`eth_blockNumber` gives `head`.", "eth_blockNumber"],
+          ["Node", "`eth_blockNumber` returns the current head, block 2100.", "eth_blockNumber"],
           [
             "Program",
             "`Ev.logs` selects the vault and `Deposit` topic from `head - 1000n`.",
@@ -296,11 +446,16 @@ export const guides = {
             "`eth_getLogs` returns matching logs, in smaller ranges if needed.",
             "eth_getLogs",
           ],
-          ["Program", "Decode the logs into `past`, one array in chain order.", "Ordered deposits"],
+          [
+            "Program",
+            "Decode `50n` assets at block 2097 and `100n` at 2100 into `past`, in that order.",
+            "Ordered deposits",
+          ],
         ],
       },
       {
         label: "Receipt",
+        summary: "Follow one transaction hash to the transfers and deposits in its receipt.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
           [
@@ -320,13 +475,31 @@ export const guides = {
           ],
           [
             "Program",
-            "Use `_tag` to read `assets` on a deposit or `value` on a transfer.",
+            "Read each event’s `_tag`. The two transfers move `100n` assets and mint `90n` shares. The deposit records `100n` assets.",
             "assets or value",
           ],
         ],
       },
       {
         label: "HTTP poll",
+        summary: "Install a filter and ask for new deposits on each block.",
+        exchange: {
+          moves: [
+            [0, "send", "Head? →", "latest"],
+            [1.45, "receive", "← Head", "#104"],
+            [3, "send", "New filter →", "Deposit"],
+            [4.5, "receive", "← Filter ID", "0x7"],
+            [6, "send", "Backfill →", "#105–106"],
+            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [9, "send", "Poll 0x7 →", "Changes?"],
+            [10.45, "receive", "← Deposit", "#107 · 8n"],
+          ],
+          slots: [
+            ["Filter", [4.5, "0x7"]],
+            ["Backfill", [8.85, "#106 · 5n"]],
+            ["Polled", [11.8, "#107 · 8n"]],
+          ],
+        },
         names: ["Start", "Filter", "Backfill", "Poll"],
         steps: [
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
@@ -345,6 +518,24 @@ export const guides = {
       },
       {
         label: "Subscribe",
+        summary: "Subscribe to vault logs, fill the gap, then deliver new deposits once each.",
+        exchange: {
+          moves: [
+            [0, "send", "Head? →", "latest"],
+            [1.5, "receive", "← Head", "#104"],
+            [3, "send", "Subscribe →", "Deposit"],
+            [4.5, "receive", "← Log feed", "ID 0x7"],
+            [6, "send", "Backfill →", "#105–106"],
+            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [9, "skip", "Skip repeat", "#106 · 5n"],
+            [10.3, "push", "← Live log", "#107 · 8n"],
+          ],
+          slots: [
+            ["WebSocket", [0, "Open"], [5.85, "ID 0x7"], [7.4, "#106 queued"], [10.3, "Listening"]],
+            ["Backfill", [8.85, "#106 · 5n"]],
+            ["Live", [11.7, "#107 · 8n"]],
+          ],
+        },
         names: ["Start", "Listen", "Backfill", "Deliver"],
         steps: [
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
@@ -368,17 +559,45 @@ export const guides = {
     ],
   },
   "guides/fast-sending": {
+    family: "exchange",
     question: "Why can the bot submit with just one request per new block?",
     paths: [
       {
         label: "First block",
-        names: ["Chain", "Watch", "Nonce", "Sign", "Hash"],
+        summary: "Open the block stream and fetch the starting nonce before the bot’s first send.",
+        exchange: {
+          moves: [
+            [0, "send", "Chain ID? →", "WebSocket"],
+            [1.45, "receive", "← Mainnet", "0x1"],
+            [3, "send", "Subscribe →", "newHeads"],
+            [4.45, "receive", "← Listening", "ID 0x7"],
+            [6, "send", "Head? →", "latest"],
+            [7.45, "receive", "← Head", "#104"],
+            [9, "send", "Nonce? →", "pending"],
+            [10.45, "receive", "← Nonce", "7"],
+            [12, "local", "Bot", "set(104n)"],
+            [13.45, "sign", "Sign locally", "Nonce 7"],
+            [15, "send", "Submit →", "Signed bytes"],
+            [16.45, "receive", "← Tx hash", "0xa1…7e"],
+          ],
+          slots: [
+            ["Head", [8.85, "#104"]],
+            ["Nonce", [11.8, "7"]],
+            ["Requests", [0, "1"], [3, "2"], [6, "3"], [9, "4"], [15, "5"]],
+          ],
+        },
+        names: ["Chain", "Watch", "Read", "Nonce", "Sign", "Hash"],
         steps: [
           ["Transport", "Check mainnet’s chain ID when the WebSocket layer starts.", "eth_chainId"],
           [
             "Program",
-            "`Block.watch` subscribes to `newHeads`, then reads the latest block.",
+            "`Block.watch` opens a `newHeads` subscription. The node acknowledges it with ID `0x7`.",
             "Subscribe newHeads",
+          ],
+          [
+            "Program",
+            "Once the subscription is open, read the current block. Here the bot starts at block 104.",
+            "Read latest head",
           ],
           ["Node", "Give the signer its starting nonce from the pending count.", "Pending nonce"],
           [
@@ -395,6 +614,24 @@ export const guides = {
       },
       {
         label: "Next block",
+        summary: "Reuse the open socket and the next nonce to submit with one request.",
+        exchange: {
+          moves: [
+            [0, "push", "← New head", "#105"],
+            [1.55, "local", "Bot", "head.number"],
+            [3, "local", "Oracle", "set(105n)"],
+            [4.4, "local", "Gas limit", "60_000n"],
+            [6, "local", "Local nonce", "7 → 8"],
+            [7.4, "sign", "Sign locally", "Nonce 8"],
+            [9, "send", "Submit →", "Signed bytes"],
+            [10.45, "receive", "← Tx hash", "0xd8…4b"],
+          ],
+          slots: [
+            ["Head", [0, "#104"], [1.4, "#105"]],
+            ["Nonce", [7.2, "8"]],
+            ["Requests", [0, "0"], [9, "1"]],
+          ],
+        },
         names: ["Head", "Build", "Sign", "Send"],
         steps: [
           ["Node", "Push the next head over the open WebSocket.", "New head"],
@@ -418,6 +655,16 @@ export const guides = {
     paths: [
       {
         label: "64 confirmations",
+        summary: "Save only deposits that are at least 64 blocks deep.",
+        demo: {
+          api: "Ev.pages → store.cursor",
+          moves: [
+            ["store", "19_000_000n", "Cursor", "19000000"],
+            ["pack", ["19000067", "− 64"], "Through", "19000003"],
+            ["Node", "19000000…03", "Deposits", "2"],
+            ["store", "19000003 + 1", "Cursor", "19000004"],
+          ],
+        },
         names: ["Cursor", "Depth", "Fetch", "Save"],
         steps: [
           [
@@ -440,6 +687,16 @@ export const guides = {
       },
       {
         label: "Live reorg",
+        summary: "Replace saved deposits when a different branch becomes canonical.",
+        demo: {
+          api: "Ev.pages → replace deposits",
+          moves: [
+            ["fork", ["103", "104a", "104b"], "Tip", "104b"],
+            ["select", ["103", "104a"], "Ancestor", "103"],
+            ["test", ["104a", "104b"], "Deposits", "0", true],
+            ["store", "104b · 3 logs", "Deposits", "3"],
+          ],
+        },
         names: ["Reorg", "Ancestor", "Trim", "Replace"],
         steps: [
           [
@@ -466,6 +723,15 @@ export const guides = {
       },
       {
         label: "Restart",
+        summary: "Check the saved block hash and rewind if the chain changed while offline.",
+        demo: {
+          api: "start → Ev.pages(Deposit, options)",
+          moves: [
+            ["Node", "#20000000", "Hash", "0xbe…ef"],
+            ["test", ["0xab…cd", "0xbe…ef"], "Cursor", "19999937", true],
+            ["store", "4 new logs", "Deposits", "4"],
+          ],
+        },
         names: ["Compare", "Rewind", "Replace"],
         steps: [
           ["Node", "Return the block at `store.cursor - 1n` after a shutdown.", "Previous block"],
@@ -488,6 +754,16 @@ export const guides = {
     paths: [
       {
         label: "Two balances",
+        summary: "Read the same account on Ethereum and Base in parallel.",
+        demo: {
+          api: "Effect.all → balanceOf(me) × 2",
+          moves: [
+            ["pack", ["USDC · ETH", "USDC · Base"], "Reads", "2"],
+            ["both", "eth_chainId", "Chain IDs", "1 · 8453"],
+            ["both", "balanceOf", "USDC", "3 · 7"],
+            ["pack", ["3 USDC", "7 USDC"], "USDC", "[3, 7]"],
+          ],
+        },
         names: ["Group", "Chains", "Read", "Return"],
         steps: [
           [
@@ -510,6 +786,17 @@ export const guides = {
       },
       {
         label: "Send on Base",
+        summary: "Switch the wallet to Base before requesting a payment.",
+        demo: {
+          api: "Transport.on(base) → Tx.send",
+          moves: [
+            ["store", "1000000n", "Target", "Base"],
+            ["Wallet", "switch 1→8453", "Wallet", "Base"],
+            ["Wallet", "eth_chainId", "Wallet", "8453"],
+            ["Wallet", "send 1 USDC", "Payment", "0x9f…1a"],
+            ["Base", "0x9f…1a", "Payment", "Mined"],
+          ],
+        },
         names: ["Select", "Switch", "Verify", "Submit", "Receipt"],
         steps: [
           [
@@ -537,6 +824,15 @@ export const guides = {
       },
       {
         label: "No switch",
+        summary: "Keep the wallet on Ethereum and see the Base payment fail its chain check.",
+        demo: {
+          api: 'Signer.wallet → onWrongChain: "fail"',
+          moves: [
+            ["store", "Base", "Target", "8453"],
+            ["Wallet", "eth_chainId", "Wallet", "1"],
+            ["test", ["1", "8453"], "Switch", "No prompt", true],
+          ],
+        },
         names: ["Check", "Chain", "Mismatch"],
         steps: [
           ["Program", 'Request a Base transfer with `onWrongChain: "fail"`.', "Strict chain check"],
@@ -555,6 +851,15 @@ export const guides = {
     paths: [
       {
         label: "Mainnet",
+        summary: "Resolve `vitalik.eth` through the ENS resolver on Ethereum.",
+        demo: {
+          api: 'Ens.address("Vitalik.ETH")',
+          moves: [
+            ["decode", "Vitalik.ETH", "Name", "vitalik.eth"],
+            ["Mainnet", "vitalik.eth", "Record", "0xd8dA…6045"],
+            ["decode", "0xd8dA…6045", "Found", "true"],
+          ],
+        },
         names: ["Name", "Resolve", "Address"],
         steps: [
           [
@@ -576,6 +881,16 @@ export const guides = {
       },
       {
         label: "Gateway",
+        summary: "Ask a gateway for an offchain record, then verify its answer onchain.",
+        demo: {
+          api: 'Ens.address("jesse.base.eth")',
+          moves: [
+            ["Node", "jesse.base.eth", "Lookup", "Offchain"],
+            ["Gateway", "GET record", "Answer", "0xab…42"],
+            ["Node", "verify 0xab…42", "Answer", "Verified"],
+            ["decode", "Verified", "Found", "true"],
+          ],
+        },
         names: ["Lookup", "Gateway", "Verify", "Address"],
         steps: [
           [
@@ -602,6 +917,15 @@ export const guides = {
       },
       {
         label: "No record",
+        summary: "Handle a name with no address record as an empty result.",
+        demo: {
+          api: "Ens.address → Option.none()",
+          moves: [
+            ["Node", "addr(node)", "Record", "0x"],
+            ["decode", "0x", "Option", "None"],
+            ["store", "None", "Found", "false"],
+          ],
+        },
         names: ["Empty", "Decode", "Return"],
         steps: [
           ["Node", "The resolver returns an empty address record.", "Empty record"],
@@ -624,6 +948,16 @@ export const guides = {
     paths: [
       {
         label: "Serial sends",
+        summary: "Send 20 transfers using one starting nonce and a local counter.",
+        demo: {
+          api: "Tx.send × 20",
+          moves: [
+            ["queue", ["T1", "T2", "…20"], "Queued", "20"],
+            ["Node", "pending count", "Start", "7"],
+            ["queue", ["7", "8", "…26"], "Hashes", "20"],
+            ["Node", "20 receipts", "Queued", "0"],
+          ],
+        },
         names: ["Prepare", "Pending", "Assign", "Hashes"],
         steps: [
           [
@@ -650,6 +984,16 @@ export const guides = {
       },
       {
         label: "Nonce too low",
+        summary: "Check the original hash before deciding whether to refresh the nonce.",
+        demo: {
+          api: "Signer.Nonces.serial → retry",
+          moves: [
+            ["Node", "nonce 7", "Attempt", "Too low", true],
+            ["Node", "find 0xa1…7e", "Lookup", "null"],
+            ["decode", "null", "Lookup", "Unknown"],
+            ["Node", "retry nonce 8", "Attempt", "0xd8…4b"],
+          ],
+        },
         names: ["Conflict", "Lookup", "Miss", "Refresh"],
         steps: [
           ["Node", "Reject a submission because its nonce is too low.", "Nonce too low"],
@@ -668,6 +1012,16 @@ export const guides = {
       },
       {
         label: "No reply",
+        summary: "Retry the same signed bytes when the node’s reply goes missing.",
+        demo: {
+          api: "Tx.send → Tx.wait",
+          moves: [
+            ["Node", "0x02…ab", "Reply", "Timeout", true],
+            ["store", "0x02…ab", "Nonce", "7"],
+            ["Node", "0x02…ab", "Reply", "Known"],
+            ["Node", "0x9f…1a", "Receipt", "#105"],
+          ],
+        },
         names: ["Timeout", "Resend", "Known", "Wait"],
         steps: [
           ["Transport", "No reply came back. The signed transfer may have arrived.", "No reply"],
@@ -691,6 +1045,17 @@ export const guides = {
     paths: [
       {
         label: "Override",
+        summary: "Try an approval and a deposit together without changing the allowance.",
+        demo: {
+          api: "Tx.simulate(calls, { from: user })",
+          moves: [
+            ["pack", ["approve", "deposit"], "Trial", "2 calls"],
+            ["Node", "code + trial", "Code", "0x"],
+            ["queue", ["+100", "−100"], "Trial", "100n shares"],
+            ["decode", "0x01…64", "Trial", "[true,100n]"],
+            ["test", ["allowance", "0"], "On chain", "0 shares"],
+          ],
+        },
         names: ["Pack", "Request", "Execute", "Results", "State"],
         steps: [
           [
@@ -718,6 +1083,16 @@ export const guides = {
       },
       {
         label: "Sender has code",
+        summary: "Use the node’s simulator when the sender already has code.",
+        demo: {
+          api: "Tx.simulate → eth_simulateV1",
+          moves: [
+            ["Node", "getCode(user)", "Code", "0x60…80"],
+            ["test", ["0x60…80", "0x"], "Trial", "Dropped", true],
+            ["Node", "simulate × 2", "Result", "2 OK"],
+            ["decode", "2 OK", "Result", "2 limits"],
+          ],
+        },
         names: ["Code", "Discard", "Simulate", "Results"],
         steps: [
           [
@@ -744,6 +1119,15 @@ export const guides = {
       },
       {
         label: "Gas limits",
+        summary: "Measure both calls in execution order for a later send.",
+        demo: {
+          api: 'Tx.simulate → method: "simulateV1"',
+          moves: [
+            ["pack", ["approve", "deposit"], "Calls", "2"],
+            ["Node", "simulate × 2", "Gas used", "46k · 80k"],
+            ["decode", "46k · 80k", "Limits", "2"],
+          ],
+        },
         names: ["Select", "Simulate", "Limits"],
         steps: [
           [
@@ -770,6 +1154,17 @@ export const guides = {
     paths: [
       {
         label: "Reconnect",
+        summary: "Show the saved account while the browser checks it with the wallet.",
+        demo: {
+          api: "Connection.layer → reconnect",
+          moves: [
+            ["decode", "cookie", "Address", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "Session", "Waiting"],
+            ["Wallet", "eth_accounts", "Address", "0x7099…79C8"],
+            ["test", ["account B", "chain 1"], "Session", "Connected"],
+            ["store", "0x7099…79C8", "Cookie", "Account B"],
+          ],
+        },
         names: ["Cookie", "Hydrate", "Check", "Confirm", "Sync"],
         steps: [
           [
@@ -801,6 +1196,15 @@ export const guides = {
       },
       {
         label: "Wallet missing",
+        summary: "See what happens when the saved wallet never announces itself.",
+        demo: {
+          api: "Connection.layer → reconnect",
+          moves: [
+            ["decode", "cookie", "Session", "Waiting"],
+            ["wait", "2 s", "Wallet", "Missing", true],
+            ["store", '{"v":1}', "Session", "Offline"],
+          ],
+        },
         names: ["Restore", "Timeout", "Close"],
         steps: [
           [
@@ -827,6 +1231,16 @@ export const guides = {
     paths: [
       {
         label: "Approve",
+        summary: "Check that a 1 wei payment reaches Bob on a fresh test node.",
+        demo: {
+          api: "TestWallet → pay(bob)",
+          moves: [
+            ["Anvil", "fund Alice", "Sender", "Alice"],
+            ["Wallet", "Bob · 1 wei", "Payment", "0x9f…1a"],
+            ["Anvil", "0x9f…1a", "Payment", "Mined"],
+            ["test", ["+1 wei", "+1 wei"], "Assert", "Passed"],
+          ],
+        },
         names: ["Start", "Send", "Mine", "Assert"],
         steps: [
           [
@@ -849,6 +1263,16 @@ export const guides = {
       },
       {
         label: "Refuse",
+        summary: "Decline the same payment and verify that Alice’s nonce stays at zero.",
+        demo: {
+          api: "TestWallet.make({ …, approve: … })",
+          moves: [
+            ["store", "false", "Approve", "false"],
+            ["Wallet", "Bob · 1 wei", "Error", "4001", true],
+            ["decode", "4001", "Error", "Refused"],
+            ["Anvil", "pending count", "Nonce", "0"],
+          ],
+        },
         names: ["Refuse", "Error", "Handle", "Assert"],
         steps: [
           [
@@ -863,6 +1287,16 @@ export const guides = {
       },
       {
         label: "Reorg",
+        summary: "Replace the payment’s block and look up its receipt again.",
+        demo: {
+          api: "AnvilNode.reorg(1)",
+          moves: [
+            ["store", "0x9f…1a", "Receipt", "#105"],
+            ["Anvil", "rollback 1", "Height", "104"],
+            ["fork", ["104", "105a", "105b"], "Height", "105"],
+            ["Anvil", "0x9f…1a", "Receipt", "null"],
+          ],
+        },
         names: ["Receipt", "Reorg", "Mine", "Check"],
         steps: [
           ["Program", "Keep the receipt of a payment in the latest block.", "Payment receipt"],
@@ -886,6 +1320,17 @@ export const guides = {
     paths: [
       {
         label: "One click",
+        summary: "Submit both calls in one wallet prompt and track the batch ID.",
+        demo: {
+          api: "Tx.plan → wallet_sendCalls",
+          moves: [
+            ["Wallet", "capabilities", "Atomic", "true"],
+            ["pack", ["approve", "deposit"], "Rows", "1"],
+            ["Wallet", "sendCalls", "Batch", "ID 0x7"],
+            ["Wallet", "status 0x7", "Batch", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Batch", "Done"],
+          ],
+        },
         names: ["Check", "Group", "Submit", "Poll", "Receipt"],
         steps: [
           [
@@ -913,6 +1358,17 @@ export const guides = {
       },
       {
         label: "Two clicks",
+        summary: "Wait for the approval to land before enabling the deposit button.",
+        demo: {
+          api: "Tx.plan → Tx.submit × 2",
+          moves: [
+            ["queue", ["approve", "deposit"], "Rows", "2"],
+            ["Wallet", "approve", "Approval", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Approval", "Done"],
+            ["Wallet", "deposit", "Deposit", "0xd8…4b"],
+            ["Node", "0xd8…4b", "Deposit", "Done"],
+          ],
+        },
         names: ["Plan", "Approve", "Wait", "Deposit", "Mined"],
         steps: [
           [
@@ -944,6 +1400,15 @@ export const guides = {
       },
       {
         label: "Unknown batch",
+        summary: "Recover a saved batch after a reload without asking for another signature.",
+        demo: {
+          api: "Tx.wait(handle)",
+          moves: [
+            ["decode", "storage", "Batch", "ID 0x7"],
+            ["Wallet", "status 0x7", "Status", "Unknown", true],
+            ["store", "ID 0x7", "Retry", "Check again"],
+          ],
+        },
         names: ["Restore", "Lookup", "Pending"],
         steps: [
           [
@@ -971,6 +1436,8 @@ export const guides = {
     paths: [
       {
         label: "Both mined",
+        summary:
+          "Approve 100 USDC and deposit it with consecutive nonces. Both receipts are ready on the first check.",
         names: ["Simulate", "Approve", "Deposit", "Wait", "Hashes"],
         steps: [
           [
@@ -980,13 +1447,13 @@ export const guides = {
           ],
           [
             "Signer",
-            "Read the pending nonce `n`, sign the approval locally and broadcast it.",
-            "Approval: nonce n",
+            "The pending nonce is `7`. Sign the approval locally and broadcast it to get the first hash.",
+            "Approval · nonce 7",
           ],
           [
             "Signer",
-            "On acceptance, sign and broadcast the deposit at `n + 1` before waiting.",
-            "Deposit: nonce n+1",
+            "As soon as the node accepts the approval, sign the deposit with nonce `8` and broadcast it.",
+            "Deposit · nonce 8",
           ],
           [
             "Node",
@@ -1002,6 +1469,7 @@ export const guides = {
       },
       {
         label: "Still pending",
+        summary: "Start after both broadcasts. Only the deposit needs another receipt check.",
         names: ["Check", "Pending", "Watch", "Mined", "Hashes"],
         steps: [
           [
@@ -1021,7 +1489,7 @@ export const guides = {
           ],
           [
             "Node",
-            "A later block includes the deposit. Its receipt now shows success.",
+            "Block 106 includes the deposit. Check its hash again to get the successful receipt.",
             "Deposit mined",
           ],
           [
@@ -1033,6 +1501,8 @@ export const guides = {
       },
       {
         label: "Over the limit",
+        summary:
+          "Try to deposit 100 USDC into a vault capped at 80. The simulation stops both signatures.",
         names: ["Limit", "Revert", "Reason"],
         steps: [
           [
@@ -1047,7 +1517,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Read `reason.max` to show the limit. Neither transaction was signed.",
+            "Read `reason.max` to show the 80 USDC limit. Neither transaction was signed.",
             "Show reason.max",
           ],
         ],
@@ -1055,10 +1525,32 @@ export const guides = {
     ],
   },
   "guides/wallet-selection": {
+    family: "exchange",
     question: "Which wallet does the picker ask, and when?",
     paths: [
       {
         label: "Connect",
+        summary: "Pick a wallet and approve access. The app shows the first account and its chain.",
+        exchange: {
+          peer: "Wallet",
+          moves: [
+            [0, "local", "WalletPicker", "Listening…"],
+            [1.2, "push", "← Providers", "A + B"],
+            [3, "local", "Pick wallet", "→ Wallet B"],
+            [4.4, "local", "Connecting", "Wallet B"],
+            [6, "send", "Accounts? →", "Wallet B"],
+            [7.5, "remote", "Share Alice?", "✓ Approve"],
+            [9, "receive", "← Alice", "0xf39F…2266"],
+            [10.4, "send", "Chain ID? →", "Wallet B"],
+            [11.7, "receive", "← Chain ID", "0x1"],
+            [13.3, "decode", "Connected", "Alice · 1"],
+          ],
+          slots: [
+            ["Picker", [0, "Listening"], [2.6, "A or B"], [4, "Wallet B"]],
+            ["Account", [10.3, "0xf39F…2266"]],
+            ["Chain", [13, "1"]],
+          ],
+        },
         names: ["Discover", "Connect", "Accounts", "Chain", "Listen"],
         steps: [
           [
@@ -1082,6 +1574,23 @@ export const guides = {
       },
       {
         label: "Refuse",
+        summary:
+          "Decline account access in the wallet. The picker returns to its disconnected state.",
+        exchange: {
+          peer: "Wallet",
+          moves: [
+            [0, "local", "Pick wallet", "Wallet B"],
+            [1.4, "send", "Accounts? →", "Wallet B"],
+            [3, "remote", "Share Alice?", "× Decline"],
+            [4.6, "reject", "← Rejected", "Error 4001"],
+            [6, "skip", "Connection", "SignerRejected"],
+            [7.5, "local", "Pick again", "A or B"],
+          ],
+          slots: [
+            ["App state", [0, "disconnected"], [1, "connecting"], [6, "disconnected"]],
+            ["Access", [0, "None"], [4.6, "Declined"]],
+          ],
+        },
         names: ["Connect", "Decline", "Handle"],
         steps: [
           ["Program", "A click starts `Connection.connect(wallet)`.", "Connection.connect"],
@@ -1091,6 +1600,24 @@ export const guides = {
       },
       {
         label: "Change account",
+        summary:
+          "Switch accounts in a connected wallet. The picker updates without a second prompt.",
+        exchange: {
+          peer: "Wallet",
+          moves: [
+            [0, "remote", "Switch to", "Bob"],
+            [1.25, "push", "← New list", "0x7099…79C8"],
+            [3, "local", "Connection", "Alice → Bob"],
+            [4.5, "local", "useConnection", "accounts[0]"],
+            [6, "decode", "Checksum", "0x7099…79C8"],
+            [7.5, "local", "Bob · 1", "0x7099…79C8"],
+          ],
+          slots: [
+            ["In wallet", [0, "Alice"], [1, "Bob"]],
+            ["In picker", [0, "Alice"], [7, "Bob"]],
+            ["Prompts", [0, "0"]],
+          ],
+        },
         names: ["Event", "Update", "Display"],
         steps: [
           [
@@ -1117,6 +1644,16 @@ export const guides = {
     paths: [
       {
         label: "On OP Mainnet",
+        summary: "Sign in when the wallet is already on OP Mainnet.",
+        demo: {
+          api: "signIn → personal_sign",
+          moves: [
+            ["Wallet", "accounts?", "Account", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Chain", "0xa"],
+            ["pack", ["0x5369…65", "0xf39f…2266"], "Sign", "Ready"],
+            ["Wallet", "personal_sign", "Sign", "0xa3…1b"],
+          ],
+        },
         names: ["Accounts", "Chain", "Sign", "Return"],
         steps: [
           [
@@ -1135,6 +1672,17 @@ export const guides = {
       },
       {
         label: "Add the chain",
+        summary: "Add OP Mainnet to the wallet and switch to it before signing.",
+        demo: {
+          api: "signIn → wallet_addEthereumChain",
+          moves: [
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
+            ["Wallet", "switch 0xa", "OP", "Unknown", true],
+            ["Wallet", "add OP", "OP", "Added"],
+            ["Wallet", "switch 0xa", "Chain", "0xa"],
+            ["Wallet", "personal_sign", "Signature", "0xa3…1b"],
+          ],
+        },
         names: ["Mismatch", "Unknown", "Add", "Switch", "Sign"],
         steps: [
           [
@@ -1158,6 +1706,15 @@ export const guides = {
       },
       {
         label: "Decline",
+        summary: "Close the account prompt and end sign-in without a signature.",
+        demo: {
+          api: "signIn → UserRejectedRequest",
+          moves: [
+            ["Wallet", "accounts?", "Reply", "4001", true],
+            ["decode", "4001", "Error", "Rejected", true],
+            ["store", "Rejected", "Account", "undefined"],
+          ],
+        },
         names: ["Cancel", "Reject", "Recover"],
         steps: [
           ["Wallet", "The user closes the account prompt.", "Prompt closed"],

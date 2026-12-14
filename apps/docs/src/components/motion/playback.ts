@@ -43,6 +43,7 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
   const total = control("[data-duration]");
   const rate = controls.querySelector("select")!;
   const choices = player.querySelectorAll<HTMLButtonElement>(":scope > .choices [data-case]");
+  const summaries = player.querySelectorAll(".summaries p");
   const ticks = rail.querySelectorAll("span");
   const tracks = [...player.querySelectorAll<HTMLElement>(":scope > .tracks .steps")].map(
     (group, path) => {
@@ -97,7 +98,12 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
     clock.seek(time);
   }
   function select(index: number) {
-    if (track.stages[index]) jump(track.stages[index].start);
+    if (!track.stages[index]) return;
+    // Keep the caption and illustration together when stepping through a trace.
+    // The first frame often still shows the previous stage’s result.
+    replayEnd = track.stages[index + 1]?.start ?? track.duration;
+    clock.seek(track.stages[index].start);
+    clock.play(replayEnd);
   }
   choices.forEach((button, path) => {
     button.addEventListener(
@@ -106,6 +112,7 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
         if (path === track.path) return;
         choices[track.path].setAttribute("aria-pressed", "false");
         ticks[track.path].hidden = true;
+        summaries[track.path]?.setAttribute("aria-hidden", "true");
         track.group.setAttribute("aria-hidden", "true");
         track.stages[active].button.setAttribute("aria-pressed", "false");
         track.stages[active].caption.setAttribute("aria-hidden", "true");
@@ -113,6 +120,7 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
         active = -1;
         button.setAttribute("aria-pressed", "true");
         ticks[path].hidden = false;
+        summaries[path]?.setAttribute("aria-hidden", "false");
         track.group.setAttribute("aria-hidden", "false");
         if (preserveTime) return render(clock.time, clock.playing);
         const resume = clock.playing;
@@ -146,15 +154,7 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
     },
     options,
   );
-  control("[data-repeat]").addEventListener(
-    "click",
-    () => {
-      replayEnd = track.stages[active + 1]?.start ?? track.duration;
-      clock.seek(track.stages[active].start);
-      clock.play(replayEnd);
-    },
-    options,
-  );
+  control("[data-repeat]").addEventListener("click", () => select(active), options);
   control("[data-restart]").addEventListener(
     "click",
     () => {

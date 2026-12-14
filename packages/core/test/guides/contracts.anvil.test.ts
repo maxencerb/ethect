@@ -22,13 +22,13 @@ import { deploy } from "../harness/deploy.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { quickly, sendNow, setup } from "../tx/kit.ts";
 
-// The programs of `guides/contracts`, run as the page has them. Only what surrounds them
+// Programs from `guides/contracts` and `guides/write-contract`. Only the test environment
 // differs: the node is the one of the harness, the key is anvil's first, the token is the
 // fixture, and the oracle is the fixture `Probe`, which declares what the page's does.
 
 // --- the page ---------------------------------------------------------------------------------
 
-// "Write". The standard declares no error. This adds the one the token reverts with.
+// "Handle a revert". The standard declares no error. This adds the one the token reverts with.
 const Token = Contract.extend(
   Erc20,
   Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
@@ -56,7 +56,7 @@ const ByHand = Contract.make({
   Failed,
 });
 
-// "A record is used as `Erc20` is"
+// "Update a custom contract"
 const update = (oracle: Address.Address, next: bigint) =>
   Effect.gen(function* () {
     const receipt = yield* Tx.send({ to: oracle, data: Oracle.set(next) });
@@ -79,10 +79,18 @@ const Mintable = Contract.extend(
 // --- what surrounds it ------------------------------------------------------------------------
 
 anvil("guides/contracts", (it) => {
+  it.effect("balance.ts: reads the owner's token balance without a signer", () =>
+    Effect.gen(function* () {
+      const { token, alice } = yield* setup;
+      const call = { to: token, data: Erc20.balanceOf(alice) };
+      assert.strictEqual(yield* Call.read(call), 1000n);
+    }),
+  );
+
   it.effect("transfer.ts: reads a balance, sends half of it, and decodes the transfer", () =>
     Effect.gen(function* () {
       const fixture = yield* setup;
-      // The page writes both as constants: here they are the fixture's.
+      // Use the fixture token and recipient instead of mainnet and RECIPIENT.
       const TOKEN = fixture.token;
       const TO = fixture.bob;
 

@@ -2,10 +2,31 @@ import type { Trace } from "./trace.ts";
 
 export const network = {
   "reference/block": {
+    family: "exchange",
     question: "How do watchers share the latest block and follow the next one?",
     paths: [
       {
         label: "HTTP polling",
+        summary: "Join two watchers to the same poller and see when the node is asked again.",
+        exchange: {
+          moves: [
+            [0, "local", "Block.watch", "Watcher A"],
+            [1.6, "local", "HTTP", "Start poller"],
+            [3, "send", "Head? →", "latest"],
+            [4.45, "receive", "← Head", "#104"],
+            [6, "local", "Watcher B", "Joins"],
+            [7.45, "decode", "Replay #104", "A + B"],
+            [9, "send", "Head? →", "latest"],
+            [10.45, "receive", "← Head", "#105"],
+            [12, "local", "A leaves", "B remains"],
+            [13.5, "local", "B leaves", "Poller off"],
+          ],
+          slots: [
+            ["HTTP reads", [0, "0"], [3, "1"], [9, "2"]],
+            ["Watcher A", [5.75, "#104"], [11.8, "#105"], [12.8, "Stopped"]],
+            ["Watcher B", [7.7, "#104"], [11.8, "#105"], [14.2, "Stopped"]],
+          ],
+        },
         names: ["Start", "Poll", "Replay", "Share", "Stop"],
         steps: [
           ["Program", "Start one poller for the first watcher on this transport.", "Start poller"],
@@ -29,7 +50,10 @@ export const network = {
       },
       {
         label: "Subscription",
-        names: ["Listen", "ID", "Head", "Dedupe", "Close"],
+        summary:
+          "Open one WebSocket subscription, read the current block, then follow pushes until the watcher stops.",
+        example: "watch",
+        names: ["Listen", "ID", "Head", "Dedupe", "Push", "Close"],
         steps: [
           [
             "Transport",
@@ -42,12 +66,41 @@ export const network = {
             "Read the latest block, then process the queued headers in order.",
             "Read latest head",
           ],
-          ["Program", "Skip any head already seen and share each new one.", "Skip duplicates"],
-          ["Transport", "Send `eth_unsubscribe` when the last watcher stops.", "eth_unsubscribe"],
+          [
+            "Program",
+            "Block 104 arrived during the read too. Drop the queued copy so watchers see it once.",
+            "Skip duplicates",
+          ],
+          [
+            "Node",
+            "Push blocks 105 and 106 on the open subscription. Both reach the watcher without another request.",
+            "Two new heads",
+          ],
+          [
+            "Transport",
+            "Send `eth_unsubscribe` with ID `0x7` when the last watcher stops.",
+            "eth_unsubscribe",
+          ],
         ],
       },
       {
         label: "Missed blocks",
+        summary: "Jump from block 104 to 107 and fill in the two missing blocks before delivery.",
+        exchange: {
+          moves: [
+            [0, "local", "Last head", "#104"],
+            [1.4, "push", "← New head", "#107"],
+            [3, "send", "Get blocks →", "#105 + #106"],
+            [4.5, "receive", "← Parents", "#105 + #106"],
+            [6, "local", "Verify links", "#104 → #107"],
+            [7.3, "decode", "In order", "105→106→107"],
+          ],
+          slots: [
+            ["First", [7.55, "#105"]],
+            ["Second", [7.95, "#106"]],
+            ["Third", [8.35, "#107"]],
+          ],
+        },
         names: ["Gap", "Backfill", "Emit"],
         steps: [
           ["Node", "Report a head three blocks ahead of the last one.", "Head + 3"],
@@ -66,6 +119,16 @@ export const network = {
     paths: [
       {
         label: "Ethereum",
+        summary: "Look up the Ethereum address for `vitalik.eth`.",
+        demo: {
+          api: 'Ens.address("Vitalik.ETH")',
+          moves: [
+            ["decode", "Vitalik.ETH", "Name", "vitalik.eth"],
+            ["pack", ["vitalik.eth", "addr(node)"], "Lookup", "DNS + addr"],
+            ["Mainnet", "DNS + addr", "Record", "0xd8da…6045"],
+            ["decode", "0xd8da…6045", "Record", "0xd8da…6045"],
+          ],
+        },
         names: ["Parse", "Encode", "Resolve", "Decode"],
         steps: [
           [
@@ -92,6 +155,16 @@ export const network = {
       },
       {
         label: "Base record",
+        summary: "Ask the resolver on Ethereum for the name’s Base address.",
+        demo: {
+          api: "Ens.address → chainId: 8453",
+          moves: [
+            ["pack", ["8453", "0x80000000"], "Coin type", "0x80002105"],
+            ["pack", ["jesse.base.eth", "0x80002105"], "Query", "addr + coin"],
+            ["Mainnet", "addr + coin", "Record", "0x"],
+            ["decode", "0x", "Record", "None"],
+          ],
+        },
         names: ["Coin", "Encode", "Lookup", "Decode"],
         steps: [
           [
@@ -118,6 +191,15 @@ export const network = {
       },
       {
         label: "Invalid name",
+        summary: "Catch a space in the name before contacting a resolver.",
+        demo: {
+          api: 'Ens.address("vitalik .eth")',
+          moves: [
+            ["decode", "vitalik .eth", "Label", "vitalik␣"],
+            ["test", ["vitalik␣", "no spaces"], "Check", "Space", true],
+            ["store", "Space", "Error", "InvalidName", true],
+          ],
+        },
         names: ["Input", "Check", "Reject"],
         steps: [
           ["Program", "Try to normalise `vitalik .eth`.", "vitalik .eth"],
@@ -136,6 +218,15 @@ export const network = {
     paths: [
       {
         label: "Image URL",
+        summary: "Read a direct HTTPS image from an ENS record.",
+        demo: {
+          api: 'Ens.avatar("ens.eth")',
+          moves: [
+            ["pack", ["ens.eth", "avatar"], "Key", "avatar"],
+            ["Mainnet", "text(avatar)", "Record", "https://…png"],
+            ["decode", "https://…png", "Result", "Some(url)"],
+          ],
+        },
         names: ["Read", "URL", "Return"],
         steps: [
           ["Program", 'Start with `Ens.text("ens.eth", "avatar")`.', "Read avatar"],
@@ -149,6 +240,17 @@ export const network = {
       },
       {
         label: "ERC-721",
+        summary: "Follow a token reference through its metadata to the image URL.",
+        demo: {
+          api: "Ens.avatar → tokenURI(42)",
+          moves: [
+            ["Mainnet", "avatar?", "Token", "#42 · ETH"],
+            ["test", ["chain 1", "chain 1"], "Chain", "Match"],
+            ["Mainnet", "tokenURI(42)", "URL", "/42.json"],
+            ["Gateway", "/42.json", "URL", "ipfs://…"],
+            ["decode", "ipfs://…", "URL", "https://…png"],
+          ],
+        },
         names: ["Token", "Chain", "URI", "Metadata", "Image"],
         steps: [
           [
@@ -172,6 +274,15 @@ export const network = {
       },
       {
         label: "Wrong chain",
+        summary: "Skip a token whose chain differs from the lookup chain.",
+        demo: {
+          api: "Ens.avatar → Option.none()",
+          moves: [
+            ["Mainnet", "avatar?", "Token", "#42 · Base"],
+            ["test", ["8453", "1"], "Chain", "Mismatch", true],
+            ["store", "Mismatch", "Result", "None"],
+          ],
+        },
         names: ["Token", "Chain", "Skip"],
         steps: [
           ["Node", "Return an `avatar` record naming a token on another chain.", "Foreign token"],
@@ -194,6 +305,16 @@ export const network = {
     paths: [
       {
         label: "Mainnet names",
+        summary: "Keep the balance read on Base while resolving the account’s name on Ethereum.",
+        demo: {
+          api: "Ens.layer() → Ens.name(user)",
+          moves: [
+            ["store", "mainnet", "ENS", "Chain 1"],
+            ["Base", "getBalance", "Balance", "2 ETH"],
+            ["Mainnet", "reverse user", "Name", "vitalik.eth"],
+            ["pack", ["2 ETH", "vitalik.eth"], "ENS", "Resolved"],
+          ],
+        },
         names: ["Setup", "Base", "Mainnet", "Return"],
         steps: [
           [
@@ -216,6 +337,17 @@ export const network = {
       },
       {
         label: "Offchain record",
+        summary: "Check the sender and verify the gateway’s answer with a resolver callback.",
+        demo: {
+          api: "Ens.layer() → OffchainLookup",
+          moves: [
+            ["Mainnet", "resolver", "Lookup", "Offchain"],
+            ["test", ["sender", "resolver"], "Sender", "Match"],
+            ["Gateway", "GET record", "Answer", "0xab…42"],
+            ["Mainnet", "0xab…42", "Answer", "0x00…2a"],
+            ["decode", "0x00…2a", "Answer", "0x0000…002a"],
+          ],
+        },
         names: ["Lookup", "Sender", "Gateway", "Callback", "Decode"],
         steps: [
           ["Node", "Revert the resolver’s `eth_call` with `OffchainLookup`.", "OffchainLookup"],
@@ -248,6 +380,17 @@ export const network = {
     paths: [
       {
         label: "Verified name",
+        summary:
+          "Confirm a reverse record by resolving the returned name back to the same address.",
+        demo: {
+          api: "Ens.name(USER)",
+          moves: [
+            ["pack", ["0xd8da…6045", "coin 60"], "Query", "Reverse"],
+            ["Mainnet", "reverse USER", "Name", "vitalik.eth"],
+            ["test", ["vitalik.eth", "vitalik.eth"], "Check", "Match"],
+            ["store", "vitalik.eth", "Query", "Some"],
+          ],
+        },
         names: ["Reverse", "Resolve", "Check", "Name"],
         steps: [
           [
@@ -266,6 +409,15 @@ export const network = {
       },
       {
         label: "Address mismatch",
+        summary: "Show the address when the name resolves to somebody else.",
+        demo: {
+          api: "Ens.name(USER) → Option.none()",
+          moves: [
+            ["Mainnet", "reverse USER", "Claim", "alice.eth"],
+            ["test", ["0x7099…79c8", "0xd8da…6045"], "Check", "Mismatch", true],
+            ["store", "0xd8da…6045", "Show", "0xd8da…6045"],
+          ],
+        },
         names: ["Reverse", "Mismatch", "Address"],
         steps: [
           ["Node", "Read the name claimed by the account’s reverse record.", "Reverse record"],
@@ -283,6 +435,15 @@ export const network = {
       },
       {
         label: "Mixed case",
+        summary: "Reject a reverse name that differs from its normalized spelling.",
+        demo: {
+          api: "Ens.name(USER) → Option.none()",
+          moves: [
+            ["Mainnet", "reverse USER", "Reply", "Vitalik.eth"],
+            ["test", ["Vitalik.eth", "vitalik.eth"], "Check", "Mixed case", true],
+            ["store", "Mixed case", "Result", "None"],
+          ],
+        },
         names: ["Record", "Compare", "Skip"],
         steps: [
           ["Node", "Return `Vitalik.eth` after the address check passes.", "Vitalik.eth"],
@@ -305,6 +466,15 @@ export const network = {
     paths: [
       {
         label: "One record",
+        summary: "Fetch the profile’s URL without modifying the record key.",
+        demo: {
+          api: 'Ens.text("vitalik.eth", "url")',
+          moves: [
+            ["pack", ["vitalik.eth", "url"], "Key", "url"],
+            ["Mainnet", "text(url)", "Text", "https://…ca"],
+            ["decode", "https://…ca", "Result", "Some(text)"],
+          ],
+        },
         names: ["Key", "Read", "Text"],
         steps: [
           [
@@ -322,6 +492,16 @@ export const network = {
       },
       {
         label: "Four records",
+        summary: "Collect four profile fields in one call and restore their keys.",
+        demo: {
+          api: "Call.all → Ens.text × 4",
+          moves: [
+            ["pack", ["description", "url", "twitter + git"], "Keys", "4"],
+            ["pack", ["4 keys", "resolver"], "Reads", "1 batch"],
+            ["Mainnet", "aggregate3", "Records", "3 + 1 empty"],
+            ["decode", "empty github", "Records", "GitHub None"],
+          ],
+        },
         names: ["Keys", "Group", "Resolve", "Profile"],
         steps: [
           [
@@ -349,6 +529,16 @@ export const network = {
     paths: [
       {
         label: "Receipt logs",
+        summary: "Decode transfers from a receipt the program already holds.",
+        demo: {
+          api: "Ev.decode(Transfer, receipt.logs)",
+          moves: [
+            ["queue", ["log 0", "log 1", "log 2"], "Logs", "3"],
+            ["select", ["Approval", "Transfer"], "Topic", "Transfer"],
+            ["pack", ["Alice", "Bob", "0x2a"], "Value", "42n"],
+            ["store", "Alice → Bob", "Logs", "1 match"],
+          ],
+        },
         names: ["Logs", "Topic", "Fields", "Decode"],
         steps: [
           ["Program", "Pass `receipt.logs` directly to `Ev.decode`.", "receipt.logs"],
@@ -367,6 +557,15 @@ export const network = {
       },
       {
         label: "Past blocks",
+        summary: "Find matching transfers over a range of blocks.",
+        demo: {
+          api: "Ev.logs(Transfer, options)",
+          moves: [
+            ["pack", ["Transfer", "100 … 105"], "Range", "100–105"],
+            ["Node", "eth_getLogs", "Logs", "2"],
+            ["decode", "0x2a · 0x07", "Values", "42n · 7n"],
+          ],
+        },
         names: ["Filter", "Fetch", "Decode"],
         steps: [
           [
@@ -380,6 +579,16 @@ export const network = {
       },
       {
         label: "Live subscription",
+        summary: "Receive a new transfer as a pushed log and decode it for the watcher.",
+        demo: {
+          api: "Ev.watch(Transfer)",
+          moves: [
+            ["store", "latest 104", "Start", "#105"],
+            ["Node", "logs · USDC", "Stream", "ID 0x7"],
+            ["push", "#105 · 0x7", "Log", "0x00…2a"],
+            ["decode", "0x00…2a", "Log", "42n"],
+          ],
+        },
         names: ["Watch", "Listen", "Push", "Decode"],
         steps: [
           [
@@ -403,6 +612,15 @@ export const network = {
     paths: [
       {
         label: "Full range",
+        summary: "Read a hundred blocks of USDC transfers in one request.",
+        demo: {
+          api: "Ev.logs(Transfer, options)",
+          moves: [
+            ["pack", ["USDC", "0xddf252ad"], "Topic", "Transfer"],
+            ["Node", "19000000…99", "Logs", "2"],
+            ["queue", ["#04", "#77"], "Values", "42n · 7n"],
+          ],
+        },
         names: ["Filter", "Fetch", "Decode"],
         steps: [
           ["Program", "Filter by the USDC address and `Transfer.topic`.", "USDC + Transfer.topic"],
@@ -420,6 +638,17 @@ export const network = {
       },
       {
         label: "Range refused",
+        summary: "Split a rejected range in half and combine the results in order.",
+        demo: {
+          api: "Ev.logs → retry a smaller range",
+          moves: [
+            ["Node", "100 blocks", "Range", "Refused", true],
+            ["pack", ["100", "÷ 2"], "Range", "50"],
+            ["Node", "19000000…49", "Logs", "2"],
+            ["Node", "19000050…99", "Logs", "2 + 1"],
+            ["queue", ["#04", "#31", "#77"], "Result", "3 transfers"],
+          ],
+        },
         names: ["Refusal", "Split", "First", "Second", "Merge"],
         steps: [
           [
@@ -439,6 +668,15 @@ export const network = {
       },
       {
         label: "One block fails",
+        summary: "See the node error that escapes when the range cannot shrink any further.",
+        demo: {
+          api: "Ev.logs → RpcError",
+          moves: [
+            ["queue", ["4", "2", "1"], "Blocks", "1"],
+            ["Node", "19000000", "Reply", "Refused", true],
+            ["decode", "Refused", "Error", "RpcError", true],
+          ],
+        },
         names: ["Range", "Refusal", "Error"],
         steps: [
           ["Program", "Narrow a refused range until only one block remains.", "One block left"],
@@ -457,6 +695,17 @@ export const network = {
     paths: [
       {
         label: "Backfill",
+        summary: "Save confirmed deposits page by page and advance the cursor.",
+        demo: {
+          api: "Ev.pages → confirmations: 12",
+          moves: [
+            ["store", "19000000n", "Cursor", "19000000"],
+            ["pack", ["19000025", "− 12"], "Through", "19000013"],
+            ["Node", "19000000…13", "Logs", "2"],
+            ["queue", ["log A", "log B"], "Logs", "2 saved"],
+            ["store", "19000013 + 1", "Cursor", "19000014"],
+          ],
+        },
         names: ["Cursor", "Depth", "Fetch", "Emit", "Advance"],
         steps: [
           ["Program", "Start the USDC transfer cursor at block 19,000,000.", "Cursor: 19,000,000"],
@@ -476,6 +725,16 @@ export const network = {
       },
       {
         label: "One new block",
+        summary: "Query the newly confirmed block by its exact hash.",
+        demo: {
+          api: "Ev.pages → blockHash",
+          moves: [
+            ["chain", ["105", "…", "117"], "Depth", "12"],
+            ["select", ["#105", "#117"], "Block", "#105"],
+            ["Node", "0xab…05", "Logs", "1"],
+            ["store", "#105…105", "Block", "Next 106"],
+          ],
+        },
         names: ["Depth", "Hash", "Filter", "Emit"],
         steps: [
           ["Chain", "Add the twelfth block after the one at the cursor.", "12 confirmations"],
@@ -494,6 +753,16 @@ export const network = {
       },
       {
         label: "Reorg",
+        summary: "Rewind the cursor and replace stored events on a changed branch.",
+        demo: {
+          api: "Ev.pages → replace logs",
+          moves: [
+            ["fork", ["104", "105a", "105b"], "Tip", "105b"],
+            ["store", "#105", "Cursor", "105"],
+            ["Node", "logs 105b", "Events", "2"],
+            ["store", "105b · 2 logs", "Events", "2 saved"],
+          ],
+        },
         names: ["Reorg", "Rewind", "Fetch", "Replace"],
         steps: [
           ["Chain", "Replace a recent block that an earlier page covered.", "Block replaced"],
@@ -521,6 +790,16 @@ export const network = {
     paths: [
       {
         label: "Subscription",
+        summary: "Fill in missed logs before switching to live messages on each connection.",
+        demo: {
+          api: "Ev.watch → Ev.subscription",
+          moves: [
+            ["Node", "subscribe", "Stream", "ID 0x7"],
+            ["Node", "backfill", "Past", "A · B"],
+            ["dedupe", ["A", "B", "B", "C"], "Emitted", "A · B · C"],
+            ["Node", "reconnect", "Stream", "ID 0x8"],
+          ],
+        },
         names: ["Listen", "Backfill", "Deliver", "Reopen"],
         steps: [
           [
@@ -547,6 +826,17 @@ export const network = {
       },
       {
         label: "Node filter",
+        summary: "Collect changes from a node filter and release it when the stream stops.",
+        demo: {
+          api: "Ev.watch → Ev.filter",
+          moves: [
+            ["Node", "newFilter", "Filter", "0x7"],
+            ["Node", "backfill", "Logs", "A · B"],
+            ["Node", "changes 0x7", "Logs", "B · C"],
+            ["dedupe", ["A", "B", "B", "C"], "Emitted", "A · B · C"],
+            ["Node", "remove 0x7", "Filter", "Closed"],
+          ],
+        },
         names: ["Filter", "Buffer", "Poll", "Dedupe", "Close"],
         steps: [
           [
@@ -574,6 +864,16 @@ export const network = {
       },
       {
         label: "Block polling",
+        summary: "Follow block hashes when the node cannot keep a filter open.",
+        demo: {
+          api: "Ev.watch → Ev.polling",
+          moves: [
+            ["Node", "newFilter", "Filter", "Unsupported", true],
+            ["chain", ["103", "104", "105"], "Head", "105"],
+            ["Node", "logs 105a", "Log", "A"],
+            ["fork", ["104", "105a", "105b"], "Log", "A removed"],
+          ],
+        },
         names: ["Refusal", "Poll", "Filter", "Removal"],
         steps: [
           ["Node", "Report that `eth_newFilter` is unsupported.", "Filters unsupported"],
@@ -597,6 +897,17 @@ export const network = {
     paths: [
       {
         label: "Live only",
+        summary: "Watch USDC transfers starting with the next block.",
+        demo: {
+          api: "Ev.watch(Transfer, { address: USDC })",
+          moves: [
+            ["pack", ["USDC", "Transfer"], "Filter", "Ready"],
+            ["Node", "latest", "Head", "#104"],
+            ["Node", "newFilter", "Filter", "ID 0x7"],
+            ["Node", "changes 0x7", "Value", "0x00…2a"],
+            ["decode", "0x00…2a", "Value", "42n"],
+          ],
+        },
         names: ["Filter", "Start", "Install", "Poll", "Emit"],
         steps: [
           [
@@ -620,6 +931,16 @@ export const network = {
       },
       {
         label: "Past first",
+        summary: "Read older deposits before delivering queued live events.",
+        demo: {
+          api: "Ev.watch(Deposit, options)",
+          moves: [
+            ["pack", ["owner Alice", "19000000"], "Owner", "Alice"],
+            ["Node", "subscribe", "Stream", "ID 0x7"],
+            ["Node", "backfill", "Deposits", "A · B"],
+            ["dedupe", ["A", "B", "B", "C"], "Deposits", "A · B · C"],
+          ],
+        },
         names: ["Owner", "Listen", "Backfill", "Deliver"],
         steps: [
           [
@@ -642,6 +963,16 @@ export const network = {
       },
       {
         label: "Five confirmations",
+        summary: "Wait until deposits have five confirmations before emitting them.",
+        demo: {
+          api: "Ev.watch → confirmations: 5",
+          moves: [
+            ["store", "5", "Required", "5"],
+            ["chain", ["105", "…", "110"], "Through", "#105"],
+            ["Node", "logs #105", "Deposits", "2"],
+            ["queue", ["A", "B"], "Deposits", "2 emitted"],
+          ],
+        },
         names: ["Pages", "Depth", "Fetch", "Emit"],
         steps: [
           ["Program", "Use `Ev.pages` instead of `Ev.Source` for `confirmations: 5`.", "Ev.pages"],
@@ -657,6 +988,17 @@ export const network = {
     paths: [
       {
         label: "Read a balance",
+        summary: "Turn a function signature and an address into a typed USDC balance.",
+        demo: {
+          api: "Fn.view → balanceOf(USER)",
+          moves: [
+            ["pack", ["address", "uint256"], "Function", "balanceOf"],
+            ["store", "0xf39f…2266", "Argument", "USER"],
+            ["pack", ["0x70a08231", "USER"], "Data", "0x70a0…2266"],
+            ["Node", "0x70a0…2266", "Data", "0x00…2a"],
+            ["decode", "0x00…2a", "Data", "42n"],
+          ],
+        },
         names: ["Define", "Describe", "Encode", "Call", "Decode"],
         steps: [
           [
@@ -680,6 +1022,15 @@ export const network = {
       },
       {
         label: "Empty reply",
+        summary: "Call an address with no contract and see why empty bytes fail to decode.",
+        demo: {
+          api: "Call.read → AbiError",
+          moves: [
+            ["pack", ["balanceOf", "USER"], "Data", "0x70a0…2266"],
+            ["Node", "0x70a0…2266", "Bytes", "0x"],
+            ["test", ["0 bytes", "32 needed"], "Error", "AbiError", true],
+          ],
+        },
         names: ["Target", "Empty", "Error"],
         steps: [
           [
@@ -702,6 +1053,16 @@ export const network = {
     paths: [
       {
         label: "Read balances",
+        summary: "Ask for one owner’s balances across several token IDs.",
+        demo: {
+          api: "Erc1155.balanceOfBatch(owners, ids)",
+          moves: [
+            ["queue", ["Alice", "Alice"], "Owners", "2"],
+            ["pack", ["[3, 7]", "owners"], "Selector", "0x4e1273f4"],
+            ["Node", "0x4e1273f4", "Balances", "0x…02…05"],
+            ["decode", "0x…02…05", "Balances", "[2n, 5n]"],
+          ],
+        },
         names: ["Owner", "Group", "Call", "Decode"],
         steps: [
           [
@@ -724,6 +1085,16 @@ export const network = {
       },
       {
         label: "Transfer balances",
+        summary: "Send several token amounts together and wait for one receipt.",
+        demo: {
+          api: "Erc1155.safeBatchTransferFrom",
+          moves: [
+            ["pack", ["IDs 3, 7", "amounts 2, 5"], "Items", "2 IDs"],
+            ["pack", ["Alice", "Bob"], "To", "Bob"],
+            ["Node", "2 IDs → Bob", "Tx", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Tx", "Mined #105"],
+          ],
+        },
         names: ["Encode", "Send", "Execute", "Receipt"],
         steps: [
           [
@@ -755,6 +1126,16 @@ export const network = {
     paths: [
       {
         label: "Read USDC",
+        summary: "Read the token’s symbol, decimals and raw balance together.",
+        demo: {
+          api: "Call.all → Erc20.balanceOf(me)",
+          moves: [
+            ["queue", ["sym", "dec", "bal"], "Reads", "3"],
+            ["pack", ["symbol", "decimals", "balanceOf"], "Payload", "aggregate3"],
+            ["Node", "aggregate3", "Payload", "USDC · 6"],
+            ["decode", "0x0f4240", "Balance", "1000000n"],
+          ],
+        },
         names: ["Reads", "Group", "Batch", "Balance"],
         steps: [
           [
@@ -781,6 +1162,16 @@ export const network = {
       },
       {
         label: "Send half",
+        summary: "Sign a transfer for half the balance and decode the transfer log.",
+        demo: {
+          api: "Erc20.transfer(TO, balance / 2n)",
+          moves: [
+            ["pack", ["1000000n", "÷ 2"], "Amount", "500000n"],
+            ["sign", "500000n", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Tx", "0x9f…1a"],
+            ["decode", "0x07a120", "Tx", "500000n"],
+          ],
+        },
         names: ["Amount", "Sign", "Hash", "Event"],
         steps: [
           ["Program", "Encode `Erc20.transfer(TO, balance / 2n)` for `USDC`.", "balance / 2n"],
@@ -803,6 +1194,15 @@ export const network = {
       },
       {
         label: "Extend locally",
+        summary: "Add a definition to the standard without contacting the token.",
+        demo: {
+          api: "Contract.extend(Erc20, …)",
+          moves: [
+            ["pack", ["nonces", "permit", "error"], "ABI", "3 entries"],
+            ["pack", ["Erc20", "3 entries"], "New type", "Usdc"],
+            ["store", "Usdc", "RPC", "0"],
+          ],
+        },
         names: ["Parse", "Extend", "Record"],
         steps: [
           [
@@ -829,6 +1229,17 @@ export const network = {
     paths: [
       {
         label: "Local key",
+        summary: "Sign the approval and deposit separately, then read the minted shares.",
+        demo: {
+          api: "Tx.send → approve + deposit",
+          moves: [
+            ["queue", ["approve", "deposit"], "Calls", "2"],
+            ["Node", "raw nonce 7", "Approve", "0xa1…7e"],
+            ["Node", "raw nonce 8", "Deposit", "0xd8…4b"],
+            ["Node", "2 receipts", "Calls", "2 mined"],
+            ["decode", "100 assets", "Deposit", "90 shares"],
+          ],
+        },
         names: ["Plan", "Approve", "Deposit", "Receipts", "Decode"],
         steps: [
           [
@@ -856,6 +1267,17 @@ export const network = {
       },
       {
         label: "Atomic wallet",
+        summary: "Let a wallet submit both calls together and track the batch to its receipts.",
+        demo: {
+          api: "Tx.send → wallet_sendCalls",
+          moves: [
+            ["Wallet", "capabilities", "Atomic", "true"],
+            ["pack", ["approve", "deposit"], "Batch", "2 calls"],
+            ["Wallet", "send + poll", "Batch", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Batch", "Mined #105"],
+            ["decode", "100 assets", "Minted", "90 shares"],
+          ],
+        },
         names: ["Check", "Submit", "Poll", "Receipts", "Shares"],
         steps: [
           [
@@ -892,6 +1314,16 @@ export const network = {
     paths: [
       {
         label: "Three arguments",
+        summary: "Select the transfer overload with no extra data.",
+        demo: {
+          api: "Erc721.safeTransferFrom(me, TO, 1n)",
+          moves: [
+            ["pack", ["me", "TO", "1n"], "Token", "#1"],
+            ["select", ["3 args", "4 args"], "Overload", "3 args"],
+            ["Node", "0x42842e0e", "Tx", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Tx", "Mined #105"],
+          ],
+        },
         names: ["Inputs", "Select", "Submit", "Receipt"],
         steps: [
           [
@@ -914,6 +1346,16 @@ export const network = {
       },
       {
         label: "With data",
+        summary: "Add `0x1234` to select the four-argument transfer.",
+        demo: {
+          api: "Erc721.safeTransferFrom → 0x1234",
+          moves: [
+            ["pack", ["token 1", "0x1234"], "Data", "0x1234"],
+            ["select", ["3 args", "4 args"], "Overload", "4 args"],
+            ["pack", ["0xb88d4fde", "0x1234"], "Transfer", "Encoded"],
+            ["Node", "0xb88d4fde", "Transfer", "0x9f…1a"],
+          ],
+        },
         names: ["Data", "Select", "Encode", "Send"],
         steps: [
           ["Program", "Pass `0x1234` as the fourth argument for token `1n`.", "data: 0x1234"],
@@ -932,6 +1374,15 @@ export const network = {
       },
       {
         label: "Read owner",
+        summary: "Ask the NFT contract who owns token 1.",
+        demo: {
+          api: "Erc721.ownerOf(1n)",
+          moves: [
+            ["pack", ["0x6352211e", "1n"], "Token", "#1"],
+            ["Node", "0x6352…01", "Reply", "0x00…2266"],
+            ["decode", "0x00…2266", "Owner", "0xf39f…2266"],
+          ],
+        },
         names: ["Describe", "Call", "Owner"],
         steps: [
           [
@@ -954,6 +1405,16 @@ export const network = {
     paths: [
       {
         label: "Place the code",
+        summary: "Install Multicall3 directly at its expected address on Anvil.",
+        demo: {
+          api: "AnvilNode.placeMulticall3()",
+          moves: [
+            ["store", "0xcA11…CA11", "At", "0xcA11…CA11"],
+            ["Anvil", "setCode", "Code", "Installed"],
+            ["test", ["head 104", "head 104"], "Blocks", "0 new"],
+            ["store", "nonce 0", "Blocks", "0 mined"],
+          ],
+        },
         names: ["Address", "Set", "Install", "Result"],
         steps: [
           [
@@ -980,6 +1441,16 @@ export const network = {
       },
       {
         label: "Read through it",
+        summary: "Use the installed code to combine two token reads.",
+        demo: {
+          api: "Call.all → Multicall3",
+          moves: [
+            ["store", "0xcA11…CA11", "At", "0xcA11…CA11"],
+            ["pack", ["symbol", "balanceOf"], "Reads", "2"],
+            ["Anvil", "aggregate3", "Result", "0x…2a"],
+            ["decode", "0x…2a", "Result", "TKN · 42n"],
+          ],
+        },
         names: ["Setup", "Group", "Read", "Decode"],
         steps: [
           [
@@ -1003,6 +1474,17 @@ export const network = {
     paths: [
       {
         label: "Replace one block",
+        summary: "Roll back a block, mine a replacement and look up the old receipt.",
+        demo: {
+          api: "AnvilNode.reorg(1)",
+          moves: [
+            ["Anvil", "head #105", "Time", "1000s"],
+            ["Anvil", "rollback 1", "Head", "#104"],
+            ["Anvil", "set time", "Time", "1001s"],
+            ["fork", ["104", "105a", "105b"], "Head", "#105b"],
+            ["Anvil", "0x9f…1a", "Receipt", "null"],
+          ],
+        },
         names: ["Head", "Rollback", "Time", "Mine", "Check"],
         steps: [
           [
@@ -1030,6 +1512,16 @@ export const network = {
       },
       {
         label: "Mine it again",
+        summary: "Resubmit the original signed bytes after a rollback and compare hashes.",
+        demo: {
+          api: "Eth.sendRawTransaction(raw)",
+          moves: [
+            ["Anvil", "0x9f…1a", "Raw", "0x02…ab"],
+            ["fork", ["104", "105a", "105b"], "Payment", "Dropped"],
+            ["Anvil", "0x02…ab", "Hash", "0x9f…1a"],
+            ["chain", ["104", "105b", "106"], "Payment", "Mined #106"],
+          ],
+        },
         names: ["Bytes", "Drop", "Resend", "Hash"],
         steps: [
           [
@@ -1061,6 +1553,16 @@ export const network = {
     paths: [
       {
         label: "One transfer",
+        summary: "Send from Alice’s unlocked test account and verify the sender.",
+        demo: {
+          api: "TestSigner → Tx.send",
+          moves: [
+            ["select", ["Alice", "Bob"], "From", "Alice"],
+            ["Anvil", "1 wei → Bob", "Gas", "21000n"],
+            ["Anvil", "send 1 wei", "Hash", "0xa1…7e"],
+            ["test", ["receipt.from", "Alice"], "From", "Alice ✓"],
+          ],
+        },
         names: ["Sender", "Estimate", "Submit", "Receipt"],
         steps: [
           [
@@ -1087,6 +1589,15 @@ export const network = {
       },
       {
         label: "Estimate reverts",
+        summary: "See how a failed gas estimate becomes a transaction failure.",
+        demo: {
+          api: "TestSigner → Tx.submit",
+          moves: [
+            ["Anvil", "estimateGas", "Estimate", "0x08c3…", true],
+            ["decode", "0x08c3…", "Error", "Reverted", true],
+            ["decode", "Reverted", "Error", "TxReverted", true],
+          ],
+        },
         names: ["Estimate", "Reason", "Revert"],
         steps: [
           ["Node", "Report a revert during `eth_estimateGas`.", "Estimate reverts"],
@@ -1104,6 +1615,17 @@ export const network = {
       },
       {
         label: "Atomic batch",
+        summary: "Temporarily install code to run several calls as one test transaction.",
+        demo: {
+          api: "TestSigner → atomic batch",
+          moves: [
+            ["pack", ["call A", "call B"], "Self-call", "2 calls"],
+            ["Anvil", "estimateGas", "Gas", "65000n"],
+            ["Anvil", "setCode", "Code", "Batch"],
+            ["Anvil", "send to self", "Self-call", "0xa1…7e"],
+            ["Anvil", "restore code", "Code", "0x"],
+          ],
+        },
         names: ["Pack", "Gas", "Install", "Submit", "Restore"],
         steps: [
           [
@@ -1140,6 +1662,16 @@ export const network = {
     paths: [
       {
         label: "Approved",
+        summary: "Approve a payment in the test wallet and check who sent it.",
+        demo: {
+          api: "TestWallet → wallet.provider",
+          moves: [
+            ["pack", ["Bob", "1 wei"], "Value", "1 wei"],
+            ["Wallet", "approve?", "From", "Alice"],
+            ["Anvil", "1 wei → Bob", "Tx", "0xa1…7e"],
+            ["test", ["tx.from", "Alice"], "From", "Alice ✓"],
+          ],
+        },
         names: ["Payment", "Approve", "Send", "Verify"],
         steps: [
           ["Program", "Ask `wallet.provider` to send `1n` wei to `bob`.", "1 wei → bob"],
@@ -1162,6 +1694,15 @@ export const network = {
       },
       {
         label: "Rejected",
+        summary: "Reject the request before it reaches Anvil and verify the nonce.",
+        demo: {
+          api: "TestWallet → approve: () => false",
+          moves: [
+            ["store", "false", "Approve", "false"],
+            ["Wallet", "1 wei → Bob", "Reply", "4001", true],
+            ["test", ["nonce 0", "expected 0"], "Nonce", "0"],
+          ],
+        },
         names: ["Refuse", "Reject", "Check"],
         steps: [
           [
@@ -1183,6 +1724,17 @@ export const network = {
       },
       {
         label: "Batch",
+        summary: "Track a simulated wallet batch from submission to its receipt.",
+        demo: {
+          api: "TestWallet → wallet_sendCalls",
+          moves: [
+            ["Wallet", "sendCalls", "Batch", "Approved"],
+            ["Anvil", "setCode", "Code", "Batch"],
+            ["Anvil", "send to self", "Batch", "0xa1…7e"],
+            ["Wallet", "status?", "Status", "Mined"],
+            ["Wallet", "0xa1…7e", "Status", "200 ✓"],
+          ],
+        },
         names: ["Submit", "Install", "Execute", "Poll", "Receipt"],
         steps: [
           [
@@ -1219,6 +1771,17 @@ export const network = {
     paths: [
       {
         label: "First use",
+        summary: "Select Base, verify the chain and read its height.",
+        demo: {
+          api: "Transport.chains → Transport.on(base)",
+          moves: [
+            ["pack", ["mainnet", "Base"], "Built", "0"],
+            ["select", ["mainnet", "Base"], "Built", "Base"],
+            ["Base", "eth_chainId", "Chain", "0x2105"],
+            ["Base", "blockNumber", "Height", "0x69"],
+            ["decode", "0x69", "Height", "105n"],
+          ],
+        },
         names: ["Register", "Select", "Verify", "Read", "Decode"],
         steps: [
           [
@@ -1246,6 +1809,15 @@ export const network = {
       },
       {
         label: "Reuse",
+        summary: "Select Base a second time and reuse the initialized transport.",
+        demo: {
+          api: "Transport.on(8453)",
+          moves: [
+            ["store", "8453", "Target", "Base"],
+            ["select", ["mainnet", "Base"], "Cached", "Base"],
+            ["decode", "0x2105", "Chain", "8453"],
+          ],
+        },
         names: ["Select", "Reuse", "Chain"],
         steps: [
           ["Program", "Select `Transport.on(8453)` again in the same layer.", "Transport.on(8453)"],
@@ -1259,6 +1831,15 @@ export const network = {
       },
       {
         label: "Unknown ID",
+        summary: "Handle a wallet chain that has no configured transport.",
+        demo: {
+          api: "Transport.on(10)",
+          moves: [
+            ["store", "OP Mainnet", "Target", "10"],
+            ["test", ["10", "1 or 8453"], "Match", "None", true],
+            ["store", "None", "Height", "undefined"],
+          ],
+        },
         names: ["Chain", "Unknown", "Recover"],
         steps: [
           [
@@ -1285,6 +1866,17 @@ export const network = {
     paths: [
       {
         label: "Fallback",
+        summary: "Send a rate-limited read to a backup while the first node cools down.",
+        demo: {
+          api: "Transport.fallback → Eth.blockNumber",
+          moves: [
+            ["store", "blockNumber", "Route", "Primary"],
+            ["Primary", "blockNumber", "Reply", "Limited", true],
+            ["select", ["30s cooldown", "Backup"], "Route", "Backup"],
+            ["Backup", "blockNumber", "Reply", "0x69"],
+            ["decode", "0x69", "Height", "105n"],
+          ],
+        },
         names: ["Request", "Limit", "Cooldown", "Backup", "Decode"],
         steps: [
           [
@@ -1312,6 +1904,15 @@ export const network = {
       },
       {
         label: "Revert",
+        summary: "Return the contract’s revert without trying another node.",
+        demo: {
+          api: "Transport.fallback → eth_call",
+          moves: [
+            ["store", "eth_call", "Route", "Primary"],
+            ["Primary", "deposit(100)", "Reply", "Reverted", true],
+            ["store", "Reverted", "Retries", "0", true],
+          ],
+        },
         names: ["Request", "Revert", "Stop"],
         steps: [
           ["Transport", "Send `eth_call` to the first ready member.", "eth_call"],
@@ -1325,6 +1926,16 @@ export const network = {
       },
       {
         label: "Weighted",
+        summary: "Pick a first node by weight, then retry in list order.",
+        demo: {
+          api: "Transport.fallback → weights 3:1",
+          moves: [
+            ["select", ["Primary", "Backup"], "First", "Primary"],
+            ["Primary", "blockNumber", "Reply", "Timeout", true],
+            ["Backup", "blockNumber", "Reply", "0x69"],
+            ["decode", "0x69", "Height", "105n"],
+          ],
+        },
         names: ["Weights", "Failure", "Switch", "Reply"],
         steps: [
           [
@@ -1343,6 +1954,15 @@ export const network = {
       },
       {
         label: "Custom",
+        summary: "Route the request according to its method.",
+        demo: {
+          api: "Transport.fallback → route",
+          moves: [
+            ["select", ["public", "protect"], "Route", "protect"],
+            ["Relay", "0x02…ab", "Hash", "0x9f…1a"],
+            ["store", "0x9f…1a", "Retries", "0"],
+          ],
+        },
         names: ["Inspect", "Route", "Result"],
         steps: [
           [
@@ -1369,6 +1989,17 @@ export const network = {
     paths: [
       {
         label: "Canned answers",
+        summary: "Supply fixed chain and block responses for a test.",
+        demo: {
+          api: "Transport.fromLayer(Canned)",
+          moves: [
+            ["pack", ["Base", "Canned"], "Target", "Mock"],
+            ["Mock", "eth_chainId", "Chain", "0x2105"],
+            ["store", "blockNumber", "Read", "Ready"],
+            ["Mock", "blockNumber", "Read", "0x10"],
+            ["decode", "0x10", "Read", "16n"],
+          ],
+        },
         names: ["Build", "Verify", "Read", "Reply", "Decode"],
         steps: [
           ["Program", "Attach `Canned` to Base with `Transport.fromLayer`.", "Transport.fromLayer"],
@@ -1392,6 +2023,15 @@ export const network = {
       },
       {
         label: "Missing method",
+        summary: "Ask for a method that the mock does not implement.",
+        demo: {
+          api: "Transport.fromLayer(Canned)",
+          moves: [
+            ["store", "eth_getCode", "Read", "getCode"],
+            ["Mock", "eth_getCode", "RPC", "-32601", true],
+            ["decode", "-32601", "Error", "No method", true],
+          ],
+        },
         names: ["Request", "Error", "Map"],
         steps: [
           ["Program", "Run a request whose method has no entry in `answers`.", "Missing method"],
@@ -1410,6 +2050,16 @@ export const network = {
     paths: [
       {
         label: "Matching ID",
+        summary: "Verify Base’s chain ID before reading its height.",
+        demo: {
+          api: "Transport.layer(base)",
+          moves: [
+            ["store", "Base", "Expected", "8453"],
+            ["Node", "eth_chainId", "Reply", "0x2105"],
+            ["test", ["8453", "8453"], "Chain", "Base"],
+            ["Node", "blockNumber", "Reply", "0x69"],
+          ],
+        },
         names: ["Check", "Decode", "Defaults", "Read"],
         steps: [
           [
@@ -1428,6 +2078,15 @@ export const network = {
       },
       {
         label: "Wrong ID",
+        summary: "Reject the endpoint when it reports Ethereum instead of Base.",
+        demo: {
+          api: "Transport.layer(base)",
+          moves: [
+            ["store", "Base", "Expected", "8453"],
+            ["Node", "eth_chainId", "Reply", "0x1"],
+            ["test", ["1", "8453"], "Chain", "Mismatch", true],
+          ],
+        },
         names: ["Check", "Mainnet", "Reject"],
         steps: [
           ["Transport", "Check the node configured for Base with `eth_chainId`.", "eth_chainId"],
@@ -1441,6 +2100,15 @@ export const network = {
       },
       {
         label: "No answer",
+        summary: "See how an unchecked transport proceeds when the initial check gets no reply.",
+        demo: {
+          api: "Transport.layer(base)",
+          moves: [
+            ["Node", "eth_chainId", "Reply", "Timeout", true],
+            ["store", "8453", "Chain", "Unchecked"],
+            ["Node", "blockNumber", "Height", "No reply", true],
+          ],
+        },
         names: ["Failure", "Continue", "Read"],
         steps: [
           [
@@ -1467,6 +2135,16 @@ export const network = {
     paths: [
       {
         label: "Success",
+        summary: "Measure a successful request for the block height.",
+        demo: {
+          api: "Transport.measured → Eth.blockNumber",
+          moves: [
+            ["wait", "Start timer", "Span", "Open"],
+            ["Base", "blockNumber", "Reply", "0x69"],
+            ["store", "24 ms", "Span", "ok · 24 ms"],
+            ["decode", "0x69", "Height", "105n"],
+          ],
+        },
         names: ["Span", "Request", "Success", "Result"],
         steps: [
           [
@@ -1485,6 +2163,17 @@ export const network = {
       },
       {
         label: "RPC failure",
+        summary: "Record the RPC error code and pass the failure back to the caller.",
+        demo: {
+          api: "Transport.measured → eth_call",
+          moves: [
+            ["wait", "eth_call", "Span", "Open"],
+            ["Base", "eth_call", "Code", "3", true],
+            ["store", "12 ms", "Span", "Failure"],
+            ["pack", ["RpcError", "3"], "Errors", "1"],
+            ["decode", "code 3", "Code", "RpcError 3", true],
+          ],
+        },
         names: ["Span", "Error", "Outcome", "Tag", "Return"],
         steps: [
           [
@@ -1504,6 +2193,15 @@ export const network = {
       },
       {
         label: "Interrupted",
+        summary: "Interrupt a running request and see which outcome the span records.",
+        demo: {
+          api: "Transport.measured → interrupt",
+          moves: [
+            ["wait", "Start timer", "Span", "Open"],
+            ["wait", "Cancel at 8ms", "Span", "Interrupted", true],
+            ["store", "8 ms", "Errors", "0"],
+          ],
+        },
         names: ["Start", "Cancel", "Outcome"],
         steps: [
           ["Transport", "Start timing the outgoing request inside its client span.", "Start timer"],
@@ -1518,10 +2216,32 @@ export const network = {
     ],
   },
   "reference/transport/measured-subscriptions": {
+    family: "exchange",
     question: "Do three heads from Block.watch mean three pushes?",
     paths: [
       {
         label: "Three heads",
+        summary:
+          "Collect three blocks. The first comes from a read and only the next two count as pushes.",
+        exchange: {
+          moves: [
+            [0, "send", "Subscribe →", "newHeads"],
+            [1.45, "receive", "← Listening", "ID 0x7"],
+            [3, "local", "Opened", "Base"],
+            [4.5, "local", "Count opens", "+1"],
+            [6, "send", "Head? →", "latest"],
+            [7.5, "receive", "← Head", "#104"],
+            [9, "push", "← Push 1", "#105"],
+            [10.5, "push", "← Push 2", "#106"],
+            [12, "local", "Stream.take", "3 heads"],
+            [13.5, "decode", "Total pushes", "2"],
+          ],
+          slots: [
+            ["Openings", [0, "0"], [3.5, "1"]],
+            ["Heads", [0, "0"], [8.85, "1"], [10.35, "2"], [11.85, "3"]],
+            ["Pushes", [0, "0"], [10.35, "1"], [11.85, "2"]],
+          ],
+        },
         names: ["Listen", "Count", "Read", "Push", "Total"],
         steps: [
           ["Node", "Accept the `newHeads` subscription on the Base socket.", "Accept newHeads"],
@@ -1541,6 +2261,22 @@ export const network = {
       },
       {
         label: "Reconnect",
+        summary: "Count the replacement subscription separately from the messages it delivers.",
+        exchange: {
+          moves: [
+            [0, "local", "Socket open", "ID 0x7"],
+            [1.4, "skip", "Socket lost", "ID 0x7"],
+            [3, "send", "Subscribe →", "newHeads"],
+            [4.5, "receive", "← Listening", "ID 0x8"],
+            [6, "local", "Reconnected", "ID 0x8"],
+            [9, "local", "Listening", "No pushes"],
+          ],
+          slots: [
+            ["Socket", [0, "Open"], [1.4, "Lost"], [5.85, "Open"]],
+            ["Openings", [0, "1"], [6.15, "2"]],
+            ["Pushes", [0, "0"]],
+          ],
+        },
         names: ["Drop", "Reopen", "Count", "Pushes"],
         steps: [
           ["Transport", "Lose the socket after one accepted subscription.", "Socket lost"],
@@ -1560,6 +2296,17 @@ export const network = {
     paths: [
       {
         label: "Forward and log",
+        summary: "Forward both the chain check and the block read while logging their methods.",
+        demo: {
+          api: "Transport.wrap → logged",
+          moves: [
+            ["pack", ["Base", "logged"], "Logs", "0"],
+            ["Base", "eth_chainId", "Chain", "0x2105"],
+            ["store", "eth_chainId", "Logs", "1"],
+            ["Base", "blockNumber", "Height", "0x69"],
+            ["store", "blockNumber", "Logs", "2"],
+          ],
+        },
         names: ["Wrap", "Forward", "Log", "Read", "Record"],
         steps: [
           [
@@ -1591,6 +2338,16 @@ export const network = {
       },
       {
         label: "Cached chain ID",
+        summary: "Store the first chain ID and answer the next lookup locally.",
+        demo: {
+          api: "Transport.wrap → cachedChainId",
+          moves: [
+            ["store", "Ref", "Cache", "Empty"],
+            ["Base", "eth_chainId", "RPC", "0x2105"],
+            ["store", "0x2105", "Cache", "0x2105"],
+            ["decode", "cache hit", "Requests", "1 total"],
+          ],
+        },
         names: ["Setup", "Miss", "Store", "Reuse"],
         steps: [
           [
@@ -1614,10 +2371,31 @@ export const network = {
     ],
   },
   "reference/transport/wrap-subscriptions": {
+    family: "exchange",
     question: "What does one subscription wrapper see across connections?",
     paths: [
       {
         label: "First opening",
+        summary: "Log the subscription ID and close the stream after one head.",
+        exchange: {
+          moves: [
+            [0, "local", "Block.watch", "Start"],
+            [1.5, "local", "WebSocket", "Wrap stream"],
+            [3, "local", "next(params)", "newHeads"],
+            [4.35, "send", "Subscribe →", "newHeads"],
+            [6, "receive", "← Listening", "ID 0x7"],
+            [9, "local", "Log ID", "0x7"],
+            [10, "send", "Head? →", "latest"],
+            [11, "receive", "← Head", "#104"],
+            [12.25, "send", "Unsubscribe →", "ID 0x7"],
+            [13.7, "receive", "← Closed", "true"],
+          ],
+          slots: [
+            ["Wraps", [0, "1"]],
+            ["Logged ID", [9, "0x7"]],
+            ["Head", [12, "#104"]],
+          ],
+        },
         names: ["Watch", "Forward", "ID", "Log", "Close"],
         steps: [
           [
@@ -1645,6 +2423,22 @@ export const network = {
       },
       {
         label: "Reconnect",
+        summary: "Keep the wrapper running and log a new ID when the socket reopens.",
+        exchange: {
+          moves: [
+            [0, "local", "Listening", "ID 0x7"],
+            [1.5, "skip", "Lost socket", "Reconnect"],
+            [3, "send", "Subscribe →", "newHeads"],
+            [4.5, "receive", "← Listening", "ID 0x8"],
+            [6, "local", "Opened", "0x8 + items"],
+            [9, "local", "Log new ID", "0x8"],
+          ],
+          slots: [
+            ["Wraps", [0, "1"]],
+            ["First ID", [0, "0x7"]],
+            ["Next ID", [9, "0x8"]],
+          ],
+        },
         names: ["Drop", "Reopen", "Handle", "Log"],
         steps: [
           [
@@ -1667,6 +2461,20 @@ export const network = {
       },
       {
         label: "Count logs",
+        summary: "Count each incoming log before it reaches the event decoder.",
+        exchange: {
+          moves: [
+            [0, "local", "Wrap items", "logs"],
+            [3, "push", "← Transfer", "Raw log"],
+            [6, "local", "Count push", "+1"],
+            [7.45, "decode", "Ev.decode", "Transfer"],
+          ],
+          slots: [
+            ["Feed", [0, "logs"]],
+            ["Pushes", [0, "0"], [6.3, "1"]],
+            ["Decoded", [8.45, "Transfer"]],
+          ],
+        },
         names: ["Wrap", "Push", "Count"],
         steps: [
           [

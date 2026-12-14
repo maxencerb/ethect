@@ -59,6 +59,12 @@ import { dependencies, entries, peers } from './content.ts';
     color: var(--peak-text);
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    a { transition: color .18s; }
+    a :global(svg) { transition: transform .2s var(--ethect-ease-out); }
+    a:is(:hover, :focus-visible) :global(svg) { transform: translateX(4px); }
+  }
+
   @media (max-width: 900px) {
     a {
       grid-template-columns: minmax(0, 1fr) auto;

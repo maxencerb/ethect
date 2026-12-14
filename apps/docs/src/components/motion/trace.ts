@@ -1,4 +1,5 @@
 import { guides } from "./guides.ts";
+import { describeMove, type Demo } from "./demo.ts";
 import { network } from "./network.ts";
 import { operations } from "./operations.ts";
 import { signing } from "./signing.ts";
@@ -13,11 +14,38 @@ export type Actor =
   | "Chain"
   | "Service";
 
+export interface Exchange {
+  peer?: "Node" | "Wallet";
+  // A parcel stays on one side, crosses the link, or arrives unsolicited.
+  moves: [
+    start: number,
+    action:
+      | "local"
+      | "encode"
+      | "decode"
+      | "sign"
+      | "send"
+      | "receive"
+      | "push"
+      | "remote"
+      | "reject"
+      | "skip",
+    label: string,
+    value: string,
+  ][];
+  // Each slot records changes to one value. Scrubbing rebuilds it from time alone.
+  slots: [label: string, ...updates: [at: number, value: string][]][];
+}
+
 export interface Trace {
   question: string;
-  family?: "contract" | "guide" | "batch";
+  family?: "exchange" | "guide" | "batch";
   paths: {
     label: string;
+    summary: string;
+    demo?: Demo;
+    exchange?: Exchange;
+    example?: "watch";
     names: string[];
     steps: [actor: Actor, description: string, operation: string][];
   }[];
@@ -35,10 +63,14 @@ export function traceMarkdown(slug: string): string[] {
   return [
     `**${question}**`,
     "",
-    ...paths.flatMap(({ label, steps }) => [
-      `**${label}**`,
+    ...paths.flatMap(({ label, steps, summary, demo }) => [
+      `**${label}**. ${summary}`,
       "",
-      ...steps.map(([actor, text], index) => `${index + 1}. **${actor}:** ${text}`),
+      ...(demo ? [`Example with \`${demo.api}\``, ""] : []),
+      ...steps.map(([actor, text], index) => {
+        const sample = demo ? ` \`${describeMove(demo.moves[index])}\`` : "";
+        return `${index + 1}. **${actor}:** ${text}${sample}`;
+      }),
       "",
     ]),
   ];

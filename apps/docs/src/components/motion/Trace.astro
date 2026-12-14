@@ -2,13 +2,14 @@
 import { inline } from '../docs/inline';
 import Playback from './Playback.astro';
 import { traceFor } from './trace';
+import { describeMove } from './demo';
 import TraceStage from './TraceStage.astro';
 
 const slug = Astro.locals.starlightRoute.entry.id;
 const { question, paths, family } = traceFor(slug);
 const stepTime = 3;
-const cases = paths.map(({ label, steps, names }) => ({
-  label,
+const cases = paths.map(({ label, steps, names, summary }) => ({
+  label, summary,
   duration: steps.length * stepTime,
   stages: steps.map(([actor, caption, title], index) => ({
     start: index * stepTime,
@@ -24,12 +25,16 @@ const cases = paths.map(({ label, steps, names }) => ({
   <p slot="intro"><strong set:html={inline(question)} /></p>
   <TraceStage {paths} {family} />
   <Fragment slot="transcript">
-    {paths.map(({ label, steps }) => (
+    {paths.map(({ label, steps, summary, demo }) => (
       <div class="path">
-        <strong>{label}</strong>
+        <p><strong>{label}.</strong> <span set:html={inline(summary)} /></p>
+        {demo && <p>Example with <code>{demo.api}</code></p>}
         <ol aria-label={label}>
-          {steps.map(([actor, text]) => (
-            <li><strong>{actor}:</strong> <span set:html={inline(text)} /></li>
+          {steps.map(([actor, text], i) => (
+            <li>
+              <strong>{actor}:</strong> <span set:html={inline(text)} />
+              {demo && <div><code>{describeMove(demo.moves[i])}</code></div>}
+            </li>
           ))}
         </ol>
       </div>

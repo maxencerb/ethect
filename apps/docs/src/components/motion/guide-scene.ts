@@ -32,7 +32,6 @@ export function guideScene(host: HTMLElement) {
   const chain = find(".chain");
   const paper = find(".paper");
   const note = find(".note");
-  const signal = find(".signal");
   const records = Array.from(scene.querySelectorAll<HTMLElement>(".record"));
 
   return (index: number, time: number) => {
@@ -55,78 +54,103 @@ export function guideScene(host: HTMLElement) {
       const signing = index === 0 && time >= 3 && time < 9;
       const stamp = time < 6 ? 4.1 : 7.1;
       const press = signing ? hop(stamp - 0.48, 0.96) : 0;
-      text(amount, failed ? "Over cap" : waiting ? "Tx.wait" : "100 USDC");
+      const watch = waiting && time >= 6 && time < 9.6;
+      const pose = signing ? hop(stamp - 0.9, 1.8) : 0;
+      text(amount, failed && time >= 6 ? "Max 80" : waiting ? "Tx.wait" : "100 USDC");
       show(key, signing);
-      move(key, 53 + 4 * press, 31 + (time < 6 ? 12 : 38) * press, hop(stamp - 1, 2), 28 * press);
+      move(key, 53 + 7 * press, 31 + (time < 6 ? 14 : 40) * press, pose, 28 * press);
       hero.style.setProperty("--oh", failed && time > 2.2 ? "1" : "0");
-      hero.style.setProperty("--happy", !failed && time >= 13.8 ? "1" : "0");
-      move(hero, 50 - 5 * hop(stamp - 1, 2) * Number(signing), 31 + 2 * press, 1, press * 12);
+      hero.style.setProperty("--happy", !failed && time >= 13.4 ? "1" : "0");
+      hero.style.setProperty("--blink", Math.sin(time * 3.6) > 0.98 ? "1" : "0");
+      const dispatch = signing ? hop(stamp + 0.18, 1.42) : 0;
+      const celebrate = failed ? 0 : hop(13.3, 0.85);
+      move(
+        hero,
+        50 - 5 * pose + 11 * dispatch,
+        31 + 2 * press - 4 * celebrate + Math.sin(time * 4),
+        1 + 0.06 * press,
+        press * 12 + dispatch * 9 - 8 * celebrate,
+      );
       blocks.forEach((block, position) => {
-        const start = 6.1 + position * 1.15;
-        const progress = glide(start, 0.55);
-        show(block, waiting && time >= start && time < 10.3);
-        move(
-          block,
-          39 + position * 11 + 22 * glide(9.4, 0.9),
-          77 - hop(start) * 5,
-          progress * (1 - glide(9.55, 0.75)),
-        );
+        const start = 6.05 + position * 1.02;
+        const progress = glide(start, 0.5);
+        show(block, watch && time >= start);
+        text(block.querySelector("span")!, `#${104 + position}`);
+        move(block, 37.5 + position * 12.5, 74 - hop(start) * 5, progress * (1 - glide(9, 0.6)));
         block.style.setProperty("--face", position === 2 ? "var(--mint)" : "var(--violet)");
       });
+
       lanes.forEach(({ slot, parcel, value }, row) => {
         const top = 51 + row * 26;
-        const signed = 3 + row * 3;
-        const checked = (waiting ? 3 : 9) + 0.45 + row * 0.6;
-        const mined = waiting && row === 1 ? 10.45 : checked;
-        const simulated = 1.8 + row * 0.55;
-        const ready = time >= mined && !failed;
-        const sent = waiting || (!failed && time >= signed + 2.6);
-        const hash = row ? "0xD…" : "0xA…";
-        let status = "···";
+        const sign = 3 + row * 3;
+        const sent = sign + 2.25;
+        const simulated = 1.65 + row * 0.58;
+        const checked = (waiting ? 3 : 10) + row * 0.55;
+        const mined = waiting && row === 1 ? 10.4 : checked;
+        const hash = row ? "0xd8…4b" : "0xa1…7e";
+        let status = "Ready";
         let tone = "white";
-        if (time >= simulated) status = failed ? ["OK", "Revert"][row] : "Gas";
-        if (failed && row) tone = "rose";
-        if (sent) status = hash;
-        if (ready) {
+        if (time >= simulated) status = "Gas ✓";
+        if (waiting || time >= sent) status = "Accepted";
+        if (time >= mined) {
           status = "✓ Mined";
           tone = "mint";
         } else if (waiting && row === 1 && time >= checked) {
-          status = "null";
+          status = "Pending";
           tone = "gold";
         }
+        if (failed && time >= simulated) {
+          status = row ? "Revert" : "OK";
+          tone = row ? "rose" : "white";
+        }
         text(slot, status);
-        slot.toggleAttribute("data-tone", status !== "···");
+        slot.toggleAttribute("data-tone", status !== "Ready");
         slot.style.setProperty("--tone", `var(--${tone})`);
-        move(slot, 83.5, top, 1 + 0.08 * (hop(waiting ? checked : simulated) + hop(mined)));
-        const seal = signing && time >= signed + 1.1 && time < signed + 2.7;
-        parcel.toggleAttribute("data-sealed", seal);
-        parcel.toggleAttribute("data-pair", !waiting && time < 3);
+        move(slot, 83.5, top, 1 + 0.07 * (hop(waiting ? checked : simulated) + hop(mined)));
+        show(parcel, true);
+        parcel.toggleAttribute("data-sealed", signing && time >= sign + 1.3 && time < sent);
         parcel.style.setProperty(
           "--ink",
           failed && time >= 3 ? "var(--rose)" : row ? "var(--mint)" : "var(--gold)",
         );
-        show(parcel, true);
         if (!waiting && time < 3) {
-          const travel = glide(0.15, 1.65);
+          const travel = glide(0.1, 1.55);
           text(value, row ? "deposit" : "approve");
-          move(parcel, 16.5 + 67 * travel, top + (row ? -7 : 7) * arc(travel), 0.65 * arc(travel));
+          move(parcel, 16.5 + 67 * travel, top, 0.85 * arc(travel), 6 * arc(travel));
         } else if (failed) {
-          show(parcel, row === 1);
-          const back = glide(3, 1.2);
-          text(value, time < 6.4 ? "TxReverted" : "reason.max");
-          move(parcel, 83.5 - 33.5 * back, top - 4 * arc(back), back, -8 * arc(back), turn(6.17));
+          const back = glide(3, 1.1);
+          show(parcel, row === 1 || time >= 6);
+          text(value, !row ? "0 signed" : time < 6.23 ? "TxReverted" : "100 > 80");
+          move(
+            parcel,
+            83.5 - 33.5 * back,
+            top - 4 * arc(back),
+            row ? back : glide(6, 0.5),
+            -8 * arc(back),
+            row ? turn(6) : 1,
+          );
         } else if (time >= 12) {
-          const back = glide(12.1 + row * 0.5, 1.25);
-          text(value, `[${row}] ${hash}`);
-          move(parcel, 83.5 - 33.5 * back, top - 5 * arc(back), back, -10 * arc(back));
+          const order = 12.1 + row * 0.55;
+          text(value, time < order + 0.23 ? hash : `[${row}] ${hash}`);
+          move(parcel, 50, top - 3 * hop(order), 1, 0, turn(order));
         } else if (waiting || time >= 9) {
-          const query = glide(waiting ? 0.6 : 9, waiting ? 2.35 : 0.45);
+          // Follow the same hash on the way out and its receipt on the way back.
+          const check = waiting ? 0.5 + row * 0.42 : 9 + row * 0.4;
+          const query = glide(check, waiting ? 1.65 : 0.95);
+          const back = glide(checked, 1);
+          const retry = waiting && row === 1 && time >= 9.6;
+          const trip = retry ? glide(9.6, 0.8) - glide(mined, 1) : query - back;
+          show(parcel, !(row && watch));
+          text(value, waiting && row && time >= checked && time < 6 ? "null" : hash);
+          move(parcel, 50 + 33.5 * trip, top - 3 * arc(trip), 1 - trip);
+        } else if (time >= sent) {
+          const back = glide(sent, 0.7);
           text(value, hash);
-          move(parcel, 50 + 33.5 * query, top, 1 - query);
+          move(parcel, 83.5 - 33.5 * back, top - 3 * arc(back), back);
         } else {
-          const take = glide(signed, 0.8);
-          const send = glide(signed + 1.5, 1.1);
-          text(value, row ? "n + 1" : "nonce n");
+          const take = glide(sign, 0.6);
+          const send = glide(sign + 1.3, 0.95);
+          text(value, `nonce ${7 + row}`);
           move(
             parcel,
             16.5 + 33.5 * (take + send),
@@ -138,39 +162,32 @@ export function guideScene(host: HTMLElement) {
       });
       if (failed) burst(83.5, 77, 2.3);
       else if (signing) burst(50, time < 6 ? 51 : 77, stamp);
-      else burst(50, 64, 13.8);
+      else burst(50, 64, 13.25);
       return;
     }
 
+    scene.hidden = index >= 2;
+    if (scene.hidden) return;
     const receipt = index === 1;
-    const live = index >= 2;
-    const push = index === 3;
-    const scan = index === 0 ? glide(3, 2.4) : 0;
+    const scan = receipt ? 0 : glide(3, 2.4);
     show(paper, receipt);
     paper.style.transform = `scaleX(${0.18 + 0.82 * glide(3, 1)})`;
     show(chain, !receipt);
     chain.style.setProperty("--scan", `${scan * 100}%`);
-    chain.style.transform = `scaleX(${live ? (glide(1, 1) + glide(4, 1) + glide(9, 1)) / 3 : 1})`;
-    show(note, !live && (!receipt || time < 3.6));
-    text(note, receipt ? "0x…" : time < 9 ? "Deposit" : "past");
+    show(note, !receipt || time < 3.6);
+    text(note, receipt ? "0x9f…1a" : time < 9 ? "Deposit" : "2 logs");
     const request = receipt ? glide(0.4, 2.2) : 0;
     move(note, 38 - 5 * request, 78 - 38 * request, receipt ? 1 - glide(3, 0.6) : 1);
     blocks.forEach((block, position) => {
       const log = receipt && position > 0;
-      const start = log ? 3.35 + position * 0.46 : [0, 1, 4, 9][position];
-      const enter = (live || log) && position ? glide(start, 0.75) : 1;
+      const enter = log ? glide(3.35 + position * 0.46, 0.75) : 1;
       const match = position >= 2 && time >= 6 + (position - 2) * 0.8;
       let face = position >= 3 - 3 * scan ? "gold" : "violet";
-      let name = position === 3 ? "head" : "";
-      if (position === 0 && scan === 1) name = "−1000";
-      if (match) face = "mint";
-      if (receipt) {
-        name = log ? `log ${position}` : "Mined";
-        face = "mint";
-      } else if (live) {
-        name = position ? `+${position}` : "head";
-        face = ["violet", "mint", "mint", "gold"][position];
-      }
+      let name = position === 3 ? (time > 1 ? "#2100" : "head") : "";
+      if (position === 0 && scan === 1) name = "#1100";
+      if (position === 2 && match) name = "#2097";
+      if (match || receipt) face = "mint";
+      if (receipt) name = log ? `log ${position}` : "Mined";
       block.toggleAttribute("data-log", log);
       block.style.setProperty("--face", `var(--${face})`);
       text(block.querySelector("span")!, name);
@@ -182,22 +199,16 @@ export function guideScene(host: HTMLElement) {
       );
     });
     records.forEach((record, row) => {
-      const start = live ? [6.2, 7.3, push ? 9.8 : 10.4][row] : 6 + row * 0.76;
-      const travel = glide(start, 1.15);
-      const decode = live ? start + 0.63 : 9.25 + row * 0.6;
+      const travel = glide(6 + row * 0.76, 1.15);
+      const decode = 9.25 + row * 0.6;
       const decoded = time >= decode + 0.23;
-      show(record, travel > 0 && (receipt || live || row > 0));
+      show(record, travel > 0 && (receipt || row > 0));
       const transfer = receipt && row < 2;
-      const title = receipt || live ? (transfer ? "Transfer" : "Deposit") : `past[${row - 1}]`;
-      let field = "Deposit";
-      if (receipt) field = transfer ? "value" : "assets";
-      if (live) field = row < 2 ? "Backfill" : push ? "Pushed" : "Polled";
-      text(record.firstElementChild!, receipt || decoded ? title : "0x…");
+      const title = receipt ? (transfer ? "Transfer" : "Deposit") : `past[${row - 1}]`;
+      const field = receipt ? ["100n", "90n", "100n"][row] : row === 1 ? "50n" : "100n";
+      text(record.firstElementChild!, receipt || decoded ? title : row === 1 ? "0x…32" : "0x…64");
       text(record.lastElementChild!, decoded ? field : "");
-      record.style.setProperty(
-        "--ink",
-        transfer ? "var(--violet)" : live && row === 2 ? "var(--gold)" : "var(--mint)",
-      );
+      record.style.setProperty("--ink", transfer ? "var(--violet)" : "var(--mint)");
       move(
         record,
         38 + 24 * row - 4 * arc(travel),
@@ -207,23 +218,7 @@ export function guideScene(host: HTMLElement) {
         turn(decode),
       );
     });
-    const poll = !push && time >= 9;
-    const duplicate = time >= (push ? 9 : 10);
-    const probe = glide(poll ? 9 : 3, 0.95);
-    const skip = glide(push ? 9 : 10, 0.75);
-    show(signal, live && time >= 3 && skip < 1);
-    const delivery = push ? (time < 6 ? "Subscribe" : "Queued") : "Filter";
-    text(signal, duplicate ? "Repeat ×" : poll ? "Poll" : delivery);
-    signal.style.setProperty(
-      "--tone",
-      duplicate ? "var(--rose)" : push ? "var(--gold)" : "var(--violet)",
-    );
-    move(
-      signal,
-      14 + 72 * probe - 24 * skip,
-      78 - 13 * arc(probe) - 13 * skip,
-      Math.min(1, probe * 3, 2 * (1 - skip)),
-    );
+    hero.style.setProperty("--blink", Math.sin(time * 4) > 0.98 ? "1" : "0");
     hero.style.setProperty("--happy", time >= 11.4 ? "1" : "0");
     move(hero, 14, 78 - 5 * (hop(3) + hop(6) + hop(9)), 1, 9 * hop(9));
     burst(86, 78, 11.12);

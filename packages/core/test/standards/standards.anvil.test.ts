@@ -21,10 +21,10 @@ import { Alice } from "../signer/local/kit.ts";
 import { CAP, quickly, sendNow, setup } from "../tx/kit.ts";
 
 // The standards against compiled contracts: the token and the vault of the fixtures, on a node.
-// The two programs are the first of `guides/contracts` and of `guides/transactions`, as each
+// The two programs are the first of `guides/write-contract` and of `guides/transactions`, as each
 // reads with `Erc20` and `Erc4626` in place of the signatures the page parses.
 
-// --- `guides/contracts`, `transfer.ts` ----------------------------------------------------------
+// --- `guides/write-contract`, `transfer.ts` ----------------------------------------------------------
 
 const transfer = (TOKEN: Address.Address, TO: Address.Address) =>
   Effect.gen(function* () {

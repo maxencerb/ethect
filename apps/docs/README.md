@@ -68,7 +68,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/styles/tokens.css`     | design tokens (`--ethect-*`), dark by default, light under `data-theme="light"`              |
 | `src/styles/theme.css`      | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
 | `src/components/*.astro`    | Starlight overrides (header, sidebar, page title, right column, hero), listed in the config  |
-| `src/components/Mark.astro` | the pixel diamond and its header-only idle gesture                                           |
+| `src/components/Mark.astro` | the pixel diamond and its hero and header gestures                                           |
 | `src/components/motion/`    | the shared playback clock, execution paths and the portfolio player                          |
 | `src/components/landing.ts` | what the landing page imports: `Section` and the figures under it                            |
 | `src/components/landing/`   | the landing page's components, and `content.ts`, the copy they and its Markdown share        |
@@ -97,12 +97,19 @@ palettes and maps the existing diagram colours. Layout and navigation live in
    line below the existing `Under the hood` heading. Keep the first useful code before it.
 2. Key a storyboard by the page ID (for example `reference/call/all`) in the corresponding
    file under `src/components/motion/`: `guides.ts`, `network.ts`, `operations.ts` or
-   `signing.ts`. Give each path a label and ordered `[actor, explanation, operation]` steps.
+   `signing.ts`. Give each path a label, a short `summary` of the scenario and ordered
+   `[actor, explanation, operation]` steps.
    Keep the operation at most 24 characters. Check the sequence against the core implementation.
 3. `Trace.astro` prints every explanation and `Playback.astro` supplies the common controls.
-   Set `names` to one short button label per step (up to eight characters). `TraceStage.astro`
-   shows the actors or a local sequence by default. For a custom `family`, pair its static
-   frame with a lazy renderer in `trace-scene.ts` (three seconds per step). `traceMarkdown`
+   Set `names` to one short button label per step (up to eight characters). Give each
+   path a `demo.api` from the example and one `[action, input, field, result, failed?]`
+   entry in `demo.moves` per step. Use a device from `demo.ts` for a round trip, `push`
+   or `announce` for an incoming event, or a local action such as `hash` or `decode`.
+   Reuse a field to show its value changing. A path has room for three fields.
+   For custom timing, the contract guides use `family: "exchange"` with timed `moves`
+   and `slots`. Pair any new family's static frame with a lazy renderer in
+   `trace-scene.ts` (three seconds per step).
+   An `example` can also reuse a landing scene with the same duration. `traceMarkdown`
    writes the same paths for Markdown, Copy page and LLM exports. The reading guide uses
    `<Portfolio />` and `portfolio.ts` with the same playback controls.
 4. Run `vp run @ethect/docs#check:coverage`, the snippet gate and the build. Check the deep

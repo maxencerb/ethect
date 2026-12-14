@@ -6,6 +6,16 @@ export const operations = {
     paths: [
       {
         label: "Contract read",
+        summary: "Follow one contract read from its arguments to its decoded result.",
+        demo: {
+          api: "Call.read(call)",
+          moves: [
+            ["pack", ["USDC", "balanceOf"], "Target", "USDC"],
+            ["pack", ["0x70a08231", "USER"], "Data", "0x70a0…2266"],
+            ["Node", "0x70a0…2266", "Result", "0x00…2a"],
+            ["decode", "0x00…2a", "Result", "42n"],
+          ],
+        },
         names: ["Describe", "Encode", "Call", "Decode"],
         steps: [
           ["Program", "Build `{ to, data }`. Nothing leaves the program.", "{ to, data }"],
@@ -16,6 +26,15 @@ export const operations = {
       },
       {
         label: "With a block number",
+        summary: "Get the block height alongside the other values in a batch.",
+        demo: {
+          api: "Call.all([a, b, Call.blockNumber])",
+          moves: [
+            ["pack", ["symbol", "balance", "block"], "Reads", "3"],
+            ["Node", "aggregate3", "At block", "#105"],
+            ["decode", "3 results", "Tuple", "USDC,42,105"],
+          ],
+        },
         names: ["Group", "Batch", "Decode"],
         steps: [
           [
@@ -43,6 +62,7 @@ export const operations = {
     paths: [
       {
         label: "Default",
+        summary: "Combine three reads and unpack one response in input order.",
         names: ["Encode", "Batch", "Decode"],
         steps: [
           [
@@ -53,13 +73,14 @@ export const operations = {
           ["Node", "Run `aggregate3([a, b, c])` on Multicall3 in one `eth_call`.", "1 × eth_call"],
           [
             "Program",
-            "Decode all three results in input order. No further RPC.",
+            "Decode `USDC`, `6` and `42191050n` in input order. No further RPC.",
             "3 ordered results",
           ],
         ],
       },
       {
         label: "batch: false",
+        summary: "Run the same three reads separately and compare the number of requests.",
         names: ["Encode", "Direct", "Decode"],
         steps: [
           ["Program", "Encode the same three reads. Skip aggregation.", "Encode 3 reads"],
@@ -83,16 +104,18 @@ export const operations = {
     paths: [
       {
         label: "Multicall3",
+        summary:
+          "Read one owner’s balance on tokens A, B and A again. B reverts. Both copies of A still get the balance.",
         names: ["Group", "Dedupe", "Batch", "Restore"],
         steps: [
           [
             "Program",
-            "Collect compatible reads on one transport at one block for a microtask, or the configured window.",
+            "Queue three `balanceOf(me)` reads at one block on the same transport before the grouping window closes.",
             "Group reads",
           ],
           [
             "Program",
-            "Remove duplicates and split at the call or byte limit. These reads fit in one piece.",
+            "The two reads of A have identical arguments. Keep one A and one B. They fit in a single batch.",
             "Deduplicate",
           ],
           [
@@ -102,13 +125,14 @@ export const operations = {
           ],
           [
             "Program",
-            "Match each success or revert to its original position, including duplicates.",
+            "Return `42n` to both callers for A and the revert to the caller for B.",
             "Restore order",
           ],
         ],
       },
       {
         label: "Singleton",
+        summary: "Look up a balance on token A with no other reads waiting.",
         names: ["Read", "Bypass", "Direct"],
         steps: [
           ["Program", "The grouping window closes with just one contract read.", "1 read"],
@@ -117,14 +141,19 @@ export const operations = {
             "Skip Multicall3. Use the direct request for this call.",
             "Skip aggregation",
           ],
-          ["Node", "Run `eth_call` at the target contract itself.", "Direct eth_call"],
+          ["Node", "Call `balanceOf(me)` on A directly and decode `42n`.", "Direct eth_call"],
         ],
       },
       {
         label: "No deployment",
+        summary: "Read balances on A and B at block 105, before Multicall3 was deployed.",
         names: ["Empty", "Height", "Override", "Result"],
         steps: [
-          ["Node", "Tier 1: `eth_call` at this block number returns `0x`.", "1 · Empty response"],
+          [
+            "Node",
+            "Calling the Multicall3 address at block 105 returns `0x`.",
+            "1 · Empty response",
+          ],
           [
             "Transport",
             "Remember that Multicall3 is absent up to this height. Skip tier 1 there next time.",
@@ -137,13 +166,14 @@ export const operations = {
           ],
           [
             "Transport",
-            "Keep the results and remember override support for this transport.",
+            "Return `42n` for A and `7n` for B. Remember that this transport supports overrides.",
             "Override supported",
           ],
         ],
       },
       {
         label: "Override ignored",
+        summary: "Read three token balances at the same height when the node ignores the override.",
         names: ["Override", "Empty", "Pin", "Direct"],
         steps: [
           [
@@ -161,11 +191,17 @@ export const operations = {
             "Remember this limitation. Pin `latest` with `eth_blockNumber` for the group.",
             "Pin block",
           ],
-          ["Node", "Tier 3: run each read directly at that number.", "3 · Direct reads"],
+          [
+            "Node",
+            "Call tokens A, B and C directly at block 105. The balances are `42n`, `7n` and `19n`.",
+            "3 · Direct reads",
+          ],
         ],
       },
       {
         label: "Override error",
+        summary:
+          "Try four token balances. A probe tells the reader whether to split the batch or call A, B, C and D directly.",
         names: ["Error", "Probe", "Split", "Direct"],
         steps: [
           ["Node", "Reject the first aggregate request with a code override.", "Override rejected"],
@@ -193,6 +229,15 @@ export const operations = {
     paths: [
       {
         label: "Success",
+        summary: "Decode the return bytes of a successful contract read.",
+        demo: {
+          api: "Call.read(balance)",
+          moves: [
+            ["pack", ["balanceOf", "USER"], "Data", "0x70a0…2266"],
+            ["Node", "0x70a0…2266", "Reply", "0x00…2a"],
+            ["decode", "0x00…2a", "Balance", "42n"],
+          ],
+        },
         names: ["Encode", "Call", "Decode"],
         steps: [
           [
@@ -206,6 +251,15 @@ export const operations = {
       },
       {
         label: "Revert",
+        summary: "Match the contract’s revert bytes to a declared error.",
+        demo: {
+          api: "Call.read → Nft.ownerOf(42n)",
+          moves: [
+            ["pack", ["ownerOf", "42n"], "Data", "0x6352…2a"],
+            ["Node", "0x6352…2a", "Revert", "0x7e27…2a", true],
+            ["decode", "0x7e27…2a", "Missing ID", "42n"],
+          ],
+        },
         names: ["Encode", "Revert", "Match"],
         steps: [
           [
@@ -228,15 +282,37 @@ export const operations = {
     paths: [
       {
         label: "Contract",
+        summary: "Send a contract’s calldata to the node and return the bytes.",
+        demo: {
+          api: "Call.read({ to: USDC, data })",
+          moves: [
+            ["pack", ["USDC", "balanceOf"], "Data", "0x70a0…2266"],
+            ["Node", "0x70a0…2266", "Reply", "0x00…2a"],
+            ["decode", "0x00…2a", "Result", "42n"],
+          ],
+        },
         names: ["Describe", "Call", "Bytes"],
         steps: [
           ["Program", "Give the reader the encoded `to` and `data` fields.", "{ to, data }"],
           ["Transport", "Pass the block and any overrides to a single `eth_call`.", "eth_call"],
-          ["Node", "Return the call’s bytes, or revert data. No aggregation.", "Return bytes"],
+          [
+            "Node",
+            "The reader returns the bytes ending in `2a`. `Call.read` decodes the balance as `42n`.",
+            "Return bytes",
+          ],
         ],
       },
       {
         label: "Balance",
+        summary: "Choose the native balance method for a balance lookup.",
+        demo: {
+          api: "Call.read(Call.balance(user))",
+          moves: [
+            ["store", "0xf39f…2266", "Account", "0xf39f…2266"],
+            ["select", ["eth_call", "getBalance"], "RPC", "getBalance"],
+            ["Node", "0xf39f…2266", "Wei", "1000n"],
+          ],
+        },
         names: ["Describe", "Select", "Read"],
         steps: [
           ["Program", "Request `Call.balance(account)` without overrides.", "Call.balance"],
@@ -255,6 +331,15 @@ export const operations = {
     paths: [
       {
         label: "Alone",
+        summary: "Read the current height with one direct request.",
+        demo: {
+          api: "Call.read(Call.blockNumber)",
+          moves: [
+            ["store", "latest", "Read", "latest"],
+            ["Node", "blockNumber", "Hex", "0x69"],
+            ["decode", "0x69", "Head", "105n"],
+          ],
+        },
         names: ["Describe", "Read", "Height"],
         steps: [
           ["Program", "Read `Call.blockNumber` on its own at `latest`.", "Call.blockNumber"],
@@ -264,6 +349,15 @@ export const operations = {
       },
       {
         label: "In the portfolio",
+        summary: "Include the height in the same batch as the portfolio balances.",
+        demo: {
+          api: "Call.all → portfolio",
+          moves: [
+            ["pack", ["block + time", "ETH", "USDC"], "Reads", "4"],
+            ["Node", "aggregate3", "At block", "#105"],
+            ["decode", "ETH · USDC", "Balances", "2 · 15"],
+          ],
+        },
         names: ["Group", "Batch", "Decode"],
         steps: [
           [
@@ -290,6 +384,15 @@ export const operations = {
     paths: [
       {
         label: "Inherited block",
+        summary: "Give reads a shared block number through the surrounding Effect.",
+        demo: {
+          api: "Call.withBlock(19_000_000n)",
+          moves: [
+            ["store", "19000000n", "Block", "19000000"],
+            ["pack", ["totalAssets", "balanceOf"], "Reads", "2"],
+            ["Node", "at 19000000", "Values", "80n · 12n"],
+          ],
+        },
         names: ["Set", "Inherit", "Read"],
         steps: [
           ["Program", "Set `19_000_000n` with `Call.withBlock`. No RPC.", "19_000_000n"],
@@ -303,6 +406,15 @@ export const operations = {
       },
       {
         label: "Explicit option",
+        summary: "Set a different block on one read and see which number wins.",
+        demo: {
+          api: "Call.read → block: 18_000_000n",
+          moves: [
+            ["store", "19000000n", "Default", "19000000"],
+            ["select", ["19000000", "18000000"], "Override", "18000000"],
+            ["Node", "19M then 18M", "Balances", "12n · 8n"],
+          ],
+        },
         names: ["Set", "Override", "Read"],
         steps: [
           ["Program", "Set the same default for two balance reads.", "19_000_000n"],
@@ -321,6 +433,16 @@ export const operations = {
     paths: [
       {
         label: "One wallet call",
+        summary: "Follow one wallet payment from planning to a mined receipt.",
+        demo: {
+          api: "Tx.plan → Tx.submit → Tx.wait",
+          moves: [
+            ["pack", ["send 1 USDC", "Bob"], "Steps", "1"],
+            ["Wallet", "send 1 USDC", "Hash", "0xa1…7e"],
+            ["store", "0xa1…7e", "Status", "Pending"],
+            ["Node", "0xa1…7e", "Status", "Mined #105"],
+          ],
+        },
         names: ["Plan", "Send", "Hash", "Receipt"],
         steps: [
           [
@@ -344,6 +466,15 @@ export const operations = {
     paths: [
       {
         label: "Default",
+        summary: "Submit the signed bytes to the configured node.",
+        demo: {
+          api: "Tx.Broadcast → Eth.sendRawTransaction",
+          moves: [
+            ["sign", "nonce 7", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "RPC", "0x9f…1a"],
+            ["store", "0x9f…1a", "Pending", "0x9f…1a"],
+          ],
+        },
         names: ["Sign", "Submit", "Hash"],
         steps: [
           [
@@ -361,6 +492,15 @@ export const operations = {
       },
       {
         label: "Relay",
+        summary: "Send the signed bytes through a custom relay.",
+        demo: {
+          api: "Tx.Broadcast → ViaRelay",
+          moves: [
+            ["store", "ViaRelay", "Route", "Relay"],
+            ["Relay", "0x02…ab", "RPC", "0x9f…1a"],
+            ["store", "0x9f…1a", "Pending", "0x9f…1a"],
+          ],
+        },
         names: ["Route", "Relay", "Hash"],
         steps: [
           ["Program", "Provide `ViaRelay` for the locally signed submission.", "ViaRelay"],
@@ -383,6 +523,15 @@ export const operations = {
     paths: [
       {
         label: "Atomic wallet",
+        summary: "Ask whether the wallet can combine two calls into a single step.",
+        demo: {
+          api: "Tx.plan(calls)",
+          moves: [
+            ["pack", ["Alice", "chain 1"], "Sender", "Alice"],
+            ["Wallet", "capabilities", "Atomic", "true"],
+            ["pack", ["approve", "deposit"], "Plan", "1 step"],
+          ],
+        },
         names: ["Context", "Check", "Batch"],
         steps: [
           [
@@ -404,6 +553,15 @@ export const operations = {
       },
       {
         label: "batch: never",
+        summary: "Force two steps and skip the wallet capability check.",
+        demo: {
+          api: 'Tx.plan(calls, { batch: "never" })',
+          moves: [
+            ["pack", ["Alice", "chain 1"], "Sender", "Alice"],
+            ["store", "never", "Prompts", "0"],
+            ["queue", ["approve", "deposit"], "Plan", "2 steps"],
+          ],
+        },
         names: ["Context", "Bypass", "Split"],
         steps: [
           ["Program", "Resolve the sender and chain for the same two calls.", "Sender + chain"],
@@ -422,6 +580,14 @@ export const operations = {
     paths: [
       {
         label: "No receipt",
+        summary: "Look up a hash that has no receipt yet.",
+        demo: {
+          api: "Tx.receipt(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["decode", "null", "Option", "None"],
+          ],
+        },
         names: ["Pending", "None"],
         steps: [
           ["Node", "Return `null` from `eth_getTransactionReceipt(hash)`.", "null"],
@@ -434,6 +600,14 @@ export const operations = {
       },
       {
         label: "Included",
+        summary: "Read a successful receipt for an included transaction.",
+        demo: {
+          api: "Tx.receipt(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "#105 ✓"],
+            ["decode", "#105 ✓", "Option", "Some"],
+          ],
+        },
         names: ["Mined", "Receipt"],
         steps: [
           ["Node", "Return a receipt with a successful status.", "Successful receipt"],
@@ -446,6 +620,15 @@ export const operations = {
       },
       {
         label: "Reverted",
+        summary: "Replay a failed transaction to explain the revert.",
+        demo: {
+          api: "Tx.receipt(hash, { errors })",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "#105 ✕", true],
+            ["Node", "replay #104", "Revert", "0x08c3…", true],
+            ["decode", "0x08c3…", "Error", "TxReverted", true],
+          ],
+        },
         names: ["Revert", "Replay", "Reason"],
         steps: [
           ["Node", "Return a receipt with a reverted status.", "Reverted receipt"],
@@ -468,6 +651,16 @@ export const operations = {
     paths: [
       {
         label: "Local key",
+        summary: "Prepare and sign locally, broadcast the signed bytes and wait for inclusion.",
+        demo: {
+          api: "Tx.send → Signer.privateKey",
+          moves: [
+            ["Node", "prepare tx", "Nonce", "7"],
+            ["sign", "nonce 7", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Payment", "0x9f…1a"],
+            ["Node", "0x9f…1a", "Payment", "Mined #105"],
+          ],
+        },
         names: ["Prepare", "Sign", "Submit", "Wait"],
         steps: [
           [
@@ -486,6 +679,16 @@ export const operations = {
       },
       {
         label: "Wallet",
+        summary: "Ask the connected wallet to submit the transaction and wait for its receipt.",
+        demo: {
+          api: "Tx.send → Signer.wallet",
+          moves: [
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["Wallet", "send 1 USDC", "Hash", "0x9f…1a"],
+            ["Node", "0x9f…1a", "Receipt", "#105"],
+            ["decode", "status 0x1", "Receipt", "Success"],
+          ],
+        },
         names: ["Chain", "Submit", "Mined", "Receipt"],
         steps: [
           ["Wallet", "Check the connected chain before the prompt.", "Check chain"],
@@ -509,6 +712,15 @@ export const operations = {
     paths: [
       {
         label: "One call",
+        summary: "Preview one call without signing or broadcasting.",
+        demo: {
+          api: "Tx.simulate(call, { from: user })",
+          moves: [
+            ["pack", ["deposit 100", "Alice"], "Sender", "Alice"],
+            ["Node", "eth_call", "Reply", "0x00…5a"],
+            ["decode", "0x00…5a", "Shares", "90n"],
+          ],
+        },
         names: ["Encode", "Call", "Result"],
         steps: [
           ["Program", "Encode the call with the sender’s address.", "Encode calldata"],
@@ -522,6 +734,16 @@ export const operations = {
       },
       {
         label: "Several calls",
+        summary: "Simulate dependent calls together using temporary code.",
+        demo: {
+          api: "Tx.simulate(calls, { from: user })",
+          moves: [
+            ["Node", "getCode(user)", "Code", "0x"],
+            ["pack", ["approve", "deposit"], "Calls", "2"],
+            ["Node", "eth_call", "Result", "0x01…5a"],
+            ["decode", "0x01…5a", "Result", "[true,90n]"],
+          ],
+        },
         names: ["Code", "Override", "Call", "Results"],
         steps: [
           [
@@ -548,6 +770,15 @@ export const operations = {
       },
       {
         label: "Sender has code",
+        summary: "Use the node’s simulator to preserve the sender’s existing code.",
+        demo: {
+          api: "Tx.simulate → eth_simulateV1",
+          moves: [
+            ["Node", "getCode(user)", "Code", "0x60…80"],
+            ["Node", "simulate × 2", "Calls", "2"],
+            ["decode", "0x01…5a", "Result", "[true,90n]"],
+          ],
+        },
         names: ["Code", "Simulate", "Decode"],
         steps: [
           [
@@ -574,6 +805,15 @@ export const operations = {
     paths: [
       {
         label: "One call",
+        summary: "Submit a single wallet call and keep its hash for later.",
+        demo: {
+          api: "Tx.submit → transfer(to, 1_000_000n)",
+          moves: [
+            ["pack", ["Bob", "1000000n"], "Data", "0xa905…4240"],
+            ["Wallet", "0xa905…4240", "Hash", "0x9f…1a"],
+            ["store", "0x9f…1a", "Status", "Pending"],
+          ],
+        },
         names: ["Encode", "Submit", "Hash"],
         steps: [
           ["Program", "Encode the call in the planned step.", "Encode calldata"],
@@ -587,6 +827,15 @@ export const operations = {
       },
       {
         label: "Wallet batch",
+        summary: "Submit a group of wallet calls and keep the batch ID.",
+        demo: {
+          api: "Tx.submit(step)",
+          moves: [
+            ["pack", ["approve", "deposit"], "Calls", "2"],
+            ["Wallet", "sendCalls", "Batch", "0x7"],
+            ["store", "0x7", "Pending", "ID 0x7"],
+          ],
+        },
         names: ["Encode", "Submit", "Handle"],
         steps: [
           ["Program", "Encode the calls of a single multi-call step.", "Encode batch"],
@@ -601,6 +850,15 @@ export const operations = {
     paths: [
       {
         label: "Already included",
+        summary: "Finish on the first successful receipt check.",
+        demo: {
+          api: "Tx.wait(pending)",
+          moves: [
+            ["Node", "0x9f…1a", "Receipt", "#105"],
+            ["test", ["depth 1", "need 1"], "Depth", "1"],
+            ["store", "#105", "Watch", "Off"],
+          ],
+        },
         names: ["Mined", "Depth", "Return"],
         steps: [
           [
@@ -618,6 +876,16 @@ export const operations = {
       },
       {
         label: "Pending hash",
+        summary: "Watch new blocks while the transaction is pending and check confirmation depth.",
+        demo: {
+          api: "Tx.wait(pending, { confirmations: 6 })",
+          moves: [
+            ["Node", "0x9f…1a", "Receipt", "null"],
+            ["chain", ["103", "104", "105"], "Head", "105"],
+            ["Node", "0x9f…1a", "Receipt", "#105"],
+            ["chain", ["105", "…", "110"], "Depth", "6"],
+          ],
+        },
         names: ["Pending", "Watch", "Mined", "Depth"],
         steps: [
           ["Node", "Return no receipt for the hash yet.", "No receipt"],
@@ -636,6 +904,16 @@ export const operations = {
       },
       {
         label: "Batch handle",
+        summary: "Resolve the wallet’s batch ID to receipts and wait for the required depth.",
+        demo: {
+          api: "Tx.wait(handle)",
+          moves: [
+            ["Wallet", "status 0x7", "Batch", "Pending"],
+            ["chain", ["103", "104", "105"], "Head", "105"],
+            ["Wallet", "status 0x7", "Batch", "Mined #105"],
+            ["test", ["depth 1", "need 1"], "Receipt", "Success"],
+          ],
+        },
         names: ["Poll", "Watch", "Receipts", "Depth"],
         steps: [
           ["Wallet", "Look up the batch ID with `wallet_getCallsStatus`.", "wallet_getCallsStatus"],

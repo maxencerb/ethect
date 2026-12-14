@@ -114,6 +114,8 @@ function allReads(scene: HTMLElement) {
   };
 }
 
+const balances = ["42", "7", "19", "3"];
+
 function batching(scene: HTMLElement) {
   const reader = scene.querySelector<HTMLElement>(".reader")!;
   const cells = [...reader.querySelectorAll<HTMLElement>(".cell")];
@@ -138,6 +140,8 @@ function batching(scene: HTMLElement) {
     let memory = "Reader";
     let burst = -1;
     let used = 0;
+    let firstResult = [10.35, 8.3, 10.8][index] ?? Infinity;
+    const stagger = 0.21;
 
     function route(
       tier: number,
@@ -164,59 +168,69 @@ function batching(scene: HTMLElement) {
     }
 
     function direct(start: number) {
-      states[2] = time < start + 2.45 ? "active" : "ok";
+      // Let the last request reach the node before replies use the same path.
+      const duration = 0.72;
+      const reply = start + (count - 1) * stagger + duration + 0.08;
+      firstResult = reply + duration;
+      burst = firstResult + (count - 1) * stagger;
+      states[2] = time < burst ? "active" : "ok";
       for (let row = 0; row < count; row++) {
-        route(3, "ABCD"[row], start + row * 0.42, 1.23, false, colors[row]);
+        route(3, "ABCD"[row], start + row * stagger, duration, false, colors[row]);
+        route(3, balances[row], reply + row * stagger, duration, true, "var(--mint)");
       }
-      burst = start + 2.3;
     }
 
     switch (index) {
       case 0:
         message = [
-          "A + B + A · same block",
+          "balanceOf · A + B + A",
           "A + B · 2 unique reads",
           "aggregate3([A, B])",
-          "A ✓ · B reverts · A ✓",
+          "42n · revert · 42n",
         ][step];
         if (step >= 2) states[0] = time < 8.1 ? "active" : "ok";
         route(1, "AB", 6.05, 2.05);
-        route(1, "✓ ×", 9, 1.25, true, "var(--mint)");
+        route(1, "42 ×", 9, 1.25, true, "var(--mint)");
         burst = step === 3 ? 11 : 4.2;
         break;
       case 1:
-        message = ["Window closes · A only", "Bypass Multicall3", "eth_call → target"][step];
+        message = [
+          "balanceOf · A only",
+          "Bypass Multicall3",
+          time < 8 ? "eth_call → A" : "balanceOf → 42n",
+        ][step];
         if (step === 1) states[2] = "active";
         if (step === 2) {
-          states[2] = time < 8 ? "active" : "ok";
-          route(3, "A", 6, 2, false, colors[0]);
-          burst = 7.9;
+          states[2] = time < 8.3 ? "active" : "ok";
+          route(3, "A", 6, 1.12, false, colors[0]);
+          route(3, "42", 7.16, 1.14, true, "var(--mint)");
+          burst = 8.3;
         }
         break;
       case 2:
         message = [
-          "Block N · no code",
-          "Skip tier 1 at or below N",
+          "Block 105 · no code",
+          "Skip tier 1 through #105",
           "aggregate3 + runtime code",
           "Remember override support",
         ][step];
-        memory = time < 3.4 ? "Block N" : "Skip 1 ≤ N";
+        memory = time < 3.4 ? "Block 105" : "Skip ≤ 105";
         states[0] = time < 1.35 ? "active" : "miss";
         if (step >= 2) states[1] = time < 8.15 ? "active" : "ok";
         route(1, "AB", 0, 1.35);
         route(1, "0x", 1.35, 1.5, true, "var(--rose)");
         route(2, "+code", 6, 2.15);
-        route(2, "✓ ✓", 9, 1.8, true, "var(--mint)");
+        route(2, "42 · 7", 9, 1.8, true, "var(--mint)");
         burst = 10.6;
         break;
       case 3:
         message = [
           "No deployment · supply code",
           "Override ignored · 0x",
-          "eth_blockNumber → N",
-          "3 eth_call requests at N",
+          "eth_blockNumber → 105",
+          "3 eth_call at #105",
         ][step];
-        memory = time < 7.55 ? "latest" : "Block N";
+        memory = time < 7.55 ? "latest" : "Block 105";
         states[1] = time < 3 ? "active" : "miss";
         route(2, "+code", 0.12, 2.5);
         route(2, "0x", 3, 2.1, true, "var(--rose)");
@@ -250,8 +264,8 @@ function batching(scene: HTMLElement) {
     cells.forEach((cell, row) => {
       cell.hidden = row >= count;
       const id = index === 0 && row === 2 ? 0 : row;
-      const result = (index === 0 && time >= 10.35) || (index === 2 && time >= 10.8);
-      text(cell, result ? (index === 0 && row === 1 ? "×" : "✓") : "ABCD"[id]);
+      const result = time >= firstResult + (index >= 3 ? row * stagger : 0);
+      text(cell, result ? (index === 0 && row === 1 ? "×" : balances[id]) : "ABCD"[id]);
       cell.style.background = result
         ? cell.textContent === "×"
           ? "var(--rose)"
@@ -297,6 +311,7 @@ export function batchScene(host: HTMLElement) {
     const bounce = arch(progress(time % 3, 0, 0.75));
     move(peak, left, 14 - 1.8 * bounce, 1 + 0.06 * bounce, 8 * bounce);
     peak.style.setProperty("--happy", happy ? "1" : "0");
+    peak.style.setProperty("--blink", Math.sin(time * 4) > 0.98 ? "1" : "0");
     peak.style.setProperty("--oh", miss || bounce > 0.5 ? "1" : "0");
     const pulse = progress(time, burst, 0.6);
     sparks.toggleAttribute("data-hidden", pulse === 0 || pulse === 1);

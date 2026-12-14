@@ -1,106 +1,31 @@
 ---
+import ExampleScene from '../landing/ExampleScene.astro';
 import ExampleArt from '../landing/ExampleArt.astro';
 import BatchScene from './BatchScene.astro';
-import ContractScene from './ContractScene.astro';
+import DemoScene from './DemoScene.astro';
+import ExchangeScene from './ExchangeScene.astro';
 import GuideScene from './GuideScene.astro';
-import type { Actor, Trace } from './trace.ts';
+import type { Trace } from './trace.ts';
 
 type Props = Pick<Trace, 'paths' | 'family'>;
-const { paths, family = 'actors' } = Astro.props;
+const { paths, family = 'demo' } = Astro.props;
 const slug = Astro.locals.starlightRoute.entry.id;
-const contract = family === 'contract';
-const actors = new Set(paths.flatMap(path => path.steps.map(([actor]) => actor)));
-const order: Actor[] = ['Program', 'Signer', 'Wallet', 'Provider', 'Transport', 'Service', 'Node', 'Chain'];
-const first = paths[0].steps;
-const visible = order.filter(actor => first.some(([name]) => name === actor));
-const frames = paths.map(path => path.steps.map(([actor,,operation]) => [actor, operation]));
-const local = paths.map(path => path.steps.every(([actor]) => actor === path.steps[0][0]));
-const start = contract ? 14 : local[0] ? 15 : (visible.indexOf(first[0][0]) + 0.5) * 100 / visible.length;
+const exchanges = paths.map(path => path.exchange);
+const operations = family === 'demo' ? undefined : paths.map(path => path.steps.map(([, , op]) => op));
 ---
 
-<div class="stage" aria-hidden="true" data-pagefind-ignore data-trace-stage={JSON.stringify(frames)} data-count={visible.length} data-family={family}>
+<div class="stage" aria-hidden="true" data-pagefind-ignore data-trace-stage data-operations={JSON.stringify(operations)} data-family={family}>
   <ExampleArt />
   <svg class="vista" viewBox="0 0 680 288" preserveAspectRatio="none">
     <use href="#run-vista" />
   </svg>
-  <div class="operation">{first[0][2]}</div>
-  {family === 'guide' ? <GuideScene {slug} /> : family === 'batch' ? <BatchScene {slug} /> : <>
-  {contract && <ContractScene />}
-  {paths.map(({ steps }, index) => local[index] && (
-    <div data-local={index} hidden={index !== 0}>
-      {steps.map(([, , label], position) => <div data-selected={position === 0 ? '' : undefined}>{label}</div>)}
-    </div>
+  {family === 'demo' ? <DemoScene demos={paths.map(p => p.demo!)} /> : <div class="operation">{operations![0][0]}</div>}
+  {paths.map(({ example }, i) => example && (
+    <div data-example={i} hidden={i !== 0}><ExampleScene story={example} /></div>
   ))}
-  <div class="stations">
-    {order.filter(actor => actors.has(actor)).map(actor => (
-      <div data-station={actor} hidden={!visible.includes(actor)} data-active={actor === first[0][0] ? '' : undefined}>
-        <svg class="device" viewBox="0 0 40 36" shape-rendering="crispEdges" fill="var(--case)">
-          {actor === 'Program' && <>
-            <path fill="var(--edge)" d="M2 0h36v2h2v26h-2v2H26v2h6v4H8v-4h6v-2H2v-2H0V2h2Z" />
-            <path d="M2 2h36v24H2Zm14 28h8v2h-8Z" />
-            <path fill="#fffdf9" d="M2 2h36v2H4v20H2Z" />
-            <path fill="var(--edge)" d="M5 5h30v18H5Z" />
-            <path fill="#84e7ca" d="M9 9h3v2h2v2h2v2h-2v2h-2v2H9v-2h2v-2h2v-2h-2v-2H9Zm10 8h10v2H19Z" />
-          </>}
-          {actor === 'Node' && <>
-            <path fill="var(--edge)" d="M1 0h38v34h-3v2h-6v-2H10v2H4v-2H1Z" />
-            {[2, 12, 22].map(top => <g transform={`translate(3 ${top})`}>
-              <path d="M0 0h34v8H0Z" />
-              <path fill="#fffdf9" d="M0 0h34v1H0ZM2 2h4v4H2Z" />
-              <path fill="var(--edge)" d="M15 3h3v2h-3Zm5 0h3v2h-3Zm5 0h6v2h-6Z" />
-            </g>)}
-          </>}
-          {actor === 'Signer' && <>
-            <path fill="var(--edge)" d="M20 0h14v3h4v4h2v11h-4v3h-4v2h-9v-2h-3v5h-5v5h-5v5H0V26h3v-3h3v-3h3v-3h3v-3h3V6h2V3h3Z" />
-            <path d="M22 2h10v3h4v4h2v7h-4v3h-4v2h-5v-2h-7v5h-5v5H8v5H2v-6L17 13V8h2V5h3Z" />
-            <path fill="var(--edge)" d="M26 6h6v6h-6Z" />
-            <path fill="#fffdf9" d="M22 2h10v2H22Z" />
-          </>}
-          {actor === 'Wallet' && <>
-            <path fill="var(--edge)" d="M4 3h8V0h19v4h5v9h4v16h-4v7H2v-2H0V6h4Z" />
-            <path fill="#84e7ca" d="M15 2h14v5H15Z" />
-            <path d="M4 9h30v5H21v14h13v5H3V8h1Z" />
-            <path fill="#fffdf9" d="M4 9h30v2H4Zm19 7h15v10H23Z" />
-            <path fill="var(--edge)" d="M26 19h4v4h-4Z" />
-          </>}
-          {actor === 'Transport' && <>
-            <path fill="var(--edge)" d="M0 8h25V1h4l11 11v3L29 26h-4v-6H0Zm0 17 10-10 5 4v3h24v10H15v4h-5Z" />
-            <path d="M2 10h25V5l10 9-10 8v-4H2Zm35 14v6H13v4l-10-8 7-6h3v4Z" />
-          </>}
-          {actor === 'Provider' && <>
-            <path fill="var(--edge)" d="M10 0h6v9h8V0h6v9h6v8h-4v6h-4v4h-5v9h-6v-9h-5v-4H8v-6H4V9h6Z" />
-            <path d="M6 11h28v4h-4v6h-4v4H14v-4h-4v-6H6Z" />
-            <path fill="#fffdf9" d="M10 12h18v2H10Z" />
-          </>}
-          {actor === 'Service' && <>
-            <path fill="var(--edge)" d="M0 2h40v33H0Z" />
-            <path d="M2 4h36v6H2Zm0 8h36v21H2Z" />
-            <path fill="#fffdf9" d="M4 6h3v2H4Zm6 0h3v2h-3ZM4 14h32v17H4Z" />
-            <path fill="var(--edge)" d="M7 17h17v3H7Zm0 7h24v3H7Z" />
-          </>}
-          {actor === 'Chain' && [0, 1, 2].map(index => (
-            <g transform={`translate(${index * 10} ${20 - index * 10})`}>
-              <path fill="var(--edge)" d="M2 0h16v16H2Z" />
-              <path d="M4 2h12v12H4Z" />
-              <path fill="#fffdf9" d="M4 2h12v3H4Z" />
-            </g>
-          ))}
-        </svg>
-        <span>{actor}</span>
-      </div>
-    ))}
-  </div>
-  <div class="traveller" style={`left:${start}%`}>
-    <svg viewBox="-12 -12 24 24"><use href="#run-peak" /></svg>
-  </div>
-  <div class="parcel">
-    <svg viewBox="0 0 32 24" stroke="var(--edge)" stroke-linejoin="round" stroke-width="2">
-      <rect x="1" y="2" width="30" height="20" rx="3" fill="var(--gold)" />
-      <path d="M2 3l14 11L30 3Z" fill="#fff5b6" />
-    </svg>
-  </div>
-  <div class="flash"><svg viewBox="-90 -90 180 180" stroke="var(--edge)"><use href="#run-sparks" /></svg></div>
-  </>}
+  {exchanges.some(Boolean) && <ExchangeScene stories={exchanges} />}
+  {family === 'guide' && <GuideScene {slug} />}
+  {family === 'batch' && <BatchScene {slug} />}
 </div>
 
 <style>
@@ -136,16 +61,13 @@ const start = contract ? 14 : local[0] ? 15 : (visible.indexOf(first[0][0]) + 0.
     --star: white;
     --cloud: white;
   }
-  .vista, .stations, .operation, .traveller { position: absolute; }
-  .vista { inset: 0; width: 100%; height: 100%; z-index: -1; }
-  .operation, span {
+  .vista { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -3; }
+  .operation {
+    position: absolute;
     border: 2px solid var(--edge);
     border-radius: 6px;
-    padding: .25em .6em;
     box-shadow: 0 2px 0 var(--edge);
-    background: #fffdf9;
-  }
-  .operation {
+    padding-block: .25em;
     background: var(--edge);
     color: var(--white);
     padding-inline: 1em;
@@ -155,62 +77,7 @@ const start = contract ? 14 : local[0] ? 15 : (visible.indexOf(first[0][0]) + 0.
     white-space: nowrap;
     max-width: 98%;
   }
-  .stations { inset: 51% 0 auto; height: 28%; display: flex; }
-  [data-count='1'] .stations { width: 30%; }
-  [data-family='contract'] .stations { justify-content: space-between; }
-  [data-family='contract'] [data-station] { flex: 0 0 28%; }
-  [data-family='actors'] [data-station]:not([hidden]):has(~ [data-station]:not([hidden]))::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 100%;
-    z-index: -1;
-    border-top: 2px dashed #9381ce;
-  }
-  [data-station] { --case: #beaaff; flex: 1; min-width: 0; position: relative; text-align: center; }
-  [data-station='Node'], [data-station='Chain'] { --case: #84e7ca; }
-  [data-station='Signer'], [data-station='Wallet'] { --case: #ffcd73; }
-  [data-station='Service'], [data-station='Provider'] { --case: #ffa9bc; }
-  [data-station='Transport'] { --case: #94d8ff; }
-  .device { display: block; margin-inline: auto; height: 100%; width: 85%; }
-  span { display: inline-block; margin-top: .3em; font-size: .9em; }
-  [data-active] span { background: var(--case); }
-  [data-active] .device { filter: drop-shadow(0 0 .45em var(--case)); }
-  [data-local]:not([hidden]) {
-    display: grid;
-    align-content: center;
-    gap: .55em;
-    position: absolute;
-    inset: 21% 5% 4% 33%;
-  }
-  [data-local] div {
-    position: relative;
-    background: var(--white);
-    border: 2px solid var(--edge);
-    box-shadow: 0 2px var(--edge);
-    padding: .3em .65em;
-    font-size: .92em;
-    border-radius: .45em;
-    white-space: nowrap;
-  }
-  [data-local] [data-selected] { background: var(--mint); }
-  [data-local] [data-selected]::before {
-    content: '';
-    position: absolute;
-    right: 103%;
-    top: 50%;
-    border: .5em solid transparent;
-    border-left-color: var(--edge);
-    transform: translateY(-50%);
-  }
-  .traveller { bottom: 49%; height: 21%; aspect-ratio: 1; transform: translateX(-50%); }
-  .traveller svg { display: block; transform-origin: center bottom; overflow: visible; }
-  .parcel, .flash { position: absolute; width: 3.5em; transform: scale(0); }
-  .flash { width: 9.5em; top: 48%; }
-  @container (max-width: 22rem) {
-    span { padding-inline: .25em; font-size: .65rem; }
-    [data-count='4'] span { font-size: .59rem; }
-  }
+  [data-example] { position: absolute; inset: 0; z-index: 1; }
+  .stage:has([data-exchange]), [data-family="demo"] { height: max(47cqw, 14rem); }
   @media print { .stage { display: none; } }
 </style>

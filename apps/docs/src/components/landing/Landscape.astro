@@ -9,7 +9,7 @@ const stars = Array.from({ length: 85 }, (_, index) => {
   const left = Math.floor(random() * width);
   const top = Math.floor(random() * height * 0.86);
   return index % 9 === 0 ? `M${left - 1} ${top}h3v1h-3ZM${left} ${top - 1}h1v3h-1Z` : pixel(left, top);
-}).join('');
+});
 
 function ridge(levels: number[], base: number) {
   let path = `M0 ${base}V${levels[0]}`;
@@ -50,18 +50,29 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
 ---
 
 <div class="landscape" aria-hidden="true">
-  <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" shape-rendering="crispEdges" focusable="false">
+  <svg class="sky" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" shape-rendering="crispEdges" focusable="false">
     <defs>
       <path id="peak-cloud" d={cloud} />
       <path id="peak-pine" d="M0 0h1v2h1v2h-1v1h2v2h-1v1h1v2h1v2H3v1H2v1h2v1h1v2H3v1H1v2H0v-2h-2v-1h-2v-2h1v-1h2v-1h-1v-1h-1v-2h1V8h1V7h-1V5h2V4h-1V2h1Z" />
     </defs>
-    <path d={stars} class="stars" />
-    <g class="clouds">
-      <use href="#peak-cloud" transform="translate(177 40) scale(1.3)" />
-      <use href="#peak-cloud" transform="translate(373 53) scale(1.8)" />
-      <use href="#peak-cloud" transform="translate(143 134) scale(.9)" />
-      <use href="#peak-cloud" transform="translate(246 18) scale(.7)" />
+    {Array.from({ length: 4 }, (_, i) => (
+      <path d={stars.filter((_, n) => n % 4 === i).join('')} class="stars"
+        style={`animation-delay:-${i * 1.77}s; animation-duration:${4.8 + i * .65}s`} />
+    ))}
+    <g class="meteor">
+      <path d="M0 0h2v2H0Z" fill="#ffda80" />
+      {[1, 2, 3, 4, 5, 6].map(i => (
+        <path d={pixel(i * 2, -i)} fill="var(--glint)" opacity={1 - i * .13} />
+      ))}
     </g>
+    <g class="clouds">
+      <g><use href="#peak-cloud" transform="translate(177 40) scale(1.3)" /></g>
+      <g><use href="#peak-cloud" transform="translate(373 53) scale(1.8)" /></g>
+      <g><use href="#peak-cloud" transform="translate(143 134) scale(.9)" /></g>
+      <g><use href="#peak-cloud" transform="translate(246 18) scale(.7)" /></g>
+    </g>
+  </svg>
+  <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" shape-rendering="crispEdges" focusable="false">
     {layers.map(({ path, pines, lights, stones }, index) => (
       <g fill={`var(--ridge-${index})`}>
         <path d={path} />
@@ -69,8 +80,12 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
           <use href="#peak-pine" transform={`translate(${left} ${top - size}) scale(${size / 20})`} />
         ))}
         {stones && <path d={stones} fill={`var(--ridge-${index - 1})`} />}
-        {lights && <path d={lights} fill="#ffda78" />}
+        {lights && <path class="lights" d={lights} fill="#ffda78" />}
       </g>
+    ))}
+    {[[198, 208], [224, 194], [263, 205], [305, 186], [334, 205], [356, 194], [372, 179], [394, 170], [405, 159]].map(([x, y], i) => (
+      <rect x={x} y={y} width="1" height="1" class="firefly"
+        style={`animation-delay:-${i * 2.67}s; animation-duration:${5 + i % 4}s`} />
     ))}
   </svg>
 </div>
@@ -86,6 +101,7 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
     --ridge-6: #5041ae;
     --clouds: #fff;
     --stars: #fff;
+    --glint: #9075ee;
     position: absolute;
     z-index: -1;
     inset: 0;
@@ -102,7 +118,8 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
     --ridge-5: #201c4d;
     --ridge-6: #141331;
     --clouds: #50488c;
-    --stars: #ffffff70;
+    --stars: #ffffff99;
+    --glint: #fff5d5;
   }
 
   svg {
@@ -131,10 +148,53 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
     fill: var(--stars);
   }
 
+  .meteor, .firefly { opacity: 0; }
+  .firefly { fill: #ffdf97; }
+  @media (prefers-reduced-motion: no-preference) {
+    .stars, .lights { animation: twinkle 6s ease-in-out infinite; }
+    .lights { animation-delay: -2s; }
+    .clouds g { animation: drift 22s ease-in-out infinite alternate; }
+    .clouds g:nth-child(2) { animation-duration: 36s; animation-delay: -17s; }
+    .clouds g:nth-child(3) { animation-duration: 27s; animation-delay: -13s; }
+    .clouds g:nth-child(4) { animation-duration: 32s; animation-delay: -26s; }
+    .meteor { animation: streak 17s linear infinite 2s; }
+    .firefly { animation: glow 6s ease-in-out infinite; }
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: .38; }
+    38% { opacity: .95; }
+    65% { opacity: .52; }
+    78% { opacity: 1; }
+  }
+  @keyframes drift {
+    from { transform: translateX(-8px); }
+    to { transform: translateX(13px); }
+  }
+  @keyframes streak {
+    0% { opacity: 0; transform: translate(366px, 6px); }
+    1.25%, 4% { opacity: .95; }
+    6%, 100% { opacity: 0; transform: translate(286px, 46px); }
+  }
+  @keyframes glow {
+    0%, 75%, 100% { opacity: 0; }
+    15%, 50% { opacity: 1; }
+    30% { opacity: .55; transform: translate(2px, -4px); }
+    75%, 100% { transform: translate(-2px, -8px); }
+  }
   @media (max-width: 900px) {
     svg {
       width: max(100%, 840px);
       height: 55%;
+    }
+
+    /* With the code below the headline, keep a patch of sky above the fold. */
+    .sky {
+      z-index: 1;
+      top: 0;
+      width: max(100%, 560px);
+      height: 20rem;
+      background: var(--peak-sky);
+      mask-image: radial-gradient(ellipse 32% 95% at 100% 0, black 10%, transparent);
     }
 
     .landscape::after {

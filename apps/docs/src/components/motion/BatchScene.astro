@@ -4,7 +4,7 @@ const all = Astro.props.slug === 'reference/call/all';
 const reads = [
   ['symbol()', '0x95d89b41', '"USDC"'],
   ['decimals()', '0x313ce567', '6'],
-  ['balanceOf', '0x70a08231', 'bigint'],
+  ['balanceOf', '0x70a08231', '42191050n'],
 ];
 const colors = ['#84e7ca', '#b5a2ff', '#ffa9bc', '#ffd76e'];
 const tiers = ['Multicall3', 'Override', 'Direct'];
@@ -70,7 +70,7 @@ const tiers = ['Multicall3', 'Override', 'Direct'];
   </>}
   <svg class="mascot" viewBox="-12 -12 24 24"><use href="#run-peak" /></svg>
   <svg class="sparks" viewBox="-84 -84 168 168" stroke="var(--edge)" data-hidden><use href="#run-sparks" /></svg>
-  <div class="tag caption">{all ? '3 reads · 0 RPC' : 'A + B + A · same block'}</div>
+  <div class="tag caption">{all ? '3 reads · 0 RPC' : 'balanceOf · A + B + A'}</div>
 </div>
 
 <style>
@@ -139,6 +139,7 @@ const tiers = ['Multicall3', 'Override', 'Direct'];
   .mascot { width: max(7.5%, 2.8em); top: 14%; left: 47%; }
   .sparks { width: 23%; }
   @container player (max-width: 22rem) {
+    .cell { font-size: .82em; }
     .gate { gap: .25em; font-size: .94em; }
     .read, .packet { font-size: .94em; }
   }
