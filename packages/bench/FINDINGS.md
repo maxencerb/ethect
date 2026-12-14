@@ -38,17 +38,30 @@ Since then, two API changes landed. #70: a program that only signs builds its si
 
 Then #76 and #77: a type of `Abi` is a codec, not a Schema, and every error is a `Data` class, so a program that only encodes, decodes or signs ships no Schema. `abi` 100.8 → 43.4 kB (viem 33.8), `sign` 145.5 → 92.6 kB (viem 73.0); every network program 3.8 to 10.8 kB less: `erc20-read` 205.5 → 195.7 kB, `send-tx` 279.0 → 271.2, `ens` 262.7 → 251.9 (rolldown, `main` at `6f01957` against the head of #77). No ethect program grew. Speed: `Ev.decode`, `Err.decode` and the small `Abi` and `Fn` encodes and decodes 7 to 12% faster; `Position` and the nested `Order` within 5%, `Position[100]` decode 4% slower in two runs (load 2.5–2.9). `import "@ethect/core"` 110.3 → 112.2 ms, 478 → 488 modules (load 4.6–5.1).
 
+Then the decoder of a node's answers, in four steps. Measured 2026-12-14 on the decoder alone, `main`'s and each step's in one process, interleaved, best of 9 passes, one process for each way of checking (load 3 to 6, Effect 4.1.7; `main` at `7a3451d`).
+
+| answer                         |  `main` | checks as plain tests | and hex by its shape | and short quantities in one pass | and fewer steps | in full, `"strict"` |    viem |
+| ------------------------------ | ------: | --------------------: | -------------------: | -------------------------------: | --------------: | ------------------: | ------: |
+| 5,000 logs                     |  5.4 ms |                4.9 ms |               3.4 ms |                           2.6 ms |          2.1 ms |              4.0 ms | 0.40 ms |
+| 295 receipts, 618 logs         | 1.34 ms |               1.21 ms |              0.86 ms |                          0.71 ms |         0.63 ms |              1.1 ms | 0.09 ms |
+| a block, 295 full transactions | 0.91 ms |               0.80 ms |              0.56 ms |                          0.47 ms |         0.43 ms |             0.73 ms | 0.25 ms |
+| one transaction of that block  |  2.3 µs |                1.9 µs |               1.6 µs |                          1.55 µs |          1.4 µs |              1.8 µs | 0.80 µs |
+
+The decoder stays closures read off the Schema, the one definition, and runs the same in a browser. The checks of the primitives say the test they run, the hex of an answer is checked by its shape and in full inside `Hex.withCheck("strict")` (B9), a short quantity is read in one pass, and a leaf, a value or `null` and a list take fewer steps. `rpc-decode` has both rows, `ethect` and `ethect (strict)`.
+
+What is left over viem is what code that serves every schema costs. A struct reads and writes each field under a name held in a variable, 12 ns a field measured apart, against 1 where the names are written, and reaches each leaf through calls of 2 to 3 ns each. A decoder written as code for each schema, built with `new Function` on the first answer, was measured on the same answers, by shape: 0.75 ms, 0.22 ms, 0.15 ms and 0.45 µs. **Declined** (B10). The same code written by hand is B2.
+
 Now ahead of viem as well: 1,000 mixed event logs (1.3x faster), `Position[1000]` decode (2.5x), RLP (1.15–1.4x), `hashTypedData` (1.6x), `Hex.concat` (1.4x). A cold checksum went from 1.7x to 2.7x faster.
 
 ### Gaps that remain, largest first
 
-1. **Receipts and logs**: 15x and 14x viem; one receipt 17x, one EIP-7702 tx 19x. Every field is validated, and viem validates none. The hand-written decoder (0.65 / 2.84 ms) was declined. Next step left open by #68: plain leaves for the five primitives (15–40% measured).
+1. **Receipts and logs**: 15x and 14x viem; one receipt 17x, one EIP-7702 tx 19x. Every field is validated, and viem validates none. The hand-written decoder (0.65 / 2.84 ms) was declined. Next step left open by #68: plain leaves for the five primitives (15–40% measured). **Since the four steps above**: 6.8x and 5.1x by shape, 12x and 10x in full.
 2. **`Eth.call` and per-call overhead**: `Eth.call` 12x, getBalance over a provider 6.4x. A bare sync service is 1.47 µs, of which the span is 0.84 µs: the floor (C).
 3. **Definitions, one-time**: `Contract.make` 6.7x, `Abi.parse` 5.5x, `Fn.parse` 4.0x. Selectors and topics stay hashed at definition (#65 says why).
 4. **`Tx.wait` of a mined transaction**: 6.1x (20.8 µs against 3.4 µs).
 5. **One read through the default reader**: 5.0x viem (5.64 µs, 23.4 µs before #73), 1.21x a read with `Call.batching(false)` (4.65 µs, 4.2x viem). The window of 0 collects the reads issued together in a microtask: the turn of the scheduler it waited before (`setImmediate` in Node) was 15 µs of the 19 over the unbatched read, `RequestResolver` 1.9 µs, and the group of one 1.2 µs. What is left over the unbatched read is the collector (0.65 µs) and the group of one (0.55 µs); the rest is gap 2.
 6. **HTTP**: 3.5x. Effect's HttpClient costs 6.8 µs over `fetch`, 4.9 µs without its tracer; the span and `traceparent` stay (B3).
-7. **Blocks**: 3.3x (0.84 against 0.25 ms).
+7. **Blocks**: 3.3x (0.84 against 0.25 ms). **Since the four steps above**: 1.7x by shape (0.43 ms), 2.9x in full.
 8. **Reverts**: `Err.decode` of `Error(string)` 2.2x; a custom error is faster than viem's and 1.6x ox's. Most of it is the stack the error class captures, a `Data.TaggedError` since #76 (B8).
 9. **`Quantity`**: 2.5x both ways. **Encoding `Position[1000]`**: 2.35x, still through Schema (bytes alone are 1.11x).
 10. **Sending and signing**: `Tx.submit` 2.0x, signing 1.6x. `@noble/curves` 2.4 signs 1.5x slower than viem's 1.9 (C); the service adds 17 µs.
@@ -124,13 +137,15 @@ Each was measured as a variant unless marked "est.".
 ## Decisions, class B (behaviour or API)
 
 1. **The reader's default 5 ms window** (`call/batching/reader.ts:32`). Every single read waits 5 ms (6.34 ms against 1.16 µs). A window of 0 still merged 100 reads issued together into one `eth_call`. Latency, not CPU, and the most visible number here. **Done in #64**: one read takes 23.4 µs, and 5.64 µs since #73, which collects in a microtask.
-2. **A hand-written validating decoder** for blocks, transactions, receipts and logs that falls back to Schema on the first refusal, so errors stay the Schema's: block 0.455 ms (1.8x viem), logs 3.3x faster than today. It is a second definition of each shape, kept equal to the Schema by a test. The API does not change; maintenance does. **Declined**: one definition is kept. #68 decodes off the Schema instead, 1.3–1.7x faster; the hand-written decoder is still about 2x faster than that.
+2. **A hand-written validating decoder** for blocks, transactions, receipts and logs that falls back to Schema on the first refusal, so errors stay the Schema's: block 0.455 ms (1.8x viem), logs 3.3x faster than today. It is a second definition of each shape, kept equal to the Schema by a test. The API does not change; maintenance does. **Declined**: one definition is kept. #68 decodes off the Schema instead, 1.3–1.7x faster; the hand-written decoder is still about 2x faster than that. Since the four steps above, about 3x faster than the decoder read off the Schema, by shape: it is what the generated one of B10 measured.
 3. **HttpClient span and `traceparent` header** on every request (`http.ts`, already off for a `Redacted` URL): −2.5 µs, but changes tracing. **Kept**: tracing stays.
 4. **A `Fn` definition carries the whole read path** (`contract/internal/define.ts:7,23-31` → `view.ts:30` → batching reader): ABI-only programs ship 51 kB they do not use. Today `Abi.encode`/`Abi.decode` avoids it. **Taken**, not on `main` yet.
 5. **One signer service holds signing and sending** (`signer/local/local.ts:192-286`): a program that only signs ships nonces, gas, fees and submission (−18.6 kB); a sign-only service with sending built on it would split them. **Taken**, not on `main` yet.
 6. **Multicall3 bytecode in every read** (`call/batching/multicall3.ts:19,75-77`), for chains without the contract: −6.5 kB. **Kept**: the gain is too small.
 7. **Paths for `Eth`, the other rpc namespaces and the standards**, so esbuild users can import them by path (additive exports). **Done in #66**: every module has a path.
 8. Revert and custom errors capture a stack, as `Schema.TaggedError` and, since #76, as `Data.TaggedError`: decoding a custom error 2.02 µs against 0.71 µs without it. Cold path.
+9. **The hex of an answer checked by its shape**: a hash is 66 characters that start with `0x`, and its digits are not read. A node can then answer a hash, an address or bytes with a character that is no digit, and a program reads it as it came. **Taken**: `"shape"` is the default of `Hex.Check`, `Hex.withCheck("strict")` reads every digit for a call or a program, quantities are always read in full, and so is what a program passes in.
+10. **A decoder generated from the Schema at run time**: one function per struct, written as text from the schema and built with `new Function` on the first answer, with the closures where code may not be built from text. One definition, and the speed of the hand-written decoder: 5,000 logs in 0.75 ms, a block in 0.15 ms, faster than viem. Only field names and string literals of a schema reach the text, each through `JSON.stringify`, and no value a node sends. **Declined**: no code is generated. A content security policy has to allow it, scanners flag it, it is a second path to keep equal to the first, and the gain is not worth the practice.
 
 ## Floors, class C
 

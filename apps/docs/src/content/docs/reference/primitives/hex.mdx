@@ -33,6 +33,8 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`fromUtf8`](#fromutf8) | function | Encodes a string as UTF-8, in hex. |
 | [`size`](#size) | function | The number of bytes a hex string represents. |
 | [`concat`](#concat) | function | Joins hex strings into one. |
+| [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
+| [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
 | [`InvalidHexError`](#invalidhexerror) | error | What `toBytes` fails with. |
 
 ## Hex
@@ -230,6 +232,75 @@ const data = Hex.concat("0xa9059cbb", `0x${"00".repeat(32)}`);
 - **Parameters:** any number of `Hex.Hex` values.
 - **Returns:** `Hex.Hex`. No value gives `"0x"`. The letters keep the case they came in.
 
+## Check
+
+How the hex of what a node answers is checked. It is a value a program can provide, `"shape"`
+or `"strict"`, and it is `"shape"` when nothing provides one.
+
+| In an answer | `"shape"`, the default | `"strict"` |
+| --- | --- | --- |
+| a hash | a string of 66 characters that starts with `0x` | the same, and its 64 characters are hex digits |
+| an address | a string of 42 characters that starts with `0x` | the same, and its 40 characters are hex digits |
+| other bytes: calldata, code, a signature | a string that starts with `0x` | the same, and every character is a hex digit |
+| a quantity | every digit is read | every digit is read |
+
+```ts {6,9}
+import { Effect, Layer } from "effect";
+import { Hex } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+// one call
+const logs = Eth.getLogs({ fromBlock: 19_000_000n, toBlock: 19_000_010n }).pipe(Hex.withCheck("strict"));
+
+// every call of a program: provide it where you provide the transport
+const Strict = Layer.succeed(Hex.Check, "strict");
+
+// one call by shape again, inside a strict program
+const fast = Eth.getBlockReceipts("latest").pipe(Hex.withCheck("shape"));
+```
+
+- **Type:** `Context.Reference<"shape" | "strict">`. The type `Hex.Check` is
+  `"shape" | "strict"`.
+- **Why shape is the default.** Reading every digit is close to half of what decoding a large
+  answer costs: 5,000 logs decode in 2.1 ms by shape and in 4.0 ms in full. A node you chose is
+  trusted to send hex where hex goes.
+- **What shape still refuses.** A value of another type, one with no `0x`, a hash or an address
+  of another length, a missing field, a quantity that is no number: each fails with a
+  `CodecError`, as before.
+- **What shape lets in.** A hash, an address or bytes with a character that is no hex digit.
+  The type does not say more: a `Hex.Hex` is `` `0x${string}` ``. Use `"strict"` for a node you
+  do not trust, and before you put such a value into HTML or a URL without escaping it.
+- **Only answers.** What your program passes in is always read in full: an address made with
+  [`Address.make`](/reference/primitives/address/#make), the params of a method, the arguments
+  of a call. So is ABI data: the result of a contract call is decoded digit by digit.
+- **Only the schemas of this module.** A schema you make with [`matching`](#matching) has no
+  shape of its own, and its pattern runs on every answer.
+
+## withCheck
+
+Checks the hex of every answer decoded inside an effect one way.
+
+```ts {5}
+import { Hex } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const receipt = (hash: Hex.Hex) =>
+  Eth.getTransactionReceipt(hash).pipe(Hex.withCheck("strict"));
+```
+
+- **Parameters:** `check` (`"shape" | "strict"`).
+- **Returns:** `<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`. What the effect
+  succeeds with, fails with and requires does not change.
+- **It applies to every answer inside**, however deep: the methods a function you call makes,
+  the requests of a [`Call.read`](/reference/call/read/), a transaction that is sent and
+  waited for.
+- **The nearest one counts.** Inside a strict program, a part given `"shape"` is checked by
+  shape.
+- **Reads that share a request.** Reads made together leave in one `eth_call`. Its answer is
+  checked in full as soon as one of them asks for `"strict"`.
+- **A subscription.** What it pushes follows the check of the effect that runs the stream.
+  To give one to the stream itself: `Stream.provideService(stream, Hex.Check, "strict")`.
+
 ## InvalidHexError
 
 The error `toBytes` and `toBytesResult` fail with.
@@ -251,6 +322,8 @@ Expected a 0x-prefixed hex string, got 0xzz
 - **Lowercase out.** `fromBytes` and `fromUtf8` return lowercase hex.
 - **Lowercase from a node.** The schemas decode to lowercase, so every hex value a method
   returns is lowercase.
+- **By shape from a node.** The digits of a hash, an address or bytes in an answer are not
+  read unless a program asks: see [`Check`](#check).
 - **Your case is kept.** A value you write is sent as you wrote it, and `concat` joins its
   arguments in the case each came in.
 - **Two kinds of failure.** `toBytes` fails with an `InvalidHexError`. A schema fails with a
