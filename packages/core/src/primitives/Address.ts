@@ -16,6 +16,7 @@
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Brand, Data, Effect, Result, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import * as Bounded from "../internal/bounded.ts";
+import * as Plain from "../internal/plain.ts";
 import type * as Hex from "./Hex.ts";
 
 /** A validated, lowercase, `0x`-prefixed 20-byte address. */
@@ -144,6 +145,8 @@ const AnyCase = Schema.String.check(isValid).pipe(
   Schema.refine((value): value is Hex.Hex => value.startsWith("0x")),
 );
 
+const isLowerAddress = (value: string): boolean => LOWER_ADDRESS_REGEXP.test(value);
+
 /** The type of {@link wireSchema}, under a name: the types built on it stay short. */
 export interface wireSchema extends Schema.decodeTo<
   Schema.brand<Schema.refine<Hex.Hex, Schema.String>, "Address">,
@@ -164,10 +167,13 @@ export const wireSchema: wireSchema = Schema.String.pipe(
   Schema.decodeTo(
     Schema.String.pipe(
       // one check, after the text is lowercased: what is written has to be lowercase already
-      Schema.refine((value): value is Hex.Hex => LOWER_ADDRESS_REGEXP.test(value), {
-        expected: "a 0x-prefixed 20-byte hex address",
-        arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
-      }),
+      Schema.refine(
+        (value): value is Hex.Hex => isLowerAddress(value),
+        Plain.tested(isLowerAddress, {
+          expected: "a 0x-prefixed 20-byte hex address",
+          arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
+        }),
+      ),
       Schema.brand("Address"),
     ),
     SchemaTransformation.transform<string, string>({

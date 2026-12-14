@@ -4,6 +4,7 @@
  */
 import { Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
+import * as Plain from "../internal/plain.ts";
 
 /**
  * A `0x`-prefixed hexadecimal string, of bytes or of a number. What this library
@@ -85,10 +86,13 @@ const lowercased = (is: (value: string) => boolean, digits: string, expected: st
   Schema.String.pipe(
     Schema.decodeTo(
       Schema.String.pipe(
-        Schema.refine((value): value is Hex => is(value), {
-          expected,
-          arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
-        }),
+        Schema.refine(
+          (value): value is Hex => is(value),
+          Plain.tested(is, {
+            expected,
+            arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
+          }),
+        ),
       ),
       SchemaTransformation.toLowerCase(),
     ),

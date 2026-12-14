@@ -3,8 +3,9 @@
  * Schema decodes, from closures that know the shape, with no issue built and
  * no Effect run. Where it cannot be sure, it answers {@link invalid}, and the
  * caller decodes with Schema, which says what is wrong. The schema stays the
- * one definition: every check is the schema's own filter, every
- * transformation its own getter.
+ * one definition: every check is the schema's own filter or the test that
+ * filter says it runs, every transformation its own getter or the reading
+ * that getter says it does (`plain.ts`).
  *
  * It reads the nodes the shapes of answers are made of: structs, arrays,
  * unions of any of their members, literals, strings, numbers, bigints,
@@ -17,6 +18,7 @@
  * with its members, a transformation with what it is given.
  */
 import { Exit, Option, SchemaAST } from "effect";
+import * as Plain from "./plain.ts";
 
 /** What a decoder answers for a value Schema would refuse, or might. */
 export const invalid: unique symbol = Symbol("invalid");
@@ -110,6 +112,15 @@ const transformation = (link: SchemaAST.Link["transformation"]): Step => {
     }
     case "TransformEffect": {
       const transform = getter.transform;
+      // the reading the getter says it does with no Effect, or its Effect, done already
+      const plain = Plain.readingOf(transform);
+      if (plain !== undefined) {
+        return (value) => {
+          if (value === missing) return missing;
+          const read = plain(value);
+          return read === undefined ? invalid : read;
+        };
+      }
       return (value) => (value === missing ? missing : run(transform(value, defaults)));
     }
     case "TransformOptionalEffect": {
@@ -151,6 +162,9 @@ const tester = (ast: SchemaAST.AST): ((value: unknown) => boolean) | undefined =
   if (checks === undefined) return undefined;
   const [first] = checks;
   if (checks.length === 1 && first._tag === "Filter") {
+    // the test the check says it runs, or its filter
+    const test = Plain.testOf(first);
+    if (test !== undefined) return test;
     const run = first.run;
     return (value) => run(value, ast, defaults) === undefined;
   }
@@ -172,7 +186,12 @@ const passes = (checks: SchemaAST.Checks, value: unknown, ast: SchemaAST.AST): b
   for (const check of checks) {
     if (check._tag === "FilterGroup") {
       if (!passes(check.checks, value, ast)) return false;
-    } else if (check.run(value, ast, defaults) !== undefined) return false;
+      continue;
+    }
+    const test = Plain.testOf(check);
+    if (test === undefined ? check.run(value, ast, defaults) !== undefined : !test(value)) {
+      return false;
+    }
   }
   return true;
 };
