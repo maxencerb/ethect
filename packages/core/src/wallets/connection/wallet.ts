@@ -36,11 +36,11 @@ const chainId = Effect.mapError(Wallet.chainId(), failure("say which chain it is
  * A wallet's accounts and its chain: what a connection to it is made of.
  * `accounts` is the request that asks for them, with a prompt or without one.
  */
-export const connection = (
+export const connection: (
   wallet: string,
   accounts: Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>,
-): Effect.Effect<Connected, SignerRejected | SignerError, Transport> =>
-  Effect.gen(function* () {
+) => Effect.Effect<Connected, SignerRejected | SignerError, Transport> = Effect.fnUntraced(
+  function* (wallet, accounts) {
     const given = yield* Effect.mapError(accounts, refusal("connect"));
     if (!Arr.isReadonlyArrayNonEmpty(given)) {
       return yield* new SignerError({
@@ -49,7 +49,8 @@ export const connection = (
       });
     }
     return { status: "connected", wallet, accounts: given, chainId: yield* chainId };
-  });
+  },
+);
 
 /**
  * A chain as a wallet is offered it (EIP-3085): its public URLs, and never the transport the

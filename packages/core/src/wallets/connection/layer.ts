@@ -155,40 +155,39 @@ export const layer = (
        * Connects a wallet that gave its accounts, in place of the one before, and says whether
        * it did: not when `still` no longer holds, since what asked for it was overtaken.
        */
-      const open = (
+      const open = Effect.fnUntraced(function* (
         provider: Eip1193.Provider,
         connected: Connected,
         still: (now: Kept) => boolean,
-      ) =>
-        Effect.gen(function* () {
-          const session: Open = { provider, scope: yield* Scope.fork(scope) };
-          yield* Scope.provide(hear(session), session.scope);
-          const replaced = yield* SubscriptionRef.modify(kept, (now) =>
-            still(now) ? [now.session, { ...now, settled: connected, session }] : [session, now],
-          );
-          if (replaced !== undefined) yield* Scope.close(replaced.scope, Exit.void);
-          return replaced !== session;
-        }).pipe(Effect.uninterruptible);
+      ) {
+        const session: Open = { provider, scope: yield* Scope.fork(scope) };
+        yield* Scope.provide(hear(session), session.scope);
+        const replaced = yield* SubscriptionRef.modify(kept, (now) =>
+          still(now) ? [now.session, { ...now, settled: connected, session }] : [session, now],
+        );
+        if (replaced !== undefined) yield* Scope.close(replaced.scope, Exit.void);
+        return replaced !== session;
+      }, Effect.uninterruptible);
 
       // --- connect ----------------------------------------------------------------
 
       /** The wallet being asked. A new one takes its place: one prompt is waited for at a time. */
       const attempts = yield* FiberHandle.make<Connected, SignerRejected | SignerError>();
 
+      /** Asks a wallet for its accounts, and connects it when it is still the one being asked. */
+      const ask = Effect.fnUntraced(function* (wallet: Listed, asking: Connecting) {
+        const provider = yield* wallet.provider;
+        const connected = yield* over(provider)(connection(wallet.id, Wallet.requestAccounts()));
+        const opened = yield* open(provider, connected, (now) => now.asking === asking);
+        // Overtaken by another wallet: as interrupted, which it is about to be.
+        return opened ? connected : yield* Effect.interrupt;
+      });
+
       const attempt = (wallet: Listed) => {
         const asking: Connecting = { status: "connecting", wallet: wallet.id };
         return Effect.acquireUseRelease(
           change((now) => ({ ...now, asking })),
-          () =>
-            Effect.gen(function* () {
-              const provider = yield* wallet.provider;
-              const connected = yield* over(provider)(
-                connection(wallet.id, Wallet.requestAccounts()),
-              );
-              const opened = yield* open(provider, connected, (now) => now.asking === asking);
-              // Overtaken by another wallet: as interrupted, which it is about to be.
-              return opened ? connected : yield* Effect.interrupt;
-            }),
+          () => ask(wallet, asking),
           // It answered, or was given up: the state it had, unless another wallet is asked by now.
           () => change((now) => (now.asking === asking ? { ...now, asking: undefined } : now)),
         );
@@ -213,8 +212,8 @@ export const layer = (
           Effect.timeout(patience),
         );
 
-      const confirm = (from: Reconnecting) =>
-        Effect.gen(function* () {
+      const confirm = Effect.fnUntraced(
+        function* (from: Reconnecting) {
           const wallet = yield* awaited(from.wallet);
           // A wallet that is there and does not answer is waited for as long again, and no more.
           const { provider, connected } = yield* Effect.timeout(
@@ -226,13 +225,16 @@ export const layer = (
             patience,
           );
           yield* open(provider, connected, (now) => now.settled === from);
-        }).pipe(
-          // No such wallet, no account, or no answer in time: there is nothing to confirm.
-          Effect.catch(() =>
-            change((now) => (now.settled === from ? { ...now, settled: disconnected } : now)),
+        },
+        (confirmed, from) =>
+          confirmed.pipe(
+            // No such wallet, no account, or no answer in time: there is nothing to confirm.
+            Effect.catch(() =>
+              change((now) => (now.settled === from ? { ...now, settled: disconnected } : now)),
+            ),
+            Effect.andThen(get),
           ),
-          Effect.andThen(get),
-        );
+      );
 
       /** The reconnection that runs, for whoever waits for it. */
       let running: Effect.Effect<State> | undefined;
@@ -282,20 +284,19 @@ export const layer = (
         );
       });
 
-      const switchChain = (chain: number | Chain.Any) =>
-        Effect.gen(function* () {
-          const wallet = yield* current;
-          const asked = typeof chain === "number" ? chain : chain.id;
-          const chainId = yield* over(wallet.provider)(switchTo(chain));
-          // Not every wallet says `chainChanged`: the state has what the wallet answered.
-          yield* says(wallet, (connected) => ({ ...connected, chainId }));
-          if (chainId !== asked) {
-            return yield* new SignerError({
-              reason: "ChainMismatch",
-              message: `The wallet said it switched to chain ${asked}, and it is on chain ${chainId}`,
-            });
-          }
-        });
+      const switchChain = Effect.fnUntraced(function* (chain: number | Chain.Any) {
+        const wallet = yield* current;
+        const asked = typeof chain === "number" ? chain : chain.id;
+        const chainId = yield* over(wallet.provider)(switchTo(chain));
+        // Not every wallet says `chainChanged`: the state has what the wallet answered.
+        yield* says(wallet, (connected) => ({ ...connected, chainId }));
+        if (chainId !== asked) {
+          return yield* new SignerError({
+            reason: "ChainMismatch",
+            message: `The wallet said it switched to chain ${asked}, and it is on chain ${chainId}`,
+          });
+        }
+      });
 
       return {
         get,
