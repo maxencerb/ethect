@@ -3,7 +3,7 @@ title: Signature.fromHex
 description: Reads the 65 bytes of a signature as r, s and yParity, and Signature.toHex writes them back. For a contract or a transaction that takes a signature in parts.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Reads the 65 bytes of a signature as `r`, `s` and `yParity`. `Signature.toHex` writes them
 back. Use them for what takes a signature in parts: the `v`, `r` and `s` of a `permit`, the
@@ -97,6 +97,8 @@ const asBytes = (r: bigint, s: bigint, yParity: 0 | 1) =>
 | `Signature.Error` | its `r` or its `s` is zero, or not below the order of the curve |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Request to="program">no request</Request>

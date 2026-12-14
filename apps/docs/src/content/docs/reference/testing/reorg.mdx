@@ -3,7 +3,7 @@ title: AnvilNode.reorg
 description: Replaces the last blocks of an anvil chain by empty ones, as a reorg does. What they held is gone, neither mined nor pending.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Replaces the last blocks of an anvil chain by empty ones, as a reorg does. What they held is
 gone, neither mined nor pending.
@@ -86,6 +86,8 @@ How many blocks to replace, counted from the head.
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached |
 
 ## Under the hood
+
+<Trace />
 
 Four requests to the node of the `Transport` in context, in this order.
 

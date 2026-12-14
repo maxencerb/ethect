@@ -3,7 +3,7 @@ title: Ev.pages
 description: Past then live events, one range of blocks at a time. Each page says where it ends, so an indexer can stop and start again.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Past then live events, one range of blocks at a time. Each page says where it ends, so an
 indexer can stop and start again without missing or repeating an event.
@@ -239,6 +239,8 @@ How often a transport that cannot push is asked for its latest block. It sets
 A failure ends the stream. Start again from your cursor.
 
 ## Under the hood
+
+<Trace />
 
 One service is asked: the `Transport`. The blocks come from
 [`Block.watch`](/reference/block/#under-the-hood), which every watcher of a transport shares.

@@ -3,7 +3,7 @@ title: Functions (Fn)
 description: A function of a contract as a definition. Its name, the types it takes and returns, and the errors it reverts with. Called with its arguments, it gives its data, and the address is the call's.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A function of a contract as a definition: its name, the types it takes and returns, and the
 errors it reverts with. A function is a JS function. Called with its arguments, it gives its
@@ -184,6 +184,8 @@ be one for each input: any other number does not compile.
   `{ to: DAI, data }` read two balances.
 
 ## Under the hood
+
+<Trace />
 
 Calling a function sends nothing. A read of its data is one `eth_call`:
 

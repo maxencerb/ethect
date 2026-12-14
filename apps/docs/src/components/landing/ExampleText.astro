@@ -1,0 +1,19 @@
+---
+interface Props {
+  text: string;
+}
+---
+
+{Astro.props.text.split('`').map((part, index) => index % 2 ? <code>{part}</code> : part)}
+
+<style>
+  code {
+    padding: 0.06em 0.32em;
+    border: 1px solid color-mix(in srgb, var(--peak-action) 12%, transparent);
+    border-radius: 0.35em;
+    background: color-mix(in srgb, var(--peak-action) 6%, transparent);
+    color: var(--peak-ink);
+    font: 0.89em/1.2 var(--peak-mono);
+    overflow-wrap: anywhere;
+  }
+</style>

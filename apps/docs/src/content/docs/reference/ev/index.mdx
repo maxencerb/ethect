@@ -3,7 +3,7 @@ title: Events (Ev)
 description: Events of a contract. Each one is a class, decoded from logs, asked for over a range of blocks, or watched as it happens.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Events of a contract. Each one is a class whose instances are its decoded logs. Events are
 decoded from the logs of a receipt, asked for over a range of blocks, or watched as they
@@ -48,6 +48,8 @@ const transfers = (receipt: Receipt.Receipt) =>
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
 
 ## Under the hood
+
+<Trace />
 
 Only the node is asked. Each function has its requests on its page.
 

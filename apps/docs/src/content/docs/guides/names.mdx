@@ -3,7 +3,7 @@ title: Resolve ENS names
 description: A form field that takes a name or an address. The names get a mainnet node of their own, and a name that has no address is an answer, not a failure.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A recipient field that takes `vitalik.eth` or `0xd8dA…6045`, and gives the address to send
 to.
@@ -165,6 +165,8 @@ A gateway that redirects then counts as one that is down. In a browser the page'
 apply, and there is nothing to do.
 
 ## Under the hood
+
+<Trace />
 
 Two services are asked: the `Transport` the layer was given, and the `HttpClient`.
 

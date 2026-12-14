@@ -3,7 +3,7 @@ title: Signer.signTypedData
 description: Signs EIP-712 typed data with an account of the signer, such as a permit or an order. Nothing is sent.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Signs EIP-712 typed data with an account of the signer, such as a permit or an order. Nothing
 is sent.
@@ -99,6 +99,8 @@ The account that signs.
 | `Signer.Error` | `"InvalidKey"` | what signed for a local signer is not the key of its address |
 
 ## Under the hood
+
+<Trace />
 
 <Requests apart>
   <Request to="program" label="a local key">signed in the process: no request</Request>

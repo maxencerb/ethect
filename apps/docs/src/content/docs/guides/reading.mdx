@@ -1,14 +1,18 @@
 ---
 title: Read many things at once
-description: Twenty token balances and the number of their block, in one eth_call. What merges into one request, what does not, and what a read sees inside a multicall.
+description: Read token balances and the number of their block with Call.all. What merges into one eth_call, what does not, and what a read sees inside a multicall.
 ---
 
-import { MergedReads, Phase, Request, Requests } from '~/components/docs';
+import { MergedReads } from '~/components/docs';
+import Portfolio from '~/components/motion/Portfolio.astro';
 
-Read many values in one request, all at the same block. The example is a portfolio: the
-balances of twenty tokens, with the number of the block they are read at.
+Read the block number and a portfolio of token balances together with
+[`Call.all`](/reference/call/all/). The first result identifies the block. The remaining
+results follow the order of your token list.
 
-```ts title="portfolio.ts" {8-11}
+This example reads USDC, USDT and DAI on mainnet. Each balance is in the token’s smallest unit.
+
+```ts title="portfolio.ts" collapse={15-20} {8-11}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -16,7 +20,6 @@ import { mainnet } from "@ethect/core/chains";
 
 const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   Effect.gen(function* () {
-    // One list: the number of the block, then one read per token.
     const [block, ...balances] = yield* Call.all([
       Call.blockNumber,
       ...tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })),
@@ -29,28 +32,49 @@ const TOKENS = [
   "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", // USDC
   "0xdAC17F958D2ee523a2206206994597C13D831ec7", // USDT
   "0x6B175474E89094C44Da98b954EedeAC495271d0F", // DAI
-  // … and seventeen more
 ].map(Address.makeUnsafe);
 
 const result = await portfolio(TOKENS, USER).pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
-); // { block: 26534066n, balances: [42191050n, 337290488n, 14372082162212001768n] }
+);
+console.log(result);
 ```
 
-Each balance is a call, `{ to: token, data: Erc20.balanceOf(user) }`: the data of the
-function, at the address of a token. See
-[Read and write a contract](/guides/contracts/#a-function-gives-data). `Effect.gen` is an
-`async` function and `yield*` its `await`: see [Effect essentials](/guides/effect-essentials/).
-The node is given on the last lines, and a read needs nothing else.
+An example result:
+
+```text
+{ block: 26534066n, balances: [42191050n, 337290488n, 14372082162212001768n] }
+```
+
+[`Erc20.balanceOf(user)` describes the call](/guides/contracts/#a-function-gives-data).
+Inside `Effect.gen`, `yield*` gives you the results. The program runs when you supply the
+transport and HTTP client and call `Effect.runPromise`. See [Effect essentials](/guides/effect-essentials/).
+
+## Under the hood
+
+With 500 distinct tokens, the program prepares 501 calls. On mainnet, if the node accepts
+the batch, **one `eth_call`** reads them all. This simulation counts the batch alone, not
+node or chain checks. The values and timings are illustrative.
+
+<Portfolio />
+
+- **The block number is part of the batch.** On the first group that reads a block number
+  or hash, Ethect also checks whether the chain runs [ArbOS](/reference/call/state/#blocknumber).
+  If it does, Ethect repeats that group with the block number from ArbSys.
+- **If Multicall3 isn’t deployed**, Ethect supplies its code for the request with a state
+  override. If the node doesn’t support overrides, Ethect reads each call separately.
+- **Large batches can take several requests.** The default limits are 1,000 calls and
+  256 KiB of encoded calls per batch. For a split batch at `"latest"`, Ethect asks for the
+  block number first so it can read every piece at that block.
+
+See the exact requests for [`Call.all`](/reference/call/all/#under-the-hood) and the
+[batching fallbacks](/reference/call/batching/#under-the-hood).
 
 ## One request, one block
 
-[`Call.all`](/reference/call/all/) takes calls and reads them together. Every answer comes
-from the same block, so the balances are consistent with each other.
-
-<MergedReads />
+The portfolio uses an array. `Call.all` keeps the shape of the calls you give it:
 
 | You give | You get |
 | --- | --- |
@@ -77,9 +101,9 @@ const position = (token: Address.Address, user: Address.Address) =>
 
 ## Reads you did not group
 
-You do not have to gather the calls yourself. Reads issued at the same moment leave as one
-request: a read waits for the others issued before the program waits for anything, and for no
-clock. A component, a loader or a function that knows no other can each read alone.
+You do not have to gather the calls yourself. By default, compatible reads issued together
+before the program yields control can share a request. Each component or loader can read
+on its own.
 
 ```ts {6,7,13,14}
 import { Effect } from "effect";
@@ -100,8 +124,12 @@ const inARow = (a: Address.Address, b: Address.Address, user: Address.Address) =
   });
 ```
 
+With twenty tokens, `together` sends the twenty balance reads in one batch:
+
+<MergedReads />
+
 Without `concurrency`, `Effect.forEach` and `Effect.all` run one step after the other, like
-`inARow`. `Call.all` does not wait at all: it is complete when you call it.
+`inARow`. `Call.all` already has the whole group, so it never waits for more reads to join.
 
 ## What merges, and what does not
 
@@ -137,8 +165,9 @@ turn merging off.
 
 ## When one read fails
 
-By default the first read that fails fails the whole `Call.all`. With `mode: "result"`, each
-read has its own outcome, and one that reverts fails nothing else.
+By default, one failed read fails the whole `Call.all`. With `mode: "result"`, each read
+has its own outcome. A token that reverts doesn’t cost you the other balances. A transport
+error can still fail the group.
 
 ```ts {8,11}
 import { Effect, Result } from "effect";
@@ -155,25 +184,6 @@ const listed = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =
   );
 ```
 
-A `Result` is a success or a failure as a value: `Result.isSuccess(outcome)` tells which.
-Reads that merged on their own already behave this way: each fails alone.
-
-## Under the hood
-
-The portfolio is one request, for twenty tokens as for five hundred.
-
-<Requests>
-  <Phase when="`Call.all([Call.blockNumber, balanceOf × 20])`">
-    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([getBlockNumber(), balanceOf × 20]) }, "latest")' />
-  </Phase>
-</Requests>
-
-- **The block number is read inside the call**, so it is the number of the block the balances
-  are of. Nothing is asked before, and one question beside the first request of a node:
-  whether its chain is [ArbOS](/reference/call/state/#blocknumber).
-- **A chain without Multicall3 needs nothing from you.** Its code is placed at its address for
-  the length of the request, with a state override.
-- **More than a thousand calls are cut in pieces**, each one `eth_call`, all at one block.
-
-The requests of every case are on [`Call.all`](/reference/call/all/#under-the-hood) and
-[`Call.batching`](/reference/call/batching/#under-the-hood).
+Here `undefined` means the read failed. A balance of `0n` means the read succeeded and the
+account holds none of that token. To keep the reason for a failure, check each `Result`
+with `Result.isSuccess(outcome)` instead. Reads that merge on their own already fail separately.

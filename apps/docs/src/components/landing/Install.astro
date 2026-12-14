@@ -1,230 +1,196 @@
 ---
-// The install line: package-manager tabs above a monospace command and a copy button. The
-// choice is kept in localStorage and shared by every install line of the site. It sits on the
-// hero's ground: in the hero, and in the landing page's closing band.
+import PeakIcon from '../PeakIcon.astro';
 import { managers } from './content.ts';
 ---
 
-<div class="install" data-install>
-  <div class="tabs" role="tablist" aria-label="Package manager">
-    {
-      managers.map((pm, i) => (
-        <button
-          type="button"
-          role="tab"
-          class="tab"
-          data-pm={pm.id}
-          data-command={pm.command}
-          aria-selected={i === 0 ? 'true' : 'false'}
-          tabindex={i === 0 ? 0 : -1}
-        >
-          {pm.id}
-        </button>
-      ))
-    }
-  </div>
-  <div class="line">
-    <code class="cmd" data-install-cmd translate="no">{managers[0].command}</code>
-    <button type="button" class="copy" data-copy-install aria-label="Copy install command">
-      <span class="copy-label">Copy</span>
+<div class="install" data-install data-pagefind-ignore>
+  <div class="controls">
+    <label title="Choose package manager">
+      <span aria-hidden="true">$</span>
+      <PeakIcon name="chevron" size={14} />
+      <select aria-label="Package manager">
+        {managers.map(({ id, command }) => <option value={id} data-command={command}>{id}</option>)}
+      </select>
+    </label>
+    <button type="button" data-copy-install aria-label="Copy install command">
+      <code data-install-cmd translate="no">{managers[0].command}</code>
+      <PeakIcon name="copy" size={16} />
+      <span aria-live="polite" class="copy-label"></span>
     </button>
   </div>
+  <noscript>
+    <details>
+      <summary>Install with your package manager</summary>
+      {managers.map(({ command }) => <pre><code translate="no">{command}</code></pre>)}
+    </details>
+  </noscript>
 </div>
 
 <script>
   import { copy } from './copy.ts';
 
-  const STORAGE_KEY = 'ethect-pm';
+  const storageKey = 'ethect-pm';
+  const installs = [...document.querySelectorAll<HTMLElement>('[data-install]')].map((root) => ({
+    select: root.querySelector('select')!,
+    command: root.querySelector('code')!,
+    copyButton: root.querySelector('button')!,
+  }));
 
-  for (const root of document.querySelectorAll<HTMLElement>('[data-install]')) {
-    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const cmd = root.querySelector<HTMLElement>('[data-install-cmd]');
-    const button = root.querySelector<HTMLButtonElement>('[data-copy-install]');
-    if (!cmd || !button) continue;
+  function choose(manager: string | null) {
+    for (const { select, command, copyButton } of installs) {
+      const option = [...select.options].find(({ value }) => value === manager) ?? select.options[0];
+      select.value = option.value;
+      command.textContent = option.dataset.command!;
+      copyButton.setAttribute('aria-label', `Copy ${option.value} install command: ${command.textContent}`);
+    }
+  }
 
-    const select = (tab: HTMLButtonElement, persist: boolean) => {
-      for (const t of tabs) {
-        const on = t === tab;
-        t.setAttribute('aria-selected', on ? 'true' : 'false');
-        t.tabIndex = on ? 0 : -1;
-      }
-      cmd.textContent = tab.dataset.command ?? '';
-      if (!persist) return;
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(storageKey);
+  } catch {}
+  choose(saved);
+
+  for (const { select, command, copyButton } of installs) {
+    select.addEventListener('change', () => {
+      choose(select.value);
       try {
-        localStorage.setItem(STORAGE_KEY, tab.dataset.pm ?? '');
-      } catch {
-        /* storage is off: the choice lasts the page */
-      }
-    };
-
-    let stored: string | null = null;
-    try {
-      stored = localStorage.getItem(STORAGE_KEY);
-    } catch {
-      /* ignore */
-    }
-    const initial = tabs.find((t) => t.dataset.pm === stored);
-    if (initial) select(initial, false);
-
-    for (const tab of tabs) {
-      tab.addEventListener('click', () => select(tab, true));
-      tab.addEventListener('keydown', (e) => {
-        const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-        if (dir === 0) return;
-        e.preventDefault();
-        const next = tabs[(tabs.indexOf(tab) + dir + tabs.length) % tabs.length];
-        if (!next) return;
-        select(next, true);
-        next.focus();
-      });
-    }
-
-    button.addEventListener('click', () => void copy(cmd.textContent ?? '', button));
-    cmd.addEventListener('click', () => void copy(cmd.textContent ?? '', button));
+        localStorage.setItem(storageKey, select.value);
+      } catch {}
+    });
+    copyButton.addEventListener('click', () => void copy(command.textContent ?? '', copyButton));
   }
 </script>
 
 <style>
   .install {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.5rem;
-    /* A definite width: as a centred flex item it would otherwise shrink to its command. */
-    width: min(100%, 26rem);
-  }
-
-  .tabs {
-    display: flex;
-    gap: 0.125rem;
-    padding: 0.125rem;
-    border-radius: var(--ethect-radius);
-    background: var(--ethect-hero-chip);
-  }
-
-  .tab {
-    appearance: none;
-    border: 0;
-    border-radius: var(--ethect-radius-md);
-    padding: 0.125rem 0.625rem;
-    background: transparent;
-    color: var(--ethect-hero-ink-mute);
-    font: inherit;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    line-height: 1.25rem;
-    cursor: pointer;
-    transition:
-      background-color var(--ethect-duration-fast) ease,
-      color var(--ethect-duration-fast) ease;
-  }
-
-  .tab:hover {
-    color: var(--ethect-hero-ink);
-  }
-
-  .tab[aria-selected='true'] {
-    background: var(--ethect-hero-chip-on);
-    color: var(--ethect-hero-ink);
-  }
-
-  /* A fixed width whatever the command: it scrolls sideways under the copy button, and a
-     gradient fades it out before it reaches the button. */
-  .line {
-    --copy-width: 4.5rem;
-    --fade-width: 2.5rem;
-    position: relative;
-    display: flex;
-    width: 100%;
-    border: 1px solid var(--ethect-hero-border);
-    border-radius: var(--ethect-radius);
-    background: var(--ethect-hero-field);
-    overflow: hidden;
-  }
-
-  .cmd {
-    display: block;
-    flex: 1 1 auto;
+    max-width: 100%;
     min-width: 0;
-    padding: 0.5625rem calc(var(--copy-width) + var(--fade-width)) 0.5625rem 0.9rem;
-    border: 0;
-    background: transparent;
-    color: var(--ethect-hero-ink);
-    font-family: var(--ethect-font-mono);
-    font-size: 0.875rem;
-    line-height: 1.5;
-    white-space: nowrap;
-    text-align: start;
-    overflow-x: auto;
-    scrollbar-width: none;
-    user-select: all;
-    cursor: text;
+    min-height: 3.375rem;
+    color: var(--peak-ink);
   }
 
-  .cmd::-webkit-scrollbar {
-    display: none;
+  .controls {
+    display: flex;
+    align-items: stretch;
+    min-height: inherit;
+    background: var(--peak-paper);
+    border: 1px solid var(--peak-line);
+    border-radius: var(--peak-radius);
+    box-shadow: 0 2px 3px #15103e08;
+    font: 0.8125rem/1.5 var(--peak-mono);
   }
 
-  .cmd::before {
-    content: '$ ';
-    color: var(--ethect-hero-ink-mute);
-    user-select: none;
+  label, button {
+    display: flex;
+    position: relative;
+    align-items: center;
+    border-radius: var(--peak-radius);
   }
 
-  .copy {
-    appearance: none;
+  label {
+    padding-inline: 0.75rem 0.5rem;
+    color: var(--peak-action);
+  }
+
+  select {
     position: absolute;
-    inset-block: 0;
-    inset-inline-end: 0;
-    width: var(--copy-width);
-    border: 0;
-    border-inline-start: 1px solid var(--ethect-hero-border);
-    padding: 0;
-    background: color-mix(in oklch, var(--ethect-hero-field) 94%, var(--ethect-hero-ink));
-    color: var(--ethect-hero-ink-soft);
-    font: inherit;
-    font-size: 0.8125rem;
-    font-weight: 500;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
     cursor: pointer;
-    transition:
-      background-color var(--ethect-duration-fast) ease,
-      color var(--ethect-duration-fast) ease;
   }
 
-  .copy::before {
-    content: '';
+  label:focus-within {
+    outline: 2px solid currentColor;
+  }
+
+  label:hover {
+    background: var(--peak-mist);
+  }
+
+  button {
+    gap: 0.75rem;
+    padding: 0.5rem 1rem 0.5rem 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  button:hover {
+    color: var(--peak-action);
+  }
+
+  code {
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  button :global(svg) {
+    flex-shrink: 0;
+  }
+
+  .copy-label {
     position: absolute;
-    inset-block: 0;
-    inset-inline-end: 100%;
-    width: var(--fade-width);
-    background: linear-gradient(to right, transparent, var(--ethect-hero-field));
-    pointer-events: none;
+    right: 0;
+    bottom: calc(100% + 0.375rem);
+    background: var(--peak-ink);
+    color: var(--peak-paper);
+    border-radius: 0.375rem;
   }
 
-  .copy:hover {
-    background: color-mix(in oklch, var(--ethect-hero-field) 86%, var(--ethect-hero-ink));
-    color: var(--ethect-hero-ink);
+  .copy-label:not(:empty) {
+    padding: 0.25rem 0.625rem;
   }
 
-  .copy:focus-visible {
-    outline-offset: -2px;
+  details {
+    background: var(--peak-paper);
+    padding: 0.75rem;
+    border-radius: var(--peak-radius);
+    border: 1px solid var(--peak-line);
   }
 
-  .copy[data-copied] {
-    color: var(--ethect-accent);
+  pre {
+    font: 0.875rem/1.5 var(--peak-mono);
+    white-space: pre;
+    overflow-x: auto;
+    user-select: all;
   }
 
-  /* On a phone the command would hide under the button: it wraps instead, whole. */
-  @media (max-width: 30rem) {
-    .line {
-      --copy-width: 4rem;
-      --fade-width: 0px;
+  @media (prefers-reduced-motion: no-preference) {
+    .controls { transition: border-color .2s; }
+    .controls:is(:hover, :focus-within) { border-color: var(--peak-action); }
+    label :global(svg), button :global(svg) { transition: transform .18s; }
+    label:hover :global(svg) { transform: translateY(2px); }
+    button:active :global(svg) { transform: scale(.85); }
+  }
+
+  @media (max-width: 1260px) {
+    .controls {
+      font-size: 0.75rem;
     }
 
-    .cmd {
-      padding-inline-end: calc(var(--copy-width) + 0.75rem);
-      white-space: normal;
-      overflow-wrap: anywhere;
+    label {
+      padding-inline: 0.5rem 0.25rem;
     }
+
+    button {
+      gap: 0.5rem;
+      padding-right: 0.625rem;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .install {
+      min-height: 2.9375rem;
+    }
+  }
+
+  @media (scripting: none) {
+    .controls { display: none; }
   }
 </style>

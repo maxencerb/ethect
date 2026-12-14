@@ -3,7 +3,7 @@ title: Ev.watch
 description: Events as they happen, as a stream. With a block to start from, the past ones first.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Events as they happen, as a stream. With a block to start from, the past ones first.
 
@@ -196,6 +196,8 @@ A socket transport that is reconnecting does not fail a stream of pushed events:
 waits, then reads what it missed.
 
 ## Under the hood
+
+<Trace />
 
 One service is asked: the `Transport`, and its `Subscriptions` when the transport has one.
 

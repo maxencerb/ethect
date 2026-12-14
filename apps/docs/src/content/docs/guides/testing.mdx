@@ -3,7 +3,7 @@ title: Testing
 description: Test a send against a real local node, with a wallet whose user is the test. A fresh anvil per test, a contract of your own on it, and a reorg when you want one.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
@@ -263,6 +263,8 @@ block at that height has another hash, and the balance is what it was.
   `AnvilNode.reorg` moves the clock for that.
 
 ## Under the hood
+
+<Trace />
 
 What a test sends goes to the anvil of the test, and nowhere else.
 

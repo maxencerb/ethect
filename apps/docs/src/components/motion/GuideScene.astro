@@ -1,0 +1,143 @@
+---
+interface Props { slug: string }
+const transactions = Astro.props.slug === 'guides/transactions';
+---
+
+<div class="guide" data-guide={transactions ? 'transactions' : 'events'}>
+  {transactions ? <>
+    <div class="rack">
+      <div class="rack-head"><i></i>Node<i></i></div>
+    </div>
+    <div class="amount">
+      <svg viewBox="0 0 24 24">
+        <path fill="var(--edge)" d="M7 0h10v2h4v4h2v12h-2v4h-4v2H7v-2H3v-4H1V6h2V2h4Z" />
+        <path fill="var(--gold)" d="M8 2h8v2h3v3h2v10h-2v3h-3v2H8v-2H5v-3H3V7h2V4h3Z" />
+        <path fill="#a66327" d="M11 4h2v2h4v3h-7v2h7v7h-4v2h-2v-2H7v-3h7v-2H7V6h4Z" />
+      </svg>
+      <span>100 USDC</span>
+    </div>
+    {['approve', 'deposit'].map((name, index) => (
+      <div class="lane" style={`--row:${index ? 77 : 51}%;--ink:var(--${index ? 'mint' : 'gold'})`}>
+        <div class="rail"></div>
+        <div class="call ticket">{name}</div>
+        <div class="socket">Ready</div>
+        <div class="parcel ticket" hidden>
+          <span></span>
+          <svg viewBox="0 0 48 28">
+            <path fill="var(--ink)" stroke="var(--edge)" stroke-width="2" d="M1 1h46v26H1Z" />
+            <path fill="var(--white)" stroke="var(--edge)" stroke-width="2" d="M1 1h46L24 19Z" />
+            <path fill="#9468ff" stroke="var(--edge)" stroke-width="2" d="M19 11h10v10H19Z" />
+          </svg>
+        </div>
+      </div>
+    ))}
+    <svg class="key" viewBox="0 0 32 32" data-hidden>
+      <path fill="var(--gold)" stroke="var(--edge)" stroke-width="2" d="M16 2h12v3h2v11h-3v2h-9l-3 3v4h-5v5H2v-7l12-12V5h2ZM20 7v5h5V7Z" />
+      <path fill="var(--white)" d="M17 3h10v2H17ZM4 24h3v2H4Z" />
+    </svg>
+  </> : <>
+    <div class="chain"></div>
+    <div class="paper" hidden></div>
+    <div class="note ticket">Deposit</div>
+    {[0, 1, 2].map(index => <>
+      <div class="target" style={`left:${38 + 24 * index}%`}></div>
+      <div class="record ticket" hidden><span></span><small></small></div>
+    </>)}
+  </>}
+  {Array.from({ length: transactions ? 3 : 4 }, (_, index) => (
+    <div class="block" style={`left:${14 + 24 * index}%`} hidden={transactions}>
+      <svg viewBox="0 0 40 36">
+        <path fill="var(--edge)" d="M0 6h4V4h6V2h6V0h8v2h6v2h6v2h4v24h-5v2h-6v2h-6v2h-6v-2h-6v-2H5v-2H0Z" />
+        <path fill="var(--face)" d="M2 9h4v2h6v2h6v20h-5v-2H7v-2H2Zm36 0h-4v2h-6v2h-6v20h5v-2h6v-2h5ZM6 7h6V5h6V3h4v2h6v2h6v1h-6v2h-6v1h-4v-1h-6V8H6Z" />
+        <path opacity=".33" fill="#35216d" d="M38 9h-4v2h-6v2h-6v20h5v-2h6v-2h5Z" />
+        <path fill="var(--white)" d="M3 11h3v2H3Zm0 3h2v7H3ZM17 3h6v2h-6Z" />
+        <path class="stamp" fill="var(--edge)" d="M8 17h7v3H8Zm0 5h5v3H8Z" />
+      </svg>
+      <span>{index === 3 ? 'head' : ''}</span>
+    </div>
+  ))}
+  <svg class="hero" viewBox="-12 -12 24 24"><use href="#run-peak" /></svg>
+  <svg class="sparks" viewBox="-85 -85 170 170" stroke="var(--edge)" data-hidden><use href="#run-sparks" /></svg>
+</div>
+
+<style>
+  .guide {
+    --violet: #beaaff;
+    --rim: max(2px, .15em);
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    color: var(--edge);
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .guide[hidden], .guide [hidden], .guide [data-hidden] { display: none; }
+  .guide svg { display: block; shape-rendering: crispEdges; }
+  .hero, .sparks, .key, .block, .ticket, .amount, .socket, .target {
+    position: absolute;
+    transform: translate(-50%, -50%);
+  }
+  .hero { width: 8.5%; top: 31%; left: 50%; }
+  [data-guide='events'] .hero { left: 14%; top: 78%; width: 11%; }
+  .sparks { width: 24%; }
+  .key { width: 6%; z-index: 1; }
+  .ticket, .amount, .socket, .rack, .paper, .block span:not(:empty) {
+    border: var(--rim) solid var(--edge);
+    border-radius: .38em;
+    background: var(--white);
+    box-shadow: 0 .19em var(--edge);
+  }
+  .amount, .ticket, .socket, .rack-head {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .32em;
+  }
+  .rack { position: absolute; inset: 23% 2% 9% 69%; background: #8572cf; box-shadow: inset 0 .31em #dfd7ff, 0 .24em var(--edge); }
+  .rack-head { position: absolute; inset: 0 4% auto; height: 25%; color: var(--white); background: var(--edge); justify-content: space-around; }
+  .rack-head i { width: .44em; height: .44em; background: var(--mint); }
+  .amount { top: 31%; left: 16.5%; width: 29%; height: 15%; }
+  .amount svg { height: 74%; max-width: 22%; }
+  .rail { position: absolute; left: 30%; width: 39%; top: var(--row); border-top: var(--rim) dashed #9885db; }
+  .lane .ticket, .socket { top: var(--row); height: 18%; width: 26%; }
+  .call { left: 16.5%; background: var(--ink); }
+  .socket { left: 83.5%; width: 24%; background: var(--edge); color: var(--white); box-shadow: 0 .15em #bbaeff; }
+  .socket[data-tone] { background: var(--tone); color: var(--edge); }
+  .parcel { background: var(--ink); font-size: .92em; }
+  .parcel svg { display: none; height: 100%; }
+  .parcel[data-sealed] { background: transparent; border: 0; box-shadow: none; }
+  .parcel[data-sealed] span { display: none; }
+  .parcel[data-sealed] svg { display: block; }
+  .block { top: 35%; width: 13%; --face: var(--violet); }
+  .block svg { width: 100%; }
+  .block[data-log] svg { visibility: hidden; }
+  .block[data-log]::after {
+    content: '';
+    position: absolute;
+    inset: 18% 0;
+    border: var(--rim) solid var(--edge);
+    background: repeating-linear-gradient(90deg, var(--edge) 0 5%, transparent 5% 10%, var(--edge) 10% 18%, transparent 18% 24%) center/82% 55% no-repeat var(--violet);
+  }
+  .block span { position: absolute; top: 95%; left: 50%; transform: translateX(-50%); font-size: .9em; padding-inline: .4em; }
+  [data-guide='transactions'] .block { width: 8%; }
+  [data-guide='transactions'] .block span { padding-inline: .16em; font-size: .79em; }
+  .chain { position: absolute; top: 35%; left: 14%; width: 72%; border-top: .24em dashed #9484ce; transform-origin: left; }
+  .chain::after { content: ''; position: absolute; right: 0; top: -.24em; width: var(--scan, 0); height: .24em; background: var(--gold); }
+  .paper { position: absolute; inset: 22% 3% 38% 27%; border-bottom-style: dashed; transform-origin: left; }
+  .note { top: 78%; left: 38%; width: 22%; height: 16%; background: var(--gold); }
+  .target { width: 22%; height: 24%; top: 78%; border: var(--rim) dashed #9381ce; border-radius: .38em; }
+  .record { width: 22%; height: 24%; flex-direction: column; gap: 0; background: var(--ink); }
+  .record small { font-size: .88em; }
+  .record small:empty { display: none; }
+  @container player (max-width: 24rem) {
+    .guide { font-size: .6875rem; }
+    .hero { width: 10%; }
+    [data-guide='events'] .hero { width: 14%; }
+    .block { width: 16%; }
+    .amount { gap: .15em; }
+  }
+  @container player (max-width: 17rem) {
+    .amount svg { display: none; }
+    .guide { font-size: .625rem; }
+  }
+</style>

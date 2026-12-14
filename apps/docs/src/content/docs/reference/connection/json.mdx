@@ -3,6 +3,8 @@ title: Connection.toJson
 description: The state of a connection as text, for local storage or any other place that holds text. Connection.fromJson reads it back, and never fails.
 ---
 
+import { Trace } from '~/components/docs';
+
 The [state](/reference/connection/state/) of a connection as text, for local storage or any
 other place that holds text. [`Connection.fromJson`](#fromjson) reads it back, and never
 fails. For a cookie, [`Connection.toCookie`](/reference/connection/cookie/) writes this text
@@ -126,6 +128,8 @@ What storage holds, or `undefined` when it holds nothing.
 - **What it does not know is left out.** Other fields in the text are ignored.
 
 ## Under the hood
+
+<Trace />
 
 Nothing is sent, and nothing is asked of a wallet: these are two pure functions.
 

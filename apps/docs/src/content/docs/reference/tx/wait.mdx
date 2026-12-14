@@ -3,7 +3,7 @@ title: Tx.wait
 description: Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails if a transaction reverted or was dropped.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails
 if a transaction reverted or was dropped.
@@ -425,6 +425,8 @@ says. The others mean that nobody could say, and what was submitted may still be
 again, and do not sign again. See [after a failure](/reference/tx/failures/#after-a-failure).
 
 ## Under the hood
+
+<Trace />
 
 For transaction hashes, only the `Transport` is asked.
 

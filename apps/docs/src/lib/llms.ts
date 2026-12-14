@@ -79,7 +79,7 @@ function pageOf(pages: Map<string, Page>, slug: string): Page {
 
 function markdownOf(page: Page, origin: string): string {
   const { title, description, hero } = page.data;
-  return pageToMarkdown({ body: page.body, title, description, hero }, origin);
+  return pageToMarkdown({ id: page.id, body: page.body, title, description, hero }, origin);
 }
 
 const textResponse = (text: string) =>

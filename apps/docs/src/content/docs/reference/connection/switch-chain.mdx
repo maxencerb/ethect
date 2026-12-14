@@ -3,7 +3,7 @@ title: Connection.switchChain
 description: Asks the connected wallet to change chain. Given a Chain, a wallet that does not know the chain is offered to add it.
 ---
 
-import { Case, Request, Requests } from '~/components/docs';
+import { Case, Request, Requests, Trace } from '~/components/docs';
 
 Asks the connected wallet to change chain. Given a [`Chain`](/reference/chain/), a wallet that
 does not know the chain is offered to add it.
@@ -123,6 +123,8 @@ for a wallet to add it.
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`, or the `CodecError` of an answer that cannot be read |
 
 ## Under the hood
+
+<Trace />
 
 Only the wallet is asked.
 

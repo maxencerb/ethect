@@ -3,7 +3,7 @@ title: Transport.fallback
 description: Several transports for one chain, as one. fallback asks the next when one fails, weighted shares the requests between them, and custom sends each request where a function says.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Several transports for one chain, as one. There are three ways to merge them:
 
@@ -323,6 +323,8 @@ middle of a program is therefore a `TransportError`, with the `TransportUnknownC
 `cause`.
 
 ## Under the hood
+
+<Trace />
 
 Each member is asked through its own `Transport`.
 

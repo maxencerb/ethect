@@ -104,7 +104,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
 
-See [Read and write a contract](/guides/contracts/).
+See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/).
 
 ## Transactions
 
@@ -292,6 +292,6 @@ that request.
 ## Next steps
 
 - [Quick start](/getting-started/quick-start/): a first program.
-- [Read and write a contract](/guides/contracts/): the first guide.
+- [Read from a contract](/guides/contracts/) to look up a token balance.
 - [Effect essentials](/guides/effect-essentials/): the ideas behind `yield*` and `provide`.
 - [How it works](/concepts/how-it-works/): the two services, and who is asked what.

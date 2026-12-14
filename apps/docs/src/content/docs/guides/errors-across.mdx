@@ -3,7 +3,7 @@ title: Errors across a boundary
 description: A failure that crosses from a server to a browser, or into a message log, keeps its tag and its fields. Declare the Schemas of the errors as the error of a query or a command, match them on the other side, and keep the secrets out.
 ---
 
-import { Files, Phase, Request, Requests } from '~/components/docs';
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Every failure of ethect is a class with a Schema: [`Err.schema(C)`](/reference/err/schema/)
 gives it. Declared as the `error` of a query, a command or an RPC, a failure is written as its
@@ -273,6 +273,8 @@ says so.
 :::
 
 ## Under the hood
+
+<Trace />
 
 The Schema writes the tag and the fields. The other side reads the tag first: it says which
 class reads the rest.

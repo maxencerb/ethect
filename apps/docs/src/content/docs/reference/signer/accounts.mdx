@@ -3,7 +3,7 @@ title: Signer.accounts
 description: The accounts the signer in context holds, the first of them, and what the signer can do for an account on a chain.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 The accounts the signer in context holds, the first of them, and what the signer can do for
 an account on a chain.
@@ -130,6 +130,8 @@ kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapab
 | `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error, or with what cannot be read: `cause` holds its `RpcError` or the `CodecError`. For `capabilities`, a wallet's error other than 4100, 4900 and 4901 is no capability, and not a failure. With no `chainId`: the node did, and `cause` holds its `RpcError` |
 
 ## Under the hood
+
+<Trace />
 
 <Requests apart>
   <Request to="program" label="a local signer">nothing is asked: it knows its account, and what it can do</Request>

@@ -3,7 +3,7 @@ title: Ev.logs
 description: Past events, over a range of blocks, in one array. A range the node refuses is read in pieces it accepts.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Past events, over a range of blocks, in one array. A range the node refuses is read in pieces
 it accepts.
@@ -194,6 +194,8 @@ The last block of the range.
 | `TransportError` | a block named by a tag or by its hash is one the node does not have |
 
 ## Under the hood
+
+<Trace />
 
 One service is asked: the `Transport`.
 

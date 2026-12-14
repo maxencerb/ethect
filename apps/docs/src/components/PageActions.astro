@@ -1,9 +1,9 @@
 ---
 // "Copy page" and "View as Markdown": both act on the page's Markdown rendition
-// (`<page>.md`, see src/pages/[...slug].md.ts). Rendered in the right column on wide screens
-// and under the page title elsewhere. Renders nothing for a page without a rendition. The
+// (`<page>.md`, see src/pages/[...slug].md.ts). Renders nothing for a page without a rendition. The
 // block sits inside <main>, hence `data-pagefind-ignore`: its labels are not page content.
 import { hasMarkdown, markdownPath } from '../lib/page-markdown.ts';
+import PeakIcon from './PeakIcon.astro';
 
 const { id } = Astro.locals.starlightRoute.entry;
 const href = markdownPath(id);
@@ -13,20 +13,14 @@ const href = markdownPath(id);
   hasMarkdown(id) && (
     <div class="actions print:hidden" data-pagefind-ignore>
       <button type="button" data-copy-page={href}>
-        <svg class="icon icon--idle" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="9" y="9" width="11" height="11" rx="2" />
-          <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-        </svg>
+        <PeakIcon class="icon--idle" name="copy" size={16} />
         <svg class="icon icon--done" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m5 12.5 4.5 4.5L19 7.5" />
         </svg>
         <span data-copy-label aria-live="polite">Copy page</span>
       </button>
       <a {href}>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-          <path d="M14 3v5h5M9 13h6M9 17h4" />
-        </svg>
+        <PeakIcon name="code" size={16} />
         View as Markdown
       </a>
     </div>
@@ -78,7 +72,7 @@ const href = markdownPath(id);
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1.25rem;
+    gap: 0 1.25rem;
   }
 
   button,
@@ -86,13 +80,14 @@ const href = markdownPath(id);
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+    min-height: 2.75rem;
     border: 0;
     border-radius: var(--ethect-radius-sm);
     padding: 0;
     background: none;
     color: var(--ethect-text-2);
     font-size: 0.8125rem;
-    font-weight: 450;
+    font-weight: 700;
     line-height: 1.25rem;
     text-decoration: none;
     cursor: pointer;
@@ -101,7 +96,7 @@ const href = markdownPath(id);
 
   button:hover,
   a:hover {
-    color: var(--ethect-heading);
+    color: var(--peak-action);
   }
 
   button[data-copied] {
@@ -120,11 +115,18 @@ const href = markdownPath(id);
   }
 
   .icon--done,
-  button[data-copied] .icon--idle {
+  button[data-copied] :global(.icon--idle) {
     display: none;
   }
 
   button[data-copied] .icon--done {
     display: block;
+  }
+
+  @media (min-width: 72rem) and (pointer: fine) {
+    button,
+    a {
+      min-height: 2.25rem;
+    }
   }
 </style>

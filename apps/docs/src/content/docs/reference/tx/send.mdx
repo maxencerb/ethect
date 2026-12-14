@@ -3,7 +3,7 @@ title: Tx.send
 description: Sends calls and waits for them to be in a block. One call gives its receipt, several give their receipts in order.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Sends calls and waits for them to be in a block. One call gives its receipt, several give
 their receipts in order.
@@ -307,6 +307,8 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | all | the node refused, or could not be reached |
 
 ## Under the hood
+
+<Trace />
 
 Two services are asked: the `Signer` signs, the `Transport` says where things stand. The
 requests are those of [`Tx.plan`](/reference/tx/plan/#under-the-hood),

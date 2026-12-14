@@ -3,7 +3,7 @@ title: Transport.fromLayer
 description: A layer of your own as the transport of a chain. A transport you wrote, or the mock of a test, pipes into a chain like Transport.http, and is checked against the chain like any other.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A layer of your own as the transport of a chain: a transport you wrote, or the mock of a test.
 It makes of the layer what [`Transport.http(url)`](/reference/transport/http/) is: the way to
@@ -152,6 +152,8 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
   chain is used for `Transport.chains`. What it keeps, a counter or a cache, lives as long.
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="the layer of the chain is built">

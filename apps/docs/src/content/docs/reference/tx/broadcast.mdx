@@ -3,7 +3,7 @@ title: Tx.Broadcast
 description: How the bytes a local signer signed reach the network. The default is eth_sendRawTransaction on the transport, and one function replaces it.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 How the bytes a local signer signed reach the network. The default is `eth_sendRawTransaction`
 on the transport, and one function replaces it.
@@ -119,6 +119,8 @@ The signer that sends fails with a [`Transport.Error`](/reference/transport/#typ
 `CodecError` reaches you as a `TransportError`, with the `CodecError` as its `cause`.
 
 ## Under the hood
+
+<Trace />
 
 The default, on the `Transport` in context:
 

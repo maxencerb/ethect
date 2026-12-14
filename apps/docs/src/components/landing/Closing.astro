@@ -1,87 +1,53 @@
 ---
-// The closing band, on the hero's ground: the mark, the install line again, and the quick start.
-import { LinkButton } from '@astrojs/starlight/components';
-
-import Mark from '../Mark.astro';
+import PeakIcon from '../PeakIcon.astro';
 import Install from './Install.astro';
 import { closing } from './content.ts';
+
+const accent = closing.title.lastIndexOf(' ') + 1;
 ---
 
-<section class="closing not-content" data-reveal>
-  <Mark size={36} />
-  <h2>{closing.title}</h2>
-  <p>{closing.text}</p>
-  <Install />
+<section class="landing-wrap closing not-content">
+  <div>
+    <p class="landing-kicker">Quick start</p>
+    <h2 class="landing-title">{closing.title.slice(0, accent)}<span>{closing.title.slice(accent)}</span></h2>
+    <p class="description">{closing.text}</p>
+  </div>
   <div class="actions">
-    <LinkButton href="/getting-started/quick-start/" icon="right-arrow">Quick start</LinkButton>
-    <LinkButton href="/getting-started/why-ethect/" variant="minimal">Why ethect?</LinkButton>
+    <a class="landing-primary" href="/getting-started/quick-start/">Open quick start <PeakIcon name="arrow" size={19} /></a>
+    <a class="landing-secondary" href="/getting-started/why-ethect/"><PeakIcon name="guide" size={18} /> Why ethect?</a>
+    <Install />
   </div>
 </section>
 
 <style>
   .closing {
     display: flex;
-    flex-direction: column;
+    justify-content: space-between;
     align-items: center;
-    gap: 1.25rem;
-    margin-top: clamp(4rem, 10vw, 6rem);
-    border: 1px solid var(--ethect-hero-border);
-    border-radius: var(--ethect-radius-lg);
-    padding: clamp(3rem, 8vw, 5rem) 1.25rem;
-    background: linear-gradient(180deg, var(--ethect-hero-ground-top), var(--ethect-hero-ground));
-    color: var(--ethect-hero-ink);
-    text-align: center;
+    flex-wrap: wrap;
+    gap: 2rem;
+    padding: clamp(1.5rem, 4vw, 4rem);
+    background: var(--peak-mist);
+    border-radius: var(--peak-radius);
   }
 
-  h2 {
-    max-width: 20ch;
+  .description {
     margin: 0;
-    color: var(--ethect-hero-ink);
-    font-size: clamp(1.875rem, calc(1rem + 2.4vw), 2.75rem);
-    font-weight: 500;
-    line-height: 1.1;
-    letter-spacing: -0.04em;
-    text-wrap: balance;
-  }
-
-  p {
-    max-width: 48ch;
-    margin: 0;
-    color: var(--ethect-hero-ink-soft);
-    font-size: 1.0625rem;
-    line-height: 1.6;
+    max-width: 26rem;
+    font-size: 1.125rem;
+    color: var(--peak-text);
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: 0.75rem 1.75rem;
-    margin-top: 0.5rem;
+    gap: 1rem;
+    width: min(100%, 24rem);
   }
 
-  .actions :global(.sl-link-button) {
-    padding: 0.625rem 1.125rem;
-    font-size: 0.9375rem;
-  }
-
-  .actions :global(.sl-link-button svg) {
-    font-size: 1.0625rem;
-    transition: transform var(--ethect-duration-move) ease;
-  }
-
-  .actions :global(.sl-link-button:hover svg) {
-    transform: translateX(2px);
-  }
-
-  .actions :global(.sl-link-button.minimal) {
-    padding-inline: 0;
-    color: var(--ethect-hero-ink-soft);
-    font-weight: 450;
-  }
-
-  .actions :global(.sl-link-button.minimal:hover) {
-    color: var(--ethect-hero-ink);
+  @media (max-width: 30rem) {
+    .actions > a {
+      width: 100%;
+    }
   }
 </style>

@@ -1,33 +1,27 @@
 ---
-// Wordmark for the top bar: the mark, then the site title in Geist 600, always lowercase.
 import Mark from './Mark.astro';
 
 const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
 ---
 
 <a href={siteTitleHref} class="wordmark" aria-label={`${siteTitle} home`}>
-  <Mark class="wordmark-mark" />
-  <span translate="no">{siteTitle}</span>
+  <Mark size={32} idle />
+  <span translate="no">{siteTitle.toLowerCase()}</span>
 </a>
 
 <style>
   .wordmark {
     display: inline-flex;
     align-items: center;
-    gap: 0.4em;
+    gap: 0.5rem;
+    min-height: 2.75rem;
     border-radius: var(--ethect-radius-md);
     color: var(--ethect-heading);
-    font-size: 1.125rem;
-    font-weight: 600;
-    letter-spacing: -0.04em;
+    font-size: clamp(1.5625rem, 3vw, 1.875rem);
+    font-weight: 750;
+    letter-spacing: -0.06em;
     line-height: 1;
     text-decoration: none;
     white-space: nowrap;
-  }
-
-  .wordmark :global(.wordmark-mark) {
-    width: 1.2em;
-    height: 1.2em;
-    margin-inline: -0.12em -0.05em;
   }
 </style>

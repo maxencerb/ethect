@@ -3,7 +3,7 @@ title: Signing.connected
 description: A signer that follows the connection of an app, and only signs. It signs with the wallet that is connected, whichever it is at the time, and sends nothing.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A signer that follows the [connection](/reference/connection/) of an app, and only signs. It
 signs with the wallet that is connected, whichever it is at the time, and sends nothing.
@@ -95,6 +95,8 @@ const Strict = Signing.connected({ onWrongChain: "fail" });
 | anything [`Signing.wallet`](/reference/signing/wallet/#errors) fails with | | the connected wallet answered it |
 
 ## Under the hood
+
+<Trace />
 
 The `Connection` is asked which wallet is connected. The wallet is asked the rest, as
 [`Signing.wallet`](/reference/signing/wallet/#under-the-hood) does.

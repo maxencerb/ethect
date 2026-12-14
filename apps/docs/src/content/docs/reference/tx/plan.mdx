@@ -3,7 +3,7 @@ title: Tx.plan
 description: Says how many signatures the calls take, and what is in each. Nothing is signed, simulated or asked of the user.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Says how many signatures the calls take, and what is in each. Nothing is signed, simulated or
 asked of the user.
@@ -184,6 +184,8 @@ The account that sends. The signer is asked what it can do for that account.
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node could not say its chain |
 
 ## Under the hood
+
+<Trace />
 
 Two services are asked, and nothing is sent to a chain.
 

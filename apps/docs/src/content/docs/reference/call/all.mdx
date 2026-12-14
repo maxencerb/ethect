@@ -3,14 +3,15 @@ title: Call.all
 description: Reads several calls together, in one eth_call and at one block. A tuple of calls gives a tuple, a record a record, an array an array.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-Reads several calls together, in one `eth_call` and at one block. A tuple of calls gives a
-tuple, a record a record, an array an array.
+Read several calls together and keep the shape of the input: a tuple gives a tuple, a
+record a record, an array an array. Compatible reads that fit in a Multicall3 batch share
+one `eth_call` and one block.
 
 ## Usage
 
-```ts {11-14}
+```ts {10-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -20,9 +21,9 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
-  // one eth_call: both are read at the same block
   return yield* Call.all({
     symbol: { to: USDC, data: Erc20.symbol() },
+    decimals: { to: USDC, data: Erc20.decimals() },
     balance: { to: USDC, data: Erc20.balanceOf(USER) },
   });
 });
@@ -31,10 +32,52 @@ const token = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
-); // { symbol: "USDC", balance: 0n }
+);
 ```
 
-The examples below leave the transport out.
+`token.symbol` is `"USDC"`, `token.decimals` is `6`, and `token.balance` is a `bigint` in
+raw token units at the block the node read.
+
+## Under the hood
+
+[`Call.Reader`](/reference/call/reader/) asks the `Transport` to execute the reads. Compare
+the symbol, decimals and balance reads on a chain with Multicall3. Only requests for the reads count.
+
+<Trace />
+
+A single call goes directly to the node. `from`, `gas`, overrides and the
+[batch limits](/reference/call/batching/#the-limits) can also change the request count.
+
+<details>
+<summary>Exact requests and exceptions</summary>
+
+<Requests>
+  <Phase when="`Call.all([a, b, c])`">
+    <Request to="program" label="encode">each call: selector + arguments. No request</Request>
+    <Request to="program" label="Call.Reader" method="callMany([a, b, c])">all of them, at once</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)" />
+    <Request to="program" label="decode">each answer as what its function returns, each revert with the errors of its function. No request</Request>
+  </Phase>
+</Requests>
+
+| Calls | Requests |
+| --- | --- |
+| two or more, same options | one `eth_call` of `aggregate3` |
+| one | the `eth_call` of that call |
+| with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
+| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3` |
+| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
+| with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
+| more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
+
+[`Call.batching`](/reference/call/batching/#under-the-hood) has the requests of a chain
+without Multicall3, and of a node that refuses state overrides.
+
+</details>
+
+## More examples
+
+These examples leave the transport out.
 
 ### A tuple
 
@@ -229,30 +272,3 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 
 In `mode: "result"` the first three are in the `Result` of their call, and the effect fails
 with the last two only.
-
-## Under the hood
-
-One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
-With the reader of this package, on a chain that has Multicall3:
-
-<Requests>
-  <Phase when="`Call.all([a, b, c])`">
-    <Request to="program" label="encode">each call: selector + arguments. No request</Request>
-    <Request to="program" label="Call.Reader" method="callMany([a, b, c])">all of them, at once</Request>
-    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)" />
-    <Request to="program" label="decode">each answer as what its function returns, each revert with the errors of its function. No request</Request>
-  </Phase>
-</Requests>
-
-| Calls | Requests |
-| --- | --- |
-| two or more, same options | one `eth_call` of `aggregate3` |
-| one | the `eth_call` of that call |
-| with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
-| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3` |
-| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
-| with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
-| more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
-
-[`Call.batching`](/reference/call/batching/#under-the-hood) has the requests of a chain
-without Multicall3, and of a node that refuses state overrides.

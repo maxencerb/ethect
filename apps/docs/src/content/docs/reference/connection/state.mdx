@@ -3,7 +3,7 @@ title: Connection.State
 description: The state of a connection. Plain data that says which wallet the app is connected to, with which accounts, on which chain, in one of four cases.
 ---
 
-import { Case, Request, Requests } from '~/components/docs';
+import { Case, Request, Requests, Trace } from '~/components/docs';
 
 The state of a [connection](/reference/connection/): plain data that says which wallet the app
 is connected to, with which accounts, on which chain, in one of four cases.
@@ -130,6 +130,8 @@ nothing.
   chain that is not a number, change nothing. Addresses are lowercase, as everywhere here.
 
 ## Under the hood
+
+<Trace />
 
 No request is sent to read the state: it is kept, and the connected wallet's events keep it
 true. One event asks the wallet something: `disconnect`.

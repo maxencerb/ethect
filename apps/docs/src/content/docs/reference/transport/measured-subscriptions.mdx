@@ -3,7 +3,7 @@ title: Transport.measuredSubscriptions
 description: Metrics for what a transport pushes, as a wrap a program asks for. Each time a node takes a subscription and each item it pushes is counted, with the kind of the subscription, its chain and the name of its transport, and never the URL or a filter.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Metrics for what a transport pushes. It is a
 [wrap of subscriptions](/reference/transport/wrap-subscriptions/): pipe it after a transport
@@ -165,6 +165,8 @@ The three others are updated by
   transport: the attributes tell them apart.
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="a subscription, on a transport that pushes">

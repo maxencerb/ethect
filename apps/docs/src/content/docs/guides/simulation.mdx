@@ -3,7 +3,7 @@ title: Simulate before sending
 description: Show the shares a deposit would give before the user signs anything. Tx.simulate runs calls in order on the state of the chain, each seeing the ones before it, and writes nothing.
 ---
 
-import { Files, Phase, Request, Requests } from '~/components/docs';
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Show what a transaction would do before anyone signs it. Here: the shares a deposit would
 give, with the approval it needs run first.
@@ -177,6 +177,8 @@ export const send = (usdc: Address.Address, vault: Address.Address, user: Addres
   that accrues interest, the same deposit gives a little less one block later.
 
 ## Under the hood
+
+<Trace />
 
 One service is asked: the `Transport`. A simulation is never merged with other reads.
 

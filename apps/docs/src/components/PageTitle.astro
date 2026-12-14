@@ -1,40 +1,86 @@
 ---
-// Page title. The page actions follow it wherever the right column (which also carries them)
-// is absent: below 72rem, and on pages without a table of contents.
-import { hasMarkdown } from '../lib/page-markdown.ts';
+import { sectionFor } from './navigation';
 import PageActions from './PageActions.astro';
+import PeakIcon from './PeakIcon.astro';
 
 // Same value as Starlight's `PAGE_TITLE_ID`: the skip-link and table-of-contents target.
 const PAGE_TITLE_ID = '_top';
 const { entry } = Astro.locals.starlightRoute;
+const section = sectionFor(entry.id);
+const title = entry.data.title;
+const words = /\S{16,}/.test(title) ? title.split(/(?<=\.)|(?<=[a-z0-9])(?=[A-Z])/) : [title];
 ---
 
-<h1 id={PAGE_TITLE_ID}>{entry.data.title}</h1>
-{
-  hasMarkdown(entry.id) && (
-    <div class="title-actions">
-      <PageActions />
-    </div>
-  )
-}
+<div class="page-heading">
+  {
+    section && (
+      <div class="section-label print:hidden" data-pagefind-ignore>
+        <PeakIcon name={section === 'Guides' ? 'guide' : 'reference'} size={16} />
+        <a href="/getting-started/quick-start/">Docs</a>
+        <span aria-hidden="true">/</span>
+        {section}
+      </div>
+    )
+  }
+  <h1 id={PAGE_TITLE_ID}>{words.map((word, index) => <>{index > 0 && <wbr />}{word}</>)}</h1>
+  <PageActions />
+</div>
 
 <style>
+  .page-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+    align-items: center;
+  }
+
+  .section-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font: 0.8125rem/1.5 var(--peak-mono);
+    color: var(--peak-action);
+  }
+
+  .section-label a {
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .section-label a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .section-label span {
+    color: var(--ethect-text-3);
+  }
+
   h1 {
     color: var(--ethect-heading);
     font-size: var(--sl-text-h1);
-    font-weight: 500;
-    letter-spacing: -0.04em;
-    line-height: 1.111;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    line-height: 1.13;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
-  /* Starlight spaces the panel's children 1.5rem apart; the actions sit closer to the title. */
-  .title-actions {
-    margin-top: 0.875rem;
-  }
+  @media (min-width: 32rem) {
+    .page-heading {
+      grid-template-columns: 1fr auto;
+    }
 
-  @media (min-width: 72rem) {
-    :global([data-has-toc]) .title-actions {
-      display: none;
+    h1 {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      min-width: 0;
+    }
+
+    .page-heading :global(.actions) {
+      grid-column: 2;
+      grid-row: 1;
+      margin-block: -0.5rem;
     }
   }
 </style>

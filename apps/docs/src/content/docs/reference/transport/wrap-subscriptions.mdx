@@ -3,7 +3,7 @@ title: Transport.wrapSubscriptions
 description: A transport around another one, for what it pushes. wrapSubscriptions is given each subscription of the transport it wraps, as the stream of the times a node takes it, so logging, counting or changing what is pushed is a few lines.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A transport around another one, for what it pushes. It is given each subscription of the
 transport it wraps, as the stream of the times a node takes it: to log each one, to count
@@ -236,6 +236,8 @@ It adds no failure of its own.
 | a `Transport.Error` | what the stream `subscribe` gives fails with: the failure of the node, or one it made |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="the layer is built, for a transport that pushes">

@@ -54,7 +54,8 @@ export const parts = [
           {
             label: "Start here",
             items: [
-              { label: "Read and write a contract", slug: "guides/contracts" },
+              { label: "Read from a contract", slug: "guides/contracts" },
+              { label: "Write to a contract", slug: "guides/write-contract" },
               { label: "Read many things at once", slug: "guides/reading" },
               { label: "Send transactions", slug: "guides/transactions" },
               { label: "Decode and watch events", slug: "guides/events" },

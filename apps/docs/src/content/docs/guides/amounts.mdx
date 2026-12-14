@@ -3,7 +3,7 @@ title: Amounts and decimals
 description: A token amount is a bigint of its smallest units. Effect's BigDecimal shows 1500000 units of USDC as 1.5, and turns the 1.5 a user typed back into units. Two traps to know.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 On chain, an amount is a `bigint` of the token's smallest units: 1.5 USDC is `1500000n`,
 since USDC has 6 decimals. ethect has no unit helpers, because Effect's `BigDecimal` already
@@ -127,6 +127,8 @@ BigDecimal.normalize(typed).scale > 6; // true: not an amount of USDC
 `normalize` drops the zeros at the end first, so `1.5000000` is still an amount of USDC.
 
 ## Under the hood
+
+<Trace />
 
 `BigDecimal` is arithmetic on a `bigint`: it sends nothing. The requests of `pay` are those of
 its two lines that reach a node.

@@ -1,65 +1,71 @@
 ---
-title: Read and write a contract
-description: Read a balance of an ERC-20 and send a transfer to it, with the standard that is built in. What a function gives, what a call is, how to describe a contract that is not a standard, and how to extend one.
+title: Read from a contract
+description: Read a USDC balance with Call.read, compare it with a past block and define your own contract with Abi.parse or Contract.make.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-Read from a contract, and send it a transaction. The example is an ERC-20, which is built in:
-it reads your balance and sends half of it to someone.
+How much USDC does an address hold? Give [`Call.read`](/reference/call/read/) the token’s
+address and the function to call. You can look up any account with a node alone.
 
-```ts title="transfer.ts" {7-8,13,15,17}
-import { Config, Effect, Layer } from "effect";
+```ts title="balance.ts" {6-9,11-15}
+import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// The addresses you wrote are checked when the file loads. A typo stops the program there.
-const TOKEN = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TOKEN = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"); // USDC
+const me = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Effect.gen(function* () {
-  const me = yield* Signer.address;
-  // A read: the function's data, at the address of the token. `Call.read` reads it.
-  const balance = yield* Call.read({ to: TOKEN, data: Erc20.balanceOf(me) });
-  // A write: the same shape. `Tx.send` signs it, sends it and waits for its block.
-  const receipt = yield* Tx.send({ to: TOKEN, data: Erc20.transfer(TO, balance / 2n) });
-  // The logs of the receipt, decoded with the event of the standard.
-  const [transfer] = Ev.decode(Erc20.Transfer, receipt.logs);
-  return { balance, sent: transfer?.value, block: receipt.blockNumber };
-});
+const call = { to: TOKEN, data: Erc20.balanceOf(me) };
 
-// A key and a node, both read from the environment as secrets.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
-
-const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
+const balance = await Call.read(call).pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+console.log(balance);
 ```
 
-Three things here come from [Effect](/guides/effect-essentials/), and are all you need of it:
+`TOKEN` is the contract that answers the question. `me` is the account whose balance it
+looks up. Replace `me` with the address you want to check.
 
-- **`Effect.gen(function* () { … })`** is an `async` function, and **`yield*`** is its `await`.
-- **`Script`** is a `Layer`: what the program needs to run. Here a signer and a node.
-- **`Effect.runPromise`** runs the program and gives a `Promise` of its result.
+The result is a `bigint` in the token’s smallest unit. For USDC, `1_500_000n` means
+**1.5 USDC**. See [Amounts and decimals](/guides/amounts/) for formatting.
 
-[`Erc20`](/reference/standards/erc20/) is the functions and the events of the standard, with
-no ABI to write. [`Erc721`](/reference/standards/erc721/),
-[`Erc1155`](/reference/standards/erc1155/) and [`Erc4626`](/reference/standards/erc4626/) are
-built in the same way. None of them knows an address: `TOKEN` is written in each call.
+The two `Effect.provide` lines supply a mainnet node and an HTTP client.
+`Effect.runPromise` runs the read and returns a promise for the balance.
+[Effect essentials](/guides/effect-essentials/) explains how to reuse that setup.
+
+## Under the hood
+
+Follow the address into the encoded call and watch the app decode the reply as `42n`.
+This is a sample balance. The balance at the latest block can change between runs.
+
+<Trace />
+
+<details>
+<summary>Exact requests</summary>
+
+<Requests>
+  <Phase when="Build the mainnet transport">
+    <Request to="node" method="eth_chainId">once when checking the chain</Request>
+  </Phase>
+  <Phase when="`Call.read({ to, data })`">
+    <Request to="node" method='eth_call({ to, data }, "latest")' />
+  </Phase>
+</Requests>
+
+[`Call.read`](/reference/call/read/#under-the-hood) shows how the request changes with
+the options. [Read many things at once](/guides/reading/) shows how several reads can
+share one request.
+
+</details>
 
 ## A function gives data
 
-`Erc20.balanceOf(me)` sends nothing. A function called with its arguments gives its data: the
-function and the arguments, in a plain object. Nothing is encoded, and no address is in it.
-
-The address is the call's. A call is a plain object with the fields of an `eth_call` or of a
-transaction: `to`, `data`, and `value` when it carries ether. The same data at two addresses
-is two calls:
+`Erc20.balanceOf(me)` pairs the function with its argument in a plain object. You can
+reuse that object for two tokens. Each call supplies its own contract address in `to`.
 
 ```ts {8,10-11}
 import { Address, Erc20 } from "@ethect/core";
@@ -75,23 +81,18 @@ const usdc = { to: USDC, data };
 const dai = { to: DAI, data };
 ```
 
-[`Call.read`](/reference/call/read/) reads a call of a `view` or `pure` function.
-[`Tx.send`](/reference/tx/send/) sends a call of any function. A call of a `payable` function
-carries its ether beside the data, `{ to, data, value }`.
+Building the two calls sends nothing. [`Fn.encode`](/reference/fn/encode/) lets you inspect
+the bytes locally. [`Call.all`](/reference/call/all/) reads both balances in one request
+when Multicall3 is available.
 
-- **Nothing reaches a node until a call is read or sent.** Build calls anywhere, keep them in a
-  list, pass them to a function.
-- **The function types the call.** A call of `transfer` is sent, not read: `Call.read` does not
-  take it. `value` goes with a payable function only.
-- **The bytes are one step away.** [`Fn.encode`](/reference/fn/encode/) gives the calldata of
-  the data, with no node.
+<span id="read" />
 
-## Read
+## Compare balances across blocks
 
-`Call.read` reads a call and gives what the function returns. A call is a value like any
-other: name it once, and read it twice.
+To measure a change in balance, give the same call to `Call.read` twice. The second
+read asks for the balance at block 19,000,000. Your node needs to keep state that far back.
 
-```ts {6,7,9}
+```ts {6-9}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -99,7 +100,6 @@ const balances = (token: Address.Address, owner: Address.Address) =>
   Effect.gen(function* () {
     const call = { to: token, data: Erc20.balanceOf(owner) };
     const now = yield* Call.read(call);
-    // The same call, with options: a past block, a sender
     const before = yield* Call.read(call, { block: 19_000_000n });
     return now - before;
   });
@@ -107,51 +107,20 @@ const balances = (token: Address.Address, owner: Address.Address) =>
 
 - **The result is typed by the signature.** A `uint256` is a `bigint`, an `address` an
   [`Address`](/reference/primitives/address/), a `uint8` a `number`.
-- **A read needs a node and no signer.** Leave `Signer.privateKey` out of the layer, and a
-  program that only reads still compiles.
-- **Several reads go out as one request.** See [Read many things at once](/guides/reading/).
+- **A read needs a node.** You can call `view` and `pure` functions without a signer.
 
-## Write
+<span id="write" />
 
-`Erc20.transfer(to, value)` gives data too, and a call of it has the same shape. `transfer`
-is not a view, so its call is sent: [`Tx.send`](/reference/tx/send/) signs it, sends it and
-waits for its block.
-
-```ts {5-8,11,14-16}
-import { Effect } from "effect";
-import { Abi, Contract, Erc20, Tx, type Address } from "@ethect/core";
-
-// The standard declares no error. This adds the one the token reverts with.
-const Token = Contract.extend(
-  Erc20,
-  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
-);
-
-const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Tx.send({ to: token, data: Token.transfer(to, amount) }).pipe(
-    Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
-    // The token reverted with its own error: the reason, with typed fields.
-    Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
-      Effect.succeed(`You hold ${reason.balance} and need ${reason.needed}`),
-    ),
-  );
-```
-
-- **A receipt is always a success.** A transaction that reverts is a failure, `TxReverted`.
-- **The failure is a value.** `Effect.catchReason` handles one reason of one failure, and the
-  others stay in the type of the program. See [Errors](/guides/errors/).
-- **A token may revert with a message instead.** USDC does: the reason then has the tag
-  `"RevertReason"`, and its `message` is the text.
-- **A write needs a signer.** Without `Signer.privateKey` in the layer, the program does not
-  compile. [Send transactions](/guides/transactions/) has several calls, and every failure.
+To transfer tokens or call a function that changes state, continue to
+[Write to a contract](/guides/write-contract/).
 
 ## A contract that is not a standard
 
-A contract is one record of definitions: its functions, its events and its errors, side by
-side under their names. `Erc20` is one: `Erc20.transfer` is a function, `Erc20.Transfer` an
-event. No address is in it, so one record describes every contract that has that code.
+Each contract groups functions, events and errors by name. For example, `Erc20.transfer`
+is a function and `Erc20.Transfer` is an event. The same definitions work at any address
+that implements that interface.
 
-Any other contract is described in one of three ways. They give the same record.
+You can describe your own contract in three ways.
 
 | Way | You write | Arguments | Use it when |
 | --- | --- | --- | --- |
@@ -188,36 +157,22 @@ export const ByHand = Contract.make({
 `Fn.nonpayable<[next: _]>()` takes the names of the arguments as a type, and `inputs` gives
 their types. See [`Fn`](/reference/fn/#names).
 
-A record is used as `Erc20` is:
+Read the oracle’s current value with the same `{ to, data }` shape as the USDC balance.
 
-```ts {7,9,11}
-import { Effect } from "effect";
-import { Call, Ev, Tx, type Address } from "@ethect/core";
+```ts
+import { Call, type Address } from "@ethect/core";
 import { Oracle } from "./oracle";
 
-const update = (oracle: Address.Address, next: bigint) =>
-  Effect.gen(function* () {
-    const receipt = yield* Tx.send({ to: oracle, data: Oracle.set(next) });
-    // the event, under its name in the same record
-    const [set] = Ev.decode(Oracle.Set, receipt.logs);
-    // the value it holds now
-    const value = yield* Call.read({ to: oracle, data: Oracle.value() });
-    return { sender: set?.sender, value };
-  });
+const readValue = (oracle: Address.Address) =>
+  Call.read({ to: oracle, data: Oracle.value() });
 ```
 
-- **An event is a class.** `Ev.decode(Oracle.Set, logs)` gives instances of it, with their
-  fields by name. See [Decode and watch events](/guides/events/).
-- **The errors of a record are failures of each of its functions.** A read that reverts with
-  `Failed` fails with it, and a send with a `TxReverted` whose `reason` it is.
-- **A name that several functions share** picks the function by its arguments, and each is
-  also under its signature. See [`Contract`](/reference/contract/).
+See how to [set the value and decode the event](/guides/write-contract/#update-a-custom-contract).
 
 ### Extend a standard
 
-A token is rarely the standard alone. [`Contract.extend`](/reference/contract/extend/) gives
-the standard and what a contract adds to it, in one record, as `Token` above. Either side is a
-record or a standard's module: signatures go through `Abi.parse`.
+If a token adds a `mint` function or a custom error, combine those definitions with
+`Erc20` using [`Contract.extend`](/reference/contract/extend/).
 
 ```ts {4-10}
 import { Abi, Contract, Erc20 } from "@ethect/core";
@@ -236,27 +191,3 @@ export const Mintable = Contract.extend(
 - **What the second declares takes the place of what the first had under that name.** That
   is how a token whose `transfer` returns nothing is described. See
   [`Contract.extend`](/reference/contract/extend/).
-
-## Under the hood
-
-Only the lines that reach a node send something. A definition, its data, a call and
-[`Ev.decode`](/reference/ev/decode/) send nothing.
-
-<Requests>
-  <Phase when="`Call.read({ to, data })`">
-    <Request to="node" method='eth_call({ to, data }, "latest")' />
-  </Phase>
-  <Phase when="`Tx.send({ to, data })`">
-    <Request to="node">the fees</Request>
-    <Request to="node" method="eth_estimateGas" />
-    <Request to="program">the signature, in the process, with the key</Request>
-    <Request to="node" method="eth_sendRawTransaction" />
-    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block, until mined">asked first</Request>
-  </Phase>
-</Requests>
-
-- [`Call.read`](/reference/call/read/#under-the-hood) has the request of a read, option by
-  option.
-- [`Tx.send`](/reference/tx/send/#under-the-hood) has every request of a send, with a key and
-  with a wallet.
-- [`Abi.parse`](/reference/abi/parse/#the-grammar) has the grammar of a signature.

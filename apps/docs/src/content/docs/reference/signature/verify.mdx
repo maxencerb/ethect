@@ -3,7 +3,7 @@ title: Signature.verify
 description: Says whether an account signed a digest. A key's signature is checked with no request. Any other is asked of the node in one eth_call, which covers a contract account, deployed or not yet.
 ---
 
-import { Case, Request, Requests } from '~/components/docs';
+import { Case, Request, Requests, Trace } from '~/components/docs';
 
 Says whether an account signed a digest: 32 bytes, hashed the way the signer hashed them. For
 a message or typed data, [`verifyMessage`](/reference/signature/verify-message/) and
@@ -121,6 +121,8 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 | [`TransportError`](/reference/errors/transport-error/), `"MalformedResponse"` | the node answered the call with something else than one byte, `0x00` or `0x01`: it does not run a call with no `to` as a deployment |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>

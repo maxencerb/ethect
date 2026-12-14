@@ -2,12 +2,12 @@
 // Colour-scheme switch: three buttons (light, dark, system) in one pill. It keeps Starlight's
 // storage contract (`localStorage['starlight-theme']`, empty for "system") so the inline
 // ThemeProvider script in <head> still restores the choice before first paint.
-import { Icon } from '@astrojs/starlight/components';
+import PeakIcon from './PeakIcon.astro';
 
 const options = [
   { value: 'light', icon: 'sun', label: Astro.locals.t('themeSelect.light') },
   { value: 'dark', icon: 'moon', label: Astro.locals.t('themeSelect.dark') },
-  { value: 'auto', icon: 'laptop', label: Astro.locals.t('themeSelect.auto') },
+  { value: 'auto', icon: 'system', label: Astro.locals.t('themeSelect.auto') },
 ] as const;
 ---
 
@@ -15,7 +15,7 @@ const options = [
   {
     options.map(({ value, icon, label }) => (
       <button type="button" data-theme-value={value} aria-pressed="false" title={label}>
-        <Icon name={icon} />
+        <PeakIcon name={icon} size={17} />
         <span class="sr-only">{label}</span>
       </button>
     ))
@@ -66,8 +66,9 @@ const options = [
     }
   }
 
-  systemLight.addEventListener('change', () => {
-    if (load() === 'auto') apply('auto', false);
+  systemLight.addEventListener('change', () => apply(load(), false));
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) apply(load(), false);
   });
 
   class EthectThemeSwitch extends HTMLElement {
@@ -86,18 +87,18 @@ const options = [
     display: inline-flex;
     gap: 0.125rem;
     border: 1px solid var(--ethect-border);
-    border-radius: 999px;
+    border-radius: var(--peak-radius);
     padding: 0.125rem;
-    background: var(--ethect-surface);
+    background: var(--peak-mist);
   }
 
   button {
     display: grid;
     place-items: center;
-    width: 1.625rem;
-    height: 1.625rem;
+    width: 2.125rem;
+    height: 2.125rem;
     border: 0;
-    border-radius: 999px;
+    border-radius: calc(var(--peak-radius) - 0.1875rem);
     padding: 0;
     background: transparent;
     color: var(--ethect-text-2);
@@ -113,8 +114,21 @@ const options = [
   }
 
   button[aria-pressed='true'] {
-    background: var(--ethect-surface-2);
-    color: var(--ethect-heading);
+    background: var(--peak-paper);
+    color: var(--peak-action);
     box-shadow: inset 0 0 0 1px var(--ethect-border);
+  }
+
+  @media (max-width: 49.999rem), (pointer: coarse) {
+    button {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    button[aria-pressed='true'] {
+      border: 2px solid Highlight;
+    }
   }
 </style>

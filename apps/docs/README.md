@@ -14,15 +14,16 @@ The site follows the package, which has one entry point per part of the library.
 | **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens` and `@ethect/core/testing` |
 | **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                        |
 
-- **The sidebar is in three parts**, in the order a reader needs them. `Reference` and
-  `JSON-RPC` start under a separator that names the entry point they document.
+- **Two navigation trees** share one rail. Guides contains learning material. Reference
+  contains the core API and JSON-RPC. Use the header or the mobile drawer to switch trees
+  without leaving the article. Its headings form a separate outline.
 - **A section of the reference is what a program does**, and a row of it is a module: a plain
   name with the name of the API as its badge, `Functions` + `Fn`. The badge is what is typed.
 - **A module is one row.** A module of one page is a link. A module of several is a group that
   starts with its overview, and a page added to a module goes inside its group. Nothing that
   exists has to move.
 - **The low-level layer is one bounded part.** Its guides (`/rpc/guides/`), its namespaces,
-  its definitions and its wire types are all under `/rpc/`, after the last separator.
+  its definitions and its wire types are all under `/rpc/`, in the JSON-RPC group.
 - **The guides are in four groups**: Start here, Effect and transports, In a browser, Scripts
   and bots. The header of `sidebar.mjs` says where a new page goes.
 - **A general page may call the low-level layer in its examples**, as long as its subject is
@@ -67,10 +68,11 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/styles/tokens.css`     | design tokens (`--ethect-*`), dark by default, light under `data-theme="light"`              |
 | `src/styles/theme.css`      | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
 | `src/components/*.astro`    | Starlight overrides (header, sidebar, page title, right column, hero), listed in the config  |
-| `src/components/Mark.astro` | the mark, inline: it takes the accent, so it follows the theme                               |
+| `src/components/Mark.astro` | the pixel diamond and its hero and header gestures                                           |
+| `src/components/motion/`    | the shared playback clock, execution paths and the portfolio player                          |
 | `src/components/landing.ts` | what the landing page imports: `Section` and the figures under it                            |
 | `src/components/landing/`   | the landing page's components, and `content.ts`, the copy they and its Markdown share        |
-| `public/favicon.svg`        | the app icon: the mark on a dark tile                                                        |
+| `public/favicon.svg`        | the pixel diamond in the browser tab                                                         |
 | `ec.config.mjs`             | Expressive Code, for every code block: here so that the `<Code>` component can read it       |
 | `src/components/docs.ts`    | what a page imports: `Files`, `Requests`, `Phase`, `Request` and the diagrams                |
 | `src/components/docs/`      | the components a page writes: files as tabs, and the list of requests                        |
@@ -84,20 +86,35 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 
 ## Design
 
-The site follows the ethect design system: neutral grounds, one lilac accent, Geist, hairlines
-rather than shadows. Its tokens are `src/styles/tokens.css`, under the same `--ethect-*` names.
+Pixel Peak uses locally served DM Sans and DM Mono. `src/styles/tokens.css` defines both
+palettes and maps the existing diagram colours. Layout and navigation live in
+`src/styles/navigation.css`. The landing page uses `landing/content.ts` and
+`landing/examples.ts` for both the rendered examples and `/index.md`.
 
-- **The accent is spent on one thing per view**: a link, the primary button, the focus ring,
-  the mark, the current item. In a diagram it is the wallet; your node is `--ethect-info`.
-- **The mark** is the Ethereum diamond in three slices, for `Effect<A, E, R>`. In the site it
-  is `Mark.astro`; it draws itself once in the hero only. Never recolour one slice.
-- **The landing page** (`index.mdx`) is a hero, then sections: `<Section eyebrow title>`
-  holds a lead paragraph and a figure (`<Anatomy />`, `<Runs />`, `<Entries />`, `<Status />`)
-  or Markdown (`<Compare>` holds two typechecked fences). The copy of the figures is in
-  `landing/content.ts`, which also writes their Markdown for `/index.md`.
-- **Motion shows what the library does.** The hero's chain adds a block every slot, the runs
-  play while in view, the anatomy cycles, sections below the fold fade up once. Under
-  `prefers-reduced-motion` each shows its last frame. Docs diagrams never move.
+### Adding an execution scene
+
+1. Import `Trace` from `~/components/docs` in the MDX and place `<Trace />` on its own
+   line below the existing `Under the hood` heading. Keep the first useful code before it.
+2. Key a storyboard by the page ID (for example `reference/call/all`) in the corresponding
+   file under `src/components/motion/`: `guides.ts`, `network.ts`, `operations.ts` or
+   `signing.ts`. Give each path a label, a short `summary` of the scenario and ordered
+   `[actor, explanation, operation]` steps.
+   Keep the operation at most 24 characters. Check the sequence against the core implementation.
+3. `Trace.astro` prints every explanation and `Playback.astro` supplies the common controls.
+   Set `names` to one short button label per step (up to eight characters). Give each
+   path a `demo.api` from the example and one `[action, input, field, result, failed?]`
+   entry in `demo.moves` per step. Use a device from `demo.ts` for a round trip, `push`
+   or `announce` for an incoming event, or a local action such as `hash` or `decode`.
+   Reuse a field to show its value changing. A path has room for three fields.
+   For custom timing, the contract guides use `family: "exchange"` with timed `moves`
+   and `slots`. Pair any new family's static frame with a lazy renderer in
+   `trace-scene.ts` (three seconds per step).
+   An `example` can also reuse a landing scene with the same duration. `traceMarkdown`
+   writes the same paths for Markdown, Copy page and LLM exports. The reading guide uses
+   `<Portfolio />` and `portfolio.ts` with the same playback controls.
+4. Run `vp run @ethect/docs#check:coverage`, the snippet gate and the build. Check the deep
+   link, both themes, narrow screens, reduced motion and script-free output. Illustrations use
+   `motion/timeline.ts` and never connect to a node or request a signature.
 
 ## Writing style
 

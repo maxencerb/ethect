@@ -3,7 +3,7 @@ title: Signers (Signer)
 description: A signer holds accounts and makes them sign. A local key, a wallet, or the wallet an app is connected to, each a Layer that provides the Signer and Sender services.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A signer holds accounts and makes them sign: a local key, a wallet, or the wallet an app is
 connected to. Each one is a `Layer` that provides two services: `Signer`, which signs messages
@@ -113,12 +113,18 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 
 ## Under the hood
 
+<Trace />
+
 A local key signs in your program and sends through your node. A wallet is asked for everything.
 
 <Requests>
-  <Phase when="a local key: `Signer.privateKey`, `Signer.fromSign`">
+  <Phase when="a local key: `Signer.privateKey`">
     <Request to="program">the accounts and every signature. No request</Request>
     <Request to="node" method="eth_sendRawTransaction">to send, after the fees, the gas and the nonce</Request>
+  </Phase>
+  <Phase when="a signing callback: `Signer.fromSign`">
+    <Request to="signer">your callback signs the digest, locally or through a service you choose</Request>
+    <Request to="node" method="eth_sendRawTransaction">the default broadcast for a signed transaction</Request>
   </Phase>
   <Phase when="a wallet: `Signer.wallet`, `Signer.connected`">
     <Request to="wallet" method="eth_accounts">the accounts. `Signer.connected` has them from the connection, with no request</Request>

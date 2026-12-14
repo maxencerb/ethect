@@ -1,0 +1,151 @@
+---
+interface Props { slug: string }
+const all = Astro.props.slug === 'reference/call/all';
+const reads = [
+  ['symbol()', '0x95d89b41', '"USDC"'],
+  ['decimals()', '0x313ce567', '6'],
+  ['balanceOf', '0x70a08231', '42191050n'],
+];
+const colors = ['#84e7ca', '#b5a2ff', '#ffa9bc', '#ffd76e'];
+const tiers = ['Multicall3', 'Override', 'Direct'];
+---
+
+<div class="batch" data-batch-scene={all ? 'all' : 'tiers'} aria-hidden="true">
+  <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
+    {tiers.map((_, index) => {
+      const level = 31 + 20 * index;
+      return <path d={all ? `M28 ${level}H81` : `M30 51H39L55 ${level}H72`} vector-effect="non-scaling-stroke" />;
+    })}
+  </svg>
+  <div class="tag left">{all ? 'Program' : 'Reader'}</div>
+  <div class="tag right">Node</div>
+  {all ? <>
+    {reads.map(([name, selector, result], index) => (
+      <div class="tag read" data-name={name} data-selector={selector} data-result={result} style={`--ink:${colors[index]};top:${31 + index * 20}%`}>{name}</div>
+    ))}
+    <svg class="rack" viewBox="0 0 54 54" preserveAspectRatio="none" shape-rendering="crispEdges">
+      <path fill="var(--edge)" d="M3 0H51V2H54V50H51V54H43V51H11V54H3V50H0V2H3Z" />
+      {[0, 1, 2].map(index => (
+        <g transform={`translate(3 ${index * 16 + 3})`} style={`--ink:${colors[index]}`}>
+          <path fill="#a695ea" d="M0 0h48v13H0Z" />
+          <path fill="#ebe5ff" d="M0 0h48v2H0Z" />
+          <path fill="var(--edge)" d="M3 3h8v8H3ZM18 5h4v4h-4Zm7 0h4v4h-4Zm7 0h12v4H32Z" />
+          <path class="lamp" d="M5 5h4v4H5Z" />
+        </g>
+      ))}
+    </svg>
+    <svg class="crate" viewBox="0 0 46 48" preserveAspectRatio="none" shape-rendering="crispEdges" data-hidden>
+      <path fill="var(--edge)" d="M0 4H4V0H42V4H46V44H42V48H4V44H0Z" />
+      <path fill="currentColor" d="M3 6H6V3H40V6H43V42H40V45H6V42H3Z" />
+      <path fill="#fffdf9" d="M6 3H40V6H6Z" />
+      <path fill="var(--edge)" d="M6 9H40V40H6Z" />
+      {reads.map((_, index) => (
+        <path class="cargo" fill={colors[index]} d={`M9 ${12 + 9 * index}h28v7H9Z`} />
+      ))}
+    </svg>
+    {reads.map((_, index) => (
+      <svg class="parcel" viewBox="0 0 30 20" shape-rendering="crispEdges" data-hidden>
+        <path fill="var(--edge)" d="M0 0h30v20H0Z" />
+        <path fill={colors[index]} d="M2 2h26v16H2Z" />
+        <path fill="none" stroke="var(--edge)" stroke-width="2" d="M2 3L15 12 28 3" />
+        <path fill="#fffdf9" d="M2 2h26v2H2Z" />
+      </svg>
+    ))}
+  </> : <>
+    <div class="reader">
+      <div class="timer"></div>
+      {colors.map((color, index) => (
+        <div class="cell" style={`--ink:${index === 2 ? colors[0] : color};left:${25 + 25 * index}%`} hidden={index === 3}>
+          {['A', 'B', 'A', 'D'][index]}
+        </div>
+      ))}
+      <div class="vents"></div>
+    </div>
+    {tiers.map((tier, index) => (
+      <div class="gate" style={`top:${31 + 20 * index}%`}>
+        <b>{index + 1}</b>{tier}
+      </div>
+    ))}
+    {colors.map(color => <div class="packet" style={`--ink:${color}`} hidden></div>)}
+  </>}
+  <svg class="mascot" viewBox="-12 -12 24 24"><use href="#run-peak" /></svg>
+  <svg class="sparks" viewBox="-84 -84 168 168" stroke="var(--edge)" data-hidden><use href="#run-sparks" /></svg>
+  <div class="tag caption">{all ? '3 reads · 0 RPC' : 'balanceOf · A + B + A'}</div>
+</div>
+
+<style>
+  .batch {
+    --gold: #ffd76e;
+    --white: #fffdf9;
+    --mint: #84e7ca;
+    --rose: #ffa9bc;
+    --line: max(2px, .15em);
+    position: absolute;
+    inset: 20% 0 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--edge);
+    text-align: center;
+  }
+  .batch > *, .cell { position: absolute; translate: -50% -50%; }
+  .batch [hidden], .batch [data-hidden] { display: none; }
+  .wires { left: 50%; top: 50%; width: 100%; height: 100%; }
+  .wires path { stroke: #8d81bd; stroke-width: 2; stroke-dasharray: 4 5; }
+  .wires [data-on] { stroke: var(--gold); stroke-width: 3; }
+  .tag, .gate, .reader, .packet, .cell {
+    box-sizing: border-box;
+    background: var(--ink, var(--white));
+    border: var(--line) solid var(--edge);
+    border-radius: .35em;
+    box-shadow: 0 .18em var(--edge);
+    display: grid;
+    place-content: center;
+  }
+  .left, .right { top: 10.5%; padding: .12em .65em; }
+  .left, .read, .reader { left: 17.5%; }
+  .right, .rack { left: 82.5%; }
+  .caption { top: 90%; left: 50%; padding: .15em .8em; }
+  .read { width: 30%; height: 16%; }
+  .read[data-bytes] { background: var(--edge); color: var(--ink); box-shadow: 0 .18em var(--ink); }
+  .rack { top: 51%; width: 23%; height: 59%; }
+  .lamp { fill: #5d568b; }
+  .rack [data-on] path:first-child { fill: var(--ink); }
+  .rack [data-on] .lamp { fill: var(--white); }
+  .crate { width: 17%; height: 46%; color: var(--gold); }
+  .parcel { width: 9%; }
+  .reader {
+    top: 51%; width: 30%; height: 45%;
+    background: #8171cd;
+    box-shadow: inset 0 .25em #cfc5ff, 0 .24em var(--edge);
+  }
+  .timer, .vents { position: absolute; left: 6%; width: 88%; height: 9%; }
+  .timer { top: 13%; background: var(--gold); transform-origin: left; }
+  .vents { bottom: 10%; background: repeating-linear-gradient(to right, var(--edge) 0 8%, transparent 8% 12%); }
+  .cell { top: 50%; width: 20%; height: 43%; font-weight: 700; border-radius: .1em; }
+  .gate {
+    left: 81.5%; width: 33%; height: 16%;
+    display: flex; align-items: center; justify-content: flex-start;
+    gap: .45em; background: #ded8ff;
+    box-shadow: inset 0 .18em var(--white), 0 .18em var(--edge);
+  }
+  .gate b {
+    display: grid; place-items: center; flex: 0 0 20%; height: 100%;
+    background: var(--edge); color: var(--white);
+  }
+  .gate[data-state='active'] { background: var(--gold); }
+  .gate[data-state='ok'] { background: var(--mint); }
+  .gate[data-state='miss'] { background: var(--rose); }
+  .packet { padding: .06em .35em; font-weight: 700; border-radius: .12em; }
+  .mascot { width: max(7.5%, 2.8em); top: 14%; left: 47%; }
+  .sparks { width: 23%; }
+  @container player (max-width: 22rem) {
+    .cell { font-size: .82em; }
+    .gate { gap: .25em; font-size: .94em; }
+    .read, .packet { font-size: .94em; }
+  }
+  @container player (max-width: 18rem) {
+    .gate { left: 80.5%; width: 37%; font-size: .625rem; }
+    .read { font-size: .625rem; width: 32%; }
+    .packet { padding-inline: .16em; }
+  }
+</style>

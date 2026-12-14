@@ -1,359 +1,199 @@
-// The copy of the landing page that is not prose of `index.mdx`: the hero's facts, the install
-// commands, and what the figures under each section show. The components of `landing/` render
-// it, and `src/lib/page-markdown.ts` writes it as Markdown for `/index.md` and the llms outputs,
-// so the page and its Markdown say the same thing.
-//
-// Every claim here is one the package's README also makes, or one its code shows: the counts,
-// the error tags, the nodes it is tested against. Change one only with the code.
-import { PACKAGE_NAME } from "../../../site.mjs";
+import pkg from "@ethect/core/package.json" with { type: "json" };
 
-/** The four short claims under the hero. */
-export const facts = [
-  {
-    term: "A contract from its signatures",
-    detail: "Functions, events and errors, typed. A call is plain data: it is read, or sent.",
-  },
-  {
-    term: "Reads merge by themselves",
-    detail: "Reads issued together leave as one multicall, at one block.",
-  },
-  {
-    term: "One line sends",
-    detail:
-      "With a key or a wallet: signed, sent and waited for. One prompt where the wallet batches.",
-  },
-  {
-    term: "Errors are values",
-    detail: "Tagged failures, the custom errors of a contract among them. No effect throws.",
-  },
-] as const;
+import { REPO_URL } from "../../../site.mjs";
+import { runs } from "./examples.ts";
 
-/** The install line's package managers. Versions are published under the `alpha` tag. */
-export const managers = [
-  { id: "bun", command: `bun add ${PACKAGE_NAME}@alpha effect` },
-  { id: "npm", command: `npm install ${PACKAGE_NAME}@alpha effect` },
-  { id: "pnpm", command: `pnpm add ${PACKAGE_NAME}@alpha effect` },
-  { id: "yarn", command: `yarn add ${PACKAGE_NAME}@alpha effect` },
-  { id: "deno", command: `deno add npm:${PACKAGE_NAME}@alpha npm:effect` },
-] as const;
+export const release = { version: `v${pkg.version}`, href: `${REPO_URL}/releases` };
+export const dependencies = Object.keys(pkg.dependencies);
+export const peers = Object.keys(pkg.peerDependencies);
 
-/** `Effect<A, E, R>`, with the type of `Tx.send` in its three places. */
+const tag = pkg.version.split("-")[1]?.split(".")[0];
+const spec = tag ? `${pkg.name}@${tag}` : pkg.name;
+const packages = [spec, ...peers];
+
+export const managers = ["bun", "npm", "pnpm", "yarn", "deno"].map((id) => {
+  const action = id === "npm" ? "install" : "add";
+  const names = id === "deno" ? packages.map((name) => `npm:${name}`) : packages;
+  return { id, command: [id, action, ...names].join(" ") };
+});
+
+export const transferCode = `const transfer = Effect.gen(function* () {
+  const receipt = yield* Tx.send({
+    to: USDC,
+    data: Erc20.transfer(to, amount),
+  });
+  return receipt;
+});`;
+
+export const transferGuide = "/guides/write-contract/";
+
 export const anatomy = [
   {
-    key: "a",
     type: "Receipt",
-    term: "What it returns",
-    detail: "The receipt of the block it landed in, once the node has it.",
+    term: "What comes back",
+    detail:
+      "`Tx.send` waits for the transfer to land in a block. Read `receipt.blockNumber` to see which one.",
   },
   {
-    key: "e",
-    type: "Failure<E>",
-    term: "How it can fail",
-    detail: "SignerRejected, TxReverted with the contract's own error, TxDropped: each by its tag.",
+    type: "Tx.Failure<never>",
+    term: "What can fail",
+    detail:
+      "The token declares no custom errors, but the transfer can still fail. Catch `SignerRejected` and TypeScript still tracks `TxReverted` and the other failures.",
   },
   {
-    key: "r",
     type: "Sender | Transport",
-    term: "What it needs",
-    detail: "Someone who signs and sends, and a node. Which ones is decided where it runs.",
+    term: "What you supply",
+    detail:
+      "Choose a signer and a node when you run the program. Switch from a key to a wallet without changing the transfer.",
   },
 ] as const;
 
-/** Who a lane asks, or what it waits on. `end` is how the segment ends, once it has. */
-export type SegmentKind = "node" | "wallet" | "ok" | "wait";
-export interface Segment {
-  readonly t0: number;
-  readonly t1: number;
-  readonly kind: SegmentKind;
-  readonly text: string;
-  readonly end?: "ok" | "fail";
-}
-export interface Lane {
-  /** Who is asked, then what for: `node`, `eth_call`. */
-  readonly who: string;
-  readonly what?: string;
-  readonly segments: ReadonlyArray<Segment>;
-  /** What the lane gives back, and when, on the program's clock. */
-  readonly out?: {
-    readonly at: number;
-    readonly text: string;
-    readonly tone?: "ok" | "fail" | "warn";
-  };
-}
-export interface Run {
-  readonly id: string;
-  readonly api: string;
-  readonly title: string;
-  readonly description: string;
-  readonly code: string;
-  /** The length of the program, in milliseconds of its clock. */
-  readonly total: number;
-  readonly lanes: ReadonlyArray<Lane>;
-  /** What the footer says once it is over. */
-  readonly done: string;
-}
-
-/**
- * Four programs, drawn as lanes on one clock. The requests are the ones the reference lists
- * under each function (`Call.all`, `Tx.send`); the timings are an illustration, not a measure.
- */
-export const runs: ReadonlyArray<Run> = [
-  {
-    id: "call-all",
-    api: "Call.all",
-    title: "Three reads, one request",
-    description: "Reads issued together leave as one multicall, at one block.",
-    code: `const holding = Call.all({
-  symbol: { to: USDC, data: Erc20.symbol() },
-  decimals: { to: USDC, data: Erc20.decimals() },
-  balance: { to: USDC, data: Erc20.balanceOf(OWNER) },
-});`,
-    total: 1300,
-    lanes: [
-      {
-        who: "symbol()",
-        segments: [{ t0: 0, t1: 1200, kind: "wait", text: "merged" }],
-        out: { at: 1200, text: '"USDC"', tone: "ok" },
-      },
-      {
-        who: "decimals()",
-        segments: [{ t0: 0, t1: 1200, kind: "wait", text: "merged" }],
-        out: { at: 1200, text: "6", tone: "ok" },
-      },
-      {
-        who: "balanceOf()",
-        segments: [{ t0: 0, t1: 1200, kind: "wait", text: "merged" }],
-        out: { at: 1200, text: "42191050n", tone: "ok" },
-      },
-      {
-        who: "node",
-        what: "eth_call",
-        segments: [{ t0: 120, t1: 1200, kind: "node", text: "aggregate3 · block 21004113" }],
-        out: { at: 1200, text: "1 request" },
-      },
-    ],
-    done: "success · 1 request",
-  },
-  {
-    id: "tx-send",
-    api: "Tx.send",
-    title: "One call sends",
-    description: "Signed, sent and waited for. The node and the signer are provided where it runs.",
-    code: `const receipt = yield* Tx.send({
-  to: USDC,
-  data: Erc20.transfer(TO, balance / 2n),
-});
-// Effect<Receipt, Failure<E>, Sender | Transport>`,
-    total: 3000,
-    lanes: [
-      {
-        who: "node",
-        what: "prepare",
-        segments: [{ t0: 0, t1: 520, kind: "node", text: "fees · gas · nonce" }],
-      },
-      {
-        who: "signer",
-        what: "sign",
-        segments: [{ t0: 520, t1: 820, kind: "wallet", text: "secp256k1" }],
-        out: { at: 820, text: "signed" },
-      },
-      {
-        who: "node",
-        what: "send",
-        segments: [{ t0: 820, t1: 1120, kind: "node", text: "eth_sendRawTransaction" }],
-        out: { at: 1120, text: "0x9f3c…e21a" },
-      },
-      {
-        who: "node",
-        what: "wait",
-        segments: [{ t0: 1120, t1: 2900, kind: "node", text: "next block", end: "ok" }],
-        out: { at: 2900, text: "block 21004114", tone: "ok" },
-      },
-    ],
-    done: "success · receipt",
-  },
-  {
-    id: "catch-tag",
-    api: "Effect.catchTag",
-    title: "A failure is a value",
-    description:
-      "The wallet says no. The failure has a tag, and catching it takes it out of the type.",
-    code: `const deposit = { to: VAULT, data: Erc4626.deposit(amount, ME) };
-Tx.send(deposit).pipe(
-  Effect.catchTag("SignerRejected", () =>
-    Effect.succeed("You refused to sign")),
-);`,
-    total: 2000,
-    lanes: [
-      {
-        who: "wallet",
-        what: "prompt",
-        segments: [{ t0: 0, t1: 1400, kind: "wallet", text: "waiting for you", end: "fail" }],
-        out: { at: 1400, text: "✕ SignerRejected", tone: "fail" },
-      },
-      { who: "node", what: "send", segments: [], out: { at: 1400, text: "— not sent" } },
-      {
-        who: "catchTag",
-        segments: [{ t0: 1400, t1: 1750, kind: "ok", text: "handler" }],
-        out: { at: 1750, text: "✓ handled", tone: "ok" },
-      },
-    ],
-    done: "success · failure handled",
-  },
-  {
-    id: "retry",
-    api: "Effect.retry",
-    title: "Retry a read, not a send",
-    description:
-      "The node drops two requests. An exponential schedule tries again, four times at most.",
-    code: `ownerOf(nft, tokenId).pipe(
-  Effect.retry({
-    while: (error) => error._tag === "TransportError",
-    schedule: Schedule.exponential("250 millis"),
-    times: 4,
-  }),
-);`,
-    total: 2100,
-    lanes: [
-      {
-        who: "attempt 1",
-        segments: [{ t0: 0, t1: 400, kind: "node", text: "eth_call", end: "fail" }],
-        out: { at: 400, text: "TransportError", tone: "warn" },
-      },
-      {
-        who: "attempt 2",
-        segments: [
-          { t0: 400, t1: 650, kind: "wait", text: "250ms" },
-          { t0: 650, t1: 1050, kind: "node", text: "eth_call", end: "fail" },
-        ],
-        out: { at: 1050, text: "TransportError", tone: "warn" },
-      },
-      {
-        who: "attempt 3",
-        segments: [
-          { t0: 1050, t1: 1550, kind: "wait", text: "500ms" },
-          { t0: 1550, t1: 1950, kind: "node", text: "eth_call", end: "ok" },
-        ],
-        out: { at: 1950, text: "0x7099…79C8", tone: "ok" },
-      },
-    ],
-    done: "success · 3 attempts",
-  },
-];
-
-/** The entry points of the package, each with the page that starts it. */
 export const entries = [
   {
-    path: PACKAGE_NAME,
-    title: "The main APIs",
-    detail:
-      "Contracts (Abi, Fn, Err, Ev, Contract and the four standards), reads and sends (Call, Tx, Signer), wallets, transports, errors and primitives.",
+    path: pkg.name,
+    title: "Contracts, wallets and events",
+    detail: "Use an ABI, write a signature or start with a built-in token standard.",
     names: "Erc20 · Call · Tx · Signer",
     href: "/reference/contract/",
   },
   {
-    path: `${PACKAGE_NAME}/rpc`,
-    title: "The JSON-RPC layer",
-    detail:
-      "Every method as a typed function that returns an Effect, with the wire types it takes and gives.",
+    path: `${pkg.name}/rpc`,
+    title: "JSON-RPC",
+    detail: "Call a node or wallet method directly with typed inputs and results.",
     names: "161 methods · 5 subscriptions",
     href: "/rpc/",
   },
   {
-    path: `${PACKAGE_NAME}/chains`,
+    path: `${pkg.name}/chains`,
     title: "Chains",
-    detail:
-      "Ten chains as plain data: their public URLs, their block time and where Multicall3 is. Another one is written the same way.",
+    detail: "Look up a chain’s endpoints, block time and Multicall3 address.",
     names: "mainnet · base · optimism · anvil",
     href: "/reference/chains/",
   },
   {
-    path: `${PACKAGE_NAME}/ens`,
-    title: "Names",
+    path: `${pkg.name}/ens`,
+    title: "ENS",
     detail:
-      "A name to an address and back, its text records and its avatar. An empty Option where there is none.",
+      "Resolve a name, look up an address or fetch an avatar. A missing record gives an empty Option.",
     names: "Ens",
     href: "/reference/ens/",
   },
   {
-    path: `${PACKAGE_NAME}/testing`,
+    path: `${pkg.name}/testing`,
     title: "Test tools",
-    detail: "A local anvil node, a mock provider, a wallet and a signer for tests.",
+    detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
     names: "AnvilNode · MockProvider · TestWallet · TestSigner",
     href: "/reference/testing/",
   },
 ] as const;
 
-/** Where it stands: the nodes it runs against, what it holds and what it does not. */
 export const status = {
-  testedAgainst: "anvil",
-  readsAlsoAgainst: ["Geth", "reth", "Erigon", "Nethermind"],
+  notice: "The API is in alpha and can change between releases.",
+  clientList: "/rpc/#clients-it-has-been-run-against",
+  limitations: "/getting-started/why-ethect/#what-it-does-not-have",
+  tests: [
+    { label: "Local test suite", icon: "code", targets: ["Anvil"] },
+    {
+      label: "JSON-RPC reads",
+      icon: "layers",
+      targets: ["Geth", "reth", "Erigon", "Nethermind"],
+    },
+    { label: "Wallet tests", icon: "shield", targets: ["Simulated providers only"] },
+  ],
   holds: [
-    { text: "Contracts from their signatures", note: "or from the ABI you have" },
-    { text: "Reads that merge into one multicall" },
-    { text: "Sends with a key or a wallet", note: "one prompt where it batches" },
-    { text: "Secrets as `Redacted`", note: "never in a log" },
+    "Define a contract from its ABI or typed function, event and error signatures.",
+    "Batch compatible reads into a single multicall at one block.",
+    "Sign with a key or a wallet. A wallet that batches can show one prompt for several calls.",
+    "Match failures by tag, including a contract’s own errors. Keep keys and private URLs in Redacted values.",
   ],
   lacks: [
-    { text: "A React package" },
-    { text: "A WalletConnect connector" },
-    { text: "Every chain", note: "ten are there, another is data you write" },
-    { text: "Unit helpers", note: "Effect's BigDecimal does that" },
+    "No React package or WalletConnect connector. Supply your own provider.",
+    "Ten chains ship with the package. Define another with Chain.make.",
+    "No unit helpers. Use Effect’s BigDecimal for decimal amounts.",
+    "No automatic retries. Apply a retry policy to the reads that need one.",
   ],
 } as const;
 
-/** The closing band, on the hero's ground. */
 export const closing = {
-  title: "Install it, and run a first program",
-  text: "The quick start reads from a local anvil node, then sends it a transaction.",
-} as const;
+  title: "Read your first block.",
+  text: "Start a local Anvil node, read a balance and send your first transaction.",
+};
 
-const item = ({ text, note }: { readonly text: string; readonly note?: string }) =>
-  `- ${text}${note ? `, ${note}` : ""}`;
+export const agentPrompt = (
+  site: string,
+) => `Use ${pkg.name} (${release.version}) and Effect v4 in this TypeScript project. Read ${site}/llms.txt for the documentation index or ${site}/llms-full.txt for the full text. Check the installed version before changing dependencies. This package is ESM only.
 
-/**
- * The figures of the landing page as Markdown, by the name of their tag. A figure has no prose
- * of its own in `index.mdx`, so without this its content would be missing from `/index.md`.
- */
+Install: ${managers[0].command}
+
+${entries.map((entry) => `${entry.path}: ${entry.title}. ${entry.detail}`).join("\n")}
+
+Describe a contract with Abi.parse or Contract.make, or use Erc20, Erc721, Erc1155 or Erc4626. A call such as { to: token, data: Erc20.balanceOf(owner) } is plain data. Use Call.read for one read and Call.all for a group. Tx.send signs, submits and waits for a successful receipt. Use Effect.gen and yield* to sequence effects, then provide services and run at the boundary. For HTTP, provide Transport.layer and FetchHttpClient.layer. A send also needs a signer. Handle typed failures with Effect.catchTag or Effect.catchReason.
+
+Use Address.make for untrusted input and Address.makeUnsafe only for source constants. Amounts in raw units, gas and block numbers are bigint; chain IDs and nonces are number. Keep secrets in Config.Redacted and never put private keys in source. Use local or simulated providers for tests. Do not send live transactions.`;
+
 export const landingMarkdown: Record<string, () => string[]> = {
   Anatomy: () => [
-    "`Effect<Receipt, Failure<E>, Sender | Transport>`",
+    `Transfer excerpt ([complete setup](${transferGuide})):`,
+    "",
+    "```ts",
+    ...transferCode.split("\n"),
+    "```",
+    "",
+    `\`Effect<${anatomy.map((part) => part.type).join(", ")}>\``,
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
   ],
-  Runs: () =>
-    runs.flatMap((run) => [
-      `**${run.title}** (\`${run.api}\`): ${run.description}`,
+  Runs: () => [
+    "The requests, values and timings in these examples are simulated.",
+    "",
+    ...runs.flatMap((run) => [
+      `### ${run.label}: ${run.title}`,
       "",
-      "```ts",
+      `\`${run.api}\`: ${run.description}`,
+      "",
+      `\`\`\`ts title="${run.file}"`,
       ...run.code.split("\n"),
       "```",
       "",
+      ...run.cues.map(([, step], index) => `${index + 1}. ${step}`),
+      "",
+      run.done,
+      "",
+      `[${run.link}](${run.href})`,
+      "",
     ]),
-  Entries: () =>
-    entries.map(
-      (entry) => `- [\`${entry.path}\`](${entry.href}), **${entry.title}**: ${entry.detail}`,
+  ],
+  Entries: () => [
+    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (Keccak-256). Peer dependency: \`${peers.join(", ")}\`.`,
+    "",
+    ...entries.map(
+      (entry) =>
+        `- [\`${entry.path}\`](${entry.href}), **${entry.title}**: ${entry.detail} (${entry.names})`,
     ),
+  ],
   Status: () => [
-    `Tested against ${status.testedAgainst}. The reads of the JSON-RPC layer also run against ${status.readsAlsoAgainst.join(", ")}.`,
+    `[${release.version}](${release.href}). ${status.notice}`,
     "",
-    "What it holds:",
+    ...status.tests.map(({ label, targets }) => `- **${label}**: ${targets.join(", ")}`),
     "",
-    ...status.holds.map(item),
+    `[View all clients](${status.clientList})`,
     "",
-    "What it does not:",
+    "### What’s included",
     "",
-    ...status.lacks.map(item),
+    ...status.holds.map((item) => `- ${item}`),
+    "",
+    "### Current limits",
+    "",
+    ...status.lacks.map((item) => `- ${item}`),
+    "",
+    `[Read the limitations](${status.limitations})`,
   ],
   Closing: () => [
     `## ${closing.title}`,
     "",
     closing.text,
     "",
-    "```sh",
-    managers[1].command,
-    "```",
-    "",
-    "- [Quick start](/getting-started/quick-start/)",
+    ...managers.flatMap(({ id, command }) => [`**${id}**`, "", "```sh", command, "```", ""]),
+    "[Quick start](/getting-started/quick-start/)",
   ],
 };

@@ -3,7 +3,7 @@ title: Call.withBlock
 description: Makes every read inside an effect at one block. A program reads a consistent state, without passing the block to each read.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Makes every read inside an effect at one block. A program reads a consistent state, without
 passing the block to each read.
@@ -73,6 +73,8 @@ an object that names the block by its hash.
 - **Only reads follow it.** The JSON-RPC methods you call yourself take their own block.
 
 ## Under the hood
+
+<Trace />
 
 Nothing is sent by `Call.withBlock` itself. It sets a value that `Call.read` looks up when it
 builds its request:

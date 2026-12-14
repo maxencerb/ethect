@@ -3,7 +3,7 @@ title: Transport.wrap
 description: A transport around another one. wrap is given each request of the transport it wraps, with a model made once for each transport, so a log, a limit, a cache or a route is a few lines.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A transport around another one. It is given each request of the transport it wraps, and sends
 it on, changed or not, or answers it. A log, a limit on the requests under way, a cache, a
@@ -371,6 +371,8 @@ A wrap adds no failure of its own.
 | `TransportUnknownChain`, from the layer | the node is on another chain, or the chain was given no transport and has no public URL: as [without the wrap](/reference/transport/layer/#errors) |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="the layer is built">

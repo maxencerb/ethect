@@ -1,10 +1,6 @@
 ---
-// Right column: "On this page", then the page actions. Below 72rem Starlight's dropdown table
-// of contents takes over and the actions move under the page title (PageTitle.astro).
 import MobileTableOfContents from '@astrojs/starlight/components/MobileTableOfContents.astro';
 import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro';
-
-import PageActions from './PageActions.astro';
 ---
 
 {
@@ -15,27 +11,36 @@ import PageActions from './PageActions.astro';
       </div>
       <div class="column sl-hidden lg:sl-block">
         <TableOfContents />
-        <div class="column-actions">
-          <PageActions />
-        </div>
       </div>
     </>
   )
 }
 
+<script>
+  function revealHeading(scrollArea: HTMLElement) {
+    const link = scrollArea.querySelector('a[aria-current="true"]');
+    if (!link || !scrollArea.clientHeight) return;
+    const frame = scrollArea.getBoundingClientRect();
+    const row = link.getBoundingClientRect();
+    if (row.top < frame.top || row.bottom > frame.bottom) {
+      scrollArea.scrollTop += row.top - frame.top - frame.height / 3;
+    }
+  }
+
+  const outline = document.querySelector<HTMLElement>('.right-sidebar');
+  const toc = outline?.querySelector('starlight-toc');
+  if (outline && toc) {
+    new MutationObserver(() => revealHeading(outline)).observe(toc, {
+      subtree: true,
+      attributeFilter: ['aria-current'],
+    });
+  }
+  const dropdown = document.querySelector<HTMLElement>('mobile-starlight-toc .dropdown');
+  dropdown?.closest('details')?.addEventListener('toggle', () => revealHeading(dropdown));
+</script>
+
 <style>
   .column {
-    padding: 2.5rem 2rem 2.5rem 0.25rem;
-  }
-
-  .column-actions {
-    margin-top: 1.375rem;
-  }
-
-  /* Stacked here, one action per line. */
-  .column-actions :global(.actions) {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.625rem;
+    padding: clamp(1.5rem, 3vw, 3rem) 1.25rem 2.5rem 0.5rem;
   }
 </style>

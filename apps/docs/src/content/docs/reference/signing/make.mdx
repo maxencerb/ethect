@@ -3,7 +3,7 @@ title: Signing.make
 description: An account that signs messages and typed data itself, such as a hardware wallet or a remote signer, as a signer that sends nothing.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 An account that signs messages and typed data itself, such as a hardware wallet or a remote
 signer, as a signer that sends nothing.
@@ -86,6 +86,8 @@ methods use `this` works: they are called on the account.
 | `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: nothing is asked of the account |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="`signMessage`">

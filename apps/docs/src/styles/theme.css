@@ -45,34 +45,25 @@
   --sl-shadow-md: none;
   --sl-shadow-lg: var(--ethect-shadow-float);
 
-  --sl-text-h1: 2.25rem;
-  --sl-text-h2: 1.5rem;
+  --sl-text-h1: clamp(2rem, 3.25vw, 2.875rem);
+  --sl-text-h2: 1.75rem;
   --sl-text-h3: 1.25rem;
   --sl-text-h4: 1.0625rem;
   --sl-text-h5: 1rem;
   --sl-text-h6: 0.875rem;
-  --sl-line-height: 1.625;
+  --sl-line-height: 1.7;
   --sl-line-height-headings: 1.2;
 
-  --sl-nav-height: 3.5rem;
   --sl-nav-pad-x: 1rem;
-  --sl-sidebar-width: 18.75rem;
-  --sl-content-width: 46.5rem;
+  --sl-content-width: 44rem;
   --sl-content-pad-x: 1.25rem;
   --sl-content-gap-y: 1.5rem;
   --sl-main-pad: 0 0 4rem 0;
-
-  /* Inline padding of the sidebar pane; the pinned footer bleeds over it (Sidebar.astro). */
-  --ethect-sidebar-pad-start: 1.5rem;
-  --ethect-sidebar-pad-end: 0.75rem;
-  /* Width of the "On this page" column. */
-  --ethect-toc-width: clamp(13.75rem, 21vw, 18.75rem);
 }
 
 @media (max-width: 49.99rem) {
   :root {
-    --sl-text-h1: 1.875rem;
-    --sl-text-h2: 1.375rem;
+    --sl-text-h2: 1.5rem;
     --sl-text-h3: 1.1875rem;
   }
 }
@@ -109,352 +100,45 @@ body {
   outline-offset: 2px;
 }
 
-/* ── Shell: top bar, content panel, sidebar pane ─────────────────────────────────────── */
-
-.page > .header {
-  border-bottom: 0;
-  padding-block: 0;
-  background-color: var(--ethect-bg);
-}
-
-/*
- * The content panel is a fixed backdrop rather than a box around the content: the page scrolls
- * with the window, and the panel's edge has to stay put under the top bar while it does.
- */
-[data-has-sidebar] .main-frame::before {
-  content: "";
-  position: fixed;
-  z-index: -1;
-  inset: var(--sl-nav-height) 0 0;
-  border-top: 1px solid var(--ethect-border);
-  background-color: var(--ethect-surface);
-  pointer-events: none;
-}
-
-@media (min-width: 50rem) {
-  [data-has-sidebar] .main-frame::before {
-    inset-inline-start: var(--sl-sidebar-width);
-    border-inline-start: 1px solid var(--ethect-border);
-    border-start-start-radius: var(--ethect-radius-lg);
-  }
-
-  /* The same edge again, drawn by the top bar so that scrolled content passes underneath it. */
-  [data-has-sidebar] .page > .header::after {
-    content: "";
-    position: absolute;
-    inset-block-start: 100%;
-    inset-inline: var(--sl-sidebar-width) 0;
-    height: var(--ethect-radius-lg);
-    border-top: 1px solid var(--ethect-border);
-    border-inline-start: 1px solid var(--ethect-border);
-    border-start-start-radius: var(--ethect-radius-lg);
-    pointer-events: none;
-  }
-
-  .sidebar-pane {
-    border-inline-end: 0;
-  }
-}
-
-.sidebar-pane {
-  background-color: var(--ethect-bg);
-  scrollbar-width: thin;
-  scrollbar-color: var(--ethect-border) transparent;
-}
-
-.sidebar-content {
-  gap: 0;
-  padding: 0.25rem var(--ethect-sidebar-pad-end) 0 var(--ethect-sidebar-pad-start);
-}
-
-.sidebar-content::after {
-  display: none;
-}
-
-/* Mobile menu button: a plain icon button in place of the filled disc. */
-button.sl-menu-button,
-[data-theme="light"] button.sl-menu-button,
-button.sl-menu-button:has(~ :popover-open) {
-  border-radius: var(--ethect-radius);
-  background-color: transparent;
-  box-shadow: none;
-  color: var(--ethect-text);
-}
-
 /* ── Content columns ─────────────────────────────────────────────────────────────────── */
 
 .content-panel {
-  padding: 2.5rem var(--sl-content-pad-x) 0;
+  padding: clamp(1.5rem, 3vw, 3rem) var(--sl-content-pad-x) 0;
+  min-width: 0;
 }
 
 .content-panel + .content-panel {
   border-top: 0;
-  padding-block: 2rem 0;
-}
-
-/* The title panel (a panel followed by the body panel) ends in the title's hairline rule. */
-.content-panel:has(+ .content-panel) > .sl-container {
-  border-bottom: 1px solid var(--ethect-border);
-  padding-bottom: 1.4375rem;
-}
-
-@media (min-width: 72rem) {
-  /* Article and table of contents form one group, centred in the panel on very wide screens. */
-  [data-has-sidebar] .main-frame > div {
-    max-width: 71.25rem;
-    margin-inline: auto;
-  }
-
-  [data-has-sidebar] .content-panel > .sl-container {
-    margin-inline: 0;
-  }
-
-  [data-has-sidebar][data-has-toc] .main-pane {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-  }
-
-  .right-sidebar-container {
-    flex: none;
-    width: var(--ethect-toc-width);
-  }
-
-  /* Sticky instead of Starlight's fixed column, so it stays inside the centred group. */
-  .right-sidebar {
-    position: sticky;
-    top: var(--sl-nav-height);
-    width: auto;
-    height: calc(100vh - var(--sl-nav-height));
-    border-inline-start: 0;
-    padding-top: 0;
-  }
-}
-
-/* ── Sidebar tree ────────────────────────────────────────────────────────────────────── */
-
-.sidebar-content .top-level > li + li {
-  margin-top: 0;
-}
-
-.sidebar-content a,
-.sidebar-content summary {
-  border-radius: var(--ethect-radius-md);
-  line-height: 1.125rem;
-}
-
-.sidebar-content a {
-  padding: 0.25rem 0.75rem;
-  color: color-mix(in oklch, var(--ethect-text) 80%, transparent);
-  font-size: 0.8125rem;
-  font-weight: 450;
-}
-
-.sidebar-content a:hover,
-.sidebar-content a:focus-visible {
-  color: var(--ethect-heading);
-}
-
-.sidebar-content a[aria-current="page"],
-.sidebar-content a[aria-current="page"]:hover,
-.sidebar-content a[aria-current="page"]:focus {
-  background-color: var(--ethect-accent-soft);
-  color: var(--ethect-accent);
-  font-weight: 450;
-}
-
-.sidebar-content summary {
-  padding: 0.4375rem 0.25rem 0.4375rem 0;
-}
-
-.sidebar-content summary:hover .large {
-  color: var(--ethect-heading);
-}
-
-.sidebar-content .large {
-  color: var(--ethect-text);
-  font-size: 0.875rem;
-  font-weight: 450;
-}
-
-.sidebar-content .top-level > li > a.large {
-  margin-inline-start: -0.75rem;
-}
-
-.sidebar-content .caret {
-  color: var(--ethect-text-3);
-  font-size: 0.875rem;
-}
-
-/* Nested rows hang behind a guide line; one level deeper, the guide aligns with the text above. */
-.sidebar-content ul ul li {
-  margin-inline-start: 0;
-  border-inline-start: 1px solid var(--ethect-border);
-  padding-inline-start: 0.3125rem;
-}
-
-.sidebar-content ul ul ul {
-  margin-inline-start: 0.75rem;
-}
-
-.sidebar-content ul ul summary {
-  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
-}
-
-.sidebar-content ul ul .large {
-  font-size: 0.8125rem;
-}
-
-.sidebar-content .top-level > li > details[open] {
-  padding-bottom: 0.5rem;
-}
-
-/* The name of an API beside the plain name of its row: what is typed, as code. */
-.sidebar-content .sl-badge {
-  margin-inline-start: 0.5rem;
-  border: 0;
-  border-radius: var(--ethect-radius-sm);
-  padding: 0.0625rem 0.3125rem;
-  background-color: var(--ethect-surface-2);
-  color: var(--ethect-text-2);
-  font-family: var(--ethect-font-mono);
-  font-size: 0.6875rem;
-  font-weight: 400;
-  line-height: 1rem;
-}
-
-.sidebar-content a[aria-current="page"] .sl-badge {
-  background-color: transparent;
-  color: inherit;
-}
-
-/* ── Table of contents ───────────────────────────────────────────────────────────────── */
-
-starlight-toc h2 {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  margin-bottom: 0.75rem;
-  color: var(--ethect-heading);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-}
-
-starlight-toc h2::before {
-  content: "";
-  width: 0.875rem;
-  height: 0.875rem;
-  background-color: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h10M4 18h13'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-starlight-toc nav > ul {
-  border-inline-start: 1px solid var(--ethect-border);
-}
-
-starlight-toc a {
-  display: block;
-  /* The 2px marker of the current item sits on top of the list's 1px rule. */
-  margin-inline-start: -1px;
-  border-inline-start: 2px solid transparent;
-  border-radius: 0;
-  padding-block: 0.1875rem;
-  padding-inline: calc(0.75rem + 1rem * var(--depth, 0) - 1px) 0;
-  color: var(--ethect-text-2);
-  font-size: 0.8125rem;
-  font-weight: 450;
-  line-height: 1.5;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-starlight-toc a:hover {
-  color: var(--ethect-heading);
-}
-
-starlight-toc a[aria-current="true"] {
-  border-inline-start-color: var(--ethect-accent);
-  color: var(--ethect-accent);
-}
-
-/* Dropdown variant below 72rem: a strip across the top of the panel. */
-mobile-starlight-toc nav {
-  top: var(--sl-nav-height);
-  border-top: 1px solid var(--ethect-border);
-  background-color: var(--ethect-surface);
-}
-
-@media (min-width: 50rem) {
-  /* It covers the panel's top-left corner, so it repeats that corner. */
-  mobile-starlight-toc nav {
-    border-inline-start: 1px solid var(--ethect-border);
-    border-start-start-radius: var(--ethect-radius-lg);
-  }
-}
-
-mobile-starlight-toc summary {
-  border-bottom: 1px solid var(--ethect-border);
-  padding: 0 var(--sl-content-pad-x);
-  font-size: 0.8125rem;
-}
-
-mobile-starlight-toc .toggle,
-mobile-starlight-toc details[open] .toggle,
-mobile-starlight-toc details .toggle:hover {
-  gap: 0.25rem;
-  border: 0;
-  padding: 0;
-  background-color: transparent;
-  color: var(--ethect-text-2);
-  font-weight: 450;
-}
-
-mobile-starlight-toc details[open] .toggle,
-mobile-starlight-toc details .toggle:hover {
-  color: var(--ethect-heading);
-}
-
-mobile-starlight-toc .display-current {
-  color: var(--ethect-text);
-}
-
-mobile-starlight-toc .dropdown {
-  border: 0;
-  border-bottom: 1px solid var(--ethect-border);
-  padding-block: 0.375rem;
-  background-color: var(--ethect-surface);
-  box-shadow: var(--ethect-shadow-float);
-}
-
-mobile-starlight-toc .isMobile a {
-  border-top: 0;
-  padding-block: 0.375rem;
-  padding-inline: calc(var(--sl-content-pad-x) + 1rem * var(--depth, 0)) var(--sl-content-pad-x);
-  color: var(--ethect-text-2);
-}
-
-mobile-starlight-toc .isMobile a[aria-current="true"] {
-  color: var(--ethect-accent);
+  padding-block: 1.25rem 0;
 }
 
 /* ── Article typography ──────────────────────────────────────────────────────────────── */
+
+[data-has-sidebar] .sl-markdown-content {
+  font-size: clamp(1rem, 1.24vw, 1.0625rem);
+  overflow-wrap: anywhere;
+}
+
+[data-has-sidebar] .sl-markdown-content > p:first-child {
+  font-size: 1.08em;
+  color: var(--peak-text);
+}
 
 .sl-markdown-content p + p:not(:where(.not-content *)) {
   margin-top: 1rem;
 }
 
 .sl-markdown-content :is(h1, h2, h3, h4, h5, h6):not(:where(.not-content *)) {
-  font-weight: 500;
-  letter-spacing: -0.025em;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  text-wrap: pretty;
 }
 
 /* A second-level heading opens a section: hairline rule, then the heading. */
 .sl-markdown-content > .sl-heading-wrapper.level-h2 {
   margin-top: 2.5rem;
   border-top: 1px solid var(--ethect-border);
-  padding-top: 2rem;
+  padding-top: 1.75rem;
 }
 
 .sl-markdown-content > .sl-heading-wrapper.level-h2:first-child {
@@ -480,7 +164,7 @@ mobile-starlight-toc .isMobile a[aria-current="true"] {
 }
 
 .sl-markdown-content .sl-heading-wrapper.level-h2 + :not(.sl-heading-wrapper) {
-  margin-top: 1.5rem;
+  margin-top: 1.125rem;
 }
 
 .sl-markdown-content a.sl-anchor-link {
@@ -497,7 +181,8 @@ mobile-starlight-toc .isMobile a[aria-current="true"] {
   font-weight: 450;
   text-decoration: underline;
   text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.18em;
 }
 
 .sl-markdown-content a:not(.sl-anchor-link, .not-content):hover:not(:where(.not-content *)) {
@@ -507,7 +192,7 @@ mobile-starlight-toc .isMobile a[aria-current="true"] {
 
 .sl-markdown-content strong:not(:where(.not-content *)) {
   color: var(--ethect-heading);
-  font-weight: 550;
+  font-weight: 700;
 }
 
 .sl-markdown-content :is(ul, ol):not(:where(.not-content *)) {
@@ -555,16 +240,14 @@ mobile-starlight-toc .isMobile a[aria-current="true"] {
 
 /* ── Inline code ─────────────────────────────────────────────────────────────────────── */
 
-.sl-markdown-content code:not(:where(.not-content *)) {
-  /* Pulled in vertically so a bordered chip does not push its line apart. */
-  margin-block: -0.1875rem;
-  border: 1px solid var(--ethect-border);
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  overflow-wrap: anywhere;
   border-radius: var(--ethect-radius-sm);
-  padding: 0.125rem 0.375rem;
-  background-color: var(--ethect-code-bg);
-  color: var(--ethect-text);
-  font-size: 0.875rem;
-  font-weight: 500;
+  padding: 0.1em 0.3em;
+  background-color: var(--peak-mist);
+  color: var(--peak-ink);
+  font-size: 0.875em;
+  font-weight: 400;
 }
 
 .sl-markdown-content a code:not(:where(.not-content *)) {
@@ -577,6 +260,18 @@ mobile-starlight-toc .isMobile a[aria-current="true"] {
 }
 
 /* ── Code blocks (Expressive Code; colours and metrics are set in astro.config.mjs) ──── */
+
+main pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.expressive-code .ec-line .code {
+  white-space: pre;
+}
 
 .expressive-code .frame.has-title:not(.is-terminal) .title {
   padding: 0.5625rem 1rem;
@@ -593,32 +288,19 @@ mobile-starlight-toc .isMobile a[aria-current="true"] {
   letter-spacing: -0.02em;
 }
 
-/* A smaller copy button than Expressive Code's, on every pointer type. */
 .expressive-code .copy button {
-  width: 1.875rem;
-  height: 1.875rem;
+  width: 2.375rem;
+  height: 2.375rem;
   border-radius: var(--ethect-radius-md);
 }
 
 .expressive-code .copy button::after {
-  margin: 0.4375rem;
+  margin: 0.625rem;
 }
 
-/*
- * Focus lines. A `{5}` / `{5-7}` marker in the fence meta does not paint the marked lines: it
- * dims every other line of that block, and the whole block comes back while it is hovered or
- * holds keyboard focus. The second selector repeats the first so that it outranks it.
- */
-.expressive-code pre:has(.ec-line.mark) .ec-line:not(.mark):not(.ins):not(.del) {
-  opacity: 0.45;
-  transition: opacity 180ms ease;
-}
-
-.expressive-code
-  .frame:is(:hover, :focus-within)
-  pre:has(.ec-line.mark)
-  .ec-line:not(.mark):not(.ins):not(.del) {
-  opacity: 1;
+[data-has-sidebar] .expressive-code .ec-line.mark {
+  box-shadow: inset 3px 0 var(--peak-action);
+  background: var(--ethect-accent-soft);
 }
 
 /* Collapsed-lines toggle (`collapse={a-b}`). */
@@ -653,7 +335,7 @@ starlight-tabs [role="tablist"] {
 
 starlight-tabs .tab > [role="tab"],
 starlight-tabs .tab > [role="tab"][aria-selected="true"] {
-  height: 2.375rem;
+  height: 2.75rem;
   padding: 0 0.75rem;
   box-shadow: none;
   color: var(--ethect-text-2);
@@ -672,6 +354,9 @@ starlight-tabs .tab > [role="tab"][aria-selected="true"] {
 /* The open tab is underlined: with file names as tabs, the colour of the text is not enough. */
 starlight-tabs .tab > [role="tab"][aria-selected="true"] {
   box-shadow: inset 0 -2px 0 var(--ethect-accent);
+  color: var(--peak-action);
+  background: var(--peak-mist);
+  font-weight: 700;
 }
 
 /* The ring of a focused tab is drawn inside it: the tab bar scrolls sideways, and would cut a
@@ -706,13 +391,21 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 /* ── Tables ──────────────────────────────────────────────────────────────────────────── */
 
 .sl-markdown-content table:not(:where(.not-content *)) {
-  /* A block that hugs its columns: narrow tables stay narrow, wide ones scroll sideways. */
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
   border: 1px solid var(--ethect-border);
   border-radius: var(--ethect-radius);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   line-height: 1.5;
+}
+
+.sl-markdown-content :is(th, td):last-child:not(:where(.not-content *)) {
+  width: 100%;
+}
+
+.sl-markdown-content :is(th, td):not(:last-child, :where(.not-content *)) {
+  min-width: min(12rem, 40vw);
+  width: 1%;
 }
 
 .sl-markdown-content :is(th, td):not(:where(.not-content *)) {
@@ -730,9 +423,9 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 .sl-markdown-content th:not(:where(.not-content *)) {
   background-color: var(--ethect-surface-2);
-  color: var(--ethect-text-2);
-  font-size: 0.8125rem;
-  font-weight: 500;
+  color: var(--ethect-heading);
+  font-size: 0.875rem;
+  font-weight: 700;
 }
 
 .sl-markdown-content tbody tr:last-child > :is(th, td):not(:where(.not-content *)) {
@@ -1040,11 +733,17 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 .pagination-links a {
   align-items: flex-start;
   gap: 0.5rem;
-  border: 0;
-  border-radius: var(--ethect-radius-md);
-  padding: 0.25rem 0;
+  border: 1px solid var(--peak-line);
+  border-radius: var(--peak-radius);
+  padding: 1rem;
+  overflow-wrap: anywhere;
   box-shadow: none;
   color: var(--ethect-text-2);
+}
+
+.pagination-links a:hover {
+  background: var(--peak-mist);
+  border-color: var(--peak-action);
 }
 
 .pagination-links a > span {
@@ -1088,51 +787,6 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 /* ── Search ──────────────────────────────────────────────────────────────────────────── */
 
-site-search button[data-open-modal] {
-  border-radius: var(--ethect-radius-lg);
-  color: var(--ethect-text-2);
-  font-size: 1.125rem;
-}
-
-@media (min-width: 50rem) {
-  site-search button[data-open-modal] {
-    width: 100%;
-    max-width: 15rem;
-    border-color: var(--ethect-border);
-    padding-inline: 0.75rem 0.5rem;
-    background-color: var(--ethect-surface);
-    color: var(--ethect-text-2);
-    font-size: 0.875rem;
-    transition:
-      border-color 120ms ease,
-      color 120ms ease;
-  }
-
-  site-search button[data-open-modal]:hover {
-    border-color: var(--ethect-border-strong);
-    color: var(--ethect-text);
-  }
-}
-
-site-search button[data-open-modal] > kbd {
-  gap: 0.25rem;
-  padding: 0;
-  background-color: transparent;
-}
-
-site-search button[data-open-modal] > kbd > kbd {
-  display: grid;
-  place-items: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  border: 1px solid var(--ethect-border);
-  border-radius: var(--ethect-radius-sm);
-  padding-inline: 0.25rem;
-  color: var(--ethect-text-2);
-  font-size: 0.6875rem;
-  line-height: 1;
-}
-
 site-search dialog {
   border-color: var(--ethect-border);
   background-color: var(--ethect-surface);
@@ -1158,7 +812,7 @@ site-search dialog::backdrop {
 
 #starlight__search {
   --pagefind-ui-scale: 0.8;
-  --pagefind-ui-primary: var(--ethect-text);
+  --pagefind-ui-primary: var(--peak-action);
   --pagefind-ui-text: var(--ethect-text-2);
   --pagefind-ui-background: var(--ethect-bg);
   --pagefind-ui-border: var(--ethect-border);
@@ -1225,20 +879,11 @@ site-search dialog::backdrop {
 
 /* ── Landing page (`template: splash`: no sidebar, no panel) ─────────────────────────── */
 
-html:not([data-has-sidebar]) .page > .header {
-  border-bottom: 1px solid var(--ethect-border);
-}
-
-html:not([data-has-sidebar]) .content-panel {
-  padding-block: 1.5rem 0;
-}
-
-/* The landing page: the hero and the sections under it share one width, `landing-width`. */
-[data-has-hero] .content-panel > .sl-container {
-  max-width: var(--ethect-landing-width);
-}
-
+[data-has-hero] main,
+[data-has-hero] .content-panel,
+[data-has-hero] .sl-container,
 [data-has-hero] .sl-markdown-content {
+  padding: 0;
   max-width: none;
   margin: 0;
 }

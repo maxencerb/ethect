@@ -3,7 +3,7 @@ title: Tx.submit
 description: Asks for one signature and hands the calls to the network. It gives what to wait for, and does not wait.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Asks for one signature and hands the calls to the network. It gives what to wait for, and does
 not wait.
@@ -274,6 +274,8 @@ optional, and one left `undefined` is not set.
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused the transaction, or could not be reached |
 
 ## Under the hood
+
+<Trace />
 
 The `Signer` is asked. What it sends is its own: see
 [`Signer.wallet`](/reference/signer/wallet/#under-the-hood) and

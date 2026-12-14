@@ -3,7 +3,7 @@ title: Errors
 description: No effect throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 No effect throws. A failure is a value: it has a `_tag` to match on and a `message` to show, and
 the type of a program lists the failures you have not handled. The example catches the custom
@@ -220,6 +220,8 @@ whose `status` is `"reverted"`.
 :::
 
 ## Under the hood
+
+<Trace />
 
 A custom error is the revert data of a call: four bytes that name the error, then its fields.
 
