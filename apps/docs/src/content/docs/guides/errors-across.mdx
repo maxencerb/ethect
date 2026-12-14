@@ -94,11 +94,11 @@ needed: the tag says which class a failure is, and its Schema reads its fields.
 
 ## With effect/ui
 
-A query and a command of `effect/ui` take a Schema as their `error`.
-`effect/ui` is in `effect` 4.2. These docs are built on 4.1.7, so the fence below is not
-type-checked: the Schemas it takes are those of `vault.ts`.
+A query and a command of `effect/ui` take a Schema as their `error`: the Schemas the fence
+below takes are those of `vault.ts`. `effect/ui` is in `effect` since 4.2. Effect marks it
+experimental: it can change in a patch release.
 
-```ts nocheck {10,21,32-35}
+```ts {10,21,32-35}
 import { Effect, Schema } from "effect";
 import { Command, Query, UiSchema } from "effect/ui";
 import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
