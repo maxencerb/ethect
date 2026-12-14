@@ -97,55 +97,71 @@ const heard = (
   return Effect.succeed([{ unnamed: now, unread: 0 }, now < UNNAMED ? [] : [status]]);
 };
 
+/**
+ * What a signer says of a handle at the heads, until it is a status to act on. `answer` asks
+ * it, and `first` is what it said before any head.
+ */
+const atHeads = Effect.fnUntraced(function* (
+  answer: Effect.Effect<
+    Result.Result<Handle.Status, SignerError>,
+    SignerError,
+    Transport.Transport
+  >,
+  first: Result.Result<Handle.Status, SignerError>,
+) {
+  // The heads are watched from here to the end of the wait: the stream of the transport
+  // is not stopped and started again between the signer's answer and the receipts.
+  yield* Effect.forkScoped(Effect.ignore(Stream.runDrain(Block.watch)));
+  return yield* ticks.pipe(
+    Stream.mapEffect(() => answer),
+    // The first answer counts among the failures in a row, and not among the heads that
+    // named no transaction: it came before any head.
+    Stream.mapAccumEffect(
+      (): Said => ({ unnamed: 0, unread: Result.isFailure(first) ? 1 : 0 }),
+      heard,
+    ),
+    firstOf,
+  );
+});
+
 /** A handle: its signer says where it stands, then the node gives the receipts. */
-const ofHandle = (handle: Handle, { confirmations, errors = [] }: Options) =>
-  Effect.gen(function* () {
-    const signer = yield* Sender;
-    // What the signer says, or why it could not. A wallet that does not know the batch never
-    // will: that one fails the wait at once.
-    const answer = Effect.flatMap(Effect.result(signer.status(handle)), (result) =>
-      Result.isFailure(result) && result.failure.reason === "UnknownBatch"
-        ? Effect.fail(result.failure)
-        : Effect.succeed(result),
-    );
-    // Asked first, once: a batch that is settled needs no head to be known.
-    const first = yield* answer;
-    const atHeads = Effect.gen(function* () {
-      // The heads are watched from here to the end of the wait: the stream of the transport
-      // is not stopped and started again between the signer's answer and the receipts.
-      yield* Effect.forkScoped(Effect.ignore(Stream.runDrain(Block.watch)));
-      return yield* ticks.pipe(
-        Stream.mapEffect(() => answer),
-        // The first answer counts among the failures in a row, and not among the heads that
-        // named no transaction: it came before any head.
-        Stream.mapAccumEffect(
-          (): Said => ({ unnamed: 0, unread: Result.isFailure(first) ? 1 : 0 }),
-          heard,
-        ),
-        firstOf,
-      );
+const ofHandle = Effect.fnUntraced(function* (
+  handle: Handle,
+  { confirmations, errors = [] }: Options,
+) {
+  const signer = yield* Sender;
+  // What the signer says, or why it could not. A wallet that does not know the batch never
+  // will: that one fails the wait at once.
+  const answer = Effect.flatMap(Effect.result(signer.status(handle)), (result) =>
+    Result.isFailure(result) && result.failure.reason === "UnknownBatch"
+      ? Effect.fail(result.failure)
+      : Effect.succeed(result),
+  );
+  // Asked first, once: a batch that is settled needs no head to be known.
+  const first = yield* answer;
+  const outcome =
+    Result.isSuccess(first) && isSettled(first.success)
+      ? first.success
+      : yield* atHeads(answer, first);
+  if (outcome._tag !== "included" && outcome._tag !== "reverted") {
+    return yield* new TxDropped({ receipts: [] });
+  }
+  if (outcome._tag === "included" && outcome.hashes.length === 0) {
+    return yield* new SignerError({
+      reason: "Unknown",
+      message: `The signer says the calls of ${handle.id} are in a block, and names no transaction: there is no receipt to read`,
     });
-    const outcome =
-      Result.isSuccess(first) && isSettled(first.success) ? first.success : yield* atHeads;
-    if (outcome._tag !== "included" && outcome._tag !== "reverted") {
-      return yield* new TxDropped({ receipts: [] });
-    }
-    if (outcome._tag === "included" && outcome.hashes.length === 0) {
-      return yield* new SignerError({
-        reason: "Unknown",
-        message: `The signer says the calls of ${handle.id} are in a block, and names no transaction: there is no receipt to read`,
-      });
-    }
-    const receipts = yield* follow(
-      outcome.hashes.map((hash) => followed(hash)),
-      confirmations,
-    );
-    // Its transactions are not one per call: a revert does not say which call it was.
-    yield* succeeded(receipts, errors, false);
-    if (outcome._tag === "included") return receipts;
-    // the signer says it reverted, and no receipt does: nothing says why
-    return yield* new TxReverted({ reason: Err.decode([], "0x"), receipts });
-  }).pipe(Effect.scoped);
+  }
+  const receipts = yield* follow(
+    outcome.hashes.map((hash) => followed(hash)),
+    confirmations,
+  );
+  // Its transactions are not one per call: a revert does not say which call it was.
+  yield* succeeded(receipts, errors, false);
+  if (outcome._tag === "included") return receipts;
+  // the signer says it reverted, and no receipt does: nothing says why
+  return yield* new TxReverted({ reason: Err.decode([], "0x"), receipts });
+}, Effect.scoped);
 
 /**
  * What a signer answered, waited for on the transport in context, whichever chain it is on:

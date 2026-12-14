@@ -22,6 +22,15 @@ import { TxReverted } from "../errors.ts";
 /** A revert nothing is known of. */
 const unknown = () => Err.decode([], "0x");
 
+/** A reverted transaction, run again on the block before its own: it fails as that run does. */
+const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
+  const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
+  if (sent === null) return unknown();
+  const { from, to, input, value, gas } = sent;
+  const request = { from, data: input, value, gas, ...(to !== null && { to }) };
+  return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
+});
+
 /**
  * What a reverted transaction reverted with: one of `errors`, or a plain revert. It never
  * fails. A run that does not revert again, a node that no longer has that state and a node that
@@ -31,13 +40,7 @@ export const reasonOf = (
   receipt: Receipt.Receipt,
   errors: Constructors,
 ): Effect.Effect<unknown, never, Transport> =>
-  Effect.gen(function* () {
-    const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
-    if (sent === null) return unknown();
-    const { from, to, input, value, gas } = sent;
-    const request = { from, data: input, value, gas, ...(to !== null && { to }) };
-    return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
-  }).pipe(
+  ranAgain(receipt).pipe(
     Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
       Effect.succeed(Err.decode(errors, data ?? "0x")),
     ),
@@ -49,12 +52,12 @@ export const reasonOf = (
  * receipt that is given is always of a transaction that succeeded. Which call it was is said
  * when the transactions are one per call, in order.
  */
-export const succeeded = (
+export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
   errors: Constructors,
   perCall: boolean,
-): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =>
-  Effect.gen(function* () {
+) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
+  Effect.fnUntraced(function* (receipts, errors, perCall) {
     const call = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[call];
     if (reverted === undefined) return receipts;

@@ -208,18 +208,17 @@ export const simulate: {
     | Transport.Error,
     Transport.Transport
   >;
-} = (
+} = Effect.fnUntraced(function* (
   calls: Input,
   options?: SimulateOptions,
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
-): Effect.Effect<any, unknown, any> =>
-  Effect.gen(function* () {
-    const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-    const answer = yield* answerOf(options?.method, {
-      from: options?.from ?? Address.zero,
-      calls: yield* Effect.forEach(list, encode),
-      block: options?.block ?? (yield* Block) ?? "latest",
-      stateOverride: options?.stateOverride,
-    });
-    return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
+): Effect.fn.Return<any, unknown, any> {
+  const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
+  const answer = yield* answerOf(options?.method, {
+    from: options?.from ?? Address.zero,
+    calls: yield* Effect.forEach(list, encode),
+    block: options?.block ?? (yield* Block) ?? "latest",
+    stateOverride: options?.stateOverride,
   });
+  return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
+});

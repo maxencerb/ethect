@@ -52,13 +52,8 @@ export const declined = () =>
   });
 
 /** Runs the calls with the executor, when it {@link runs} them. */
-export const run = ({
-  from,
-  calls,
-  block,
-  stateOverride,
-}: Simulated): Effect.Effect<Answer, NotServed | Error, Transport> =>
-  Effect.gen(function* () {
+export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
+  Effect.fnUntraced(function* ({ from, calls, block, stateOverride }) {
     if (!runs(calls)) return yield* declined();
     const request = { from, to: from, data: pack(calls) };
     const answer = yield* ask(call(request, block, withExecutor(from, stateOverride))).pipe(
