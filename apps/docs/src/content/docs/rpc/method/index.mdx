@@ -60,6 +60,10 @@ When the effect runs, the call goes through three steps:
    decodes it, to the same value Schema gives. An answer that decoder does not take goes
    through Schema, which says what is wrong. So for an answer that fails, the
    transformations of the schema run twice.
+   The hex of an answer is checked by its shape: a hash is a string of 66 characters that
+   starts with `0x`, and its digits are not read. A quantity is always read in full.
+   [`Hex.withCheck("strict")`](/reference/primitives/hex/#withcheck) reads every digit of
+   every value.
 
 - **Optional params.** An argument left `undefined` at the end of the list is not sent:
   `Eth.getBalance(address)` sends one param.

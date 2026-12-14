@@ -18,6 +18,7 @@
  * with its members, a transformation with what it is given.
  */
 import { Exit, Option, SchemaAST } from "effect";
+import type { Check } from "../primitives/Hex.ts";
 import * as Plain from "./plain.ts";
 
 /** What a decoder answers for a value Schema would refuse, or might. */
@@ -38,13 +39,17 @@ const defaults: SchemaAST.ParseOptions = {};
 // A node no decoder is built for: the whole schema is decoded by Schema.
 class Unsupported {}
 
-const steps = new WeakMap<SchemaAST.AST, Step>();
+// The step of a node, for each way the hex of an answer is checked.
+const steps = {
+  shape: new WeakMap<SchemaAST.AST, Step>(),
+  strict: new WeakMap<SchemaAST.AST, Step>(),
+};
 
-const step = (ast: SchemaAST.AST): Step => {
-  const kept = steps.get(ast);
+const step = (ast: SchemaAST.AST, check: Check): Step => {
+  const kept = steps[check].get(ast);
   if (kept !== undefined) return kept;
-  const built = encoded(ast);
-  steps.set(ast, built);
+  const built = encoded(ast, check);
+  steps[check].set(ast, built);
   return built;
 };
 
@@ -53,11 +58,11 @@ const step = (ast: SchemaAST.AST): Step => {
  * its own node, as Schema's interpreter does: the last link's schema first,
  * then each transformation and the schema it leads to.
  */
-const encoded = (ast: SchemaAST.AST): Step => {
-  const own = checked(ast);
+const encoded = (ast: SchemaAST.AST, check: Check): Step => {
+  const own = checked(ast, check);
   const links = ast.encoding;
   if (links === undefined) return own;
-  const from = links.map((link) => step(link.to));
+  const from = links.map((link) => step(link.to, check));
   const transforms = links.map((link) => transformation(link.transformation));
   const last = links.length - 1;
   const wire = last === 0 ? typeOf(links[0]!.to) : undefined;
@@ -65,7 +70,7 @@ const encoded = (ast: SchemaAST.AST): Step => {
   if (wire !== undefined && type !== undefined) {
     // a string read to a string or a bigint, the most common: one closure, the same steps
     const transform = transforms[0]!;
-    const test = tester(ast);
+    const test = tester(ast, check);
     return (input) => {
       if (input !== missing && typeof input !== wire) return invalid;
       const value = transform(input);
@@ -145,9 +150,9 @@ const run = (effect: unknown): unknown =>
   Exit.isExit(effect) && Exit.isSuccess(effect) ? effect.value : invalid;
 
 /** The node of `ast` and its checks, which run on what it decoded, as Schema runs them. */
-const checked = (ast: SchemaAST.AST): Step => {
-  const decode = node(ast);
-  const test = tester(ast);
+const checked = (ast: SchemaAST.AST, check: Check): Step => {
+  const decode = node(ast, check);
+  const test = tester(ast, check);
   if (test === undefined) return decode;
   return (input) => {
     const value = decode(input);
@@ -157,18 +162,18 @@ const checked = (ast: SchemaAST.AST): Step => {
 };
 
 // Whether a value passes the checks of `ast`, which a filter answers with no issue.
-const tester = (ast: SchemaAST.AST): ((value: unknown) => boolean) | undefined => {
+const tester = (ast: SchemaAST.AST, check: Check): ((value: unknown) => boolean) | undefined => {
   const checks = ast.checks;
   if (checks === undefined) return undefined;
   const [first] = checks;
   if (checks.length === 1 && first._tag === "Filter") {
     // the test the check says it runs, or its filter
-    const test = Plain.testOf(first);
+    const test = Plain.testOf(first, check);
     if (test !== undefined) return test;
     const run = first.run;
     return (value) => run(value, ast, defaults) === undefined;
   }
-  return (value) => passes(checks, value, ast);
+  return (value) => passes(checks, value, ast, check);
 };
 
 const typeOfs: { readonly [Tag in SchemaAST.AST["_tag"]]?: string } = {
@@ -182,13 +187,18 @@ const typeOfs: { readonly [Tag in SchemaAST.AST["_tag"]]?: string } = {
 const typeOf = (ast: SchemaAST.AST): string | undefined =>
   ast.encoding === undefined && ast.checks === undefined ? typeOfs[ast._tag] : undefined;
 
-const passes = (checks: SchemaAST.Checks, value: unknown, ast: SchemaAST.AST): boolean => {
+const passes = (
+  checks: SchemaAST.Checks,
+  value: unknown,
+  ast: SchemaAST.AST,
+  as: Check,
+): boolean => {
   for (const check of checks) {
     if (check._tag === "FilterGroup") {
-      if (!passes(check.checks, value, ast)) return false;
+      if (!passes(check.checks, value, ast, as)) return false;
       continue;
     }
-    const test = Plain.testOf(check);
+    const test = Plain.testOf(check, as);
     if (test === undefined ? check.run(value, ast, defaults) !== undefined : !test(value)) {
       return false;
     }
@@ -206,7 +216,7 @@ const typed =
   (input) =>
     input === missing || typeof input === type ? input : invalid;
 
-const node = (ast: SchemaAST.AST): Step => {
+const node = (ast: SchemaAST.AST, check: Check): Step => {
   if ("encodingChecks" in ast && ast.encodingChecks !== undefined) throw new Unsupported();
   switch (ast._tag) {
     case "String":
@@ -224,11 +234,11 @@ const node = (ast: SchemaAST.AST): Step => {
     case "Literal":
       return same(ast.literal);
     case "Objects":
-      return struct(ast);
+      return struct(ast, check);
     case "Arrays":
-      return array(ast);
+      return array(ast, check);
     case "Union":
-      return union(ast);
+      return union(ast, check);
     default:
       throw new Unsupported();
   }
@@ -237,7 +247,7 @@ const node = (ast: SchemaAST.AST): Step => {
 // Keys named after what every object inherits have to be its own.
 const inherited = new Set<PropertyKey>([...Reflect.ownKeys(Object.prototype), "__proto__"]);
 
-const struct = (ast: SchemaAST.Objects): Step => {
+const struct = (ast: SchemaAST.Objects, check: Check): Step => {
   if (ast.indexSignatures.length > 0 || ast.propertySignatures.length === 0) {
     throw new Unsupported();
   }
@@ -246,7 +256,7 @@ const struct = (ast: SchemaAST.Objects): Step => {
     return {
       name: property.name,
       own: inherited.has(property.name),
-      decode: step(property.type),
+      decode: step(property.type, check),
       optional: SchemaAST.isOptional(property.type),
     };
   });
@@ -281,9 +291,9 @@ const struct = (ast: SchemaAST.Objects): Step => {
   };
 };
 
-const array = (ast: SchemaAST.Arrays): Step => {
+const array = (ast: SchemaAST.Arrays, check: Check): Step => {
   if (ast.elements.length > 0 || ast.rest.length !== 1) throw new Unsupported();
-  const element = step(ast.rest[0]!);
+  const element = step(ast.rest[0]!, check);
   return (input) => {
     if (input === missing) return missing;
     if (!Array.isArray(input)) return invalid;
@@ -310,12 +320,12 @@ interface Member {
   readonly sentinel: { readonly key: string; readonly literal: unknown } | undefined;
 }
 
-const union = (ast: SchemaAST.Union): Step => {
+const union = (ast: SchemaAST.Union, check: Check): Step => {
   // one of: a value that two members read fails, which needs every member tried
   if (ast.options?.mode === "oneOf") throw new Unsupported();
   const members: ReadonlyArray<Member> = ast.types.map((type) => {
     const wire = mostEncoded(type);
-    return { decode: step(type), types: readsOf(wire), sentinel: sentinelOf(wire) };
+    return { decode: step(type, check), types: readsOf(wire), sentinel: sentinelOf(wire) };
   });
   return (input) => {
     if (input === missing) return missing;
@@ -397,13 +407,20 @@ const sentinelOf = (ast: SchemaAST.AST): Member["sentinel"] => {
 
 /**
  * The decoder of `ast`, or `undefined` when it has a node this module does not
- * read. A value it decodes is what Schema decodes; for any other, and where a
- * getter throws, it answers {@link invalid}.
+ * read. `check` is how the hex of an answer is checked (`Hex.Check`).
+ *
+ * ```text
+ * "strict"   a value it decodes is what Schema decodes
+ * "shape"    a value Schema decodes, it decodes to the same; it also decodes a value whose
+ *            hex has the right form and digits that are none, which Schema refuses
+ * ```
+ *
+ * For any other value, and where a getter throws, it answers {@link invalid}.
  */
-export const compile = (ast: SchemaAST.AST): Decoder | undefined => {
+export const compile = (ast: SchemaAST.AST, check: Check): Decoder | undefined => {
   let root: Step;
   try {
-    root = step(ast);
+    root = step(ast, check);
   } catch {
     // a node it does not read, or one it fails to: Schema decodes alone
     return undefined;

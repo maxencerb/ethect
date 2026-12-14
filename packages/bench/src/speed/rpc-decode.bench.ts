@@ -6,7 +6,11 @@
  * ```text
  * ethect                    what a method does today: `decodeResult` of its result
  *                           schema (built once per method), run. The decoder it reads off
- *                           the schema takes the answer, Schema what that one refuses
+ *                           the schema takes the answer, Schema what that one refuses. The
+ *                           hex of the answer is checked by its shape, as where a program
+ *                           says nothing
+ * ethect (strict)           the same inside `Hex.withCheck("strict")`: every digit of every
+ *                           hash, address and byte string is read
  * ethect (Schema alone)     Schema.decodeUnknownEffect of the result schema, run: what a
  *                           method did before the decoder
  * ethect (no checks)        Schema alone, with `disableChecks`: transformations and Schema
@@ -30,7 +34,7 @@
  * Across libraries, `same` compares a digest of the values every one decodes.
  */
 import { Effect, Schema } from "effect";
-import { Erc20, Ev } from "@ethect/core";
+import { Erc20, Ev, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import {
   Block as OxBlock,
@@ -66,12 +70,15 @@ const inOrder = shapes({ primitives: today, typeFirst: false });
 const typeFirst = shapes({ primitives: today, typeFirst: true });
 const leanSchema = shapes({ primitives: lean, typeFirst: false, sentinel: true });
 
+const strictly = Hex.withCheck("strict");
+
 /** What `Method` does with a result: `decodeResult`, built once, run here; and Schema alone. */
 const effectOf = (schema: Schema.Top) => {
   const method = decodeResult("bench", schema as Schema.Codec<unknown>);
   const decode = Schema.decodeUnknownEffect(schema as Schema.Codec<unknown>);
   return {
     checked: (input: unknown) => Effect.runSync(method(input)),
+    strict: (input: unknown) => Effect.runSync(strictly(method(input))),
     schema: (input: unknown) => Effect.runSync(decode(input)),
     unchecked: (input: unknown) => Effect.runSync(decode(input, { disableChecks: true })),
   };
@@ -90,6 +97,7 @@ const ethect = (
   const built = effectOf(method);
   const contenders: Record<string, () => unknown> = {
     ethect: () => built.checked(input),
+    "ethect (strict)": () => built.strict(input),
     "ethect (Schema alone)": () => built.schema(input),
     "ethect (no checks)": () => built.unchecked(input),
     "ethect (rebuilt)": () => Effect.runSync(decodeOf(rebuilt[key])(input)),

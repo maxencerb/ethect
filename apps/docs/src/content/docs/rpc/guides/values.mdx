@@ -75,7 +75,8 @@ const display = Address.checksum(ADDRESS); // "0xd8dA6BF26964aF9D7eEd9e03E53415D
 | `Address.checksum(address)` for display | the EIP-55 form is for people and for the wire, not for comparison |
 
 An address in a result is decoded to lowercase too, so it compares with one you made. Its
-letter case is not checked against EIP-55: nobody typed it. The schema for those is
+letter case is not checked against EIP-55: nobody typed it. Its digits are read only when a
+program [asks for it](#what-is-checked-in-a-result). The schema for those is
 [`Address.wireSchema`](/reference/primitives/address/#wireschema), and `Address.schema` is the
 one for an address a person wrote.
 
@@ -101,6 +102,30 @@ a `CodecError` on the params.
 
 Hex in a result is decoded to lowercase, so two hashes read from a node compare with `===`.
 What you write is sent in the case you wrote it.
+
+## What is checked in a result
+
+A result is checked by its shape, unless a program asks for more.
+
+| In a result | By shape, the default | With `Hex.withCheck("strict")` |
+| --- | --- | --- |
+| a quantity | every digit is read | every digit is read |
+| a hash | 66 characters, starting with `0x` | and every digit is hex |
+| an address | 42 characters, starting with `0x` | and every digit is hex |
+| other bytes | starting with `0x` | and every digit is hex |
+
+```ts {5}
+import { Hex } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const receipt = (hash: Hex.Hex) =>
+  Eth.getTransactionReceipt(hash).pipe(Hex.withCheck("strict"));
+```
+
+Reading every digit is close to half of what decoding a large answer costs, and a node you chose
+is trusted to send hex where hex goes. [`Hex.Check`](/reference/primitives/hex/#check) says
+what each check lets in, and how to ask for `"strict"` in a whole program. What you pass in
+is always checked in full, and so is ABI data.
 
 ## Names instead of codes
 

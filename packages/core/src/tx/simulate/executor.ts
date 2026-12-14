@@ -14,6 +14,7 @@ import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/Executor.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -61,7 +62,9 @@ export const run = ({
   Effect.gen(function* () {
     if (!runs(calls)) return yield* declined();
     const request = { from, to: from, data: pack(calls) };
+    // the answer is read digit by digit below (`unpack`): its hex is checked in full first
     const answer = yield* ask(call(request, block, withExecutor(from, stateOverride))).pipe(
+      Hex.withCheck("strict"),
       Effect.catchIf(refused, (error) =>
         Effect.fail(
           new NotServed({

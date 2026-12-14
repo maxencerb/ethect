@@ -8,10 +8,12 @@
  *
  * ```text
  * a check    its annotations hold the test: `tested`
+ *            and the test of an answer that is trusted, where it has one: `trusting`
  * a getter   its function holds the reading, as its `plain`: `reads`
  * ```
  */
 import type { Schema, SchemaAST } from "effect";
+import type { Check } from "../primitives/Hex.ts";
 
 // The key, in the annotations of a check, of the test it runs.
 const key = "ethect/test";
@@ -26,9 +28,31 @@ export const tested = <Value>(
   annotations?: Schema.Annotations.Filter,
 ): Schema.Annotations.Filter => ({ ...annotations, [key]: test });
 
-/** The test a check says it runs, or `undefined` for one that says nothing. */
-export const testOf = (check: SchemaAST.Filter<any>): ((value: unknown) => boolean) | undefined =>
-  check.annotations?.[key] as ((value: unknown) => boolean) | undefined;
+// The key of the test it runs on an answer that is trusted.
+const trusted = "ethect/shape";
+
+/**
+ * `annotations`, for a check that says what it tests of an answer that is
+ * trusted: `shape`, the form of the value and no more. A check that says
+ * none runs its test on every answer.
+ */
+export const trusting = <Value>(
+  shape: (value: Value) => boolean,
+  annotations: Schema.Annotations.Filter,
+): Schema.Annotations.Filter => ({ ...annotations, [trusted]: shape });
+
+/**
+ * The test a check says it runs where answers are checked as `as` says, or
+ * `undefined` for one that says nothing: its filter runs then, whatever `as` is.
+ */
+export const testOf = (
+  check: SchemaAST.Filter<any>,
+  as: Check,
+): ((value: unknown) => boolean) | undefined => {
+  const annotations = check.annotations;
+  const test = as === "shape" ? (annotations?.[trusted] ?? annotations?.[key]) : annotations?.[key];
+  return test as ((value: unknown) => boolean) | undefined;
+};
 
 /**
  * `getter`, the function of a getter that answers an Effect, which now says

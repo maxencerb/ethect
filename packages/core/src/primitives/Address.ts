@@ -147,6 +147,10 @@ const AnyCase = Schema.String.check(isValid).pipe(
 
 const isLowerAddress = (value: string): boolean => LOWER_ADDRESS_REGEXP.test(value);
 
+// What is read of an address in an answer that is trusted (`Hex.Check`): `0x` and its length.
+const hasAddressShape = (value: string): boolean =>
+  value.length === 42 && value.charCodeAt(0) === 48 && value.charCodeAt(1) === 120;
+
 /** The type of {@link wireSchema}, under a name: the types built on it stay short. */
 export interface wireSchema extends Schema.decodeTo<
   Schema.brand<Schema.refine<Hex.Hex, Schema.String>, "Address">,
@@ -169,10 +173,13 @@ export const wireSchema: wireSchema = Schema.String.pipe(
       // one check, after the text is lowercased: what is written has to be lowercase already
       Schema.refine(
         (value): value is Hex.Hex => isLowerAddress(value),
-        Plain.tested(isLowerAddress, {
-          expected: "a 0x-prefixed 20-byte hex address",
-          arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
-        }),
+        Plain.trusting(
+          hasAddressShape,
+          Plain.tested(isLowerAddress, {
+            expected: "a 0x-prefixed 20-byte hex address",
+            arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
+          }),
+        ),
       ),
       Schema.brand("Address"),
     ),

@@ -2,7 +2,7 @@
  * `0x`-prefixed hexadecimal strings, the wire format of every Ethereum JSON-RPC
  * byte value.
  */
-import { Data, Effect, Result, Schema, SchemaTransformation } from "effect";
+import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
 import * as Plain from "../internal/plain.ts";
 
@@ -50,6 +50,44 @@ const isHexText = (value: string): boolean => {
 /** Whether `u` is a `0x`-prefixed hexadecimal string. */
 export const isHex = (u: unknown): u is Hex => typeof u === "string" && isHexText(u);
 
+// Whether `value` starts with `0x`: all that is read of the hex of an answer that is trusted.
+const prefixed = (value: string): boolean =>
+  value.charCodeAt(0) === 48 && value.charCodeAt(1) === 120;
+
+/**
+ * How the hex of what a node answers is checked: its hashes, its addresses and
+ * its bytes.
+ *
+ * ```text
+ * "shape"    it is a string that starts with `0x`, as long as what it is: 66 characters
+ *            for a hash, 42 for an address, any length for bytes. Its digits are not read
+ * "strict"   the same, and every character after `0x` is a hex digit
+ * ```
+ *
+ * Either way it decodes to lowercase. A quantity is always read in full: its
+ * digits are what it is worth. So is everything a program passes in: an
+ * address, the params of a call.
+ */
+export type Check = "shape" | "strict";
+
+/**
+ * How the hex of an answer is checked inside a program: a reference, `"shape"`
+ * where nothing says otherwise. Reading every digit of an answer is most of
+ * what decoding it costs, and a node a program chose is trusted to send hex
+ * where hex goes. One that is not is checked with `"strict"`: for one call
+ * with {@link withCheck}, for a whole program with
+ * `Layer.succeed(Hex.Check, "strict")`.
+ */
+export const Check: Context.Reference<Check> = Context.Reference<Check>("@ethect/core/Hex/Check", {
+  defaultValue: () => "shape",
+});
+
+/** Every answer decoded inside `effect` has its hex checked as `check` says. */
+export const withCheck =
+  (check: Check) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.provideService(effect, Check, check);
+
 /**
  * Schema for a hex string matching `pattern`, described as `expected` in
  * decoding errors. The pattern is written for lowercase digits and must only
@@ -82,16 +120,24 @@ export interface schema extends Schema.decodeTo<Schema.refine<Hex, Schema.String
  * check is a step of the decoder for every one of them. `digits` is the
  * pattern of what the schema generates.
  */
-const lowercased = (is: (value: string) => boolean, digits: string, expected: string): schema =>
+const lowercased = (
+  is: (value: string) => boolean,
+  shape: (value: string) => boolean,
+  digits: string,
+  expected: string,
+): schema =>
   Schema.String.pipe(
     Schema.decodeTo(
       Schema.String.pipe(
         Schema.refine(
           (value): value is Hex => is(value),
-          Plain.tested(is, {
-            expected,
-            arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
-          }),
+          Plain.trusting(
+            shape,
+            Plain.tested(is, {
+              expected,
+              arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
+            }),
+          ),
         ),
       ),
       SchemaTransformation.toLowerCase(),
@@ -102,12 +148,18 @@ const lowercased = (is: (value: string) => boolean, digits: string, expected: st
  * Schema for any `0x`-prefixed hexadecimal string. An odd number of digits is
  * allowed: quantities are hex too.
  */
-export const schema: schema = lowercased(isHexText, "[0-9a-f]*", "a 0x-prefixed hex string");
+export const schema: schema = lowercased(
+  isHexText,
+  prefixed,
+  "[0-9a-f]*",
+  "a 0x-prefixed hex string",
+);
 
 /** Schema for exactly `size` bytes of hex, such as a 32-byte hash or an 8-byte nonce. */
 export const sized = (size: number): schema =>
   lowercased(
     (value) => value.length === 2 + size * 2 && isHexText(value),
+    (value) => value.length === 2 + size * 2 && prefixed(value),
     `[0-9a-f]{${size * 2}}`,
     `${size} bytes of 0x-prefixed hex`,
   );

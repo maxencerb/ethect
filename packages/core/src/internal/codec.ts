@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
+import * as Hex from "../primitives/Hex.ts";
 import * as Decoder from "./decoder.ts";
 
 /** A schema that needs no services to decode or encode. */
@@ -21,19 +22,27 @@ export const encodeParams = <S extends Codec>(method: string, schema: S) => {
  * The decoder read off the schema takes what it can, and is built on the first
  * answer: a program that never calls `method` builds none. What it does not
  * take is decoded by Schema, which says what is wrong with it.
+ *
+ * The hex of the answer is checked as `Hex.Check` says where the answer is
+ * decoded: there is a decoder for each way, built on the first answer checked
+ * that way. Schema reads every digit, so an answer it decodes alone is
+ * checked in full whatever the reference says.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
-  let compiled: Decoder.Decoder | undefined | null = null;
-  return (result: unknown): Effect.Effect<S["Type"], CodecError> => {
-    if (compiled === null) compiled = Decoder.compile(schema.ast);
-    const value = compiled === undefined ? Decoder.invalid : compiled(result);
-    if (value !== Decoder.invalid) return Effect.succeed(value);
-    return Effect.mapError(
-      decode(result),
-      (cause) => new CodecError({ method, on: "result", value: result, cause }),
-    );
-  };
+  const compiled: { [Check in Hex.Check]?: Decoder.Decoder | undefined } = {};
+  return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
+    Effect.withFiber((fiber) => {
+      const check = fiber.getRef(Hex.Check);
+      if (!(check in compiled)) compiled[check] = Decoder.compile(schema.ast, check);
+      const decoder = compiled[check];
+      const value = decoder === undefined ? Decoder.invalid : decoder(result);
+      if (value !== Decoder.invalid) return Effect.succeed(value);
+      return Effect.mapError(
+        decode(result),
+        (cause) => new CodecError({ method, on: "result", value: result, cause }),
+      );
+    });
 };
 
 /**

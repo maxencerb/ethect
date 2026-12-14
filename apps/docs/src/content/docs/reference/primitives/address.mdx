@@ -74,6 +74,10 @@ mixed-case string claims one: a wrong checksum is a mistyped address, and it is 
 [`wireSchema`](#wireschema) is the exception: it reads what a node sent, in any case, and
 checks no checksum.
 
+An address in the answer of a method is checked by its shape: a string of 42 characters that
+starts with `0x`. Its digits are read when the program asks, with
+[`Hex.withCheck("strict")`](/reference/primitives/hex/#withcheck).
+
 ## make
 
 Validates a string and returns it as an `Address`, in lowercase. It is for an address your
@@ -283,6 +287,9 @@ const hasCode = Method.make<[address: unknown, block: unknown]>()(
 - **Encoding takes a lowercase `Address`** and sends its EIP-55 form, the one every wallet
   takes.
 - A value it refuses, inside a method call, fails with a `CodecError`.
+- **Inside a method call, an answer is checked by its shape** unless the program asks for
+  [`"strict"`](/reference/primitives/hex/#check). Decoded with Schema, as in the table below,
+  an address is always read in full.
 
 | | `schema` | `wireSchema` |
 | --- | --- | --- |
