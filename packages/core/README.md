@@ -46,7 +46,7 @@ runs.
 npm install @ethect/core@alpha effect
 ```
 
-It needs `effect` 4.1.7 or later, and it is ESM only. The library uses no Node API: what
+It needs `effect` 4.2.1 or later, and it is ESM only. The library uses no Node API: what
 depends on the platform comes from the layers you provide, such as `FetchHttpClient.layer`.
 
 ## A program
