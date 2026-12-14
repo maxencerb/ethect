@@ -98,8 +98,8 @@ const metadataOf = (
  * another chain than the one the names are read on, a contract that does not
  * answer, metadata that cannot be had or names no image.
  */
-export const image = (ens: Resolving, http: Http, record: string): Effect.Effect<string, unknown> =>
-  Effect.gen(function* () {
+export const image: (ens: Resolving, http: Http, record: string) => Effect.Effect<string, unknown> =
+  Effect.fnUntraced(function* (ens, http, record) {
     const nft = yield* Effect.fromOption(parse(record));
     if (nft.chainId !== (yield* ens.chainId)) return yield* Effect.fail(undefined);
     const tokenUri = yield* ens.read({

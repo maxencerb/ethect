@@ -68,22 +68,21 @@ const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
  * What the resolver of a name answers to a call of one of its functions, given
  * the node of the name: the bytes it returned, or none.
  */
-const record = (
+const record = Effect.fnUntraced(function* (
   { resolver: universal, read }: Pick<Resolving, "resolver" | "read">,
   name: string,
   call: (node: Hex.Hex) => Effect.Effect<Hex.Hex, AbiError>,
-): Lookup<Hex.Hex> =>
-  Effect.gen(function* () {
-    const normal = yield* normalized(name);
-    // what is asked of the resolver does not encode: a key that is no text
-    const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
-    const resolve = Resolver.resolve(dnsEncoded(normal), data, [Resolver.LOCAL_BATCH]);
-    const answer = yield* answered(read({ to: universal, data: resolve }));
-    return Option.filter(
-      Option.map(answer, ({ result }) => result),
-      (result) => result !== "0x",
-    );
-  });
+): Effect.fn.Return<Option.Option<Hex.Hex>, EnsError | Transport.Error> {
+  const normal = yield* normalized(name);
+  // what is asked of the resolver does not encode: a key that is no text
+  const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
+  const resolve = Resolver.resolve(dnsEncoded(normal), data, [Resolver.LOCAL_BATCH]);
+  const answer = yield* answered(read({ to: universal, data: resolve }));
+  return Option.filter(
+    Option.map(answer, ({ result }) => result),
+    (result) => result !== "0x",
+  );
+});
 
 /** What a function of a resolver returned, from the bytes the Universal Resolver passed on. */
 const decoded = <A>(fn: Fn.Fn<string, any, A, any, any>, data: Hex.Hex) =>
@@ -125,50 +124,50 @@ const addressOf = (data: Hex.Hex) =>
  * The address a name points to: `addr(node)`, or `addr(node, coinType)` for
  * its address on the chain asked for. None when the record is empty or zero.
  */
-export const address =
-  (ens: Resolving) =>
-  (name: string, options?: { readonly chainId?: number }): Lookup<Address.Address> =>
-    Effect.gen(function* () {
-      const chainId = options?.chainId;
-      const coinType = chainId === undefined ? undefined : yield* coinTypeOf(chainId);
-      const answer = yield* record(ens, name, (node) =>
-        coinType === undefined
-          ? Fn.encode(Resolver.addr(node))
-          : Fn.encode(Resolver.addrOf(node, coinType)),
-      );
-      if (Option.isNone(answer)) return Option.none();
-      const found = yield* coinType === undefined
-        ? decoded(Resolver.addr, answer.value)
-        : addressOf(answer.value);
-      return isZero(found) ? Option.none() : Option.some(found);
-    });
+export const address: (
+  ens: Resolving,
+) => (name: string, options?: { readonly chainId?: number }) => Lookup<Address.Address> = (ens) =>
+  Effect.fnUntraced(function* (name, options) {
+    const chainId = options?.chainId;
+    const coinType = chainId === undefined ? undefined : yield* coinTypeOf(chainId);
+    const answer = yield* record(ens, name, (node) =>
+      coinType === undefined
+        ? Fn.encode(Resolver.addr(node))
+        : Fn.encode(Resolver.addrOf(node, coinType)),
+    );
+    if (Option.isNone(answer)) return Option.none();
+    const found = yield* coinType === undefined
+      ? decoded(Resolver.addr, answer.value)
+      : addressOf(answer.value);
+    return isZero(found) ? Option.none() : Option.some(found);
+  });
 
 /**
  * The primary name of an address, on Ethereum or on the chain asked for. The
  * Universal Resolver checks that the name resolves back to the address. A name that is not in normalised form is no
  * answer either: it only looks like the name it would normalise to.
  */
-export const name =
-  (ens: Resolving) =>
-  (address: Address.Address, options?: { readonly chainId?: number }): Lookup<string> =>
-    Effect.gen(function* () {
-      // without a chain, the primary name is the one on Ethereum
-      const coinType = yield* coinTypeOf(options?.chainId ?? 1);
-      const reverse = Resolver.reverse(address, coinType, [Resolver.LOCAL_BATCH]);
-      const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
-      return Option.filter(
-        Option.map(answer, (primary) => primary.name),
-        (primary) => primary !== "" && Result.getOrUndefined(normalize(primary)) === primary,
-      );
-    });
+export const name: (
+  ens: Resolving,
+) => (address: Address.Address, options?: { readonly chainId?: number }) => Lookup<string> = (
+  ens,
+) =>
+  Effect.fnUntraced(function* (address, options) {
+    // without a chain, the primary name is the one on Ethereum
+    const coinType = yield* coinTypeOf(options?.chainId ?? 1);
+    const reverse = Resolver.reverse(address, coinType, [Resolver.LOCAL_BATCH]);
+    const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
+    return Option.filter(
+      Option.map(answer, (primary) => primary.name),
+      (primary) => primary !== "" && Result.getOrUndefined(normalize(primary)) === primary,
+    );
+  });
 
 /** A text record of a name. None when the record is empty. */
-export const text =
-  (ens: Resolving) =>
-  (name: string, key: string): Lookup<string> =>
-    Effect.gen(function* () {
-      const answer = yield* record(ens, name, (node) => Fn.encode(Resolver.text(node, key)));
-      if (Option.isNone(answer)) return answer;
-      const value = yield* decoded(Resolver.text, answer.value);
-      return value === "" ? Option.none() : Option.some(value);
-    });
+export const text: (ens: Resolving) => (name: string, key: string) => Lookup<string> = (ens) =>
+  Effect.fnUntraced(function* (name, key) {
+    const answer = yield* record(ens, name, (node) => Fn.encode(Resolver.text(node, key)));
+    if (Option.isNone(answer)) return answer;
+    const value = yield* decoded(Resolver.text, answer.value);
+    return value === "" ? Option.none() : Option.some(value);
+  });

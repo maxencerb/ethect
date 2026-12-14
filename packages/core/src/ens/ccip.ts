@@ -89,17 +89,24 @@ export const following = (reader: Call.Reader, client: HttpClient.HttpClient): F
         const message = `${request.to} asked for an offchain lookup in the name of ${lookup.sender}`;
         return Effect.fail(resolver(message));
       }
-      return Effect.gen(function* () {
-        const { response, unanswered } = yield* answered(http, lookup);
-        const data = yield* callback(lookup, response);
-        return yield* Effect.catchTag(
-          read(http, { ...request, data }, hops + 1),
-          "RevertUnknown",
-          (reverted): Effect.Effect<never, Failure> =>
-            Effect.fail(unanswered[0] === undefined ? reverted : gateway(unanswered[0])),
-        );
-      });
+      return followed(http, request, hops, lookup);
     });
+  /** One lookup: its servers are asked, and the contract is read again with what they answered. */
+  const followed = Effect.fnUntraced(function* (
+    http: Http,
+    request: Call.Request,
+    hops: number,
+    lookup: OffchainLookup,
+  ) {
+    const { response, unanswered } = yield* answered(http, lookup);
+    const data = yield* callback(lookup, response);
+    return yield* Effect.catchTag(
+      read(http, { ...request, data }, hops + 1),
+      "RevertUnknown",
+      (reverted): Effect.Effect<never, Failure> =>
+        Effect.fail(unanswered[0] === undefined ? reverted : gateway(unanswered[0])),
+    );
+  });
   return { call: (request) => Effect.flatMap(within(client), (http) => read(http, request, 0)) };
 };
 
