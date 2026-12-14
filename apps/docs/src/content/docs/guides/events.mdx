@@ -3,7 +3,7 @@ title: Decode and watch events
 description: The deposits of a vault, three ways. From the past with Ev.logs, from a receipt with Ev.decode, and live with Ev.watch, pushed or polled by the same line.
 ---
 
-import { Files, Request, Requests } from '~/components/docs';
+import { Files, Request, Requests, Trace } from '~/components/docs';
 
 Read the events of a contract: the past ones, those of one transaction, and the new ones as
 they happen. The example follows the deposits of a vault.
@@ -61,6 +61,39 @@ name, a `_tag` that is the name of the event, and `log`, which says where it com
 event of a contract that is not a standard is defined by its signature, `indexed` included:
 see [Read and write a contract](/guides/contracts/#a-contract-that-is-not-a-standard).
 `Effect.gen` and `yield*` are the `async` and `await` of [Effect](/guides/effect-essentials/).
+
+## Under the hood
+
+If the history includes a deposit, the program reads its receipt before starting the
+stream. The transport determines whether the program polls or the node pushes new logs.
+
+<Trace />
+
+<details>
+<summary>Exact requests and exceptions</summary>
+
+<Requests>
+  <Request to="node" method="eth_blockNumber">`Call.read(Call.blockNumber)`</Request>
+  <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
+  <Request to="node" method="eth_getTransactionReceipt(hash)">`Tx.wait(hash)`: it is in a block, and no block is watched</Request>
+  <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest", false)'>`Ev.watch`: where to start, the next block</Request>
+  <Request to="node" method="eth_newFilter">`Ev.watch`, HTTP</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest", false)'>then: the range to read ends at the head</Request>
+  <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })">then, once: no block falls between the start and the filter</Request>
+  <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">then</Request>
+  <Request to="node" method='eth_subscribe("logs", { address, topics })'>`Ev.watch`, WebSocket: the node pushes, after the same two reads</Request>
+</Requests>
+
+- **Several events are one request.** `Ev.watch([Deposit, Transfer])` asks for both topics as
+  alternatives.
+- **A lost filter can be replaced.** If the node does not support filters or immediately
+  loses one, the watcher reads new blocks with `eth_getLogs` instead.
+
+[`Ev.Source`](/reference/ev/source/) says how the choice is made and how to force one.
+[`Ev.logs`](/reference/ev/logs/#under-the-hood) has what happens when a range is refused.
+
+</details>
 
 ## From the past
 
@@ -149,27 +182,3 @@ await program(VAULT).pipe(Effect.provide(Pushed), Effect.runPromise);
 
 Without `confirmations`, a reorg can take back an event you were given. It then comes again
 with `deposit.log.removed` set to `true`.
-
-## Under the hood
-
-Three requests come before the stream. Then the node is asked again and again, or pushes.
-
-<Requests>
-  <Request to="node" method="eth_blockNumber">`Call.read(Call.blockNumber)`</Request>
-  <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
-  <Request to="node" method="eth_getTransactionReceipt(hash)">`Tx.wait(hash)`: it is in a block, and no block is watched</Request>
-  <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest", false)'>`Ev.watch`: where to start, the next block</Request>
-  <Request to="node" method="eth_newFilter">`Ev.watch`, HTTP</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest", false)'>then: the range to read ends at the head</Request>
-  <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })">then, once: no block falls between the start and the filter</Request>
-  <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">then</Request>
-  <Request to="node" method='eth_subscribe("logs", { address, topics })'>`Ev.watch`, WebSocket: the node pushes, after the same two reads</Request>
-</Requests>
-
-- **Several events are one request.** `Ev.watch([Deposit, Transfer])` asks for both topics as
-  alternatives.
-- **A node that loses a filter, or has none, is read block by block** with `eth_getLogs`.
-
-[`Ev.Source`](/reference/ev/source/) says how the choice is made and how to force one.
-[`Ev.logs`](/reference/ev/logs/#under-the-hood) has what happens when a range is refused.

@@ -1,452 +1,582 @@
 ---
-// Four programs, each drawn as lanes on one clock: a lane is a request, to your node or to the
-// signer, and what it gives back is a value or a failure with a tag. A run plays while it is in
-// view, holds its last frame, and plays again; "Run again" restarts it. Under reduced motion it
-// shows its last frame and stops. The programs are in `content.ts`.
-import { Code } from '@astrojs/starlight/components';
-
-import { runs } from './content.ts';
-
-const pct = (t: number, total: number) => `${(t / total) * 100}%`;
+import { Code } from 'astro:components';
+import PeakIcon from '../PeakIcon.astro';
+import ExampleArt from './ExampleArt.astro';
+import ExampleScene from './ExampleScene.astro';
+import ExampleText from './ExampleText.astro';
+import { runs } from './examples.ts';
 ---
 
-<div class="runs">
-  {
-    runs.map((run) => (
-      <article class="run" data-run data-total={run.total} data-done={run.done}>
-        <div class="head">
-          <p class="eyebrow">
-            <b>//</b> {run.api}
-          </p>
-          <h3>{run.title}</h3>
-          <p class="desc">{run.description}</p>
+<ethect-examples>
+  <ExampleArt />
+  <div class="choices" role="tablist" aria-label="Interactive examples" data-pagefind-ignore>
+    {runs.map((run, index) => (
+      <button
+        id={`tab-${run.id}`} type="button" role="tab" aria-selected={index === 0}
+        tabindex={index === 0 ? 0 : -1} aria-controls={`panel-${run.id}`}
+      >
+        <PeakIcon name={run.icon} size={19} />
+        {run.label}
+      </button>
+    ))}
+  </div>
+  <div class="panels">
+  {runs.map((run, index) => (
+    <div
+      id={`panel-${run.id}`} role="tabpanel" aria-labelledby={`tab-${run.id}`}
+      tabindex="0" data-inactive={index === 0 ? undefined : ''} data-duration={run.duration}
+    >
+      <h3>{run.title}</h3>
+      <p class="description"><ExampleText text={run.description} /></p>
+      <div class="pair">
+        <div class="program">
+          <div class="bar" data-pagefind-ignore>
+            <PeakIcon name="code" size={17} />
+            {run.file}
+            <button type="button" data-copy aria-label={`Copy ${run.file} code`}>
+              <PeakIcon name="copy" size={17} />
+              <span class="copy-label" aria-live="polite"></span>
+            </button>
+          </div>
+          <Code code={run.code} theme="github-dark-dimmed" lang="ts" wrap={null} tabindex="0" aria-label={`${run.api} in TypeScript`} />
         </div>
-        <div class="code">
-          <Code code={run.code} lang="ts" wrap />
+        <div class="player" data-pagefind-ignore>
+          <div class="stage">
+            <ExampleScene story={run.id} />
+          </div>
+          <div class="controls">
+            <b data-status>
+              {run.cues.map(([at, text]) => (
+                <span data-at={at} aria-hidden={at !== 0}><ExampleText text={text} /></span>
+              ))}
+            </b>
+            <button type="button" data-action="Play" aria-label="Play" title="Play">
+              <PeakIcon name="play" class="play" size={17} />
+              <PeakIcon name="pause" class="pause" size={19} />
+            </button>
+            <button type="button" aria-label="Replay" title="Replay" data-replay>
+              <PeakIcon name="retry" size={18} />
+            </button>
+          </div>
         </div>
-        <div class="lanes" aria-hidden="true">
-          {run.lanes.map((lane) => (
-            <div class="lane">
-              <div class="label">
-                {lane.who}
-                {lane.what && <i> {lane.what}</i>}
-              </div>
-              <div class="track">
-                {lane.segments.map((s) => (
-                  <div
-                    class="seg"
-                    data-tone={s.kind}
-                    data-t0={s.t0}
-                    data-t1={s.t1}
-                    data-kind={s.kind}
-                    data-end={s.end}
-                    style={`left:${pct(s.t0, run.total)};width:0;visibility:hidden`}
-                  >
-                    <span>{s.text}</span>
-                  </div>
-                ))}
-              </div>
-              <div
-                class:list={['out', lane.out?.tone && `out-${lane.out.tone}`]}
-                data-at={lane.out?.at ?? ''}
-              >
-                {lane.out?.text}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div class="foot">
-          <span class="status" data-state="idle" role="status">
-            idle
-          </span>
-          <span class="clock">0 ms</span>
-          <button type="button" class="replay">
-            Run again
-          </button>
-        </div>
-      </article>
-    ))
-  }
-</div>
+      </div>
+      <div class="learn">
+        <a href={run.href}>{run.link} <PeakIcon name="arrow" size={17} /></a>
+        <details>
+          <summary>Read the steps <PeakIcon name="chevron" size={16} /></summary>
+          <div class="transcript">
+            <ol>{run.cues.map(([, text]) => <li><ExampleText text={text} /></li>)}</ol>
+            <p><ExampleText text={run.done} /></p>
+          </div>
+        </details>
+        <p class="note">Simulated values and timings.</p>
+      </div>
+    </div>
+  ))}
+  </div>
+</ethect-examples>
 
 <script>
-  import { reducedMotion } from './copy.ts';
+  import { createTimeline } from '../motion/timeline.ts';
+  import { copy } from './copy.ts';
 
-  for (const root of document.querySelectorAll<HTMLElement>('[data-run]')) {
-    const total = Number(root.dataset.total);
-    const done = root.dataset.done ?? 'success';
-    const segments = [...root.querySelectorAll<HTMLElement>('.seg')].map((node) => ({
-      node,
-      label: node.querySelector<HTMLElement>('span'),
-      t0: Number(node.dataset.t0),
-      t1: Number(node.dataset.t1),
-      kind: node.dataset.kind ?? '',
-      end: node.dataset.end,
-    }));
-    const outs = [...root.querySelectorAll<HTMLElement>('.out')].map((node) => ({
-      node,
-      at: node.dataset.at === '' ? Infinity : Number(node.dataset.at),
-    }));
-    const status = root.querySelector<HTMLElement>('.status');
-    const clock = root.querySelector<HTMLElement>('.clock');
-    const replay = root.querySelector<HTMLButtonElement>('.replay');
-    if (!status || !clock || !replay) continue;
+  class Examples extends HTMLElement {
+    connectedCallback() {
+      const life = new AbortController();
+      const options = { signal: life.signal };
+      const tabs = [...this.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const panels = [...this.querySelectorAll<HTMLElement>('[role="tabpanel"]')];
+      const disclosures = [...this.querySelectorAll('details')];
+      const clocks = new Map<number, ReturnType<typeof createTimeline>>();
+      let active = tabs.findIndex((tab) => tab.ariaSelected === 'true');
 
-    const render = (t: number) => {
-      for (const s of segments) {
-        const on = t >= s.t0;
-        s.node.style.visibility = on ? 'visible' : 'hidden';
-        const width = Math.max(0, Math.min(t, s.t1) - s.t0);
-        s.node.style.width = `${(width / total) * 100}%`;
-        s.node.toggleAttribute('data-live', t > s.t0 && t < s.t1);
-        // A label shows only once its segment is wide enough to hold it.
-        if (s.label) {
-          const fits = on && s.node.offsetWidth > s.label.offsetWidth + 10;
-          s.label.style.opacity = fits ? '1' : '0';
+      const start = async (index: number) => {
+        const { animateExample } = await import('./example-motion.ts');
+        if (life.signal.aborted || index !== active) return;
+        const existing = clocks.get(index);
+        if (existing) {
+          existing.seek(0);
+          existing.play();
+          return;
         }
-        s.node.dataset.tone = t >= s.t1 && s.end ? s.end : s.kind;
-      }
-      for (const o of outs) o.node.toggleAttribute('data-on', t >= o.at);
-      clock.textContent = `${Math.round(Math.min(t, total))} ms`;
-      const state = t >= total ? 'success' : t > 0 ? 'running' : 'idle';
-      if (status.dataset.state !== state) {
-        status.dataset.state = state;
-        status.textContent = state === 'success' ? done : state;
-      }
-    };
 
-    let raf = 0;
-    let start = 0;
-    let hold = 0;
-    let visible = false;
-    const frame = (now: number) => {
-      if (!start) start = now;
-      const t = now - start;
-      render(t);
-      if (t < total) {
-        raf = requestAnimationFrame(frame);
-        return;
-      }
-      raf = 0;
-      hold = window.setTimeout(() => {
-        if (visible) play();
-      }, 2800);
-    };
-    const play = () => {
-      window.clearTimeout(hold);
-      cancelAnimationFrame(raf);
-      if (reducedMotion()) {
-        render(total);
-        return;
-      }
-      start = 0;
-      render(0);
-      raf = requestAnimationFrame(frame);
-    };
+        const panel = panels[index];
+        const player = panel.querySelector<HTMLElement>('.player')!;
+        const draw = animateExample(player.querySelector<SVGSVGElement>('.example-scene')!);
+        const toggle = player.querySelector<HTMLButtonElement>('[data-action]')!;
+        const replay = player.querySelector<HTMLButtonElement>('[data-replay]')!;
+        const duration = Number(panel.dataset.duration);
+        const cues = [...player.querySelectorAll<HTMLElement>('[data-at]')];
+        const times = cues.map((item) => Number(item.dataset.at));
+        let current = cues.findIndex((cue) => cue.ariaHidden === 'false');
 
-    replay.addEventListener('click', play);
-    if (reducedMotion() || !('IntersectionObserver' in window)) {
-      render(total);
-      continue;
+        const clock = createTimeline(player, duration, (time, playing) => {
+          draw(time);
+          const cue = times.findLastIndex((at) => time >= at);
+          if (current !== cue) {
+            cues[current].ariaHidden = 'true';
+            cues[cue].ariaHidden = 'false';
+            current = cue;
+          }
+          const action = playing ? 'Pause' : 'Play';
+          if (toggle.dataset.action !== action) {
+            toggle.dataset.action = action;
+            toggle.title = action;
+            toggle.setAttribute('aria-label', action);
+          }
+          player.style.setProperty('--progress', String(time / duration));
+        });
+        toggle.addEventListener('click', () => clock.playing ? clock.pause() : clock.play(), options);
+        replay.addEventListener('click', () => { clock.seek(0); clock.play(); }, options);
+        clocks.set(index, clock);
+        clock.play();
+      };
+
+      const select = (index: number) => {
+        if (active === index) return;
+        observer.disconnect();
+        clocks.get(active)?.pause();
+        active = index;
+        tabs.forEach((tab, position) => {
+          const selected = position === index;
+          tab.setAttribute('aria-selected', String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+          panels[position].toggleAttribute('data-inactive', !selected);
+          panels[position].inert = !selected;
+        });
+        void start(index);
+      };
+
+      tabs.forEach((tab, index) => {
+        panels[index].inert = index !== active;
+        const code = panels[index].querySelector('pre code')!;
+        const button = panels[index].querySelector<HTMLButtonElement>('[data-copy]')!;
+        button.addEventListener('click', () => void copy(code.textContent ?? '', button), options);
+        disclosures[index].addEventListener('toggle', () => {
+          const expanded = disclosures[index].open;
+          for (const details of disclosures) {
+            if (details.open !== expanded) details.open = expanded;
+          }
+        }, options);
+        tab.addEventListener('click', () => select(index), options);
+        tab.addEventListener('keydown', (event) => {
+          const keys: Record<string, number> = {
+            ArrowLeft: (index + tabs.length - 1) % tabs.length,
+            ArrowRight: (index + 1) % tabs.length,
+            Home: 0,
+            End: tabs.length - 1,
+          };
+          if (tabs[0].offsetTop !== tabs[2].offsetTop) {
+            keys.ArrowUp = keys.ArrowDown = (index + 2) % tabs.length;
+          }
+          const next = keys[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          select(next);
+          tabs[next].focus();
+        }, options);
+      });
+
+      const observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        void start(active);
+      }, { rootMargin: '350px' });
+      observer.observe(this);
+      this.cleanup = () => {
+        observer.disconnect();
+        life.abort();
+        clocks.forEach((clock) => clock.destroy());
+      };
     }
-    render(0);
-    new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const was = visible;
-          visible = entry.isIntersecting;
-          if (visible && !was && !raf) play();
-          if (!visible) window.clearTimeout(hold);
-        }
-      },
-      { threshold: 0.35 },
-    ).observe(root);
+
+    cleanup?: () => void;
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
   }
+
+  if (!customElements.get('ethect-examples')) customElements.define('ethect-examples', Examples);
 </script>
 
 <style>
-  .runs {
+  ethect-examples {
+    display: block;
+    margin-top: 1.75rem;
+  }
+
+  .choices {
+    --gap: 0.375rem;
+    --step: calc(100% + var(--gap));
+    --column: 0;
+    --row: 0;
+    display: grid;
+    isolation: isolate;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--gap);
+    padding: var(--gap);
+    border: 1px solid var(--peak-line);
+    border-radius: calc(var(--peak-radius) + 4px);
+    background: var(--peak-paper);
+    box-shadow: 0 3px 8px #20193806;
+  }
+
+  .choices::before, .choices button:first-child { grid-area: 1 / 1; }
+  .choices::before {
+    content: '';
+    pointer-events: none;
+    border-radius: calc(var(--peak-radius) - 2px);
+    background: var(--peak-action);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--peak-action) 22%, transparent);
+    transform: translate(calc(var(--step) * var(--column)), calc(var(--step) * var(--row)));
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .choices:has(:nth-child(2)[aria-selected='true']) { --column: 1; }
+  .choices:has(:nth-child(3)[aria-selected='true']) { --column: 2; }
+  .choices:has(:nth-child(4)[aria-selected='true']) { --column: 3; }
+
+  button, .learn a, summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border: 0;
+    padding: 0;
+    color: var(--peak-text);
+    background: transparent;
+    font: 700 0.9375rem/1.3 var(--peak-sans);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  button {
+    justify-content: center;
+    transition: color 150ms, background 150ms, transform 180ms ease;
+  }
+
+  button:focus-visible, summary:focus-visible, a:focus-visible, [role='tabpanel']:focus-visible {
+    outline: 2px solid var(--peak-action);
+    outline-offset: 3px;
+  }
+
+  .choices button {
+    z-index: 1;
+    min-height: 3rem;
+    border-radius: calc(var(--peak-radius) - 2px);
+  }
+
+  .choices button :global(svg), .learn :global(svg) { transition: transform 200ms ease; }
+  .choices button:nth-child(2) :global(svg) { rotate: -45deg; }
+  .choices button[aria-selected='true'] { background: transparent; color: var(--peak-button-ink); }
+  .choices button:active { transform: scale(0.96); }
+
+  button:hover {
+    background: var(--peak-mist);
+    color: var(--peak-action);
+  }
+
+  button[data-action] {
+    color: var(--peak-button-ink);
+    background: var(--peak-action);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--peak-action) 22%, transparent);
+  }
+
+  .panels {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
+    padding-top: 1.625rem;
   }
 
-  @media (min-width: 56rem) {
-    .runs {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  [role='tabpanel'] {
+    display: grid;
+    grid-area: 1 / 1 / 5 / 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    border-radius: var(--peak-radius);
+    transition: opacity 210ms ease-out;
   }
 
-  .run {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    border: 1px solid var(--ethect-border);
-    border-radius: var(--ethect-radius);
-    background: var(--ethect-surface);
-    overflow: hidden;
-  }
-
-  .head {
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
-    padding: 1rem 1.125rem 0.875rem;
-  }
-
-  .eyebrow {
-    margin: 0;
-    color: var(--ethect-text-2);
-    font-family: var(--ethect-font-mono);
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1rem;
-    letter-spacing: 0.02em;
-  }
-
-  .eyebrow b {
-    color: var(--ethect-accent);
-    font-weight: 500;
+  [data-inactive] {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: none;
   }
 
   h3 {
+    margin: 0 0 0.375rem;
+    color: var(--peak-ink);
+    font: 700 clamp(1.375rem, 2.1vw, 1.75rem)/1.2 var(--peak-sans);
+    letter-spacing: -0.035em;
+  }
+
+  p { margin: 0; }
+
+  .description {
+    max-width: 52rem;
+    color: var(--peak-text);
+    text-wrap: pretty;
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    gap: 1.125rem;
+    margin-top: 1.375rem;
+  }
+
+  .program {
+    background: var(--peak-panel);
+    border: 1px solid #ffffff24;
+    border-radius: var(--peak-radius);
+    color: #cfcee3;
+    font: 0.8125rem/1.35 var(--peak-mono);
+    overflow: hidden;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0 0.625rem 0 1.125rem;
+    background: #ffffff09;
+    border-bottom: 1px solid #ffffff0f;
+    min-height: 2.875rem;
+  }
+
+  .bar button {
+    margin-left: auto;
+    color: inherit;
+    font: inherit;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.5rem;
+    gap: 0;
+  }
+
+  .bar button:hover { color: white; background: #ffffff12; }
+  .bar button:focus-visible { outline-color: white; outline-offset: -2px; }
+  .bar button[data-copied] :global(svg) { display: none; }
+
+  .program :global(pre) {
+    padding: 1.125rem;
+    font: clamp(0.75rem, 1.02vw, 0.875rem)/1.55 var(--peak-mono);
+    white-space: pre;
     margin: 0;
-    color: var(--ethect-heading);
-    font-size: 1rem;
-    font-weight: 500;
-    line-height: 1.3;
-    letter-spacing: -0.015em;
+    overflow-x: auto;
+    outline-offset: -3px;
+    color-scheme: dark;
+    background: transparent !important;
   }
 
-  .desc {
-    margin: 0;
-    color: var(--ethect-text-2);
-    font-size: 0.875rem;
-    line-height: 1.5;
-  }
+  .program :global(code) { font: inherit; }
 
-  /* The program, flush with the card: Expressive Code's frame loses its corners and sides. */
-  .code :global(.expressive-code) {
-    margin: 0;
-  }
-
-  .code :global(.expressive-code .frame) {
-    --ec-brdRad: 0;
-  }
-
-  .code :global(.expressive-code pre) {
-    border-inline: 0;
-    border-radius: 0;
-  }
-
-  .lanes {
+  .player {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 1rem 1.125rem;
-    font-family: var(--ethect-font-mono);
-    font-size: 0.75rem;
-    line-height: 1rem;
+    overflow: hidden;
+    border-radius: var(--peak-radius);
+    background: var(--peak-paper);
+    border: 1px solid var(--peak-line);
   }
 
-  .lane {
+  .stage {
     display: grid;
-    grid-template-columns: 7.75rem minmax(0, 1fr) 7rem;
-    align-items: center;
-    gap: 0.75rem;
+    flex: 1;
   }
 
-  .label {
-    overflow: hidden;
-    color: var(--ethect-text);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .label i {
-    color: var(--ethect-text-2);
-    font-style: normal;
-  }
-
-  .track {
+  .controls {
     position: relative;
-    height: 1.375rem;
-    border-radius: var(--ethect-radius-sm);
-    background: var(--ethect-surface-2);
-    overflow: hidden;
-  }
-
-  /* A segment: drawn by the script (left, width, tone) as the clock runs. Who is asked has its colour:
-     your node, the signer; a success, a failure. */
-  .seg {
-    --tone: var(--ethect-text-2);
-    position: absolute;
-    inset-block: 3px;
-    min-width: 2px;
-    border-radius: 3px;
-    background: color-mix(in oklch, var(--tone) 30%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--tone) 70%, transparent);
-    overflow: hidden;
-  }
-
-  .seg[data-tone='node'] {
-    --tone: var(--ethect-node);
-  }
-  .seg[data-tone='wallet'] {
-    --tone: var(--ethect-wallet);
-  }
-  .seg[data-tone='ok'] {
-    --tone: var(--ethect-ok);
-  }
-  .seg[data-tone='fail'] {
-    --tone: var(--ethect-danger);
-  }
-
-  /* Waiting on another lane: a dashed outline, no fill. */
-  .seg[data-tone='wait'] {
-    border: 1px dashed color-mix(in oklch, var(--ethect-text-3) 80%, transparent);
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .seg[data-live]::after {
-    content: '';
-    position: absolute;
-    inset-block: 0;
-    right: 0;
-    width: 2px;
-    border-radius: 1px;
-    background: var(--tone);
-  }
-
-  .seg span {
-    position: absolute;
-    inset-block: 0;
-    left: 6px;
     display: flex;
     align-items: center;
-    color: var(--ethect-heading);
-    font-size: 10.5px;
-    white-space: nowrap;
-    opacity: 0;
-    transition: opacity var(--ethect-duration-move) ease;
+    gap: 0.5rem;
+    min-height: 4.25rem;
+    padding: 0.625rem 0.875rem 0.625rem 1.125rem;
+    font: 700 0.9375rem/1.35 var(--peak-sans);
+    border-top: 1px solid var(--peak-line);
   }
 
-  .out {
-    overflow: hidden;
-    color: var(--ethect-text-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    opacity: 0;
-    transform: translateX(-4px);
-    transition:
-      opacity 240ms var(--ethect-ease-out),
-      transform 240ms var(--ethect-ease-out);
-  }
-
-  .out[data-on] {
-    opacity: 1;
-    transform: none;
-  }
-
-  .out-ok {
-    color: var(--ethect-ok);
-  }
-  .out-fail {
-    color: var(--ethect-danger);
-  }
-  .out-warn {
-    color: var(--ethect-warn);
-  }
-
-  .foot {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin-top: auto;
-    border-top: 1px solid var(--ethect-border);
-    padding: 0.625rem 1.125rem;
-    color: var(--ethect-text-2);
-    font-family: var(--ethect-font-mono);
-    font-size: 0.75rem;
-  }
-
-  .status {
-    --tone: var(--ethect-text-2);
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    color: var(--tone);
-  }
-
-  .status::before {
+  .controls::before {
     content: '';
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--tone);
+    position: absolute;
+    inset: -2px 0 auto;
+    height: 3px;
+    background: var(--peak-action);
+    transform-origin: left center;
+    transform: scaleX(var(--progress, 0));
   }
 
-  .status[data-state='running'] {
-    --tone: var(--ethect-accent);
-  }
-  .status[data-state='running']::before {
-    animation: pulse 1s ease-in-out infinite;
-  }
-  .status[data-state='success'] {
-    --tone: var(--ethect-ok);
+  [data-status] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    margin-right: auto;
   }
 
-  @keyframes pulse {
-    50% {
-      opacity: 0.3;
-    }
-  }
+  [data-at] { grid-area: 1 / 1; }
+  [data-at][aria-hidden='true'] { visibility: hidden; }
 
-  .clock {
-    margin-left: auto;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .replay {
-    appearance: none;
+  .controls button {
     flex: none;
-    white-space: nowrap;
-    border: 1px solid var(--ethect-border-strong);
-    border-radius: var(--ethect-radius-md);
-    padding: 0.125rem 0.5rem;
-    background: transparent;
-    color: var(--ethect-text);
-    font: inherit;
-    cursor: pointer;
-    transition:
-      border-color var(--ethect-duration-fast) ease,
-      color var(--ethect-duration-fast) ease;
+    width: 2.625rem;
+    height: 2.625rem;
+    border: 1px solid var(--peak-line);
+    border-radius: 50%;
   }
 
-  .replay:hover {
-    border-color: var(--ethect-text-3);
-    color: var(--ethect-heading);
+  button[data-action]:hover { background: color-mix(in srgb, var(--peak-action) 86%, var(--peak-ink)); }
+  [data-action]:not([data-action='Play']) :global(.play),
+  [data-action]:not([data-action='Pause']) :global(.pause) { display: none; }
+
+  .learn {
+    display: grid;
+    grid-template-columns: 11.5rem 10rem minmax(0, 1fr);
+    align-items: center;
+    align-content: start;
+    gap: 0.75rem;
+    margin-top: 1rem;
+    color: var(--peak-text);
   }
 
-  /* On a phone a lane is two rows: who is asked, then the track and what it gives back. */
-  @media (max-width: 34rem) {
-    .lanes {
-      gap: 0.75rem;
-    }
-    .lane {
-      grid-template-columns: minmax(0, 1fr) 6.5rem;
-      row-gap: 0.25rem;
-    }
-    .label {
-      grid-column: 1 / -1;
-    }
+  .learn a, summary {
+    justify-content: center;
+    min-height: 2.75rem;
+    border: 1px solid var(--peak-line);
+    border-radius: 0.625rem;
+    font: 700 0.875rem/1.3 var(--peak-sans);
+    background: var(--peak-paper);
+    box-shadow: 0 2px 3px #20193805;
+    text-decoration: none;
+    transition: border-color 150ms, color 150ms, transform 180ms ease;
+  }
+
+  .learn a {
+    background: color-mix(in srgb, var(--peak-action) 9%, var(--peak-paper));
+    color: var(--peak-action);
+    border-color: color-mix(in srgb, var(--peak-action) 20%, var(--peak-line));
+  }
+
+  @media (hover: hover) {
+    .choices button:hover :global(svg) { transform: translateY(-2px) scale(1.09); }
+    .learn a:hover, summary:hover { border-color: var(--peak-action); color: var(--peak-action); }
+    .learn a:hover :global(svg) { transform: translateX(3px); }
+  }
+
+  .learn a:active, summary:active { transform: scale(0.97); }
+  .learn details { display: contents; }
+  .learn details:not([open])::details-content { display: none; }
+  .learn details[open]::details-content { display: contents; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  details[open] summary { color: var(--peak-action); border-color: var(--peak-action); }
+  details[open] summary :global(svg) { transform: rotate(180deg); }
+  .transcript {
+    order: 1;
+    grid-column: 1 / -1;
+    background: var(--peak-paper);
+    border: 1px solid var(--peak-line);
+    border-radius: var(--peak-radius);
+    padding: 1.25rem;
+    font: 0.9375rem/1.6 var(--peak-sans);
+  }
+
+  .transcript ol {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1.5rem;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+
+  .transcript li {
+    position: relative;
+    padding-inline-start: 2.125rem;
+    counter-increment: step;
+  }
+
+  .transcript li::before {
+    content: counter(step);
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 1.5rem;
+    border-radius: 50%;
+    background: var(--peak-mist);
+    color: var(--peak-action);
+    font: 0.8125rem/1.5rem var(--peak-mono);
+    text-align: center;
+  }
+
+  .transcript p {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--peak-line);
+    color: var(--peak-ink);
+  }
+
+  .note { grid-area: 1 / 3; justify-self: end; font-size: 0.8125rem; }
+
+  ethect-examples:not(:defined) :is(.controls, .choices, [data-copy]) { visibility: hidden; }
+  @media (scripting: none) {
+    .panels, [role='tabpanel'] { display: block; }
+    [role='tabpanel'] { margin-bottom: 2rem; }
+    [data-inactive] { visibility: visible; opacity: 1; pointer-events: auto; }
+    .choices, .controls, [data-copy] { display: none; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .status[data-state='running']::before {
-      animation: none;
+    .controls button { display: none; }
+    .choices::before, button, .learn a, summary, [role='tabpanel'],
+    .choices button :global(svg), .learn :global(svg) { transition: none; }
+    .choices button:active, .learn a:active, summary:active,
+    .choices button:hover :global(svg), .learn a:hover :global(svg) { transform: none; }
+  }
+
+  @media (forced-colors: active) {
+    .choices button[aria-selected='true'] { outline: 2px solid Highlight; }
+    .stage, .program { forced-color-adjust: none; }
+  }
+
+  @media (max-width: 65rem) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: max-content minmax(0, 1fr);
     }
+    .player { order: -1; }
+    .program :global(pre) { font-size: 0.8125rem; }
+  }
+
+  @media (max-width: 48rem) {
+    .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .choices:has(:nth-child(3)[aria-selected='true']) { --column: 0; --row: 1; }
+    .choices:has(:nth-child(4)[aria-selected='true']) { --column: 1; --row: 1; }
+    .choices button { font-size: 0.875rem; min-height: 2.75rem; }
+    .transcript ol { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 41rem) {
+    .learn { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+    .learn a, summary { font-size: 0.8125rem; gap: 0.375rem; }
+    .note { grid-area: auto / 1 / auto / -1; justify-self: center; }
+    .transcript { padding: 1rem; }
+  }
+
+  @media (max-width: 32rem) {
+    .panels { padding-top: 1.25rem; }
+    .choices { --gap: 0.25rem; }
+    .choices button { gap: 0.3125rem; font-size: 0.8125rem; }
+    .description { font-size: 0.9375rem; }
+    .pair { margin-top: 1rem; gap: 0.75rem; }
+    .controls { gap: 0.375rem; padding: 0.5rem 0.625rem; font-size: 0.875rem; }
+    .program :global(pre) { font-size: 0.75rem; padding: 0.875rem; }
+  }
+
+  @media (max-width: 22rem) {
+    .choices :global(svg) { display: none; }
+    .learn { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

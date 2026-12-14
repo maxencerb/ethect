@@ -3,7 +3,7 @@ title: Transport.measured
 description: Spans and metrics for the requests of a transport, as a wrap a program asks for. Each request is a span named transport and its method, counted and timed with how it ended, its chain and the name of its transport, and never the URL or the params.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Spans and metrics for the requests of a transport. It is a
 [wrap](/reference/transport/wrap/): pipe it after the transport to measure. Nothing is
@@ -211,6 +211,8 @@ and its buckets double from 0.5 ms.
   transport: the attributes tell them apart.
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="a request">

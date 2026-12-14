@@ -3,7 +3,7 @@ title: Talk to a wallet directly
 description: The low-level way to a wallet. One EIP-1193 provider as a transport, and each wallet method as a typed function, for what Connection and Tx do not cover.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Most apps do not need this page. To list the installed wallets, connect to one and send
 through it, read [Let the user pick a wallet](/guides/wallet-selection/): `Connection` and `Tx`
@@ -182,6 +182,8 @@ See [`Transport.eip1193`](/reference/transport/eip1193/#seeing-what-the-wallet-a
 every annotation.
 
 ## Under the hood
+
+<Trace />
 
 One function is one request to the provider, and nothing else.
 

@@ -3,7 +3,7 @@ title: Several chains
 description: An app on two chains. The chains are given as a list, each with its node, each part of the program says which chain it is on, and a send is for that chain whatever chain the wallet is on.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
@@ -220,6 +220,8 @@ Show the chains you support, and offer to switch:
 
 ## Under the hood
 
+<Trace />
+
 Each chain has its node, and the wallet is asked only to sign.
 
 <Requests>
@@ -228,12 +230,13 @@ Each chain has its node, and the wallet is asked only to sign.
     <Request to="program">every other time: nothing is sent</Request>
   </Phase>
   <Phase when="the two balances">
-    <Request to="node" label="node of mainnet" method="eth_call">through the reader of that chain, to its Multicall3</Request>
-    <Request to="node" label="node of Base" method="eth_call" />
+    <Request to="node" label="node of mainnet" method="eth_call">one read on this chain, directly to its USDC contract</Request>
+    <Request to="node" label="node of Base" method="eth_call">one read on Base, also direct</Request>
   </Phase>
   <Phase when="`Tx.send(…).pipe(Transport.on(base))`, with a wallet on mainnet">
     <Request to="wallet" method="eth_chainId">0x1: not the chain of the send</Request>
     <Request to="wallet" method="wallet_switchEthereumChain">a prompt. With `"fail"`: `ChainMismatch`, no prompt</Request>
+    <Request to="wallet" method="eth_chainId">verify that the wallet switched to Base</Request>
     <Request to="wallet" method="eth_sendTransaction">the prompt to sign</Request>
     <Request to="node" label="node of Base" method="eth_getTransactionReceipt" repeat="then at each block of Base, until it is in one">asked first</Request>
   </Phase>

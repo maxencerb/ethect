@@ -14,7 +14,6 @@
   "dependencies": {
     "@astrojs/starlight": "catalog:docs",
     "@expressive-code/plugin-collapsible-sections": "catalog:docs",
-    "@fontsource-variable/geist": "catalog:docs",
     "astro": "catalog:docs",
     "satteri": "catalog:docs",
     "starlight-links-validator": "catalog:docs"

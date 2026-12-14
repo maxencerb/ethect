@@ -12,16 +12,17 @@
   .compare {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.75rem;
+    gap: 1.25rem;
+    margin: var(--landing-gap) 0 1.5rem;
   }
 
-  @media (min-width: 56rem) {
+  @media (min-width: 901px) {
     /* Filled by column: viem's fence and list, then ethect's. */
     .compare {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-template-rows: 1fr auto;
       grid-auto-flow: column;
-      column-gap: 1rem;
+      column-gap: clamp(1.5rem, 3vw, 2.5rem);
     }
   }
 

@@ -1,0 +1,433 @@
+---
+import Icon from '../PeakIcon.astro';
+import { inline } from '../docs/inline';
+import { timestamp } from './playback';
+
+interface Props {
+  host: 'ethect-portfolio' | 'execution-trace';
+  scene: string;
+  label: string;
+  choiceLabel: string;
+  initial?: number;
+  cases: {
+    label: string;
+    tokens?: number;
+    duration: number;
+    stages: { start: number; name: string; title: string; caption: string; trace?: string }[];
+  }[];
+}
+
+const { host: Host, scene, label, choiceLabel, cases, initial = 0 } = Astro.props;
+const { duration } = cases[initial];
+---
+
+<Host class="playback" data-hood-scene={scene}>
+  <slot name="intro" />
+  <div class="not-content" data-pagefind-ignore>
+    <div class="inline-player">
+      <div class="player" role="group" aria-label={label}>
+        {cases.length > 1 && (
+          <div class:list={['choices', 'interactive', { sizes: cases[initial].tokens }]} role="group" aria-label={choiceLabel}>
+            <strong>{choiceLabel}</strong>
+            {cases.map(({ label, tokens }, index) => (
+              <button type="button" data-case={index} data-tokens={tokens} aria-pressed={index === initial}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <slot />
+
+        <div class="controls interactive">
+          <div class="scrub">
+            <div class="rail" aria-hidden="true">
+              {cases.map(({ stages, duration }, index) => (
+                <span hidden={index !== initial}>
+                  {stages.slice(1).map(({ start }) => <i style={`left:${start / duration * 100}%`}></i>)}
+                </span>
+              ))}
+            </div>
+            <input type="range" min="0" max={duration} step="0.1" value="0" aria-label="Playback position" />
+          </div>
+          <div class="keys">
+            <button type="button" data-play="Play" aria-label="Play" title="Play">
+              <Icon name="play" class="play" size={18} />
+              <Icon name="pause" class="pause" size={18} />
+              <Icon name="retry" class="retry" size={18} />
+            </button>
+            <button type="button" data-previous aria-label="Previous stage" title="Previous stage" aria-disabled="true">
+              <Icon name="prev" size={18} />
+            </button>
+            <button type="button" data-next aria-label="Next stage" title="Next stage">
+              <Icon name="next" size={18} />
+            </button>
+            <span class="time"><span data-time>0:00</span> / <span data-duration>{timestamp(duration)}</span></span>
+            <div class="actions">
+              <button type="button" data-repeat aria-label="Replay current stage" title="Replay current stage">
+                <Icon name="retry" size={16} />Replay stage
+              </button>
+              <button type="button" data-restart title="Restart from the beginning">Restart</button>
+              <select aria-label="Playback speed" title="Playback speed">
+                {[0.5, 1, 1.5, 2].map((rate) => <option value={rate} selected={rate === 1}>{rate}×</option>)}
+              </select>
+              <button type="button" data-expand aria-label="Expand player" title="Expand player" aria-haspopup="dialog">
+                <Icon name="expand" class="expand" size={18} />
+                <Icon name="close" class="close" size={18} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tracks interactive">
+          {cases.map(({ stages, duration }, path) => (
+            <div class="steps" role="group" aria-label="Playback stages" data-length={duration} aria-hidden={path !== initial}>
+              {stages.map(({ start, name, title }, index) => (
+                <button type="button" data-start={start} aria-pressed={path === initial && index === 0}
+                  aria-label={`Stage ${index + 1}, ${name}: ${title}`} title={title}>
+                  <small aria-hidden="true">{String(index + 1).padStart(2, '0')}</small> <span>{name}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div class="caption" aria-live="polite" aria-atomic="true">
+          {cases.map(({ stages }, path) => stages.map((stage, index) => (
+            <div data-path={path} aria-hidden={path !== initial || index !== 0}>
+              <strong>{stage.title}</strong>
+              <p set:html={inline(stage.caption)} />
+              {stage.trace && <code tabindex="0">{stage.trace}</code>}
+            </div>
+          )))}
+        </div>
+      </div>
+    </div>
+    <dialog aria-label={`Expanded player: ${label}`}></dialog>
+  </div>
+
+  <details>
+    <summary>Read the full trace</summary>
+    <slot name="transcript" />
+  </details>
+</Host>
+
+<style>
+  .playback {
+    display: block;
+  }
+  .not-content {
+    margin-block: 1.5rem 1rem;
+  }
+  .player {
+    container: player / inline-size;
+    border: 1px solid var(--peak-line);
+    border-radius: var(--peak-radius);
+    overflow: hidden;
+    background: var(--peak-paper);
+    color: var(--peak-ink);
+    line-height: 1.4;
+  }
+  .player :is(button, select) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-width: 2rem;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.45rem;
+    border: none;
+    border-radius: 0.5rem;
+    background: var(--peak-paper);
+    color: inherit;
+    font: 700 0.8125rem/1.35 var(--peak-sans);
+    cursor: pointer;
+  }
+  .player select {
+    padding-inline: 0.16rem;
+  }
+  .player button[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .player :is(button, select):not([aria-disabled='true']):hover {
+    color: var(--peak-action);
+    background-color: var(--peak-mist);
+  }
+  .player :focus-visible {
+    outline: 2px solid var(--peak-action);
+    outline-offset: -2px;
+  }
+  .player [data-play]:focus-visible {
+    outline-offset: 2px;
+  }
+  .player [data-play] {
+    flex: none;
+    width: 2.375rem;
+    height: 2.375rem;
+    border-radius: 50%;
+    background: var(--peak-action);
+    color: var(--peak-button-ink);
+  }
+  [data-play]:not([data-play='Play']) :global(.play),
+  [data-play]:not([data-play='Pause']) :global(.pause),
+  [data-play]:not([data-play='Replay']) :global(.retry),
+  .inline-player :global(.close),
+  dialog :global(.expand) {
+    display: none;
+  }
+  .choices {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    flex-wrap: wrap;
+    padding: 0.75rem 1.125rem;
+    color: var(--peak-text);
+    font-size: 0.8125rem;
+  }
+  .choices strong, .time {
+    margin-inline-end: auto;
+  }
+  .choices button {
+    padding-inline: 0.625rem;
+    border-radius: var(--peak-radius);
+  }
+  .choices button[aria-pressed='true'] {
+    color: var(--peak-action);
+    background: var(--peak-mist);
+  }
+  .controls {
+    padding: 0 1rem 0.625rem;
+  }
+  .scrub {
+    position: relative;
+    height: 1.75rem;
+    display: grid;
+    align-items: center;
+  }
+  .rail {
+    margin-inline: 7px;
+    position: relative;
+    height: 5px;
+    border-radius: 3px;
+    background: linear-gradient(to right, var(--peak-action) var(--progress, 0%), var(--peak-line) var(--progress, 0%));
+  }
+  .rail i {
+    position: absolute;
+    height: 100%;
+    width: 3px;
+    background: var(--peak-paper);
+  }
+  .player input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    accent-color: var(--peak-action);
+  }
+  input::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--peak-action);
+    box-shadow: 0 0 0 2px var(--peak-paper);
+  }
+  input::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--peak-action);
+    border: 2px solid var(--peak-paper);
+  }
+  .keys, .actions {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .time {
+    white-space: nowrap;
+    font: 0.75rem var(--peak-mono);
+  }
+  .tracks, .caption {
+    display: grid;
+  }
+  .steps, .caption > div {
+    grid-area: 1/1;
+    min-width: 0;
+  }
+  .steps[aria-hidden='true'], .caption > [aria-hidden='true'] {
+    visibility: hidden;
+  }
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .steps button {
+    flex: 1 1 0;
+    min-height: 2.875rem;
+    background: var(--peak-mist);
+    border-radius: 0;
+    border-bottom: 2px solid var(--peak-line);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+  .steps small {
+    color: var(--peak-text);
+    font: 0.75rem var(--peak-mono);
+  }
+  .steps [aria-pressed='true'] {
+    background: var(--peak-paper);
+    color: var(--peak-action);
+    border-color: currentColor;
+    font-weight: 700;
+  }
+  .caption {
+    padding: 1.125rem 1.375rem 1.375rem;
+    overflow-wrap: anywhere;
+  }
+  .caption strong {
+    font-size: 1.3125rem;
+    letter-spacing: -0.035em;
+  }
+  .caption p {
+    color: var(--peak-text);
+    margin: 0.5rem 0 0;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  .caption :global(code) {
+    display: inline-block;
+    max-width: 100%;
+    white-space: pre;
+    overflow-x: auto;
+    vertical-align: middle;
+    padding-inline: 0.3rem;
+    font: 0.875em/1.5 var(--peak-mono);
+    background: var(--peak-mist);
+    border-radius: 0.25rem;
+  }
+  .caption > div > code {
+    margin-block-start: 0.9375rem;
+    padding: 0.75rem;
+    display: block;
+    font: 0.8125rem/1.65 var(--peak-mono);
+    border-radius: var(--peak-radius);
+  }
+  details :global(code) {
+    overflow-wrap: anywhere;
+  }
+  dialog {
+    width: min(61.25rem, 96vw);
+    max-width: 96vw;
+    max-height: 94dvh;
+    background: var(--peak-paper);
+    border: none;
+    padding: 0;
+    margin: auto;
+    border-radius: var(--peak-radius);
+    overscroll-behavior: contain;
+  }
+  dialog::backdrop {
+    background: #0d0a22bd;
+    backdrop-filter: blur(8px);
+  }
+  :global(body):has(dialog[open]) {
+    overflow: hidden;
+  }
+  @container player (max-width: 41rem) {
+    .choices:has(> button:nth-child(6)) strong {
+      display: none;
+    }
+  }
+  @container player (max-width: 34rem) {
+    .choices:has(> button:nth-child(5)) strong {
+      display: none;
+    }
+    .controls {
+      padding-inline: 0.625rem;
+    }
+    .actions {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .time {
+      margin-inline: auto 0.5rem;
+    }
+    .steps button {
+      flex-direction: column;
+      gap: 0.0625rem;
+    }
+    .steps button, .keys button {
+      padding-inline: 0.25rem;
+    }
+    .caption {
+      padding: 1rem;
+    }
+  }
+  @container player (max-width: 28rem) {
+    .choices:not(.sizes) strong {
+      display: none;
+    }
+  }
+  @container player (max-width: 25rem) {
+    .choices {
+      padding: 0.45rem;
+    }
+    .choices strong {
+      display: none;
+    }
+    .choices button, .steps button {
+      font-size: 0.75rem;
+      padding-inline: 0.25rem;
+    }
+    .steps button {
+      padding-inline: 0.125rem;
+    }
+    .actions {
+      gap: 0;
+    }
+    .caption strong {
+      font-size: 1.125rem;
+    }
+  }
+  @container player (max-width: 19.5rem) {
+    .steps:has(> button:nth-child(5)) button {
+      flex-basis: 33%;
+    }
+  }
+  @container player (max-width: 18rem) {
+    [data-repeat] :global(svg) {
+      display: none;
+    }
+    .actions :is(button, select) {
+      font-size: 0.75rem;
+      padding-inline: 0;
+    }
+  }
+  @container player (max-width: 16.5rem) {
+    .steps:has(> button:nth-child(4):last-child) button {
+      flex-basis: 50%;
+    }
+  }
+  .playback:not(:defined) .interactive {
+    visibility: hidden;
+  }
+  @media (scripting: none), print {
+    .player .interactive {
+      display: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .player input {
+      appearance: auto;
+    }
+    .player [aria-pressed='true'] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+</style>

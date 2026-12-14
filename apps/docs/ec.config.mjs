@@ -12,19 +12,17 @@ export default defineEcConfig({
   plugins: [pluginCollapsibleSections()],
   themes: ["github-dark-dimmed", "github-light"],
   // Shell fences would otherwise get a terminal frame (window dots and a title bar).
-  defaultProps: { frame: "code" },
+  defaultProps: { frame: "code", wrap: false },
   styleOverrides: {
     borderRadius: "var(--ethect-radius)",
     borderWidth: "1px",
     borderColor: "var(--ethect-border)",
     codeBackground: "var(--ethect-code-bg)",
     codeFontFamily: "var(--ethect-font-mono)",
-    // 13px in the system monospace: an 88-column line, the width the pages' examples are
-    // wrapped to, then fits the article column without scrolling.
-    codeFontSize: "0.8125rem",
-    codeLineHeight: "1.25rem",
+    codeFontSize: "0.875rem",
+    codeLineHeight: "1.4375rem",
     codePaddingBlock: "1.25rem",
-    codePaddingInline: "1.25rem",
+    codePaddingInline: "clamp(0.875rem, 2vw, 1.25rem)",
     uiFontFamily: "var(--ethect-font-sans)",
     uiFontSize: "0.8125rem",
     focusBorder: "var(--ethect-accent)",
@@ -60,8 +58,6 @@ export default defineEcConfig({
       tooltipSuccessBackground: "var(--ethect-heading)",
       tooltipSuccessForeground: "var(--ethect-surface)",
     },
-    // `{5}` marks a focus line: theme.css dims the rest of the block instead of painting
-    // the marked line, so the marker itself is invisible.
     textMarkers: {
       markBackground: "transparent",
       markBorderColor: "transparent",

@@ -1,13 +1,17 @@
-// Copies a text and says so on the button for 1.6s: "Copied", or how to copy by hand.
-export function flash(button: HTMLElement, text: string): void {
+const pending = new WeakMap<HTMLElement, number>();
+
+function flash(button: HTMLElement, text: string): void {
   const label = button.querySelector<HTMLElement>(".copy-label") ?? button;
-  const original = label.textContent;
+  const original = (label.dataset.original ??= label.textContent ?? "");
+  clearTimeout(pending.get(button));
   label.textContent = text;
   button.setAttribute("data-copied", "");
-  window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
     label.textContent = original;
     button.removeAttribute("data-copied");
+    pending.delete(button);
   }, 1600);
+  pending.set(button, timer);
 }
 
 export async function copy(text: string, button: HTMLElement): Promise<void> {
@@ -15,10 +19,6 @@ export async function copy(text: string, button: HTMLElement): Promise<void> {
     await navigator.clipboard.writeText(text);
     flash(button, "Copied");
   } catch {
-    flash(button, "Press ⌘C");
+    flash(button, "Copy failed");
   }
 }
-
-/** Whether the reader asked for less motion: every animation then shows its last frame. */
-export const reducedMotion = (): boolean =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;

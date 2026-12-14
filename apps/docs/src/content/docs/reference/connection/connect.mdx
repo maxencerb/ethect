@@ -3,7 +3,7 @@ title: Connection.connect
 description: Connects the app to a wallet. connect asks the wallet for its accounts with a prompt, reconnect confirms a stored connection without one, and disconnect ends it.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Connects the app to a wallet. `connect` asks the wallet for its accounts with a prompt,
 [`reconnect`](#reconnect) confirms a stored connection without one, and
@@ -151,6 +151,8 @@ for now: a wallet that loads an SDK does it at this point.
 `reconnect` and `disconnect` cannot fail.
 
 ## Under the hood
+
+<Trace />
 
 Only the wallet is asked. The `Transport` of your program is never used.
 

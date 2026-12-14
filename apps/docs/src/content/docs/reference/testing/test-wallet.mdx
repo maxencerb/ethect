@@ -3,7 +3,7 @@ title: TestWallet
 description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what its user answers and which account and chain it is on set by the test, as EIP-5792 writes it or as Ambire, MetaMask, Rainbow or Rabby answer.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A wallet a test controls, over a node: an EIP-1193 provider that behaves as a browser wallet
 does. The test says what the user answers to each prompt, and changes the account or the chain
@@ -426,6 +426,8 @@ An error of the node, for a request passed on to it, comes back as the node gave
 [Profiles](#profiles).
 
 ## Under the hood
+
+<Trace />
 
 Every request is answered by the wallet or passed to the node of its transport.
 

@@ -3,7 +3,7 @@ title: Read and write a contract
 description: Read a balance of an ERC-20 and send a transfer to it, with the standard that is built in. What a function gives, what a call is, how to describe a contract that is not a standard, and how to extend one.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read from a contract, and send it a transaction. The example is an ERC-20, which is built in:
 it reads your balance and sends half of it to someone.
@@ -51,6 +51,38 @@ Three things here come from [Effect](/guides/effect-essentials/), and are all yo
 no ABI to write. [`Erc721`](/reference/standards/erc721/),
 [`Erc1155`](/reference/standards/erc1155/) and [`Erc4626`](/reference/standards/erc4626/) are
 built in the same way. None of them knows an address: `TOKEN` is written in each call.
+
+## Under the hood
+
+Defining the contract, encoding a call and decoding receipt logs with
+[`Ev.decode`](/reference/ev/decode/) all happen locally. The script signs with a local key.
+With a connected wallet, the wallet signs instead.
+
+<Trace />
+
+<details>
+<summary>Exact requests and exceptions</summary>
+
+<Requests>
+  <Phase when="`Call.read({ to, data })`">
+    <Request to="node" method='eth_call({ to, data }, "latest")' />
+  </Phase>
+  <Phase when="`Tx.send({ to, data })`">
+    <Request to="node">the fees</Request>
+    <Request to="node" method="eth_estimateGas" />
+    <Request to="program">the signature, in the process, with the key</Request>
+    <Request to="node" method="eth_sendRawTransaction" />
+    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block, until mined">asked first</Request>
+  </Phase>
+</Requests>
+
+- [`Call.read`](/reference/call/read/#under-the-hood) has the request of a read, option by
+  option.
+- [`Tx.send`](/reference/tx/send/#under-the-hood) has every request of a send, with a key and
+  with a wallet.
+- [`Abi.parse`](/reference/abi/parse/#the-grammar) has the grammar of a signature.
+
+</details>
 
 ## A function gives data
 
@@ -236,27 +268,3 @@ export const Mintable = Contract.extend(
 - **What the second declares takes the place of what the first had under that name.** That
   is how a token whose `transfer` returns nothing is described. See
   [`Contract.extend`](/reference/contract/extend/).
-
-## Under the hood
-
-Only the lines that reach a node send something. A definition, its data, a call and
-[`Ev.decode`](/reference/ev/decode/) send nothing.
-
-<Requests>
-  <Phase when="`Call.read({ to, data })`">
-    <Request to="node" method='eth_call({ to, data }, "latest")' />
-  </Phase>
-  <Phase when="`Tx.send({ to, data })`">
-    <Request to="node">the fees</Request>
-    <Request to="node" method="eth_estimateGas" />
-    <Request to="program">the signature, in the process, with the key</Request>
-    <Request to="node" method="eth_sendRawTransaction" />
-    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block, until mined">asked first</Request>
-  </Phase>
-</Requests>
-
-- [`Call.read`](/reference/call/read/#under-the-hood) has the request of a read, option by
-  option.
-- [`Tx.send`](/reference/tx/send/#under-the-hood) has every request of a send, with a key and
-  with a wallet.
-- [`Abi.parse`](/reference/abi/parse/#the-grammar) has the grammar of a signature.

@@ -3,7 +3,7 @@ title: Signer.privateKey
 description: A signer over a private key the program holds. The key is always a Redacted, and is never written anywhere.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A signer over a private key the program holds. The key is always a `Redacted`, and is never
 written anywhere.
@@ -156,6 +156,8 @@ once.
 | `TransportError` | | the node did not answer: an estimate, or the transaction for two minutes |
 
 ## Under the hood
+
+<Trace />
 
 Signing happens in the process. Everything else is asked of the `Transport` in context.
 

@@ -3,7 +3,7 @@ title: ERC-20 token (Erc20)
 description: The ERC-20 token, built in. A module of its functions and its events, with no ABI to write, for a token at any address, and what a token adds to them.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The ERC-20 token, built in: the functions and the events of
 [EIP-20](https://eips.ethereum.org/EIPS/eip-20), with no ABI to write. `Erc20` is a module of
@@ -262,6 +262,8 @@ A revert of a token is a [`Revert`](/reference/revert/): `Revert.Reason` for a
 declare. Give the errors of the token to [`Contract.extend`](#extend) to have them typed.
 
 ## Under the hood
+
+<Trace />
 
 `Erc20` asks no node. Its definitions are built once, when its module is loaded, with the
 [definers](/reference/fn/view/) a contract made by hand uses. A request is sent when a call

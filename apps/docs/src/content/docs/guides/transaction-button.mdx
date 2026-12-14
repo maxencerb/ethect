@@ -3,7 +3,7 @@ title: A button with steps
 description: An approval and a deposit behind one button in React. One row and one click on a wallet that batches, one row per call otherwise. A refused signature, a declined upgrade and a reload are handled.
 ---
 
-import { Files, Request, Requests } from '~/components/docs';
+import { Files, Request, Requests, Trace } from '~/components/docs';
 
 An approval and a deposit behind one button, each signature shown as a row. A wallet that
 batches gets one row and one click. Any other wallet gets one row per call. The component does
@@ -253,6 +253,8 @@ What the wallet answers is data. Keep it in the state with
 `Tx.wait` takes it back as it was.
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Request to="wallet" method="wallet_getCapabilities">the rows, `Tx.plan`: once per account and chain, 3 s at most. No prompt, unless the wallet is locked</Request>

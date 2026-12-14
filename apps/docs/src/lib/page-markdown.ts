@@ -21,6 +21,8 @@
 import { captions } from "../components/diagrams/captions.ts";
 import { ACTORS } from "../components/docs/actors.ts";
 import { landingMarkdown } from "../components/landing/content.ts";
+import { portfolioMarkdown } from "../components/motion/portfolio.ts";
+import { traceMarkdown } from "../components/motion/trace.ts";
 
 /** Path of a page's Markdown rendition: `rpc/eth/get-balance` → `/rpc/eth/get-balance.md`. */
 export function markdownPath(entryId: string): string {
@@ -38,6 +40,7 @@ interface HeroAction {
 }
 
 export interface PageSource {
+  id: string;
   body: string | undefined;
   title: string;
   description?: string | undefined;
@@ -84,8 +87,10 @@ const isDiagram = (name: string): name is keyof typeof captions => Object.hasOwn
  * A figure of the landing page, on a line of its own (`<Runs />`), becomes the Markdown
  * `landing/content.ts` writes for it. This runs first, so its code is masked like the page's own.
  */
-function expandFigures(lines: string[]): string[] {
+function expandFigures(lines: string[], slug: string): string[] {
   return lines.flatMap((line) => {
+    if (line.trim() === "<Trace />") return traceMarkdown(slug);
+    if (line.trim() === "<Portfolio />") return portfolioMarkdown();
     const tag = /^(\s*)<([A-Z]\w*)\s*\/>\s*$/.exec(line);
     const figure =
       tag && Object.hasOwn(landingMarkdown, tag[2] ?? "")
@@ -442,17 +447,19 @@ function resolveInlineTags(text: string): string {
 }
 
 /** Converts an MDX body to Markdown. Site-internal links become absolute against `site`. */
-export function mdxToMarkdown(body: string, site: string): string {
+export function mdxToMarkdown(body: string, site: string, slug: string): string {
   const origin = site.replace(/\/$/, "");
   const fences: Fence[] = [];
   const spans: string[] = [];
 
-  let lines = maskFences(expandFigures(body.replace(/\r\n?/g, "\n").split("\n")), fences);
+  let lines = maskFences(expandFigures(body.replace(/\r\n?/g, "\n").split("\n"), slug), fences);
   lines = dropEsm(lines);
   let text = maskInlineCode(lines.join("\n"), spans);
   // MDX comments, and the `{' '}` spacer editors insert between inline elements.
   text = text
     .replace(/[ \t]*\{\s*\/\*[\s\S]*?\*\/\s*\}/g, "")
+    .replace(/^<\/?details>$/gm, "")
+    .replace(/^<summary>(.+)<\/summary>$/gm, "**$1**")
     .replace(/\{\s*(['"])\s*\1\s*\}/g, " ");
 
   lines = renderNodes(parseBlocks(joinMultilineTags(text.split("\n"))), fences);
@@ -495,7 +502,7 @@ const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 export function pageToMarkdown(page: PageSource, site: string): string {
   const origin = site.replace(/\/$/, "");
   const absolute = (link: string) => (link.startsWith("/") ? origin + link : link);
-  const body = mdxToMarkdown(page.body ?? "", site);
+  const body = mdxToMarkdown(page.body ?? "", site, page.id);
   const parts = [`# ${page.title}`];
 
   // Most pages open with their description, give or take what a description cannot hold: code

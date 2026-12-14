@@ -3,7 +3,7 @@ title: Signature.verifyTypedData
 description: Says whether an account signed EIP-712 typed data, such as a permit or an order. The account can be a key or a contract, deployed or not yet.
 ---
 
-import { Case, Request, Requests } from '~/components/docs';
+import { Case, Request, Requests, Trace } from '~/components/docs';
 
 Says whether an account signed EIP-712 typed data, as
 [`Signer.signTypedData`](/reference/signer/sign-typed-data/) and `eth_signTypedData_v4` sign
@@ -121,6 +121,8 @@ asked, what a contract account is asked, and the zero address.
 | [`Transport.Error`](/reference/transport/) | the node does not answer, or answers something that is no answer about the signature |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>

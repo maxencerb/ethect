@@ -3,7 +3,7 @@ title: Signing.wallet
 description: An EIP-1193 wallet that signs messages and typed data, and sends nothing. It asks for no capability and listens for none.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 An EIP-1193 wallet that signs messages and typed data, and sends nothing. It asks for no
 capability and listens for none.
@@ -111,6 +111,8 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause` |
 
 ## Under the hood
+
+<Trace />
 
 Only the wallet is asked.
 

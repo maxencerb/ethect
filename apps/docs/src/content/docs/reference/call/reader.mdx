@@ -3,7 +3,7 @@ title: Call.Reader
 description: The service that runs reads. Call.read builds a request and asks it. Call.direct is the reader that sends one request per read.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 The service that runs reads. [`Call.read`](/reference/call/read/) builds a request and asks
 it. `Call.direct` is the reader that sends one request per read.
@@ -129,6 +129,8 @@ const unbatched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   reader serves every chain of a program.
 
 ## Under the hood
+
+<Trace />
 
 `Call.direct` asks the `Transport`, once per request.
 

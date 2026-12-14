@@ -3,7 +3,7 @@ title: Transport.layer
 description: The transport of an application on one chain. It takes a chain, with or without the way to reach it, checks the node against it, and lets the chain set the defaults of its transport.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 The transport of an application on one chain. It takes a [chain](/reference/chain/), with or
 without the way to reach it, and gives the `Layer` a program is provided with.
@@ -170,6 +170,8 @@ The failure is in the type of the layer. A program that cannot go on without its
 fail there, and `Layer.orDie` removes it from the type.
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="the layer is built">

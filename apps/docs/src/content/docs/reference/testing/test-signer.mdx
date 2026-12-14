@@ -3,7 +3,7 @@ title: TestSigner
 description: A Signer over the accounts a node has unlocked, for tests of sending. No key and no signing code.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A [`Signer`](/reference/signer/) over the accounts a node has unlocked, for tests of sending.
 It holds no key and has no signing code: the node signs. What it says it can do is what the
@@ -214,6 +214,8 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 | `RpcError`, `TransportError` | | the node refused a transaction, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 Every request goes to the node of the `Transport` in context, when `submit` or `status` runs.
 

@@ -3,7 +3,7 @@ title: How nonces are managed
 description: Send twenty transactions at once from one key. The signer keeps one counter per account, asks the node once, and knows what to do with each answer of the node.
 ---
 
-import { NonceLock, Phase, Request, Requests } from '~/components/docs';
+import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
@@ -165,6 +165,8 @@ export const sentWith = (pending: Tx.Pending) =>
   is at least that nonce plus one.
 
 ## Under the hood
+
+<Trace />
 
 Only the node of your `Transport` is asked. A wallet manages its own nonces: all of this is
 for a signer that signs in your program, such as

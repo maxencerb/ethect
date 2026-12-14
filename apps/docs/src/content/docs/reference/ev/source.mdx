@@ -3,7 +3,7 @@ title: Ev.Source
 description: How the logs of Ev.watch arrive. Pushed by the node, collected by a filter, or read block by block. The default picks from what the transport can do.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 How the logs of [`Ev.watch`](/reference/ev/watch/) arrive: pushed by the node, collected by a
 filter of the node, or read block by block. The default picks from what the transport can do,
@@ -172,6 +172,8 @@ with each head of [`Block.watch`](/reference/block/#watch).
 - **It works wherever `eth_getLogs` does.** It is what the two others fall back on.
 
 ## Under the hood
+
+<Trace />
 
 The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
 

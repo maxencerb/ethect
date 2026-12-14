@@ -3,7 +3,7 @@ title: Ens.name
 description: The primary name of an address, only if it resolves back to that address.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The primary name of an address, only if it resolves back to that address.
 
@@ -109,6 +109,8 @@ type a resolver knows the chain by: `60` for Ethereum, `0x80000000 + chainId` fo
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 [`Call.Reader`](/reference/call/reader/).

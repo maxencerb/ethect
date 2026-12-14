@@ -3,7 +3,7 @@ title: Signer.Nonces
 description: How a local signer hands out nonces, and how many transactions of an account may be on their way at once.
 ---
 
-import { NonceLock, Phase, Request, Requests } from '~/components/docs';
+import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 How a local signer hands out nonces, and how many transactions of an account may be on their
 way at once.
@@ -237,6 +237,8 @@ const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
 | `RpcError`, `TransportError` | `use` | the account's count could not be read |
 
 ## Under the hood
+
+<Trace />
 
 Only the `Transport` in context is asked.
 

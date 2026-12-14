@@ -3,7 +3,7 @@ title: Let the user pick a wallet
 description: A wallet picker in React. The list of installed wallets, a click that connects, and a state that follows the account and the chain as the user changes them in the wallet.
 ---
 
-import { Files, Request, Requests, ThreeLayers } from '~/components/docs';
+import { Files, Request, Requests, ThreeLayers, Trace } from '~/components/docs';
 
 A wallet picker in React: the list of installed wallets, a click that connects, and a state
 that follows the wallet. There is no React package: the hooks the picker uses are in
@@ -170,6 +170,8 @@ the state changes, and every component that calls `useConnection` renders again.
   [A button with steps](/guides/transaction-button/).
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Request to="program">the page loads: listens to `"eip6963:announceProvider"`, dispatches `"eip6963:requestProvider"`</Request>

@@ -3,7 +3,7 @@ title: ERC-721 token (Erc721)
 description: The ERC-721 non-fungible token, built in. A module of its functions and its events, the two safeTransferFrom under one name, for a token at any address, and what a token adds to them.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The ERC-721 non-fungible token, built in: the functions and the events of
 [EIP-721](https://eips.ethereum.org/EIPS/eip-721), with no ABI to write. `Erc721` is a module
@@ -202,6 +202,8 @@ The field is the key a decoded event holds: `approval.approved`.
 | `AbiError` | using a function of a contract given to `Contract.extend`, when its signature did not parse |
 
 ## Under the hood
+
+<Trace />
 
 `Erc721` asks no node. Its definitions are built once, when its module is loaded, with the
 [definers](/reference/fn/view/) a contract made by hand uses. A request is sent when a call

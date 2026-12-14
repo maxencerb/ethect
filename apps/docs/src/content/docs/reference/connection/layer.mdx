@@ -3,7 +3,7 @@ title: Connection.layer
 description: The connection of an app, as a layer over its wallets. It starts from what storage held, and asks no wallet anything until you connect.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The [connection](/reference/connection/) of an app, as a layer over its
 [wallets](/reference/wallets/). It starts from what storage held, and asks no wallet anything
@@ -155,6 +155,8 @@ wallet that is not listed ends the reconnection at once.
   for its wallet is too.
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="building the layer">

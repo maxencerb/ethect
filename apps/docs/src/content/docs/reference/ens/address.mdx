@@ -3,7 +3,7 @@ title: Ens.address
 description: The address a name points to, or none when the name has no resolver or no address.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The address a name points to, or none when the name has no resolver or no address.
 
@@ -142,6 +142,8 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 [`Call.Reader`](/reference/call/reader/).

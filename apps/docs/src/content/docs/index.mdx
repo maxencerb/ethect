@@ -1,13 +1,13 @@
 ---
 title: ethect
-description: A viem alternative built on Effect, with a near zero-dependency state of mind. Contracts, calls, transactions, events and wallets, with errors as values, reads merged into one request, and every JSON-RPC method as a typed function.
+description: Ethereum on Effect for TypeScript. Build typed contract calls, batch reads, send transactions and handle failures by tag. Every JSON-RPC method is a typed function.
 template: splash
 editUrl: false
 hero:
-  title: Ethereum, on Effect
-  tagline: <strong>ethect</strong> is a viem alternative built on Effect, with a near zero-dependency state of mind. Read and write contracts, send transactions, follow events and connect wallets. A node is a <code>Layer</code>, a failure is a value, and reads merge into one request.
+  title: Ethereum, on Effect.
+  tagline: A TypeScript alternative to viem. Read and write contracts, watch events and connect wallets. The type tells you what comes back, what can fail and which services to provide.
   actions:
-    - text: Quick start
+    - text: Get started
       link: /getting-started/quick-start/
       icon: right-arrow
     - text: Why ethect?
@@ -19,36 +19,34 @@ hero:
       variant: minimal
 ---
 
+import { LinkButton } from '@astrojs/starlight/components';
 import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Status } from '~/components/landing';
+import PeakIcon from '~/components/PeakIcon.astro';
 
-<Section eyebrow="one type" title="A program is a description">
+<Section id="effect-type" eyebrow="The Effect type" title="What does a transfer need?" highlight="need?">
 
-A call to a contract is plain data. Sending it is an `Effect`, and its type says what it
-returns, how it can fail, and what it needs: a node, and someone who signs. Which node and which
-signer is decided where the program runs.
+A contract call is plain data. Here `USDC` and `to` are addresses, and `amount` is a `bigint` in
+raw token units. [`Tx.send`<PeakIcon name="arrow" size={14} />](/reference/tx/send/) describes the transfer. Nothing leaves your
+program until you run the `Effect`.
 
 <Anatomy />
 
 </Section>
 
-<Section eyebrow="see it run" title="Four programs, on one clock">
-
-Each lane is a request: to your node, or to the signer. What a lane gives back is a value, or a
-failure with a tag.
+<Section id="examples" eyebrow="Interactive examples" title="Ethereum in action." highlight="in action.">
 
 <Runs />
 
 </Section>
 
-<Section eyebrow="coming from viem" title="The same read, with the failure in the type">
+<Section id="coming-from-viem" eyebrow="Coming from viem" title="Where does the node go?" highlight="node">
 
-Each viem function has a counterpart. What changes is where the node is chosen, and what you
-know about a failure before it happens. [Coming from viem](/getting-started/coming-from-viem/)
-maps them all.
+In viem, a client holds the transport. With ethect, you can describe the same balance check
+before you choose a node. Supply the transport when you run the check.
 
 <Compare>
 
-```ts title="viem.ts" collapse={1-6} wrap
+```ts title="viem.ts" collapse={1-6}
 import { createPublicClient, erc20Abi, http } from "viem";
 import { mainnet } from "viem/chains";
 
@@ -74,11 +72,10 @@ try {
 }
 ```
 
-- The node is chosen where the client is made
-- A failure is thrown, and typed `unknown`
-- Batching is an option of the client
+- The client chooses the node and enables batching.
+- The caught error has type `unknown`.
 
-```ts title="ethect.ts" collapse={1-5} wrap
+```ts title="ethect.ts" collapse={1-5}
 import { Effect } from "effect";
 import { Address, Call, Erc20 } from "@ethect/core";
 
@@ -96,28 +93,22 @@ export const holding = Call.all({
 );
 ```
 
-- The node is a `Layer`, provided where it runs
-- Each failure is in the type, caught by its tag
-- Reads issued together merge by themselves
+- `Call.all` groups compatible reads. Provide the node as a `Layer` at runtime.
+- Only an unreachable node gives the fallback. Other failures stay in the type.
 
 </Compare>
 
+<LinkButton class="landing-primary" href="/getting-started/coming-from-viem/">Explore the migration guide<PeakIcon name="arrow" size={18} /></LinkButton>
+
 </Section>
 
-<Section eyebrow="in the box" title="Five entry points, two dependencies">
-
-`@noble/curves` for the secp256k1 signatures and `@noble/hashes` for keccak-256. `effect` is its
-one peer dependency. Nothing else is installed with it.
+<Section id="package" eyebrow="Package reference" title="Five ways into ethect." highlight="ethect.">
 
 <Entries />
 
 </Section>
 
-<Section eyebrow="status" title="Alpha, and tested against real nodes">
-
-Versions are published under the `alpha` tag of npm, and the API can still change from one to
-the next. [Why ethect](/getting-started/why-ethect/#what-it-does-not-have) has the whole list of
-what is missing.
+<Section id="status" eyebrow="Project status" title="Tested against real nodes." highlight="real nodes.">
 
 <Status />
 

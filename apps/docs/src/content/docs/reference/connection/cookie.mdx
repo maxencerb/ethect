@@ -3,6 +3,8 @@ title: Connection.toCookie
 description: The state of a connection as a cookie, and Connection.fromCookie to read it back from document.cookie or from a Cookie header. Neither fails, and neither throws.
 ---
 
+import { Trace } from '~/components/docs';
+
 The [state](/reference/connection/state/) of a connection as a cookie, so that a server
 renders with the account before any wallet answers. [`Connection.fromCookie`](#fromcookie)
 reads it back from `document.cookie` or from a `Cookie` header. Neither fails, and neither
@@ -216,6 +218,8 @@ Whether another site that links to yours, or embeds it, has the cookie sent.
   the next visit then starts `disconnected`.
 
 ## Under the hood
+
+<Trace />
 
 Nothing is sent, and no wallet is asked: these are two pure functions.
 

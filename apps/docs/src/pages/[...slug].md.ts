@@ -25,7 +25,7 @@ type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 export const GET: APIRoute<Props> = ({ props, site }) => {
   const { body, data } = props.entry;
   const markdown = pageToMarkdown(
-    { body, title: data.title, description: data.description, hero: data.hero },
+    { id: props.entry.id, body, title: data.title, description: data.description, hero: data.hero },
     site?.href ?? SITE_URL,
   );
   return new Response(markdown, {

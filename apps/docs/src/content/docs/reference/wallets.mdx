@@ -3,7 +3,7 @@ title: Installed wallets (Wallets)
 description: The wallets a page can talk to. A list, and a stream of that list which tells when a wallet announces itself.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 The wallets a page can talk to: a list, and a stream of that list which tells when a wallet
 announces itself. `Wallets` is a service, so the list comes from the browser, from a fixed
@@ -175,6 +175,8 @@ const Sources = Wallets.all(Wallets.browser, Paired);
 ```
 
 ## Under the hood
+
+<Trace />
 
 No request is sent to any wallet: listing wallets asks them nothing.
 

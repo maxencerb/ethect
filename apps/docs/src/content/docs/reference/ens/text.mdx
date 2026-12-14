@@ -3,7 +3,7 @@ title: Ens.text
 description: A text record of a name, or none when the record is empty.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A text record of a name, or none when the record is empty.
 
@@ -100,6 +100,8 @@ ones.
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 [`Call.Reader`](/reference/call/reader/).

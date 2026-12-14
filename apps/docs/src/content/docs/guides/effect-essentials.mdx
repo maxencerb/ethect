@@ -3,7 +3,7 @@ title: Effect essentials
 description: The five things to know about Effect to use ethect. A program is a description, yield* reads a step, a failure is a value in the type, what a program needs is provided, and it runs once at the edge.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 ethect is built on [Effect](https://effect.website). You need five ideas from it, and each has
 a counterpart in the `async` code you already write. The example reads a balance, sends a
@@ -160,6 +160,8 @@ A layer is built where it is provided. Provide the transport once, around the wh
 two runs that each provide it build two connections.
 
 ## Under the hood
+
+<Trace />
 
 Effect sends nothing by itself. The requests of `pay.ts` are those of the two lines that reach
 a node.

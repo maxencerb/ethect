@@ -1,0 +1,87 @@
+---
+import Playback from './Playback.astro';
+import Scene from './portfolio-scene.astro';
+import { duration, initialSize, portfolioSizes, stages, totals } from './portfolio';
+
+const cases = portfolioSizes.map((tokens) => ({
+  label: `${tokens} tokens`,
+  tokens,
+  duration,
+  stages: stages.map(({ start, name, title, caption, trace }) => ({
+    start, name, title, caption: caption(tokens), trace: trace(tokens),
+  })),
+}));
+const initial = portfolioSizes.indexOf(initialSize);
+---
+
+<Playback host="ethect-portfolio" scene="portfolio" label="Simulated portfolio read"
+  choiceLabel="Portfolio size" {cases} {initial}>
+  <div class="counts">
+    <span><b data-total>{initialSize + 1}</b> <span class="detail">inner </span>calls</span>
+    <span aria-hidden="true">→</span>
+    <span><b>1</b> eth_call</span>
+    <span aria-hidden="true">→</span>
+    <span><b data-total>{initialSize + 1}</b> <span class="detail">decoded </span>values</span>
+  </div>
+  <Scene />
+  <Fragment slot="transcript">
+    <ul>{totals.map((line) => <li>{line}</li>)}</ul>
+    <p><strong>With {initialSize} tokens:</strong></p>
+    <ol>
+      {cases[initial].stages.map(({ title, caption, trace }) => (
+        <li><strong>{title}.</strong> {caption} <code>{trace}</code></li>
+      ))}
+    </ol>
+  </Fragment>
+</Playback>
+
+<script>
+  import { registerPlayer } from './playback';
+  import { portfolioScene } from './portfolio-scene';
+  import { portfolioSizes } from './portfolio';
+
+  registerPlayer('ethect-portfolio', (host) => {
+    const draw = portfolioScene(host.querySelector<HTMLElement>('.scene')!);
+    const counts = host.querySelectorAll('[data-total]');
+    let active = -1;
+    return (path, time) => {
+      const tokens = portfolioSizes[path];
+      if (active !== path) {
+        active = path;
+        counts.forEach(count => count.textContent = String(tokens + 1));
+      }
+      draw(time, tokens);
+    };
+  }, true);
+</script>
+
+<style>
+  .counts {
+    display: flex;
+    justify-content: space-evenly;
+    gap: 0.25rem;
+    align-items: center;
+    padding: 0.75rem 0.25rem;
+    border-block: 1px solid var(--peak-line);
+    background: var(--peak-mist);
+    font: clamp(0.75rem, 2.25cqw, 0.875rem)/1.4 var(--peak-mono);
+    text-align: center;
+  }
+  .counts b {
+    color: var(--peak-action);
+  }
+  @container player (max-width: 32rem) {
+    .counts .detail {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+  }
+  @container player (max-width: 18rem) {
+    .counts b {
+      display: block;
+    }
+  }
+</style>

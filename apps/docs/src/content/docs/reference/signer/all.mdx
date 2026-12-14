@@ -3,7 +3,7 @@ title: Signer.all
 description: Several signers as one. The sender of a transaction says which of them signs it.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Several signers as one. The sender of a transaction says which of them signs it.
 
@@ -97,6 +97,8 @@ of them hold.
 | what a signer fails with | | building it, listing its accounts, or signing with it |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="`Signer.accounts`">

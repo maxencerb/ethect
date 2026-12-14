@@ -3,7 +3,7 @@ title: Blocks (Block)
 description: New blocks, as one stream per transport that everyone who watches shares.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 New blocks, as one stream per transport that everyone who watches shares. A block is pushed
 when the transport can push, and polled otherwise: the line you write is the same. This module
@@ -148,6 +148,8 @@ making when the connection went: the stream waits, then reads what it missed. Se
 [Connection lifecycle](/concepts/connection-lifecycle/).
 
 ### Under the hood
+
+<Trace />
 
 The `Transport` is asked, and its `Subscriptions` when the transport has one.
 

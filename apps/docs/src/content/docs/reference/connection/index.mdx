@@ -3,7 +3,7 @@ title: Wallet connection (Connection)
 description: Which wallet an app is connected to, with which accounts, on which chain. One state, as plain data that can be stored and rendered from.
 ---
 
-import { Phase, Request, Requests, ThreeLayers } from '~/components/docs';
+import { Phase, Request, Requests, ThreeLayers, Trace } from '~/components/docs';
 
 Which wallet an app is connected to, with which accounts, on which chain. It is one state, as
 plain data: it can be stored in a cookie and rendered from on a server.
@@ -121,6 +121,8 @@ const watch = (address: Address.Address) =>
 - **With no wallet connected, it fails** with `SignerError` `"Disconnected"`.
 
 ## Under the hood
+
+<Trace />
 
 Only the wallet is asked, and only by what connects or changes chain.
 

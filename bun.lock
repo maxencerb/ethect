@@ -16,7 +16,6 @@
       "dependencies": {
         "@astrojs/starlight": "catalog:docs",
         "@expressive-code/plugin-collapsible-sections": "catalog:docs",
-        "@fontsource-variable/geist": "catalog:docs",
         "astro": "catalog:docs",
         "satteri": "catalog:docs",
         "starlight-links-validator": "catalog:docs",
@@ -114,7 +113,6 @@
       "@astrojs/check": "^0.9.10",
       "@astrojs/starlight": "^0.42.4",
       "@expressive-code/plugin-collapsible-sections": "^0.44.2",
-      "@fontsource-variable/geist": "^5.3.0",
       "@types/react": "^19.3.3",
       "astro": "^7.4.0",
       "cf": "^1.1.0",
@@ -369,8 +367,6 @@
     "@expressive-code/plugin-shiki": ["@expressive-code/plugin-shiki@0.44.4", "", { "dependencies": { "@expressive-code/core": "^0.44.4", "shiki": "^4.0.2" } }, "sha512-390h3iPn6eTYzQvdv/b5YD7K96/86PLPHzaEBNLm44dmSufcTqcOC8zR8R0T5DBE+KTlT/ValIhwjUNy/9DreA=="],
 
     "@expressive-code/plugin-text-markers": ["@expressive-code/plugin-text-markers@0.44.4", "", { "dependencies": { "@expressive-code/core": "^0.44.4" } }, "sha512-cfjqsNh4oYikxFeylXKhZ0BxvrwIIztu+g5JFFObYMO3YTmHwv66DrHCh91wTgTGz0q4+Tj/iTIYkngqCpX0Cg=="],
-
-    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.0", "", {}, "sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA=="],
 
     "@img/colour": ["@img/colour@1.1.0", "", {}, "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ=="],
 

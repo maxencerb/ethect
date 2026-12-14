@@ -1,0 +1,353 @@
+---
+import { Code } from 'astro:components';
+import Mark from '../Mark.astro';
+import PeakIcon from '../PeakIcon.astro';
+import { transferCode, transferGuide } from './content.ts';
+
+const steps = [
+  { name: 'Prepare', status: 'Preparing…', at: 0.65 },
+  { name: 'Sign', status: 'Signing…', at: 1.15 },
+  { name: 'Send', status: 'Sending…', at: 1.45 },
+  { name: 'Receipt', status: 'Waiting for a block…', at: 1.75 },
+];
+---
+
+<peak-transfer>
+  <div class="sprite" aria-hidden="true"><Mark size={96} /></div>
+  <span class="spark"><PeakIcon name="star" size={21} /></span>
+  <span class="spark"><PeakIcon name="star" size={13} /></span>
+  <div class="editor">
+    <div class="bar">
+      <span class="lights" aria-hidden="true"></span>
+      <a href={transferGuide} aria-label="Transfer excerpt: see complete setup in Effect essentials">
+        transfer.ts · excerpt <PeakIcon name="arrow" size={14} />
+      </a>
+      <button type="button" class="copy" aria-label="Copy transfer code" hidden>
+        <PeakIcon name="copy" size={17} />
+        <span class="copy-label" aria-live="polite"></span>
+      </button>
+    </div>
+    <Code code={transferCode} lang="ts" wrap={null} tabindex="0" aria-label="USDC transfer in TypeScript"
+      theme={{
+        name: 'peak-transfer',
+        type: 'dark',
+        fg: '#eeeefe',
+        bg: '#181827',
+        settings: [
+          { scope: ['keyword', 'storage.type'], settings: { foreground: '#c3a2ff' } },
+          { scope: ['variable.other.object', 'support.class'], settings: { foreground: '#85e6ce' } },
+          { scope: 'entity.name.function', settings: { foreground: '#ffc58c' } },
+        ],
+      }}
+    />
+    <ol aria-label="Simulated transfer" data-pagefind-ignore>
+      {steps.map(({ name, status, at }) => (
+        <li data-status={status} data-at={at}>{name}</li>
+      ))}
+    </ol>
+    <div class="result" data-pagefind-ignore>
+      <span data-result>✓ Receipt returned</span>
+      <button type="button" class="replay" hidden>
+        <PeakIcon name="retry" size={14} /> Replay
+      </button>
+    </div>
+  </div>
+</peak-transfer>
+
+<script>
+  import { createTimeline } from '../motion/timeline.ts';
+  import { copy } from './copy.ts';
+
+  class PeakTransfer extends HTMLElement {
+    private cleanup?: () => void;
+
+    connectedCallback() {
+      const code = this.querySelector('code')!;
+      const copyButton = this.querySelector<HTMLButtonElement>('.copy')!;
+      const replay = this.querySelector<HTMLButtonElement>('.replay')!;
+      const result = this.querySelector<HTMLElement>('[data-result]')!;
+      const steps = [...this.querySelectorAll('li')].map((item) => ({
+        item, status: item.dataset.status!, at: Number(item.dataset.at),
+      }));
+      const finished = result.textContent;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const controller = new AbortController();
+      const { signal } = controller;
+      const receiptAt = 3.65;
+      let phase = -1;
+      const timeline = createTimeline(this, receiptAt + 0.7, (time) => {
+        const next = time >= receiptAt ? steps.length : steps.findLastIndex((step) => time >= step.at);
+        if (phase === next) return;
+        phase = next;
+        this.toggleAttribute('data-playing', phase >= 0);
+        this.toggleAttribute('data-landed', phase === steps.length);
+        result.textContent = steps[phase]?.status ?? finished;
+        steps.forEach(({ item }, index) => item.toggleAttribute('data-active', index <= phase));
+      });
+
+      const configure = () => { replay.hidden = reduced.matches; };
+      configure();
+      reduced.addEventListener('change', configure, { signal });
+      replay.addEventListener('click', () => {
+        timeline.seek(steps[0].at);
+        timeline.play();
+      }, { signal });
+      copyButton.hidden = false;
+      copyButton.addEventListener('click', () => void copy(code.textContent ?? '', copyButton), { signal });
+      timeline.play();
+      this.cleanup = () => {
+        controller.abort();
+        timeline.destroy();
+      };
+    }
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
+  }
+
+  if (!customElements.get('peak-transfer')) customElements.define('peak-transfer', PeakTransfer);
+</script>
+
+<style>
+  peak-transfer {
+    display: block;
+    position: relative;
+    margin-top: 3rem;
+    min-width: 0;
+    --sprite: 96px;
+  }
+
+  .sprite {
+    position: absolute;
+    bottom: 100%;
+    right: 10%;
+    transform-origin: bottom;
+    filter: drop-shadow(0 3px 0 #21193225);
+  }
+
+  .sprite :global(svg.mark) {
+    display: block;
+    width: var(--sprite);
+    height: var(--sprite);
+    filter: none;
+  }
+
+  .spark {
+    position: absolute;
+    bottom: calc(100% + var(--sprite) * 0.7);
+    right: calc(10% + var(--sprite) + 0.875rem);
+    color: #ffaf22;
+    line-height: 0;
+  }
+
+  .spark + .spark {
+    bottom: calc(100% + var(--sprite) * 0.4);
+    right: 5%;
+    color: var(--peak-action);
+  }
+
+  .spark :global(svg) {
+    stroke-width: 5;
+    stroke-linecap: square;
+  }
+
+  .editor {
+    background: var(--peak-panel);
+    color: #eeeefe;
+    border: 1px solid #ffffff24;
+    border-radius: 1.125rem;
+    overflow: hidden;
+    box-shadow: 0 22px 40px -15px #26205855, 0 4px 8px #1111;
+    font: 0.8125rem/1.35 var(--peak-mono);
+  }
+
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    background: #ffffff09;
+    color: #cfcee3;
+    padding: 0 0.75rem 0 1.375rem;
+    border-bottom: 1px solid #ffffff0f;
+    min-height: 3.125rem;
+  }
+
+  .lights {
+    background: #ffbf4a;
+    box-shadow: -18px 0 #ff786b, 18px 0 #53cf91;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    margin-right: auto;
+    margin-left: 18px;
+  }
+
+  a, button:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: inherit;
+    background: none;
+    border: 0;
+    font: inherit;
+    min-height: 2.375rem;
+    padding: 0;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  :is(a, button):hover {
+    color: white;
+  }
+
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
+  .bar .copy {
+    justify-self: end;
+    justify-content: center;
+    gap: 0;
+    min-width: 2.375rem;
+  }
+
+  .copy[data-copied] :global(svg) {
+    display: none;
+  }
+
+  .editor :global(pre) {
+    margin: 0;
+    padding: 1.75rem 5%;
+    font: clamp(0.75rem, 1.025vw, 0.875rem)/1.85 var(--peak-mono);
+    white-space: pre;
+    overflow-x: auto;
+    outline-offset: -3px;
+    color-scheme: dark;
+  }
+
+  .editor :is(a, button, :global(pre)):focus-visible {
+    outline: 2px solid #c6bbfa;
+    outline-offset: -2px;
+  }
+
+  .editor :global(code) {
+    font: inherit;
+  }
+
+  ol {
+    display: flex;
+    gap: 0.375rem;
+    margin: 0 5% 0.6875rem;
+    border-top: 1px solid #ffffff24;
+    padding: 1.25rem 0 0;
+    list-style: none;
+    font-size: clamp(0.6875rem, 1vw, 0.8125rem);
+  }
+
+  li {
+    flex: 1;
+  }
+
+  li::before {
+    content: '';
+    display: block;
+    height: 4px;
+    background: #96efd5;
+    border-radius: 4px;
+    margin-bottom: 0.5rem;
+  }
+
+  [data-playing] li:not([data-active]) {
+    color: #aba7c7;
+  }
+
+  [data-playing] li:not([data-active])::before {
+    background: #38364c;
+  }
+
+  .result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 5% 0.8125rem;
+    color: #86efd1;
+    min-height: 3.1875rem;
+  }
+
+  .result .replay {
+    color: #c6bbfa;
+  }
+
+  .result .replay:hover {
+    color: white;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-peak-playing] [data-active] {
+      animation: hop 500ms ease-out;
+    }
+
+    [data-peak-playing][data-landed] .sprite {
+      animation: celebrate 700ms ease-out;
+    }
+
+    [data-peak-playing][data-landed] .spark {
+      animation: shine 700ms ease-out;
+    }
+  }
+
+  @keyframes hop {
+    35% { transform: translateY(-6px) rotate(3deg); }
+  }
+
+  @keyframes celebrate {
+    20% { transform: scale(1.13, 0.85); }
+    40% { transform: translateY(-22px) rotate(-9deg); }
+    60% { transform: translateY(-16px) rotate(7deg); }
+    80% { transform: scale(1.1, 0.92); }
+  }
+
+  @keyframes shine {
+    40% { transform: scale(1.4) rotate(45deg); }
+    70% { transform: scale(0.7) rotate(90deg); }
+  }
+
+  @media (max-width: 900px) {
+    peak-transfer {
+      margin-top: 8.125rem;
+    }
+
+    .editor :global(pre) {
+      font-size: clamp(0.75rem, 2.8vw, 0.875rem);
+    }
+  }
+
+  @media (max-width: 560px) {
+    peak-transfer {
+      --sprite: 72px;
+      margin-top: 6rem;
+    }
+
+    .editor {
+      font-size: 0.6875rem;
+    }
+
+    .editor :global(pre) {
+      font-size: clamp(0.6875rem, 3vw, 0.875rem);
+      padding: 1.25rem 4%;
+    }
+
+    .bar {
+      padding-inline: 1rem 0.625rem;
+    }
+
+    .lights {
+      box-shadow: -13px 0 #ff786b, 13px 0 #53cf91;
+      width: 8px;
+      height: 8px;
+      margin-left: 13px;
+    }
+  }
+</style>

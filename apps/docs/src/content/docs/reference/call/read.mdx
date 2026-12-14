@@ -3,7 +3,7 @@ title: Call.read
 description: Reads a call, { to, data }. It gives what the function returns, or fails with the error it reverts with. Raw bytes give the bytes returned.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Reads a call, `{ to, data: Erc20.balanceOf(owner) }`. It gives what the function returns, or
 fails with the error it reverts with. Raw bytes give the bytes returned.
@@ -235,6 +235,8 @@ one than take a state override.
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 One service is asked: [`Call.Reader`](/reference/call/reader/), which asks the `Transport`.
 For a read that nothing joined, or with [`Call.direct`](/reference/call/reader/#direct):

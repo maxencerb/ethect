@@ -3,7 +3,7 @@ title: Signer.signMessage
 description: Signs a message with an account of the signer, as personal_sign does (EIP-191). Nothing is sent.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Signs a message with an account of the signer, as `personal_sign` does (EIP-191). Nothing is
 sent.
@@ -94,6 +94,8 @@ The account that signs.
 | `Signer.Error` | `"Unknown"` | `raw` is not hex |
 
 ## Under the hood
+
+<Trace />
 
 <Requests apart>
   <Request to="program" label="a local key">signed in the process: no request</Request>

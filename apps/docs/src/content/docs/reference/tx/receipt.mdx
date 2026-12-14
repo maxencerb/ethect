@@ -3,7 +3,7 @@ title: Tx.receipt
 description: Says where one transaction stands now, in one request. Its receipt when it is in a block, none when it is not. It waits for nothing, and fails if the transaction reverted.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Says where one transaction stands now, in one request: its receipt when it is in a block, none
 when it is not. It waits for nothing, and fails if the transaction reverted.
@@ -157,6 +157,8 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached. Nothing is known of the transaction |
 
 ## Under the hood
+
+<Trace />
 
 Only the `Transport` is asked.
 

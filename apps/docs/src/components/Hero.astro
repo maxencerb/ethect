@@ -1,327 +1,190 @@
 ---
-// Landing-page hero: Starlight's default `Hero` (title / tagline / actions from the page
-// frontmatter) in a panel on the hero's own ground, with what is specific to the landing page:
-// the mark, which draws itself once, actions split into a primary row and a minimal row, an
-// install line, a "copy prompt" button that hands an AI coding agent the gist of the library plus
-// the /llms.txt endpoints, the chain of blocks (the page's one ambient motion) and a facts strip.
-// Registered via `components.Hero` in `astro.config.mjs`; every other page keeps Starlight's
-// built-in hero. The copy of the facts and the install commands is in `landing/content.ts`.
-import { LinkButton } from '@astrojs/starlight/components';
-
-import { PACKAGE_NAME, SITE_URL } from '../../site.mjs';
+import { SITE_URL } from '../../site.mjs';
 import Mark from './Mark.astro';
-import Chain from './landing/Chain.astro';
+import PeakIcon from './PeakIcon.astro';
 import Install from './landing/Install.astro';
-import { facts, managers } from './landing/content.ts';
+import Landscape from './landing/Landscape.astro';
+import Transfer from './landing/Transfer.astro';
+import { agentPrompt, release } from './landing/content.ts';
+import './landing/landing.css';
 
 const { data, id } = Astro.locals.starlightRoute.entry;
-// The 404 page (src/pages/404.astro) also renders through this component (it has a hero); the
-// mark, the install line, the chain and the facts strip are for the landing page only.
 const isLanding = id !== '404';
 const { title = data.title, tagline, actions = [] } = data.hero || {};
-const primaryActions = actions.filter((a) => a.variant !== 'minimal');
-const minimalActions = actions.filter((a) => a.variant === 'minimal');
-
-// Same value as Starlight's `PAGE_TITLE_ID` (`_top`): the skip-link / ToC target.
-const PAGE_TITLE_ID = '_top';
-
-const site = Astro.site?.href.replace(/\/$/, '') ?? SITE_URL;
-const agentPrompt = `I want to use ${PACKAGE_NAME} ("ethect") in this project.
-
-ethect is a TypeScript library for Ethereum built on Effect v4: a viem alternative, with a near zero-dependency state of mind. The package has five entry points:
-- "${PACKAGE_NAME}": the main APIs. Erc20, Erc721, Erc1155 and Erc4626 are built in, each a module of definitions that needs no ABI, and Contract.extend(Erc20, Abi.parse([...signatures])) adds the functions and the errors a token has more. Abi, Fn, Err, Ev and Contract define any other contract: Abi.parse([...signatures]) is the short way. A function gives data and the address is the call's: { to: token, data: Erc20.balanceOf(owner) } is a call, and nothing is sent until it is read or sent. Call reads: Call.read(call) reads one, and Call.all reads several at one block. Tx sends: Tx.send({ to, data, value }) signs, sends and waits for the receipt. Signer is who signs (Signer.privateKey, Signer.wallet, Signer.connected). Signature checks what was signed: Signature.verifyMessage says whether an account signed, Signature.recoverMessage gives the address of the key. Wallets and Connection are for a browser. Also here: Transport (a transport is said for a chain, and Transport.layer makes its Layer: Transport.layer(mainnet.pipe(Transport.http(url))). The others are Transport.webSocket, Transport.ipc, Transport.eip1193, Transport.fallback for several nodes, and Transport.chains([mainnet, base]) with Transport.on(base) for several chains), Block, Chain, the tagged errors and the primitives (Address, Hex, Hash, Quantity).
-- "${PACKAGE_NAME}/chains": mainnet, sepolia, base, optimism, arbitrum, polygon, their testnets and anvil, each a constant of plain data. Chain.make, of "${PACKAGE_NAME}", writes one that is not there.
-- "${PACKAGE_NAME}/ens": Ens, for ENS names.
-- "${PACKAGE_NAME}/rpc": the JSON-RPC layer. Every method (Eth, Wallet, Anvil, Evm, Debug, Txpool, Net, Web3) is a typed function that returns an Effect, for example Eth.getBalance(address, "latest"). The wire types (Block, Transaction, Receipt, Log, …), Method and Subscription are here too.
-- "${PACKAGE_NAME}/testing": AnvilNode, MockProvider, TestWallet and TestSigner.
-Import from these five and from no other path. There is no React package, no WalletConnect connector, and no unit helpers (use BigDecimal from effect): do not invent one.
-
-Install: ${managers[0].command} (effect v4 is a peer dependency, ESM only).
-
-Read the documentation before writing code:
-- Index: ${site}/llms.txt
-- Full text: ${site}/llms-full.txt
-
-Rules that matter: an address is a branded value, never a plain string. One written in the source is a constant at the top of the file, Address.makeUnsafe("0x…"), checked when the file loads. One a user typed, a request carried or a file holds goes through Address.make(text), an Effect that fails with InvalidAddressError. A private key is a Redacted: read it with Config.Redacted("PRIVATE_KEY"), never write it. Quantities such as wei, gas and block numbers are bigint, while chain ids, nonces and indexes are number. No effect throws: handle failures with Effect.catchTag and Effect.catchReason. Provide a transport with Effect.provide, plus the platform layer it needs (FetchHttpClient.layer for HTTP, Socket.layerWebSocketConstructorGlobal for WebSocket), and a Signer for a program that sends.
-`;
+const [headline, accent] = title.split(/(?<=,) /);
+const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
 ---
 
-<section class="hero">
-  <div class="sl-flex stack">
-    {isLanding && <Mark size={44} draw />}
-    <div class="sl-flex copy">
-      <h1 id={PAGE_TITLE_ID} data-page-title set:html={title} />
-      {tagline && <div class="tagline" set:html={tagline} />}
-    </div>
-
-    {
-      primaryActions.length > 0 && (
-        <div class="sl-flex actions">
-          {primaryActions.map(
-            ({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
-              <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
-                {text}
-                {icon?.html && <Fragment set:html={icon.html} />}
-              </LinkButton>
-            ),
-          )}
-        </div>
-      )
-    }
-    {
-      minimalActions.length > 0 && (
-        <div class="sl-flex actions actions-minimal">
-          {minimalActions.map(
-            ({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
-              <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
-                {text}
-                {icon?.html && <Fragment set:html={icon.html} />}
-              </LinkButton>
-            ),
-          )}
-        </div>
-      )
-    }
-
-    {isLanding && <div class="install"><Install /></div>}
-
-    {
-      isLanding && (
-        <button type="button" class="prompt-btn" data-copy-prompt data-prompt={agentPrompt}>
-          <span class="copy-label">Copy a prompt for your AI agent</span>
-        </button>
-      )
-    }
-  </div>
-
-  {isLanding && <Chain />}
-
-  {
-    isLanding && (
-      <dl class="facts">
-        {facts.map((f) => (
-          <div class="fact">
-            <dt>{f.term}</dt>
-            <dd>{f.detail}</dd>
-          </div>
+<section class="peak-hero" aria-labelledby="_top">
+  <Landscape />
+  <div class="landing-wrap stage">
+    <div class="intro">
+      {isLanding && (
+        <a class="landing-release" href={release.href} aria-label={`View ${release.version} releases on GitHub`}>
+          {release.version} <PeakIcon name="external" size={13} />
+        </a>
+      )}
+      <h1 id="_top" data-page-title>{headline}{accent && <> <br /><span>{accent}</span></>}</h1>
+      {tagline && <p>{tagline}</p>}
+      <div class="actions">
+        {actions.filter(({ variant }) => variant !== 'minimal').map(({ link, text }) => (
+          <a class="landing-primary" href={link}>{text} <PeakIcon name="arrow" size={19} /></a>
         ))}
-      </dl>
-    )
-  }
+        {isLanding && <Install />}
+      </div>
+      <div class="utilities" data-pagefind-ignore>
+        {actions.filter(({ variant }) => variant === 'minimal').map(({ link, text }) => (
+          <a href={link}>{text} <PeakIcon name={link.startsWith('https:') ? 'external' : 'arrow'} size={15} /></a>
+        ))}
+        {isLanding && (
+          <button type="button" data-copy-prompt data-prompt={prompt} hidden>
+            <PeakIcon name="copy" size={15} />
+            <span class="copy-label" aria-live="polite">Copy agent prompt</span>
+          </button>
+        )}
+      </div>
+    </div>
+    {isLanding ? <Transfer /> : <div class="lost"><Mark size={144} /></div>}
+  </div>
 </section>
 
 <script>
   import { copy } from './landing/copy.ts';
 
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy-prompt]')) {
-    btn.addEventListener('click', () => void copy(btn.dataset.prompt ?? '', btn));
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-prompt]')) {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const install = document.querySelector('[data-install-cmd]')?.textContent;
+      const prompt = button.dataset.prompt ?? '';
+      void copy(install ? prompt.replace(/^Install: .*$/m, `Install: ${install}`) : prompt, button);
+    });
   }
 </script>
 
 <style>
-  .hero {
+  .peak-hero {
     position: relative;
     isolation: isolate;
-    overflow: hidden;
+    background: linear-gradient(115deg, var(--peak-paper) 22%, var(--peak-sky));
+    border-bottom: 1px solid var(--peak-line);
+    color: var(--peak-ink);
+  }
+
+  .stage {
     display: grid;
-    /* `minmax(0, …)`: the nowrap install command must not set the column's minimum width. */
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 50% 47%;
+    gap: 3%;
     align-items: center;
-    gap: clamp(2rem, 6vmin, 3.5rem);
-    margin-block: 0 1rem;
-    padding: clamp(2.5rem, calc(1rem + 8vmin), 6rem) clamp(1.25rem, 4vw, 3.5rem)
-      clamp(1.5rem, 3vmin, 2.5rem);
-    border: 1px solid var(--ethect-hero-border);
-    border-radius: var(--ethect-radius-lg);
-    background: linear-gradient(180deg, var(--ethect-hero-ground-top), var(--ethect-hero-ground));
-    color: var(--ethect-hero-ink);
-  }
-
-  .stack,
-  .facts {
-    position: relative;
-    z-index: 1;
-  }
-
-  .stack {
-    flex-direction: column;
-    align-items: center;
-    gap: 1.25rem;
-    text-align: center;
-    animation: hero-rise var(--ethect-duration-enter) ease-out both;
-  }
-
-  @keyframes hero-rise {
-    from {
-      opacity: 0;
-      transform: translateY(12px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .stack {
-      animation: none;
-    }
-  }
-
-  .copy {
-    flex-direction: column;
-    gap: 1.125rem;
-    align-items: center;
-    margin-bottom: 0.5rem;
-  }
-
-  .copy > * {
-    max-width: 56ch;
+    min-height: calc(100svh - var(--sl-nav-height) - 1px);
+    padding-block: clamp(2.5rem, 7svh, 6rem);
   }
 
   h1 {
-    max-width: 16ch;
-    font-size: clamp(2.25rem, calc(0.75rem + 5vw), 4rem);
-    line-height: 1.05;
-    font-weight: 500;
-    letter-spacing: -0.045em;
-    color: var(--ethect-hero-ink);
-    text-wrap: balance;
+    margin: clamp(1.5rem, 3svh, 2rem) 0;
+    font: 700 clamp(62px, 6.85vw, 98px)/1.065 var(--peak-sans);
+    letter-spacing: -0.052em;
+    color: var(--peak-ink);
   }
 
-  .tagline {
-    font-size: clamp(1rem, calc(0.75rem + 0.8vw), 1.1875rem);
-    line-height: 1.6;
-    color: var(--ethect-hero-ink-soft);
+  h1 span {
+    color: var(--peak-action);
+    letter-spacing: -0.047em;
+  }
+
+  .intro p {
+    margin: 0;
+    max-width: 24em;
+    color: var(--peak-text);
+    font-size: clamp(1.0625rem, 1.42vw, 1.3125rem);
+    line-height: 1.62;
+    letter-spacing: -0.018em;
     text-wrap: pretty;
   }
 
-  .tagline :global(strong) {
-    color: var(--ethect-hero-ink);
-    font-weight: 550;
-  }
-
-  .tagline :global(code) {
-    border: 1px solid var(--ethect-hero-border);
-    border-radius: var(--ethect-radius-sm);
-    padding: 0.0625rem 0.3125rem;
-    background: var(--ethect-hero-chip);
-    color: var(--ethect-hero-ink);
-    font-size: 0.875em;
-    font-weight: 500;
+  .actions,
+  .utilities {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
   }
 
   .actions {
-    gap: 0.75rem 1.5rem;
-    flex-wrap: wrap;
-    justify-content: center;
+    margin-top: clamp(2rem, 4svh, 2.75rem);
+    gap: 0.75rem;
   }
 
-  .actions :global(.sl-link-button) {
-    padding: 0.625rem 1.125rem;
-    font-size: 0.9375rem;
+  .utilities {
+    margin-top: 1rem;
+    margin-left: -0.5rem;
+    gap: 0.25rem;
   }
 
-  /* Starlight sizes button icons at 1.5rem; next to 15px text that reads as a second label. */
-  .actions :global(.sl-link-button svg) {
-    font-size: 1.0625rem;
-    transition: transform var(--ethect-duration-move) ease;
-  }
-
-  .actions :global(.sl-link-button:hover svg) {
-    transform: translateX(2px);
-  }
-
-  .actions-minimal {
-    gap: 0.5rem 1.75rem;
-    margin-top: -0.5rem;
-  }
-
-  .actions-minimal :global(.sl-link-button) {
-    padding-inline: 0;
-    color: var(--ethect-hero-ink-soft);
-    font-weight: 450;
-  }
-
-  .actions-minimal :global(.sl-link-button:hover) {
-    color: var(--ethect-hero-ink);
-  }
-
-  .actions-minimal :global(.sl-link-button:hover svg) {
-    transform: none;
-  }
-
-  .install {
-    display: flex;
-    justify-content: center;
-    width: 100%;
-    margin-top: 0.75rem;
-  }
-
-  .prompt-btn {
-    appearance: none;
-    border: 1px dashed var(--ethect-hero-border);
-    border-radius: var(--ethect-radius);
-    padding: 0.3125rem 0.875rem;
-    background: transparent;
-    color: var(--ethect-hero-ink-soft);
-    font: inherit;
-    font-size: 0.8125rem;
-    font-weight: 450;
-    line-height: 1.25rem;
+  .utilities :is(a, button):not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    padding: 0.5rem;
+    background: none;
+    border: 0;
+    border-radius: var(--ethect-radius-md);
+    color: var(--peak-text);
+    font: 600 0.875rem/1.5 var(--peak-sans);
+    text-decoration: none;
     cursor: pointer;
-    transition:
-      background-color var(--ethect-duration-fast) ease,
-      color var(--ethect-duration-fast) ease;
   }
 
-  .prompt-btn:hover {
-    background: var(--ethect-hero-chip-on);
-    color: var(--ethect-hero-ink);
+  .utilities :is(a, button):not([hidden]):hover {
+    background: var(--peak-mist);
+    color: var(--peak-action);
   }
 
-  .prompt-btn[data-copied] {
-    color: var(--ethect-accent);
-  }
-
-  /* Facts strip: four short claims, no cards. */
-  .facts {
+  .lost {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem 1.5rem;
-    margin: 0;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--ethect-hero-border);
-    text-align: start;
+    justify-items: center;
   }
 
-  @media (max-width: 30rem) {
-    .facts {
-      grid-template-columns: minmax(0, 1fr);
+  @media (max-width: 1260px) {
+    .actions {
+      gap: 0.5rem;
     }
   }
 
-  @media (min-width: 50rem) {
-    .facts {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+  @media (max-width: 900px) {
+    .stage {
+      display: block;
+      padding-block: 4.375rem 7.5rem;
+    }
+
+    .intro p {
+      max-width: 28em;
+    }
+
+    h1 {
+      font-size: clamp(2.5rem, 14.7vw, 5.4375rem);
+    }
+
+    .lost {
+      margin-top: 4rem;
     }
   }
 
-  .fact {
-    min-width: 0;
-  }
+  @media (max-width: 560px) {
+    .stage {
+      padding-top: 3rem;
+    }
 
-  .facts dt {
-    font-size: 0.875rem;
-    font-weight: 500;
-    letter-spacing: -0.01em;
-    color: var(--ethect-hero-ink);
-  }
+    h1 {
+      line-height: 1.075;
+      letter-spacing: -0.047em;
+    }
 
-  .facts dd {
-    margin: 0.2rem 0 0;
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    color: var(--ethect-hero-ink-mute);
+    .actions {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .utilities :is(a, button):not([hidden]) {
+      font-size: 0.8125rem;
+    }
   }
 </style>

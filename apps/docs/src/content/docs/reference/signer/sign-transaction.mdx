@@ -3,7 +3,7 @@ title: Signer.signTransaction
 description: Signs a call as a transaction and sends nothing. It gives the signed bytes, their hash and the nonce they carry.
 ---
 
-import { Request, Requests } from '~/components/docs';
+import { Request, Requests, Trace } from '~/components/docs';
 
 Signs a call as a transaction and sends nothing. It gives the signed bytes, their hash and the
 nonce they carry.
@@ -162,6 +162,8 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 | `RpcError`, `TransportError` | | the node refused a request, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 For a signer that signs here. Each line is skipped when `transaction` sets what it is for.
 

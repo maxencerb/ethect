@@ -3,7 +3,7 @@ title: Tx.simulate
 description: Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is sent, and no signer is needed.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is
 sent, and no signer is needed.
@@ -337,6 +337,8 @@ contracts take one from an account.
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
 ## Under the hood
+
+<Trace />
 
 One service is asked: the `Transport`. No [`Call.Reader`](/reference/call/reader/) is used, so
 a simulation is never batched with reads.

@@ -3,7 +3,7 @@ title: Transport.chains
 description: Every chain of an app, as a list, each with its node. Transport.on says which chain a part of a program is on.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Every chain of an app, each with its node. [`Transport.on`](#on) says which chain a part of a
 program is on, and [`Transport.chainId`](#chainid) gives the chain of the transport in
@@ -326,6 +326,8 @@ in 0.1.0-alpha.0.
 Building the layer does not fail: a node that is away shows when it is used.
 
 ## Under the hood
+
+<Trace />
 
 Only the `Transport` of the chain is asked.
 

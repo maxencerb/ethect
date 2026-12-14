@@ -3,7 +3,7 @@ title: Signing.fromSign
 description: Anything that signs a digest, such as a KMS or an HSM, as a signer of messages and typed data that sends nothing. The key never enters the program.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Anything that signs a digest, such as a KMS or an HSM, as a signer of messages and typed data
 that sends nothing. The key never enters the program.
@@ -101,6 +101,8 @@ Signs 32 bytes, and gives the signature as hex:
 | `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: nothing is asked of the KMS |
 
 ## Under the hood
+
+<Trace />
 
 <Requests>
   <Phase when="`signMessage`, `signTypedData`">

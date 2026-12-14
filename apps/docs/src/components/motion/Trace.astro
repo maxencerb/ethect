@@ -1,0 +1,45 @@
+---
+import { inline } from '../docs/inline';
+import Playback from './Playback.astro';
+import { traceFor } from './trace';
+import TraceStage from './TraceStage.astro';
+
+const slug = Astro.locals.starlightRoute.entry.id;
+const { question, paths, family } = traceFor(slug);
+const stepTime = 3;
+const cases = paths.map(({ label, steps, names }) => ({
+  label,
+  duration: steps.length * stepTime,
+  stages: steps.map(([actor, caption, title], index) => ({
+    start: index * stepTime,
+    name: names[index],
+    title: `${actor} · ${title}`,
+    caption,
+  })),
+}));
+---
+
+<Playback host="execution-trace" scene={slug.replaceAll('/', '-')} label="Simulated execution trace"
+  choiceLabel="Execution path" {cases}>
+  <p slot="intro"><strong set:html={inline(question)} /></p>
+  <TraceStage {paths} {family} />
+  <Fragment slot="transcript">
+    {paths.map(({ label, steps }) => (
+      <div class="path">
+        <strong>{label}</strong>
+        <ol aria-label={label}>
+          {steps.map(([actor, text]) => (
+            <li><strong>{actor}:</strong> <span set:html={inline(text)} /></li>
+          ))}
+        </ol>
+      </div>
+    ))}
+  </Fragment>
+</Playback>
+
+<script>
+  import { registerPlayer } from './playback';
+  import { traceScene } from './trace-scene';
+
+  registerPlayer('execution-trace', traceScene);
+</script>

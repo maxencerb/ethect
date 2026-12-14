@@ -1,0 +1,296 @@
+---
+import type { Run } from './examples.ts';
+import Sign from './ExampleSign.astro';
+
+interface Props {
+  story: Run['id'];
+}
+
+const { story } = Astro.props;
+const reads = [
+  ['symbol()', 'USDC', 'var(--mint)'],
+  ['decimals()', '6', 'var(--lilac)'],
+  ['balanceOf()', '42191050n', '#ffa9bc'],
+];
+---
+
+<svg
+  class="example-scene" data-story={story} width="680" height="288" viewBox="0 0 680 288"
+  aria-hidden="true" focusable="false" text-anchor="middle" fill="var(--ink)"
+  stroke="var(--ink)" stroke-linejoin="round" stroke-linecap="round" stroke-width="3"
+>
+  <use href="#run-vista"></use>
+  {
+    story === 'batch' && (
+      <>
+        <Sign part="heading" left={340} top={27} width={310} text="3 calls in memory" fill="var(--ink)" ink="var(--white)" />
+        <path d="M122 177H580" stroke="#887aca" stroke-width="2" stroke-dasharray="5 7" />
+        <g data-part="node" transform="translate(589 176)">
+          <path d="M-51-51h102V51H-51Z" fill="#53489d" stroke-width="4" />
+          {[0, 1, 2].map((index) => (
+            <g transform={`translate(0 ${index * 32 - 32})`} stroke-width="2">
+              <rect data-part={`light-${index}`} x="-45" y="-13" width="90" height="26" fill="var(--lilac)" />
+              <rect x="-37" y="-5" width="10" height="10" fill="var(--white)" />
+              <path d="M-15 0h49" stroke-width="5" stroke-dasharray="5 4" />
+            </g>
+          ))}
+        </g>
+        <Sign part="block" left={578} top={91} width={184} text="Node · latest" />
+        <g data-part="execute" visibility="hidden">
+          <rect x="-128" y="-39" width="256" height="78" rx="8" fill="var(--white)" />
+          <text y="-9">symbol · decimals</text>
+          <text y="18">balanceOf</text>
+        </g>
+        {reads.map(([method, , color], index) => (
+          <>
+            <rect data-part={`slot-${index}`} visibility="hidden" x="16" y={86 + index * 46} rx="6" width="178" height="34" stroke="var(--slot)" stroke-width="2" stroke-dasharray="5 5" fill="none" />
+            <Sign part={`read-${index}`} left={105} top={103 + index * 46} width={178} fill={color} text={method} />
+          </>
+        ))}
+        <g data-part="packet" visibility="hidden">
+          <rect data-part="wrap" x="-85" y="-38" width="170" height="76" rx="7" />
+          <path data-part="lid" stroke-width="2.4" />
+          <g data-part="seal">
+            <rect x="-75" y="-25" width="150" height="50" fill="var(--white)" rx="6" stroke-width="2" />
+            <text data-part="message" y="-4">aggregate3</text>
+            <text data-part="count" y="19">3 calls</text>
+          </g>
+          <text data-part="decode" y="16">Decode</text>
+        </g>
+        <use data-part="peak" href="#run-peak" transform="translate(335 116) scale(2.5)" />
+        {reads.map(([, value, color], index) => (
+          <g data-part={`result-${index}`} visibility="hidden">
+            <Sign part={`value-${index}`} left={0} top={0} width={178} fill={color} text={value} />
+            <Sign part={`raw-${index}`} left={0} top={0} width={178} fill="var(--ink)" ink="var(--white)" text="0x…" />
+          </g>
+        ))}
+      </>
+    )
+  }
+  {
+    story === 'send' && (
+      <>
+        {['Wallet', 'Node', 'Block'].map((label, index) => (
+          <Sign part={`station-${index}`} left={112 + index * 228} top={37} width={120} text={label} fill={index === 0 ? 'var(--gold)' : 'var(--white)'} />
+        ))}
+        <path d="M110 154H565" stroke="#817ab6" stroke-width="4" />
+        <path d="M219 146l9 8-9 8 M450 146l9 8-9 8" fill="none" stroke="#655aad" stroke-width="4" />
+        <g transform="translate(112 177)">
+          <rect x="-70" y="-34" width="140" height="72" fill="#7857d0" rx="11" />
+          <rect x="-62" y="-45" width="121" height="50" fill="var(--white)" rx="6" />
+          <rect x="-70" y="-17" width="140" height="62" fill="var(--lilac)" rx="7" />
+          <rect x="22" y="-6" width="51" height="28" fill="var(--gold)" rx="6" />
+          <circle cx="37" cy="8" r="5" />
+        </g>
+        {[0, 1, 2].map((index) => (
+          <g transform={`translate(274 ${136 + index * 32})`}>
+            <rect width="132" height="29" fill={index === 2 ? '#8572c8' : '#c4b8ff'} rx="4" />
+            <rect data-part={`light-${index}`} x="10" y="8" width="13" height="13" rx="2" stroke-width="1" />
+            <path d="M36 14h68" />
+          </g>
+        ))}
+        <g data-part="block" transform="translate(568 164)">
+          <rect x="-75" y="-60" width="150" height="120" fill="#69599f" rx="9" />
+          <rect data-part="page" x="-68" y="-54" width="136" height="104" fill="#e3dafb" rx="6" />
+          <rect x="-56" y="-44" width="112" height="20" fill="#a494d1" rx="4" />
+          <rect data-part="entry" x="-56" y="-13" width="112" height="29" fill="var(--white)" rx="4" />
+          <text data-part="included" y="8">…</text>
+          <rect x="-56" y="26" width="112" height="14" fill="#968ac6" rx="4" />
+        </g>
+        <g data-part="transfer" transform="translate(112 110)">
+          <rect x="-62" y="-24" width="124" height="48" rx="6" fill="var(--white)" />
+          <text y="-3">Transfer</text>
+          <path d="M-42 10h49" stroke="#998bd0" />
+          <g data-part="signature" visibility="hidden">
+            <circle r="13" fill="var(--mint)" />
+            <use href="#run-check" transform="scale(.76)" />
+          </g>
+        </g>
+        <use data-part="peak" href="#run-peak" transform="translate(199 153) scale(2.33)" />
+        <g data-part="stamp" visibility="hidden" fill="var(--rose)">
+          <rect x="-8" y="-12" width="16" height="16" rx="5" />
+          <rect x="-18" y="1" width="36" height="9" rx="3" />
+        </g>
+        <Sign part="wallet" left={112} top={255} width={128} text="Sign?" />
+        <Sign part="pending" left={340} top={255} width={153} text="Waiting" />
+        <Sign part="number" left={568} top={255} width={163} text="Next block" />
+        <g data-part="hash" visibility="hidden">
+          <Sign left={0} top={0} width={167} text="0x9f3c…e21a" fill="var(--gold)" />
+        </g>
+        <g data-part="receipt" visibility="hidden">
+          <path d="M-63-36H63V34L50 27 38 34 25 27 13 34 0 27-13 34-25 27-38 34-50 27-63 34Z" fill="var(--white)" />
+          <text y="-11">Receipt</text>
+          <path d="M-46 6H2M-46 16H-8" stroke="#9785c6" />
+          <g transform="translate(32 10) scale(.84)">
+            <circle r="15" fill="var(--mint)" />
+            <use href="#run-check" />
+          </g>
+        </g>
+      </>
+    )
+  }
+  {
+    story === 'reject' && (
+      <>
+        <circle cx="580" cy="63" r="29" fill="var(--sun)" stroke="none" />
+        <path d="M0 231H680V288H0Z" fill="#a1769e" stroke="none" />
+        <path d="M-4 226H684V243H-4Z" fill="#e0af99" />
+        <path d={Array.from({ length: 20 }, (_, index) => `M${index * 36} 228v12`).join('')} stroke="#98657a" stroke-width="2" />
+        <g transform="translate(528 0)">
+          <rect x="-77" y="96" width="154" height="130" fill="#7662a3" />
+          <rect x="-49" y="104" width="97" height="122" fill="#393354" />
+          <path d="M-92 99V79H-74V57H-50V79H-13V57H13V79H50V57H74V79H92V99Z" fill="var(--lilac)" />
+          <rect x="-85" y="99" width="170" height="15" fill="var(--white)" />
+          <g data-part="gate" visibility="hidden">
+            {[0, 1, 2, 3, 4].map((index) => <rect x={-43 + index * 19} width="10" height="105" fill="#a694cd" />)}
+            <rect x="-48" y="65" width="96" height="11" fill="var(--rose)" rx="2" />
+          </g>
+          <Sign left={0} top={46} width={117} text="Wallet" />
+          <g transform="translate(0 155)">
+            <circle data-part="prompt" r="21" fill="var(--gold)" />
+            <text data-part="question" y="8">?</text>
+            <use data-part="declined" href="#run-cross" visibility="hidden" />
+          </g>
+        </g>
+        <Sign part="outcome" left={528} top={264} width={193} text="Sign deposit?" />
+        <g data-part="coin" visibility="hidden">
+          <circle r="16" fill="var(--gold)" />
+          <path d="M0-11 8 1 0 11-8 1Z" fill="var(--white)" stroke-width="1.8" />
+          <path d="M-7 1 0 4 7 1" fill="none" stroke-width="1.5" />
+        </g>
+        <use data-part="peak" href="#run-peak" transform="translate(78 190) scale(2.75)" />
+        <g data-part="basket" visibility="hidden">
+          <path d="M-55-9H55L41 36H-41Z" fill="var(--gold)" />
+          <path d="M-22-5l7 34M0-5v34M22-5l-7 34" stroke="#ac6425" />
+          <rect x="-62" y="-16" width="124" height="12" fill="#ffec9c" rx="4" />
+          <rect x="-59" y="-5" width="118" height="28" rx="3" />
+          <text y="15" fill="var(--white)">catchTag</text>
+        </g>
+        <g data-part="failure" visibility="hidden">
+          <rect x="-103" y="-19" width="206" height="38" fill="var(--rose)" rx="6" />
+          <text y="6">SignerRejected</text>
+        </g>
+        <g data-part="reply" visibility="hidden">
+          <path d="M-152-27H152V26H20L0 45V26H-152Z" fill="var(--mint)" />
+          <text y="7">You declined to sign</text>
+        </g>
+      </>
+    )
+  }
+  {
+    story === 'retry' && (
+      <>
+        <Sign part="status" left={340} top={32} width={352} text="Reading balance…" />
+        <path d="M88 156H592" stroke-width="14" />
+        <path d="M88 156H592" stroke="#b7b2d8" stroke-width="9" />
+        <path data-part="distance" stroke="var(--gold)" stroke-width="9" />
+        {[172, 424].map((middle, index) => (
+          <g data-part={`wait-${index}`} visibility="hidden" transform={`translate(${middle} 156)`}>
+            <rect x="-53" y="-15" width="106" height="30" rx="7" />
+            <text y="6" fill="var(--ink)">{index ? '500 ms' : '250 ms'}</text>
+          </g>
+        ))}
+        {[88, 256, 592].map((position, index) => (
+          <g transform={`translate(${position} 156)`}>
+            <g data-part={`marker-${index}`}>
+              <circle r="22" fill={index === 0 ? 'var(--gold)' : 'var(--white)'} data-part={`dot-${index}`} />
+              <circle r="4" data-part={`idle-${index}`} visibility={index === 0 ? 'hidden' : 'visible'} />
+              <path data-part={`busy-${index}`} d="M-10 0a10 10 0 1 1 10 10" fill="none" stroke-width="3.5" visibility={index === 0 ? 'visible' : 'hidden'} />
+              <use data-part={`result-${index}`} href={index === 2 ? '#run-check' : '#run-cross'} transform="scale(1.3)" visibility="hidden" />
+            </g>
+            <rect x="-68" y="37" width="136" height="61" rx="8" fill="var(--card)" stroke-width="2" />
+            <text y="61" fill="var(--title)">Attempt {index + 1}</text>
+            <text y="85" data-part={`attempt-${index}`} fill="var(--muted)">{index === 0 ? 'Reading' : 'Waiting'}</text>
+          </g>
+        ))}
+        <use data-part="peak" href="#run-peak" transform="translate(88 101) scale(2.3)" />
+      </>
+    )
+  }
+  <use data-part="sparks" href="#run-sparks" visibility="hidden"></use>
+</svg>
+
+<style is:global>
+  .example-scene {
+    --ink: #201938;
+    --white: #fffcf3;
+    --mint: #84e7bf;
+    --rose: #ff909d;
+    --gold: #ffce62;
+    --lilac: #b59fff;
+    --sky: #e6eaff;
+    --far: #cfdbff;
+    --near: #b9c9fb;
+    --pine: #99adeb;
+    --ground: #8093d8;
+    --star: #fff;
+    --cloud: #fff;
+    --slot: #9daae1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(to bottom, var(--sky) 50%, var(--floor, var(--ground)) 50%);
+    font: 500 19px var(--peak-mono);
+    letter-spacing: -0.02em;
+  }
+
+  .example-scene[data-story='reject'] {
+    --sky: #ffebda;
+    --far: #ffdbbb;
+    --near: #efb8b5;
+    --sun: #ffb56d;
+    --floor: #a1769e;
+  }
+
+  .example-scene[data-story='retry'] {
+    --sky: #d9f6fc;
+    --far: #afe3ec;
+    --near: #93cfdc;
+    --card: var(--white);
+    --title: var(--ink);
+    --muted: #5b5473;
+    --success: #086449;
+    --error: #b51b39;
+  }
+
+  [data-theme='dark'] .example-scene {
+    --sky: #20214a;
+    --far: #343465;
+    --near: #484685;
+    --pine: #5656a0;
+    --ground: #272753;
+    --star: #ffe9a8;
+    --cloud: #39396b;
+    --slot: #8880c3;
+  }
+
+  [data-theme='dark'] .example-scene[data-story='reject'] {
+    --sky: #342044;
+    --far: #58304d;
+    --near: #484685;
+    --sun: #ffd3ab;
+  }
+
+  [data-theme='dark'] .example-scene[data-story='retry'] {
+    --sky: #172c48;
+    --far: #343465;
+    --near: #484685;
+    --card: #211d41;
+    --title: var(--white);
+    --muted: #c6c1ed;
+    --success: #83edbe;
+    --error: #ff9b9b;
+  }
+
+  .example-scene text {
+    stroke: none;
+  }
+
+  .example-scene [data-face='oh'] { --oh: 1; }
+  .example-scene [data-face='blink'] { --blink: 1; }
+  .example-scene [data-face='happy'] { --happy: 1; }
+
+  @container (max-width: 29rem) {
+    .example-scene { font-size: 22px; }
+  }
+</style>

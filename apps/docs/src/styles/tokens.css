@@ -1,67 +1,63 @@
-/*
- * Design tokens for the docs site: the one place colours, fonts and radii are defined.
- * `theme.css` maps them onto Starlight's `--sl-*` variables, and the component overrides under
- * `src/components/` read them directly. Dark is the default; Starlight sets
- * `data-theme="light"` on <html> for the light scheme.
- */
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DMSans_400Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DMSans_700Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("/fonts/DMMono_400Regular.woff2") format("woff2");
+  font-display: swap;
+}
 
 :root {
-  --ethect-font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  /* The system monospace: its 0.6em advance is what lets an 88-column code line fit the article. */
-  --ethect-font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --peak-paper: #101021;
+  --peak-ink: #faf8ff;
+  --peak-text: #c0bfd5;
+  --peak-action: #b199ff;
+  --peak-button-ink: #17132c;
+  --peak-line: #34324e;
+  --peak-mist: #1c1b33;
+  --peak-sky: #282464;
+  --peak-panel: #181827;
+  --peak-radius: 12px;
+  --peak-sans: "DM Sans", system-ui, sans-serif;
+  --peak-mono: "DM Mono", ui-monospace, monospace;
 
-  /* Surfaces: the page and sidebar sit on `bg`, the content panel on `surface`. */
-  --ethect-bg: oklch(0.195 0 0);
-  --ethect-surface: oklch(0.223 0 0);
-  --ethect-surface-2: oklch(0.255 0 0);
-  --ethect-code-bg: oklch(0.195 0 0);
-  --ethect-border: oklch(0.29 0 0);
-  --ethect-border-strong: oklch(0.37 0 0);
-
-  /* Text. `text-3` is for placeholders and icons only: it does not reach 4.5:1. */
-  --ethect-heading: oklch(1 0 0);
-  --ethect-text: oklch(0.933 0 0);
-  --ethect-text-2: oklch(0.72 0 0);
-  --ethect-text-3: oklch(0.56 0 0);
-
-  /* Accent: lilac, the one hue. Links, the primary button, the focus ring, the mark, the wallet. */
-  --ethect-accent: oklch(0.8 0.1 300);
-  --ethect-accent-soft: oklch(0.8 0.1 300 / 0.12);
-  --ethect-accent-contrast: oklch(0.2 0.03 300);
-
-  /* Semantic colours (callouts, badges). */
-  --ethect-ok: oklch(0.8 0.14 155);
-  --ethect-warn: oklch(0.83 0.13 85);
-  --ethect-danger: oklch(0.72 0.17 25);
-  --ethect-info: oklch(0.78 0.1 240);
-
-  /* Who is asked, in diagrams, request lists and the landing page's lanes. */
+  --ethect-font-sans: var(--peak-sans);
+  --ethect-font-mono: var(--peak-mono);
+  --ethect-bg: var(--peak-paper);
+  --ethect-surface: var(--peak-paper);
+  --ethect-surface-2: var(--peak-mist);
+  --ethect-code-bg: #16162b;
+  --ethect-border: var(--peak-line);
+  --ethect-border-strong: #504d70;
+  --ethect-heading: var(--peak-ink);
+  --ethect-text: #d7d6e8;
+  --ethect-text-2: var(--peak-text);
+  --ethect-text-3: #a09eb8;
+  --ethect-accent: var(--peak-action);
+  --ethect-accent-soft: color-mix(in srgb, var(--peak-action) 12%, transparent);
+  --ethect-accent-contrast: var(--peak-button-ink);
+  --ethect-ok: #79e0be;
+  --ethect-warn: #ffca7c;
+  --ethect-danger: #ff93a1;
+  --ethect-info: #93caff;
   --ethect-node: var(--ethect-info);
   --ethect-wallet: var(--ethect-accent);
-
-  /* The hero and the landing page's closing band: their own ground, a vertical gradient. */
-  --ethect-hero-ground: #040404;
-  --ethect-hero-ground-top: #141414;
-  --ethect-hero-ink: oklch(0.96 0 0);
-  --ethect-hero-ink-soft: oklch(0.8 0 0);
-  --ethect-hero-ink-mute: oklch(0.64 0 0);
-  --ethect-hero-border: oklch(1 0 0 / 0.1);
-  --ethect-hero-chip: oklch(1 0 0 / 0.06);
-  --ethect-hero-chip-on: oklch(1 0 0 / 0.14);
-  --ethect-hero-field: oklch(0.21 0 0);
-
-  --ethect-radius-sm: 4px;
-  --ethect-radius-md: 6px;
-  --ethect-radius: 8px;
-  --ethect-radius-lg: 12px;
-
-  /* Floating layers (search dialog, mobile table of contents). */
-  --ethect-backdrop: oklch(0.12 0 0 / 0.5);
-  --ethect-shadow-float: 0 16px 48px oklch(0 0 0 / 0.45), 0 2px 6px oklch(0 0 0 / 0.3);
-
-  /* Layout and motion. Hover changes colour over `fast`; an arrow nudges over `move`. */
-  --ethect-landing-width: 72rem;
+  --ethect-radius-sm: 5px;
+  --ethect-radius-md: 8px;
+  --ethect-radius: var(--peak-radius);
+  --ethect-radius-lg: 16px;
+  --ethect-backdrop: rgb(9 7 28 / 55%);
+  --ethect-shadow-float: 0 16px 48px rgb(9 7 28 / 24%), 0 2px 6px rgb(9 7 28 / 12%);
+  --ethect-landing-width: min(86vw, 78rem);
   --ethect-duration-fast: 120ms;
   --ethect-duration-move: 160ms;
   --ethect-duration-enter: 1.2s;
@@ -69,37 +65,21 @@
 }
 
 :root[data-theme="light"] {
-  --ethect-bg: oklch(0.985 0 0);
-  --ethect-surface: oklch(1 0 0);
-  --ethect-surface-2: oklch(0.965 0 0);
-  --ethect-code-bg: oklch(0.985 0 0);
-  --ethect-border: oklch(0.925 0 0);
-  --ethect-border-strong: oklch(0.86 0 0);
-
-  --ethect-heading: oklch(0 0 0);
-  --ethect-text: oklch(0.29 0 0);
-  --ethect-text-2: oklch(0.549 0 0);
-  --ethect-text-3: oklch(0.68 0 0);
-
-  --ethect-accent: oklch(0.52 0.16 300);
-  --ethect-accent-soft: oklch(0.52 0.16 300 / 0.1);
-  --ethect-accent-contrast: oklch(1 0 0);
-
-  --ethect-ok: oklch(0.52 0.14 155);
-  --ethect-warn: oklch(0.52 0.12 75);
-  --ethect-danger: oklch(0.55 0.2 25);
-  --ethect-info: oklch(0.52 0.13 245);
-
-  --ethect-hero-ground: oklch(0.965 0 0);
-  --ethect-hero-ground-top: oklch(1 0 0);
-  --ethect-hero-ink: oklch(0.2 0 0);
-  --ethect-hero-ink-soft: oklch(0.38 0 0);
-  --ethect-hero-ink-mute: oklch(0.5 0 0);
-  --ethect-hero-border: oklch(0.925 0 0);
-  --ethect-hero-chip: oklch(0 0 0 / 0.05);
-  --ethect-hero-chip-on: oklch(0 0 0 / 0.1);
-  --ethect-hero-field: oklch(1 0 0);
-
-  --ethect-backdrop: oklch(0.3 0 0 / 0.35);
-  --ethect-shadow-float: 0 16px 48px oklch(0 0 0 / 0.12), 0 2px 6px oklch(0 0 0 / 0.06);
+  --peak-paper: #fff;
+  --peak-ink: #171529;
+  --peak-text: #55546b;
+  --peak-action: #6540ea;
+  --peak-button-ink: #fff;
+  --peak-line: #e4e3ef;
+  --peak-mist: #f5f4fe;
+  --peak-sky: #dcd8ff;
+  --ethect-code-bg: #f8f8fe;
+  --ethect-border-strong: #c8c6dc;
+  --ethect-text: #3d3b53;
+  --ethect-text-3: #6d6981;
+  --ethect-ok: #107155;
+  --ethect-warn: #8d5106;
+  --ethect-danger: #bd284d;
+  --ethect-info: #1168a6;
+  --ethect-backdrop: rgb(25 20 56 / 32%);
 }

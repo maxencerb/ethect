@@ -37,28 +37,14 @@ export default defineConfig({
         { icon: "npm", label: "npm", href: NPM_URL },
       ],
       editLink: { baseUrl: `${REPO_URL}/edit/main/apps/docs/` },
-      // Order matters: the fonts and tokens must exist before theme.css maps them onto
-      // Starlight's `--sl-*` variables. All of it is unlayered, so it wins over Starlight's own
-      // `@layer starlight.*` rules whatever their specificity.
-      customCss: [
-        "@fontsource-variable/geist",
-        "./src/styles/tokens.css",
-        "./src/styles/theme.css",
-      ],
+      customCss: ["./src/styles/tokens.css", "./src/styles/theme.css"],
       components: {
-        // Landing-page hero (mark, install line, agent prompt, chain, facts strip); only `index.mdx` and the
-        // 404 page use `template: splash` + `hero`, so no other page is affected.
         Hero: "./src/components/Hero.astro",
-        // Top bar: wordmark (the mark and the name), search, section links, GitHub / npm, package version.
         Header: "./src/components/Header.astro",
         SiteTitle: "./src/components/SiteTitle.astro",
-        // Sidebar tree plus a pinned footer (social icons, theme switch) on every viewport.
         Sidebar: "./src/components/Sidebar.astro",
-        // Three-state segmented switch (light / dark / system) instead of a <select>.
         ThemeSelect: "./src/components/ThemeSelect.astro",
-        // Title plus the "Copy page" / "View as Markdown" actions where no right column shows.
         PageTitle: "./src/components/PageTitle.astro",
-        // "On this page" plus the same page actions in the right column.
         PageSidebar: "./src/components/PageSidebar.astro",
       },
       // Adds `<link rel="alternate" type="text/markdown">` to every page's head.

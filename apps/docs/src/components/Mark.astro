@@ -1,83 +1,75 @@
 ---
-// The ethect mark: the Ethereum diamond cut into three slices, read top to bottom as the three
-// channels of `Effect<A, E, R>`: what it returns, how it can fail, what it needs. It fills with
-// `currentColor`, which defaults to the accent, so it follows the theme.
-//
-// `draw` builds it once, on load: the slices drop in, A then E then R. Only in a hero; never in
-// the top bar. Under reduced motion it shows whole at once.
-//
-// Geometry: a 64 grid, the diamond 40 wide by 52 tall, gaps of 3.4. Don't close the gaps,
-// recolour one slice, outline it or rotate it. The files for use outside the site (README,
-// social cards) are in the design system; the favicon is public/favicon.svg.
 interface Props {
-  /** Width and height in pixels. Without it, the mark is `1em`. */
   size?: number;
-  draw?: boolean;
   class?: string;
+  idle?: boolean;
 }
 
-const { size, draw = false, class: className } = Astro.props;
-const style = size ? `width:${size}px;height:${size}px` : undefined;
+const { size = 32, class: className, idle } = Astro.props;
 ---
 
 <svg
   class:list={['mark', className]}
-  viewBox="0 0 64 64"
-  aria-hidden="true"
-  data-draw={draw ? '' : undefined}
-  {style}
+  data-peak-header={idle}
+  width={size} height={size} viewBox="0 0 24 24"
+  aria-hidden="true" focusable="false" shape-rendering="crispEdges"
 >
-  <path d="M32 6L43.77 21.3H20.23Z"></path>
-  <path d="M17.62 24.7H46.38L52 32L46.38 39.3H17.62L12 32Z"></path>
-  <path d="M20.23 42.7H43.77L32 58Z"></path>
+  <path fill="#211932" d="M10 1h4v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v4h-1v1h-1v1h-2v1h-1v1h-1v1h-1v3h2v1h-3v-3h-1v1h-2v1h-2v-1H9v-1H8v3H5v-1h2v-3H6v-1H5v-1H4v-1H2v-1H1v-1H0v-4h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V2h1Z" />
+  <path fill="#beb1ff" d="M10 2h4v1h1v1h1v1h1v1h1v1h1v1h1v1H4V8h1V7h1V6h1V5h1V4h1V3h1ZM2 10h20v1h1v4h-1v1H2v-1H1v-4h1Zm3 7h14v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1H6v-1H5Z" />
+  <path fill="#faf5ff" d="M10 2h2v3h-2v1H8v1H6V6h1V5h1V4h1V3h1ZM2 10h1v2H2v1H1v-2h1Z" />
+  <path fill="#9374ff" d="M14 3h1v1h1v1h1v1h1v1h1v1h1v1H8V8h2V7h2V6h2Zm0 7h8v1h1v4h-1v1H2v-1h12Zm-4 7h9v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1h1v-1h2Z" />
+  <path fill="#6840dc" d="M18 7h1v1h1v1h-3V8h1Zm3 3h1v1h1v4h-1v1h-4v-1h2v-2h1Zm-5 7h3v1h-1v1h-1v1h-2v1h-2v1h-2v-1h-1v-1h2v-1h2v-1h2Z" />
+  <path fill="#ff92aa" d="M2 14h2v1H2zm15 0h2v1h-2z" />
+  <path fill="#211932" d="M9 14h4v1H9Z" />
+  <rect x="6" y="11" width="2" height="3" />
+  <rect x="14" y="11" width="2" height="3" />
 </svg>
 
 <style>
-  .mark {
-    display: inline-block;
-    flex: none;
-    width: 1em;
-    height: 1em;
-    color: var(--ethect-accent);
-    overflow: visible;
-  }
-
-  path {
-    fill: currentColor;
-  }
-
-  [data-draw] path {
-    opacity: 0;
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: slice 700ms var(--ethect-ease-out) forwards;
-  }
-
-  [data-draw] path:nth-child(1) {
-    animation-delay: 0.15s;
-  }
-  [data-draw] path:nth-child(2) {
-    animation-delay: 0.3s;
-  }
-  [data-draw] path:nth-child(3) {
-    animation-delay: 0.45s;
-  }
-
-  @keyframes slice {
-    from {
-      opacity: 0;
-      transform: translateY(-6px) scaleX(0.85);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    [data-draw] path {
-      opacity: 1;
-      animation: none;
-    }
-  }
+  .mark { flex: none; overflow: visible; }
+  rect { fill: #211932; transform-box: fill-box; transform-origin: center; }
+  :global([data-theme="dark"]) .mark { filter: drop-shadow(0 1px 0 #b199ff); }
 </style>
+
+<script>
+  function idle(svg: SVGSVGElement) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const life = new AbortController();
+    const options = { signal: life.signal };
+    let timer: number;
+    let turn = 0;
+    let visible = false;
+    const stop = () => {
+      clearTimeout(timer);
+      svg.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+    };
+    const schedule = () => {
+      stop();
+      if (!visible || reduced.matches || document.hidden || document.querySelector('[data-peak-playing]')) return;
+      timer = window.setTimeout(() => {
+        const blink = turn++ % 3 === 1;
+        const eyes = svg.querySelectorAll(blink ? 'rect' : 'rect:last-child');
+        for (const eye of eyes) {
+          eye.animate({ transform: ['scaleY(1)', 'scaleY(.28)', 'scaleY(.28)', 'scaleY(1)'] }, blink ? 145 : 235);
+        }
+        if (!blink) svg.animate({ transform: ['none', 'translateY(-1px) rotate(-4deg)', 'none'] }, 360);
+        timer = window.setTimeout(schedule, 390);
+      }, turn ? 11000 + Math.random() * 11000 : 4500);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      schedule();
+    });
+    observer.observe(svg);
+    document.addEventListener('visibilitychange', schedule, options);
+    document.addEventListener('peak-playback', schedule, options);
+    reduced.addEventListener('change', schedule, options);
+    document.addEventListener('astro:before-swap', () => {
+      life.abort();
+      observer.disconnect();
+      stop();
+    }, options);
+  }
+  const header = document.querySelector<SVGSVGElement>('svg[data-peak-header]');
+  if (header) idle(header);
+</script>

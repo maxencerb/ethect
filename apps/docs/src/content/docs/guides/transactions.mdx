@@ -3,7 +3,7 @@ title: Send transactions
 description: Approve a token then deposit it in a vault, from a script. What comes back, every failure and what to do about it, and when to use plan, submit and wait.
 ---
 
-import { Files, Phase, Request, Requests, SendPlan } from '~/components/docs';
+import { Files, Phase, Request, Requests, SendPlan, Trace } from '~/components/docs';
 
 Send one transaction or several, and wait for them. The example is a script that approves a
 token, then deposits it in a vault.
@@ -62,6 +62,45 @@ both given by `Script`: a [`Signer`](/reference/signer/) that signs, and a
 [`Transport`](/reference/transport/) that reaches a node. The key and the URL are read as
 `Redacted` values, so neither can end up in a log or in an error. `Effect.gen` and `yield*` are
 the `async` and `await` of [Effect](/guides/effect-essentials/).
+
+## Under the hood
+
+With a local key, the script makes nine requests on the path shown here, including the
+chain check when the transport is built. That assumes both receipts are already available
+when the script first asks for them.
+
+<Trace />
+
+<details>
+<summary>Exact requests and exceptions</summary>
+
+<Requests>
+  <Request to="node" method="eth_chainId">once per node</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+  <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
+  <Request to="node" method="eth_sendRawTransaction">the approval</Request>
+  <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
+  <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
+  <Phase when="one is in no block yet: the blocks are watched">
+    <Request to="node" method='eth_getBlockByNumber("latest")'>each new block</Request>
+    <Request to="node" method='eth_getTransactionCount(me, "latest")'>was its nonce taken by another transaction?</Request>
+    <Request to="node" method="eth_getTransactionReceipt" repeat="at later heads for each transaction still missing a receipt">the first head normally reuses the initial check</Request>
+  </Phase>
+</Requests>
+
+- **One call uses `eth_estimateGas`.** Several use `eth_simulateV1`, since the deposit only
+  works after the approval.
+- **A wallet is asked instead of signing here**: `eth_sendTransaction` for one call,
+  `wallet_sendCalls` for a batch.
+
+Each step has its requests on its page: [`Tx.plan`](/reference/tx/plan/#under-the-hood),
+[`Tx.submit`](/reference/tx/submit/#under-the-hood), [`Tx.wait`](/reference/tx/wait/#under-the-hood).
+[`Signer.privateKey`](/reference/signer/private-key/#under-the-hood) has how fees and gas are
+chosen.
+
+</details>
 
 ## What comes back
 
@@ -155,34 +194,3 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | to wait for something sent earlier, or by another process | [`Tx.wait`](/reference/tx/wait/), with what `submit` gave |
 | the receipt of a hash you got from anywhere | `Tx.wait(hash)`. It needs no signer |
 | to set the nonce, the gas or the fees yourself | the `transaction` option of `submit` and `send` |
-
-## Under the hood
-
-With a key, the script above signs in the process and sends nine requests to the node, when
-both transactions are in a block by the time it asks for their receipts.
-
-<Requests>
-  <Request to="node" method="eth_chainId">once per node</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
-  <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
-  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
-  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
-  <Request to="node" method="eth_sendRawTransaction">the approval</Request>
-  <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
-  <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
-  <Phase when="one is in no block yet: the blocks are watched">
-    <Request to="node" method='eth_getBlockByNumber("latest")'>each new block</Request>
-    <Request to="node" method='eth_getTransactionCount(me, "latest")'>was its nonce taken by another transaction?</Request>
-    <Request to="node" method="eth_getTransactionReceipt × 2" repeat="at each new block, until both are in one" />
-  </Phase>
-</Requests>
-
-- **One call uses `eth_estimateGas`.** Several use `eth_simulateV1`, since the deposit only
-  works after the approval.
-- **A wallet is asked instead of signing here**: `eth_sendTransaction` for one call,
-  `wallet_sendCalls` for a batch.
-
-Each step has its requests on its page: [`Tx.plan`](/reference/tx/plan/#under-the-hood),
-[`Tx.submit`](/reference/tx/submit/#under-the-hood), [`Tx.wait`](/reference/tx/wait/#under-the-hood).
-[`Signer.privateKey`](/reference/signer/private-key/#under-the-hood) has how fees and gas are
-chosen.

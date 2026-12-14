@@ -59,6 +59,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 import { sidebar } from "../sidebar.mjs";
+import { traces } from "../src/components/motion/trace.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
 const contentDir = join(docsRoot, "src/content/docs");
@@ -509,10 +510,36 @@ summary.push(`${modulePaths.size} modules with a path of their own`);
 // --- the pages themselves --------------------------------------------------
 
 const specifiers = new Set(opened.map(([subpath]) => specifierOf(subpath)));
+const pendingTraces = new Set([...Object.keys(traces), "guides/reading"]);
 const importPath = new RegExp(`${escape(PACKAGE)}(?:/[\\w-]+)*(?:\\.json)?`, "g");
 for (const file of await contentFiles(contentDir)) {
   const rel = relative(contentDir, file);
   const source = await readFile(file, "utf8");
+  const slug = rel.replace(/(?:\/index)?\.mdx?$/, "");
+  const sections = source.match(/^#{2,6} Under the hood$/gim) ?? [];
+  const players = source.match(/^<(?:Portfolio|Trace) \/>$/gm) ?? [];
+  if (sections.length || players.length) {
+    const player = slug === "guides/reading" ? "Portfolio" : "Trace";
+    if (
+      sections.length !== 1 ||
+      players.length !== 1 ||
+      players[0] !== `<${player} />` ||
+      !pendingTraces.delete(slug)
+    ) {
+      fail(`${rel} needs one matching execution scene for its Under the hood section`);
+    }
+    for (const { label, steps, names } of traces[slug]?.paths ?? []) {
+      if (names.length !== steps.length || names.some((name) => !name || name.length > 8)) {
+        fail(`${rel} needs one short stage name per step for ${label}`);
+      }
+      if (
+        steps.length < 2 ||
+        steps.some(([, text, operation]) => !text || !operation || operation.length > 24)
+      ) {
+        fail(`${rel} needs complete steps and short operation labels for ${label}`);
+      }
+    }
+  }
   if (rel !== "index.mdx" && !inSidebar.has(file)) fail(`${rel} is not in the sidebar`);
   if (source.includes("STUB-PAGE")) fail(`${rel} is a placeholder`);
   for (const [path] of source.matchAll(importPath)) {
@@ -525,6 +552,8 @@ for (const file of await contentFiles(contentDir)) {
   }
 }
 
+for (const slug of pendingTraces) fail(`${slug} has a storyboard but no matching section`);
+summary.push(`${Object.keys(traces).length + 1} execution scenes`);
 console.log(
   [
     ...summary,

@@ -3,7 +3,7 @@ title: Calls and reads (Call)
 description: A call is a message to a contract, as a plain object, { to, data, value }. Call.read reads one, Call.all reads several in one eth_call, and Tx sends them.
 ---
 
-import { Phase, Request, Requests } from '~/components/docs';
+import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A call is a message to a contract, as a plain object: `{ to, data, value }`. The data is a
 function's, `Erc20.balanceOf(owner)`, or raw bytes. Building a call does nothing.
@@ -182,6 +182,8 @@ const failure = Schema.decodeUnknownSync(Call.Error)({ _tag: "RevertPanic", code
 ```
 
 ## Under the hood
+
+<Trace />
 
 Only the node is asked. Each function has its requests on its page.
 

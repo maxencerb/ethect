@@ -3,7 +3,7 @@ title: Call.batching
 description: Reads are merged into multicalls without asking. Call.batching is the layer that tunes how, or turns it off with false.
 ---
 
-import { Case, Phase, Request, Requests } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Reads are merged into multicalls without asking. `Call.batching` is the layer that tunes how,
 or turns it off with `false`.
@@ -202,38 +202,15 @@ Tried in order, and remembered for each transport.
 - **Per transport.** What is remembered is kept with the transport, for as long as it lives.
   Another transport to the same node learns again, with one request more.
 
-## Behavior
-
-- **A revert fails only its own read.** Every call of a multicall may fail. The read that
-  reverted fails with its typed error, and the others are answered.
-- **The sender is the aggregator.** Inside a multicall, `msg.sender` is Multicall3. A view
-  that depends on who asks takes `from`, which sends it alone.
-- **A piece that fails as a whole is halved**, and each half is tried, down to one call, which
-  is sent alone. A gas cap, a response too large or a timeout fails fewer calls each time. At
-  worst this is twice the requests of reading unbatched.
-- **A node that is not reached is not asked again.** Every read of the piece fails with that
-  one failure. So does a request the server refuses with a status of 401, 403 or 429.
-- **One block, also when it goes wrong.** Halves, and the reads of tier 3, are read at one
-  block number, asked first when the block is a tag. `"pending"` has no number: there, each
-  request reads the pending block as it is.
-- **One caller giving up cancels nothing.** A read that is interrupted before its group leaves
-  is not asked for. After, the group goes on for the others.
-- **The requests of a group are children of its readers' span when they share one.** A read
-  alone, the reads one caller forked and a `Call.all` are children of that caller's span. Reads
-  from several spans make requests with no parent, and a link to each reader's span.
-- **The state of the chain joins.** [`Call.blockNumber`, `Call.baseFee` and their
-  kind](/reference/call/state/) are calls inside the `eth_call` of the group, most to
-  Multicall3 itself. So they are of the block the other reads ran at, with nothing asked
-  before and no block named.
-- **A group that reads the base fee offers a fee.** A node runs a call that offers none with
-  a base fee of zero. The `eth_call` has a `maxFeePerGas`, and a state override that gives
-  its sender, the zero address, the balance to pay it. Its other reads see `tx.gasprice` as
-  the base fee, and that balance at the zero address.
-
 ## Under the hood
 
-The reader asks the `Transport` of whoever reads. With `calls` the reads of one group, and
-`Multicall3` the aggregator's address:
+<Trace />
+
+The reader uses the caller’s `Transport`. In the requests below, `calls` are the reads
+of one group and `Multicall3` is the aggregator’s address.
+
+<details>
+<summary>Exact requests and exceptions</summary>
 
 <Requests>
   <Phase when="a read that joins a group">
@@ -320,3 +297,33 @@ A page of fifty reads at `"latest"`, as requests:
 | Multicall3 is deployed | 1 | 1 |
 | it is not | 2 | 1 |
 | it is not, and the node refuses overrides | 54 | 51 |
+
+</details>
+
+## Behavior
+
+- **A revert fails only its own read.** Every call of a multicall may fail. The read that
+  reverted fails with its typed error, and the others are answered.
+- **The sender is the aggregator.** Inside a multicall, `msg.sender` is Multicall3. A view
+  that depends on who asks takes `from`, which sends it alone.
+- **A piece that fails as a whole is halved**, and each half is tried, down to one call, which
+  is sent alone. A gas cap, a response too large or a timeout fails fewer calls each time. At
+  worst this is twice the requests of reading unbatched.
+- **A node that is not reached is not asked again.** Every read of the piece fails with that
+  one failure. So does a request the server refuses with a status of 401, 403 or 429.
+- **One block, also when it goes wrong.** Halves, and the reads of tier 3, are read at one
+  block number, asked first when the block is a tag. `"pending"` has no number: there, each
+  request reads the pending block as it is.
+- **One caller giving up cancels nothing.** A read that is interrupted before its group leaves
+  is not asked for. After, the group goes on for the others.
+- **The requests of a group are children of its readers' span when they share one.** A read
+  alone, the reads one caller forked and a `Call.all` are children of that caller's span. Reads
+  from several spans make requests with no parent, and a link to each reader's span.
+- **The state of the chain joins.** [`Call.blockNumber`, `Call.baseFee` and their
+  kind](/reference/call/state/) are calls inside the `eth_call` of the group, most to
+  Multicall3 itself. So they are of the block the other reads ran at, with nothing asked
+  before and no block named.
+- **A group that reads the base fee offers a fee.** A node runs a call that offers none with
+  a base fee of zero. The `eth_call` has a `maxFeePerGas`, and a state override that gives
+  its sender, the zero address, the balance to pay it. Its other reads see `tx.gasprice` as
+  the base fee, and that balance at the zero address.
