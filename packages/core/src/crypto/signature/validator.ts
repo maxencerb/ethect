@@ -46,12 +46,12 @@ export const deployment = (
  * has no code and the bytes are no signature of a key. Anything else the node
  * answers is a failure, since it says nothing of the signature.
  */
-export const ask = (
+export const ask: (
   address: Address.Address,
   digest: Hash.Hash,
   signature: Hex.Hex,
-): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
-  Effect.gen(function* () {
+) => Effect.Effect<boolean, Transport.Error, Transport.Transport> = Effect.fnUntraced(
+  function* (address, digest, signature) {
     const reader = yield* Reader;
     const block = (yield* Block) ?? "latest";
     const data = deployment(address, digest, signature);
@@ -64,4 +64,6 @@ export const ask = (
         message: `The signature validator answers one byte, 0x00 or 0x01: the node gave ${answer}`,
       }),
     );
-  }).pipe(Effect.catchTag("RevertUnknown", () => Effect.succeed(false)));
+  },
+  Effect.catchTag("RevertUnknown", () => Effect.succeed(false)),
+);

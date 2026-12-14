@@ -28,26 +28,23 @@ const readOf = (
  * one that does not gets them concurrently. Only a failure of the node fails
  * the whole.
  */
-const outcomesOf = (calls: Reads, options: ReadOptions) =>
-  Effect.gen(function* () {
-    const reader = yield* Reader;
-    const requests = yield* Effect.forEach(calls, (call) =>
-      Effect.result(requestOf(call, options)),
-    );
-    const encoded = requests.flatMap((request) =>
-      Result.isSuccess(request) ? [request.success] : [],
-    );
-    const answers = yield* (
-      reader.callMany?.(encoded) ??
-      Effect.forEach(encoded, (request) => settled(reader.call(request)), {
-        concurrency: "unbounded",
-      })
-    );
-    let answered = 0;
-    return calls.map((call, index) =>
-      Result.flatMap(requests[index]!, () => readOf(call, answers[answered++]!)),
-    );
-  });
+const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptions) {
+  const reader = yield* Reader;
+  const requests = yield* Effect.forEach(calls, (call) => Effect.result(requestOf(call, options)));
+  const encoded = requests.flatMap((request) =>
+    Result.isSuccess(request) ? [request.success] : [],
+  );
+  const answers = yield* (
+    reader.callMany?.(encoded) ??
+    Effect.forEach(encoded, (request) => settled(reader.call(request)), {
+      concurrency: "unbounded",
+    })
+  );
+  let answered = 0;
+  return calls.map((call, index) =>
+    Result.flatMap(requests[index]!, () => readOf(call, answers[answered++]!)),
+  );
+});
 
 /**
  * Reads several calls together, at one block, in one `eth_call`: a tuple or a record of them.
@@ -89,16 +86,15 @@ export const all: {
     | Error,
     Transport.Transport
   >;
-} = (
+} = Effect.fnUntraced(function* (
   calls: Reads | Readonly<Record<string, Internal.Any>>,
   options?: ReadOptions & { readonly mode?: "result" },
-): Effect.Effect<any, any, Transport.Transport> =>
-  Effect.gen(function* () {
-    const { mode, ...read } = options ?? {};
-    const outcomes = yield* outcomesOf(Object.values(calls), read);
-    if (mode === "result") return outcomes;
-    // in order: the first call that failed is the failure of the whole
-    const values = yield* Effect.forEach(outcomes, Effect.fromResult);
-    if (Array.isArray(calls)) return values;
-    return Object.fromEntries(Object.keys(calls).map((key, index) => [key, values[index]]));
-  });
+): Effect.fn.Return<any, any, Transport.Transport> {
+  const { mode, ...read } = options ?? {};
+  const outcomes = yield* outcomesOf(Object.values(calls), read);
+  if (mode === "result") return outcomes;
+  // in order: the first call that failed is the failure of the whole
+  const values = yield* Effect.forEach(outcomes, Effect.fromResult);
+  if (Array.isArray(calls)) return values;
+  return Object.fromEntries(Object.keys(calls).map((key, index) => [key, values[index]]));
+});

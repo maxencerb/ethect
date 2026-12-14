@@ -40,23 +40,22 @@ const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
  * the one of `Call.withBlock`, else the latest. A sender, a gas limit or an
  * override keeps it out of a batch, since a batch is one call from one sender.
  */
-export const requestOf = (
+export const requestOf: (
   call: Internal.Any,
-  options: ReadOptions = {},
-): Effect.Effect<Request, unknown> =>
-  Effect.gen(function* () {
-    // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
-    const { to, data } = yield* fromCodec(Internal.encode(call));
-    const set = alone(options);
-    return {
-      to,
-      data,
-      block: options.block ?? (yield* Block) ?? "latest",
-      ...set,
-      batch: (options.batch ?? true) && Object.keys(set).length === 0,
-      ...(isOfState(call) ? { state: call.state } : {}),
-    };
-  });
+  options?: ReadOptions,
+) => Effect.Effect<Request, unknown> = Effect.fnUntraced(function* (call, options = {}) {
+  // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
+  const { to, data } = yield* fromCodec(Internal.encode(call));
+  const set = alone(options);
+  return {
+    to,
+    data,
+    block: options.block ?? (yield* Block) ?? "latest",
+    ...set,
+    batch: (options.batch ?? true) && Object.keys(set).length === 0,
+    ...(isOfState(call) ? { state: call.state } : {}),
+  };
+});
 
 /** What a call that reverted fails with: an error its function declares, or a plain revert. */
 export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Revert =>
@@ -85,12 +84,14 @@ export const read: {
     Transport.Transport
   >;
   (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
-} = (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
-  Effect.gen(function* () {
-    const request = yield* requestOf(call, options);
-    const reader = yield* Reader;
-    const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
-      Effect.fail(failureOf(call, revert.data)),
-    );
-    return yield* fromCodec(Internal.resultOf(call, data));
-  });
+} = Effect.fnUntraced(function* (
+  call: Internal.Any,
+  options?: ReadOptions,
+): Effect.fn.Return<any, any, Transport.Transport> {
+  const request = yield* requestOf(call, options);
+  const reader = yield* Reader;
+  const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
+    Effect.fail(failureOf(call, revert.data)),
+  );
+  return yield* fromCodec(Internal.resultOf(call, data));
+});
