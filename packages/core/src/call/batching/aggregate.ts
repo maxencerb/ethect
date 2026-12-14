@@ -66,20 +66,27 @@ export const funding = (
 /** Whether a call reads the base fee: the call that carries it has to offer a fee. */
 export const readsFee = ({ state }: Request) => state?._tag === "baseFee";
 
+/** The outcome of each call, or nothing where no Multicall3 answered. `placed` puts its code there. */
+const aggregated = Effect.fnUntraced(function* (
+  address: Address.Address,
+  requests: ReadonlyArray<Request>,
+  block: BlockId.BlockId,
+  placed: boolean,
+) {
+  const data = yield* Effect.fromResult(Multicall3.aggregate(requests));
+  const paying = requests.some(readsFee);
+  const override = { ...(placed && Multicall3.placedAt(address)), ...(paying && funding()) };
+  const answer = yield* ethCall(
+    { to: address, data, block, ...((placed || paying) && { stateOverride: override }) },
+    paying ? FEE : {},
+  );
+  // a call to an address with no code succeeds, and returns nothing
+  if (answer === "0x") return undefined;
+  return yield* Effect.fromResult(Multicall3.outcomesOf(answer, requests.length));
+});
+
 /** The aggregates of a node whose Multicall3 is at `address`. */
 export const aggregateOf =
   (address: Address.Address) =>
-  /** The outcome of each call, or nothing where no Multicall3 answered. `placed` puts its code there. */
   (requests: ReadonlyArray<Request>, block: BlockId.BlockId, placed: boolean) =>
-    Effect.gen(function* () {
-      const data = yield* Effect.fromResult(Multicall3.aggregate(requests));
-      const paying = requests.some(readsFee);
-      const override = { ...(placed && Multicall3.placedAt(address)), ...(paying && funding()) };
-      const answer = yield* ethCall(
-        { to: address, data, block, ...((placed || paying) && { stateOverride: override }) },
-        paying ? FEE : {},
-      );
-      // a call to an address with no code succeeds, and returns nothing
-      if (answer === "0x") return undefined;
-      return yield* Effect.fromResult(Multicall3.outcomesOf(answer, requests.length));
-    });
+    aggregated(address, requests, block, placed);

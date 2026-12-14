@@ -83,14 +83,13 @@ export const sender = (
   const held = holds(address);
 
   /** A signed transaction: its bytes, and the hash they are known by. */
-  const sign = (transaction: Unsigned) =>
-    Effect.gen(function* () {
-      const digest = yield* serialised(Transaction.digest(transaction));
-      const signature = yield* signatures.transaction(transaction, digest);
-      const bytes = yield* serialised(Transaction.encode(transaction, signature));
-      // hashed as the bytes they are, rather than read back from their hex
-      return { raw: Hex.fromBytes(bytes), hash: Hash.keccak256(bytes) };
-    });
+  const sign = Effect.fnUntraced(function* (transaction: Unsigned) {
+    const digest = yield* serialised(Transaction.digest(transaction));
+    const signature = yield* signatures.transaction(transaction, digest);
+    const bytes = yield* serialised(Transaction.encode(transaction, signature));
+    // hashed as the bytes they are, rather than read back from their hex
+    return { raw: Hex.fromBytes(bytes), hash: Hash.keccak256(bytes) };
+  });
 
   /**
    * Every transaction with all but its nonce: what `fields` set, and the
@@ -100,40 +99,39 @@ export const sender = (
    * asked anything: a type this library does not serialise, a tip above its
    * cap. Each transaction is tried with nothing for what is still to be asked.
    */
-  const prepare = <E, R>(
+  const prepare = Effect.fnUntraced(function* <E, R>(
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
     gas: Effect.Effect<ReadonlyArray<bigint>, E, R>,
-  ) =>
-    Effect.gen(function* () {
-      const feesOn = (market: Fees.Market) =>
-        Effect.forEach(fields, (fields) => Fees.of(fields, market));
-      const assemble = (
-        fees: ReadonlyArray<Fees.Fees>,
-        gas: ReadonlyArray<bigint | undefined>,
-      ): ReadonlyArray<Prepared> =>
-        calls.map((call, index) => ({
-          ...call,
-          ...fields[index],
-          ...fees[index],
-          chainId,
-          gas: gas[index] ?? 0n,
-        }));
-      const drafts = assemble(
-        yield* feesOn(Fees.nothing),
-        fields.map(({ gas }) => gas),
-      );
-      // encoded and not hashed: whether it can be is all that is asked here
-      yield* Effect.forEach(drafts, (draft) =>
-        serialised(Transaction.encode({ ...draft, nonce: draft.nonce ?? 0 })),
-      );
-      const asked = yield* Effect.all(
-        { fees: feesOn(yield* Fees.market), gas },
-        { concurrency: "unbounded" },
-      );
-      return assemble(asked.fees, asked.gas);
-    });
+  ) {
+    const feesOn = (market: Fees.Market) =>
+      Effect.forEach(fields, (fields) => Fees.of(fields, market));
+    const assemble = (
+      fees: ReadonlyArray<Fees.Fees>,
+      gas: ReadonlyArray<bigint | undefined>,
+    ): ReadonlyArray<Prepared> =>
+      calls.map((call, index) => ({
+        ...call,
+        ...fields[index],
+        ...fees[index],
+        chainId,
+        gas: gas[index] ?? 0n,
+      }));
+    const drafts = assemble(
+      yield* feesOn(Fees.nothing),
+      fields.map(({ gas }) => gas),
+    );
+    // encoded and not hashed: whether it can be is all that is asked here
+    yield* Effect.forEach(drafts, (draft) =>
+      serialised(Transaction.encode({ ...draft, nonce: draft.nonce ?? 0 })),
+    );
+    const asked = yield* Effect.all(
+      { fees: feesOn(yield* Fees.market), gas },
+      { concurrency: "unbounded" },
+    );
+    return assemble(asked.fees, asked.gas);
+  });
 
   /** Signs a transaction at a nonce and hands it to the network. */
   const send = (transaction: Prepared) => (nonce: number) =>
@@ -143,12 +141,12 @@ export const sender = (
     }));
 
   /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
-  const fill = (chainId: number) => (nonce: number) =>
-    Effect.gen(function* () {
-      const fees = yield* Fees.of({}, yield* Fees.market);
-      const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER_GAS } as const;
-      return yield* send({ ...empty, ...fees })(nonce);
-    });
+  const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
+    const fees = yield* Fees.of({}, yield* Fees.market);
+    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER_GAS } as const;
+    return yield* send({ ...empty, ...fees })(nonce);
+  });
+  const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
   /**
    * One transaction: at the next nonce of the account, or at the one it sets.
@@ -169,57 +167,63 @@ export const sender = (
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
-    submit: ({ calls, atomic, from, chainId, capabilities: asked, transaction }) =>
-      Effect.gen(function* () {
-        yield* held(from);
-        if (atomic && calls.length > 1) {
-          return yield* new TxUnsupported({
-            reason: "atomic",
-            message:
-              "A local signer sends one transaction per call: several calls cannot succeed or fail as one",
-          });
-        }
-        const lacking = required(asked);
-        if (lacking !== undefined) {
-          return yield* new TxUnsupported({
-            reason: "capability",
-            message: `A local signer has no capability "${lacking}"`,
-          });
-        }
-        yield* onChain(chainId);
-        const fields = calls.map(
-          (_, index) => (Array.isArray(transaction) ? transaction[index] : transaction) ?? {},
-        );
-        const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
-
-        const hashes: Array<Hash.Hash> = [];
-        const used: Array<number> = [];
-        const sent = (): Tx.Transactions => ({
-          _tag: "Transactions",
-          hashes: [...hashes],
-          nonces: [...used],
-          // what each one went out with: enough to send another one in its place
-          fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
-          from,
-          chainId,
+    submit: Effect.fnUntraced(function* ({
+      calls,
+      atomic,
+      from,
+      chainId,
+      capabilities: asked,
+      transaction,
+    }) {
+      yield* held(from);
+      if (atomic && calls.length > 1) {
+        return yield* new TxUnsupported({
+          reason: "atomic",
+          message:
+            "A local signer sends one transaction per call: several calls cannot succeed or fail as one",
         });
-        for (const [index, transaction] of prepared.entries()) {
-          const { hash, nonce } = yield* one(transaction).pipe(
-            Effect.mapError((error) =>
-              index === 0
-                ? error
-                : new TxPartial({
-                    sent: sent(),
-                    failedAt: index,
-                    message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
-                  }),
-            ),
-          );
-          hashes.push(hash);
-          used.push(nonce);
-        }
-        return sent();
-      }),
+      }
+      const lacking = required(asked);
+      if (lacking !== undefined) {
+        return yield* new TxUnsupported({
+          reason: "capability",
+          message: `A local signer has no capability "${lacking}"`,
+        });
+      }
+      yield* onChain(chainId);
+      const fields = calls.map(
+        (_, index) => (Array.isArray(transaction) ? transaction[index] : transaction) ?? {},
+      );
+      const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
+
+      const hashes: Array<Hash.Hash> = [];
+      const used: Array<number> = [];
+      const sent = (): Tx.Transactions => ({
+        _tag: "Transactions",
+        hashes: [...hashes],
+        nonces: [...used],
+        // what each one went out with: enough to send another one in its place
+        fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
+        from,
+        chainId,
+      });
+      for (const [index, transaction] of prepared.entries()) {
+        const { hash, nonce } = yield* one(transaction).pipe(
+          Effect.mapError((error) =>
+            index === 0
+              ? error
+              : new TxPartial({
+                  sent: sent(),
+                  failedAt: index,
+                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
+                }),
+          ),
+        );
+        hashes.push(hash);
+        used.push(nonce);
+      }
+      return sent();
+    }),
     status: (handle) =>
       Effect.fail(
         failed(
@@ -227,19 +231,18 @@ export const sender = (
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),
-    signTransaction: (asked, call, fields) =>
-      Effect.gen(function* () {
-        yield* held(asked);
-        const chainId = yield* transportChainId;
-        const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
-        const [transaction] = yield* prepare(chainId, [call], [fields], gas);
-        if (transaction === undefined) return yield* failed("Unknown", "No call was given");
-        // The nonce the next send would take. It is not taken: nothing is sent.
-        const nonce =
-          transaction.nonce ?? (yield* Effect.flatMap(Counter.of(address, chainId), Counter.peek));
-        const signed = yield* sign({ ...transaction, nonce });
-        return { ...signed, nonce, from: address, chainId };
-      }),
+    signTransaction: Effect.fnUntraced(function* (asked, call, fields) {
+      yield* held(asked);
+      const chainId = yield* transportChainId;
+      const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
+      const [transaction] = yield* prepare(chainId, [call], [fields], gas);
+      if (transaction === undefined) return yield* failed("Unknown", "No call was given");
+      // The nonce the next send would take. It is not taken: nothing is sent.
+      const nonce =
+        transaction.nonce ?? (yield* Effect.flatMap(Counter.of(address, chainId), Counter.peek));
+      const signed = yield* sign({ ...transaction, nonce });
+      return { ...signed, nonce, from: address, chainId };
+    }),
   };
 };
 

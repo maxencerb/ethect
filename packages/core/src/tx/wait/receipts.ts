@@ -28,20 +28,19 @@ export const of = (hash: Hash.Hash): Effect.Effect<Receipt.Receipt | undefined, 
  * `eth_getBlockReceipts`, asked once for every wait. None from a node that does not have the
  * block yet. A node that refuses is not asked again: each receipt is then asked for on its own.
  */
-const ofBlock = (head: Block.Head) =>
-  Effect.gen(function* () {
-    const state = yield* shared;
-    if (!state.blockReceipts) return undefined;
-    return yield* once(head, "receipts", ask(getBlockReceipts({ blockHash: head.hash }))).pipe(
-      Effect.map((receipts) => receipts ?? undefined),
-      Effect.catchTag("RpcError", () =>
-        Effect.sync(() => {
-          state.blockReceipts = false;
-          return undefined;
-        }),
-      ),
-    );
-  });
+const ofBlock = Effect.fnUntraced(function* (head: Block.Head) {
+  const state = yield* shared;
+  if (!state.blockReceipts) return undefined;
+  return yield* once(head, "receipts", ask(getBlockReceipts({ blockHash: head.hash }))).pipe(
+    Effect.map((receipts) => receipts ?? undefined),
+    Effect.catchTag("RpcError", () =>
+      Effect.sync(() => {
+        state.blockReceipts = false;
+        return undefined;
+      }),
+    ),
+  );
+});
 
 /**
  * The receipt of a transaction, looked for at a head. `absentAt` is the head at which it was
@@ -51,16 +50,17 @@ const ofBlock = (head: Block.Head) =>
  * receipts of this block say which. When many are waited for, that is one request for them all.
  * Any other transaction is asked for by its hash.
  */
-export const at = (
+export const at: (
   hash: Hash.Hash,
   head: Block.Head,
   absentAt: Hash.Hash | undefined,
-): Effect.Effect<Receipt.Receipt | undefined, Error, Transport> =>
-  Effect.gen(function* () {
+) => Effect.Effect<Receipt.Receipt | undefined, Error, Transport> = Effect.fnUntraced(
+  function* (hash, head, absentAt) {
     const { followed } = yield* shared;
     if (absentAt === head.parentHash && followed > POOLED) {
       const receipts = yield* ofBlock(head);
       if (receipts !== undefined) return receipts.find((one) => one.transactionHash === hash);
     }
     return yield* of(hash);
-  });
+  },
+);

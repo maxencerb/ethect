@@ -74,35 +74,34 @@ const answerOne = (
  * Answers a batch: each query from its own gateways, sixteen at a time. A
  * query that fails does not fail the batch: the contract is told, and judges.
  */
-export const answer = (
+export const answer: (
   http: Http,
   callData: Hex.Hex,
-  depth = 0,
-): Effect.Effect<Answered, EnsError> =>
-  Effect.gen(function* () {
-    const queries = yield* Abi.decode(Queries, `0x${callData.slice(10)}`).pipe(
-      Effect.filterOrFail(() => callData.startsWith(QUERY)),
-      Effect.mapError(() =>
-        resolver("The resolver asked for a batch of lookups that does not decode"),
-      ),
-    );
-    const outcomes = yield* Effect.forEach(
-      queries,
-      (query) => Effect.result(answerOne(http, query, depth)),
-      { concurrency: CONCURRENCY },
-    );
-    const responses = yield* Effect.forEach(outcomes, (outcome) =>
-      Result.isSuccess(outcome)
-        ? Effect.succeed(outcome.success.response)
-        : errorData(outcome.failure),
-    );
-    const response = yield* Effect.mapError(
-      Abi.encode(Answers, [outcomes.map(Result.isFailure), responses]),
-      ({ message }) => resolver(message),
-    );
-    const unanswered = outcomes.flatMap((outcome) => {
-      if (Result.isSuccess(outcome)) return outcome.success.unanswered;
-      return isRefusal(outcome.failure) ? [] : [outcome.failure.message];
-    });
-    return { response, unanswered };
+  depth?: number,
+) => Effect.Effect<Answered, EnsError> = Effect.fnUntraced(function* (http, callData, depth = 0) {
+  const queries = yield* Abi.decode(Queries, `0x${callData.slice(10)}`).pipe(
+    Effect.filterOrFail(() => callData.startsWith(QUERY)),
+    Effect.mapError(() =>
+      resolver("The resolver asked for a batch of lookups that does not decode"),
+    ),
+  );
+  const outcomes = yield* Effect.forEach(
+    queries,
+    (query) => Effect.result(answerOne(http, query, depth)),
+    { concurrency: CONCURRENCY },
+  );
+  const responses = yield* Effect.forEach(outcomes, (outcome) =>
+    Result.isSuccess(outcome)
+      ? Effect.succeed(outcome.success.response)
+      : errorData(outcome.failure),
+  );
+  const response = yield* Effect.mapError(
+    Abi.encode(Answers, [outcomes.map(Result.isFailure), responses]),
+    ({ message }) => resolver(message),
+  );
+  const unanswered = outcomes.flatMap((outcome) => {
+    if (Result.isSuccess(outcome)) return outcome.success.unanswered;
+    return isRefusal(outcome.failure) ? [] : [outcome.failure.message];
   });
+  return { response, unanswered };
+});

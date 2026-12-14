@@ -72,30 +72,30 @@ const isHttps = (url: string): boolean => {
  * writes by default are turned off: they would tell the server about the
  * program, and a browser would refuse the request over them.
  */
-export const send = (
-  { client, budget }: Http,
-  url: string,
-  body?: unknown,
-): Effect.Effect<Answer, string> =>
-  Effect.gen(function* () {
-    if (!isHttps(url)) return yield* Effect.fail("it is not an https URL");
-    yield* spend(budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
-    const request =
-      body === undefined
-        ? HttpClientRequest.get(url)
-        : HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post(url), body);
-    const response = yield* Effect.mapError(client.execute(request), () => "it cannot be reached");
-    const text = yield* response.stream.pipe(
-      Stream.mapError(() => "its answer cannot be read"),
-      Stream.tap((chunk) =>
-        spend(budget.bytes, chunk.length, "the lookup has read its 10 MiB of answers"),
-      ),
-      Stream.decodeText(),
-      Stream.mkString,
-    );
-    const type = response.headers["content-type"] ?? "";
-    return { status: response.status, json: type.startsWith("application/json"), body: text };
-  }).pipe(
+export const send: (http: Http, url: string, body?: unknown) => Effect.Effect<Answer, string> =
+  Effect.fnUntraced(
+    function* ({ client, budget }, url, body) {
+      if (!isHttps(url)) return yield* Effect.fail("it is not an https URL");
+      yield* spend(budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
+      const request =
+        body === undefined
+          ? HttpClientRequest.get(url)
+          : HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post(url), body);
+      const response = yield* Effect.mapError(
+        client.execute(request),
+        () => "it cannot be reached",
+      );
+      const text = yield* response.stream.pipe(
+        Stream.mapError(() => "its answer cannot be read"),
+        Stream.tap((chunk) =>
+          spend(budget.bytes, chunk.length, "the lookup has read its 10 MiB of answers"),
+        ),
+        Stream.decodeText(),
+        Stream.mkString,
+      );
+      const type = response.headers["content-type"] ?? "";
+      return { status: response.status, json: type.startsWith("application/json"), body: text };
+    },
     Effect.timeoutOrElse({
       duration: TIMEOUT,
       orElse: () => Effect.fail(`it did not answer within ${TIMEOUT}`),

@@ -77,23 +77,22 @@ export const plan: <
   >,
   TxUnsupported | SignerError | Transport.Error,
   Sender | Transport.Transport
-> = (input: Input, { batch = "auto", from: asked }: PlanOptions = {}) =>
-  Effect.gen(function* () {
-    const calls = isCalls(input) ? input : [input];
-    const { from, chainId } = yield* origin(asked);
-    const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({
-      _tag: "Calls",
-      calls,
-      atomic,
-      from,
-      chainId,
-    });
-    const each = calls.map((call) => step([call], true));
-    // One call is one signature, and so is each call when none may go together: nothing to ask.
-    if (calls.length < 2 || batch === "never") return each;
-    const signer = yield* Sender;
-    const can = yield* signer.capabilities(from, chainId);
-    if (can.atomic !== "unsupported") return [step(calls, true)];
-    if (batch === "atomic") return yield* notAsOne();
-    return can.unattended ? [step(calls, false)] : each;
-  }) as never;
+> = Effect.fnUntraced(function* (input: Input, { batch = "auto", from: asked }: PlanOptions = {}) {
+  const calls = isCalls(input) ? input : [input];
+  const { from, chainId } = yield* origin(asked);
+  const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({
+    _tag: "Calls",
+    calls,
+    atomic,
+    from,
+    chainId,
+  });
+  const each = calls.map((call) => step([call], true));
+  // One call is one signature, and so is each call when none may go together: nothing to ask.
+  if (calls.length < 2 || batch === "never") return each;
+  const signer = yield* Sender;
+  const can = yield* signer.capabilities(from, chainId);
+  if (can.atomic !== "unsupported") return [step(calls, true)];
+  if (batch === "atomic") return yield* notAsOne();
+  return can.unattended ? [step(calls, false)] : each;
+}) as never;

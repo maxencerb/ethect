@@ -54,24 +54,23 @@ export const make = (wallet: Link, onWrongChain: OnWrongChain): Effect.Effect<Ch
         ),
       );
 
-    const reach = (chainId: number) =>
-      Effect.gen(function* () {
-        const before = yield* current;
-        if (before === chainId) return;
-        if (onWrongChain === "fail") {
-          return yield* mismatch(
-            `The wallet is on chain ${before}, and what it is asked to sign is for chain ${chainId}`,
-          );
-        }
-        yield* switchTo(chainId);
-        // a wallet can answer before it has switched, or without switching
-        const after = yield* current;
-        if (after !== chainId) {
-          return yield* mismatch(
-            `The wallet said it switched to chain ${chainId}, and it is on chain ${after}`,
-          );
-        }
-      });
+    const reach = Effect.fnUntraced(function* (chainId: number) {
+      const before = yield* current;
+      if (before === chainId) return;
+      if (onWrongChain === "fail") {
+        return yield* mismatch(
+          `The wallet is on chain ${before}, and what it is asked to sign is for chain ${chainId}`,
+        );
+      }
+      yield* switchTo(chainId);
+      // a wallet can answer before it has switched, or without switching
+      const after = yield* current;
+      if (after !== chainId) {
+        return yield* mismatch(
+          `The wallet said it switched to chain ${chainId}, and it is on chain ${after}`,
+        );
+      }
+    });
 
     const one = yield* Semaphore.make(1);
     return {

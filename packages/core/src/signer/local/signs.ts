@@ -83,17 +83,15 @@ export const signer = (signatures: Messages): Signer["Service"] => {
   const held = holds(address);
   return {
     accounts: Effect.succeed([address]),
-    signMessage: (asked, message) =>
-      Effect.gen(function* () {
-        yield* held(asked);
-        const digest = yield* hashed(Message.digest({ raw: message }));
-        return toHex(yield* signatures.message(message, digest));
-      }),
-    signTypedData: (asked, data) =>
-      Effect.gen(function* () {
-        yield* held(asked);
-        const digest = yield* hashed(TypedData.digest(data));
-        return toHex(yield* signatures.typedData(data, digest));
-      }),
+    signMessage: Effect.fnUntraced(function* (asked, message) {
+      yield* held(asked);
+      const digest = yield* hashed(Message.digest({ raw: message }));
+      return toHex(yield* signatures.message(message, digest));
+    }),
+    signTypedData: Effect.fnUntraced(function* (asked, data) {
+      yield* held(asked);
+      const digest = yield* hashed(TypedData.digest(data));
+      return toHex(yield* signatures.typedData(data, digest));
+    }),
   };
 };

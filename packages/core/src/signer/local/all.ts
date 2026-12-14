@@ -18,24 +18,23 @@ const together = <S extends Holds>(services: ReadonlyArray<S>) => {
    * that cannot say what it holds is passed over, and is why nobody was found
    * when no other holds the account.
    */
-  const holder = (account: Address.Address) =>
-    Effect.gen(function* () {
-      let silent: SignerError | undefined;
-      for (const service of services) {
-        const accounts = yield* Effect.catch(service.accounts, (error) => {
-          silent ??= error;
-          return Effect.succeed<ReadonlyArray<Address.Address>>([]);
-        });
-        if (accounts.includes(account)) return service;
-      }
-      return yield* (
-        silent ??
-        new SignerError({
-          reason: "Unauthorized",
-          message: `None of the signers holds the account ${account}`,
-        })
-      );
-    });
+  const holder = Effect.fnUntraced(function* (account: Address.Address) {
+    let silent: SignerError | undefined;
+    for (const service of services) {
+      const accounts = yield* Effect.catch(service.accounts, (error) => {
+        silent ??= error;
+        return Effect.succeed<ReadonlyArray<Address.Address>>([]);
+      });
+      if (accounts.includes(account)) return service;
+    }
+    return yield* (
+      silent ??
+      new SignerError({
+        reason: "Unauthorized",
+        message: `None of the signers holds the account ${account}`,
+      })
+    );
+  });
 
   return {
     accounts: Effect.map(

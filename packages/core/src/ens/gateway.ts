@@ -52,36 +52,35 @@ const dataOf = (json: boolean, body: string): Hex.Hex | undefined => {
  * One gateway. A template with `{data}` is a GET, with `{sender}` and `{data}`
  * replaced. Any other is a POST of `{ data, sender }`.
  */
-const askOne = (
+const askOne = Effect.fnUntraced(function* (
   http: Http,
   url: string,
   { sender, data }: Query,
-): Effect.Effect<Hex.Hex, Unanswered> =>
-  Effect.gen(function* () {
-    const target = url.replace("{sender}", sender).replace("{data}", data);
-    const body = url.includes("{data}") ? undefined : { data, sender };
-    const answer = yield* Effect.mapError(send(http, target, body), (reason) => ({
-      message: `${named(url)} gave no answer: ${reason}`,
-    }));
-    if (answer.status < 200 || answer.status >= 300) {
-      return yield* Effect.fail({
-        status: answer.status,
-        message: `${named(url)} answered with HTTP status ${answer.status}${said(answer.body)}`,
-      });
-    }
-    const answered = dataOf(answer.json, answer.body);
-    return answered === undefined
-      ? yield* Effect.fail({ message: `${named(url)} answered what is not hex` })
-      : answered;
-  });
+): Effect.fn.Return<Hex.Hex, Unanswered> {
+  const target = url.replace("{sender}", sender).replace("{data}", data);
+  const body = url.includes("{data}") ? undefined : { data, sender };
+  const answer = yield* Effect.mapError(send(http, target, body), (reason) => ({
+    message: `${named(url)} gave no answer: ${reason}`,
+  }));
+  if (answer.status < 200 || answer.status >= 300) {
+    return yield* Effect.fail({
+      status: answer.status,
+      message: `${named(url)} answered with HTTP status ${answer.status}${said(answer.body)}`,
+    });
+  }
+  const answered = dataOf(answer.json, answer.body);
+  return answered === undefined
+    ? yield* Effect.fail({ message: `${named(url)} answered what is not hex` })
+    : answered;
+});
 
 /**
  * Asks the gateways of a query, in the order the contract gave them. A 4xx
  * answer stops there. A 5xx, an answer that is not hex, a timeout or an answer
  * too large goes on to the next.
  */
-export const ask = (http: Http, query: Query): Effect.Effect<Hex.Hex, Unanswered> =>
-  Effect.gen(function* () {
+export const ask: (http: Http, query: Query) => Effect.Effect<Hex.Hex, Unanswered> =
+  Effect.fnUntraced(function* (http, query) {
     let last: Unanswered = { message: "The offchain lookup names no gateway" };
     for (const url of query.urls) {
       const outcome = yield* Effect.result(askOne(http, url, query));

@@ -45,7 +45,7 @@ import type { WaitOptions } from "../Tx.ts";
 import * as Receipts from "./receipts.ts";
 import { knownOf, type Sent, sentBy, takerOf } from "./replaced.ts";
 import { once, shared } from "./shared.ts";
-import { first, ticks } from "./ticks.ts";
+import { first, type Tick, ticks } from "./ticks.ts";
 
 /** A transaction that is followed, as it stood at the last head looked at. */
 export interface Followed {
@@ -165,26 +165,24 @@ const dropped = (transaction: Hash.Hash, { mined }: Look, replacedBy?: Hash.Hash
   );
 
 /** One look at a transaction: where it stands at this head. */
-const advance = (
+const advance = Effect.fnUntraced(function* (
   tx: Followed,
   look: Look,
   deep: Depth,
-): Effect.Effect<Followed, TxDropped | Error, Transport> =>
-  Effect.gen(function* () {
-    // A chain that moved takes back what was read from it, a settled receipt included.
-    if (tx.settled && !look.moved) return tx;
-    // What was read a moment ago, before the heads, stands at the first of them.
-    const fresh = tx.fresh && !look.moved;
-    const held = look.moved ? undefined : tx.receipt;
-    const receipt =
-      held ?? (fresh ? undefined : yield* Receipts.at(tx.hash, look.head, tx.absentAt));
-    if (receipt === undefined) return yield* missing({ ...tx, fresh }, look, deep);
-    const mined = { ...tx, receipt, settled: false, absentAt: undefined, strikes: 0, fresh: false };
-    if (!(yield* deep(receipt, look.head))) return mined;
-    // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken it.
-    const still = held === undefined || fresh ? receipt : yield* Receipts.of(tx.hash);
-    return { ...mined, receipt: still, settled: still?.blockHash === receipt.blockHash };
-  });
+): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
+  // A chain that moved takes back what was read from it, a settled receipt included.
+  if (tx.settled && !look.moved) return tx;
+  // What was read a moment ago, before the heads, stands at the first of them.
+  const fresh = tx.fresh && !look.moved;
+  const held = look.moved ? undefined : tx.receipt;
+  const receipt = held ?? (fresh ? undefined : yield* Receipts.at(tx.hash, look.head, tx.absentAt));
+  if (receipt === undefined) return yield* missing({ ...tx, fresh }, look, deep);
+  const mined = { ...tx, receipt, settled: false, absentAt: undefined, strikes: 0, fresh: false };
+  if (!(yield* deep(receipt, look.head))) return mined;
+  // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken it.
+  const still = held === undefined || fresh ? receipt : yield* Receipts.of(tx.hash);
+  return { ...mined, receipt: still, settled: still?.blockHash === receipt.blockHash };
+});
 
 /**
  * A transaction that is in no block at this head: on its way, replaced, or gone.
@@ -193,47 +191,72 @@ const advance = (
  * head. A block may have come in between: when the node says the transaction is in one, or
  * that its nonce is taken, its receipt is asked for at once.
  */
-const missing = (
+const missing = Effect.fnUntraced(function* (
   tx: Followed,
   look: Look,
   deep: Depth,
-): Effect.Effect<Followed, TxDropped | Error, Transport> =>
-  Effect.gen(function* () {
-    const { head } = look;
-    const absent = { ...tx, receipt: undefined, settled: false, absentAt: head.hash, fresh: false };
-    const again = (sent: Sent) => advance({ ...tx, sent, fresh: false }, look, deep);
-    const known = tx.sent === undefined ? yield* knownOf(tx.hash) : undefined;
-    const sent = tx.sent ?? known?.sent;
-    if (sent === undefined) {
-      // The node has neither the transaction nor its receipt. It may not have heard of it yet.
-      const strikes = tx.strikes + 1;
-      const given = strikes < UNHEARD || look.waited < UNHEARD_FOR;
-      // its receipt was not asked for at this head: nothing says this block does not hold it
-      const absentAt = tx.fresh ? undefined : head.hash;
-      return given ? { ...absent, absentAt, strikes } : yield* dropped(tx.hash, look);
-    }
-    if (tx.fresh && known?.mined) return yield* again(sent);
-    const count = yield* once(
-      head,
-      `count:${sent.from}`,
-      ask(getTransactionCount(sent.from, "latest")),
-    );
-    if (count <= sent.nonce) return { ...absent, sent, strikes: 0, since: head.number };
-    if (tx.fresh) return yield* again(sent);
-    // Its nonce is taken and it has no receipt. At one head, that may be a node that has the
-    // block and not the receipt yet. At two, another transaction took the nonce.
-    const since = tx.since ?? head.number;
-    const strikes = tx.sent === undefined ? 1 : tx.strikes + 1;
-    if (strikes < TAKEN) return { ...absent, sent, strikes, since };
-    const taker = yield* takerOf(sent, since, head);
-    if (taker === undefined) return yield* dropped(tx.hash, look);
-    // Itself: it is in a block after all, and its receipt is asked for again by its hash.
-    if (taker.hash === tx.hash) return { ...absent, sent, absentAt: undefined, strikes: 0, since };
-    const other = sentBy(taker);
-    if (other.carries !== sent.carries) return yield* dropped(tx.hash, look, taker.hash);
-    // The same call with other fees: the wallet sped it up, and it is in a block already.
-    return yield* advance(followed(taker.hash, other), look, deep);
+): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
+  const { head } = look;
+  const absent = { ...tx, receipt: undefined, settled: false, absentAt: head.hash, fresh: false };
+  const again = (sent: Sent) => advance({ ...tx, sent, fresh: false }, look, deep);
+  const known = tx.sent === undefined ? yield* knownOf(tx.hash) : undefined;
+  const sent = tx.sent ?? known?.sent;
+  if (sent === undefined) {
+    // The node has neither the transaction nor its receipt. It may not have heard of it yet.
+    const strikes = tx.strikes + 1;
+    const given = strikes < UNHEARD || look.waited < UNHEARD_FOR;
+    // its receipt was not asked for at this head: nothing says this block does not hold it
+    const absentAt = tx.fresh ? undefined : head.hash;
+    return given ? { ...absent, absentAt, strikes } : yield* dropped(tx.hash, look);
+  }
+  if (tx.fresh && known?.mined) return yield* again(sent);
+  const count = yield* once(
+    head,
+    `count:${sent.from}`,
+    ask(getTransactionCount(sent.from, "latest")),
+  );
+  if (count <= sent.nonce) return { ...absent, sent, strikes: 0, since: head.number };
+  if (tx.fresh) return yield* again(sent);
+  // Its nonce is taken and it has no receipt. At one head, that may be a node that has the
+  // block and not the receipt yet. At two, another transaction took the nonce.
+  const since = tx.since ?? head.number;
+  const strikes = tx.sent === undefined ? 1 : tx.strikes + 1;
+  if (strikes < TAKEN) return { ...absent, sent, strikes, since };
+  const taker = yield* takerOf(sent, since, head);
+  if (taker === undefined) return yield* dropped(tx.hash, look);
+  // Itself: it is in a block after all, and its receipt is asked for again by its hash.
+  if (taker.hash === tx.hash) return { ...absent, sent, absentAt: undefined, strikes: 0, since };
+  const other = sentBy(taker);
+  if (other.carries !== sent.carries) return yield* dropped(tx.hash, look, taker.hash);
+  // The same call with other fees: the wallet sped it up, and it is in a block already.
+  return yield* advance(followed(taker.hash, other), look, deep);
+});
+
+/** The transactions as they stood at the last head looked at, and the breaks counted by then. */
+interface Watched {
+  readonly txs: ReadonlyArray<Followed>;
+  readonly breaks: number;
+}
+
+/**
+ * One head of a wait that began at `began`: a look at each transaction, and all of them once
+ * every one is settled.
+ */
+const atHead = Effect.fnUntraced(function* (
+  began: number,
+  deep: Depth,
+  { txs, breaks }: Watched,
+  { head, breaks: now }: Tick,
+) {
+  const mined = txs.flatMap((tx) => tx.receipt ?? []);
+  const waited = (yield* Clock.currentTimeMillis) - began;
+  const look = { head, moved: now !== breaks, mined, waited };
+  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
+    concurrency: "unbounded",
   });
+  const done = next.every((tx) => tx.settled) ? [next] : [];
+  return [{ txs: next, breaks: now }, done] as const;
+});
 
 /** What is left after the first answers: watched, with one look per head, until all is settled. */
 const watched = (
@@ -244,18 +267,8 @@ const watched = (
   const settled = Effect.flatMap(Clock.currentTimeMillis, (began) =>
     ticks.pipe(
       Stream.mapAccumEffect(
-        () => ({ txs: transactions, breaks: 0 }),
-        ({ txs, breaks }, { head, breaks: now }) =>
-          Effect.gen(function* () {
-            const mined = txs.flatMap((tx) => tx.receipt ?? []);
-            const waited = (yield* Clock.currentTimeMillis) - began;
-            const look = { head, moved: now !== breaks, mined, waited };
-            const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
-              concurrency: "unbounded",
-            });
-            const done = next.every((tx) => tx.settled) ? [next] : [];
-            return [{ txs: next, breaks: now }, done] as const;
-          }),
+        (): Watched => ({ txs: transactions, breaks: 0 }),
+        (seen, tick) => atHead(began, deep, seen, tick),
       ),
       first,
     ),
@@ -281,12 +294,12 @@ const watched = (
  * The receipts are asked for first, together. When all are there and deep enough, that is the
  * whole wait: no block is watched, so a transaction mined long ago costs its one request.
  */
-export const follow = (
+export const follow: (
   transactions: ReadonlyArray<Followed>,
   confirmations: Confirmations,
-): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> => {
-  if (transactions.length === 0) return Effect.succeed([]);
-  return Effect.gen(function* () {
+) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> =
+  Effect.fnUntraced(function* (transactions, confirmations) {
+    if (transactions.length === 0) return [];
     const asked = yield* Effect.forEach(
       transactions,
       (tx) =>
@@ -305,4 +318,3 @@ export const follow = (
       confirmations,
     );
   });
-};

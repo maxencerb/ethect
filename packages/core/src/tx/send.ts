@@ -68,6 +68,62 @@ const placed =
   };
 
 /**
+ * One signature, and its receipts, added to those of the send. `first` is the place of its
+ * first call among those sent.
+ */
+const sign = Effect.fnUntraced(
+  function* (
+    options: SendOptions,
+    receipts: Array<Receipt.Receipt>,
+    step: Step<unknown, unknown>,
+    first: number,
+  ) {
+    const { confirmations, transaction } = options;
+    const fields = fieldsOf(transaction, first, step);
+    const pending = yield* submit(step, { ...options, ...(fields && { transaction: fields }) });
+    const errors = Err.of(step.calls);
+    const depth = confirmations === undefined ? {} : { confirmations };
+    // on the transport it was just submitted on: the chain is not compared again
+    receipts.push(...(yield* settled(pending, { ...depth, errors })));
+  },
+  // the receipts of the signatures before it, as they are when this one is asked for
+  (signed, _options, receipts, _step, first) =>
+    Effect.mapError(signed, placed(first, [...receipts])),
+);
+
+/** The one rule: calls the signer refuses to take together are planned again, one each. */
+const signOrSplit = (
+  options: SendOptions,
+  receipts: Array<Receipt.Receipt>,
+  step: Step<unknown, unknown>,
+  first: number,
+): Effect.Effect<void, unknown, Needs> =>
+  (options.batch ?? "auto") !== "auto" || step.calls.length < 2
+    ? sign(options, receipts, step, first)
+    : Effect.catchIf(
+        sign(options, receipts, step, first),
+        (error) => error instanceof TxUnsupported,
+        () =>
+          Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
+            run(options, receipts, each, first),
+          ),
+      );
+
+/** Each step in turn: one is signed once the one before it is in a block. */
+const run = Effect.fnUntraced(function* (
+  options: SendOptions,
+  receipts: Array<Receipt.Receipt>,
+  steps: ReadonlyArray<Step<unknown, unknown>>,
+  first: number,
+) {
+  let at = first;
+  for (const step of steps) {
+    yield* signOrSplit(options, receipts, step, at);
+    at += step.calls.length;
+  }
+});
+
+/**
  * All of it: `plan`, then `submit` and `wait` for each signature. A call is `{ to, data, value }`:
  * `{ to: USDC, data: Erc20.transfer(to, amount) }`, raw bytes, or ether alone. `value` goes only
  * with a payable function, raw bytes or no data.
@@ -98,48 +154,11 @@ export const send: {
     Sender | Transport.Transport
   >;
   // what it fails with is said by the signatures: what a type of your own fails with is unknown here
-} = (input: Input, options: SendOptions = {}): Effect.Effect<any, unknown, Needs> =>
-  Effect.gen(function* () {
-    const { batch = "auto", confirmations, transaction } = options;
-    const receipts: Array<Receipt.Receipt> = [];
-
-    /** One signature, and its receipts. `first` is the place of its first call among those sent. */
-    const sign = (step: Step<unknown, unknown>, first: number) =>
-      Effect.gen(function* () {
-        const fields = fieldsOf(transaction, first, step);
-        const pending = yield* submit(step, { ...options, ...(fields && { transaction: fields }) });
-        const errors = Err.of(step.calls);
-        const depth = confirmations === undefined ? {} : { confirmations };
-        // on the transport it was just submitted on: the chain is not compared again
-        receipts.push(...(yield* settled(pending, { ...depth, errors })));
-      }).pipe(Effect.mapError(placed(first, [...receipts])));
-
-    /** The one rule: calls the signer refuses to take together are planned again, one each. */
-    const signOrSplit = (
-      step: Step<unknown, unknown>,
-      first: number,
-    ): Effect.Effect<void, unknown, Needs> =>
-      batch !== "auto" || step.calls.length < 2
-        ? sign(step, first)
-        : Effect.catchIf(
-            sign(step, first),
-            (error) => error instanceof TxUnsupported,
-            () =>
-              Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
-                run(each, first),
-              ),
-          );
-
-    /** Each step in turn: one is signed once the one before it is in a block. */
-    const run = (steps: ReadonlyArray<Step<unknown, unknown>>, first: number) =>
-      Effect.gen(function* () {
-        let at = first;
-        for (const step of steps) {
-          yield* signOrSplit(step, at);
-          at += step.calls.length;
-        }
-      });
-
-    yield* run(yield* plan(input, options), 0);
-    return isCalls(input) ? receipts : receipts[0];
-  });
+} = Effect.fnUntraced(function* (
+  input: Input,
+  options: SendOptions = {},
+): Effect.fn.Return<any, unknown, Needs> {
+  const receipts: Array<Receipt.Receipt> = [];
+  yield* run(options, receipts, yield* plan(input, options), 0);
+  return isCalls(input) ? receipts : receipts[0];
+});

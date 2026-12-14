@@ -52,37 +52,35 @@ export const messages = (
 });
 
 /** What a wallet signs without sending, for its `Sender`: a transaction. */
-export const transaction =
-  (wallet: Link, chain: Chain): Sender["Service"]["signTransaction"] =>
-  (account, call, fields) =>
-    Effect.gen(function* () {
-      // the chain of the caller's transport is the chain the transaction is for
-      const chainId = yield* chainOfTransport;
-      const raw = yield* chain.on(
-        chainId,
-        wallet(
-          Wallet.signTransaction({ ...Request.transaction(account, call, fields), chainId }),
-        ).pipe(
-          Effect.mapError((error) =>
-            unserved(error)
-              ? new TxUnsupported({
-                  reason: "signing",
-                  message: `The wallet signs no transaction without sending it: ${error.message}`,
-                })
-              : refusal("sign the transaction")(error),
-          ),
+export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["signTransaction"] =>
+  Effect.fnUntraced(function* (account, call, fields) {
+    // the chain of the caller's transport is the chain the transaction is for
+    const chainId = yield* chainOfTransport;
+    const raw = yield* chain.on(
+      chainId,
+      wallet(
+        Wallet.signTransaction({ ...Request.transaction(account, call, fields), chainId }),
+      ).pipe(
+        Effect.mapError((error) =>
+          unserved(error)
+            ? new TxUnsupported({
+                reason: "signing",
+                message: `The wallet signs no transaction without sending it: ${error.message}`,
+              })
+            : refusal("sign the transaction")(error),
         ),
-      );
-      const bytes = Result.getOrUndefined(Hex.toBytesResult(raw));
-      const signed = bytes === undefined ? undefined : Signed.read(bytes);
-      if (bytes === undefined || signed === undefined) {
-        return yield* unknown("The wallet answered eth_signTransaction with no transaction");
-      }
-      if (signed.chainId !== undefined && signed.chainId !== chainId) {
-        return yield* new SignerError({
-          reason: "ChainMismatch",
-          message: `The wallet signed a transaction for chain ${signed.chainId}, and it was asked one for chain ${chainId}`,
-        });
-      }
-      return { raw, hash: Hash.keccak256(bytes), nonce: signed.nonce, from: account, chainId };
-    });
+      ),
+    );
+    const bytes = Result.getOrUndefined(Hex.toBytesResult(raw));
+    const signed = bytes === undefined ? undefined : Signed.read(bytes);
+    if (bytes === undefined || signed === undefined) {
+      return yield* unknown("The wallet answered eth_signTransaction with no transaction");
+    }
+    if (signed.chainId !== undefined && signed.chainId !== chainId) {
+      return yield* new SignerError({
+        reason: "ChainMismatch",
+        message: `The wallet signed a transaction for chain ${signed.chainId}, and it was asked one for chain ${chainId}`,
+      });
+    }
+    return { raw, hash: Hash.keccak256(bytes), nonce: signed.nonce, from: account, chainId };
+  });

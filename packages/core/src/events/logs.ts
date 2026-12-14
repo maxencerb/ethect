@@ -14,13 +14,9 @@ export const logs: <const E extends Ev.Events>(
   ReadonlyArray<Ev.Of<E>>,
   Transport.Error | AbiError | Ev.FilterError<E>,
   Transport.Transport
-> = (events, filter = {}) =>
-  Effect.gen(function* () {
-    const criteria = yield* criteriaFor(events, filter);
-    if (criteria === undefined) return [];
-    const [fromBlock, toBlock] = yield* Effect.all([
-      bound(filter.fromBlock),
-      bound(filter.toBlock),
-    ]);
-    return Ev.decode(events, yield* between(criteria, fromBlock, toBlock));
-  });
+> = Effect.fnUntraced(function* <const E extends Ev.Events>(events: E, filter: Ev.Filter<E> = {}) {
+  const criteria = yield* criteriaFor(events, filter);
+  if (criteria === undefined) return [];
+  const [fromBlock, toBlock] = yield* Effect.all([bound(filter.fromBlock), bound(filter.toBlock)]);
+  return Ev.decode(events, yield* between(criteria, fromBlock, toBlock));
+});

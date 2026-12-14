@@ -97,41 +97,42 @@ export const make = (wallet: Link, chain: Chain): Submit => {
   };
 
   /** The calls as one batch: a handle. Nothing is asked of a wallet that could not take them. */
-  const batch = (request: Submission): Effect.Effect<Tx.Handle, Failure> =>
-    Effect.gen(function* () {
-      const { calls, capabilities, chainId, from } = request;
-      if (calls.length > 1 && !request.atomic) {
-        return yield* unsupported(
-          "atomic",
-          "A wallet takes several calls only as one: submit each call on its own instead",
-        );
-      }
-      const stray = fieldsOf(request).flatMap((fields) => Object.keys(set(fields)))[0];
-      if (stray !== undefined) {
-        return yield* unsupported(
-          "atomic",
-          `A batch (EIP-5792) has no place for transaction fields, and ${stray} is set: the wallet decides them`,
-        );
-      }
-      const id = request.id ?? (yield* randomId);
-      const sent = wallet(
-        Wallet.sendCalls({
-          version: "2.0.0",
-          id,
-          from,
-          chainId,
-          atomicRequired: true,
-          calls: calls.map(Request.call),
-          ...(capabilities === undefined ? {} : { capabilities }),
-        }),
-      ).pipe(
-        Effect.map((answer) => answer.id),
-        // the wallet has this batch already: asked again, it is the same one
-        Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
-        Effect.mapError(refused),
+  const batch = Effect.fnUntraced(function* (
+    request: Submission,
+  ): Effect.fn.Return<Tx.Handle, Failure> {
+    const { calls, capabilities, chainId, from } = request;
+    if (calls.length > 1 && !request.atomic) {
+      return yield* unsupported(
+        "atomic",
+        "A wallet takes several calls only as one: submit each call on its own instead",
       );
-      return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
-    });
+    }
+    const stray = fieldsOf(request).flatMap((fields) => Object.keys(set(fields)))[0];
+    if (stray !== undefined) {
+      return yield* unsupported(
+        "atomic",
+        `A batch (EIP-5792) has no place for transaction fields, and ${stray} is set: the wallet decides them`,
+      );
+    }
+    const id = request.id ?? (yield* randomId);
+    const sent = wallet(
+      Wallet.sendCalls({
+        version: "2.0.0",
+        id,
+        from,
+        chainId,
+        atomicRequired: true,
+        calls: calls.map(Request.call),
+        ...(capabilities === undefined ? {} : { capabilities }),
+      }),
+    ).pipe(
+      Effect.map((answer) => answer.id),
+      // the wallet has this batch already: asked again, it is the same one
+      Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
+      Effect.mapError(refused),
+    );
+    return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
+  });
 
   return (request) => (isPlain(request) ? one(request) : batch(request));
 };

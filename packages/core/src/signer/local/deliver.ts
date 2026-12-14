@@ -47,11 +47,11 @@ const known = (hash: Hash.Hash) =>
  *   the refusal stands only when it does not know it.
  * - Any other answer is the node's refusal.
  */
-export const deliver = (signed: {
+export const deliver: (signed: {
   readonly raw: Hex.Hex;
   readonly hash: Hash.Hash;
-}): Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> =>
-  Effect.gen(function* () {
+}) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
+  function* (signed) {
     const { send } = yield* Broadcast;
     return yield* ask(send(signed.raw)).pipe(
       Effect.retry({ while: unanswered, schedule: again }),
@@ -64,4 +64,5 @@ export const deliver = (signed: {
         );
       }),
     );
-  });
+  },
+);

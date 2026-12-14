@@ -31,18 +31,16 @@ export const signTypedData = (
   );
 
 /** Signs a call as a transaction, and sends nothing. Most browser wallets cannot. */
-export const signTransaction = (
+export const signTransaction: (
   call: Call.Call<any, any>,
-  options: { readonly from?: Address.Address; readonly transaction?: Tx.Fields } = {},
-): Effect.Effect<
+  options?: { readonly from?: Address.Address; readonly transaction?: Tx.Fields },
+) => Effect.Effect<
   Signed,
   SignerRejected | TxUnsupported | AbiError | SignerError | Transport.Error,
   Sender | Transport.Transport
-> =>
-  Sender.use((signer) =>
-    Effect.gen(function* () {
-      const from = yield* sender(signer, options.from);
-      const encoded = yield* Call.encode(call);
-      return yield* signer.signTransaction(from, encoded, options.transaction ?? {});
-    }),
-  );
+> = Effect.fnUntraced(function* (call, options = {}) {
+  const signer = yield* Sender;
+  const from = yield* sender(signer, options.from);
+  const encoded = yield* Call.encode(call);
+  return yield* signer.signTransaction(from, encoded, options.transaction ?? {});
+});

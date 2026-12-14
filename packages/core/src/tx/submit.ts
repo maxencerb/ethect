@@ -36,13 +36,12 @@ const notAsOne = () =>
   });
 
 /** The one step the calls make together. A signer that would take several signatures cannot. */
-const together = (input: Input, from: Address.Address | undefined) =>
-  Effect.gen(function* () {
-    const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
-    if (more.length > 0) return yield* notAsOne();
-    // no call: a step of nothing, which asks no signature
-    return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
-  });
+const together = Effect.fnUntraced(function* (input: Input, from: Address.Address | undefined) {
+  const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
+  if (more.length > 0) return yield* notAsOne();
+  // no call: a step of nothing, which asks no signature
+  return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
+});
 
 /** Whether a signer reports a capability, and not as one it lacks. */
 const has = (reported: unknown): boolean =>
@@ -56,18 +55,17 @@ const has = (reported: unknown): boolean =>
  * signer does not have is left out: a signer does what it is asked or refuses.
  * The signer is asked what it has only when something is optional.
  */
-const offered = (
+const offered = Effect.fnUntraced(function* (
   asked: WalletCapabilities.Request = {},
   capabilities: () => Effect.Effect<Capabilities, SignerError>,
-) =>
-  Effect.gen(function* () {
-    const entries = Object.entries(asked);
-    if (!entries.some(([, capability]) => capability.optional === true)) return asked;
-    const { all } = yield* capabilities();
-    return Object.fromEntries(
-      entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),
-    );
-  });
+) {
+  const entries = Object.entries(asked);
+  if (!entries.some(([, capability]) => capability.optional === true)) return asked;
+  const { all } = yield* capabilities();
+  return Object.fromEntries(
+    entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),
+  );
+});
 
 /** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
 export const submit: <
@@ -105,33 +103,35 @@ export const submit: <
   | SignerError
   | Transport.Error,
   Sender | Transport.Transport
-> = (input: Input | Step<unknown, unknown>, options: SubmitOptions = {}) =>
-  Effect.gen(function* () {
-    const step = isStep(input) ? input : yield* together(input, options.from);
-    const { calls, atomic, from, chainId } = step;
-    if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
-    const signer = yield* Sender;
-    const capabilities = yield* offered(options.capabilities, () =>
-      signer.capabilities(from, chainId),
+> = Effect.fnUntraced(function* (
+  input: Input | Step<unknown, unknown>,
+  options: SubmitOptions = {},
+) {
+  const step = isStep(input) ? input : yield* together(input, options.from);
+  const { calls, atomic, from, chainId } = step;
+  if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
+  const signer = yield* Sender;
+  const capabilities = yield* offered(options.capabilities, () =>
+    signer.capabilities(from, chainId),
+  );
+  const { id, transaction } = options;
+  return yield* signer
+    .submit({
+      calls: yield* Effect.forEach(calls, Call.encode),
+      atomic,
+      from,
+      chainId,
+      ...(id !== undefined && { id }),
+      ...(Object.keys(capabilities).length > 0 && { capabilities }),
+      ...(transaction !== undefined && { transaction }),
+    })
+    .pipe(
+      Effect.catchTag("EstimateReverted", ({ call, data }) => {
+        // Read with the errors of the call that failed, then with those of the others: a
+        // call may revert with an error of a contract it calls, which another call declares.
+        const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
+        const reason = Err.decode(errors, data ?? "0x");
+        return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
+      }),
     );
-    const { id, transaction } = options;
-    return yield* signer
-      .submit({
-        calls: yield* Effect.forEach(calls, Call.encode),
-        atomic,
-        from,
-        chainId,
-        ...(id !== undefined && { id }),
-        ...(Object.keys(capabilities).length > 0 && { capabilities }),
-        ...(transaction !== undefined && { transaction }),
-      })
-      .pipe(
-        Effect.catchTag("EstimateReverted", ({ call, data }) => {
-          // Read with the errors of the call that failed, then with those of the others: a
-          // call may revert with an error of a contract it calls, which another call declares.
-          const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
-          const reason = Err.decode(errors, data ?? "0x");
-          return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
-        }),
-      );
-  }) as never;
+}) as never;
