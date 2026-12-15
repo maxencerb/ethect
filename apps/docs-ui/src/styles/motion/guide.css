@@ -1,0 +1,268 @@
+/*
+ * The guide scene (`components/motion/GuideScene.ts`): transactions and events, from the
+ * wallet to the block and back.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.guide) {
+  :scope {
+    --violet: #beaaff;
+    --rim: max(2px, 0.15em);
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    color: var(--edge);
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  :scope[hidden],
+  :scope [hidden],
+  :scope [data-hidden] {
+    display: none;
+  }
+  :scope svg {
+    display: block;
+    shape-rendering: crispEdges;
+  }
+  .hero,
+  .sparks,
+  .key,
+  .block,
+  .ticket,
+  .amount,
+  .socket,
+  .target {
+    position: absolute;
+    transform: translate(-50%, -50%);
+  }
+  .hero {
+    width: 8.5%;
+    top: 31%;
+    left: 50%;
+  }
+  :scope[data-guide="events"] .hero {
+    left: 14%;
+    top: 78%;
+    width: 11%;
+  }
+  .sparks {
+    width: 24%;
+  }
+  .key {
+    width: 6%;
+    z-index: 1;
+  }
+  .ticket,
+  .amount,
+  .socket,
+  .rack,
+  .paper,
+  .block span:not(:empty) {
+    border: var(--rim) solid var(--edge);
+    border-radius: 0.38em;
+    background: var(--white);
+    box-shadow: 0 0.19em var(--edge);
+  }
+  .amount,
+  .ticket,
+  .socket,
+  .rack-head {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.32em;
+  }
+  .rack {
+    position: absolute;
+    inset: 23% 2% 9% 69%;
+    background: #8572cf;
+    box-shadow:
+      inset 0 0.31em #dfd7ff,
+      0 0.24em var(--edge);
+  }
+  .rack-head {
+    position: absolute;
+    inset: 0 4% auto;
+    height: 25%;
+    color: var(--white);
+    background: var(--edge);
+    justify-content: space-around;
+  }
+  .rack-head i {
+    width: 0.44em;
+    height: 0.44em;
+    background: var(--mint);
+  }
+  .amount {
+    top: 31%;
+    left: 16.5%;
+    width: 29%;
+    height: 15%;
+  }
+  .amount svg {
+    height: 74%;
+    max-width: 22%;
+  }
+  .rail {
+    position: absolute;
+    left: 30%;
+    width: 39%;
+    top: var(--row);
+    border-top: var(--rim) dashed #9885db;
+  }
+  .lane .ticket,
+  .socket {
+    top: var(--row);
+    height: 18%;
+    width: 26%;
+  }
+  .call {
+    left: 16.5%;
+    background: var(--ink);
+  }
+  .socket {
+    left: 83.5%;
+    width: 24%;
+    background: var(--edge);
+    color: var(--white);
+    box-shadow: 0 0.15em #bbaeff;
+  }
+  .socket[data-tone] {
+    background: var(--tone);
+    color: var(--edge);
+  }
+  .parcel {
+    background: var(--ink);
+    font-size: 0.92em;
+  }
+  .parcel svg {
+    display: none;
+    height: 100%;
+  }
+  .parcel[data-sealed] {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  .parcel[data-sealed] span {
+    display: none;
+  }
+  .parcel[data-sealed] svg {
+    display: block;
+  }
+  .block {
+    top: 35%;
+    width: 13%;
+    --face: var(--violet);
+  }
+  .block svg {
+    width: 100%;
+  }
+  .block[data-log] svg {
+    visibility: hidden;
+  }
+  .block[data-log]::after {
+    content: "";
+    position: absolute;
+    inset: 18% 0;
+    border: var(--rim) solid var(--edge);
+    background: repeating-linear-gradient(
+        90deg,
+        var(--edge) 0 5%,
+        transparent 5% 10%,
+        var(--edge) 10% 18%,
+        transparent 18% 24%
+      )
+      center/82% 55% no-repeat var(--violet);
+  }
+  .block span {
+    position: absolute;
+    top: 95%;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.9em;
+    padding-inline: 0.4em;
+  }
+  :scope[data-guide="transactions"] .block {
+    width: 8%;
+  }
+  :scope[data-guide="transactions"] .block span {
+    padding-inline: 0.16em;
+    font-size: 0.79em;
+  }
+  .chain {
+    position: absolute;
+    top: 35%;
+    left: 14%;
+    width: 72%;
+    border-top: 0.24em dashed #9484ce;
+    transform-origin: left;
+  }
+  .chain::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: -0.24em;
+    width: var(--scan, 0);
+    height: 0.24em;
+    background: var(--gold);
+  }
+  .paper {
+    position: absolute;
+    inset: 22% 3% 38% 27%;
+    border-bottom-style: dashed;
+    transform-origin: left;
+  }
+  .note {
+    top: 78%;
+    left: 38%;
+    width: 22%;
+    height: 16%;
+    background: var(--gold);
+  }
+  .target {
+    width: 22%;
+    height: 24%;
+    top: 78%;
+    border: var(--rim) dashed #9381ce;
+    border-radius: 0.38em;
+  }
+  .record {
+    width: 22%;
+    height: 24%;
+    flex-direction: column;
+    gap: 0;
+    background: var(--ink);
+  }
+  .record small {
+    font-size: 0.88em;
+  }
+  .record small:empty {
+    display: none;
+  }
+  @container player (max-width: 24rem) {
+    :scope {
+      font-size: 0.6875rem;
+    }
+    .hero {
+      width: 10%;
+    }
+    :scope[data-guide="events"] .hero {
+      width: 14%;
+    }
+    .block {
+      width: 16%;
+    }
+    .amount {
+      gap: 0.15em;
+    }
+  }
+  @container player (max-width: 17rem) {
+    .amount svg {
+      display: none;
+    }
+    :scope {
+      font-size: 0.625rem;
+    }
+  }
+}

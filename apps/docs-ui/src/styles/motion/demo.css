@@ -1,0 +1,295 @@
+/*
+ * The demo scene (`components/motion/DemoScene.ts`): a program working on values, alone or with
+ * the peers it calls.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.demo) {
+  :scope {
+    --ink: #c4b1ff;
+    --result: var(--mint);
+    --from: 32%;
+    --to: 68%;
+    --width: 28%;
+    position: absolute;
+    inset: 0;
+    font: 400 clamp(0.625rem, 2.45cqw, 1.5rem)/1.25 var(--peak-mono);
+    white-space: nowrap;
+    text-align: center;
+  }
+  :scope [hidden],
+  :scope[data-local] .app {
+    display: none;
+  }
+  :scope[data-local] {
+    --from: 21%;
+    --to: 79%;
+    --width: 34%;
+  }
+  :scope[data-failed] {
+    --result: var(--rose);
+  }
+  .api,
+  .tile,
+  .packet,
+  .result,
+  .device,
+  .mascot,
+  .spark,
+  .tool {
+    position: absolute;
+    translate: -50% -50%;
+    top: 50%;
+    left: 50%;
+  }
+  .api,
+  .tile,
+  .packet,
+  .result,
+  .device span {
+    border: 2px solid var(--edge);
+    background: var(--white);
+    border-radius: 0.38em;
+    box-shadow: 0 0.14em var(--edge);
+    padding: 0.3em 0.42em;
+  }
+  .api {
+    top: 10%;
+    background: var(--edge);
+    color: var(--white);
+    padding-inline: 0.85em;
+  }
+  .api::before {
+    content: "› ";
+    color: var(--mint);
+    font-weight: bold;
+  }
+  .device {
+    width: 14%;
+    --case: var(--ink);
+    top: 46%;
+  }
+  .device .device-art {
+    width: 92%;
+    height: auto;
+    margin: auto;
+  }
+  .app {
+    left: 9.5%;
+  }
+  .peer {
+    left: 90.5%;
+    --case: var(--mint);
+  }
+  [data-peer="Wallet"],
+  [data-peer="Device"],
+  [data-peer="KMS"] {
+    --case: var(--gold);
+  }
+  [data-peer="Base"],
+  [data-peer="Backup"] {
+    --case: #93ceff;
+  }
+  .device span {
+    display: inline-block;
+    font-size: 0.85em;
+    padding-block: 0.16em;
+    margin-top: 0.32em;
+  }
+  .device[data-busy] span {
+    background: var(--case);
+  }
+  .device[data-busy] svg {
+    filter: drop-shadow(0 0 0.4em var(--case));
+  }
+  :scope[data-pair] .peer {
+    width: 9.75%;
+  }
+  :scope[data-pair] .peer span {
+    font-size: 0.76em;
+    margin-top: 0.17em;
+  }
+  .mascot {
+    top: 29%;
+    width: 10%;
+    transform-origin: center bottom;
+  }
+  .spark {
+    top: 29%;
+    opacity: 0;
+    width: 17%;
+  }
+  .line {
+    position: absolute;
+    top: 50%;
+    left: var(--from);
+    right: var(--from);
+    border-top: 2px dashed #9782cb;
+  }
+  .wire {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .dot {
+    position: absolute;
+    translate: -50% -50%;
+    width: 0.44em;
+    height: 0.44em;
+    background: var(--color);
+    box-shadow: 0 0 0.52em var(--color);
+  }
+  .packet {
+    background: var(--color);
+    min-width: 24%;
+  }
+  .packet::before {
+    content: "→ ";
+    font-weight: 700;
+  }
+  [data-inbound] .packet::before {
+    content: "← ";
+  }
+  .tile,
+  .result {
+    display: grid;
+    place-items: center;
+    left: var(--from);
+    min-width: 15%;
+    max-width: var(--width);
+    padding: 0.35em 0.34em;
+    background: var(--gold);
+  }
+  .tile[data-selected] {
+    background: var(--mint);
+  }
+  .tile[data-removed] {
+    background: var(--rose);
+  }
+  .result {
+    left: var(--to);
+    background: var(--result);
+  }
+  .tool {
+    width: 9.5%;
+    --case: var(--gold);
+  }
+  :scope[data-local] .tool {
+    width: 11.5%;
+    top: 53%;
+  }
+  .tool svg {
+    width: 100%;
+    display: block;
+  }
+  .tool :is(.key, .meter, .verdict, .disk),
+  :scope[data-failed] .pass,
+  :scope:not([data-failed]) .fail,
+  :scope:is([data-action="sign"], [data-action="wait"]) .tool > svg,
+  :scope:is([data-action="test"], [data-action="store"]) .chip {
+    display: none;
+  }
+  :scope[data-action="test"] .verdict,
+  :scope[data-action="store"] .disk,
+  :scope[data-action="sign"] .key,
+  :scope[data-action="wait"] .meter {
+    display: block;
+  }
+  .meter {
+    border-radius: 50%;
+    aspect-ratio: 1;
+    background: conic-gradient(var(--gold) var(--progress), var(--edge) 0);
+    border: 2px solid var(--edge);
+  }
+  .meter::before {
+    content: "";
+    position: absolute;
+    inset: 25%;
+    border-radius: 50%;
+    background: var(--edge);
+  }
+  :scope[data-row] .tile {
+    min-width: 9%;
+    padding: 0.42em 0.36em;
+    box-shadow:
+      0.24em -0.24em var(--ink),
+      0.28em -0.28em 0 1px var(--edge);
+    border-radius: 0.18em;
+  }
+  .tile[data-original] {
+    background: #e2dafa;
+  }
+  :scope[data-action="dedupe"] .tile[data-removed] {
+    text-decoration: line-through;
+  }
+  .tool .verdict {
+    opacity: var(--checked, 0);
+  }
+  .memory {
+    position: absolute;
+    inset: 76% 3% 4%;
+    display: flex;
+    align-items: center;
+    border-radius: 0.55em;
+    border: 2px solid var(--edge);
+    box-shadow: 0 0.18em #120e25;
+    background: #201939;
+    color: var(--white);
+  }
+  .memory div {
+    flex: 1;
+    min-width: 0;
+  }
+  .memory div + div {
+    border-left: 1px solid #554770;
+  }
+  .memory small {
+    display: block;
+    font-size: 0.83em;
+    color: #d3c7f7;
+    margin-bottom: 0.14em;
+  }
+  .memory span {
+    display: block;
+    color: var(--mint);
+  }
+  .memory [data-error] span {
+    color: var(--rose);
+  }
+  .memory [data-write] small {
+    color: var(--gold);
+  }
+  @container (max-width: 25rem) {
+    :scope {
+      font-size: clamp(0.625rem, 3.14cqw, 0.75rem);
+    }
+    .api {
+      font-size: min(0.97em, 3.26cqw);
+    }
+    .tile,
+    .packet,
+    .result {
+      padding-inline: 0.26em;
+      font-size: min(1em, 3.05cqw);
+    }
+    .tile,
+    .result {
+      max-width: none;
+    }
+    .device span,
+    :scope[data-pair] .peer span {
+      font-size: 0.88em;
+      padding-inline: 0.22em;
+    }
+    .mascot {
+      width: 12.5%;
+    }
+    .memory small {
+      font-size: 0.9em;
+    }
+    .memory span {
+      font-size: min(1em, 3.35cqw);
+    }
+  }
+}

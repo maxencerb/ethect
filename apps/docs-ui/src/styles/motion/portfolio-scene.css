@@ -1,0 +1,212 @@
+/*
+ * The portfolio scene (`components/motion/PortfolioScene.ts`): calls collected, sent as one
+ * and decoded.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.scene) {
+  :scope {
+    --sky: #20214a;
+    --far: #343465;
+    --near: #484685;
+    --pine: #5656a0;
+    --ground: #272753;
+    --star: #ffe9a8;
+    --cloud: #39396b;
+    --outline: #201939;
+    --cream: #fffdf9;
+    --mint: #84e7ca;
+    background: var(--sky);
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    height: max(42.35cqw, 13rem);
+    font: clamp(0.6875rem, 2.35cqw, 1.375rem)/1.4 var(--peak-mono);
+    color: var(--outline);
+    white-space: nowrap;
+    text-align: center;
+    forced-color-adjust: none;
+  }
+  .vista {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .actor {
+    position: absolute;
+    transform: translate(-50%, -50%);
+  }
+  .actor[hidden],
+  .actor[data-hidden] {
+    display: none;
+  }
+  .sign,
+  .stamp {
+    display: grid;
+    align-content: center;
+    background: var(--cream);
+    border: max(2px, 0.15em) solid var(--outline);
+    border-radius: 0.45em;
+    box-shadow: 0 0.22em 0 var(--outline);
+    min-height: 2.125em;
+  }
+  .headline {
+    top: 9.375%;
+    left: 50%;
+    width: 17.7em;
+    background: var(--outline);
+    color: var(--cream);
+  }
+  .node-label,
+  .node {
+    left: 85.6%;
+  }
+  .node-label {
+    top: 31.6%;
+    width: 9.5em;
+    font-size: 0.94em;
+  }
+  .node-label[data-active],
+  .node [data-active] {
+    background: var(--mint);
+    fill: var(--mint);
+  }
+  .node [data-active] rect:nth-child(2) {
+    fill: var(--outline);
+  }
+  .node {
+    top: 61.1%;
+    width: max(16%, 5em);
+  }
+  .execution {
+    z-index: 1;
+    min-height: 4.875em;
+    width: max(33%, 11.5em);
+  }
+  .entry,
+  .slot {
+    left: 16.47%;
+    width: clamp(25%, 8.8em, 32%);
+    height: 2.125em;
+  }
+  .slot {
+    border: 0.12em dashed #9188c5;
+    border-radius: 0.4em;
+  }
+  .entry {
+    background: var(--color);
+  }
+  .entry[data-face="packed"] span {
+    width: 72%;
+    height: 0.25em;
+    margin-inline: auto;
+    background: repeating-linear-gradient(
+      to right,
+      #483568 0 15%,
+      transparent 15% 23%,
+      #483568 23% 43%,
+      transparent 43% 48%
+    );
+  }
+  .entry[data-face="bytes"] {
+    background: var(--outline);
+    color: var(--cream);
+  }
+  .entry[data-face="bytes"],
+  .entry[data-face="result"] {
+    z-index: 1;
+  }
+  .envelope {
+    --wrap: #ffd76e;
+    --flap: #eaa338;
+    width: max(25%, 8.5em);
+  }
+  .envelope[data-response] {
+    --wrap: var(--mint);
+    --flap: #51c6b3;
+  }
+  .envelope svg,
+  .burst {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  .stamp {
+    position: absolute;
+    inset: 26% 9% 18%;
+    line-height: 1.15;
+    box-shadow: none;
+  }
+  .stamp small {
+    font-size: 0.85em;
+  }
+  .envelope[data-open] .stamp {
+    background: transparent;
+    border: none;
+  }
+  .peak {
+    left: 49.26%;
+    top: 40.28%;
+    width: max(8.82%, 2.875em);
+    height: auto;
+  }
+  .peak[data-face="happy"] {
+    --happy: 1;
+  }
+  .peak[data-face="blink"] {
+    --blink: 1;
+  }
+  .peak[data-face="surprise"] {
+    --oh: 1;
+  }
+  .burst {
+    width: 35.3%;
+  }
+  @container player (max-width: 24rem) {
+    .node-label {
+      width: 8.4em;
+    }
+    .entry,
+    .slot {
+      left: 17%;
+    }
+    .stamp {
+      inset: 20% 5% 16%;
+    }
+  }
+  @container player (max-width: 20rem) {
+    .node-label {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      width: 27%;
+      font-size: 0.625rem;
+    }
+    .entry,
+    .execution {
+      font-size: 0.625rem;
+    }
+  }
+  @container player (max-width: 16rem) {
+    .envelope {
+      margin-inline-start: 0.6em;
+      width: 8em;
+    }
+    .stamp {
+      font-size: 0.625rem;
+    }
+    .execution {
+      width: 11em;
+    }
+  }
+}
+
+[data-theme="light"] .scene {
+  --sky: #e6eaff;
+  --far: #cfdbff;
+  --near: #b9c9fb;
+  --pine: #99adeb;
+  --ground: #8093d8;
+  --star: #fff;
+  --cloud: #fff;
+}

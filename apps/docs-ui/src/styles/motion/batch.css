@@ -1,0 +1,210 @@
+/*
+ * The batch scene (`components/motion/BatchScene.ts`): reads grouped into one call, and the
+ * tiers the reader falls back through.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.batch) {
+  :scope {
+    --gold: #ffd76e;
+    --white: #fffdf9;
+    --mint: #84e7ca;
+    --rose: #ffa9bc;
+    --line: max(2px, 0.15em);
+    position: absolute;
+    inset: 20% 0 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--edge);
+    text-align: center;
+  }
+  :scope > *,
+  .cell {
+    position: absolute;
+    translate: -50% -50%;
+  }
+  :scope [hidden],
+  :scope [data-hidden] {
+    display: none;
+  }
+  .wires {
+    left: 50%;
+    top: 50%;
+    width: 100%;
+    height: 100%;
+  }
+  .wires path {
+    stroke: #8d81bd;
+    stroke-width: 2;
+    stroke-dasharray: 4 5;
+  }
+  .wires [data-on] {
+    stroke: var(--gold);
+    stroke-width: 3;
+  }
+  .tag,
+  .gate,
+  .reader,
+  .packet,
+  .cell {
+    box-sizing: border-box;
+    background: var(--ink, var(--white));
+    border: var(--line) solid var(--edge);
+    border-radius: 0.35em;
+    box-shadow: 0 0.18em var(--edge);
+    display: grid;
+    place-content: center;
+  }
+  .left,
+  .right {
+    top: 10.5%;
+    padding: 0.12em 0.65em;
+  }
+  .left,
+  .read,
+  .reader {
+    left: 17.5%;
+  }
+  .right,
+  .rack {
+    left: 82.5%;
+  }
+  .caption {
+    top: 90%;
+    left: 50%;
+    padding: 0.15em 0.8em;
+  }
+  .read {
+    width: 30%;
+    height: 16%;
+  }
+  .read[data-bytes] {
+    background: var(--edge);
+    color: var(--ink);
+    box-shadow: 0 0.18em var(--ink);
+  }
+  .rack {
+    top: 51%;
+    width: 23%;
+    height: 59%;
+  }
+  .lamp {
+    fill: #5d568b;
+  }
+  .rack [data-on] path:first-child {
+    fill: var(--ink);
+  }
+  .rack [data-on] .lamp {
+    fill: var(--white);
+  }
+  .crate {
+    width: 17%;
+    height: 46%;
+    color: var(--gold);
+  }
+  .parcel {
+    width: 9%;
+  }
+  .reader {
+    top: 51%;
+    width: 30%;
+    height: 45%;
+    background: #8171cd;
+    box-shadow:
+      inset 0 0.25em #cfc5ff,
+      0 0.24em var(--edge);
+  }
+  .timer,
+  .vents {
+    position: absolute;
+    left: 6%;
+    width: 88%;
+    height: 9%;
+  }
+  .timer {
+    top: 13%;
+    background: var(--gold);
+    transform-origin: left;
+  }
+  .vents {
+    bottom: 10%;
+    background: repeating-linear-gradient(to right, var(--edge) 0 8%, transparent 8% 12%);
+  }
+  .cell {
+    top: 50%;
+    width: 20%;
+    height: 43%;
+    font-weight: 700;
+    border-radius: 0.1em;
+  }
+  .gate {
+    left: 81.5%;
+    width: 33%;
+    height: 16%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.45em;
+    background: #ded8ff;
+    box-shadow:
+      inset 0 0.18em var(--white),
+      0 0.18em var(--edge);
+  }
+  .gate b {
+    display: grid;
+    place-items: center;
+    flex: 0 0 20%;
+    height: 100%;
+    background: var(--edge);
+    color: var(--white);
+  }
+  .gate[data-state="active"] {
+    background: var(--gold);
+  }
+  .gate[data-state="ok"] {
+    background: var(--mint);
+  }
+  .gate[data-state="miss"] {
+    background: var(--rose);
+  }
+  .packet {
+    padding: 0.06em 0.35em;
+    font-weight: 700;
+    border-radius: 0.12em;
+  }
+  .mascot {
+    width: max(7.5%, 2.8em);
+    top: 14%;
+    left: 47%;
+  }
+  .sparks {
+    width: 23%;
+  }
+  @container player (max-width: 22rem) {
+    .cell {
+      font-size: 0.82em;
+    }
+    .gate {
+      gap: 0.25em;
+      font-size: 0.94em;
+    }
+    .read,
+    .packet {
+      font-size: 0.94em;
+    }
+  }
+  @container player (max-width: 18rem) {
+    .gate {
+      left: 80.5%;
+      width: 37%;
+      font-size: 0.625rem;
+    }
+    .read {
+      font-size: 0.625rem;
+      width: 32%;
+    }
+    .packet {
+      padding-inline: 0.16em;
+    }
+  }
+}

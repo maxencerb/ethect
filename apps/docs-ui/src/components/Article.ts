@@ -10,6 +10,7 @@ import { type Html, Markdown } from "effect/ui/html";
 import { anchors, islands } from "#domain/Document";
 import { type Lines, parseFence } from "#domain/Fence";
 import { Islands } from "#domain/Page";
+import type { Trace as TraceData } from "#motion/trace";
 import { IndexerPages } from "./diagrams/IndexerPages.ts";
 import { MergedReads } from "./diagrams/MergedReads.ts";
 import { NonceLock } from "./diagrams/NonceLock.ts";
@@ -20,13 +21,18 @@ import { Aside } from "./markdown/Aside.ts";
 import { Code } from "./markdown/Code.ts";
 import { Files } from "./markdown/Files.ts";
 import { Heading } from "./markdown/Heading.ts";
+import { Portfolio } from "./motion/Portfolio.ts";
+import { Trace } from "./motion/Trace.ts";
 import { Case } from "./requests/Case.ts";
 import { Request } from "./requests/Request.ts";
 import { Phase, Requests } from "./requests/Requests.ts";
 
 export interface ArticleOptions<M> {
+  readonly slug: string;
   readonly document: Markdown.Document;
   readonly code: ReadonlyArray<Lines>;
+  /** The page's execution trace, which its `Trace` island plays. */
+  readonly trace: TraceData | undefined;
   /** The tab that shows in each `Files` island, by occurrence. */
   readonly tabs: Readonly<Record<number, number>>;
   readonly selectTab: (files: number, tab: number) => M;
@@ -76,14 +82,15 @@ export const Article = <M>(h: Html.H<M>, options: ArticleOptions<M>) => {
       Details: (h, { summary }, content) =>
         h.details.class("details").children(h.summary(summary), content),
       Anchor: (h, { id }) => h.span.attr("id", id),
-      Trace: (h) => h.div.class("trace-placeholder"),
+      // The build gives every page with this island its trace (`vite.config.ts`).
+      Trace: (h) => (options.trace === undefined ? h.div : Trace(h, options.slug, options.trace)),
       IndexerPages: (h) => IndexerPages(h),
       MergedReads: (h) => MergedReads(h),
       NonceLock: (h) => NonceLock(h),
       SendPlan: (h) => SendPlan(h),
       ThreeLayers: (h) => ThreeLayers(h),
       TwoServices: (h) => TwoServices(h),
-      Portfolio: (h) => h.div.class("diagram-placeholder"),
+      Portfolio: (h) => Portfolio(h),
     }),
   }).class("content");
 };

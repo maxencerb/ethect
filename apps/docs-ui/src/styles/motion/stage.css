@@ -1,0 +1,82 @@
+/*
+ * The stage of a trace (`components/motion/TraceStage.ts`): the night (or day) the scenes play
+ * in, and the sign that names the operation.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.stage) {
+  :scope {
+    --sky: #20214a;
+    --far: #343465;
+    --near: #484685;
+    --pine: #5656a0;
+    --ground: #272753;
+    --star: #ffe9a8;
+    --cloud: #39396b;
+    --edge: #201939;
+    --gold: #ffda80;
+    --white: #fffdf9;
+    --mint: #84e7ca;
+    --rose: #ffa9bc;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--sky);
+    color: var(--edge);
+    font: 400 clamp(0.6875rem, 2.35cqw, 1.375rem)/1.4 var(--peak-mono);
+    height: max(42.35cqw, 13rem);
+    forced-color-adjust: none;
+  }
+  .vista {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -3;
+  }
+  .operation {
+    position: absolute;
+    border: 2px solid var(--edge);
+    border-radius: 6px;
+    box-shadow: 0 2px 0 var(--edge);
+    padding-block: 0.25em;
+    background: var(--edge);
+    color: var(--white);
+    padding-inline: 1em;
+    top: 4%;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    max-width: 98%;
+  }
+  [data-example] {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+  :scope:has([data-exchange]),
+  :scope[data-family="demo"] {
+    height: max(47cqw, 14rem);
+  }
+  @media print {
+    :scope {
+      display: none;
+    }
+  }
+}
+
+[data-theme="light"] .stage {
+  --sky: #e6eaff;
+  --far: #cfdbff;
+  --near: #b9c9fb;
+  --pine: #99adeb;
+  --ground: #8093d8;
+  --star: white;
+  --cloud: white;
+}
+
+/* The machines drawn in the demo and exchange scenes (`components/motion/Device.ts`). */
+.device-art {
+  display: block;
+}

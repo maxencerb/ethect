@@ -14,6 +14,13 @@ export const Frontmatter = Schema.Struct({
 });
 export type Frontmatter = typeof Frontmatter.Type;
 
+/**
+ * The slug of the page in a file, from its path under `content/`: `guides/ssr.md` is the page
+ * `guides/ssr`, and `reference/tx/index.md` the page `reference/tx`.
+ */
+export const slugOfFile = (file: string): string =>
+  file.replace(/\.md$/, "").replace(/(^|\/)index$/, "");
+
 const optional = Schema.optionalKey(Schema.String);
 
 /**
@@ -57,14 +64,15 @@ export const Islands = {
   Anchor: Schema.Struct({ id: Schema.String }),
   /** A fold: what most readers skip, behind its `summary`. */
   Details: Schema.Struct({ summary: Schema.String }),
-  /** The page's simulated execution trace, read from `components/motion/traces`. */
+  /** The page's simulated execution trace: its data is `motion/trace.ts`'s, by slug. */
   Trace: Schema.Struct({}),
-  /** Diagrams and scenes, drawn by `components/diagrams`. */
+  /** Diagrams, drawn by `components/diagrams`. */
   IndexerPages: Schema.Struct({}),
   MergedReads: Schema.Struct({}),
   NonceLock: Schema.Struct({}),
   SendPlan: Schema.Struct({}),
   ThreeLayers: Schema.Struct({}),
   TwoServices: Schema.Struct({}),
+  /** The simulated portfolio read, drawn by `components/motion/Portfolio.ts`. */
   Portfolio: Schema.Struct({}),
 } as const;

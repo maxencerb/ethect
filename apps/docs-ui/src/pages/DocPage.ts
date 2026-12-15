@@ -69,8 +69,10 @@ export const docPage = (module: PageModule, slug: string) => {
         h.article.class("doc-article").children(
           PageHeading(h, { slug, title }),
           Article(h, {
+            slug,
             document,
             code: module.code,
+            trace: module.trace,
             tabs: model.tabs,
             selectTab: (files, tab) => DocPageMessage.SelectedTab({ files, tab }),
             copied: model.copied,
