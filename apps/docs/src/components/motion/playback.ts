@@ -99,9 +99,9 @@ const input = (ui: Elements): Stream.Stream<Player.Message> =>
   );
 
 function render(ui: Elements, config: Player.Config, draw: Draw, model: Player.Model) {
-  const { path, time, playing } = model;
+  const { path, time, playing, duration } = model;
   const track = ui.tracks[path];
-  const frame = Player.frame(config, model);
+  const frame = Player.frame(model);
   const current = Player.stage(config, model);
   draw(path, frame);
 
@@ -121,18 +121,18 @@ function render(ui: Elements, config: Player.Config, draw: Draw, model: Player.M
   attribute(ui.previous, "aria-disabled", String(current === 0));
   attribute(ui.next, "aria-disabled", String(current === track.stages.length - 1));
 
-  const action = playing ? "Pause" : time === track.duration ? "Replay" : "Play";
+  const action = playing ? "Pause" : time === duration ? "Replay" : "Play";
   attribute(ui.toggle, "data-play", action);
   attribute(ui.toggle, "aria-label", action);
   attribute(ui.toggle, "title", action);
 
   text(ui.elapsed, timestamp(time));
-  text(ui.total, timestamp(track.duration));
-  style(ui.rail, "--progress", `${(time / track.duration) * 100}%`);
+  text(ui.total, timestamp(duration));
+  style(ui.rail, "--progress", `${(time / duration) * 100}%`);
   const position = Math.floor(time * 10) / 10;
-  attribute(ui.seek, "max", String(track.duration));
+  attribute(ui.seek, "max", String(duration));
   if (ui.seek.valueAsNumber !== position) ui.seek.valueAsNumber = position;
-  const valuetext = `${track.stages[current].name}, ${position} of ${track.duration} seconds`;
+  const valuetext = `${track.stages[current].name}, ${position} of ${duration} seconds`;
   attribute(ui.seek, "aria-valuetext", valuetext);
 
   renderExpanded(ui, model.expanded);
