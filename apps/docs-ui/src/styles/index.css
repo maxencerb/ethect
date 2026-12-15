@@ -17,3 +17,16 @@
 @import "./motion/example.css";
 @import "./motion/portfolio-scene.css";
 @import "./motion/counts.css";
+@import "./landing/landing.css";
+@import "./landing/section.css";
+@import "./landing/hero.css";
+@import "./landing/landscape.css";
+@import "./landing/transfer.css";
+@import "./landing/install.css";
+@import "./landing/anatomy.css";
+@import "./landing/runs.css";
+@import "./landing/compare.css";
+@import "./landing/entries.css";
+@import "./landing/status.css";
+@import "./landing/closing.css";
+@import "./landing/footer.css";

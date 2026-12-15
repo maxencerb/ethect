@@ -59,7 +59,6 @@ export function createTimeline(
   });
   observer.observe(element);
   document.addEventListener("visibilitychange", sync, options);
-  document.addEventListener("astro:before-swap", destroy, options);
   reduced.addEventListener("change", () => reduced.matches && seek(duration), options);
   draw();
 

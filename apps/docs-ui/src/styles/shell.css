@@ -411,3 +411,16 @@
     border: 2px solid Highlight;
   }
 }
+
+/* ── The landing page ───────────────────────────────────────────────────────────────── */
+
+/* Full width: the navigation is only the menu on a phone. */
+@media (min-width: 50rem) {
+  .shell[data-splash] .navigator {
+    display: none;
+  }
+
+  .shell[data-splash] .site-main {
+    margin-inline-start: 0;
+  }
+}

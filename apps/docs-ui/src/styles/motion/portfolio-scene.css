@@ -4,7 +4,7 @@
  * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
  */
 
-@scope (.scene) {
+@scope (.portfolio-scene) {
   :scope {
     --sky: #20214a;
     --far: #343465;
@@ -201,7 +201,7 @@
   }
 }
 
-[data-theme="light"] .scene {
+[data-theme="light"] .portfolio-scene {
   --sky: #e6eaff;
   --far: #cfdbff;
   --near: #b9c9fb;

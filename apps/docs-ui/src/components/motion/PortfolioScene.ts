@@ -60,7 +60,7 @@ const Envelope = <M>(h: Html.H<M>) =>
 
 export const PortfolioScene = <M>(h: Html.H<M>) =>
   h.div
-    .class("scene")
+    .class("portfolio-scene")
     .attr("aria-hidden", "true")
     .children(
       Scenery(h),

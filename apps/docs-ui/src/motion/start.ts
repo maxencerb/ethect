@@ -13,7 +13,7 @@ export const trace = (host: HTMLElement) => play(host, traceScene(host));
 
 /** The portfolio read: picking another size keeps the time, and updates the counts. */
 export const portfolio = (host: HTMLElement) => {
-  const draw = portfolioScene(host.querySelector<HTMLElement>(".scene")!);
+  const draw = portfolioScene(host.querySelector<HTMLElement>(".portfolio-scene")!);
   const counts = host.querySelectorAll("[data-total]");
   let active = -1;
   return play(

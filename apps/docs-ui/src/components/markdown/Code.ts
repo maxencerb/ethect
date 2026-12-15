@@ -29,12 +29,10 @@ export interface CodeOptions<M> {
 
 export const Code = <M>(h: Html.H<M>, block: Markdown.CodeBlock, options: CodeOptions<M>) => {
   const fence = parseFence(block.meta._tag === "Some" ? block.meta.value : "");
-  const lines = options.lines ?? block.value.split("\n").map((line) => [line]);
-  const rendered = lines.map((tokens, index) =>
-    h.span.class("line", fence.marked.has(index + 1) && "is-marked").children(
-      tokens.map((token) => Token(h, token)),
-      "\n",
-    ),
+  const rendered = CodeLines(
+    h,
+    options.lines ?? block.value.split("\n").map((line) => [line]),
+    fence.marked,
   );
   const { collapsed } = fence;
   const body =
@@ -63,6 +61,15 @@ export const Code = <M>(h: Html.H<M>, block: Markdown.CodeBlock, options: CodeOp
         .children(options.copied ? "Copied" : "Copy"),
     );
 };
+
+/** Highlighted lines, a `span.line` each: what goes in a `<pre><code>`. */
+export const CodeLines = <M>(h: Html.H<M>, lines: Lines, marked: ReadonlySet<number> = new Set()) =>
+  lines.map((tokens, index) =>
+    h.span.class("line", marked.has(index + 1) && "is-marked").children(
+      tokens.map((token) => Token(h, token)),
+      "\n",
+    ),
+  );
 
 const Token = <M>(h: Html.H<M>, token: Token) =>
   typeof token === "string" ? token : h.span.class(`t-${token[1]}`).children(token[0]);

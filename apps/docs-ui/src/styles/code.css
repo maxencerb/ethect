@@ -6,7 +6,9 @@
  * set per scheme: GitHub Dark Dimmed and GitHub Light, the themes the site always used.
  */
 
-:root {
+/* `.code-dark`: code that stays dark in both schemes, as on the landing page. */
+:root,
+.code-dark {
   --code-foreground: #adbac7;
   --code-token-keyword: #f47067;
   --code-token-string: #96d0ff;

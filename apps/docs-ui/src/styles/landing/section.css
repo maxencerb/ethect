@@ -1,0 +1,54 @@
+/*
+ * A section of the landing page (`components/landing/Landing.ts`): its kicker, title and text.
+ * The entry points' summary reads as the section's own text.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.chapter) {
+  :scope {
+    --landing-gap: clamp(2rem, 4vw, 3.25rem);
+    margin: 0;
+  }
+  .landing-wrap {
+    padding-block: clamp(4.5rem, 9vw, 8.5rem);
+  }
+  :scope#examples {
+    background: var(--peak-mist);
+    scroll-margin-top: -1.5rem;
+  }
+  :scope#examples .landing-title {
+    margin-bottom: var(--landing-gap);
+  }
+  :scope:is(#package, #status) .landing-wrap {
+    border-top: 1px solid var(--peak-line);
+  }
+  .landing-wrap > p:not(.landing-kicker),
+  .entries > .summary {
+    margin: 0;
+    max-width: 41.25rem;
+    font-size: 1.125rem;
+    color: var(--peak-text);
+  }
+  .landing-wrap > p code,
+  .entries > .summary code {
+    font: 0.9em var(--peak-mono);
+  }
+  .landing-wrap > p a:has(code) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.375rem;
+    border-radius: var(--ethect-radius-sm);
+    background: var(--peak-mist);
+    color: var(--peak-action);
+    text-decoration: none;
+  }
+  .landing-wrap > p a:has(code):hover {
+    color: var(--peak-ink);
+  }
+  @media (max-width: 65rem) {
+    :scope#examples .landing-wrap {
+      max-width: 730px;
+    }
+  }
+}

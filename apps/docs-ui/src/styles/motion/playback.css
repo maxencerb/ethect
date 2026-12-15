@@ -5,7 +5,7 @@
  * The scope stops at the stage and the counts, which style themselves.
  */
 
-@scope (.playback) to (.stage, .scene, .counts) {
+@scope (.playback) to (.trace-stage, .portfolio-scene, .counts) {
   :scope {
     display: block;
   }

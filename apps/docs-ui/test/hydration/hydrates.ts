@@ -15,7 +15,7 @@ import { ssr } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 
 import { App } from "../../src/App.ts";
-import { pages } from "../../src/content.ts";
+import { landing, pages } from "../../src/content.ts";
 import { AppRoute } from "../../src/routes.ts";
 
 /** The paths of the pages whose slug starts with one of `sections`. */
@@ -30,7 +30,8 @@ export const pathsIn = (...sections: ReadonlyArray<string>) =>
  * The page's module is loaded first: the test clock does not wait for the test runner to
  * compile it, where a build waits for its chunk.
  */
-const load = (url: string) => Effect.promise(async () => pages.get(url.slice(1))?.());
+const load = (url: string) =>
+  Effect.promise(async () => (url === "/" ? landing() : pages.get(url.slice(1))?.()));
 
 export const hydrates = (name: string, paths: ReadonlyArray<string>) =>
   describe(name, () => {

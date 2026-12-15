@@ -1,18 +1,18 @@
 /**
  * The root: the route in its Model, and the page for it inside the site's frame.
  *
- * Each documentation page is a lazy component: its Markdown module is a chunk of its own,
- * loaded on its first visit. The server waits for it and renders the page whole; in the
+ * The landing page and each documentation page are lazy components: a page's Markdown module
+ * is a chunk of its own, loaded on its first visit. The server waits for it and renders the page whole; in the
  * browser, the page keeps its server HTML until its chunk has loaded, then adopts it.
  */
 import { Schema } from "effect";
 import { Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 
-import { pages } from "./content.ts";
+import { landing, pages } from "./content.ts";
 import { Shell } from "./components/Shell.ts";
 import { docPage } from "./pages/DocPage.ts";
-import { Home } from "./pages/Home.ts";
+import { homePage } from "./pages/HomePage.ts";
 import { NotFound } from "./pages/NotFound.ts";
 import { AppRoute, slugOf } from "./routes.ts";
 import { SITE_TITLE } from "./site.ts";
@@ -23,6 +23,8 @@ const lazyPages = new Map(
     Component.lazy("DocPage", () => load().then((module) => docPage(module, slug))),
   ]),
 );
+
+const HomePage = Component.lazy("HomePage", () => landing().then(homePage));
 
 /** Whether a route has a page: the 404 page is served for the others. */
 export const isFound = (route: AppRoute): boolean =>
@@ -44,7 +46,14 @@ export const App = Html.component({
   head: () => [Head.titleTemplate((title) => `${title} | ${SITE_TITLE}`), HtmlHead.lang("en")],
   view: (h, { route }) =>
     AppRoute.match(route, {
-      Home: () => Home(h, { key: "home" }),
+      Home: () =>
+        Shell(h, {
+          slug: "",
+          splash: true,
+          children: [
+            HomePage(h, { key: "home", fallback: () => h.p.class("loading").children("Loading…") }),
+          ],
+        }),
       Page: (route) => {
         const slug = slugOf(route);
         const Page = lazyPages.get(slug);

@@ -4,7 +4,7 @@
  * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
  */
 
-@scope (.stage) {
+@scope (.trace-stage) {
   :scope {
     --sky: #20214a;
     --far: #343465;
@@ -66,7 +66,7 @@
   }
 }
 
-[data-theme="light"] .stage {
+[data-theme="light"] .trace-stage {
   --sky: #e6eaff;
   --far: #cfdbff;
   --near: #b9c9fb;

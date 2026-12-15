@@ -25,7 +25,7 @@ export const TraceStage = <M>(h: Html.H<M>, slug: string, trace: Trace) => {
       ? undefined
       : paths.map((path) => path.steps.map(([, , operation]) => operation));
   return h.div
-    .class("stage")
+    .class("trace-stage")
     .attrs({
       "aria-hidden": "true",
       "data-pagefind-ignore": "",
