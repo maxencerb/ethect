@@ -1,0 +1,85 @@
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DMSans_400Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DMSans_700Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("/fonts/DMMono_400Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --peak-paper: #101021;
+  --peak-ink: #faf8ff;
+  --peak-text: #c0bfd5;
+  --peak-action: #b199ff;
+  --peak-button-ink: #17132c;
+  --peak-line: #34324e;
+  --peak-mist: #1c1b33;
+  --peak-sky: #282464;
+  --peak-panel: #181827;
+  --peak-radius: 12px;
+  --peak-sans: "DM Sans", system-ui, sans-serif;
+  --peak-mono: "DM Mono", ui-monospace, monospace;
+
+  --ethect-font-sans: var(--peak-sans);
+  --ethect-font-mono: var(--peak-mono);
+  --ethect-bg: var(--peak-paper);
+  --ethect-surface: var(--peak-paper);
+  --ethect-surface-2: var(--peak-mist);
+  --ethect-code-bg: #16162b;
+  --ethect-border: var(--peak-line);
+  --ethect-border-strong: #504d70;
+  --ethect-heading: var(--peak-ink);
+  --ethect-text: #d7d6e8;
+  --ethect-text-2: var(--peak-text);
+  --ethect-text-3: #a09eb8;
+  --ethect-accent: var(--peak-action);
+  --ethect-accent-soft: color-mix(in srgb, var(--peak-action) 12%, transparent);
+  --ethect-accent-contrast: var(--peak-button-ink);
+  --ethect-ok: #79e0be;
+  --ethect-warn: #ffca7c;
+  --ethect-danger: #ff93a1;
+  --ethect-info: #93caff;
+  --ethect-node: var(--ethect-info);
+  --ethect-wallet: var(--ethect-accent);
+  --ethect-radius-sm: 5px;
+  --ethect-radius-md: 8px;
+  --ethect-radius: var(--peak-radius);
+  --ethect-radius-lg: 16px;
+  --ethect-backdrop: rgb(9 7 28 / 55%);
+  --ethect-shadow-float: 0 16px 48px rgb(9 7 28 / 24%), 0 2px 6px rgb(9 7 28 / 12%);
+  --ethect-landing-width: min(86vw, 78rem);
+  --ethect-duration-fast: 120ms;
+  --ethect-duration-move: 160ms;
+  --ethect-duration-enter: 1.2s;
+  --ethect-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="light"] {
+  --peak-paper: #fff;
+  --peak-ink: #171529;
+  --peak-text: #55546b;
+  --peak-action: #6540ea;
+  --peak-button-ink: #fff;
+  --peak-line: #e4e3ef;
+  --peak-mist: #f5f4fe;
+  --peak-sky: #dcd8ff;
+  --ethect-code-bg: #f8f8fe;
+  --ethect-border-strong: #c8c6dc;
+  --ethect-text: #3d3b53;
+  --ethect-text-3: #6d6981;
+  --ethect-ok: #107155;
+  --ethect-warn: #8d5106;
+  --ethect-danger: #bd284d;
+  --ethect-info: #1168a6;
+  --ethect-backdrop: rgb(25 20 56 / 32%);
+}
