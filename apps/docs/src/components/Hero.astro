@@ -37,10 +37,12 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
           <a href={link}>{text} <PeakIcon name={link.startsWith('https:') ? 'external' : 'arrow'} size={15} /></a>
         ))}
         {isLanding && (
-          <button type="button" data-copy-prompt data-prompt={prompt} hidden>
-            <PeakIcon name="copy" size={15} />
-            <span class="copy-label" aria-live="polite">Copy agent prompt</span>
-          </button>
+          <ethect-prompt data-prompt={prompt}>
+            <button type="button" hidden>
+              <PeakIcon name="copy" size={15} />
+              <span class="copy-label" aria-live="polite">Copy agent prompt</span>
+            </button>
+          </ethect-prompt>
         )}
       </div>
     </div>
@@ -49,16 +51,17 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
 </section>
 
 <script>
-  import { copy } from './landing/copy.ts';
+  import { copyButton } from '../client/clipboard.ts';
+  import { define } from '../client/element.ts';
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-prompt]')) {
-    button.hidden = false;
-    button.addEventListener('click', () => {
-      const install = document.querySelector('[data-install-cmd]')?.textContent;
-      const prompt = button.dataset.prompt ?? '';
-      void copy(install ? prompt.replace(/^Install: .*$/m, `Install: ${install}`) : prompt, button);
+  // The prompt names the install command the reader chose, at the time they copy it.
+  define('ethect-prompt', (host) => {
+    const prompt = host.dataset.prompt ?? '';
+    return copyButton(host.querySelector('button')!, () => {
+      const command = document.querySelector('[data-install-cmd]')?.textContent;
+      return command ? prompt.replace(/^Install: .*$/m, `Install: ${command}`) : prompt;
     });
-  }
+  });
 </script>
 
 <style>
@@ -117,6 +120,10 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
     margin-top: 1rem;
     margin-left: -0.5rem;
     gap: .25rem;
+  }
+
+  ethect-prompt {
+    display: contents;
   }
 
   .utilities :is(a, button):not([hidden]) {

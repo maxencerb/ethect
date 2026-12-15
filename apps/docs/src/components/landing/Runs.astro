@@ -77,130 +77,200 @@ import { runs } from './examples.ts';
 </ethect-examples>
 
 <script>
-  import { createTimeline } from '../motion/timeline.ts';
-  import { copy } from './copy.ts';
+  import { Effect, Predicate, Stream, SubscriptionRef } from 'effect';
 
-  class Examples extends HTMLElement {
-    connectedCallback() {
-      const life = new AbortController();
-      const options = { signal: life.signal };
-      const tabs = [...this.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-      const panels = [...this.querySelectorAll<HTMLElement>('[role="tabpanel"]')];
-      const disclosures = [...this.querySelectorAll('details')];
-      const clocks = new Map<number, ReturnType<typeof createTimeline>>();
-      let active = tabs.findIndex((tab) => tab.ariaSelected === 'true');
+  import { Browser } from '../../client/browser.ts';
+  import { copyButton } from '../../client/clipboard.ts';
+  import { attribute, events, flag, style } from '../../client/dom.ts';
+  import { define } from '../../client/element.ts';
+  import * as Clock from '../motion/clock.ts';
+  import * as Runs from './runs.ts';
 
-      const start = async (index: number) => {
-        const { animateExample } = await import('./example-motion.ts');
-        if (life.signal.aborted || index !== active) return;
-        const existing = clocks.get(index);
-        if (existing) {
-          existing.seek(0);
-          existing.play();
-          return;
-        }
-
-        const panel = panels[index];
-        const player = panel.querySelector<HTMLElement>('.player')!;
-        const draw = animateExample(player.querySelector<SVGSVGElement>('.example-scene')!);
-        const toggle = player.querySelector<HTMLButtonElement>('[data-action]')!;
-        const replay = player.querySelector<HTMLButtonElement>('[data-replay]')!;
-        const duration = Number(panel.dataset.duration);
-        const cues = [...player.querySelectorAll<HTMLElement>('[data-at]')];
-        const times = cues.map((item) => Number(item.dataset.at));
-        const lines = panel.querySelectorAll('pre .line');
-        let current = -1;
-
-        const clock = createTimeline(player, duration, (time, playing) => {
-          draw(time);
-          const cue = times.findLastIndex((at) => time >= at);
-          if (current !== cue) {
-            cues.forEach((item, i) => { item.ariaHidden = String(i !== cue); });
-            const activeLine = Number(cues[cue].dataset.line);
-            lines.forEach((line, i) => line.toggleAttribute('data-current', i + 1 === activeLine));
-            current = cue;
-          }
-          const action = playing ? 'Pause' : 'Play';
-          if (toggle.dataset.action !== action) {
-            toggle.dataset.action = action;
-            toggle.title = action;
-            toggle.setAttribute('aria-label', action);
-          }
-          player.style.setProperty('--progress', String(time / duration));
-        });
-        toggle.addEventListener('click', () => clock.playing ? clock.pause() : clock.play(), options);
-        replay.addEventListener('click', () => { clock.seek(0); clock.play(); }, options);
-        clocks.set(index, clock);
-        clock.play();
+  /** The elements of the figure, found once. */
+  function query(host: HTMLElement) {
+    const tablist = host.querySelector<HTMLElement>('[role="tablist"]')!;
+    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const panels = [...host.querySelectorAll<HTMLElement>('[role="tabpanel"]')].map((panel) => {
+      const player = panel.querySelector<HTMLElement>('.player')!;
+      const cues = [...player.querySelectorAll<HTMLElement>('[data-at]')];
+      return {
+        panel,
+        player,
+        scene: player.querySelector<SVGSVGElement>('.example-scene')!,
+        toggle: player.querySelector<HTMLButtonElement>('[data-action]')!,
+        replay: player.querySelector<HTMLButtonElement>('[data-replay]')!,
+        cues,
+        starts: cues.map((cue) => Number(cue.dataset.at)),
+        /** The source line each cue highlights, counted from 1. */
+        cueLines: cues.map((cue) => Number(cue.dataset.line)),
+        lines: [...panel.querySelectorAll('pre .line')],
+        code: panel.querySelector('pre code')!,
+        copy: panel.querySelector<HTMLButtonElement>('[data-copy]')!,
+        details: panel.querySelector('details')!,
+        duration: Number(panel.dataset.duration),
       };
-
-      const select = (index: number) => {
-        if (active === index) return;
-        observer.disconnect();
-        clocks.get(active)?.pause();
-        active = index;
-        tabs.forEach((tab, position) => {
-          const selected = position === index;
-          tab.setAttribute('aria-selected', String(selected));
-          tab.tabIndex = selected ? 0 : -1;
-          panels[position].toggleAttribute('data-inactive', !selected);
-          panels[position].inert = !selected;
-        });
-        void start(index);
-      };
-
-      tabs.forEach((tab, index) => {
-        panels[index].inert = index !== active;
-        const code = panels[index].querySelector('pre code')!;
-        const button = panels[index].querySelector<HTMLButtonElement>('[data-copy]')!;
-        button.addEventListener('click', () => void copy(code.textContent ?? '', button), options);
-        disclosures[index].addEventListener('toggle', () => {
-          const expanded = disclosures[index].open;
-          for (const details of disclosures) {
-            if (details.open !== expanded) details.open = expanded;
-          }
-        }, options);
-        tab.addEventListener('click', () => select(index), options);
-        tab.addEventListener('keydown', (event) => {
-          const keys: Record<string, number> = {
-            ArrowLeft: (index + tabs.length - 1) % tabs.length,
-            ArrowRight: (index + 1) % tabs.length,
-            Home: 0,
-            End: tabs.length - 1,
-          };
-          if (tabs[0].offsetTop !== tabs[2].offsetTop) {
-            keys.ArrowUp = index >= 2 ? index - 2 : tabs.length - 1;
-            keys.ArrowDown = index === tabs.length - 1 ? 0 : Math.min(index + 2, tabs.length - 1);
-          }
-          const next = keys[event.key];
-          if (next === undefined) return;
-          event.preventDefault();
-          select(next);
-          tabs[next].focus();
-        }, options);
-      });
-
-      const observer = new IntersectionObserver(([entry]) => {
-        if (entry.intersectionRatio < .35) return;
-        observer.disconnect();
-        void start(active);
-      }, { threshold: .35 });
-      observer.observe(panels[active].querySelector('.player')!);
-      this.cleanup = () => {
-        observer.disconnect();
-        life.abort();
-        clocks.forEach((clock) => clock.destroy());
-      };
-    }
-
-    cleanup?: () => void;
-
-    disconnectedCallback() {
-      this.cleanup?.();
-    }
+    });
+    const initial = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+    return { tablist, tabs, panels, initial };
   }
 
-  if (!customElements.get('ethect-examples')) customElements.define('ethect-examples', Examples);
+  type Elements = ReturnType<typeof query>;
+  type Panel = Elements['panels'][number];
+
+  /** The index of the tab `target` is in, if any. */
+  function tabOf(ui: Elements, target: EventTarget | null): number | undefined {
+    const tab = target instanceof Element ? target.closest('[role="tab"]') : null;
+    const index = ui.tabs.findIndex((candidate) => candidate === tab);
+    return index < 0 ? undefined : index;
+  }
+
+  /** The tab a key pressed on a tab moves to, if it is one of the tabs' keys. */
+  function keyed(ui: Elements, event: KeyboardEvent): number | undefined {
+    const from = tabOf(ui, event.target);
+    if (from === undefined) return;
+    // Two columns on narrow screens, where Up and Down move between the rows.
+    const wrapped = ui.tabs[0].offsetTop !== ui.tabs[2].offsetTop;
+    return Runs.keyed(event.key, from, ui.tabs.length, wrapped);
+  }
+
+  const select = (tab: number): Runs.Message => Runs.Message.Select({ tab });
+
+  /**
+   * The Messages of the figure: a tab clicked, a key on a tab (which then moves the focus and
+   * does nothing else), and the first time enough of the selected panel's player is seen.
+   */
+  const input = (ui: Elements, browser: Browser['Service']): Stream.Stream<Runs.Message> =>
+    Stream.mergeAll(
+      [
+        events(ui.tablist, 'click').pipe(
+          Stream.map((event) => tabOf(ui, event.target)),
+          Stream.filter(Predicate.isNotUndefined),
+          Stream.map(select),
+        ),
+        events(ui.tablist, 'keydown').pipe(
+          Stream.map((event) => {
+            const tab = keyed(ui, event);
+            return tab === undefined ? undefined : { event, tab };
+          }),
+          Stream.filter(Predicate.isNotUndefined),
+          Stream.tap(({ event, tab }) =>
+            Effect.sync(() => {
+              event.preventDefault();
+              ui.tabs[tab].focus();
+            }),
+          ),
+          Stream.map(({ tab }) => select(tab)),
+        ),
+        browser.onScreen(ui.panels[ui.initial].player, 0.35).pipe(
+          Stream.filter((seen) => seen),
+          Stream.take(1),
+          Stream.as(Runs.Message.Seen()),
+        ),
+      ],
+      { concurrency: 'unbounded' },
+    );
+
+  /** Selects the tab of the Model, with the roving focus on it, and shows its panel alone. */
+  function renderTabs(ui: Elements, model: Runs.Model) {
+    ui.tabs.forEach((tab, index) => {
+      const selected = index === model.tab;
+      attribute(tab, 'aria-selected', String(selected));
+      attribute(tab, 'tabindex', selected ? '0' : '-1');
+      flag(ui.panels[index].panel, 'data-inactive', !selected);
+      flag(ui.panels[index].panel, 'inert', !selected);
+    });
+  }
+
+  /** Draws an example at the clock's time, with its caption, its line of code and its controls. */
+  function render(panel: Panel, draw: (time: number) => void, clock: Clock.Clock) {
+    const { time, playing, duration } = clock;
+    draw(time);
+    const cue = Runs.cue(panel.starts, time);
+    panel.cues.forEach((caption, index) => attribute(caption, 'aria-hidden', String(index !== cue)));
+    panel.lines.forEach((line, index) => flag(line, 'data-current', index + 1 === panel.cueLines[cue]));
+    const action = playing ? 'Pause' : 'Play';
+    attribute(panel.toggle, 'data-action', action);
+    attribute(panel.toggle, 'aria-label', action);
+    attribute(panel.toggle, 'title', action);
+    style(panel.player, '--progress', String(time / duration));
+  }
+
+  /**
+   * Plays the example of `panel` on its own clock: from the start each time `shown` turns true,
+   * paused while it is false. Its painter is loaded here, so a tab never played loads nothing.
+   */
+  const example = (panel: Panel, shown: Stream.Stream<boolean>) =>
+    Effect.gen(function* () {
+      const { animateExample } = yield* Effect.promise(() => import('./example-motion.ts'));
+      const draw = animateExample(panel.scene);
+      const changes: Stream.Stream<Clock.Change<Clock.Clock>> = Stream.mergeAll(
+        [
+          shown.pipe(Stream.map((shown) => (shown ? Clock.restart : Clock.pause))),
+          events(panel.toggle, 'click').pipe(Stream.as(Clock.toggle)),
+          events(panel.replay, 'click').pipe(Stream.as(Clock.restart)),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      const clock = yield* Clock.run(Clock.make(panel.duration), changes, {
+        seen: panel.player,
+        running: (running) => flag(panel.player, 'data-peak-playing', running),
+      });
+      yield* SubscriptionRef.changes(clock).pipe(
+        Stream.runForEach((clock) => Effect.sync(() => render(panel, draw, clock))),
+      );
+    });
+
+  /** Opens or closes the steps under every panel with the one the reader toggled. */
+  const disclosures = (ui: Elements) =>
+    Stream.mergeAll(
+      ui.panels.map(({ details }) => events(details, 'toggle').pipe(Stream.as(details))),
+      { concurrency: 'unbounded' },
+    ).pipe(
+      Stream.runForEach((toggled) =>
+        Effect.sync(() => ui.panels.forEach(({ details }) => flag(details, 'open', toggled.open))),
+      ),
+    );
+
+  define('ethect-examples', (host) =>
+    Effect.gen(function* () {
+      const ui = query(host);
+      const browser = yield* Browser;
+      const model = yield* SubscriptionRef.make(Runs.init(ui.initial));
+      yield* input(ui, browser).pipe(
+        Stream.runForEach((message) =>
+          SubscriptionRef.update(model, (model) => Runs.update(model, message)),
+        ),
+        Effect.forkScoped,
+      );
+      yield* SubscriptionRef.changes(model).pipe(
+        Stream.runForEach((model) => Effect.sync(() => renderTabs(ui, model))),
+        Effect.forkScoped,
+      );
+      // Each example waits for the first time its tab plays, then runs for as long as the figure.
+      yield* Effect.forEach(
+        ui.panels,
+        (panel, index) => {
+          const shown = SubscriptionRef.changes(model).pipe(
+            Stream.map((model) => Runs.playing(model) === index),
+            Stream.changes,
+          );
+          return shown.pipe(
+            Stream.filter((shown) => shown),
+            Stream.runHead,
+            Effect.andThen(example(panel, shown)),
+            Effect.forkScoped,
+          );
+        },
+        { discard: true },
+      );
+      yield* disclosures(ui).pipe(Effect.forkScoped);
+      yield* Effect.forEach(
+        ui.panels,
+        (panel) => copyButton(panel.copy, () => panel.code.textContent ?? ''),
+        { discard: true },
+      );
+    }),
+  );
 </script>
 
 <style>

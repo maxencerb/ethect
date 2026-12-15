@@ -25,6 +25,17 @@ describe("Clock", () => {
     assert.strictEqual(Clock.seek(Clock.make(12), -1).time, 0);
   });
 
+  it("restarts from anywhere, and toggles between playing and paused", () => {
+    const middle = Clock.advance(Clock.play(Clock.make(12)), 5);
+    assert.deepStrictEqual([Clock.restart(middle).time, Clock.restart(middle).playing], [0, true]);
+    const paused = Clock.toggle(middle);
+    assert.deepStrictEqual([paused.time, paused.playing], [5, false]);
+    assert.deepStrictEqual([Clock.toggle(paused).time, Clock.toggle(paused).playing], [5, true]);
+    // At the end, playing again starts over.
+    const ended = Clock.advance(middle, 10);
+    assert.deepStrictEqual([Clock.toggle(ended).time, Clock.toggle(ended).playing], [0, true]);
+  });
+
   it("jumps instead of playing under reduced motion", () => {
     const reduced = Clock.reduce(Clock.make(12), true);
     assert.deepStrictEqual([reduced.time, reduced.playing], [12, false]);

@@ -3,13 +3,7 @@ import { Code } from 'astro:components';
 import Mark from '../Mark.astro';
 import PeakIcon from '../PeakIcon.astro';
 import { transferCode, transferGuide } from './content.ts';
-
-const steps = [
-  { name: 'Prepare', status: 'Encoding transfer…', at: 0 },
-  { name: 'Sign', status: 'Signing transaction…', at: 1.15 },
-  { name: 'Send', status: 'Sending signed bytes…', at: 2.2 },
-  { name: 'Receipt', status: 'Waiting for a block…', at: 3.25 },
-];
+import { done, steps } from './transfer.ts';
 ---
 
 <peak-transfer>
@@ -41,12 +35,10 @@ const steps = [
       }}
     />
     <ol aria-label="Simulated transfer" data-pagefind-ignore>
-      {steps.map(({ name, status, at }) => (
-        <li data-status={status} data-at={at}>{name}</li>
-      ))}
+      {steps.map(({ name }) => <li>{name}</li>)}
     </ol>
     <div class="result" data-pagefind-ignore>
-      <span data-result>✓ Receipt returned</span>
+      <span data-result>{done}</span>
       <button type="button" class="replay" hidden>
         <PeakIcon name="retry" size={14} /> Replay
       </button>
@@ -55,66 +47,55 @@ const steps = [
 </peak-transfer>
 
 <script>
-  import { createTimeline } from '../motion/timeline.ts';
-  import { copy } from './copy.ts';
+  import { Effect, Stream, SubscriptionRef } from 'effect';
 
-  class PeakTransfer extends HTMLElement {
-    private cleanup?: () => void;
+  import { copyButton } from '../../client/clipboard.ts';
+  import { attribute, events, flag, style, text } from '../../client/dom.ts';
+  import { define } from '../../client/element.ts';
+  import * as Clock from '../motion/clock.ts';
+  import * as Transfer from './transfer.ts';
 
-    connectedCallback() {
-      const code = this.querySelector('code')!;
-      const copyButton = this.querySelector<HTMLButtonElement>('.copy')!;
-      const replay = this.querySelector<HTMLButtonElement>('.replay')!;
-      const result = this.querySelector<HTMLElement>('[data-result]')!;
-      const steps = [...this.querySelectorAll('li')].map((item) => ({
-        item, status: item.dataset.status!, at: Number(item.dataset.at),
-      }));
-      const finished = result.textContent;
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-      const controller = new AbortController();
-      const { signal } = controller;
-      const receiptAt = 4.95;
-      let phase = -1;
-      const timeline = createTimeline(this, receiptAt + 0.7, (time) => {
-        const next = time >= receiptAt ? steps.length : steps.findLastIndex((step) => time >= step.at);
-        if (next < steps.length) {
-          const { item, at } = steps[next];
-          const end = steps[next + 1]?.at ?? receiptAt;
-          item.style.setProperty('--fill', `${100 * (time - at) / (end - at)}%`);
-        }
-        if (phase === next) return;
-        phase = next;
-        this.dataset.phase = steps[phase]?.item.textContent ?? 'Done';
-        this.toggleAttribute('data-landed', phase === steps.length);
-        result.textContent = steps[phase]?.status ?? finished;
-        steps.forEach(({ item }, index) => {
-          item.toggleAttribute('data-active', index === phase);
-          if (index !== phase) item.style.setProperty('--fill', index < phase ? '100%' : '0%');
-        });
-      });
-
-      const configure = () => { replay.hidden = reduced.matches; };
-      configure();
-      reduced.addEventListener('change', configure, { signal });
-      replay.addEventListener('click', () => {
-        timeline.seek(steps[0].at);
-        timeline.play();
-      }, { signal });
-      copyButton.hidden = false;
-      copyButton.addEventListener('click', () => void copy(code.textContent ?? '', copyButton), { signal });
-      timeline.play();
-      this.cleanup = () => {
-        controller.abort();
-        timeline.destroy();
-      };
-    }
-
-    disconnectedCallback() {
-      this.cleanup?.();
-    }
+  function query(host: HTMLElement) {
+    return {
+      code: host.querySelector('code')!,
+      copy: host.querySelector<HTMLButtonElement>('.copy')!,
+      replay: host.querySelector<HTMLButtonElement>('.replay')!,
+      result: host.querySelector<HTMLElement>('[data-result]')!,
+      steps: [...host.querySelectorAll<HTMLElement>('li')],
+    };
   }
 
-  if (!customElements.get('peak-transfer')) customElements.define('peak-transfer', PeakTransfer);
+  type Elements = ReturnType<typeof query>;
+
+  /** Shows the frame of the clock's time; Replay has nothing to do under reduced motion. */
+  function render(host: HTMLElement, ui: Elements, clock: Clock.Clock) {
+    const frame = Transfer.frame(clock.time);
+    attribute(host, 'data-phase', frame.name);
+    flag(host, 'data-landed', frame.landed);
+    text(ui.result, frame.status);
+    ui.steps.forEach((step, index) => {
+      flag(step, 'data-active', index === frame.phase);
+      style(step, '--fill', `${frame.fills[index]}%`);
+    });
+    flag(ui.replay, 'hidden', clock.reduced);
+  }
+
+  // The transfer plays once, from when it is first seen, and again on Replay.
+  define('peak-transfer', (host) =>
+    Effect.gen(function* () {
+      const ui = query(host);
+      const clock = yield* Clock.run(
+        Clock.play(Clock.make(Transfer.duration)),
+        events(ui.replay, 'click').pipe(Stream.as(Clock.restart<Clock.Clock>)),
+        { seen: host, running: (running) => flag(host, 'data-peak-playing', running) },
+      );
+      yield* SubscriptionRef.changes(clock).pipe(
+        Stream.runForEach((clock) => Effect.sync(() => render(host, ui, clock))),
+        Effect.forkScoped,
+      );
+      yield* copyButton(ui.copy, () => ui.code.textContent ?? '');
+    }),
+  );
 </script>
 
 <style>

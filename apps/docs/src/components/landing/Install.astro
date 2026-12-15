@@ -3,7 +3,7 @@ import PeakIcon from '../PeakIcon.astro';
 import { managers } from './content.ts';
 ---
 
-<div class="install" data-install data-pagefind-ignore>
+<ethect-install class="install" data-pagefind-ignore>
   <div class="controls">
     <label title="Choose package manager">
       <span aria-hidden="true">$</span>
@@ -24,46 +24,51 @@ import { managers } from './content.ts';
       {managers.map(({ command }) => <pre><code translate="no">{command}</code></pre>)}
     </details>
   </noscript>
-</div>
+</ethect-install>
 
 <script>
-  import { copy } from './copy.ts';
+  import { Effect, Option, Stream } from 'effect';
 
-  const storageKey = 'ethect-pm';
-  const installs = [...document.querySelectorAll<HTMLElement>('[data-install]')].map((root) => ({
-    select: root.querySelector('select')!,
-    command: root.querySelector('code')!,
-    copyButton: root.querySelector('button')!,
-  }));
+  import { copyButton } from '../../client/clipboard.ts';
+  import { attribute, events, text } from '../../client/dom.ts';
+  import { define } from '../../client/element.ts';
+  import * as Storage from '../../client/storage.ts';
 
-  function choose(manager: string | null) {
-    for (const { select, command, copyButton } of installs) {
-      const option = [...select.options].find(({ value }) => value === manager) ?? select.options[0];
-      select.value = option.value;
-      command.textContent = option.dataset.command!;
-      copyButton.setAttribute('aria-label', `Copy ${option.value} install command: ${command.textContent}`);
-    }
-  }
+  /** Where the chosen package manager is remembered, across pages and visits. */
+  const key = 'ethect-pm';
 
-  let saved: string | null = null;
-  try {
-    saved = localStorage.getItem(storageKey);
-  } catch {}
-  choose(saved);
+  define('ethect-install', (host) =>
+    Effect.gen(function* () {
+      const select = host.querySelector('select')!;
+      const command = host.querySelector('code')!;
+      const button = host.querySelector('button')!;
 
-  for (const { select, command, copyButton } of installs) {
-    select.addEventListener('change', () => {
-      choose(select.value);
-      try {
-        localStorage.setItem(storageKey, select.value);
-      } catch {}
-    });
-    copyButton.addEventListener('click', () => void copy(command.textContent ?? '', copyButton));
-  }
+      /** Shows the command of `manager`, or of the first one when it is not offered. */
+      const show = (manager: string | undefined) =>
+        Effect.sync(() => {
+          const option = [...select.options].find(({ value }) => value === manager) ?? select.options[0];
+          select.value = option.value;
+          text(command, option.dataset.command!);
+          attribute(button, 'aria-label', `Copy ${option.value} install command: ${command.textContent}`);
+        });
+
+      // A choice that cannot be read or saved (storage refused) only lasts for the page.
+      const saved = yield* Storage.get(key).pipe(Effect.orElseSucceed(Option.none));
+      yield* show(Option.getOrUndefined(saved));
+      yield* events(select, 'change').pipe(
+        Stream.runForEach(() =>
+          show(select.value).pipe(Effect.andThen(Storage.set(key, select.value)), Effect.ignore),
+        ),
+        Effect.forkScoped,
+      );
+      yield* copyButton(button, () => command.textContent ?? '');
+    }),
+  );
 </script>
 
 <style>
   .install {
+    display: block;
     max-width: 100%;
     min-width: 0;
     min-height: 3.375rem;

@@ -52,6 +52,13 @@ export const play = <C extends Clock>(clock: C, until = clock.duration): C => {
   };
 };
 
+/** Plays from the start, wherever the clock is. */
+export const restart = <C extends Clock>(clock: C): C => play(seek(clock, 0));
+
+/** A play button: pauses a playing clock, plays a paused one (from the start once it ended). */
+export const toggle = <C extends Clock>(clock: C): C =>
+  clock.playing ? pause(clock) : play(clock);
+
 /** Moves a playing clock `seconds` on, at its speed, and stops it at `until`. */
 export const advance = <C extends Clock>(clock: C, seconds: number): C => {
   if (!clock.playing) return clock;

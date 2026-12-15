@@ -17,8 +17,11 @@ export class Browser extends Context.Service<
     readonly reducedMotion: Stream.Stream<boolean>;
     /** Whether the page is visible (not a background tab): the current value, then each change. */
     readonly pageVisible: Stream.Stream<boolean>;
-    /** Whether any part of `element` is in the viewport: once observed, then each change. */
-    readonly onScreen: (element: Element) => Stream.Stream<boolean>;
+    /**
+     * Whether `element` is in the viewport: once observed, then each change. With a `threshold`,
+     * whether at least that fraction of it is; without, whether any part is.
+     */
+    readonly onScreen: (element: Element, threshold?: number) => Stream.Stream<boolean>;
   }
 >()("docs/Browser") {}
 
@@ -57,9 +60,12 @@ const pageVisible = observe<boolean>((emit) => {
   return () => document.removeEventListener("visibilitychange", change);
 });
 
-const onScreen = (element: Element) =>
+const onScreen = (element: Element, threshold = 0) =>
   observe<boolean>((emit) => {
-    const observer = new IntersectionObserver(([entry]) => emit(entry.isIntersecting));
+    const observer = new IntersectionObserver(
+      ([entry]) => emit(threshold ? entry.intersectionRatio >= threshold : entry.isIntersecting),
+      { threshold },
+    );
     observer.observe(element);
     return () => observer.disconnect();
   });
