@@ -1,22 +1,54 @@
+/**
+ * The painter of the operation demos (`DemoScene.astro`). A demo plays one move every three
+ * seconds: work on the bench in the app, or a request and its reply on the wires to a peer.
+ * The mascot carries each move and the memory cells show the field it writes.
+ */
+import { attribute, text } from "../../client/dom.ts";
 import { destinations, type Demo, type Move } from "./demo.ts";
+import { arc, blinkLights, clamp, eased, mix, place } from "./kit.ts";
 
-const clamp = (x: number) => Math.max(0, Math.min(1, x));
-const ease = (x: number) => x * x * (3 - 2 * x);
-const arc = (x: number) => Math.sin(x * Math.PI);
+/** Each move of a demo plays for this many seconds. */
+const moveLength = 3;
+
+/** The moves that lay their operands out in a row instead of packing them into one answer. */
 const isRow = (kind: Move[0]) => ["queue", "chain", "fork", "dedupe"].includes(kind);
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const clock = (time: number) => (start: number, duration: number) =>
-  ease(clamp((time - start) / duration));
 
-function label(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
-}
-function place(el: HTMLElement | SVGElement, x: number, y: number, size = 1, angle = 0) {
-  el.style.left = x + "%";
-  el.style.top = y + "%";
-  el.style.transform = `rotate(${angle}deg) scale(${size})`;
+/** The height of a peer, in % of the stage: two peers are stacked, a single one is centered. */
+const peerTop = (slot: number, pair: boolean) => (pair ? 29 + slot * 29 : 46);
+
+/**
+ * The column, in % of the stage, the bench takes its operands from; the answer leaves from the
+ * mirrored column. With no peer to make room for, both sit nearer the edges.
+ */
+const inputColumn = (local: boolean) => (local ? 21 : 32);
+
+/** Where the mascot stands at the end of `move`: by the wires, over a row, or by the answer. */
+const restingX = (move: Move, local: boolean) =>
+  destinations(move[0]).length ? 34 : isRow(move[0]) ? 50 : 100 - inputColumn(local);
+
+/**
+ * The answer while it is revealed (`shown` below 1): a hash's digits churn until they settle,
+ * and decoded text types in behind a cursor.
+ */
+function revealing(action: Move[0], result: string, shown: number, elapsed: number) {
+  const settled = Math.floor(result.length * shown);
+  const rest =
+    action === "hash"
+      ? Array.from({ length: result.length - settled }, (_, i) =>
+          ((i * 11 + Math.floor(elapsed * 23)) % 16).toString(16),
+        ).join("")
+      : "▌";
+  return result.slice(0, settled) + rest;
 }
 
+/** Where the mascot is and how it leans, as a move draws it. */
+interface Pose {
+  readonly x: number;
+  readonly tilt: number;
+  readonly impact: number;
+}
+
+/** The painter of the moves done in the app: the operands, the tool and the answer. */
 function localWork(bench: HTMLElement) {
   const tiles = [...bench.querySelectorAll<HTMLElement>(".tile")];
   // Keep the operands readable after the moving copies have been packed.
@@ -30,16 +62,17 @@ function localWork(bench: HTMLElement) {
   const tool = bench.querySelector<HTMLElement>(".tool")!;
   const answer = bench.querySelector<HTMLElement>(".result")!;
   const line = bench.querySelector<HTMLElement>(".line")!;
-  return (
+
+  return function draw(
     [action, input, , result, failed]: Move,
     elapsed: number,
     local: boolean,
     initial: boolean,
-  ) => {
-    const at = clock(elapsed);
+  ): Pose {
+    const at = eased(elapsed);
     const args = Array.isArray(input) ? input : [input];
     const row = isRow(action);
-    const left = local ? 21 : 32;
+    const left = inputColumn(local);
     const finish = 100 - left;
     const turn = at(1.05, 0.46);
     const hit = arc(at(0.83, 0.82));
@@ -70,9 +103,10 @@ function localWork(bench: HTMLElement) {
         "data-removed",
         (action === "fork" && i === 1 && elapsed > 0.42) || (duplicate && elapsed > 0.72),
       );
-      label(tile, args[i]);
+      text(tile, args[i]);
       if (row) {
         if (action === "dedupe") {
+          // Duplicates hop out of the row while the unique operands close up.
           const unique = [...new Set(args)];
           const compact = at(0.92, 0.73);
           const start = 50 + (i - (args.length - 1) / 2) * 13;
@@ -85,6 +119,7 @@ function localWork(bench: HTMLElement) {
           );
           return;
         }
+        // A fork drops its second operand and slides the third into its place.
         const replaced = action === "fork" && i === 1;
         const change = at(0.7, 0.75);
         const slot = action === "fork" ? Math.min(i, 1) : i;
@@ -103,6 +138,7 @@ function localWork(bench: HTMLElement) {
         );
         return;
       }
+      // The other moves pack their operands into the tool, from a column on the left.
       const y = 51 + 14 * (i - (args.length - 1) / 2);
       const merge =
         action === "pack" ||
@@ -114,7 +150,7 @@ function localWork(bench: HTMLElement) {
       const dx = merge ? part : 0;
       source.hidden = dx === 0;
       if (dx > 0) {
-        label(source, args[i]);
+        text(source, args[i]);
         place(source, left, y, 0.94);
       }
       const size = enter * (1 + 0.065 * pulse) * (1 - dx ** 2);
@@ -122,20 +158,10 @@ function localWork(bench: HTMLElement) {
     });
     const sending = at(1.34, 0.73);
     const unfold = action === "hash" || action === "decode";
-    const show = at(unfold ? 1.13 : 1.42, 0.82);
-    let output = result;
-    if (unfold && show < 1) {
-      const n = Math.floor(result.length * show);
-      output =
-        result.slice(0, n) +
-        (action === "hash"
-          ? Array.from({ length: result.length - n }, (_, i) =>
-              ((i * 11 + Math.floor(elapsed * 23)) % 16).toString(16),
-            ).join("")
-          : "▌");
-    }
-    label(answer, output);
-    answer.hidden = elapsed < (unfold ? 1.13 : 1.42);
+    const appear = unfold ? 1.13 : 1.42;
+    const shown = at(appear, 0.82);
+    text(answer, unfold && shown < 1 ? revealing(action, result, shown, elapsed) : result);
+    answer.hidden = elapsed < appear;
     if (row) place(answer, 50, 65, at(1.42, 0.46));
     else
       place(
@@ -154,6 +180,7 @@ function localWork(bench: HTMLElement) {
   };
 }
 
+/** The painter of the moves that reach peers: a packet on each wire, out and back. */
 function networkWork(scene: HTMLElement) {
   const lanes = [...scene.querySelectorAll<HTMLElement>(".lane")].map((lane) => ({
     lane,
@@ -161,9 +188,15 @@ function networkWork(scene: HTMLElement) {
     dot: lane.querySelector<HTMLElement>(".dot")!,
     packet: lane.querySelector<HTMLElement>(".packet")!,
   }));
-  return ([action, request, , reply, failed]: Move, elapsed: number, targets: number[]) => {
+
+  return function draw(
+    [action, request, , reply, failed]: Move,
+    elapsed: number,
+    targets: number[],
+  ): Pose {
+    // Pushed events start at the peer: they only travel back.
     const incoming = action === "push" || action === "announce";
-    const at = clock(elapsed);
+    const at = eased(elapsed);
     const send = incoming ? 1 : at(0.26, 0.9);
     const back = at(1.42, 1.03);
     const flip = at(1.1, 0.4);
@@ -179,12 +212,12 @@ function networkWork(scene: HTMLElement) {
       lane.style.setProperty("--color", color);
       lane.toggleAttribute("data-inbound", inbound);
       const response = action === "both" ? reply.split(" · ")[i] : reply;
-      label(packet, flip >= 0.5 ? response : String(request));
+      text(packet, flip >= 0.5 ? response : String(request));
+      // The wire leaves the app, runs level, then bends to its peer.
       const level = targets.length === 2 ? y : 52;
       const start = targets.length === 2 ? 40 + i * 11 : level;
       const end = y === 46 ? level : y - 2;
-      const route = `M16 ${start} L27 ${level} H73 L84 ${end}`;
-      if (wire.getAttribute("d") !== route) wire.setAttribute("d", route);
+      attribute(wire, "d", `M16 ${start} L27 ${level} H73 L84 ${end}`);
       const offset =
         mix(start, level, clamp(flight * 6)) + mix(0, end - level, clamp(flight * 6 - 5));
       place(dot, 16 + 68 * flight, offset);
@@ -219,28 +252,34 @@ export function demoScene(scene: HTMLElement) {
   let previous: Move | undefined;
   let active: HTMLElement[] = [];
   let targets: number[] = [];
+
+  /** Shows the API, the peers and the memory cells of a run. */
+  function chooseRun(run: (typeof runs)[number]) {
+    text(api, run.api);
+    scene.toggleAttribute("data-local", !run.peers.length);
+    scene.toggleAttribute("data-pair", run.peers.length === 2);
+    active = run.peers.map((name) => peers.find((el) => el.dataset.peer === name)!);
+    peers.forEach((el) => {
+      const i = active.indexOf(el);
+      el.hidden = i === -1;
+      el.style.top = peerTop(i, active.length === 2) + "%";
+    });
+    cells.forEach((cell, i) => {
+      cell.hidden = !run.fields[i];
+      if (!cell.hidden) text(cell.firstElementChild!, run.fields[i]);
+    });
+  }
+
   return (index: number, time: number) => {
     const run = runs[index];
-    const step = Math.min(run.moves.length - 1, Math.floor(time / 3));
-    const elapsed = time - step * 3;
-    const at = clock(elapsed);
+    const step = Math.min(run.moves.length - 1, Math.floor(time / moveLength));
+    const elapsed = time - step * moveLength;
+    const at = eased(elapsed);
     const move = run.moves[step];
     const [action, , field, , failed] = move;
     if (current !== index) {
       current = index;
-      label(api, run.api);
-      scene.toggleAttribute("data-local", !run.peers.length);
-      scene.toggleAttribute("data-pair", run.peers.length === 2);
-      active = run.peers.map((name) => peers.find((el) => el.dataset.peer === name)!);
-      peers.forEach((el) => {
-        const i = active.indexOf(el);
-        el.hidden = i === -1;
-        el.style.top = (active.length === 2 ? 29 + i * 29 : 46) + "%";
-      });
-      cells.forEach((cell, i) => {
-        cell.hidden = !run.fields[i];
-        if (!cell.hidden) label(cell.firstElementChild!, run.fields[i]);
-      });
+      chooseRun(run);
     }
     if (previous !== move) {
       previous = move;
@@ -248,13 +287,16 @@ export function demoScene(scene: HTMLElement) {
       scene.toggleAttribute("data-row", isRow(action));
       scene.toggleAttribute("data-failed", !!failed);
       targets = destinations(action).map((name) =>
-        active.length === 2 ? 29 + 29 * run.peers.indexOf(name) : 46,
+        peerTop(run.peers.indexOf(name), active.length === 2),
       );
       bench.hidden = !!targets.length;
     }
     const remote = targets.length > 0;
+    const local = !active.length;
+    const pair = active.length === 2;
     const network = networkWorkAt(move, elapsed, targets);
-    const pose = remote ? network : localWorkAt(move, elapsed, !active.length, step === 0);
+    const pose = remote ? network : localWorkAt(move, elapsed, local, step === 0);
+    // The answer lands, and the memory cell takes it, at the commit.
     const commit = remote ? 2.36 : 2.08;
     const ready = elapsed >= commit;
     const bounce = arc(at(commit, 0.54));
@@ -262,27 +304,14 @@ export function demoScene(scene: HTMLElement) {
     const busy = remote && elapsed < 1.78 && (incoming || elapsed > 0.82);
     app.toggleAttribute("data-busy", !busy && action !== "execute");
     active.forEach((el, i) => {
-      const on =
-        action === "execute" || (busy && targets.includes(active.length === 2 ? 29 + i * 29 : 46));
+      const on = action === "execute" || (busy && targets.includes(peerTop(i, pair)));
       el.toggleAttribute("data-busy", on);
       el.style.transform = `scale(${1 + (on ? 0.1 * pose.impact : 0)})`;
-      for (let j = 0; j < 3; j++)
-        el.style.setProperty(
-          "--light-" + j,
-          on && Math.floor(time * 6) % 3 === j ? "var(--edge)" : "var(--white)",
-        );
+      blinkLights(el, on, time);
     });
+    // The mascot rides over the wires when two peers share the stage, above them otherwise.
     const y = targets.length === 2 ? 43 : 29;
-    const startX =
-      step === 0
-        ? pose.x
-        : destinations(run.moves[step - 1][0]).length
-          ? 34
-          : isRow(run.moves[step - 1][0])
-            ? 50
-            : active.length
-              ? 68
-              : 79;
+    const startX = step === 0 ? pose.x : restingX(run.moves[step - 1], local);
     const carry = at(0, 0.35);
     const x = mix(startX, pose.x, carry);
     place(
@@ -297,14 +326,14 @@ export function demoScene(scene: HTMLElement) {
     mascot.style.setProperty("--oh", failed && elapsed > 1.2 ? "1" : "0");
     place(spark, x, y, 0.55 + bounce * 0.6, 30 * bounce);
     spark.style.opacity = String(failed ? 0 : bounce * 0.85);
+    // Each cell shows the last value written to its field, from the commit of the move on.
+    const written = step - (ready ? 0 : 1);
     for (const [i, name] of run.fields.entries()) {
       const cell = cells[i];
       const writing = name === field;
       const value = cell.lastElementChild! as HTMLElement;
-      let j = step - (ready ? 0 : 1);
-      while (j >= 0 && run.moves[j][2] !== name) j--;
-      const last = run.moves[j];
-      label(value, last?.[3] ?? "—");
+      const last = run.moves.findLast((candidate, j) => j <= written && candidate[2] === name);
+      text(value, last?.[3] ?? "—");
       cell.toggleAttribute("data-write", writing);
       cell.toggleAttribute("data-error", !!last?.[4]);
       value.style.transform = writing

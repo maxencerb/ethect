@@ -1,10 +1,44 @@
+/**
+ * The painter of the landing page's examples (`ExampleScene.astro`), also drawn in the traces of
+ * the reference. Each story is an SVG whose parts are addressed by their `data-part` name.
+ *
+ * The landing page loads this module without the Effect runtime, so it writes the DOM itself
+ * rather than through `client/dom.ts`, and imports nothing but the motion kit.
+ */
+import { arc, between, cue, ease, mix, spring } from "../motion/kit.ts";
 import type { Run } from "./examples.ts";
 
-const ease = (step: number) => step * step * (3 - 2 * step);
-const arc = (step: number) => Math.sin(Math.PI * step);
-const spring = (step: number) => (step >= 1 ? 1 : 1 - Math.exp(-6 * step) * Math.cos(10 * step));
-const mix = (from: number, to: number, step: number) => from + (to - from) * ease(step);
+/** From `from` to `to`, eased: the examples' moves start and end at rest. */
+const slide = (from: number, to: number, step: number) => mix(from, to, ease(step));
+
+/**
+ * Rounds the numbers of an SVG attribute to three decimals: plenty for the eye, and a value that
+ * barely moves keeps the same text, so `set` skips the write.
+ */
 const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The batch story's heading, by the time it appears. */
+const batchHeadings = [
+  [0, "Collect token reads"],
+  [2.5, "Encode with aggregate3"],
+  [4.28, "Send 1 eth_call"],
+  [6.5, "Execute at one block"],
+  [8.33, "Return 1 response"],
+  [10.25, "Decode in input order"],
+  [13, "3 values · same block"],
+] as const;
+
+/** The watch story's heading, by the time it appears. */
+const watchHeadings = [
+  [0, "Subscribe →"],
+  [3, "← Subscription ID"],
+  [6, "Read latest →"],
+  [7.4, "← Current head"],
+  [9, "Skip duplicate 104"],
+  [12, "← New heads"],
+  [15, "Unsubscribe →"],
+  [17, "104 → 105 → 106"],
+] as const;
 
 export function animateExample(svg: SVGSVGElement) {
   const parts: Record<string, SVGElement> = {};
@@ -63,9 +97,9 @@ export function animateExample(svg: SVGSVGElement) {
     set("sparks", "opacity", String(round(arc(step))));
   }
 
+  // The time of the frame being drawn, and its motions, each given by its start and end times.
   let time = 0;
-  const phase = (start: number, end: number) =>
-    Math.max(0, Math.min(1, (time - start) / (end - start)));
+  const phase = (start: number, end: number) => between(time, start, end);
   const hop = (start: number, end: number) => arc(phase(start, end));
   const travel = (start: number, end: number) => ease(phase(start, end));
 
@@ -75,22 +109,7 @@ export function animateExample(svg: SVGSVGElement) {
     const answer = time >= 8.33;
     const impact = hop(6.34, 6.83);
     const flight = arc(fly) + arc(back);
-    label(
-      "heading",
-      time < 2.5
-        ? "Collect token reads"
-        : time < 4.28
-          ? "Encode with aggregate3"
-          : time < 6.5
-            ? "Send 1 eth_call"
-            : time < 8.33
-              ? "Execute at one block"
-              : time < 10.25
-                ? "Return 1 response"
-                : time < 13
-                  ? "Decode in input order"
-                  : "3 values · same block",
-    );
+    label("heading", cue(time, batchHeadings));
     move("node", 589, 176, impact * 6, 1 + 0.04 * impact);
     move("block", 578, 91 - 26 * flight);
     label("block", time >= 7.48 ? "#26534066" : "Node · latest", time >= 7.48 ? "mint" : "white");
@@ -109,8 +128,8 @@ export function animateExample(svg: SVGSVGElement) {
         const fold = travel(2.88 + index * 0.06, 3.5 + index * 0.03);
         move(
           `read-${index}`,
-          mix(105, 335, grab),
-          mix(top, 215 - index * 18, grab) -
+          slide(105, 335, grab),
+          slide(top, 215 - index * 18, grab) -
             arc(grab) * (28 + index * 5) +
             (index * 18 - 29) * fold,
           arc(grab) * (index % 2 ? 12 : -12),
@@ -127,8 +146,8 @@ export function animateExample(svg: SVGSVGElement) {
         const scale = 0.64 + 0.36 * ease(reveal);
         move(
           `result-${index}`,
-          mix(335, 105, reveal),
-          mix(157, top, reveal) - arc(reveal) * (30 - index * 4),
+          slide(335, 105, reveal),
+          slide(157, top, reveal) - arc(reveal) * (30 - index * 4),
           -13 * arc(reveal),
           scale,
           scale * (0.06 + 0.94 * Math.abs(Math.cos(Math.PI * reveal))),
@@ -228,7 +247,7 @@ export function animateExample(svg: SVGSVGElement) {
       if (show("signature", time > 1.7)) move("signature", 53, 17, -9, spring(phase(1.7, 2.23)));
     }
     peak(
-      mix(199, 236, sent),
+      slide(199, 236, sent),
       153 - 42 * stamp + 26 * arc(sent) - 13 * arc(delivered) + 2 * Math.sin(time * 5),
       56,
       12 * stamp - 8 * arc(delivered),
@@ -256,8 +275,8 @@ export function animateExample(svg: SVGSVGElement) {
     if (show("receipt", time >= 8.25)) {
       move(
         "receipt",
-        mix(568, 338, delivered),
-        mix(164, 103, delivered) - 32 * arc(delivered),
+        slide(568, 338, delivered),
+        slide(164, 103, delivered) - 32 * arc(delivered),
         -10 * arc(delivered),
         spring(phase(8.25, 8.71)),
       );
@@ -289,7 +308,7 @@ export function animateExample(svg: SVGSVGElement) {
       );
     }
     peak(
-      mix(78, 321, walk) - 101 * travel(3.28, 4),
+      slide(78, 321, walk) - 101 * travel(3.28, 4),
       190 -
         11 * Math.abs(Math.sin(walk * Math.PI * 4)) -
         12 * arc(fall) +
@@ -305,8 +324,8 @@ export function animateExample(svg: SVGSVGElement) {
     if (show("failure", time >= 3.62 && time < 6.88)) {
       move(
         "failure",
-        mix(408, 321, fall),
-        mix(118, 169, fall) - 72 * arc(fall),
+        slide(408, 321, fall),
+        slide(118, 169, fall) - 72 * arc(fall),
         -13 + 25 * arc(fall),
         spring(phase(3.62, 4.15)) * (1 - phase(6.13, 6.88)),
       );
@@ -409,24 +428,7 @@ export function animateExample(svg: SVGSVGElement) {
       fill("paper", outbound ? "gold" : "mint");
       move("message", left, 145 - 8 * arc(trip), (outbound ? 4 : -4) * arc(trip));
     }
-    label(
-      "heading",
-      time < 3
-        ? "Subscribe →"
-        : time < 6
-          ? "← Subscription ID"
-          : time < 7.4
-            ? "Read latest →"
-            : time < 9
-              ? "← Current head"
-              : time < 12
-                ? "Skip duplicate 104"
-                : time < 15
-                  ? "← New heads"
-                  : closed
-                    ? "104 → 105 → 106"
-                    : "Unsubscribe →",
-    );
+    label("heading", cue(time, watchHeadings));
     let catchX = 0;
     let catchY = 0;
     for (const [i, { start, end, slot }] of stream.entries()) {

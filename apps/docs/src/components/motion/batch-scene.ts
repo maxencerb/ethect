@@ -1,20 +1,40 @@
-type Sprite = HTMLElement | SVGSVGElement;
+/**
+ * The painters of the read batching references (`BatchScene.astro`): `Call.all`, whose three
+ * reads travel grouped in one Multicall3 call or one by one, and the batching reader, whose
+ * stories walk its three tiers (Multicall3, a code override, direct reads).
+ */
+import { text } from "../../client/dom.ts";
+import { arc, clamp, cue, ease, place, progress, show } from "./kit.ts";
 
-const progress = (time: number, start: number, duration: number) =>
-  Math.max(0, Math.min(1, (time - start) / duration));
-const ease = (value: number) => value * value * (3 - 2 * value);
-const arch = (value: number) => Math.sin(Math.PI * value);
-
-function move(sprite: Sprite, left: number, top: number, scale = 1, angle = 0) {
-  sprite.style.left = `${left}%`;
-  sprite.style.top = `${top}%`;
-  sprite.style.transform = `rotate(${angle}deg) scale(${scale})`;
+/** What a painter tells the scene's mascot about the frame. */
+interface Frame {
+  /** The mascot's position, in % of the stage. */
+  readonly left: number;
+  /** When the sparks go off. */
+  readonly burst: number;
+  readonly happy: boolean;
+  readonly miss: boolean;
 }
 
-function text(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
-}
+/** The caption of `Call.all`, by the time it appears, with the reads grouped or sent apart. */
+const allReadsCaptions = {
+  grouped: [
+    [0, "3 reads · 0 RPC"],
+    [1.7, "Pack aggregate3"],
+    [3, "1 eth_call · 3 reads"],
+    [6, "1 response · 3 results"],
+    [7.4, "3 results · same block"],
+  ],
+  separate: [
+    [0, "3 reads · 0 RPC"],
+    [1.7, "3 separate payloads"],
+    [3, "3 × eth_call"],
+    [6, "3 responses"],
+    [7.4, "3 results · latest can move"],
+  ],
+} as const;
 
+/** `Call.all`: case 0 groups the three reads in one crate, case 1 sends each on its own. */
 function allReads(scene: HTMLElement) {
   const reads = [...scene.querySelectorAll<HTMLElement>(".read")];
   const parcels = scene.querySelectorAll<SVGSVGElement>(".parcel");
@@ -26,50 +46,33 @@ function allReads(scene: HTMLElement) {
   const wires = scene.querySelectorAll(".wires path");
   const caption = scene.querySelector(".caption")!;
 
-  return (index: number, time: number) => {
+  return function draw(index: number, time: number): Frame {
     const grouped = index === 0;
     const send = progress(time, 3.1, 1.55);
     const back = progress(time, 6, 1.05);
     const flight = ease(send) - ease(back);
     const seal = ease(progress(time, 1.05, 0.6));
+    // The crate grows as it is sealed, shrinks into the node, and comes back as the response.
     const size =
       seal -
       ease(progress(time, 4.12, 0.55)) +
       ease(progress(time, 6, 0.38)) -
       ease(progress(time, 7.55, 0.5));
-    crate.toggleAttribute("data-hidden", !grouped || size <= 0);
+    show(crate, grouped && size > 0);
     crate.style.color = time < 6 ? "var(--gold)" : "var(--mint)";
-    move(
+    place(
       crate,
       50 + 31 * flight,
-      51 - 5 * (arch(send) + arch(back)),
+      51 - 5 * (arc(send) + arc(back)),
       size,
-      9 * (arch(send) - arch(back)),
+      9 * (arc(send) - arc(back)),
     );
     text(node, time < 3 ? "Node" : grouped ? "Multicall3" : "USDC");
-    text(
-      caption,
-      time < 3
-        ? time < 1.7
-          ? "3 reads · 0 RPC"
-          : grouped
-            ? "Pack aggregate3"
-            : "3 separate payloads"
-        : time < 6
-          ? grouped
-            ? "1 eth_call · 3 reads"
-            : "3 × eth_call"
-          : time < 7.4
-            ? grouped
-              ? "1 response · 3 results"
-              : "3 responses"
-            : grouped
-              ? "3 results · same block"
-              : "3 results · latest can move",
-    );
+    text(caption, cue(time, grouped ? allReadsCaptions.grouped : allReadsCaptions.separate));
 
     let impact = 0;
     reads.forEach((read, row) => {
+      // Each read flips to its selector bytes, and back to its result when it returns.
       const encode = progress(time, 0.22 + row * 0.42, 0.48);
       const decode = progress(time, 7.54 + row * 0.4, 0.49);
       const bytes = encode >= 0.5 && decode < 0.5;
@@ -90,21 +93,22 @@ function allReads(scene: HTMLElement) {
         : ease(load) + 2 * ease(direct) - 3 * ease(reply);
       const parcel = parcels[row];
       const packed = load === 1 && unload === 0;
-      cargo[row].toggleAttribute("data-hidden", !packed);
-      parcel.toggleAttribute("data-hidden", grouped ? packed : direct === 1 && reply === 0);
-      move(
+      show(cargo[row], packed);
+      // A parcel hides while it rides in the crate, or, sent on its own, while the node has it.
+      show(parcel, grouped ? !packed : direct < 1 || reply > 0);
+      place(
         parcel,
         30 + (grouped ? 20 : 15) * transfer,
         grouped ? slot + (1 - row) * 11 * transfer : slot,
         Math.min(1, load * 4, (1 - (grouped ? unload : reply)) * 4),
-        (arch(load) - arch(unload)) * 12,
+        (arc(load) - arc(unload)) * 12,
       );
       const arrival = grouped ? 4.65 + row * 0.39 : 4.65 + row * 0.24;
       drawers[row].toggleAttribute("data-on", time >= arrival);
       wires[row].toggleAttribute("data-on", (!grouped || row === 1) && time >= 3 && time < 7.5);
-      impact = Math.max(impact, arch(progress(time, arrival - 0.1, 0.35)));
+      impact = Math.max(impact, arc(progress(time, arrival - 0.1, 0.35)));
     });
-    move(rack, 82.5 + impact, 51, 1 + 0.035 * impact);
+    place(rack, 82.5 + impact, 51, 1 + 0.035 * impact);
     return {
       left: 44 + 14 * flight,
       burst: time >= 7 ? 8.38 : 5.19,
@@ -114,8 +118,20 @@ function allReads(scene: HTMLElement) {
   };
 }
 
+/** Each step of a batching story holds its caption for this many seconds. */
+const stepLength = 3;
+
+/** The time between the packets of consecutive reads. */
+const stagger = 0.21;
+
 const balances = ["42", "7", "19", "3"];
 
+/**
+ * The batching reader. Its stories, by case: a duplicate read merged into one Multicall3 call;
+ * a single read that bypasses Multicall3; a block without Multicall3, read with its code as an
+ * override; a node that ignores overrides, read directly; and a node that rejects the override
+ * call, probed, then read in halves or directly.
+ */
 function batching(scene: HTMLElement) {
   const reader = scene.querySelector<HTMLElement>(".reader")!;
   const cells = [...reader.querySelectorAll<HTMLElement>(".cell")];
@@ -127,22 +143,24 @@ function batching(scene: HTMLElement) {
   const source = scene.querySelector(".left")!;
   const colors = packets.map((packet) => packet.style.getPropertyValue("--ink"));
 
-  return (index: number, time: number) => {
+  return function draw(index: number, time: number): Frame {
     const single = index === 1;
-    const step = Math.min(single ? 2 : 3, Math.floor(time / 3));
-    const elapsed = time - step * 3;
+    const step = Math.min(single ? 2 : 3, Math.floor(time / stepLength));
+    const elapsed = time - step * stepLength;
     const count = [3, 1, 2, 3, 4][index];
     const merge =
       index === 0 ? ease(progress(time, 3.35, 1.05)) - ease(progress(time, 10.1, 1.1)) : 0;
     const split = index === 4 && step === 2 ? ease(progress(elapsed, 0.72, 0.75)) : 0;
+    /** The state of each tier's gate: "", "active", "ok" or "miss". */
     const states = ["", "", ""];
     let message: string;
     let memory = "Reader";
     let burst = -1;
     let used = 0;
+    // When the cells turn into results; the stories that read directly set it in `direct`.
     let firstResult = [10.35, 8.3, 10.8][index] ?? Infinity;
-    const stagger = 0.21;
 
+    /** Moves the next free packet along the wire of `tier`, out to the node or back from it. */
     function route(
       tier: number,
       label: string,
@@ -158,8 +176,8 @@ function batching(scene: HTMLElement) {
       text(packet, label);
       packet.style.background = color;
       const distance = reply ? 1 - part : part;
-      const bend = Math.max(0, Math.min(1, (distance * 34 - 8) / 16));
-      move(
+      const bend = clamp((distance * 34 - 8) / 16);
+      place(
         packet,
         31 + distance * 34,
         51 + (tier - 2) * 20 * bend,
@@ -167,6 +185,7 @@ function batching(scene: HTMLElement) {
       );
     }
 
+    /** Sends each read on its own through tier 3 from `start`, and brings its result back. */
     function direct(start: number) {
       // Let the last request reach the node before replies use the same path.
       const duration = 0.72;
@@ -263,6 +282,7 @@ function batching(scene: HTMLElement) {
     timer.style.transform = `scaleX(${index < 2 ? progress(time, 0, 2.9) : 1})`;
     cells.forEach((cell, row) => {
       cell.hidden = row >= count;
+      // The duplicate of case 0 is the third cell: it reads A again.
       const id = index === 0 && row === 2 ? 0 : row;
       const result = time >= firstResult + (index >= 3 ? row * stagger : 0);
       text(cell, result ? (index === 0 && row === 1 ? "×" : balances[id]) : "ABCD"[id]);
@@ -274,10 +294,10 @@ function batching(scene: HTMLElement) {
       const appear = index === 0 && row ? ease(progress(time, row * 0.65, 0.48)) : 1;
       const position = 50 + (row - (count - 1) / 2) * 22;
       const shifted = row === 1 ? 61 : 39;
-      move(
+      place(
         cell,
         position + (shifted - position) * merge + (row < 2 ? -4 : 4) * split,
-        50 - (row === 2 ? 22 * arch(merge) : 0),
+        50 - (row === 2 ? 22 * arc(merge) : 0),
         appear * (row === 2 ? 1 - merge : 1),
       );
     });
@@ -308,13 +328,14 @@ export function batchScene(host: HTMLElement) {
   const sparks = scene.querySelector<SVGSVGElement>(".sparks")!;
   return (index: number, time: number) => {
     const { left, burst, happy, miss } = draw(index, time);
-    const bounce = arch(progress(time % 3, 0, 0.75));
-    move(peak, left, 14 - 1.8 * bounce, 1 + 0.06 * bounce, 8 * bounce);
+    // The mascot hops at the start of every step.
+    const bounce = arc(progress(time % stepLength, 0, 0.75));
+    place(peak, left, 14 - 1.8 * bounce, 1 + 0.06 * bounce, 8 * bounce);
     peak.style.setProperty("--happy", happy ? "1" : "0");
     peak.style.setProperty("--blink", Math.sin(time * 4) > 0.98 ? "1" : "0");
     peak.style.setProperty("--oh", miss || bounce > 0.5 ? "1" : "0");
     const pulse = progress(time, burst, 0.6);
-    sparks.toggleAttribute("data-hidden", pulse === 0 || pulse === 1);
-    move(sparks, left, 14, arch(pulse), pulse * 55);
+    show(sparks, pulse > 0 && pulse < 1);
+    place(sparks, left, 14, arc(pulse), pulse * 55);
   };
 }
