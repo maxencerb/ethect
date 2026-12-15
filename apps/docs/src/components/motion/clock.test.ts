@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it } from "vite-plus/test";
 import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 
 import { Browser } from "../../client/browser.ts";
@@ -68,8 +68,10 @@ const until = (
   predicate: (clock: Clock.Clock) => boolean,
 ) => SubscriptionRef.changes(clock).pipe(Stream.filter(predicate), Stream.runHead);
 
+// The tests import vitest through `vite-plus/test`, the runner's own instance: `@effect/vitest` is
+// linked to another copy of vitest on CI's fresh install, where its `it` finds no running suite.
 describe("run", () => {
-  it.effect("advances on frames while playing and seen, and only then", () =>
+  it("advances on frames while playing and seen, and only then", () =>
     Effect.gen(function* () {
       const browser = yield* fakeBrowser;
       const changes = yield* Queue.unbounded<Clock.Change<Clock.Clock>>();
@@ -94,6 +96,5 @@ describe("run", () => {
       const after = yield* until(clock, (clock) => clock.time === 3);
       assert.isTrue(after._tag === "Some");
       assert.deepStrictEqual(running.slice(0, 3), [false, true, false]);
-    }).pipe(Effect.scoped),
-  );
+    }).pipe(Effect.scoped, Effect.runPromise));
 });
