@@ -10,6 +10,12 @@ import { type Html, Markdown } from "effect/ui/html";
 import { anchors, islands } from "#domain/Document";
 import { type Lines, parseFence } from "#domain/Fence";
 import { Islands } from "#domain/Page";
+import { IndexerPages } from "./diagrams/IndexerPages.ts";
+import { MergedReads } from "./diagrams/MergedReads.ts";
+import { NonceLock } from "./diagrams/NonceLock.ts";
+import { SendPlan } from "./diagrams/SendPlan.ts";
+import { ThreeLayers } from "./diagrams/ThreeLayers.ts";
+import { TwoServices } from "./diagrams/TwoServices.ts";
 import { Aside } from "./markdown/Aside.ts";
 import { Code } from "./markdown/Code.ts";
 import { Files } from "./markdown/Files.ts";
@@ -71,12 +77,12 @@ export const Article = <M>(h: Html.H<M>, options: ArticleOptions<M>) => {
         h.details.class("details").children(h.summary(summary), content),
       Anchor: (h, { id }) => h.span.attr("id", id),
       Trace: (h) => h.div.class("trace-placeholder"),
-      IndexerPages: (h) => h.div.class("diagram-placeholder"),
-      MergedReads: (h) => h.div.class("diagram-placeholder"),
-      NonceLock: (h) => h.div.class("diagram-placeholder"),
-      SendPlan: (h) => h.div.class("diagram-placeholder"),
-      ThreeLayers: (h) => h.div.class("diagram-placeholder"),
-      TwoServices: (h) => h.div.class("diagram-placeholder"),
+      IndexerPages: (h) => IndexerPages(h),
+      MergedReads: (h) => MergedReads(h),
+      NonceLock: (h) => NonceLock(h),
+      SendPlan: (h) => SendPlan(h),
+      ThreeLayers: (h) => ThreeLayers(h),
+      TwoServices: (h) => TwoServices(h),
       Portfolio: (h) => h.div.class("diagram-placeholder"),
     }),
   }).class("content");
