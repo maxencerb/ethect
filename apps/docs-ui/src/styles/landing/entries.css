@@ -1,0 +1,66 @@
+/*
+ * The package's entry points (`components/landing/Entries.ts`), a row each.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.catalog) {
+  :scope {
+    margin-top: var(--landing-gap);
+  }
+  a {
+    display: grid;
+    grid-template-columns: 24% 26% 1fr auto;
+    align-items: center;
+    gap: 1.5rem;
+    padding-block: 1.5rem;
+    color: var(--peak-ink);
+    border-top: 1px solid var(--peak-line);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  a:hover,
+  a code {
+    color: var(--peak-action);
+  }
+  a:hover code {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+  a code {
+    font: 0.9375rem var(--peak-mono);
+  }
+  small {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+  }
+  small,
+  span {
+    color: var(--peak-text);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    a {
+      transition: color 0.18s;
+    }
+    a svg {
+      transition: transform 0.2s var(--ethect-ease-out);
+    }
+    a:is(:hover, :focus-visible) svg {
+      transform: translateX(4px);
+    }
+  }
+  @media (max-width: 900px) {
+    a {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.625rem;
+    }
+    a svg {
+      grid-row: 1;
+      grid-column: 2;
+    }
+    a div,
+    span {
+      grid-column: 1 / -1;
+    }
+  }
+}

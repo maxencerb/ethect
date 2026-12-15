@@ -1,0 +1,63 @@
+/*
+ * The landing page's footer (`components/landing/Footer.ts`). Its wordmark is not the header's.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.footer) {
+  :scope {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 2rem;
+    margin-top: 4rem;
+    border-top: 1px solid var(--ethect-border);
+    padding: 2rem 0 3rem;
+    color: var(--ethect-text-2);
+    font-size: 0.875rem;
+  }
+  .footer-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    border-radius: var(--ethect-radius-md);
+    color: var(--ethect-heading);
+    font-size: 1.625rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    text-decoration: none;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+  }
+  nav a {
+    color: var(--ethect-text-2);
+    text-decoration: none;
+    transition: color var(--ethect-duration-fast) ease;
+  }
+  nav a:hover {
+    color: var(--ethect-heading);
+  }
+  small {
+    margin-left: auto;
+    font-size: 0.8125rem;
+  }
+  small a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--ethect-heading);
+    text-decoration: none;
+    transition: color var(--ethect-duration-fast) ease;
+  }
+  small a:hover {
+    color: var(--peak-action);
+  }
+  @media (max-width: 40rem) {
+    small {
+      margin-left: 0;
+    }
+  }
+}

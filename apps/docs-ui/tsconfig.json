@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    // effect/ui infers component types too widely without these two.
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "types": [
+      "node",
+      "vite-plus/client",
+      // `*.md` imports, compiled by `build/markdown.ts`.
+      "effect/ui/html/MarkdownContent",
+      // `virtual:effect/ui/document`, the page shell `src/entry.server.ts` fills.
+      "effect/ui/html/HtmlServerViteDocument"
+    ]
+  },
+  "include": ["src", "build", "scripts", "vite.config.ts"]
+}

@@ -1,0 +1,396 @@
+/*
+ * A player (`components/motion/Playback.ts`): the choices, the controls, the stage buttons and
+ * the captions.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ * The scope stops at the stage and the counts, which style themselves.
+ */
+
+@scope (.playback) to (.trace-stage, .portfolio-scene, .counts) {
+  :scope {
+    display: block;
+  }
+  .not-content {
+    margin-block: 1.5rem 1rem;
+  }
+  .player {
+    container: player / inline-size;
+    border: 1px solid var(--peak-line);
+    border-radius: var(--peak-radius);
+    overflow: hidden;
+    background: var(--peak-paper);
+    color: var(--peak-ink);
+    line-height: 1.4;
+  }
+  .player :is(button, select) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-width: 2rem;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.45rem;
+    border: none;
+    border-radius: 0.5rem;
+    background: var(--peak-paper);
+    color: inherit;
+    font: 700 0.8125rem/1.35 var(--peak-sans);
+    cursor: pointer;
+  }
+  .player select {
+    padding-inline: 0.16rem;
+  }
+  .player button[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .player :is(button, select):not([aria-disabled="true"]):hover {
+    color: var(--peak-action);
+    background-color: var(--peak-mist);
+  }
+  .player :focus-visible {
+    outline: 2px solid var(--peak-action);
+    outline-offset: -2px;
+  }
+  .player [data-play]:focus-visible {
+    outline-offset: 2px;
+  }
+  .player [data-play] {
+    flex: none;
+    width: 2.375rem;
+    height: 2.375rem;
+    border-radius: 50%;
+    background: var(--peak-action);
+    color: var(--peak-button-ink);
+  }
+  [data-play]:not([data-play="Play"]) .play,
+  [data-play]:not([data-play="Pause"]) .pause,
+  [data-play]:not([data-play="Replay"]) .retry,
+  .inline-player .close,
+  dialog .expand {
+    display: none;
+  }
+  .choices {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    flex-wrap: wrap;
+    padding: 0.75rem 1.125rem;
+    color: var(--peak-text);
+    font-size: 0.8125rem;
+  }
+  .choices strong,
+  .time {
+    margin-inline-end: auto;
+  }
+  .choices button {
+    padding-inline: 0.625rem;
+    border-radius: var(--peak-radius);
+  }
+  .choices button[aria-pressed="true"] {
+    color: var(--peak-action);
+    background: var(--peak-mist);
+  }
+  .choices:has(+ .summaries) {
+    padding-bottom: 0.35rem;
+    gap: 0.25rem;
+  }
+  .summaries {
+    display: grid;
+    padding: 0.2rem 1.125rem 0.875rem;
+    color: var(--peak-text);
+    font-size: 0.9rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .summaries p {
+    grid-area: 1 / 1;
+    margin: 0;
+    align-self: center;
+  }
+  .summaries [aria-hidden="true"] {
+    visibility: hidden;
+  }
+  .summaries code {
+    color: var(--peak-ink);
+    font: 0.9em var(--peak-mono);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .choices button {
+      transition:
+        color 0.18s,
+        background-color 0.18s;
+    }
+    .choices button:active {
+      transform: scale(0.97);
+    }
+    .summaries [aria-hidden="false"],
+    .caption [aria-hidden="false"] {
+      animation: reveal 0.22s ease-out;
+    }
+  }
+  .controls {
+    padding: 0 1rem 0.625rem;
+  }
+  .scrub {
+    position: relative;
+    height: 1.75rem;
+    display: grid;
+    align-items: center;
+  }
+  .rail {
+    margin-inline: 7px;
+    position: relative;
+    height: 5px;
+    border-radius: 3px;
+    background: linear-gradient(
+      to right,
+      var(--peak-action) var(--progress, 0%),
+      var(--peak-line) var(--progress, 0%)
+    );
+  }
+  .rail i {
+    position: absolute;
+    height: 100%;
+    width: 3px;
+    background: var(--peak-paper);
+  }
+  .player input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    accent-color: var(--peak-action);
+  }
+  input::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--peak-action);
+    box-shadow: 0 0 0 2px var(--peak-paper);
+  }
+  input::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--peak-action);
+    border: 2px solid var(--peak-paper);
+  }
+  .keys,
+  .actions {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .time {
+    white-space: nowrap;
+    font: 0.75rem var(--peak-mono);
+  }
+  .tracks,
+  .caption {
+    display: grid;
+  }
+  .steps,
+  .caption > div {
+    grid-area: 1/1;
+    min-width: 0;
+  }
+  .steps[aria-hidden="true"],
+  .caption > [aria-hidden="true"] {
+    visibility: hidden;
+  }
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .steps button {
+    flex: 1 1 0;
+    min-height: 2.875rem;
+    background: var(--peak-mist);
+    border-radius: 0;
+    border-bottom: 2px solid var(--peak-line);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+  .steps small {
+    color: var(--peak-text);
+    font: 0.75rem var(--peak-mono);
+  }
+  .steps [aria-pressed="true"] {
+    background: var(--peak-paper);
+    color: var(--peak-action);
+    border-color: currentColor;
+    font-weight: 700;
+  }
+  .caption {
+    padding: 1.125rem 1.375rem 1.375rem;
+    overflow-wrap: anywhere;
+  }
+  .caption strong {
+    font-size: 1.3125rem;
+    letter-spacing: -0.035em;
+  }
+  .caption p {
+    color: var(--peak-text);
+    margin: 0.5rem 0 0;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  .caption code {
+    display: inline-block;
+    max-width: 100%;
+    white-space: pre;
+    overflow-x: auto;
+    vertical-align: middle;
+    padding-inline: 0.3rem;
+    font: 0.875em/1.5 var(--peak-mono);
+    background: var(--peak-mist);
+    border-radius: 0.25rem;
+  }
+  .caption > div > code {
+    margin-block-start: 0.9375rem;
+    padding: 0.75rem;
+    display: block;
+    font: 0.8125rem/1.65 var(--peak-mono);
+    border-radius: var(--peak-radius);
+  }
+  details code {
+    overflow-wrap: anywhere;
+  }
+  dialog {
+    width: min(61.25rem, 96vw);
+    max-width: 96vw;
+    max-height: 94dvh;
+    background: var(--peak-paper);
+    border: none;
+    padding: 0;
+    margin: auto;
+    border-radius: var(--peak-radius);
+    overscroll-behavior: contain;
+  }
+  dialog::backdrop {
+    background: #0d0a22bd;
+    backdrop-filter: blur(8px);
+  }
+  @container player (max-width: 41rem) {
+    .choices:has(> button:nth-child(6)) strong {
+      display: none;
+    }
+  }
+  @container player (max-width: 34rem) {
+    .choices:has(> button:nth-child(5)) strong {
+      display: none;
+    }
+    .controls {
+      padding-inline: 0.625rem;
+    }
+    .actions {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .time {
+      margin-inline: auto 0.5rem;
+    }
+    .steps button {
+      flex-direction: column;
+      gap: 0.0625rem;
+    }
+    .steps button,
+    .keys button {
+      padding-inline: 0.25rem;
+    }
+    .caption {
+      padding: 1rem;
+    }
+  }
+  @container player (max-width: 28rem) {
+    .summaries {
+      font-size: 0.84rem;
+      padding-inline: 0.875rem;
+    }
+    .choices:not(.sizes) strong {
+      display: none;
+    }
+  }
+  @container player (max-width: 25rem) {
+    .choices {
+      padding: 0.45rem;
+    }
+    .choices strong {
+      display: none;
+    }
+    .choices button,
+    .steps button {
+      font-size: 0.75rem;
+      padding-inline: 0.25rem;
+    }
+    .steps button {
+      padding-inline: 0.125rem;
+    }
+    .actions {
+      gap: 0;
+    }
+    .caption strong {
+      font-size: 1.125rem;
+    }
+  }
+  @container player (max-width: 19.5rem) {
+    .steps:has(> button:nth-child(5)) button {
+      flex-basis: 33%;
+    }
+  }
+  @container player (16.5rem < width <= 30rem) {
+    .steps:has(> button:nth-child(7)) button {
+      flex-basis: 25%;
+    }
+  }
+  @container player (max-width: 18rem) {
+    [data-repeat] svg {
+      display: none;
+    }
+    .actions :is(button, select) {
+      font-size: 0.75rem;
+      padding-inline: 0;
+    }
+  }
+  @container player (max-width: 16.5rem) {
+    .steps:has(> button:nth-child(4):last-child) button {
+      flex-basis: 50%;
+    }
+  }
+  /* Until the runtime has started, the controls would do nothing. */
+  :scope:not([data-ready]) .interactive {
+    visibility: hidden;
+  }
+  @media (scripting: none), print {
+    .player .interactive {
+      display: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .player input {
+      appearance: auto;
+    }
+    .player [aria-pressed="true"] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}
+
+/* An expanded player keeps the page behind it still. */
+body:has(.playback dialog[open]) {
+  overflow: hidden;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0.4;
+    transform: translateY(3px);
+  }
+}

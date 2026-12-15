@@ -1,0 +1,35 @@
+/*
+ * The counts under the portfolio player (`components/motion/Portfolio.ts`).
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.counts) {
+  :scope {
+    display: flex;
+    justify-content: space-evenly;
+    gap: 0.25rem;
+    align-items: center;
+    padding: 0.75rem 0.25rem;
+    border-block: 1px solid var(--peak-line);
+    background: var(--peak-mist);
+    font: clamp(0.75rem, 2.25cqw, 0.875rem)/1.4 var(--peak-mono);
+    text-align: center;
+  }
+  :scope b {
+    color: var(--peak-action);
+  }
+  @container player (max-width: 32rem) {
+    :scope .detail {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+  }
+  @container player (max-width: 18rem) {
+    :scope b {
+      display: block;
+    }
+  }
+}

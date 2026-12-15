@@ -1,0 +1,206 @@
+/*
+ * The exchange scene (`components/motion/ExchangeScene.ts`): bytes that travel between two
+ * endpoints and the values they decode to.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.exchange) {
+  :scope {
+    position: absolute;
+    inset: 0;
+    --ink: #c4b1ff;
+    --left: 36%;
+    text-align: center;
+    white-space: nowrap;
+    font: 400 clamp(0.625rem, 2.45cqw, 1.5rem)/1.25 var(--peak-mono);
+  }
+  :scope[hidden] {
+    display: none;
+  }
+  :scope[data-action="send"],
+  :scope[data-action="sign"],
+  :scope[data-action="remote"] {
+    --ink: var(--gold);
+  }
+  :scope[data-action="receive"],
+  :scope[data-action="decode"],
+  :scope[data-action="push"] {
+    --ink: var(--mint);
+  }
+  :scope[data-action="reject"],
+  :scope[data-action="skip"] {
+    --ink: var(--rose);
+  }
+  .link {
+    position: absolute;
+    left: 10%;
+    width: 80%;
+    top: 52%;
+    border-top: 2px dashed #9782cb;
+  }
+  :scope[data-action="encode"] .link,
+  :scope[data-action="sign"] .link,
+  :scope[data-action="decode"] .link,
+  :scope[data-action="local"] .link {
+    visibility: hidden;
+  }
+  .link i {
+    position: absolute;
+    top: -0.32em;
+    width: 0.56em;
+    height: 0.56em;
+    background: var(--ink);
+    box-shadow: 0 0 0 1px var(--edge);
+    opacity: 0;
+  }
+  .endpoint {
+    position: absolute;
+    top: 31%;
+    width: 21%;
+    --case: #beaaff;
+  }
+  .peer {
+    right: 0;
+    --case: var(--mint);
+  }
+  .wallet {
+    --case: var(--gold);
+  }
+  .endpoint div {
+    width: 70%;
+    aspect-ratio: 40/36;
+    margin: auto;
+    transform-origin: center bottom;
+  }
+  .endpoint span,
+  .cargo {
+    background: var(--white);
+    border: 2px solid var(--edge);
+    border-radius: 0.4em;
+    box-shadow: 0 0.18em var(--edge);
+  }
+  .endpoint span {
+    display: inline-block;
+    font-size: 0.88em;
+    margin-top: 0.35em;
+    padding: 0.18em 0.42em;
+  }
+  .endpoint[data-busy] span {
+    background: var(--case);
+  }
+  .endpoint[data-busy] div {
+    filter: drop-shadow(0 0 0.5em var(--case));
+  }
+  .byte {
+    position: absolute;
+    translate: -50% -50%;
+    padding: 0.18em 0.32em;
+    border-radius: 0.24em;
+    background: var(--gold);
+    border: 2px solid var(--edge);
+    box-shadow: 0 0.14em var(--edge);
+  }
+  .cargo,
+  .courier,
+  .burst {
+    position: absolute;
+    left: var(--left);
+    top: 53%;
+    translate: -50% -50%;
+  }
+  .cargo {
+    width: 33%;
+    height: 24%;
+    display: grid;
+    grid-template-rows: 1fr 1.1fr;
+    font-size: 0.95em;
+  }
+  .tag,
+  .data {
+    display: grid;
+    place-items: center;
+  }
+  .tag {
+    background: var(--ink);
+    border-bottom: 2px solid var(--edge);
+    border-radius: 0.28em 0.28em 0 0;
+    font-size: 0.93em;
+  }
+  .seal {
+    display: none;
+    position: absolute;
+    right: -9%;
+    top: -25%;
+    width: 24%;
+  }
+  :scope[data-action="sign"] .seal {
+    display: block;
+  }
+  :scope[data-action="push"] .cargo {
+    box-shadow:
+      0.24em 0.24em var(--mint),
+      0.34em 0.34em var(--edge);
+  }
+  .courier {
+    top: 30%;
+    width: 10%;
+    transform-origin: center bottom;
+  }
+  .burst {
+    top: 31%;
+    width: 15%;
+    opacity: 0;
+  }
+  .output {
+    display: flex;
+    position: absolute;
+    inset: 76% 3% 4%;
+    border: 2px solid var(--edge);
+    border-radius: 0.52em;
+    background: #201939;
+    align-items: center;
+    box-shadow: 0 0.18em #120e25;
+  }
+  .output div {
+    flex: 1;
+    min-width: 0;
+  }
+  .output div + div {
+    border-left: 1px solid #554770;
+  }
+  .output small {
+    display: block;
+    color: #d3c7f7;
+    font-size: 0.8em;
+    margin-bottom: 0.12em;
+  }
+  .output span {
+    display: block;
+    color: var(--mint);
+  }
+  @container (max-width: 25rem) {
+    .byte {
+      padding: 0.12em 0.2em;
+      font-size: 0.9em;
+      border-width: 1px;
+    }
+    .endpoint {
+      top: 36%;
+    }
+    .endpoint div {
+      width: 80%;
+    }
+    .courier {
+      width: 12%;
+    }
+    .cargo {
+      font-size: clamp(0.625rem, 3.2cqw, 0.75rem);
+    }
+    .output {
+      font-size: clamp(0.625rem, 3.2cqw, 0.75rem);
+    }
+    .output small {
+      font-size: 0.9em;
+    }
+  }
+}

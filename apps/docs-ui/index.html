@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link
+      rel="preload"
+      href="/fonts/DMSans_400Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <!-- Before the first paint: the scheme the reader picked, else the system's. -->
+    <script>
+      (() => {
+        let choice = "auto";
+        try {
+          const stored = localStorage.getItem("ethect:theme");
+          if (stored === "light" || stored === "dark") choice = stored;
+        } catch {}
+        const light =
+          choice === "auto"
+            ? matchMedia("(prefers-color-scheme: light)").matches
+            : choice === "light";
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+        document.documentElement.dataset.themeChoice = choice;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"><!--app-html--></div>
+    <script type="module" src="/src/entry.client.ts"></script>
+  </body>
+</html>
