@@ -36,23 +36,21 @@ const initial = portfolioSizes.indexOf(initialSize);
 </Playback>
 
 <script>
-  import { registerPlayer } from './playback';
+  import { Effect } from 'effect';
+  import { text } from '../../client/dom';
+  import { definePlayer } from './playback';
   import { portfolioScene } from './portfolio-scene';
   import { portfolioSizes } from './portfolio';
 
-  registerPlayer('ethect-portfolio', (host) => {
+  definePlayer('ethect-portfolio', (host) => Effect.sync(() => {
     const draw = portfolioScene(host.querySelector<HTMLElement>('.scene')!);
     const counts = host.querySelectorAll('[data-total]');
-    let active = -1;
     return (path, time) => {
       const tokens = portfolioSizes[path];
-      if (active !== path) {
-        active = path;
-        counts.forEach(count => count.textContent = String(tokens + 1));
-      }
+      counts.forEach((count) => text(count, String(tokens + 1)));
       draw(time, tokens);
     };
-  }, true);
+  }), true);
 </script>
 
 <style>

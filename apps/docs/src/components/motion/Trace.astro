@@ -43,8 +43,8 @@ const cases = paths.map(({ label, steps, names, summary }) => ({
 </Playback>
 
 <script>
-  import { registerPlayer } from './playback';
+  import { definePlayer } from './playback';
   import { traceScene } from './trace-scene';
 
-  registerPlayer('execution-trace', traceScene);
+  definePlayer('execution-trace', traceScene);
 </script>

@@ -33,6 +33,7 @@
         "typescript": "catalog:docs",
         "typescript-7": "catalog:docs",
         "viem": "catalog:",
+        "vite-plus": "catalog:",
       },
     },
     "packages/bench": {

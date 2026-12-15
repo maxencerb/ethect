@@ -90,7 +90,7 @@ const { duration } = cases[initial];
           {cases.map(({ stages, duration }, path) => (
             <div class="steps" role="group" aria-label="Playback stages" data-length={duration} aria-hidden={path !== initial}>
               {stages.map(({ start, name, title }, index) => (
-                <button type="button" data-start={start} aria-pressed={path === initial && index === 0}
+                <button type="button" data-start={start} data-stage={index} aria-pressed={path === initial && index === 0}
                   aria-label={`Stage ${index + 1}, ${name}: ${title}`} title={title}>
                   <small aria-hidden="true">{String(index + 1).padStart(2, '0')}</small> <span>{name}</span>
                 </button>

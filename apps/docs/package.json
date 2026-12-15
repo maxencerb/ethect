@@ -9,7 +9,8 @@
     "deploy": "astro build && cf deploy dist",
     "dev": "astro dev",
     "preview": "astro preview",
-    "typecheck": "astro check"
+    "typecheck": "astro check",
+    "test": "vp test"
   },
   "dependencies": {
     "@astrojs/starlight": "catalog:docs",
@@ -30,6 +31,7 @@
     "react": "catalog:docs",
     "typescript": "catalog:docs",
     "typescript-7": "catalog:docs",
-    "viem": "catalog:"
+    "viem": "catalog:",
+    "vite-plus": "catalog:"
   }
 }
