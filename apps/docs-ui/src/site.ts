@@ -21,3 +21,6 @@ export const SITE_TITLE = "ethect";
 /** The default page description (social cards, search results). */
 export const SITE_DESCRIPTION =
   "A viem alternative built on Effect, with a near zero-dependency state of mind: contracts, calls, transactions, events and wallets over HTTP, WebSocket, IPC and EIP-1193, with errors as values and every JSON-RPC method as a typed function.";
+
+/** The version of the package documented, shown in the header. */
+export { version as VERSION } from "@ethect/core/package.json";

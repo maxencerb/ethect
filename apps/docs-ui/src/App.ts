@@ -20,7 +20,7 @@ import { SITE_TITLE } from "./site.ts";
 const lazyPages = new Map(
   [...pages].map(([slug, load]) => [
     slug,
-    Component.lazy("DocPage", () => load().then((module) => docPage(module, `/${slug}`))),
+    Component.lazy("DocPage", () => load().then((module) => docPage(module, slug))),
   ]),
 );
 

@@ -1,0 +1,122 @@
+/* The logo (`components/Mark.ts`): its colours in the dark theme, and its idle animations. */
+
+.mark {
+  flex: none;
+  overflow: visible;
+}
+.mark rect {
+  fill: #211932;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-theme="dark"] .mark {
+  filter: drop-shadow(0 1px 0 #b199ff);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-peak-header] {
+    transform-origin: 50% 90%;
+    animation: peek 8s ease-in-out infinite;
+  }
+  [data-peak-header] .face {
+    animation: glance 8s steps(2) infinite;
+  }
+  [data-peak-header] rect {
+    animation: blink 4s steps(2) infinite;
+  }
+  body:has([data-peak-playing]) [data-peak-header],
+  body:has([data-peak-playing]) [data-peak-header] :is(.face, rect) {
+    animation: none;
+  }
+  .wordmark:is(:hover, :focus-visible) [data-peak-header] {
+    animation: greet 0.64s ease-out;
+  }
+  .wordmark:is(:hover, :focus-visible) [data-peak-header] rect:last-child {
+    animation: wink 0.62s steps(2);
+  }
+  peak-transfer .face {
+    animation: glance 7s steps(2) infinite;
+  }
+  peak-transfer rect {
+    animation: blink 3.75s steps(2) -1s infinite;
+  }
+  peak-transfer[data-peak-playing] .face {
+    transform: translate(-1px, 0.7px);
+    animation: none;
+  }
+  peak-transfer[data-landed][data-peak-playing] rect,
+  peak-transfer .sprite:hover rect:last-child {
+    animation: wink 0.7s steps(2);
+  }
+}
+@keyframes peek {
+  0%,
+  28%,
+  48%,
+  100% {
+    transform: none;
+  }
+  34% {
+    transform: translateY(-2px) rotate(5deg);
+  }
+  43% {
+    transform: rotate(-3deg);
+  }
+  76% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes blink {
+  0%,
+  62%,
+  67%,
+  100% {
+    transform: scaleY(1);
+  }
+  64%,
+  65% {
+    transform: scaleY(0.26);
+  }
+}
+@keyframes glance {
+  0%,
+  27%,
+  48%,
+  75%,
+  100% {
+    transform: none;
+  }
+  31%,
+  44% {
+    transform: translateX(1.5px);
+  }
+  79%,
+  86% {
+    transform: translateX(-0.75px);
+  }
+}
+@keyframes greet {
+  18% {
+    transform: scale(1.12, 0.86);
+  }
+  44% {
+    transform: translateY(-5px) rotate(-12deg);
+  }
+  68% {
+    transform: translateY(-2px) rotate(7deg);
+  }
+  82% {
+    transform: scale(1.05, 0.94);
+  }
+}
+@keyframes wink {
+  0%,
+  32%,
+  76%,
+  100% {
+    transform: scaleY(1);
+  }
+  40%,
+  68% {
+    transform: scaleY(0.3);
+  }
+}

@@ -11,15 +11,21 @@
       type="font/woff2"
       crossorigin
     />
-    <!-- Before the first paint: the theme the reader picked, else the system's. -->
+    <!-- Before the first paint: the scheme the reader picked, else the system's. -->
     <script>
-      try {
-        const theme = localStorage.getItem("ethect:theme");
-        const dark =
-          theme === "dark" ||
-          (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.dataset.theme = dark ? "dark" : "light";
-      } catch {}
+      (() => {
+        let choice = "auto";
+        try {
+          const stored = localStorage.getItem("ethect:theme");
+          if (stored === "light" || stored === "dark") choice = stored;
+        } catch {}
+        const light =
+          choice === "auto"
+            ? matchMedia("(prefers-color-scheme: light)").matches
+            : choice === "light";
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+        document.documentElement.dataset.themeChoice = choice;
+      })();
     </script>
   </head>
   <body>
