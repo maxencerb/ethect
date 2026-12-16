@@ -119,8 +119,11 @@ export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
     errors: (mine ? said.errors : rules.errors) ?? [],
     capacity: said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000,
     shared: said?.shared ?? configuration.shared ?? true,
-    // a memory that stands alone, as `Fn.firstOf`'s, whatever the program says (decision 34)
+    // a memory that stands alone, as `Fn.firstOf`'s, whatever the program says: its key is its
+    // first function's, and its answer can be another's
     store: said?.store !== false && rules.store !== false,
+    // how the function keeps its answers: `Fn.optional` keeps no `None` by a duration
+    kept: rules.kept,
   };
 };
 
@@ -151,8 +154,9 @@ const make = (
   // chain, at the same key
   const said = wallet ? undefined : rule.timeToLive;
   const blockless = isForever(said);
-  // as the function keeps its answers: `Fn.optional` keeps no `None` by a duration
-  const timeToLive = fn[TypeId].outputs.kept?.(said) ?? said;
+  const timeToLive = rule.kept?.(said) ?? said;
+  // at a block hash, an answer the contract gave holds for good, as the function keeps it
+  const atHash = rule.kept?.("Infinity") ?? "Infinity";
   const never = rule.capacity <= 0;
 
   const serve = (pending: Pending, keep: Configuration["keep"]) => {
@@ -190,8 +194,8 @@ const make = (
     timeToLive: (exit, key) =>
       never || ofNode(exit)
         ? zero
-        : // at a block hash, an answer the contract gave holds for good
-          Exit.isSuccess(exit) && !blockless && key.startsWith("0x")
+        : // a revert, or what the function keeps by no duration, gives `zero` itself
+          !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
           ? Duration.infinity
           : ruled(
               timeToLive,

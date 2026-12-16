@@ -1,7 +1,15 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Duration, Effect, Exit, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { Abi, Call, Erc20, Fn, Revert, type Transport } from "../../../src/index.ts";
+import {
+  Abi,
+  Call,
+  Erc20,
+  Fn,
+  Revert,
+  type Transport,
+  TransportError,
+} from "../../../src/index.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
@@ -113,7 +121,7 @@ describe("Fn.optional", () => {
     }),
   );
 
-  it.effect("under a duration, keeps a Some and never a None (decision 30)", () =>
+  it.effect("under a duration, keeps a Some and never a None", () =>
     Effect.gen(function* () {
       const fake = node();
       const optional = Fn.optional(echo({ timeToLive: "1 hour" }));
@@ -129,6 +137,47 @@ describe("Fn.optional", () => {
       yield* twice(forever(8n).at(TOKEN)).pipe(fake.provide);
       yield* forever(8n).at(TOKEN).pipe(Call.block(3n), fake.provide);
       assert.strictEqual(ran(fake), 8);
+    }),
+  );
+
+  it.effect("at a block hash, keeps a Some for good and a None by the rule", () =>
+    Effect.gen(function* () {
+      const fake = node();
+      const atHash = Call.block({ blockHash: fake.chain.at(3).hash });
+      // no rule, and a duration: a Some for good, a None asked again
+      for (const optional of [Fn.optional(echo()), Fn.optional(echo({ timeToLive: "1 hour" }))]) {
+        const before = ran(fake);
+        yield* twice(optional(7n).at(TOKEN).pipe(atHash)).pipe(fake.provide);
+        yield* twice(optional(MISSING).at(TOKEN).pipe(atHash)).pipe(fake.provide);
+        yield* twice(optional(NOTHING).at(TOKEN).pipe(atHash)).pipe(fake.provide);
+        assert.strictEqual(ran(fake) - before, 5);
+      }
+      // a function rule that keeps a None: kept, at a hash as at a number
+      const kept = Fn.rules(Fn.optional(echo()), { cache: { timeToLive: () => "1 hour" } });
+      const before = ran(fake);
+      yield* twice(kept(MISSING).at(TOKEN).pipe(atHash)).pipe(fake.provide);
+      yield* twice(kept(7n).at(TOKEN).pipe(atHash)).pipe(fake.provide);
+      assert.strictEqual(ran(fake) - before, 2);
+      // the Some for good there, the None for its hour
+      yield* TestClock.adjust("1 hour");
+      yield* kept(MISSING).at(TOKEN).pipe(atHash, fake.provide);
+      yield* kept(7n).at(TOKEN).pipe(atHash, fake.provide);
+      assert.strictEqual(ran(fake) - before, 3);
+    }),
+  );
+
+  it.effect("fails when the node fails: never a None", () =>
+    Effect.gen(function* () {
+      const down = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The node cannot be reached",
+      });
+      const failing = FakeNode.make({ before: () => Effect.fail(down) });
+      const optional = Fn.optional(echo({ timeToLive: "1 hour" }));
+      const failed = yield* Effect.flip(optional(MISSING).at(TOKEN)).pipe(failing.provide);
+      assert.strictEqual(failed, down);
+      const all = yield* Effect.flip(Call.all([optional(MISSING).at(TOKEN)])).pipe(failing.provide);
+      assert.strictEqual(all, down);
     }),
   );
 

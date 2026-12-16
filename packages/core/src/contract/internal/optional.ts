@@ -6,7 +6,7 @@ import { Duration, Effect, Exit, Option, Result } from "effect";
 import type * as Fn from "../Fn.ts";
 import type * as Revert from "../Revert.ts";
 import { define } from "./define.ts";
-import { type Ask, decodeOutput, TypeId } from "./function.ts";
+import { type Ask, decodeOutput, type Rules, TypeId } from "./function.ts";
 
 /** Whether a failure is a revert with no data: what a contract without the function gives. */
 const isEmpty = (error: unknown): boolean =>
@@ -20,8 +20,9 @@ const isEmpty = (error: unknown): boolean =>
  *
  * A function of its own, with the rules of `fn` in a rules object of its own: its answers are
  * kept apart from those of `fn`. A duration keeps a `Some`, never a `None`: an address with no
- * code yet answers nothing too, and is asked again. A rule `(exit) => …` is given the `Option`,
- * and decides for both: `Fn.rules(Fn.optional(Erc20.symbol), { cache: { timeToLive } })`.
+ * code yet answers nothing too, and is asked again. At a block hash, a `Some` is kept for good
+ * and a `None` follows the rule as at a block number. A rule `(exit) => …` is given the
+ * `Option`, and decides for both: `Fn.rules(Fn.optional(Erc20.symbol), { cache: { timeToLive } })`.
  * Kept in a store, a `None` is `0x`.
  *
  * ```ts
@@ -62,20 +63,23 @@ export const optional = <
         data === "0x"
           ? Result.succeed(Option.none())
           : Result.map(decodeOutput(fn, data, to), Option.some),
-      // a duration keeps a `Some`, never a `None`; a rule that is a function decides for both
+    },
+    ask,
+    // its own: what `fn` said, in an object that is the identity of a memory of its own
+    rules: Object.freeze({
+      ...definition.rules,
+      // a duration keeps a `Some`, never a `None`, at a block hash too; a rule that is a
+      // function decides for both
       kept: (rule) =>
         rule === undefined ||
         typeof rule === "function" ||
-        // a rule that keeps nothing still asks no store (decision 21)
+        // a rule that keeps nothing still asks no store
         Duration.isZero(Duration.fromInputUnsafe(rule))
           ? rule
           : (exit) =>
               Exit.isSuccess(exit) && Option.isSome(exit.value as Option.Option<unknown>)
                 ? rule
                 : Duration.zero,
-    },
-    ask,
-    // its own: what `fn` said, in an object that is the identity of a memory of its own
-    rules: Object.freeze({ ...definition.rules }),
+    } satisfies Rules),
   }) as never;
 };

@@ -36,11 +36,6 @@ export interface Outputs<out F = unknown> {
     data: Hex.Hex,
     to: Address.Address | undefined,
   ) => Result.Result<unknown, Failed>;
-  /**
-   * The rule its answers are kept by, from the rule a read has: that rule, when it does not
-   * say. `Fn.optional` keeps a `None` by no duration (decision 30).
-   */
-  readonly kept?: (timeToLive: TimeToLive | undefined) => TimeToLive | undefined;
 }
 
 /**
@@ -94,9 +89,15 @@ export interface Rules {
   readonly sideEffects?: false | undefined;
   /**
    * `false`: its memory asks no store and writes none, whatever the program says. `Fn.firstOf`'s:
-   * its key is its first function's, and its answer can be another's (decision 34).
+   * its key is its first function's, and its answer can be another's.
    */
   readonly store?: false | undefined;
+  /**
+   * The rule its answers are kept by, from the rule a read has, at a block hash `"Infinity"`:
+   * that rule, when it does not say. `Fn.optional`'s keeps a `None` by no duration, as an
+   * address with no code yet answers nothing too.
+   */
+  readonly kept?: ((timeToLive: TimeToLive | undefined) => TimeToLive | undefined) | undefined;
   /** The errors of the function `cache` was written on: a revert its rule is given is theirs. */
   readonly errors?: ReadonlyArray<Err.Any>;
 }
