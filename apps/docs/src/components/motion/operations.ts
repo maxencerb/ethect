@@ -622,6 +622,53 @@ export const operations = {
       },
     ],
   },
+  "reference/call/dehydrate": {
+    question: "What does the server send, and what does the browser ask?",
+    paths: [
+      {
+        label: "Server",
+        summary: "Read the card, then send what the memories keep.",
+        demo: {
+          api: "yield* Call.dehydrate",
+          moves: [
+            ["Node", "4 calls", "Replies", "4 answers"],
+            ["pack", ["symbol", "decimals", "allowance"], "Sent", "3 entries"],
+          ],
+        },
+        names: ["Read", "Send"],
+        steps: [
+          ["Node", "The card asks its four reads in one `eth_call`.", "1 request"],
+          [
+            "Program",
+            "Each answer kept by a rule, encoded back to its bytes. `balanceOf` has no rule.",
+            "Call.dehydrate",
+          ],
+        ],
+      },
+      {
+        label: "Browser",
+        summary: "Take what was sent, then read the same card.",
+        demo: {
+          api: "yield* Call.hydrate(sent.cache)",
+          moves: [
+            ["store", "entries", "Hydrated", "by key"],
+            ["select", ["entry", "node"], "Source", "entry"],
+            ["Node", "balanceOf", "Replies", "1500000"],
+          ],
+        },
+        names: ["Take", "Serve", "Ask"],
+        steps: [
+          ["Program", "The entries are held by key. None is decoded.", "Call.hydrate"],
+          [
+            "Program",
+            "`decimals` misses the memory and takes its entry: decoded, kept for its time left.",
+            "No request",
+          ],
+          ["Node", "`balanceOf` has no entry: the node is asked.", "1 call"],
+        ],
+      },
+    ],
+  },
   "reference/fn/at": {
     question: "What does `at` give for a read and for a write?",
     paths: [
