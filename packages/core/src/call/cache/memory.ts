@@ -133,9 +133,10 @@ const decodedWith = (
 };
 
 /**
- * Makes the memory of a function. Its cache is made by `Effect.runSync`, with no context, so
- * that the context of the read that made it reaches no later lookup. Making it never waits; a
- * version of Effect where it did would make the read die with Effect's own `AsyncFiberError`.
+ * Makes the memory of a function. Its cache is made in a fiber of its own, with no context, so
+ * that the context of the read that made it reaches no later lookup. Making it never waits: a
+ * version of Effect where it did would make the read die with a message that says so, the
+ * fiber of the making interrupted. A read, a `Call.all` and `Call.cacheOf` die; none throws.
  */
 const make = (configuration: Configuration, fn: Fn.Any, chainId: number | undefined): Memory => {
   const rule = ruleOf(configuration, fn);
@@ -184,7 +185,18 @@ const make = (configuration: Configuration, fn: Fn.Any, chainId: number | undefi
               typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
             ),
   });
-  const memory: Memory = { cache: Effect.runSync(made), fn, blockless, unasked: undefined };
+  // in a fiber of its own with no context: `Cache.makeWith` keeps the context it is made in,
+  // and gives it to every lookup (`Effect.runSync` would add its scheduler of one step)
+  const making = Effect.runForkWith(Context.empty())(made);
+  const exit = making.pollUnsafe();
+  if (exit?._tag !== "Success") {
+    // a making that waits is not left running
+    making.interruptUnsafe();
+    throw new Error(
+      "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
+    );
+  }
+  const memory: Memory = { cache: exit.value, fn, blockless, unasked: undefined };
   return memory;
 };
 
