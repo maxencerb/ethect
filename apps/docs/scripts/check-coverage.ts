@@ -284,12 +284,7 @@ function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | u
     }
   }
   for (const other of exportedAlone) {
-    // A standard built on another re-exports it whole: `Erc4626` brings `Erc20`, which is
-    // documented as a contract of its own.
-    const another =
-      typeof runtime.get(entry.subpath)?.[other] === "function" &&
-      modulePaths.has(`${entry.subpath === "." ? "." : entry.subpath}/${other}`);
-    if (other !== name && !definitions.includes(other) && !another) {
+    if (other !== name && !definitions.includes(other)) {
       fail(`${subpath}: exports "${other}", which is not a definition of ${name}`);
     }
   }
