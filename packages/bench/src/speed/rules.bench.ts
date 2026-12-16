@@ -1,0 +1,150 @@
+/**
+ * What the cache of the read costs, and what it saves: one read of a function that says
+ * nothing, the same at a block, 100 reads in one `eth_call`, a read of an answer kept for good,
+ * and the page's case of 20 holders, each row a `Call.all`, first run and later run. Over the
+ * in-memory node of `rpc/node.ts`, which answers `decimals` and `symbol` as a token does.
+ *
+ *   cd packages/bench && vpx src/speed/rules.bench.ts [group…]
+ */
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { Address, Call, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  multicall3Abi,
+  type Hex,
+} from "viem";
+import { compare, type CompareOptions, type Contenders } from "../harness.ts";
+import * as Node from "./rpc/node.ts";
+
+const FILE = "rules";
+const only = process.argv.slice(2);
+const wanted = (group: string) => only.length === 0 || only.some((word) => group.includes(word));
+const run = async (group: string, contenders: () => Contenders, options: CompareOptions = {}) => {
+  if (wanted(group)) await compare(FILE, group, contenders(), options);
+};
+
+const DECIMALS = encodeAbiParameters([{ type: "uint8" }], [6]);
+const SYMBOL = encodeAbiParameters([{ type: "string" }], ["USDC"]);
+
+/** What one call is answered with: a token's `decimals` and `symbol`, and one word for the rest. */
+const one = (data: string): Hex =>
+  data.startsWith("0x313ce567") ? DECIMALS : data.startsWith("0x95d89b41") ? SYMBOL : Node.WORD;
+
+const aggregates = new Map<string, string>();
+const aggregate = (data: string): string => {
+  let answer = aggregates.get(data);
+  if (answer === undefined) {
+    const { args } = decodeFunctionData({ abi: multicall3Abi, data: data as Hex });
+    const calls = args[0] as ReadonlyArray<{ readonly callData: string }>;
+    answer = encodeFunctionResult({
+      abi: multicall3Abi,
+      functionName: "aggregate3",
+      result: calls.map(({ callData }) => ({ success: true, returnData: one(callData) })),
+    } as never);
+    aggregates.set(data, answer);
+  }
+  return answer;
+};
+
+/** Requests made since the last `take`: `eth_call`s, each an `aggregate3` or a call of its own. */
+let requests = 0;
+const take = () => {
+  const made = requests;
+  requests = 0;
+  return made;
+};
+
+const provider = {
+  request: async ({ method, params }: { method: string; params?: ReadonlyArray<any> }) => {
+    if (method !== "eth_call") return Node.answer(method, params ?? []);
+    requests++;
+    const { to, data } = params![0];
+    return String(to).toLowerCase() === Node.MULTICALL3 && data.startsWith("0x82ad56cb")
+      ? aggregate(data)
+      : one(data);
+  },
+  on: () => undefined,
+  removeListener: () => undefined,
+};
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const OWNERS = Array.from({ length: 100 }, (_, index) =>
+  Address.makeUnsafe(`0x${(index + 1).toString(16).padStart(40, "0")}`),
+);
+const OWNER = OWNERS[0]!;
+const TWENTY = OWNERS.slice(0, 20);
+const usdc = Erc20(USDC);
+
+// The cache of this version, when it has one: a memory made for one run (`Call.caching` makes
+// its registry when called), and the process's own for the runtime.
+const caching = (Call as { readonly caching?: (options: object) => Layer.Layer<never> }).caching;
+const node = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
+const runtime = ManagedRuntime.make(node);
+await runtime.runPromise(Effect.void);
+
+/** One row of the page's case: what it shows, read together. */
+const row = (user: Address.Address) =>
+  Effect.map(
+    Call.all([usdc.balanceOf(user), usdc.decimals(), usdc.symbol()]),
+    ([balance, units, ticker]) => `${user}: ${balance} ${units} ${ticker}`,
+  );
+const holders = Effect.forEach(TWENTY, row, { concurrency: "unbounded" });
+/** The program with a memory of its own, made for this run: a first run. */
+const first = <A, E>(program: Effect.Effect<A, E, any>) =>
+  caching === undefined ? program : Effect.provide(program, caching({}));
+
+await run(
+  "read: one balanceOf, no rule",
+  () => ({
+    "usdc.balanceOf(owner)": () => runtime.runPromise(usdc.balanceOf(OWNER)),
+    "usdc.balanceOf(owner).pipe(Call.block(n))": () =>
+      runtime.runPromise(usdc.balanceOf(OWNER).pipe(Call.block(21_000_000n))),
+  }),
+  { time: 1500 },
+);
+
+await run(
+  "read: 100 balanceOf in one eth_call",
+  () => ({
+    "Call.all": () => runtime.runPromise(Call.all(OWNERS.map((owner) => usdc.balanceOf(owner)))),
+    "Effect.all, unbounded": () =>
+      runtime.runPromise(
+        Effect.all(
+          OWNERS.map((owner) => usdc.balanceOf(owner)),
+          { concurrency: "unbounded" },
+        ),
+      ),
+  }),
+  { same: (list) => (list as ReadonlyArray<bigint>).join(","), time: 1500 },
+);
+
+await runtime.runPromise(usdc.decimals());
+await run(
+  "read: decimals, a second time",
+  () => ({
+    "usdc.decimals()": () => runtime.runPromise(usdc.decimals()),
+  }),
+  { time: 1500 },
+);
+
+await runtime.runPromise(holders);
+take();
+await run(
+  "the page's case: 20 holders, each row a Call.all",
+  () => ({
+    "first run": () => runtime.runPromise(first(holders)),
+    "later run": () => runtime.runPromise(holders),
+  }),
+  { same: (rows) => (rows as ReadonlyArray<string>).join(","), time: 1500 },
+);
+
+// The requests each run sends, counted once.
+take();
+await runtime.runPromise(first(holders));
+const firstRequests = take();
+await runtime.runPromise(holders);
+console.log(`20 holders: first run ${firstRequests} eth_call, later run ${take()} eth_call`);
+await runtime.dispose();
