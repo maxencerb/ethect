@@ -127,7 +127,7 @@ describe("Call.all", () => {
           );
           assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
           const died = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
-          assert.strictEqual((died as Error).message, `callMany answered ${count} of 3 requests`);
+          assert.strictEqual((died as Error).message, `callMany answered ${count} of 3`);
         }
       }),
   );

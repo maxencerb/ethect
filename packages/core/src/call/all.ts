@@ -42,9 +42,7 @@ const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptio
   );
   if (answers.length !== encoded.length) {
     // a reader of the program's own (`Call.reader`) broke its word: one answer per request
-    return yield* Effect.die(
-      new Error(`callMany answered ${answers.length} of ${encoded.length} requests`),
-    );
+    return yield* Effect.die(new Error(`callMany answered ${answers.length} of ${encoded.length}`));
   }
   let answered = 0;
   return calls.map((call, index) =>
