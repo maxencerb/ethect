@@ -4,9 +4,8 @@
  * send, with a `pipe`. Nothing here knows how a call is read: that is the reader's, found in
  * the context of whoever runs the call.
  */
-import { type Effect, Effectable, Exit, Pipeable } from "effect";
-import type * as Call from "../../call/Call.ts";
-import { READER } from "../../call/key.ts";
+import { Context, type Effect, Effectable, Formatter, Pipeable } from "effect";
+import { Reader } from "../../call/Reader.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as Fn from "../Fn.ts";
@@ -19,22 +18,53 @@ interface Bound {
 }
 
 /**
- * What Effect dies with when a service is missing, with Effect's own message. The types of a
- * call ask for the reader: only a program that silenced them gets here.
+ * A value as Effect prints one, and as `JSON.stringify` takes it: a bigint is written as text,
+ * `7n`, in arrays and plain objects too.
  */
-const missing = (): Error =>
-  Object.assign(new Error(`Service not found: ${READER}`), { key: READER });
+const printable = (value: unknown): unknown => {
+  if (typeof value === "bigint") return `${value}n`;
+  if (Array.isArray(value)) return value.map(printable);
+  if (typeof value === "object" && value !== null) {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      return Object.fromEntries(Object.entries(value).map(([key, at]) => [key, printable(at)]));
+    }
+  }
+  return value;
+};
+
+/**
+ * What a call is, printed: where it goes, and the function called with its arguments, or the
+ * raw bytes. A write says the ether it sends, when it sends some.
+ */
+const printed = (id: string, call: Bound): Record<string, unknown> =>
+  typeof call.data === "string"
+    ? { _id: id, to: call.to, data: call.data }
+    : {
+        _id: id,
+        to: call.to,
+        function: call.data.fn.name,
+        args: printable(call.data.args),
+        ...(call.value !== undefined && { value: printable(call.value) }),
+      };
 
 /** A call that reads: an effect, which asks the reader of whoever runs it. */
-const reading = Effectable.Prototype<Effect.Effect<any, any, any>>({
-  label: "Call.Read",
-  evaluate(fiber) {
-    // Looked up by its key, so that no service is imported here. `mapUnsafe` is a member of
-    // `Context` that Effect 4.2.1 declares stable: a test of `Call` checks that it still is.
-    const reader: Call.Reader | undefined = fiber.context.mapUnsafe.get(READER);
-    return reader === undefined ? Exit.die(missing()) : reader.read(this as never);
+const reading = Object.assign(
+  Effectable.Prototype<Effect.Effect<any, any, any>>({
+    label: "Call.Read",
+    evaluate(fiber) {
+      const reader = Context.getOrUndefined(fiber.context, Reader);
+      // With none, the service itself is run: Effect dies as it does for any missing service.
+      return reader === undefined ? Reader : reader.read(this as never);
+    },
+  }),
+  {
+    // `toString` and `util.inspect` of an effect print what this gives
+    toJSON(this: Bound) {
+      return printed(typeof this.data === "string" ? "Call.Raw" : "Call.Read", this);
+    },
   },
-});
+);
 
 /** A call that reads, at an address. */
 export const Read = function (this: Bound, to: Address.Address, data: Bound["data"]) {
@@ -61,6 +91,16 @@ export const Write = function (
 Write.prototype = {
   pipe() {
     return Pipeable.pipeArguments(this, arguments);
+  },
+  toJSON(this: Bound) {
+    return printed("Call.Write", this);
+  },
+  toString(this: Bound) {
+    return Formatter.format(printed("Call.Write", this), { space: 2 });
+  },
+  // what node's `util.inspect` prints, as Effect's `Inspectable.NodeInspectSymbol` is
+  [Symbol.for("nodejs.util.inspect.custom")](this: Bound) {
+    return printed("Call.Write", this);
   },
 };
 
