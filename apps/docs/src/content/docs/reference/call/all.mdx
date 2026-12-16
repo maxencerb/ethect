@@ -7,9 +7,9 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read several calls together and keep the shape of the input: a tuple gives a tuple, a
 record a record, an array an array. What is kept is taken from memory. The other calls leave
-together, a call of a function with no rule among them, with the other reads of the wave: compatible reads that fit in a Multicall3 batch
-share one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#callall-on-it),
-each call is a request of its own.
+together, a call of a function with no rule among them, with the other reads of the wave: compatible
+reads that fit in a Multicall3 batch share one `eth_call` and one block. On
+[`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own.
 
 ## Usage
 
@@ -263,8 +263,8 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 
 `fresh: true` asks the node for every call, kept or not, and keeps the new answers:
 [`Call.fresh`](/reference/call/options/#fresh). Two fresh reads of one call at once ask twice on
-`Call.direct`, and once in a wave of the reader that batches. `cache: false` asks for every call and keeps
-nothing: [`Call.uncached`](/reference/call/options/#uncached).
+`Call.direct`, and once in a wave of the reader that batches. `cache: false` asks for every call and
+keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 
 ### options.batch (optional)
 

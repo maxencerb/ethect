@@ -143,17 +143,24 @@ has no rule: it is read past the cache, as before rules existed. Each read asks 
 a `balanceOf` costs what it always cost. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
 still makes a read that starts while the same one is on its way wait for its answer.
 
-```ts {6-7,9}
+```ts {6,11-12,16}
 import { Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
+import { Call, Erc20, Tx, type Address } from "@ethect/core";
 
-const twice = (token: Address.Address, user: Address.Address) =>
+// the program keeps an allowance a minute
+export const Rules = Call.caching({
+  functions: [Call.rule(Erc20.allowance, { timeToLive: "1 minute" })],
+});
+
+const twice = (token: Address.Address, user: Address.Address, spender: Address.Address) =>
   Effect.gen(function* () {
     const units = yield* Erc20(token).decimals(); // asked
     const again = yield* Erc20(token).decimals(); // from memory: no request
     const balance = yield* Erc20(token).balanceOf(user); // asked: it has no rule
-    const now = yield* Erc20(token).decimals().pipe(Call.fresh); // asked, and kept in place
-    return { units, again, balance, now };
+    yield* Erc20(token).approve(spender, 10n ** 6n).pipe(Tx.send);
+    // the minute kept is stale after the write: asked, and kept in place
+    const allowed = yield* Erc20(token).allowance(user, spender).pipe(Call.fresh);
+    return { units, again, balance, allowed };
   });
 ```
 

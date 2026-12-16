@@ -169,10 +169,10 @@ const limits = (vault: Address.Address, gated: Address.Address, user: Address.Ad
 ## Read again
 
 Run the portfolio again and the balances are asked again: `balanceOf` has no rule, so its reads
-go past the cache, as they always did. `decimals`, `symbol` and `name` of a token say they never change: read once, they
-are answered from memory, on any reader. A function of your own says how long its answer holds
-with [`cache`](/reference/fn/view/#definitioncache-optional). [Keep answers](/guides/caching/) has what
-each rule keeps, and how to read past it.
+go past the cache, as they always did. `decimals`, `symbol` and `name` of a token say they never
+change: read once, they are answered from memory, on any reader. A function of your own says how
+long its answer holds with [`cache`](/reference/fn/view/#definitioncache-optional).
+[Keep answers](/guides/caching/) has what each rule keeps, and how to read past it.
 
 ## When one read fails
 

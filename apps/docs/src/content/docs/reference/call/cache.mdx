@@ -41,7 +41,8 @@ answered from memory for every token of the list. `units` is a
 `Cache<string, number, …>`: a value of another type does not compile.
 
 - **Service:** `Transport`
-- **RPC:** none. `Cache.get` or `Cache.refresh` of a key not kept: what a read of it sends
+- **RPC:** none. `Cache.get` of a key not kept, and `Cache.refresh` of any key: what a read of
+  it sends
 
 ### Dropped, or counted
 
@@ -112,7 +113,8 @@ memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …
   context. Run it inside the layers the program reads with.
 - **Under a rule that keeps nothing, `Cache.set` keeps nothing either.** `timeToLive: 0` and
   `capacity: 0` keep no value set by hand.
-- **A function with no rule is read past its memory, except at a block hash.** Only its reads
+- **A function with no rule is read past its memory, except at a
+  [block hash](/reference/call/caching/#at-a-block-hash).** Only its reads
   at a hash fill it. A value set there is not kept, except under a key at a block hash: a read
   at that hash finds it.
 - **A function that is off is read past its memory at every block**: under

@@ -191,8 +191,8 @@ be one for each input: any other number does not compile.
 - **Data has no address.** The same data goes to any contract: `data.at(USDC)` and
   `data.at(DAI)` read two balances.
 - **A function says how long its answer holds.** With
-  [`cache`](/reference/fn/view/#definitioncache-optional) in its definition, its answers are kept, per
-  chain, as long as it says. Without, it is read past the cache, as if there were none. Only a
+  [`cache`](/reference/fn/view/#definitioncache-optional) in its definition, its answers are kept,
+  per chain, as long as it says. Without, it is read past the cache, as if there were none. Only a
   function that reads takes one. See [Keep answers](/guides/caching/).
 
 ## Under the hood

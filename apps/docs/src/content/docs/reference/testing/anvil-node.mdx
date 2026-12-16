@@ -33,8 +33,9 @@ const chainId = await Eth.chainId().pipe(
 // 31337, and the node is gone when the promise settles
 ```
 
-A test that reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
-address, gives each test a memory of its own: see [What a test keeps](/guides/testing/#what-a-test-keeps).
+When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
+address, give each test a memory of its own: see
+[What a test keeps](/guides/testing/#what-a-test-keeps).
 
 ## Functions
 
@@ -98,7 +99,7 @@ const twoChains = Effect.gen(function* () {
 
 One layer per transport, each reaching the node in context:
 
-```ts {9-13,15-19}
+```ts {9-12,15-19}
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";

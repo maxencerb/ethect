@@ -34,8 +34,8 @@ contract, so that `Token(USDC).allowance(…)` follows it, use
 
 ### What a rule says
 
-A rule is the `cache` of a [definition](/reference/fn/view/#definitioncache-optional), and takes what
-Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the lookup is the read.
+A rule is the `cache` of a [definition](/reference/fn/view/#definitioncache-optional), and takes
+what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the lookup is the read.
 
 | `timeToLive` | What it means |
 | --- | --- |
@@ -69,8 +69,8 @@ errors of the function the rule is written on: here the function given to `Fn.ru
 sees, and so what is kept, does not depend on which read asked first.
 
 A function with no rule is read past the cache: its reads make no memory, as before rules
-existed. A `balanceOf` costs what it cost. Read at a block hash, it goes through the cache all
-the same: an answer the contract gave there is kept for good, in memory only.
+existed. A `balanceOf` costs what it cost. A read at a block hash has
+[its own rule](/reference/call/caching/#at-a-block-hash).
 
 ## Returns
 
@@ -154,8 +154,8 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
   definition that declares no error is given a `Revert.Unknown`, even when a contract that
   declares `Paused` read first. Written in `Fn.rules` on that contract's function, it is given
   `Paused`.
-- **A failure of the node is never kept**, whatever the rule: a `TransportError` or an
-  `RpcError` is asked again by the next read.
+- **A [failure of the node](/reference/call/caching/#a-failure-of-the-node) is never kept**,
+  whatever the rule.
 - **A function rule keeps the block in its key**, even when it gives `"Infinity"`: an answer
   kept at `"latest"` is asked once more when read at a number or a hash. Only the constant
   `"Infinity"` drops the block: such an answer holds at every block.

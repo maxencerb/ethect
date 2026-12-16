@@ -11,13 +11,14 @@ one read, or a whole program.
 
 ## Usage
 
-```ts {9,13-14,17,20}
+```ts {10,14-15,19,25}
 import { Effect } from "effect";
-import { Call, Erc20, Erc4626, type Address } from "@ethect/core";
+import { Call, Erc20, Erc4626, Tx, type Address } from "@ethect/core";
 
 declare const USDC: Address.Address;
 declare const VAULT: Address.Address;
 declare const USER: Address.Address;
+declare const SPENDER: Address.Address;
 
 // one read, at a past block
 const before = Erc20(USDC).balanceOf(USER).pipe(Call.block(19_000_000n));
@@ -31,8 +32,12 @@ const shares = Erc4626(VAULT).previewDeposit(1_000_000n).pipe(
 // out of the multicall: an eth_call of its own
 const supply = Erc20(USDC).totalSupply().pipe(Call.unbatched);
 
+// after an approve, under Call.rule(Erc20.allowance, { timeToLive: "1 minute" }):
 // asked even when an answer is kept, and kept in its place
-const units = Erc20(USDC).decimals().pipe(Call.fresh);
+const allowed = Erc20(USDC).approve(SPENDER, 10n ** 6n).pipe(
+  Tx.send,
+  Effect.andThen(Erc20(USDC).allowance(USER, SPENDER).pipe(Call.fresh)),
+);
 ```
 
 ### A whole program
@@ -200,7 +205,8 @@ const now = (token: Address.Address, user: Address.Address) =>
 On the reader that batches, two reads of one call issued together are still one call of the
 multicall: the reader sends the same call of a group once. `Call.uncached` keeps the answer out
 of the memory, and leaves the merging to the reader. A function with no rule is read this way
-without it. For a whole program, [`Call.caching(false)`](/reference/call/caching/#off) reads
+without it, except at a block hash. For a whole program,
+[`Call.caching(false)`](/reference/call/caching/#off) reads
 every function this way, and [`Call.rule(fn, false)`](/reference/call/caching/#rule) one
 function.
 

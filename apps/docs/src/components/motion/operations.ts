@@ -493,7 +493,7 @@ export const operations = {
         demo: {
           api: "yield* usdc.decimals()",
           moves: [
-            ["store", "1:0xa0b8…", "Memory", "miss"],
+            ["store", "0xa0b8…:0x313c…", "Memory", "miss"],
             ["Node", "0x313ce567", "Reply", "0x00…06"],
             ["store", "0x00…06", "Memory", "6 · for good"],
           ],
@@ -515,7 +515,7 @@ export const operations = {
         demo: {
           api: "yield* usdc.decimals()",
           moves: [
-            ["store", "1:0xa0b8…", "Memory", "6"],
+            ["store", "0xa0b8…:0x313c…", "Memory", "6"],
             ["select", ["memory", "node"], "Source", "memory"],
           ],
         },
@@ -547,7 +547,7 @@ export const operations = {
         demo: {
           api: "Call.caching({ store })",
           moves: [
-            ["store", "1:0xa0b8…", "Memory", "miss"],
+            ["store", "0xa0b8…:0x313c…", "Memory", "miss"],
             ["Store", "1:0xa0b8…", "Bytes", "0x00…06"],
             ["store", "0x00…06", "Memory", "6"],
           ],

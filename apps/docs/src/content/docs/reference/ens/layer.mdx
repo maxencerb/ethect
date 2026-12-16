@@ -183,6 +183,8 @@ named by the name's resolver.
   [`Call.block`](/reference/call/options/#block), `Call.from` and the other
   [read options](/reference/call/options/#what-they-reach) piped around a lookup speak of your
   app's reads: none of them reaches the reads of ENS.
+- **A lookup goes past the cache.** Each one asks the node: no
+  [rule](/reference/call/caching/) or memory of your program keeps what ENS reads.
 
 - **The default resolver was created at block 23,085,558.** On another chain there is no
   contract at its address: a lookup then fails with an `EnsError` that says so.

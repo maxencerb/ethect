@@ -188,8 +188,8 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("the split butto
 });
 ```
 
-A test that reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
-address, gives each test a memory of its own: see [What a test keeps](#what-a-test-keeps).
+When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
+address, give each test a memory of its own: see [What a test keeps](#what-a-test-keeps).
 
 - **The button is the same for every wallet.** `Tx.plan` asks what the wallet can do: one
   that batches gets one signature, any other one per payment.
@@ -249,7 +249,7 @@ transport: one memory per transport, and each test builds its own.
 | Beside the transport | The test |
 | --- | --- |
 | `Call.caching({ shared: false })` | keeps answers within the test, on its own transport. The cache runs as it does in the app |
-| `Call.caching(false)` | off: every read goes past the cache and asks the node, as before rules existed. Nothing is kept, and no read joins another |
+| `Call.caching(false)` | off: every read goes past the cache, as before rules existed. Nothing is kept, and no read shares another's lookup. The reader that batches still sends the same call of one wave once |
 | neither | shares the memory of the process with every test on that chain id: a test can read what another kept |
 
 - **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so

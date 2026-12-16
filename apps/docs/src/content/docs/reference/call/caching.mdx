@@ -69,7 +69,10 @@ export const Tests = Layer.merge(Transport.layer(mainnet), Call.caching(false));
 joins the same read on its way, and a read at a block hash is asked too. For one function,
 [`Call.rule(fn, false)`](#rule).
 
-To keep nothing and still let a read join the same read on its way, give `capacity: 0`.
+To keep nothing for a function and still let a read join the same read on its way, give it a
+capacity of 0: [`Call.rule(fn, { capacity: 0 })`](#rule). `Call.caching({ capacity: 0 })` does
+it only for a function with a rule whose rule and definition give no capacity: see
+[`options.capacity`](#optionscapacity-optional).
 
 ## Which rule wins
 
@@ -102,8 +105,9 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
 ## Where a memory lives
 
 - **One per function and per chain.** Every transport given for a chain shares it:
-  [`Transport.layer(chain)`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/)
-  and `Transport.on(chain)`. The answers of `decimals` read on mainnet are not those of Base.
+  [`Transport.layer(chain)`](/reference/transport/layer/),
+  [`Transport.chains`](/reference/transport/chains/) and `Transport.on(chain)`. The answers of
+  `decimals` read on mainnet are not those of Base.
 - **`shared: false` gives each transport its own.** A fork that says it is chain 1 then keeps its
   answers apart from those of the real chain. A transport given for no chain always has its own.
 - **`Call.caching` makes its memory when it is called.** A layer kept in a constant is one memory
@@ -126,6 +130,27 @@ const Fork = Call.caching({ shared: false });
 export const Node = Layer.merge(Transport.layer(anvil), Fork);
 ```
 
+## At a block hash
+
+A block named by its hash never changes: there, a call gives one answer. A read at a block hash
+goes through the memory of its function, with a rule or with none, and an answer the contract
+gave there is kept for good, in memory only.
+
+- **The store never sees it.** An answer kept only for being at a hash leaves by the capacity,
+  the hash read the longest ago first.
+- **A revert there follows the rule**: kept only by a rule `(exit) => …` that says so.
+- **A function that is off is read past the cache there too**, under `Call.caching(false)` or
+  `Call.rule(fn, false)`: nothing kept, and no read shares another's lookup.
+- **A function whose capacity is 0 keeps nothing there.** A read on its way is still shared.
+- **A hash with `requireCanonical: true` is a key of its own.**
+
+## A failure of the node
+
+A [`TransportError`](/reference/errors/transport-error/) or an
+[`RpcError`](/reference/errors/rpc-error/) is never kept, whatever a rule says, a rule
+`(exit) => …` included: such a rule is not asked. The next read asks the node again. A revert is
+the contract's answer: it follows the rule.
+
 ## The store
 
 The store is opt-in, and sits behind the memory: the memory first, then the store, then the node.
@@ -133,7 +158,7 @@ It keeps answers across restarts, or between processes. `store` is an effect tha
 when the layer is built: the layer needs what it needs. It is asked only for a function whose
 rule can keep an answer: a `balanceOf` with no rule costs no round trip to it.
 
-```ts {16,34-38}
+```ts {20-22,31-33,39,41}
 import { Duration, Effect, Layer } from "effect";
 import { Call, Erc20 } from "@ethect/core";
 
@@ -291,9 +316,12 @@ that needs a `Scope` gets the layer's: it is closed when the layer is released.
 - **Type:** `number`
 - **Default:** 1,000
 
-Answers kept in memory, per function and per chain, for a function whose rule says none. Past it,
-the answer read the longest ago leaves first. `0`: none in memory, and reads on their way are
-still shared.
+Answers kept in memory, per function and per chain, for a function with a rule whose rule and
+definition say none. A function with no rule is read past the cache, whatever this says. Past
+it, the answer read the longest ago leaves first. `0`: none in memory, and reads on their way
+are still shared. A read on its way counts against the capacity: with more different reads on
+their way than the capacity, one can leave the memory before the same read joins it, and that
+read asks again.
 
 ### options.shared (optional)
 
@@ -350,22 +378,19 @@ interface Store {
 
 ## Behavior
 
-- **A program reads as it does without it.** It changes how long answers hold, never what a read
-  gives or fails with.
-- **A failure of the node is never kept**, whatever a rule says: a `TransportError` or an
-  `RpcError` is asked again by the next read.
+- **A rule never changes the type of an answer, or how it is decoded.** It decides how long an
+  answer holds: a read can get an answer a minute old, checked as the read that asked the node
+  checked it.
+- **A failure of the node is never kept**: see [A failure of the node](#a-failure-of-the-node).
 - **A function with no rule is read past the cache**, as before rules existed: not kept, and not
   shared with the same read on its way. The reader that batches still sends the same call of one
   wave once.
 - **Past the cache always, with nothing shared:** [`Call.raw`](/reference/call/raw/), the
   [reads of the state](/reference/call/state/), a read with `gas`, `stateOverride` or
   `blockOverride`, a read with `cache: false`, and a function that is off: every function
-  under `Call.caching(false)`, one under `Call.rule(fn, false)`. A read with `from` is kept, under a key that ends
-  with the sender.
-- **At a block hash, an answer the contract gave is kept for good**, in memory only, for a
-  function with a rule or none: the block never changes. Not with a capacity of 0, and not for a
-  function that is off, which is read past the cache there too. A revert there follows the rule. A hash with
-  `requireCanonical: true` is a key of its own.
+  under `Call.caching(false)`, one under `Call.rule(fn, false)`. A read with `from` is kept,
+  under a key that ends with the sender.
+- **At a block hash, an answer is kept for good**: see [At a block hash](#at-a-block-hash).
 - **The reads ENS makes for itself** go past the cache.
 - **Two layers of `Call.caching` never see each other's memory.** Each call of `Call.caching`
   makes its own.
@@ -396,7 +421,7 @@ goes straight to the reader.
       <Request to="program" label="store">`store.get("<chain id>:<key>")`. Found and decoded: kept, and no request</Request>
     </Case>
     <Request to="node" label="Call.Reader" method="eth_call(…)">how the reader sends it: in the wave's multicall, or alone</Request>
-    <Case when="the node answered, the rule's time above 0, a store given">
+    <Case when="the node answered, a store given, a memory shared by chain, the rule's time above 0, and kept not only for being at a block hash">
       <Request to="program" label="store">`store.set("<chain id>:<key>", bytes, timeToLive)`, awaited</Request>
     </Case>
     <Request to="program" label="memory">kept for the rule's time, given the exit. A failure of the node: `0`. No request</Request>

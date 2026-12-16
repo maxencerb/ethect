@@ -63,12 +63,13 @@ export const Token = Contract.rules(Erc20, {
 is the read.
 
 | `timeToLive` | Keeps |
+| --- | --- |
 | no `cache`, no `Call.rule` | nothing. The default: read past the cache, as if there were none. A read is not shared with the same read on its way. At a block hash, see [below](#at-one-block) |
 | `0` | nothing. It is a rule: a read that starts while the same one is on its way waits for its answer |
 | a duration, `"1 minute"` | an answer the contract gave, for that long, at any block. Never a revert |
 | `"Infinity"` | an answer the contract gave, at every block. Its key has no block |
 | a function, `(exit) => …` | what it says for each exit, a revert included: only a function keeps a revert |
-| anything | never a failure of the node: a `TransportError` or an `RpcError` is asked again |
+| anything | never a [failure of the node](/reference/call/caching/#a-failure-of-the-node) |
 
 `capacity` is how many answers a function keeps per chain, 1,000 by default. Past it, the answer
 read the longest ago leaves first. `0` keeps none in memory, and still shares a read on its way.
@@ -121,7 +122,7 @@ decides how far it is shared.
 | --- | --- |
 | `"latest"`, and the other tags | share the answer while it is on its way, for a function with a rule. A later read follows the rule. With no rule, each read asks |
 | a number | the same, as `"latest"` does |
-| a hash | share the answer for good, for a function with a rule or none, in memory only: the block never changes. A revert there follows the rule. Not with a capacity of 0. A function that is off, by `Call.caching(false)` or `Call.rule(fn, false)`, is read past the cache there too |
+| a hash | share the answer for good, in memory only, with a rule or none, unless the function is off or its capacity is 0: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
 
 A read joined to another, or answered from memory, decodes a revert with the errors of its own
 contract, and gets the answer as the first read [checked its hex](/reference/primitives/hex/#check).
@@ -315,8 +316,9 @@ export const Chart = Contract.rules(Feed, {
 ### Follow the head
 
 A page that shows values per block reads them at the hash of the head. At a hash, a call gives
-one answer: a read made twice at one block, in two waves, is asked once, whatever the rule of
-its function. A `balanceOf` with no rule too. At the next head, the reads start over.
+one answer: a read made twice at one block, in two waves, is asked once, a `balanceOf` with no
+rule too, unless the function is off or its capacity is 0. At the next head, the reads start
+over.
 
 ```ts {9}
 import { Effect, Stream } from "effect";
@@ -331,8 +333,8 @@ export const live = (token: Address.Address, users: ReadonlyArray<Address.Addres
   );
 ```
 
-Answers kept only for being at a hash stay in memory: a store never sees them. They leave by the
-capacity, the hash read the longest ago first.
+Answers kept only for being at a hash stay in memory, and leave by the capacity: see
+[At a block hash](/reference/call/caching/#at-a-block-hash).
 
 ## Seed and drop
 
@@ -413,9 +415,10 @@ export const App = Layer.mergeAll(
   A rule `(exit) => …` in it is given a revert decoded with the errors of the function named.
 - **`Call.rule(fn, false)` turns the function off**: its reads go past the cache, as
   `Call.uncached` does for one read.
-- **`Call.rule` holds for every copy of the function** a contract makes: `Call.rule(Erc20.symbol, …)`
-  is the rule of `Erc20(token).symbol()` and of the same function inside `Contract.extend(Erc20, …)`.
-  A function of [`Contract.rules`](/reference/contract/rules/) is another: name it.
+- **`Call.rule` holds for every copy of the function** a contract makes:
+  `Call.rule(Erc20.symbol, …)` is the rule of `Erc20(token).symbol()` and of the same function
+  inside `Contract.extend(Erc20, …)`. A function of [`Contract.rules`](/reference/contract/rules/)
+  is another: name it.
 - **On any reader.** `Call.caching` is a layer beside the reader's: the rules hold on
   `Transport.layer`, on [`Call.direct`](/reference/call/reader/#direct) and on a reader of your
   own.
@@ -453,9 +456,9 @@ the layer uses the store it made, and the builds share the memory.
 
 A store must let a key expire when the `timeToLive` it is given ends. An answer it gives back is
 kept in memory again for the rule's whole time. A `get` that fails, dies or throws when called is a
-miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read that joined
-it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of what a store
-is given: [the store](/reference/call/caching/#the-store).
+miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read
+that joined it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
+what a store is given: [the store](/reference/call/caching/#the-store).
 
 ## Turn it off
 
@@ -466,9 +469,11 @@ is given: [the store](/reference/call/caching/#the-store).
 | one read, or the reads of an effect | `.pipe(Call.uncached)` |
 
 Each sends its reads past the cache, as before rules existed: nothing is kept, no read joins the
-same read on its way, and a read at a block hash is asked too. To keep nothing and still ask
-once for two reads of one call at once, give `capacity: 0`. A test that deploys
-again at one address needs a memory of its own: see [Testing](/guides/testing/#what-a-test-keeps).
+same read on its way, and a read at a block hash is asked too. To keep nothing for a function
+and still ask once for two reads of one call at once, give it
+`Call.rule(fn, { capacity: 0 })`: see [`Call.caching`](/reference/call/caching/#turned-off). A
+test that deploys again at one address needs a memory of its own: see
+[Testing](/guides/testing/#what-a-test-keeps).
 
 ## What changes for a program written before
 
@@ -476,16 +481,17 @@ again at one address needs a memory of its own: see [Testing](/guides/testing/#w
 | --- | --- |
 | `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, and so does every read under `Call.caching(false)` |
 | a read of a function with a rule that started while the same read was on its way asked again | it waits for that answer. At `"latest"`, it is the answer of the block the first read saw |
-| a read at a block hash was asked at each read | an answer the contract gave is kept for good, for every function |
+| a read at a block hash was asked at each read | an answer the contract gave is kept for good, in memory: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
 | each read checked the hex of its answer | a read that joins another, or is answered from memory, gets it as the read that asked checked it |
 | each `Call.all` was a request of its own, at once | what is kept is not asked, and the rest leaves with the other reads of the wave. With a `window`, it waits for the window |
 | the reader that batches had `callMany` | it has none: a reader that wraps it gets the calls of a `Call.all` through `call` |
 | every call of a `Call.all` was of one block | the calls it sends are. One taken from memory, or from a read on its way, can be of an earlier block at a tag that moves |
 
 What stays: a function with no rule, `balanceOf` and every function a program defines without
-`cache`, is read as before, at the same cost. A read of the state rides in its call. `Call.all([balanceOf(me), Call.blockNumber])`
-gives a balance and the number of the block it was read at: at a tag that moves, every call that
-has a block is asked in that request. See [`Call.all`](/reference/call/all/#with-the-state-of-the-chain).
+`cache`, is read as before, at the same cost. A read of the state rides in its call.
+`Call.all([balanceOf(me), Call.blockNumber])` gives a balance and the number of the block it was
+read at: at a tag that moves, every call that has a block is asked in that request. See
+[`Call.all`](/reference/call/all/#with-the-state-of-the-chain).
 
 ## Under the hood
 
@@ -503,6 +509,6 @@ holds its rule as plain data: a program that only encodes ships no `Cache`.
     <Request to="program" label="memory">kept for the rule's time, given the exit. A failure of the node: not kept</Request>
   </Phase>
   <Phase when="past the memory, with nothing shared" apart>
-    <Request to="node" method="eth_call(…)">a function with no rule, not at a block hash. `Call.raw`, a read of the state, `Call.uncached`, a read with `gas` or an override. A read with `from` is kept, under its own key</Request>
+    <Request to="node" method="eth_call(…)">a function that is off, at any block. A function with no rule, not at a block hash. `Call.raw`, a read of the state, `Call.uncached`, a read with `gas` or an override. A read with `from` is kept, under its own key</Request>
   </Phase>
 </Requests>

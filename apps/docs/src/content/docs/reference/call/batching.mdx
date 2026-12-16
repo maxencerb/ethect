@@ -159,7 +159,7 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 | with only an address and calldata | into the group of its transport and block |
 | with `from`, `gas`, `stateOverride` or `blockOverride` | alone, at once |
 | with `Call.unbatched` | alone, at once |
-| the same call as another of its group | with it: sent once, answered twice, whatever its function's rule. Also with [`Call.uncached`](/reference/call/options/#uncached), which keeps the answer out of the memory and not out of the group |
+| the same call as another of its group | with it: sent once, answered twice, whatever its function's rule. Also with [`Call.uncached`](/reference/call/options/#uncached): it keeps the answer out of the memory, and the reader still merges it in the group |
 | answered from the [memory of its function](/reference/call/caching/) | nowhere: it never reaches the reader |
 | at another block, or on another chain ([`Transport.on`](/reference/transport/chains/)) | into another group |
 | [`Call.blockNumber` and its kind](/reference/call/state/) | into the group, as one more call of its `aggregate3` |

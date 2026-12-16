@@ -169,13 +169,14 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 
 ## What is kept
 
-A read follows the rule of its function: [`cache`](/reference/fn/view/#definitioncache-optional) on its
-definition, or [`Call.rule`](/reference/call/caching/#rule) in the program. A function that says
+A read follows the rule of its function: [`cache`](/reference/fn/view/#definitioncache-optional) on
+its definition, or [`Call.rule`](/reference/call/caching/#rule) in the program. A function that says
 nothing has no rule: it is read past the cache, as before rules existed, and a read of
 `balanceOf` costs what it cost. A rule that keeps nothing, `cache: { timeToLive: 0 }`, is still
-a rule: a read on its way is shared. At a block hash, an answer the contract gave is kept for
-good, in memory, whatever the function. Two words change one read, or every read of a program
-they are piped on:
+a rule: a read on its way is shared. A read at a block hash goes through the memory with a rule
+or none, unless the function is off: see
+[At a block hash](/reference/call/caching/#at-a-block-hash). Two words change one read, or every
+read of a program they are piped on:
 
 | Piped | Key | The read |
 | --- | --- | --- |
@@ -184,8 +185,9 @@ they are piped on:
 
 A function that is off, every function under [`Call.caching(false)`](/reference/call/caching/#off)
 or one under `Call.rule(fn, false)`, is read past the cache at every block. A read with `gas`,
-`stateOverride` or `blockOverride` is never kept. A failure of the node is
-never kept, whatever the rule. See [Keep answers](/guides/caching/).
+`stateOverride` or `blockOverride` is never kept, and neither is a
+[failure of the node](/reference/call/caching/#a-failure-of-the-node). See
+[Keep answers](/guides/caching/).
 
 ## Errors
 

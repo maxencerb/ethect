@@ -137,9 +137,11 @@ no memory. The memory is in the read every reader shares, in front of how a requ
   </Phase>
 </Requests>
 
-A definition holds its rule as plain data: a program that only encodes ships no `Cache`. A
-function with no rule, reads with `gas`, a state override or a block override, raw bytes and the
-reads of the state go past the memory. `Call.all` takes what is kept, and its other calls leave with the other reads of the wave.
+A definition holds its rule as plain data: a program that only encodes ships no `Cache`. These
+go past the memory: a function with no rule, a function that is off, a read with
+`Call.uncached`, reads with `gas`, a state override or a block override, raw bytes and the reads
+of the state. `Call.all` takes what is kept, and its other calls leave with the other reads of
+the wave.
 See [Keep answers](/guides/caching/).
 
 What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a

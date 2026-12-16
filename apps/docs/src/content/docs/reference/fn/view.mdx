@@ -278,15 +278,16 @@ const getPool = Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
 ```
 
 The function given to `timeToLive` gets the answer typed as the function returns it: a revert
-too, which a duration never keeps. A failure of the node is never kept. What each value means,
-and how a program says otherwise: [`Fn.rules`](/reference/fn/rules/#what-a-rule-says) and
-[Keep answers](/guides/caching/). On `Fn.nonpayable` and `Fn.payable`, `cache` does not
+too, which a duration never keeps. A
+[failure of the node](/reference/call/caching/#a-failure-of-the-node) is never kept. What each
+value means, and how a program says otherwise: [`Fn.rules`](/reference/fn/rules/#what-a-rule-says)
+and [Keep answers](/guides/caching/). On `Fn.nonpayable` and `Fn.payable`, `cache` does not
 compile: a function that writes is never read, so a rule would do nothing.
 
 A function with no `cache` has no rule: each read asks the node, and two reads of one call at
 once are not joined, except in one wave of the reader that batches. `cache: { timeToLive: 0 }`
-is a rule that keeps nothing: two reads of one call at once ask once. At a block hash, an answer the
-contract gave is kept for good, in memory, whatever the function says.
+is a rule that keeps nothing: two reads of one call at once ask once. A read at a block hash
+has [its own rule](/reference/call/caching/#at-a-block-hash).
 
 ## Behavior
 
