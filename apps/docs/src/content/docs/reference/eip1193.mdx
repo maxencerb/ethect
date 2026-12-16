@@ -85,6 +85,47 @@ To read one chain through the wallet's node, and have the wallet checked against
 the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
 What the transport does with each request is on that page.
 
+### What it keeps
+
+Given for no chain, the wallet keeps no answer by a [rule](/reference/call/caching/): neither
+the rule of a definition nor one of [`Call.rule`](/reference/call/caching/#rule).
+`Erc20.decimals`, kept for good on any chain, is asked at each read through
+`Eip1193.layer(provider)`. Its user can move the wallet to another chain, not every wallet says
+so, and the key of an answer holds no chain: an answer kept on one chain would be given on the
+next, at the same address. Give the wallet its chain to keep answers:
+
+```ts {9,13-14}
+import { Effect } from "effect";
+import { Address, Eip1193, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+declare const provider: Eip1193.Provider;
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const Anywhere = Eip1193.layer(provider);
+const OnMainnet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
+
+const units = Effect.gen(function* () {
+  yield* Erc20(USDC).decimals(); // asked
+  return yield* Erc20(USDC).decimals(); // on Anywhere: asked again. On OnMainnet: kept
+});
+
+const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(OnMainnet))];
+```
+
+| Through the wallet | `Eip1193.layer`, `Eip1193.bare` | given to a chain |
+| --- | --- | --- |
+| an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
+| a read on its way, for a function with a rule | shared | shared |
+| an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
+| `Cache.set` on [`Call.cacheOf`](/reference/call/cache/) | keeps nothing | keeps |
+| the [store](/reference/call/caching/#the-store) | never asked | asked as the rule says |
+
+Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
+the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and
+`custom` are of the chain. Its chain is checked once, when the layer is built: a user who moves
+the wallet afterwards is [not noticed](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+
 ## bare
 
 - **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions>`

@@ -125,7 +125,8 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 ## What is kept
 
 The token a vault holds never changes: `asset` says `cache: { timeToLive: "Infinity" }`. It is
-asked once per vault and chain, and kept for good, on any reader. `decimals`, `symbol` and
+asked once per vault and chain, and kept for good, on any reader, except through a wallet given
+for no chain ([What a wallet keeps](/reference/eip1193/#what-it-keeps)). `decimals`, `symbol` and
 `name` are those of [`Erc20`](/reference/standards/erc20/#what-is-kept), and share their memory:
 `Erc4626(VAULT).decimals()` and `Erc20(VAULT).decimals()` are one answer. The other functions
 have no rule: they are read past the cache, at each read.

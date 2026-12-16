@@ -157,7 +157,8 @@ Each is a [function](/reference/fn/#what-a-function-holds), with its `signature`
 
 `decimals`, `symbol` and `name` never change on a token: their definitions say
 `cache: { timeToLive: "Infinity" }`. Each is asked once per token and chain, and kept for good,
-on any reader. Every other function has no rule: it is read past the cache, as before, and a
+on any reader. Through a wallet given for no chain, each read asks: see
+[What a wallet keeps](/reference/eip1193/#what-it-keeps). Every other function has no rule: it is read past the cache, as before, and a
 `balanceOf` costs what it cost.
 
 ```ts {8,9}

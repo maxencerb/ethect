@@ -460,6 +460,17 @@ miss, a `set` is awaited and its failure ignored. A store that hangs holds the r
 that joined it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
 what a store is given: [the store](/reference/call/caching/#the-store).
 
+## Through a wallet
+
+| The wallet given | Keeps by a rule |
+| --- | --- |
+| for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read. A read on its way is shared, an answer at a block hash kept |
+| to a chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`, or in `Transport.chains` | as any transport of that chain |
+
+Its user can move a wallet to another chain, and not every wallet says so. A key holds no chain:
+an answer kept on one chain would be given on the next. A dapp that reads through the wallet
+gives it its chain to keep: see [What a wallet keeps](/reference/eip1193/#what-it-keeps).
+
 ## Turn it off
 
 | For | Write |
@@ -479,7 +490,7 @@ test that deploys again at one address needs a memory of its own: see
 
 | Before | Now |
 | --- | --- |
-| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, and so does every read under `Call.caching(false)` |
+| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, and so does every read under `Call.caching(false)`, and every read through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) |
 | a read of a function with a rule that started while the same read was on its way asked again | it waits for that answer. At `"latest"`, it is the answer of the block the first read saw |
 | a read at a block hash was asked at each read | an answer the contract gave is kept for good, in memory: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
 | each read checked the hex of its answer | a read that joins another, or is answered from memory, gets it as the read that asked checked it |
