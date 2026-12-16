@@ -48,7 +48,7 @@ const together = <A, E, R>(read: Effect.Effect<A, E, R>) =>
 
 const ten = chain(10, { contracts: multicall3(0n) });
 
-describe("a wallet given for no chain keeps nothing by a rule (decision 43)", () => {
+describe("a wallet given for no chain keeps nothing by a rule", () => {
   it.effect(
     "Eip1193.layer: a rule of its definition, of the program or of a minute keeps nothing; reads on their way are shared",
     () =>
@@ -79,7 +79,7 @@ describe("a wallet given for no chain keeps nothing by a rule (decision 43)", ()
       }).pipe(Effect.scoped),
   );
 
-  it.effect("Call.cacheOf gives that memory: a Cache.set keeps nothing (decision 16)", () =>
+  it.effect("Call.cacheOf gives that memory: a Cache.set keeps nothing", () =>
     Effect.gen(function* () {
       const current = { node: answering(18) };
       const wallet = yield* walletOver(current);

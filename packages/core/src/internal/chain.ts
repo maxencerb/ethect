@@ -7,7 +7,7 @@
  * wraps another one is another object: nothing is known of its chain, and it is asked.
  *
  * A transport over a wallet is marked where it is made: given for no chain, it is on whichever
- * chain its user has the wallet on, and it moves (decision 43). Every wrap of a transport is of
+ * chain its user has the wallet on, and it moves. Every wrap of a transport is of
  * a chain, `Transport.wrap`, `measured`, `fallback`, `weighted`, `custom`: what it makes is
  * registered for that chain, and the mark of what it wraps does not matter.
  */

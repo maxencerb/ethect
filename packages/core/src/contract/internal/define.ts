@@ -56,11 +56,11 @@ export const withErrors = <F extends Fn.Any>(
 /**
  * The same function with other rules: a new rules object, so answers kept apart from those of
  * `fn`. What `rules` says takes the place of what `fn` said, key by key, and `cache` field by
- * field (decision 22).
+ * field.
  */
 export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
   const before = fn[TypeId].rules;
-  // a key given as `undefined` is not set: what `fn` said holds (decision 22)
+  // a key given as `undefined` is not set: what `fn` said holds
   const merged: Rules = merge(before, rules);
   const cache = before.cache === undefined ? rules.cache : merge(before.cache, rules.cache);
   return define(fn.mutability, fn.name, {
@@ -68,7 +68,7 @@ export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
     rules: Object.freeze({
       ...merged,
       ...(cache !== undefined && { cache }),
-      // the errors of the function the rule is written on (decision 25)
+      // the errors of the function the rule is written on
       errors: fn[TypeId].errors,
     }),
   }) as F;

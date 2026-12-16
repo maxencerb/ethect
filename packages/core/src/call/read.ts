@@ -148,8 +148,8 @@ export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
  * ```text
  * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, a
  *                  function the program keeps nothing for (`Call.caching(false)`,
- *                  `Call.rule(fn, false)`: decision 29), and a function with no rule, unless
- *                  at a block hash (decision 24)
+ *                  `Call.rule(fn, false)`), and a function with no rule, unless at a
+ *                  block hash
  * the memory       Cache.get, or Cache.refresh when fresh, on the memory of the function
  * ```
  */
@@ -170,7 +170,7 @@ export const plan = (
     isOfState(call) ||
     options.cache === false ||
     changed(options) ||
-    // the one condition of decisions 24 and 29: off, or no rule and not at a block hash
+    // the one condition: off, or no rule and not at a block hash
     !cached(around.caching, data.fn, typeof block === "object" && "blockHash" in block)
   )
     return past(call, request.success, sink);

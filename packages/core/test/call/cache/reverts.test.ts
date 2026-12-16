@@ -37,7 +37,7 @@ const tagOf = (exit: Exit.Exit<unknown, unknown>) =>
         .error._tag
     : "success";
 
-describe("a revert is decoded by each read with its own function (decision 25)", () => {
+describe("a revert is decoded by each read with its own function", () => {
   it.effect(
     "joined: the contract's read gets its error, the bare function's a revert it can name",
     () =>
@@ -65,7 +65,7 @@ describe("a revert is decoded by each read with its own function (decision 25)",
   );
 
   it.effect(
-    "kept: the rule is given the revert as its own function decodes it, whoever read first (decision 25)",
+    "kept: the rule is given the revert as its own function decodes it, whoever read first",
     () =>
       Effect.gen(function* () {
         const keepFailures = (seen: Array<string>) => (exit: Exit.Exit<unknown, unknown>) => {

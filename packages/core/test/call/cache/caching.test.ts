@@ -73,7 +73,7 @@ describe("Call.caching and Call.rule", () => {
   );
 
   it.effect(
-    "off is past the cache: Call.caching(false) and Call.rule(fn, false) keep nothing, and share no read on its way, at a block hash too (decision 29)",
+    "off is past the cache: Call.caching(false) and Call.rule(fn, false) keep nothing, and share no read on its way, at a block hash too",
     () =>
       Effect.gen(function* () {
         const fn = echo({ timeToLive: "Infinity" });
@@ -142,7 +142,7 @@ describe("where a memory lives", () => {
       yield* twice(read).pipe(Effect.provide(one), node.provide);
       yield* twice(read).pipe(Effect.provide(two), node.provide);
       assert.strictEqual(ran(node), 2);
-      // the same layer, provided again, is the same memory (decision 10)
+      // the same layer, provided again, is the same memory
       yield* read.pipe(Effect.provide(one), node.provide);
       assert.strictEqual(ran(node), 2);
     }),
@@ -231,7 +231,7 @@ describe("what a memory is", () => {
   );
 
   it.effect(
-    "a memory is the rules object's: a contract that declares an error shares it with the function (decision 18)",
+    "a memory is the rules object's: a contract that declares an error shares it with the function",
     () =>
       Effect.gen(function* () {
         class Paused extends Err.make("Paused", {}) {}
@@ -265,63 +265,56 @@ describe("the store", () => {
       kept.entries.set(`10:${yield* Call.keyOf(fn(2n).at(TOKEN))}`, word(7n));
       assert.strictEqual(yield* fn(2n).at(TOKEN).pipe(Effect.provide(layer), node.provide), 7n);
       assert.strictEqual(ran(node), 1);
-      // then kept in memory for the rule's time (decision 13)
+      // then kept in memory for the rule's time
       yield* fn(2n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
       assert.lengthOf(kept.asked, 2);
     }),
   );
 
-  it.effect(
-    "is not asked for a rule that cannot keep, nor for a hash read with no rule (decision 21)",
-    () =>
-      Effect.gen(function* () {
-        const node = onChain();
-        const kept = recording();
-        const layer = Call.caching({ store: Effect.succeed(kept.store) });
-        // no rule: past the cache
-        yield* echo()(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
-        // a rule that keeps nothing
-        yield* echo({ timeToLive: 0 })(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
-        // at a hash with no rule: kept in memory only
-        yield* echo()(1n)
-          .at(TOKEN)
-          .pipe(
-            Call.block({ blockHash: node.chain.at(3).hash }),
-            Effect.provide(layer),
-            node.provide,
-          );
-        assert.deepStrictEqual([kept.asked, kept.written], [[], []]);
-        // a function rule can keep: asked, and written for what it gives
-        const decided = echo({ timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 hour" : 0) });
-        yield* decided(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
-        assert.lengthOf(kept.asked, 1);
-        assert.deepStrictEqual(kept.written[0]?.[2], Duration.hours(1));
-      }),
+  it.effect("is not asked for a rule that cannot keep, nor for a hash read with no rule", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const kept = recording();
+      const layer = Call.caching({ store: Effect.succeed(kept.store) });
+      // no rule: past the cache
+      yield* echo()(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      // a rule that keeps nothing
+      yield* echo({ timeToLive: 0 })(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      // at a hash with no rule: kept in memory only
+      yield* echo()(1n)
+        .at(TOKEN)
+        .pipe(
+          Call.block({ blockHash: node.chain.at(3).hash }),
+          Effect.provide(layer),
+          node.provide,
+        );
+      assert.deepStrictEqual([kept.asked, kept.written], [[], []]);
+      // a function rule can keep: asked, and written for what it gives
+      const decided = echo({ timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 hour" : 0) });
+      yield* decided(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      assert.lengthOf(kept.asked, 1);
+      assert.deepStrictEqual(kept.written[0]?.[2], Duration.hours(1));
+    }),
   );
 
-  it.effect(
-    "that dies in get is a miss, and in set is ignored; an interruption stays one (decision 27)",
-    () =>
-      Effect.gen(function* () {
-        const node = onChain();
-        const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
-        const dying: Call.Store = {
-          get: () => Effect.die("get died"),
-          set: () => Effect.die("set died"),
-        };
-        const layer = Call.caching({ store: Effect.succeed(dying) });
-        assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
-        const interrupted: Call.Store = { get: () => Effect.interrupt, set: () => Effect.void };
-        const exit = yield* Effect.exit(
-          echo({ timeToLive: "Infinity" })(1n)
-            .at(TOKEN)
-            .pipe(
-              Effect.provide(Call.caching({ store: Effect.succeed(interrupted) })),
-              node.provide,
-            ),
-        );
-        assert.isTrue(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause));
-      }),
+  it.effect("that dies in get is a miss, and in set is ignored; an interruption stays one", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
+      const dying: Call.Store = {
+        get: () => Effect.die("get died"),
+        set: () => Effect.die("set died"),
+      };
+      const layer = Call.caching({ store: Effect.succeed(dying) });
+      assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
+      const interrupted: Call.Store = { get: () => Effect.interrupt, set: () => Effect.void };
+      const exit = yield* Effect.exit(
+        echo({ timeToLive: "Infinity" })(1n)
+          .at(TOKEN)
+          .pipe(Effect.provide(Call.caching({ store: Effect.succeed(interrupted) })), node.provide),
+      );
+      assert.isTrue(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause));
+    }),
   );
 
   it.effect("that throws when called is a store that fails: get a miss, set ignored", () =>
@@ -341,7 +334,7 @@ describe("the store", () => {
     }),
   );
 
-  it.effect("is the one of the build the lookup runs in (decision 26)", () =>
+  it.effect("is the one of the build the lookup runs in", () =>
     Effect.gen(function* () {
       const node = onChain();
       const stores: Array<ReturnType<typeof recording>> = [];
@@ -361,13 +354,13 @@ describe("the store", () => {
         stores.map(({ asked }) => asked.length),
         [1, 1],
       );
-      // the memory is the layer's, shared by both builds (decision 10)
+      // the memory is the layer's, shared by both builds
       yield* fn(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
       assert.strictEqual(ran(node), 2);
     }),
   );
 
-  it.effect("that fails to get is a miss, and that fails to set is ignored (decision 14)", () =>
+  it.effect("that fails to get is a miss, and that fails to set is ignored", () =>
     Effect.gen(function* () {
       const node = onChain();
       const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
@@ -489,7 +482,7 @@ describe("Call.cacheOf", () => {
     }),
   );
 
-  it.effect("under a rule that keeps nothing, keeps nothing set (decision 16)", () =>
+  it.effect("under a rule that keeps nothing, keeps nothing set", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
       const fn = echo();
@@ -532,21 +525,19 @@ describe("the rules a function is given", () => {
       return ran(node);
     });
 
-  it.effect(
-    "merge cache field by field: a capacity alone keeps the time to live (decision 22)",
-    () =>
-      Effect.gen(function* () {
-        const fn = forever();
-        const roomy = Fn.rules(fn, { cache: { capacity: 5 } });
-        assert.strictEqual(yield* sent(roomy(1n).at(TOKEN)), 1);
-        const Token = Contract.rules(Contract.make({ echo: fn }), {
-          echo: { cache: { capacity: 5 } },
-        });
-        assert.strictEqual(yield* sent(Token(TOKEN).echo(1n)), 1);
-        // and what keeps nothing says so
-        const none = Fn.rules(fn, { cache: { timeToLive: 0 } });
-        assert.strictEqual(yield* sent(none(1n).at(TOKEN)), 2);
-      }),
+  it.effect("merge cache field by field: a capacity alone keeps the time to live", () =>
+    Effect.gen(function* () {
+      const fn = forever();
+      const roomy = Fn.rules(fn, { cache: { capacity: 5 } });
+      assert.strictEqual(yield* sent(roomy(1n).at(TOKEN)), 1);
+      const Token = Contract.rules(Contract.make({ echo: fn }), {
+        echo: { cache: { capacity: 5 } },
+      });
+      assert.strictEqual(yield* sent(Token(TOKEN).echo(1n)), 1);
+      // and what keeps nothing says so
+      const none = Fn.rules(fn, { cache: { timeToLive: 0 } });
+      assert.strictEqual(yield* sent(none(1n).at(TOKEN)), 2);
+    }),
   );
 
   it.effect("given as undefined, a field or cache is not set: the definition's holds", () =>
@@ -568,18 +559,16 @@ describe("the rules a function is given", () => {
 });
 
 describe("the registry", () => {
-  it.effect(
-    "holds each memory weakly: by its rules object, for a chain and for a transport (decision 28)",
-    () =>
-      Effect.gen(function* () {
-        const node = onChain();
-        const fn = echo({ timeToLive: "Infinity" });
-        const { registry } = yield* Caching;
-        yield* fn(1n).at(TOKEN).pipe(node.provide);
-        assert.instanceOf(registry.byTransport, WeakMap);
-        assert.instanceOf(registry.byTransport.get(node.transport), WeakMap);
-        assert.instanceOf(registry.byChain.get(10), WeakMap);
-        assert.isTrue(registry.byChain.get(10)!.has(fn[TypeId].rules));
-      }).pipe(Effect.provide(Call.caching({}))),
+  it.effect("holds each memory weakly: by its rules object, for a chain and for a transport", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const fn = echo({ timeToLive: "Infinity" });
+      const { registry } = yield* Caching;
+      yield* fn(1n).at(TOKEN).pipe(node.provide);
+      assert.instanceOf(registry.byTransport, WeakMap);
+      assert.instanceOf(registry.byTransport.get(node.transport), WeakMap);
+      assert.instanceOf(registry.byChain.get(10), WeakMap);
+      assert.isTrue(registry.byChain.get(10)!.has(fn[TypeId].rules));
+    }).pipe(Effect.provide(Call.caching({}))),
   );
 });

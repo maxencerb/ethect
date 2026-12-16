@@ -4,7 +4,7 @@
  *
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
- * a wallet        given for no chain: no rule, its reads on their way shared (decision 43)
+ * a wallet        given for no chain: no rule, its reads on their way shared
  * the lookup      the store, when the rule can keep and the read is not fresh, then the node
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
  *                 with its own function
@@ -93,8 +93,8 @@ export const keyOf = (blockless: boolean, request: Request): string => {
 
 /**
  * Whether a read of a function goes through its memory: the program keeps something for it
- * (not `Call.caching(false)`, not `Call.rule(fn, false)`: decision 29), and it has a rule, on
- * its definition or by `Call.rule`, or reads at a block hash (decision 24).
+ * (not `Call.caching(false)`, not `Call.rule(fn, false)`), and it has a rule, on
+ * its definition or by `Call.rule`, or reads at a block hash.
  */
 export const cached = (configuration: Configuration, fn: Fn.Any, atHash: boolean): boolean => {
   const rules: Rules = fn[TypeId].rules;
@@ -147,7 +147,7 @@ const make = (
 ): Memory => {
   const rule = ruleOf(configuration, fn);
   // a wallet given for no chain keeps nothing by a rule: its next answer can be of another
-  // chain, at the same key (decision 43)
+  // chain, at the same key
   const timeToLive = wallet ? undefined : rule.timeToLive;
   const blockless = isForever(timeToLive);
   const never = rule.capacity <= 0;
@@ -156,8 +156,8 @@ const make = (
     const { key, fn: read, request, sink } = pending;
     const node = sink(request);
     const decode = (bytes: Hex.Hex) => decodeOutput(read, bytes, request.to);
-    // a store for a shared memory, unless the program's rule says none (decision 12); `keep`
-    // asks whether the rule can keep an answer (decision 21)
+    // a store for a shared memory, unless the program's rule says none; `keep`
+    // asks whether the rule can keep an answer
     return (
       (chainId !== undefined &&
         rule.store &&
@@ -224,7 +224,7 @@ const within = <K>(
 /**
  * The memory of a function for a transport: shared by chain when the program says so and the
  * transport was given for one, else the transport's own. Made at its first read, and held as
- * long as the rules object of the function (decision 28).
+ * long as the rules object of the function.
  */
 export const memoryOf = (
   configuration: Configuration,

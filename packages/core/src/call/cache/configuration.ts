@@ -102,7 +102,7 @@ export interface Memory {
 
 /**
  * What a store does in a lookup: nothing, `undefined`, when the rule `timeToLive` can keep no
- * answer (decision 21); else asked before the node unless the read is fresh (`stored`), and
+ * answer; else asked before the node unless the read is fresh (`stored`), and
  * what the node answers written to it for the time the rule gives the decoded answer. Made by
  * `Call.caching` from the program's store, so that a program without one ships none of it.
  */
@@ -130,7 +130,7 @@ export interface Configuration {
   readonly shared: boolean | undefined;
   /** The store, as the lookup that runs under this configuration uses it. */
   readonly keep: Keep | undefined;
-  /** With the errors of the function each rule was written on (decision 25). */
+  /** With the errors of the function each rule was written on. */
   readonly functions: ReadonlyMap<
     object,
     (FunctionCaching<never, never> & { readonly errors?: ReadonlyArray<Err.Any> }) | false

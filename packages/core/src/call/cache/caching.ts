@@ -109,7 +109,7 @@ const survived = <A>(step: Effect.Effect<A, unknown>, orElse: A) =>
 const keeping =
   (store: Store): Keep =>
   (where, stored, node, decode, rule) => {
-    // a rule that keeps nothing asks no store (decision 21)
+    // a rule that keeps nothing asks no store
     if (
       rule === undefined ||
       (typeof rule !== "function" && Duration.isZero(Duration.fromInputUnsafe(rule)))
@@ -170,7 +170,7 @@ export const caching: {
     functions: new Map(
       (options.functions ?? []).map(({ fn, caching }) => [
         fn[TypeId].rules,
-        // with the errors of its function: a revert the rule is given is theirs (decision 25)
+        // with the errors of its function: a revert the rule is given is theirs
         caching && { ...caching, errors: fn[TypeId].errors },
       ]),
     ),

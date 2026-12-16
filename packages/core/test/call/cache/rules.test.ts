@@ -76,7 +76,7 @@ const onDirect =
     effect.pipe(Effect.provide(Call.direct), node.provide);
 
 describe("timeToLive, as the page's table says", () => {
-  it.effect("none, the default: read past the cache, and not shared on its way (decision 24)", () =>
+  it.effect("none, the default: read past the cache, and not shared on its way", () =>
     Effect.gen(function* () {
       const node = slow();
       const read = echo()(1n).at(TOKEN);
@@ -136,7 +136,7 @@ describe("timeToLive, as the page's table says", () => {
     }),
   );
 
-  it.effect("(exit) => …: decided by the answer, and the key keeps its block (decision 5)", () =>
+  it.effect("(exit) => …: decided by the answer, and the key keeps its block", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
       const made = echo({
@@ -210,7 +210,7 @@ describe("the key", () => {
         yield* Call.keyOf(call, { block: { blockHash: hash } }),
         `${hash.toLowerCase()}:${at}:${data}`,
       );
-      // a hash the node must find on the canonical chain is a key of its own (decision 20)
+      // a hash the node must find on the canonical chain is a key of its own
       assert.strictEqual(
         yield* Call.keyOf(call, { block: { blockHash: hash, requireCanonical: true } }),
         `${hash.toLowerCase()}!:${at}:${data}`,
@@ -262,7 +262,7 @@ describe("the key", () => {
 });
 
 describe("at a block hash", () => {
-  it.effect("an answer is kept across waves, with no rule (decision 6)", () =>
+  it.effect("an answer is kept across waves, with no rule", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
       const hash = node.chain.at(3).hash;
@@ -333,7 +333,7 @@ describe("past the cache, with nothing shared", () => {
     }),
   );
 
-  it.effect("a read of the state of the chain (decision 8)", () =>
+  it.effect("a read of the state of the chain", () =>
     Effect.gen(function* () {
       const node = yield* asked(Call.blockNumber);
       assert.strictEqual(node.requests.length, 4);
@@ -411,21 +411,19 @@ describe("Call.fresh", () => {
     }),
   );
 
-  it.effect(
-    "two at once ask twice on Call.direct, once on the reader that batches (decision 3)",
-    () =>
-      Effect.gen(function* () {
-        const node = slow();
-        const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN).pipe(Call.fresh);
-        yield* together(read, read).pipe(onDirect(node));
-        assert.strictEqual(node.count("eth_call"), 2);
-        const batched = FakeNode.make();
-        yield* together(read, read).pipe(batched.provide);
-        assert.deepStrictEqual(sent(batched), [1]);
-      }),
+  it.effect("two at once ask twice on Call.direct, once on the reader that batches", () =>
+    Effect.gen(function* () {
+      const node = slow();
+      const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN).pipe(Call.fresh);
+      yield* together(read, read).pipe(onDirect(node));
+      assert.strictEqual(node.count("eth_call"), 2);
+      const batched = FakeNode.make();
+      yield* together(read, read).pipe(batched.provide);
+      assert.deepStrictEqual(sent(batched), [1]);
+    }),
   );
 
-  it.effect("that fails drops the kept answer: the next read asks the node (decision 3)", () =>
+  it.effect("that fails drops the kept answer: the next read asks the node", () =>
     Effect.gen(function* () {
       const { node, failing } = flaky();
       const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
@@ -440,7 +438,7 @@ describe("Call.fresh", () => {
 });
 
 describe("capacity", () => {
-  it.effect("0 keeps nothing, and still shares a read on its way (decision 2)", () =>
+  it.effect("0 keeps nothing, and still shares a read on its way", () =>
     Effect.gen(function* () {
       const node = slow();
       const read = echo({ timeToLive: "Infinity", capacity: 0 })(1n).at(TOKEN);
@@ -468,7 +466,7 @@ describe("capacity", () => {
   );
 });
 
-describe("a read of the state in a Call.all (decision 8)", () => {
+describe("a read of the state in a Call.all", () => {
   it.effect("at a moving tag, asks again every call whose key has a block", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();

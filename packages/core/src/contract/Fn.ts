@@ -107,7 +107,7 @@ export type Failure<E, F = never> = E | F | Revert.Revert | AbiError;
  * the rule was written on, whichever read asked the node. A failure of the node is never kept,
  * whatever the rule. Nothing is kept under `Call.caching(false)`, `Call.rule(fn, false)` or a
  * capacity of 0, nor by a rule on a wallet given for no chain, `Eip1193.layer(provider)`: give
- * it its chain to keep (decision 43).
+ * it its chain to keep.
  */
 export interface Cache<A, E> {
   /**
