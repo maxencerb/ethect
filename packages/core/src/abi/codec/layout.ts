@@ -3,7 +3,7 @@
  * the type is. A struct, a tuple and an array lay theirs out from the layouts
  * of their parts.
  */
-import { codecOf, type Component, isType, type Layout, type Type } from "../Type.ts";
+import { codecOf, type Component, isType, type Layout, type Pick, type Type } from "../Type.ts";
 
 /** The layout of what is not a Solidity type: every use of it fails with `reason`. */
 export const invalid = (reason: string): Layout => ({
@@ -31,6 +31,9 @@ export const reasonAmong = (components: ReadonlyArray<Component>): string | unde
 };
 
 /** Values one after the other, each static one in place and each dynamic one by offset. */
+/** A layout that holds `Abi.oneOf` in place: it reads itself, and says why when it fails. */
+const holding = (held: Pick | undefined) => held && { pick: held, held };
+
 export const tupleLayout = (
   components: ReadonlyArray<Component>,
   kind: "tuple" | "struct",
@@ -41,15 +44,14 @@ export const tupleLayout = (
       : reasonAmong(components);
   if (reason !== undefined) return invalid(reason);
   const dynamic = components.some((component) => component.layout.dynamic);
-  // what `Abi.oneOf` says of being held, passed on to what holds this
-  const held = components.find((component) => component.layout.held)?.layout.held;
   return {
     kind: "tuple",
     signature: `(${components.map((component) => component.layout.signature).join(",")})`,
     dynamic,
     headSize: dynamic ? 32 : components.reduce((size, { layout }) => size + layout.headSize, 0),
     components,
-    ...(held && { pick: held, held }),
+    // what `Abi.oneOf` says of being held, passed on to what holds this
+    ...holding(components.find((component) => component.layout.held)?.layout.held),
   };
 };
 
@@ -67,7 +69,8 @@ export const arrayLayout = (item: Layout, length: number | undefined): Layout =>
     headSize: dynamic ? 32 : item.headSize * length,
     item,
     length,
-    ...(item.held && { held: item.held, ...(length !== undefined && { pick: item.held }) }),
+    // an array of a length not known is found by its offset, whatever it holds
+    ...(length !== undefined && holding(item.held)),
   };
 };
 

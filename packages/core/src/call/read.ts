@@ -71,16 +71,13 @@ const changed = (options: ReadOptions) =>
   options.stateOverride !== undefined ||
   options.blockOverride !== undefined;
 
-/** The function a call is of: none for raw bytes, whose `fn` is nothing. */
-const functionOf = (call: Internal.Any): Fn.Any | undefined =>
-  (call.data as { readonly fn?: Fn.Any } | undefined)?.fn;
-
 const requestFrom = (call: Internal.Any, options: ReadOptions) =>
   Result.map(Internal.encode(call), ({ to, data }): Request => {
     const { from, gas, stateOverride, blockOverride } = options;
     const alone = changed(options);
-    // what the function says one call takes: a weight the batching reader counts, never sent
-    const weight = functionOf(call)?.[TypeId].rules.gas;
+    // what the function says one call takes: a weight the batching reader counts, never sent.
+    // Raw bytes have no function: the `fn` of a string is nothing
+    const weight = (call.data as Fn.Data<unknown> | undefined)?.fn?.[TypeId].rules.gas;
     return {
       ...(weight !== undefined && { weight }),
       to,
@@ -124,8 +121,10 @@ export const readBy =
  */
 const past = (call: Internal.Any, request: Request, sink: Sink) =>
   Effect.flatMap(
-    Effect.catchTag(asked(functionOf(call), request, sink, undefined), "RevertUnknown", (revert) =>
-      Effect.fail(failureOf(call, revert.data)),
+    Effect.catchTag(
+      asked((call.data as Fn.Data<unknown> | undefined)?.fn, request, sink, undefined),
+      "RevertUnknown",
+      (revert) => Effect.fail(failureOf(call, revert.data)),
     ),
     (data) => fromCodec(Internal.resultOf(call, data)),
   );
