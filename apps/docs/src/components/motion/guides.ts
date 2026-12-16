@@ -64,6 +64,83 @@ export const guides = {
       },
     ],
   },
+  "guides/caching": {
+    question: "What does a later run of the 20 holders ask?",
+    paths: [
+      {
+        label: "First run",
+        summary: "Twenty rows read a balance, `decimals` and `symbol`. Nothing is kept yet.",
+        demo: {
+          api: "holders: 20 × Call.all",
+          moves: [
+            ["store", "60 reads", "Memory", "empty"],
+            ["Node", "22 calls", "Reply", "1 request"],
+            ["store", ["decimals", "symbol"], "Memory", "2 kept"],
+          ],
+        },
+        names: ["Look up", "Ask", "Keep"],
+        steps: [
+          [
+            "Program",
+            "20 `Call.all` of `balanceOf`, `decimals` and `symbol`, issued together. Nothing is kept.",
+            "60 reads",
+          ],
+          [
+            "Node",
+            "The 20 balances, one `decimals` and one `symbol`, in one `aggregate3`.",
+            "22 calls, 1 request",
+          ],
+          [
+            "Program",
+            "`decimals` and `symbol` are kept for good. The balances say nothing: not kept.",
+            "Kept for good",
+          ],
+        ],
+      },
+      {
+        label: "Later run",
+        summary: "The same twenty rows: only what is not kept leaves the program.",
+        demo: {
+          api: "holders: 20 × Call.all",
+          moves: [
+            ["store", ["decimals", "symbol"], "Memory", "2 kept"],
+            ["Node", "20 calls", "Reply", "1 request"],
+          ],
+        },
+        names: ["Look up", "Ask"],
+        steps: [
+          [
+            "Program",
+            "`decimals` and `symbol` are answered from memory, in each row.",
+            "From memory",
+          ],
+          ["Node", "The 20 balances, in one `aggregate3`.", "20 calls, 1 request"],
+        ],
+      },
+      {
+        label: "Fresh",
+        summary: "After an `approve`, the allowance kept a minute is read again.",
+        demo: {
+          api: "allowance(me, spender).pipe(Call.fresh)",
+          moves: [
+            ["store", "latest:0xa0b8…", "Memory", "5"],
+            ["Node", "0xdd62ed3e", "Reply", "0x00…09"],
+            ["store", "0x00…09", "Memory", "9"],
+          ],
+        },
+        names: ["Kept", "Ask", "Replace"],
+        steps: [
+          ["Program", "The allowance from before the write is kept for a minute.", "Kept: 5"],
+          ["Node", "`Call.fresh` asks the node anyway.", "eth_call"],
+          [
+            "Program",
+            "The new answer takes the place of the old one, for every reader.",
+            "Kept in place: 9",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/contracts": {
     family: "exchange",
     question: "How does a read turn a USDC balance into a bigint?",

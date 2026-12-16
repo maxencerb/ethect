@@ -6,9 +6,10 @@ description: Reads several calls together, in one eth_call and at one block on t
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read several calls together and keep the shape of the input: a tuple gives a tuple, a
-record a record, an array an array. Compatible reads that fit in a Multicall3 batch share
-one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#callall-on-it), each
-call is a request of its own.
+record a record, an array an array. What is kept is taken from memory. The other calls leave
+together, with the other reads of the wave: compatible reads that fit in a Multicall3 batch
+share one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#callall-on-it),
+each call is a request of its own.
 
 ## Usage
 
@@ -39,6 +40,9 @@ const token = await program.pipe(
 `token.symbol` is `"USDC"`, `token.decimals` is `6`, and `token.balance` is a `bigint` in
 raw token units at the block the node read.
 
+Run again, it asks the balance alone: `symbol` and `decimals` are
+[kept for good](/reference/standards/erc20/#what-is-kept) once read.
+
 ## Under the hood
 
 [`Call.Reader`](/reference/call/reader/) asks the `Transport` to execute the reads. Compare
@@ -55,21 +59,33 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 <Requests>
   <Phase when="`Call.all([a, b, c])`">
     <Request to="program" label="encode">each call: selector + arguments. No request</Request>
-    <Request to="program" label="Call.Reader" method="callMany([a, b, c])">all of them, at once</Request>
-    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)" />
+    <Request to="program" label="memory">each call in the memory of its function: what is kept is taken, what is on its way is waited for. No request</Request>
+    <Request to="program" label="Call.Reader" method="call(request)">each call left, together: they join the reads of the wave</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)">the calls left, with the other reads of the wave</Request>
     <Request to="program" label="decode">each answer as what its function returns, each revert with the errors of its function. No request</Request>
   </Phase>
 </Requests>
 
 | Calls | Requests |
 | --- | --- |
-| two or more, same options | one `eth_call` of `aggregate3` |
+| all kept | none |
+| some kept, or on their way | the others: a call kept is not asked, a call on its way is waited for |
+| two or more, same options | one `eth_call` of `aggregate3`, shared with the reads of the wave |
 | one | the `eth_call` of that call |
 | with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
-| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3` |
+| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3`. At a tag that moves, every call whose key has a block is asked in it, kept or not |
 | with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
 | with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
+
+On each reader, for a `Call.all` of N calls, k of them kept and m on their way:
+
+| Reader | Requests | Calls asked |
+| --- | --- | --- |
+| the reader that batches | none, or one shared with the wave: more when cut by [the limits](/reference/call/batching/#the-limits), by block, or for a read with `from` | N − k − m |
+| [`Call.direct`](/reference/call/reader/#direct) | N − k − m, concurrent | N − k − m |
+| [your own](/reference/call/reader/#reader), with `callMany` | one call of `callMany`, none when all are kept | N − k − m |
+| your own, without | N − k − m calls of `call`, concurrent | N − k − m |
 
 [`Call.batching`](/reference/call/batching/#under-the-hood) has the requests of a chain
 without Multicall3, and of a node that refuses state overrides.
@@ -134,7 +150,10 @@ const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
 
 The [state of the chain](/reference/call/state/) is a call like any other. Read here, the
 block number comes from the `eth_call` that reads the balances: it is the number of their
-block, and there is no request before it.
+block, and there is no request before it. A read of the state is never kept, and at a tag that
+moves it makes every other call whose key has a block leave in that `eth_call`, kept or not, so
+that each value is of the block the number names. A call kept for `"Infinity"`, as `decimals`, is
+still taken from memory.
 
 ```ts {5}
 import { Call, Erc20, type Address } from "@ethect/core";
@@ -237,6 +256,14 @@ const asUser = (token: Address.Address, user: Address.Address) =>
   );
 ```
 
+### options.fresh, options.cache (optional)
+
+- **Type:** `boolean`
+
+`fresh: true` asks the node for every call, kept or not, and keeps the new answers:
+[`Call.fresh`](/reference/call/options/#fresh). `cache: false` asks for every call and keeps
+nothing: [`Call.uncached`](/reference/call/options/#uncached).
+
 ### options.batch (optional)
 
 - **Type:** `boolean`
@@ -247,12 +274,15 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 
 ## Behavior
 
-- **It does not wait.** Reads run separately wait a microtask for the others issued with
-  them, or for the window `Call.batching` sets. `Call.all` is complete when it is called, so
-  its request leaves at once.
-- **One block, on the reader that batches.** Every call is answered from the same block, also
-  when the calls take several requests: see [the limits](/reference/call/batching/#the-limits).
-  `Transport.layer` and `Call.batching` give that reader.
+- **What is kept is not asked.** Each call goes through the memory of its function, as a read
+  alone does. A call kept is answered from memory, and a call on its way is waited for.
+- **It leaves with the wave.** On the reader that batches, the calls not kept join the reads
+  issued with them, in one `eth_call`, and wait for the window `Call.batching` sets, as any
+  read does.
+- **One block for what it asks.** The calls it sends are answered from the same block, also
+  when they take several requests: see [the limits](/reference/call/batching/#the-limits). An
+  answer taken from memory, or from a read already on its way, can be of an earlier block when
+  the block is a tag that moves, as `"latest"`. At a number or a hash everything is exact.
 - **The same call twice is asked once.** Both places get the answer.
 - **The first failure fails the whole**, in the order of the calls. A revert is decoded with
   the errors of the call that reverted.
@@ -263,8 +293,8 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **A reader that does not batch gets the calls concurrently.** With
   [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,
   each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
-  blocks. A [reader](/reference/call/reader/#reader) of your own gets the calls as its
-  `callMany` takes them, else one `call` each.
+  blocks. A [reader](/reference/call/reader/#reader) of your own gets the calls not kept in
+  one `callMany`, else one `call` each.
 - **A block named gives one block with any reader.** `Call.block(n)`, or the key `block`, with
   a number or a hash.
 

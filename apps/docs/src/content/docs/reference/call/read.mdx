@@ -141,13 +141,14 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 ## Behavior
 
 - **Nothing is asked until it runs.** A read is made, kept and passed as a value. Each run is
-  a read: run it twice, it is asked twice.
+  a read: run it twice, it is asked twice, unless its function [keeps its answer](#what-is-kept).
 - **It asks the reader of its fiber.** The `Call.Reader` in its context reads it: the layer of
   the transport put it there, or [`Call.direct`](/reference/call/reader/#direct), or a reader
   of your own. The read itself is the same for every reader.
-- **Five steps, and nothing else.** The call is encoded. The request is built with the options
-  around it. The reader is asked. A revert is decoded with the errors of the function. What
-  came back is decoded as what the function returns.
+- **Six steps, and nothing else.** The call is encoded. The request is built with the options
+  around it. Its key is looked up in the memory of its function. On a miss the reader is asked.
+  A revert is decoded with the errors of the function. What came back is decoded as what the
+  function returns, and kept as long as the rule says.
 - **A read with `from`, `gas` or an override is never batched.** A batch is one call from one
   sender, over one state. The request says so, whatever else was said.
 - **Nothing is sent when the arguments do not encode.** The read fails with an `AbiError`
@@ -156,9 +157,26 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 - **One read alone is one request.** On the reader that batches it leaves a microtask after it
   is run, once the reads run together are in: those [merge into one](/reference/call/batching/).
   `Call.direct` sends it at once. Two `yield*` in a row
-  are two requests.
+  are two requests, unless the answer of the first is kept.
+- **The same read on its way is waited for.** A read that starts while the same call, at the
+  same block, is on its way gets that answer, on any reader. At `"latest"`, it is the answer of
+  the block the first read saw.
 - **Only a `view` or a `pure` function gives a read.** Any other gives a
   [`Call.Write`](/reference/call/#what-a-call-is), which is no effect.
+
+## What is kept
+
+A read follows the rule of its function: [`cache`](/reference/fn/view/#definitioncache-optional) on its
+definition, or [`Call.rule`](/reference/call/caching/#rule) in the program. A function that says
+nothing keeps nothing. Two words change one read, or every read of a program they are piped on:
+
+| Piped | Key | The read |
+| --- | --- | --- |
+| [`Call.fresh`](/reference/call/options/#fresh) | `fresh: true` | asks the node even when an answer is kept, and keeps the new one in its place |
+| [`Call.uncached`](/reference/call/options/#uncached) | `cache: false` | asks the node, keeps nothing, and shares nothing with a read on its way |
+
+A read with `gas`, `stateOverride` or `blockOverride` is never kept. A failure of the node is
+never kept, whatever the rule. See [Keep answers](/guides/caching/).
 
 ## Errors
 
@@ -191,9 +209,11 @@ ships none of it. A program that silenced the types and provides none dies with 
   <Phase when="`yield* Erc20(USDC).balanceOf(owner)`">
     <Request to="program" label="Call.Reader">looked up in the context of the fiber. No request</Request>
     <Request to="program" label="encode">selector + arguments, with the options around it. No request</Request>
+    <Request to="program" label="memory">the key in the memory of the function. Kept: answered here, and nothing below runs. On its way: waits for it</Request>
     <Request to="node" label="Call.Reader" method="eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)">alone, or in the reader's multicall</Request>
     <Case when="a revert: the node answers an error with the revert data">decoded with the errors of the function. No request</Case>
     <Request to="program" label="decode">what the function returns. No request</Request>
+    <Request to="program" label="memory">kept as long as the rule says, given the answer. A failure of the node: not kept</Request>
   </Phase>
 </Requests>
 

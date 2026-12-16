@@ -15,6 +15,7 @@ export const devices = {
   KMS: "Service",
   Device: "Signer",
   Mock: "Service",
+  Store: "Service",
 } as const satisfies Record<string, Actor>;
 
 type Peer = keyof typeof devices;

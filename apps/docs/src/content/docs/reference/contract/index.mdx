@@ -59,6 +59,7 @@ const deposit = (vault: Address.Address, user: Address.Address, assets: bigint) 
 | --- | --- | --- |
 | [`Contract.make(definitions)`](#make) | function | A contract from one record of functions, events and errors. |
 | [`Contract.extend(base, more)`](/reference/contract/extend/) | function | Two contracts in one. What `more` declares under a name takes the place of what `base` had. |
+| [`Contract.rules(contract, rules)`](/reference/contract/rules/) | function | The same contract, the functions named with rules of their own: how long their answers hold. |
 | [`Contract.Bound<C>`](#at-an-address) | type | A contract at an address, `Erc20(USDC)`: each of its functions, bound there. |
 | [`Contract.At<C>`](#at-an-address) | type | A contract: its definitions, and the function that puts them at an address. |
 | [`Contract.Any`](#types) | type | Any contract: definitions under their keys, or a contract as `Contract.make` gives it. |
@@ -68,6 +69,7 @@ const deposit = (vault: Address.Address, user: Address.Address, assets: bigint) 
 | [`Contract.Events<C>`](#types) | type | The events of a contract. |
 | [`Contract.Errors<C>`](#types) | type | The errors of a contract. |
 | [`Contract.Extended<Base, More>`](/reference/contract/extend/#returns) | type | The contract that `Contract.extend(base, more)` gives. |
+| [`Contract.Rules<C>`](/reference/contract/rules/#rules) | type | The rules `Contract.rules` takes: an optional key per function of `C`. |
 
 [`Abi.parse`](/reference/abi/parse/) and [`Abi.fromJson`](/reference/abi/from-json/) build the
 same contract from signatures and from a JSON ABI. [`Erc20`](/reference/standards/erc20/),
@@ -330,6 +332,7 @@ Token.transfer; // of ERC-20, and it fails with `Unauthorized` too
 | `Contract.Events<C>` | the events of `C` |
 | `Contract.Errors<C>` | the errors of `C`: what is neither a function nor an event |
 | `Contract.Extended<Base, More>` | what [`Contract.extend`](/reference/contract/extend/#returns) gives |
+| `Contract.Rules<C>` | what [`Contract.rules`](/reference/contract/rules/#rules) takes: by the key of each function, `Fn.RulesOf` of it |
 
 ```ts
 import { Erc20, type Contract } from "@ethect/core";

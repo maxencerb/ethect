@@ -83,6 +83,9 @@ The bytes that came back. It is also a `Call.Raw`: `to` and `data`, as given.
   them with [`Tx.simulate`](/reference/tx/simulate/).
 - **A revert is a plain [`Revert`](/reference/revert/).** Raw bytes declare no error to decode
   it with.
+- **Nothing of it is kept.** A raw read has no definition, so no rule: each run asks the node,
+  and two raw reads on their way at once are not joined. On the reader that batches, the same
+  bytes twice in one group are still sent once.
 - **Encoded for a send, the missing parts are filled.** No `data` is `"0x"`, and no `value` is
   `0n`.
 

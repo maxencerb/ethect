@@ -284,6 +284,30 @@ export const operations = {
           ],
         ],
       },
+      {
+        label: "Kept",
+        summary: "Read `decimals` again: its definition keeps it for good, so nothing is sent.",
+        demo: {
+          api: "yield* usdc.decimals()",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "6"],
+            ["select", ["memory", "node"], "Source", "memory"],
+          ],
+        },
+        names: ["Look up", "Answer"],
+        steps: [
+          [
+            "Program",
+            "Find `Call.Reader`, encode the call, and look its key up in the memory of `decimals`.",
+            "Cache.get: kept",
+          ],
+          [
+            "Program",
+            "`decimals` is kept for good: `6` is given, and nothing is sent.",
+            "No request",
+          ],
+        ],
+      },
     ],
   },
   "reference/call/reader": {
@@ -456,6 +480,128 @@ export const operations = {
           ["Program", "Keep `{ to, data }` as given. Nothing is encoded.", "{ to, data }"],
           ["Node", "Execute `eth_call`, alone or in the reader's multicall.", "eth_call"],
           ["Program", "Give the bytes back as a `Hex`. Nothing is decoded.", "Hex"],
+        ],
+      },
+    ],
+  },
+  "reference/call/caching": {
+    question: "Where does an answer come from?",
+    paths: [
+      {
+        label: "First read",
+        summary: "Read `decimals` once: nothing is kept, so the node is asked and the answer kept.",
+        demo: {
+          api: "yield* usdc.decimals()",
+          moves: [
+            ["store", "1:0xa0b8…", "Memory", "miss"],
+            ["Node", "0x313ce567", "Reply", "0x00…06"],
+            ["store", "0x00…06", "Memory", "6 · for good"],
+          ],
+        },
+        names: ["Look up", "Ask", "Keep"],
+        steps: [
+          [
+            "Program",
+            "Look the key up in the memory of `decimals` on chain 1. Nothing is kept.",
+            "Cache.get: miss",
+          ],
+          ["Node", "Answer `decimals()` in the `eth_call` of its wave.", "eth_call"],
+          ["Program", 'Keep `6` under the key: the rule says `"Infinity"`.', "Kept for good"],
+        ],
+      },
+      {
+        label: "Later read",
+        summary: "Read `decimals` again, anywhere in the process: the answer is in memory.",
+        demo: {
+          api: "yield* usdc.decimals()",
+          moves: [
+            ["store", "1:0xa0b8…", "Memory", "6"],
+            ["select", ["memory", "node"], "Source", "memory"],
+          ],
+        },
+        names: ["Look up", "Answer"],
+        steps: [
+          ["Program", "Look the key up: the answer is kept.", "Cache.get: kept"],
+          ["Program", "Give `6`. No request leaves the program.", "No request"],
+        ],
+      },
+      {
+        label: "With a store",
+        summary: "After a restart the memory is empty: the store answers before the node.",
+        demo: {
+          api: "Call.caching({ store })",
+          moves: [
+            ["store", "1:0xa0b8…", "Memory", "miss"],
+            ["Store", "1:0xa0b8…", "Bytes", "0x00…06"],
+            ["store", "0x00…06", "Memory", "6"],
+          ],
+        },
+        names: ["Look up", "Store", "Keep"],
+        steps: [
+          ["Program", "A new process: the memory of `decimals` is empty.", "Cache.get: miss"],
+          [
+            "Service",
+            "`store.get` gives the bytes kept under the chain id and the key.",
+            "store.get",
+          ],
+          [
+            "Program",
+            "Decode them and keep `6` for the rule's whole time. The node is not asked.",
+            "Kept again",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/call/cache": {
+    question: "What does a program send when it seeds the memory?",
+    paths: [
+      {
+        label: "Seed",
+        summary: "Put the decimals a token list gives in memory, then read them.",
+        demo: {
+          api: "Cache.set(units, key, 6)",
+          moves: [
+            ["pack", ["USDC", "decimals"], "Key", "0xa0b8…:0x313c…"],
+            ["store", "6", "Memory", "6"],
+            ["select", ["memory", "node"], "Source", "memory"],
+          ],
+        },
+        names: ["Key", "Set", "Read"],
+        steps: [
+          [
+            "Program",
+            '`Call.keyOf` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
+            "Call.keyOf",
+          ],
+          ["Program", "`Cache.set` puts the list's `6` under that key.", "Cache.set"],
+          [
+            "Program",
+            "`Erc20(USDC).decimals()` is answered from memory. No request.",
+            "No request",
+          ],
+        ],
+      },
+      {
+        label: "Get a key",
+        summary: "`Cache.get` of a key that is not kept reads it, as a read of the call would.",
+        demo: {
+          api: "Cache.get(units, key)",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "miss"],
+            ["Node", "0x313ce567", "Reply", "0x00…06"],
+            ["store", "0x00…06", "Memory", "6"],
+          ],
+        },
+        names: ["Look up", "Ask", "Keep"],
+        steps: [
+          ["Program", "The key is not kept.", "Cache.get: miss"],
+          [
+            "Node",
+            "The read the key stands for leaves through the reader in context, at `latest`.",
+            "eth_call",
+          ],
+          ["Program", "Decode and keep `6`, as a read would.", "Kept for good"],
         ],
       },
     ],

@@ -230,6 +230,10 @@ The block of the call itself has no hash yet inside the call: asked for, it is t
 - **They take the options of a read.** With `from`, `gas` or an override, a read does not
   join a group. With an override it is asked of the getter, so that the override
   [applies](#under-an-override).
+- **They are never kept.** The state rides in the call: a read of it is never shared with a read
+  on its way and never answered from memory, whatever [`Call.caching`](/reference/call/caching/)
+  says. In a [`Call.all`](/reference/call/all/#with-the-state-of-the-chain) at a tag that moves,
+  it makes the other calls that have a block leave with it, so that they are of its block.
 
 ## Errors
 

@@ -229,6 +229,46 @@ export const staged = (creation: Hex.Hex, owner: Address.Address) =>
 - **A fresh anvil has no Multicall3.** To assert that merged reads are one `eth_call`, put it
   there first: [`AnvilNode.placeMulticall3`](/reference/testing/place-multicall3/).
 
+## What a test keeps
+
+A test that deploys a contract on a fresh anvil gets the address the test before it got: the same
+deployer, the same nonce. The chain id is the same too, and answers are kept per chain: the
+`decimals` of the first token is kept for good, and the second test reads it. Give each test a
+memory of its own:
+
+```ts title="chain.ts" {11,15}
+import { NodeServices } from "@effect/platform-node";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { AnvilNode } from "@ethect/core/testing";
+
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+
+// One memory per transport: each test's transport keeps its own answers.
+const Unshared = Call.caching({ shared: false });
+
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Layer.merge(Transport.layer(anvil.pipe(Transport.http(node.httpUrl))), Unshared),
+  ),
+);
+export const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+| Layer | The test |
+| --- | --- |
+| `Call.caching({ shared: false })` | keeps answers within the test, on its own transport. The cache runs as it does in the app |
+| `Call.caching(false)` | keeps nothing. A read on its way is still shared |
+| neither | shares the memory of the process with every test on that chain id: a test can read what another kept |
+
+- **A test that mines and reads again** at `"latest"` gets a new answer for a function that says
+  nothing. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
+  [`Call.fresh`](/reference/call/options/#fresh) on that read.
+- **A test of the memory itself** gives its own `Call.caching({})` and counts requests on its
+  transport: see [Keep answers](/guides/caching/).
+
 ## A reorg in a test
 
 A reorg replaces the last blocks of the chain by others. On the anvil of a test,
@@ -277,6 +317,7 @@ What a test sends goes to the anvil of the test, and nowhere else.
   <Request to="node" method="eth_estimateGas">`TestSigner`: then `eth_sendTransaction`, the node signs</Request>
   <Request to="node" method="anvil_rollback">`AnvilNode.reorg(depth)`: then `anvil_setNextBlockTimestamp`, `anvil_mine`</Request>
   <Request to="node" method="anvil_setCode">`AnvilNode.placeMulticall3()`: Multicall3, where every chain has it</Request>
+  <Request to="program">`Call.caching({ shared: false })`: a memory per transport, so per test. No request</Request>
 </Requests>
 
 Every option and every answer are on [`AnvilNode`](/reference/testing/anvil-node/),

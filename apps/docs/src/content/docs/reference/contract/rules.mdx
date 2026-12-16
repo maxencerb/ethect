@@ -1,0 +1,123 @@
+---
+title: Contract.rules
+description: Gives the same contract, the functions it names with rules of their own. A name the contract does not have does not compile. What it gives is a contract, put at an address like any other.
+---
+
+Gives the same contract, the functions it names with rules of their own: how long their answers
+hold. A name the contract does not have does not compile. What it gives is a contract, put at an
+address like any other.
+
+## Usage
+
+```ts {5-7,11}
+import { Effect } from "effect";
+import { Contract, Erc20, type Address } from "@ethect/core";
+
+// ERC-20, with `allowance` kept a minute
+const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
+
+const spendable = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
+  Effect.gen(function* () {
+    const allowance = yield* Token(token).allowance(owner, spender); // asked
+    const again = yield* Token(token).allowance(owner, spender); // from memory: no request
+    return allowance === again;
+  });
+```
+
+`Token` is `Erc20` in all but `allowance`: `Token(token).decimals()` is kept for good, as
+`Erc20(token).decimals()` is, and in the same memory.
+
+### A contract read off an ABI
+
+The rules are checked against the contract: by name, and by what each function returns.
+
+```ts {4,11-15,19}
+import { Abi, Contract } from "@ethect/core";
+
+// a Uniswap V3 pool: what it was made with never changes
+export const Pool = Contract.rules(
+  Abi.parse([
+    "function token0() view returns (address)",
+    "function token1() view returns (address)",
+    "function fee() view returns (uint24)",
+    "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)",
+  ]),
+  {
+    token0: { cache: { timeToLive: "Infinity" } },
+    token1: { cache: { timeToLive: "Infinity" } },
+    fee: { cache: { timeToLive: "Infinity" } },
+  },
+);
+
+// @ts-expect-error: the pool has no `decimals`
+Contract.rules(Pool, { decimals: { cache: { timeToLive: "Infinity" } } });
+```
+
+### Another staleness, another contract
+
+A read has no time to live of its own. Two screens that accept two stalenesses read two
+contracts, each with its own memory.
+
+```ts {8,13-15}
+import { Abi, Contract, Fn } from "@ethect/core";
+
+// the trade screen: a price a minute old
+const Feed = Contract.make({
+  latestAnswer: Fn.view()("latestAnswer", {
+    inputs: [],
+    output: Abi.int256,
+    cache: { timeToLive: "1 minute" },
+  }),
+});
+
+// the chart: ten minutes old is fine
+export const Chart = Contract.rules(Feed, {
+  latestAnswer: { cache: { timeToLive: "10 minutes" } },
+});
+```
+
+## Returns
+
+`Contract.At<C>`, a contract
+
+The same definitions: each function named is a new function, of the same signature and selector,
+with its rules. Each other function is the function it was, with its memory. The events and the
+errors are those of `contract`.
+
+## Parameters
+
+### contract
+
+- **Type:** `Contract.Any`
+
+Any contract: one [`Contract.make`](/reference/contract/#make), [`Abi.parse`](/reference/abi/parse/),
+[`Abi.fromJson`](/reference/abi/from-json/) or [`Contract.extend`](/reference/contract/extend/)
+gave, or a standard such as `Erc20`.
+
+### rules
+
+- **Type:** `Contract.Rules<C>`
+
+The rules of some functions, by their key: what [`Fn.rules`](/reference/fn/rules/#rules) takes
+for each. `Contract.Rules<C>` has an optional key per function of `C`, each typed by what that
+function returns.
+
+## Behavior
+
+- **Nothing is sent.** It needs no service: it reads definitions, and gives definitions.
+- **It changes nothing of `contract`.** `Erc20.allowance` keeps its rules and its memory.
+- **A new memory for each function named, at each call.** Call it once, where the contract is
+  defined, never in a loop or a render.
+- **The functions not named share their memory** with those of `contract`, and with every copy
+  a contract makes of them: a function that gains errors in
+  [`Contract.extend`](/reference/contract/extend/) is a new function with the same memory.
+- **A name several functions share** gives its rules to each of them.
+- **What `cache` says takes the place of the definition's, whole.** Say `timeToLive` again to
+  keep it with another `capacity`.
+- **It never throws.** A key the contract does not have, or a rule of the wrong type, does not
+  compile.
+
+See [Keep answers](/guides/caching/) for what a rule keeps, and [`Call.rule`](/reference/call/caching/#rule)
+for a rule the program gives a function wherever it is read.

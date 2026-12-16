@@ -122,6 +122,33 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 - **The EIP lets a vault have the permit of EIP-2612.** It is not here: add it with
   `Contract.extend`.
 
+## What is kept
+
+The token a vault holds never changes: `asset` says `cache: { timeToLive: "Infinity" }`. It is
+asked once per vault and chain, and kept for good, on any reader. `decimals`, `symbol` and
+`name` are those of [`Erc20`](/reference/standards/erc20/#what-is-kept), and share their memory:
+`Erc4626(VAULT).decimals()` and `Erc20(VAULT).decimals()` are one answer. The other functions
+say nothing, and are asked at each read.
+
+```ts {9,10}
+import { Call, Erc20, Erc4626, type Address } from "@ethect/core";
+import { Effect } from "effect";
+
+// first run: 4 calls in 2 requests. Every later run: 2 calls in 2 requests, `asset` and the
+// decimals kept: `balanceOf`, then `convertToAssets`
+const position = (address: Address.Address, user: Address.Address) =>
+  Effect.gen(function* () {
+    const vault = Erc4626(address);
+    const [asset, shares] = yield* Call.all([vault.asset(), vault.balanceOf(user)]);
+    const [assets, units] = yield* Call.all([vault.convertToAssets(shares), Erc20(asset).decimals()]);
+    return { assets, units };
+  });
+```
+
+A program that reads a vault whose upgrade could change its asset says so as for
+[a token behind a proxy](/reference/standards/erc20/#a-token-behind-a-proxy):
+`Call.rule(Erc4626.asset, { timeToLive: "1 hour" })`, or `.pipe(Call.fresh)` on one read.
+
 ## Functions
 
 Each function takes the arguments of the EIP, by the names it gives them,
@@ -218,6 +245,8 @@ of `maxMint` is `receiver` here, and `caller` in viem's ABI.
 - **The arguments have names.** An editor shows `deposit(assets, receiver)`.
 - **`asset()` is not read for you.** The token a vault holds is another contract: read
   `Erc4626(VAULT).asset()`, then give the address it gives to `Erc20`.
+- **`asset`, and the `decimals`, `symbol` and `name` of the shares, are kept for good.** See
+  [what is kept](#what-is-kept).
 - **`Contract.extend` changes nothing of `Erc4626`.** It gives a new contract.
 - **A program ships what it uses.** `Erc4626` holds every definition of the EIP, those of
   ERC-20 included, and nothing of the two other standards. A program that imports
@@ -243,6 +272,9 @@ request is sent when a call is read or sent.
 <Requests>
   <Phase when="`Call.all({ symbol, decimals, balance })`">
     <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([symbol(), decimals(), balanceOf(me)]) })">the three reads, in one request</Request>
+  </Phase>
+  <Phase when="the same `Call.all`, a second time">
+    <Request to="node" method="eth_call({ to: VAULT, data: balanceOf(me) })">`symbol` and `decimals` are kept: the balance alone, as one call</Request>
   </Phase>
   <Phase when="`Tx.send([approve, deposit])`">
     <Request to="node" method="eth_sendRawTransaction">with a key: once per call</Request>

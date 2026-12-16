@@ -56,3 +56,6 @@ state read such as `Call.blockNumber`.
 - **The key does not hold the options of a read.** Two reads of one call at two blocks have one
   key: add the block to your own key when it matters.
 - **Do not parse it.** It is a name. Its format may change between versions.
+- **It is not the key ethect keeps answers under.** That one has the block and the sender,
+  and is given by [`Call.keyOf`](/reference/call/cache/#keyof), for
+  [`Call.cacheOf`](/reference/call/cache/).

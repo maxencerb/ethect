@@ -47,6 +47,29 @@ export const Tuned = Layer.merge(
 | the reader and the transport | a contract's read, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [reads of the state](/reference/call/state/), [`Ens.layer()`](/reference/ens/layer/) |
 | the transport alone | [`Tx.send`](/reference/tx/send/) and the other verbs of `Tx`, plain requests such as [`Eth.getBalance`](/rpc/eth/get-balance/), [`Signature.verify`](/reference/signature/verify/) |
 
+### The rules on any reader
+
+What is kept is decided in the read every reader shares, in front of how a request leaves. A
+function kept for good is asked once on `Call.direct` and on a reader of your own too, and
+[`Call.caching`](/reference/call/caching/) is a layer beside any of them. The memory is the
+chain's, not the reader's: a program that changes its reader keeps what it kept.
+
+```ts {9}
+import { Layer } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// one eth_call per read, a bigger memory
+export const Direct = Layer.mergeAll(
+  Transport.bare(mainnet),
+  Call.direct,
+  Call.caching({ capacity: 5_000 }),
+);
+```
+
+A reader of your own sees only what leaves: a read answered from memory never reaches its
+`call`. To see every read, count them above the memory, around the effect that reads.
+
 ## direct
 
 `Call.direct` is the layer of the reader that does not batch: each read is one request, an
@@ -125,7 +148,7 @@ const Counted = Layer.unwrap(
     const inner = yield* Call.Reader;
     return Call.reader({
       call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
-      // passed on when the inner reader has it: Call.all then leaves at once
+      // passed on when the inner reader has it: the calls of a Call.all not kept, in one call
       ...(inner.callMany && {
         callMany: (requests: ReadonlyArray<Call.Request>) =>
           Effect.andThen(Effect.sync(() => (count += requests.length)), inner.callMany!(requests)),
@@ -138,8 +161,8 @@ export const App = Layer.merge(Transport.bare(mainnet), Counted);
 ```
 
 - **The inner reader is a layer like any other.** `Layer.provide(Call.batching())` wraps the
-  reader that batches: a `Call.all` of two calls is then one `callMany`, two requests counted,
-  and one `eth_call` to Multicall3.
+  reader that batches. It has no `callMany`: a `Call.all` of two calls is then two calls of
+  `call`, two requests counted, and one `eth_call` to Multicall3 with the reads of the wave.
 - **The wrapper keeps no transport.** `inner.call` uses the `Transport` of whoever reads, as
   every reader does.
 
@@ -169,10 +192,11 @@ interface How {
 | Member | Gives |
 | --- | --- |
 | `call(request)` | the bytes the call returned. A revert is a failure: a [`Revert.Unknown`](/reference/revert/) with the revert data, which the read then decodes |
-| `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. [`Call.all`](/reference/call/all/) uses it to leave without waiting. Without it, `Call.all` asks `call` for each, concurrently |
+| `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. [`Call.all`](/reference/call/all/) gives it the calls it does not find kept, in one call, and none when all are kept. Without it, `Call.all` asks `call` for each, concurrently. The reader that batches and `Call.direct` have none |
 
 A `Call.Reader` is a `Call.How` with `read`, the read of a call that every reader shares: it
-encodes the call, gives it the options said around it, and decodes the answer. The layers put it
+encodes the call, gives it the options said around it, looks it up in the memory of its
+function, and decodes the answer. The layers put it
 there: a reader is made with one of them, never written as an object. An object written by hand
 has no `read`, and is not a `Call.Reader`.
 
@@ -209,6 +233,8 @@ has no `read`, and is not a `Call.Reader`.
   reader serves every chain of a program.
 - **`Signature.verify` does not ask it.** It sends its one `eth_call` through the transport
   itself: a reader of your own does not see that call.
+- **An answer kept never reaches it.** The read looks the memory up first. A read that waits
+  for the same read on its way does not reach it either.
 
 ## Under the hood
 

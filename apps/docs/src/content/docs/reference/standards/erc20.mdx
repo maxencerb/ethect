@@ -65,9 +65,9 @@ const supply = totalSupply().at(USDC);
 | Export | Kind | Gives |
 | --- | --- | --- |
 | [`Erc20(token)`](#at-an-address) | contract | the functions, bound to the token |
-| [`Erc20.name()`](#functions) | `view` | `string`: the name of the token |
-| `Erc20.symbol()` | `view` | `string` |
-| `Erc20.decimals()` | `view` | `number` |
+| [`Erc20.name()`](#functions) | `view` | `string`: the name of the token. [Kept for good](#what-is-kept) |
+| `Erc20.symbol()` | `view` | `string`. Kept for good |
+| `Erc20.decimals()` | `view` | `number`. Kept for good |
 | `Erc20.totalSupply()` | `view` | `bigint` |
 | `Erc20.balanceOf(owner)` | `view` | `bigint` |
 | `Erc20.allowance(owner, spender)` | `view` | `bigint` |
@@ -152,6 +152,64 @@ const data = Fn.encode(Erc20.balanceOf(owner));
 
 Each is a [function](/reference/fn/#what-a-function-holds), with its `signature` and its
 `selector`: `Erc20.transfer.selector` is `"0xa9059cbb"`.
+
+## What is kept
+
+`decimals`, `symbol` and `name` never change on a token: their definitions say
+`cache: { timeToLive: "Infinity" }`. Each is asked once per token and chain, and kept for good,
+on any reader. Every other function says nothing, and is asked at each read.
+
+```ts {8,9}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const rows = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
+  Effect.forEach(
+    users,
+    (user) =>
+      // 20 rows: one request of 22 calls, then of 20
+      Call.all([Erc20(token).balanceOf(user), Erc20(token).decimals(), Erc20(token).symbol()]),
+    { concurrency: "unbounded" },
+  );
+```
+
+- **At any block.** The key of a function kept for `"Infinity"` has no block: `decimals` read
+  at block 19,000,000 is the answer kept from `"latest"`.
+- **Until the memory is full.** 1,000 tokens per chain by default. Past it, the token read the
+  longest ago is asked again at its next read.
+- **A revert is not kept.** A token without `symbol` is asked at each read, and fails each time.
+
+### A token behind a proxy
+
+A token whose implementation can be upgraded may change its `name` or its `symbol`. A program
+keeps the first answer it read. To say otherwise:
+
+| To | Write |
+| --- | --- |
+| ask once more, and keep the new answer | `Erc20(token).symbol().pipe(Call.fresh)` |
+| ask at each read, for one read | `Erc20(token).symbol().pipe(Call.uncached)` |
+| keep it a day, in the whole program | `Call.rule(Erc20.symbol, { timeToLive: "1 day" })` in [`Call.caching`](/reference/call/caching/#rule) |
+| keep it an hour, for a contract of your own | `Contract.rules(Erc20, { symbol: { cache: { timeToLive: "1 hour" } } })` |
+| drop the answer of one token | `Cache.invalidate` on [`Call.cacheOf(Erc20.symbol)`](/reference/call/cache/) |
+| keep nothing at all | `Call.caching(false)` |
+
+```ts {6-8}
+import { Layer } from "effect";
+import { Call, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Caching = Call.caching({
+  functions: [
+    Call.rule(Erc20.name, { timeToLive: "1 day" }),
+    Call.rule(Erc20.symbol, { timeToLive: "1 day" }),
+  ],
+});
+
+export const App = Layer.merge(Transport.layer(mainnet), Caching);
+```
+
+A test that deploys a token again at one address, on a chain of the same id, reads what was kept
+for the first one: see [Testing](/guides/testing/#what-a-test-keeps).
 
 ## Events
 
@@ -271,6 +329,8 @@ Erc20.transfer.selector === FromViem.transfer.selector; // true
   `Abi.parse(["function balanceOf(address owner) view returns (uint256)"])` gives the same
   `Fn.Data<bigint, never, "view">`.
 - **`Contract.extend` changes nothing of `Erc20`.** It gives a new contract.
+- **`decimals`, `symbol` and `name` are asked once per token and chain.** See
+  [what is kept](#what-is-kept).
 - **A program ships what it uses.** `Erc20` holds every definition of the EIP. A program that
   imports `transfer` from `@ethect/core/Erc20` ships that function alone. One that extends `Erc20` with a contract made by hand
   holds no reader of signatures: that comes with `Abi.parse`, in the program that calls it.
@@ -302,6 +362,9 @@ is read or sent.
   </Phase>
   <Phase when="`yield*` of the read">
     <Request to="node" method="eth_call({ to: USDC, data: 0x70a08231 + owner })">the read, merged with the reads issued beside it</Request>
+  </Phase>
+  <Phase when="`yield* Erc20(USDC).decimals()`, a second time">
+    <Request to="program">no request: the answer is kept for good, in the memory of `decimals` on this chain</Request>
   </Phase>
   <Phase when="`Contract.extend(Erc20, more)`">
     <Request to="program">no request: the definitions of both, in a new contract</Request>

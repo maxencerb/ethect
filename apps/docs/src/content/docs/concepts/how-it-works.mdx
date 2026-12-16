@@ -116,6 +116,28 @@ A read goes down through all three:
   </Phase>
 </Requests>
 
+### Where an answer comes from
+
+Before a read goes down, it looks for its answer in the memory of its function. A definition says
+how long its answer holds: `Erc20.decimals` says for good, `Erc20.balanceOf` says nothing. The
+memory is in the read every reader shares, in front of how a request leaves.
+
+<Requests>
+  <Phase when="`yield* Erc20(token).decimals()`">
+    <Request to="program" label="the call">run, or given to `Call.all`: it asks the reader of its fiber</Request>
+    <Request to="program" label="the key">`<block>:<address>:<calldata>`, and `:<from>` with a sender. A function kept for `"Infinity"` has no block in its key</Request>
+    <Request to="program" label="the memory">`Cache.get` on the memory of the function for the chain, made at its first read. Kept: answered here. On its way: waits for it</Request>
+    <Request to="program" label="the store">only if the program gave one: asked on a miss, before the node</Request>
+    <Request to="node" label="the node">how the reader sends it: batched with its wave into one `aggregate3`, or alone on `Call.direct`</Request>
+    <Request to="program" label="how long">the rule, given the answer. A failure of the node: not kept. A read at a block hash: for good, in memory only</Request>
+  </Phase>
+</Requests>
+
+A definition holds its rule as plain data: a program that only encodes ships no `Cache`. Reads
+with `gas`, a state override or a block override, raw bytes and the reads of the state go past the
+memory. `Call.all` takes what is kept, and its other calls leave with the other reads of the wave.
+See [Keep answers](/guides/caching/).
+
 What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a
 value: a wire name and two schemas.
 
@@ -134,13 +156,13 @@ bundler drops the ones a program does not call: see
 
 ## The parts you can replace
 
-Five decisions have a default and one place to change it. The reader comes with the layer of
-the transport. The other four are services with a default value: a program provides one only
-to replace it.
+Six decisions have a default and one place to change it. The reader comes with the layer of
+the transport. The other five have a default value: a program provides one only to replace it.
 
 | Part | Decides | Default |
 | --- | --- | --- |
 | [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls, by the reader `Transport.layer` gives. `Transport.bare` gives none |
+| [`Call.caching`](/reference/call/caching/) | how long answers are kept, and where | what each definition says, one memory per chain for the process, no store |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
 | [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
 | [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |

@@ -37,6 +37,7 @@ const program = Effect.gen(function* () {
 | [`Fn.nonpayable<Names>()(name, definition)`](/reference/fn/view/#nonpayable) | function | Defines a function that writes. |
 | [`Fn.payable<Names>()(name, definition)`](/reference/fn/view/#payable) | function | Defines a function that writes and takes ether: a call of it carries `value`. |
 | [`Fn.parse(signature)`](/reference/fn/parse/) | function | A function from its human-readable signature. |
+| [`Fn.rules(fn, rules)`](/reference/fn/rules/) | function | The same function with other rules: its answers kept as they say, in a memory of its own. |
 | [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
 | [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
 | [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
@@ -44,6 +45,10 @@ const program = Effect.gen(function* () {
 | [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`, and [`at`](/reference/fn/at/), which puts them at an address. |
 | `Fn.Any` | type | Any function, whatever it takes and returns. |
 | [`Fn.Mutability`](#mutability) | type | `"pure" \| "view" \| "nonpayable" \| "payable"`. |
+| [`Fn.Rules<A, E>`](/reference/fn/rules/#types) | type | What a definition says of its reads: `cache`. |
+| [`Fn.RulesOf<F>`](/reference/fn/rules/#types) | type | The rules a function takes, typed by what it returns and fails with. |
+| [`Fn.Cache<A, E>`](/reference/fn/rules/#cache) | type | How its answers are kept: `timeToLive` and `capacity`. |
+| [`Fn.Failure<E, F>`](/reference/fn/rules/#types) | type | What a read of it can fail with, a failure of the node aside: what a rule is given, and may keep. |
 | [`_`](#names) | type | Stands for the type of an input whose name alone is said, as in `Fn.view<[owner: _]>()`. Exported by `@ethect/core` itself. |
 
 ## What a function holds
@@ -184,6 +189,9 @@ be one for each input: any other number does not compile.
   call at an address is: `yield* data.at(USDC)`.
 - **Data has no address.** The same data goes to any contract: `data.at(USDC)` and
   `data.at(DAI)` read two balances.
+- **A function says how long its answer holds.** With
+  [`cache`](/reference/fn/view/#definitioncache-optional) in its definition, its answers are kept, per
+  chain, as long as it says. Without, nothing is kept. See [Keep answers](/guides/caching/).
 
 ## Under the hood
 

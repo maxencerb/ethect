@@ -246,6 +246,42 @@ takes over `output` when both are given.
 
 The [custom errors](/reference/err/make/) the function reverts with.
 
+### definition.cache (optional)
+
+- **Type:** [`Fn.Cache<A, Fn.Failure<E, F>>`](/reference/fn/rules/#cache)
+- **Default:** nothing is kept
+
+How long an answer of the function holds, and how many are kept: `timeToLive` and `capacity`.
+It takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup, which is the
+read. A program reads the function as it would without it: the reader follows the rule.
+
+```ts {8,15-17}
+import { Exit } from "effect";
+import { Abi, Address, Fn, type _ } from "@ethect/core";
+
+// what never changes says so: asked once per token and chain
+const decimals = Fn.view()("decimals", {
+  inputs: [],
+  output: Abi.uint8,
+  cache: { timeToLive: "Infinity" },
+});
+
+// decided by the answer: a pool, once made, is there for good. No pool yet: not kept
+const getPool = Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
+  inputs: [Abi.address, Abi.address, Abi.uint24],
+  output: Abi.address,
+  cache: {
+    timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
+  },
+});
+```
+
+The function given to `timeToLive` gets the answer typed as the function returns it: a revert
+too, which a duration never keeps. A failure of the node is never kept. What each value means,
+and how a program says otherwise: [`Fn.rules`](/reference/fn/rules/#what-a-rule-says) and
+[Keep answers](/guides/caching/). On a function that writes, `cache` does nothing: it is never
+read.
+
 ## Behavior
 
 - **Nothing is encoded or checked where a function is defined.** A definer cannot fail and

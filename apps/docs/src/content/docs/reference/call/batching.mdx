@@ -97,7 +97,8 @@ const windowed = <A, E, R>(program: Effect.Effect<A, E, R>) =>
 export const Windowed = Call.batching({ window: "20 millis" });
 ```
 
-[`Call.all`](/reference/call/all/) never waits, with any window.
+The calls of a [`Call.all`](/reference/call/all/) wait for the window too: they join the
+reads of the wave.
 
 ## Returns
 
@@ -158,7 +159,8 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 | with only an address and calldata | into the group of its transport and block |
 | with `from`, `gas`, `stateOverride` or `blockOverride` | alone, at once |
 | with `Call.unbatched` | alone, at once |
-| the same call as another of its group | with it: sent once, answered twice |
+| the same call as another of its group | with it: sent once, answered twice. Also with [`Call.uncached`](/reference/call/options/#uncached), which keeps the answer out of the memory and not out of the group |
+| answered from the [memory of its function](/reference/call/caching/) | nowhere: it never reaches the reader |
 | at another block, or on another chain ([`Transport.on`](/reference/transport/chains/)) | into another group |
 | [`Call.blockNumber` and its kind](/reference/call/state/) | into the group, as one more call of its `aggregate3` |
 | alone in its group when the window closes | as the request it would be without batching |
@@ -170,7 +172,10 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 - **A forked fiber starts at the next turn of the scheduler**, after the reads its parent
   issued meanwhile have left. Fibers forked one after the other start together, and their
   reads merge.
-- **[`Call.all`](/reference/call/all/)** is a group that is complete: it leaves at once.
+- **[`Call.all`](/reference/call/all/)** joins the group of its block, as reads issued
+  together do. Its calls kept are not asked, and the others leave with the reads of the wave,
+  after the window when it has a length. The reader has no `callMany`: each call of a
+  `Call.all` reaches it through `call`.
 
 ## The limits
 
