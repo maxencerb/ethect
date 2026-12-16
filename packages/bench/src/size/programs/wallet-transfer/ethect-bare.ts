@@ -1,4 +1,5 @@
-// An ERC-20 transfer from the browser wallet, waited for.
+// An ERC-20 transfer from the browser wallet, waited for, on the transport alone: Transport.bare
+// gives no reader, and a send needs none.
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";

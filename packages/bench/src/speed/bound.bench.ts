@@ -103,3 +103,18 @@ await run(
   }),
   { same: (list) => (list as ReadonlyArray<bigint>).join(","), time: 1500 },
 );
+
+await run(
+  "read: one balanceOf, in a deeper context (in-memory node)",
+  () => ({
+    "usdc.balanceOf(owner)": () => runtime.runPromise(usdc.balanceOf(OWNER)),
+    "under a piped Call.block": () =>
+      runtime.runPromise(usdc.balanceOf(OWNER).pipe(Call.block(21_000_000n))),
+    "under a span": () => runtime.runPromise(usdc.balanceOf(OWNER).pipe(Effect.withSpan("read"))),
+    "under a span and a piped Call.block": () =>
+      runtime.runPromise(
+        usdc.balanceOf(OWNER).pipe(Call.block(21_000_000n), Effect.withSpan("read")),
+      ),
+  }),
+  { time: 1500 },
+);
