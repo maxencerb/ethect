@@ -5,9 +5,13 @@
  */
 import { invalid, layoutOf } from "../codec/layout.ts";
 import { codecOf, type Layout, make, type Type } from "../Type.ts";
+import { uint256 } from "./integers.ts";
 
 /** Whether a layout can be static: a static type, or `Abi.oneOf` with one among its own. */
 const isStatic = (layout: Layout): boolean => !layout.dynamic || !!layout.among?.some(isStatic);
+
+/** The word an offset is read from. */
+const offset = /* @__PURE__ */ layoutOf(uint256);
 
 /**
  * A type that decodes with the first of `types` whose layout the bytes fit, and encodes with
@@ -29,19 +33,27 @@ const isStatic = (layout: Layout): boolean => !layout.dynamic || !!layout.among?
  *   among the types counts as static when one of its own types is. Two static types are refused
  *   too, as `Abi.oneOf(Abi.bool, Abi.uint256)`.
  *
+ * Its place is a lone value, a function's only output: the dynamic types first, at most one
+ * static type, last. There a dynamic type stands only where its offset leads past its own head,
+ * as an encoding's always does, so a lone word reads as the last, static type: a word of zeros
+ * is `0n` of `Abi.oneOf(Abi.string, Abi.uint256)`, not `""`.
+ *
  * What a program can still meet:
  *
- * - The bytes fit the first type that reads them: `Abi.oneOf(Abi.string, Abi.bytes,
- *   Abi.bytes32)` reads every answer of `bytes` as a `string`, laid out alike, what is no UTF-8
- *   as U+FFFD: its `bytes` are never read. One word reads as `bytes32`.
+ * - Two dynamic types of one layout, a length then what it counts (`Abi.string` and
+ *   `Abi.bytes`, `Abi.array(Abi.uint8)` and `Abi.bytes`), are told apart by nothing but their
+ *   own checks: the first that fits reads. `Abi.oneOf(Abi.string, Abi.bytes, Abi.bytes32)` reads
+ *   every answer of `bytes` as a `string`, what is no UTF-8 as U+FFFD.
+ * - As an item of an array or a field of a struct it is no safe place: the layout around it
+ *   changes with the type the contract answered. In an array, a type can fit by reading the next
+ *   items' words: `Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes))` reads a `bytes[]` of
+ *   32-byte items as arrays of 32 numbers. A struct, a tuple or an array of fixed length is laid
+ *   out as with the first type, which is dynamic: the static shape fails there with the
+ *   decoder's own failure, as an offset that leads outside the data, and a word of zeros reads
+ *   as the static type where the holder's offset of 0 points at it.
  * - Beside other values, a later type's word can be read as the first type's offset, when it is
  *   a small number that points at a value of the first type: `[Abi.oneOf(Abi.string,
- *   Abi.uint256), Abi.string]` reads the answer `(64, "hello")` as `["hello", "hello"]`. Safe as
- *   a lone value, or when the later type's word cannot be a small number, as text in 32 bytes.
- * - Inside a struct, a tuple or an array of fixed length, it is laid out as its first type, which
- *   is dynamic: an answer in the static shape fails there with the decoder's own failure, as an
- *   offset that leads outside the data. It is read in its place among the values of a call, an
- *   event or an error, and as each item of an array with no length, `Abi.array(type)`.
+ *   Abi.uint256), Abi.string]` reads the answer `(64, "hello")` as `["hello", "hello"]`.
  * - As an input, a value is encoded as the first type, or refused.
  * - What a type refuses once it has read (`Abi.mapOrFail`) is that type's failure: the next is
  *   not tried.
@@ -76,10 +88,16 @@ export const oneOf = <const Types extends readonly [Type<any, any>, ...Array<Typ
                 ...first,
                 among,
                 // each in turn till one fits, the value given with the place of the type that
-                // read it. What a try read stays spent: the decoder's bound holds
+                // read it. What a try read stays spent: the decoder's bound holds. A dynamic try
+                // stands only where its offset leads past its own head, as an encoding's always
+                // does: a word of zeros is no empty string, it is the static type's
                 pick: (reading, start, head, readAt) => {
                   for (let index = 0; ; index++) {
-                    const value = readAt(reading, start, head, among[index]!);
+                    const value =
+                      among[index]!.dynamic &&
+                      start + Number(readAt(reading, start, head, offset)) < head + 32
+                        ? (reading.failure = `The offset at byte ${head} leads into the heads`)
+                        : readAt(reading, start, head, among[index]!);
                     if (reading.failure === undefined) return [index, value] as never;
                     if (index === among.length - 1) return "";
                     reading.failure = undefined;

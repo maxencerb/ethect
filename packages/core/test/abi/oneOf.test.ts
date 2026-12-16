@@ -1,7 +1,7 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Exit, Result, Schema } from "effect";
 import { encodeAbiParameters } from "viem";
-import { Abi, AbiError, Fn, type Hex } from "../../src/index.ts";
+import { Abi, AbiError, type Address, Fn, type Hex } from "../../src/index.ts";
 import { layoutOf } from "../../src/abi/Type.ts";
 
 /** Text in 32 bytes, as DSToken answers `symbol`: the bytes before the first zero. */
@@ -216,6 +216,72 @@ describe("Abi.oneOf", () => {
       const fixed = yield* Effect.flip(Abi.decode(Abi.array(text, 2), pair32));
       assert.instanceOf(fixed, AbiError.AbiError);
       assert.deepStrictEqual(yield* Abi.decode(Ticker, pair), { ticker: "USDC", amount: 9n });
+    }),
+  );
+
+  it.effect("a lone word reads as its last, static type: an offset must lead past its head", () =>
+    Effect.gen(function* () {
+      const zero = `0x${"00".repeat(32)}` as Hex.Hex;
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.uint256), zero), 0n);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.bytes32), zero), zero);
+      const address = `0x${"00".repeat(20)}` as Address.Address;
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.bytes, Abi.address), zero), address);
+      assert.strictEqual(
+        yield* Abi.decode(Abi.oneOf(Abi.array(Abi.uint256), Abi.address), zero),
+        address,
+      );
+      // a real empty string leads past its head: still a string
+      const empty = encodeAbiParameters([{ type: "string" }], [""]);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.uint256), empty), "");
+      // two words of zeros as two items of a fixed array: the array's offset is 0, and each
+      // item's word is then read as its own zero offset, so each reads as 32 bytes
+      const two = `0x${"00".repeat(64)}` as Hex.Hex;
+      assert.deepStrictEqual(
+        yield* Abi.decode(Abi.array(Abi.oneOf(Abi.string, Abi.bytes32), 2), two),
+        [zero, zero],
+      );
+      // a struct of (0, 9): its offset 0 makes the struct start at the word of zeros, whose
+      // field reads as 32 bytes, and 9 as the amount
+      const Ticker = Abi.struct({
+        ticker: Abi.oneOf(Abi.string, Abi.bytes32),
+        amount: Abi.uint256,
+      });
+      const nine = encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [zero, 9n]);
+      assert.deepStrictEqual(yield* Abi.decode(Ticker, nine), { ticker: zero, amount: 9n });
+    }),
+  );
+
+  it.effect("two dynamic types of one layout are told apart only by their own checks", () =>
+    Effect.gen(function* () {
+      // bytes[] of 32-byte items, each 0x…01: the first item is read as a uint8[] whose length
+      // is its own, 32, and whose items are the words after it: its 32 bytes, 1, then the next
+      // item's length, 32, and bytes, 1, and so on into the items after
+      const item = `0x${"00".repeat(31)}01` as Hex.Hex;
+      const data = encodeAbiParameters([{ type: "bytes[]" }], [Array(20).fill(item)]);
+      const read = yield* Abi.decode(Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes)), data);
+      assert.strictEqual(read.length, 20);
+      assert.deepStrictEqual(
+        read[0],
+        Array.from({ length: 32 }, (_, index) => (index % 2 === 0 ? 1 : 32)),
+      );
+    }),
+  );
+
+  it.effect("an honest answer is never refused by the decoder's bound", () =>
+    Effect.gen(function* () {
+      // 1,000 items of the last of three dynamic types of different layouts: each item refuses
+      // a bool[], then a (uint8, string), then reads as uint256[]
+      const big = 2n ** 200n;
+      const items = Array.from({ length: 1000 }, () => [big, big, big]);
+      const data = encodeAbiParameters([{ type: "uint256[][]" }], [items]);
+      const three = Abi.oneOf(
+        Abi.array(Abi.bool),
+        Abi.tuple([Abi.uint8, Abi.string]),
+        Abi.array(Abi.uint256),
+      );
+      const read = yield* Abi.decode(Abi.array(three), data);
+      assert.strictEqual(read.length, 1000);
+      assert.deepStrictEqual(read[999], [big, big, big]);
     }),
   );
 
