@@ -163,7 +163,7 @@ const make = (
 
   const serve = (
     pending: Pending,
-    { keep, registry }: Configuration,
+    keep: Configuration["keep"],
     fiber: Fiber.Fiber<unknown, unknown>,
   ) => {
     const { key, fn: read, request, sink } = pending;
@@ -175,7 +175,7 @@ const make = (
     // what was hydrated, for a memory that is sent; then a store for a shared memory, unless
     // the program's rule says none; `keep` asks whether the rule can keep an answer
     return (
-      registry.hydrated?.take(memory, pending, decode, fiber) ||
+      configuration.registry.hydrated?.take(memory, pending, decode, fiber) ||
       (chainId !== undefined &&
         rule.store &&
         keep?.(`${chainId}:${key}`, !pending.fresh, node, decode, timeToLive)) ||
@@ -188,32 +188,27 @@ const make = (
       const given = fiber.getRef(Pending);
       // only a read of this memory and this key: another lookup's read can be in the context
       const pending = given?.memory === memory && given.key === key ? given : undefined;
-      const configuration = fiber.getRef(Caching);
+      const keep = fiber.getRef(Caching).keep;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
       return pending === undefined
-        ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, configuration, fiber))
-        : serve(pending, configuration, fiber);
+        ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
+        : serve(pending, keep, fiber);
     });
 
   const made = Cache.makeWith(lookup, {
     // what is on its way counts against the capacity: with none kept, room for it
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
-    timeToLive: (exit, key) => {
-      // an answer taken from what was hydrated keeps the time it had left
-      const { left } = memory;
-      memory.left = undefined;
-      return never || ofNode(exit)
+    timeToLive: (exit, key) =>
+      never || ofNode(exit)
         ? zero
-        : (left ??
-            // a revert, or what the function keeps by no duration, gives `zero` itself
-            (!blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
-              ? Duration.infinity
-              : ruled(
-                  timeToLive,
-                  typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
-                )));
-    },
+        : // a revert, or what the function keeps by no duration, gives `zero` itself
+          !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
+          ? Duration.infinity
+          : ruled(
+              timeToLive,
+              typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
+            ),
   });
   // in a fiber of its own with no context: `Cache.makeWith` keeps the context it is made in,
   // and gives it to every lookup (`Effect.runSync` would add its scheduler of one step)

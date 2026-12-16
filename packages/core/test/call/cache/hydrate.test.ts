@@ -1,8 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cache, Deferred, Effect, Fiber, MutableHashMap, Option } from "effect";
+import {
+  Cache,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  type Layer,
+  MutableHashMap,
+  Option,
+  References,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { Abi, type Address, Call, Fn } from "../../../src/index.ts";
 import * as FakeNode from "../fakeNode.ts";
+import { Caching } from "../../../src/call/cache/configuration.ts";
 import { machine, wire } from "./machines.ts";
 
 const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
@@ -28,6 +39,15 @@ const sentForAnHour = Effect.gen(function* () {
   });
   return wire(yield* server.run(Effect.andThen(minute(7n).at(AT), Call.dehydrate)));
 });
+
+/** The registry of a `Call.caching` layer. */
+const registryOf = (layer: Layer.Layer<never>) =>
+  Effect.provide(
+    Effect.gen(function* () {
+      return (yield* Caching).registry;
+    }),
+    layer,
+  );
 
 /** The key with its chain a browser on chain 10 looks for, for `minute(7n)`. */
 const keyOf = Effect.map(Call.keyOf(minute(7n).at(AT)), (key) => `10:${key}`);
@@ -139,6 +159,13 @@ describe("a read takes what was hydrated", () => {
           { answer: "0x7" },
           // one byte: no uint256
           { answer: "0x07" },
+          { answer: [] },
+          { answer: {} },
+          { answer: null },
+          // no bytes, for a function with an output
+          { answer: "0x" },
+          // the length of a word, and no hex
+          { answer: `0x${"zz".repeat(32)}` },
         ]) {
           const browser = browserOf();
           const key = yield* browser.run(keyOf);
@@ -219,34 +246,205 @@ describe("a read takes what was hydrated", () => {
   );
 });
 
-describe("the time a hydrated answer has left", () => {
-  /** When the browser's memory of `minute` ends the answer under `key`. */
-  const endOf = (key: string) =>
-    Effect.map(Call.cacheOf(minute), (cache) =>
-      Option.map(MutableHashMap.get(cache.map, key), ({ expiresAt }) => expiresAt),
-    );
-
+describe("what Call.hydrate is given", () => {
   it.effect(
-    "taken and kept in one step: a read interrupted as it starts leaves no time behind, and the next answer of the node is kept for the rule's time",
+    "an entry for a key on its way is skipped: after the answer of the node ends, the node is asked",
     () =>
       Effect.gen(function* () {
-        const sent = yield* sentForAnHour;
-        const browser = browserOf();
-        const key = (yield* browser.run(keyOf)).slice(3);
-        yield* browser.run(Call.hydrate(sent));
-        const reading = yield* Effect.forkChild(browser.run(minute(7n).at(AT)), {
-          startImmediately: true,
+        const held = yield* Deferred.make<void>();
+        let hold = true;
+        const browser = browserOf({
+          before: () => (hold ? Deferred.await(held) : Effect.void),
         });
-        yield* Fiber.interrupt(reading);
-        yield* TestClock.adjust("10 seconds");
-        // served and kept with the entry's end, the hour of the server
-        assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 7n);
-        assert.deepStrictEqual(yield* browser.run(endOf(key)), Option.some(3_600_000));
-        // past it, the node is asked, and its answer kept a minute from then
-        yield* TestClock.adjust("1 hour");
+        const where = yield* browser.run(keyOf);
+        const reading = yield* Effect.forkChild(browser.run(minute(7n).at(AT)));
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        assert.strictEqual(browser.node.count("eth_call"), 1);
+        yield* browser.run(Call.hydrate({ [where]: { answer: FakeNode.word(7) } }));
+        hold = false;
+        yield* Deferred.succeed(held, undefined);
+        assert.strictEqual(yield* Fiber.join(reading), 99n);
+        yield* TestClock.adjust("61 seconds");
+        browser.since();
         assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
-        assert.deepStrictEqual(yield* browser.run(endOf(key)), Option.some(3_610_000 + 60_000));
         assert.strictEqual(browser.since().calls, 1);
+      }),
+  );
+
+  it.effect("an entry for a key kept is skipped: after Cache.invalidate, the node is asked", () =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      const where = yield* browser.run(keyOf);
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
+      yield* browser.run(Call.hydrate({ [where]: { answer: FakeNode.word(7), until: 3_600_000 } }));
+      const cache = yield* browser.run(Call.cacheOf(minute));
+      yield* Cache.invalidate(cache, where.slice(3));
+      browser.since();
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
+      assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
+
+  it.effect("run twice with two keys: both are kept", () =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      const seven = yield* browser.run(keyOf);
+      const eight = `10:${yield* Call.keyOf(minute(8n).at(AT))}`;
+      yield* browser.run(Call.hydrate({ [seven]: { answer: FakeNode.word(7) } }));
+      yield* browser.run(Call.hydrate({ [eight]: { answer: FakeNode.word(8) } }));
+      assert.deepStrictEqual(
+        yield* browser.run(Effect.all([minute(7n).at(AT), minute(8n).at(AT)])),
+        [7n, 8n],
+      );
+      assert.strictEqual(browser.since().calls, 0);
+    }),
+  );
+
+  it.effect("the entries held that ended are removed at the next Call.hydrate", () =>
+    Effect.gen(function* () {
+      const caching = Call.caching({});
+      const browser = browserOf({ caching });
+      const seven = yield* browser.run(keyOf);
+      const eight = `10:${yield* Call.keyOf(minute(8n).at(AT))}`;
+      yield* browser.run(Call.hydrate({ [seven]: { answer: FakeNode.word(7), until: 10_000 } }));
+      yield* TestClock.adjust("20 seconds");
+      yield* browser.run(Call.hydrate({ [eight]: { answer: FakeNode.word(8) } }));
+      const registry = yield* registryOf(caching);
+      assert.deepStrictEqual([...registry.hydrated!.entries.keys()], [eight]);
+    }),
+  );
+
+  it.effect("a value that is no object gives nothing, and does not die", () =>
+    Effect.gen(function* () {
+      const caching = Call.caching({});
+      const browser = browserOf({ caching });
+      for (const value of [null, undefined, 5, "0xab"]) {
+        yield* browser.run(Call.hydrate(value as never));
+      }
+      const registry = yield* registryOf(caching);
+      assert.strictEqual(registry.hydrated!.entries.size, 0);
+    }),
+  );
+});
+
+describe("how long a hydrated answer is kept: as the rule keeps it from now, never past its until", () => {
+  /** When the browser's memory of `fn` ends the answer under `key`; `None` when none is kept. */
+  const endOf = (fn: Fn.Any, key: string) =>
+    Effect.map(Call.cacheOf(fn), (cache) =>
+      Option.map(MutableHashMap.get(cache.map, key), ({ expiresAt }) => expiresAt),
+    );
+  /** The key with its chain a browser on chain 10 looks for. */
+  const sentKey = (read: Parameters<typeof Call.keyOf>[0], options?: Call.ReadOptions) =>
+    Effect.map(Call.keyOf(read, options), (key) => `10:${key}`);
+
+  it.effect("a browser rule of 10 seconds bounds an entry with an hour left", () =>
+    Effect.gen(function* () {
+      const sent = yield* sentForAnHour;
+      const browser = browserOf({
+        caching: Call.caching({ functions: [Call.rule(minute, { timeToLive: "10 seconds" })] }),
+      });
+      const key = (yield* browser.run(keyOf)).slice(3);
+      yield* browser.run(Call.hydrate(sent));
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 7n);
+      assert.deepStrictEqual(yield* browser.run(endOf(minute, key)), Option.some(10_000));
+      yield* TestClock.adjust("11 seconds");
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
+      assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
+
+  it.effect("a rule (exit) => … that keeps nothing for the value serves it once", () =>
+    Effect.gen(function* () {
+      const once = echo({
+        timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === 7n ? 0 : "1 minute"),
+      });
+      const browser = browserOf();
+      const where = yield* browser.run(sentKey(once(7n).at(AT)));
+      yield* browser.run(Call.hydrate({ [where]: { answer: FakeNode.word(7), until: 3_600_000 } }));
+      assert.strictEqual(yield* browser.run(once(7n).at(AT)), 7n);
+      assert.strictEqual(browser.since().calls, 0);
+      assert.deepStrictEqual(yield* browser.run(endOf(once, where.slice(3))), Option.none());
+      assert.strictEqual(yield* browser.run(once(7n).at(AT)), 99n);
+      assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
+
+  it.effect('an "Infinity" rule with an entry that ends: asked at that end', () =>
+    Effect.gen(function* () {
+      const always = echo({ timeToLive: "Infinity" });
+      const browser = browserOf();
+      const where = yield* browser.run(sentKey(always(7n).at(AT)));
+      yield* browser.run(Call.hydrate({ [where]: { answer: FakeNode.word(7), until: 30_000 } }));
+      assert.strictEqual(yield* browser.run(always(7n).at(AT)), 7n);
+      assert.deepStrictEqual(
+        yield* browser.run(endOf(always, where.slice(3))),
+        Option.some(30_000),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.strictEqual(yield* browser.run(always(7n).at(AT)), 7n);
+      assert.strictEqual(browser.since().calls, 0);
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(yield* browser.run(always(7n).at(AT)), 99n);
+      assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
+
+  it.effect("a read at a block hash of an entry with no until is kept for good", () =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      const blockHash = browser.node.chain.at(3).hash;
+      const read = minute(7n).at(AT).pipe(Call.block({ blockHash }));
+      const where = yield* browser.run(sentKey(minute(7n).at(AT), { block: { blockHash } }));
+      yield* browser.run(Call.hydrate({ [where]: { answer: FakeNode.word(7) } }));
+      assert.strictEqual(yield* browser.run(read), 7n);
+      assert.deepStrictEqual(
+        yield* browser.run(endOf(minute, where.slice(3))),
+        Option.some(undefined),
+      );
+      yield* TestClock.adjust("1 day");
+      assert.strictEqual(yield* browser.run(read), 7n);
+      assert.strictEqual(browser.since().calls, 0);
+    }),
+  );
+
+  it.effect(
+    "the only caller of a read that took an entry is interrupted before the lookup ends: nothing is kept, and the next read asks the node and keeps its answer for the rule's time",
+    () =>
+      Effect.gen(function* () {
+        // one step at a time: the point between the taking and the lookup's end is found by
+        // interrupting after more and more steps
+        let found = false;
+        for (let steps = 0; steps < 200 && !found; steps++) {
+          const caching = Call.caching({});
+          const browser = browserOf({ caching });
+          const where = yield* browser.run(keyOf);
+          const key = where.slice(3);
+          yield* browser.run(
+            Call.hydrate({ [where]: { answer: FakeNode.word(7), until: 3_600_000 } }),
+          );
+          const reading = yield* Effect.forkChild(
+            browser
+              .run(minute(7n).at(AT))
+              .pipe(Effect.provideService(References.MaxOpsBeforeYield, 1)),
+            { startImmediately: true },
+          );
+          for (let step = 0; step < steps; step++) yield* Effect.yieldNow;
+          const ended = reading.pollUnsafe();
+          yield* Fiber.interrupt(reading);
+          // read to its end: the point is behind
+          assert.isUndefined(ended, `the read ended after ${steps} steps, before any interruption`);
+          const registry = yield* registryOf(caching);
+          const taken = !registry.hydrated!.entries.has(where);
+          const kept = Option.isSome(yield* browser.run(endOf(minute, key)));
+          if (!taken || kept) continue;
+          found = true;
+          yield* TestClock.adjust("10 seconds");
+          assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
+          assert.strictEqual(browser.since().calls, 1);
+          assert.deepStrictEqual(yield* browser.run(endOf(minute, key)), Option.some(70_000));
+        }
+        assert.isTrue(found, "no step between the taking and the lookup's end");
       }),
   );
 
@@ -271,27 +469,12 @@ describe("the time a hydrated answer has left", () => {
         yield* TestClock.adjust("10 seconds");
         assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
         assert.deepStrictEqual(
-          yield* browser.run(endOf(key.slice(3))),
+          yield* browser.run(endOf(minute, key.slice(3))),
           Option.some(10_000 + 60_000),
         );
         // Cache.get sees the same
         const cache = yield* browser.run(Call.cacheOf(minute));
         assert.strictEqual(yield* Cache.size(cache), 1);
       }),
-  );
-
-  it.effect("a Cache.set after a taking keeps for the rule's time, not the entry's", () =>
-    Effect.gen(function* () {
-      const sent = yield* sentForAnHour;
-      const browser = browserOf();
-      const key = (yield* browser.run(keyOf)).slice(3);
-      yield* browser.run(Call.hydrate(sent));
-      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 7n);
-      const other = yield* browser.run(Call.keyOf(minute(8n).at(AT)));
-      const cache = yield* browser.run(Call.cacheOf(minute));
-      yield* Cache.set(cache, other, 8n);
-      assert.deepStrictEqual(yield* browser.run(endOf(key)), Option.some(3_600_000));
-      assert.deepStrictEqual(yield* browser.run(endOf(other)), Option.some(60_000));
-    }),
   );
 });

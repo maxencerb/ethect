@@ -116,12 +116,6 @@ export interface Memory {
    */
   readonly chainId: number | undefined;
   /**
-   * The time left to an answer just taken from what was hydrated: set in the step that ends its
-   * lookup, so that nothing runs before `timeToLive` reads it, and emptied by both. Each taking
-   * empties it first, so that a lookup interrupted in between leaves nothing to another.
-   */
-  left?: Duration.Duration | undefined;
-  /**
    * How a key is read that no read gave: set by `Call.cacheOf`, the only way a program reaches
    * the cache, so that a program that does not use it ships none of it.
    */
