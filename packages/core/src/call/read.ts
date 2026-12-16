@@ -10,6 +10,7 @@ import type * as Revert from "../contract/Revert.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
+import { merge } from "../internal/merge.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -24,19 +25,6 @@ export const Options: Context.Reference<ReadOptions> = Context.Reference<ReadOpt
   "@ethect/core/Call/Options",
   { defaultValue: () => none },
 );
-
-/**
- * Two sets of options as one: a key `nearer` sets wins, and a key it leaves `undefined` is not
- * set, so what `further` said holds.
- */
-export const merge = (further: ReadOptions, nearer: ReadOptions): ReadOptions => {
-  if (further === none) return nearer;
-  const merged: Record<string, unknown> = { ...further };
-  for (const [key, option] of Object.entries(nearer)) {
-    if (option !== undefined) merged[key] = option;
-  }
-  return merged;
-};
 
 /**
  * A read the library makes for itself, as ENS does: told nothing by the options piped around

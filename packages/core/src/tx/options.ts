@@ -10,6 +10,7 @@ import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { Fields, SendOptions } from "./Tx.ts";
+import { merge } from "../internal/merge.ts";
 
 const none: SendOptions = {};
 
@@ -18,18 +19,6 @@ export const Options: Context.Reference<SendOptions> = Context.Reference<SendOpt
   "@ethect/core/Tx/Options",
   { defaultValue: () => none },
 );
-
-/**
- * What is said nearer, over what is said further out. A key given as `undefined` is not set:
- * what is said further out holds.
- */
-export const merge = <O extends SendOptions>(further: SendOptions, nearer: O | undefined): O => {
-  const merged: Record<string, unknown> = { ...further };
-  for (const [key, option] of Object.entries(nearer ?? {})) {
-    if (option !== undefined) merged[key] = option;
-  }
-  return merged as O;
-};
 
 const said =
   (more: SendOptions) =>

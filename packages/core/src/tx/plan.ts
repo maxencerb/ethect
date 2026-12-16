@@ -27,7 +27,8 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "./errors.ts";
-import { merge, Options } from "./options.ts";
+import { merge } from "../internal/merge.ts";
+import { Options } from "./options.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
 
 /** Whether several calls were given, and not one. */

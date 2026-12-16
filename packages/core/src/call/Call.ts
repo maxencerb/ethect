@@ -20,7 +20,8 @@ import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../transport/service.ts";
 import { Read as Bound } from "../contract/internal/bound.ts";
-import { merge, Options } from "./read.ts";
+import { merge } from "../internal/merge.ts";
+import { Options } from "./read.ts";
 import { Reader as reader } from "./Reader.ts";
 
 export type { How } from "./complete.ts";

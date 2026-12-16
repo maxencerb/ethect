@@ -22,7 +22,8 @@ import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
-import { merge, Options } from "./options.ts";
+import { merge } from "../internal/merge.ts";
+import { Options } from "./options.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 
