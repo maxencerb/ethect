@@ -29,7 +29,12 @@ const taking = (): Hydrated => {
   const entries = new Map<string, unknown>();
   return {
     entries,
-    take: (memory, where, pending, decode, fiber) => {
+    take: (memory, pending, decode, fiber) => {
+      // a memory that is not shared by chain, or stands alone, never looks
+      if (memory.chainId === undefined) return undefined;
+      // a time left by a lookup interrupted before its end is no one's
+      memory.left = undefined;
+      const where = `${memory.chainId}:${pending.key}`;
       const entry = entries.get(where) as { readonly answer?: unknown; readonly until?: unknown };
       if (entry === undefined) return undefined;
       entries.delete(where);
@@ -41,10 +46,7 @@ const taking = (): Hydrated => {
       const decoded = decode(answer as Hex.Hex);
       if (Result.isFailure(decoded)) return undefined;
       return Effect.sync(() => {
-        (memory.left ??= new Map()).set(
-          pending.key,
-          until === undefined ? Duration.infinity : Duration.millis(until - now),
-        );
+        memory.left = until === undefined ? Duration.infinity : Duration.millis(until - now);
         return decoded.success;
       });
     },

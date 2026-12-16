@@ -326,7 +326,7 @@ describe("Call.recorded", () => {
 
 describe("what Call.dehydrate walks", () => {
   it.effect(
-    "a memory by a WeakRef: not one made for an unshared read, for a rule that keeps nothing, or only for a read at a block hash",
+    "a memory by a WeakRef: not one made for an unshared read, or only for a read at a block hash; one whose rule keeps nothing sends nothing",
     () =>
       Effect.gen(function* () {
         const caching = Call.caching({ functions: [] });
@@ -334,10 +334,11 @@ describe("what Call.dehydrate walks", () => {
         const server = machine({ caching });
         const blockHash = server.node.chain.at(3).hash;
         const shared = echo(forever);
+        const nothing = echo({ timeToLive: 0 });
         yield* server.run(
           Effect.all([
             shared(1n).at(AT),
-            echo({ timeToLive: 0 })(1n).at(AT),
+            nothing(2n).at(AT),
             echo()(1n).at(AT).pipe(Call.block({ blockHash })),
           ]),
         );
@@ -346,40 +347,44 @@ describe("what Call.dehydrate walks", () => {
         });
         yield* apart.run(shared(1n).at(AT));
         const refs = [...registry.kept];
-        assert.strictEqual(refs.length, 1);
-        assert.instanceOf(refs[0], WeakRef);
-        assert.strictEqual((refs[0]!.deref() as Memory).fn, shared);
+        assert.isTrue(refs.every((ref) => ref instanceof WeakRef));
+        assert.deepStrictEqual(
+          refs.map((ref) => (ref.deref() as Memory).fn),
+          [shared, nothing],
+        );
+        assert.strictEqual(Object.keys(yield* server.run(Call.dehydrate)).length, 1);
       }),
   );
 
   it.effect(
-    "the walk removes a ref whose memory is gone, and so does an adding once the set has doubled",
+    "the walk removes a ref whose memory is gone, and so does an adding that brings the set to a power of two",
     () =>
       Effect.gen(function* () {
         const caching = Call.caching({});
         const registry = yield* registryOf(caching);
-        const gone = { deref: () => undefined };
-        registry.kept.add(gone);
+        const gone = () => registry.kept.add({ deref: () => undefined });
+        const alive = () => [...registry.kept].filter((ref) => ref.deref() !== undefined).length;
+        gone();
         const server = machine({ caching });
         yield* server.run(Call.dehydrate);
         assert.strictEqual(registry.kept.size, 0);
 
-        // two live memories, swept at their adding
         const kept = () => server.run(echo(forever)(1n).at(AT));
         yield* kept();
         yield* kept();
-        assert.deepStrictEqual([registry.kept.size, registry.swept], [2, 2]);
-        // one gone: the adding that doubles the set since it was swept sweeps it
-        registry.kept.add({ deref: () => undefined });
+        // one gone: the adding that makes four sweeps it
+        gone();
         yield* kept();
-        assert.deepStrictEqual([registry.kept.size, registry.swept], [3, 3]);
-        // one gone again: an adding before the set doubles keeps it, the next sweeps it
-        registry.kept.add({ deref: () => undefined });
+        assert.deepStrictEqual([registry.kept.size, alive()], [3, 3]);
+        // one gone again: the addings that make five to seven keep it, the one that makes eight
+        // sweeps it
+        gone();
         yield* kept();
-        assert.strictEqual(registry.kept.size, 5);
         yield* kept();
-        assert.deepStrictEqual([registry.kept.size, registry.swept], [5, 5]);
-        assert.isTrue([...registry.kept].every((ref) => ref.deref() !== undefined));
+        yield* kept();
+        assert.deepStrictEqual([registry.kept.size, alive()], [7, 6]);
+        yield* kept();
+        assert.deepStrictEqual([registry.kept.size, alive()], [7, 7]);
       }),
   );
 });

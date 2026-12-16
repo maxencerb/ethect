@@ -93,7 +93,6 @@ export const dehydrate: Effect.Effect<Dehydrated> = Effect.withFiber((fiber) => 
       }
     }
   }
-  registry.swept = registry.kept.size;
   return Effect.succeed(dehydrated);
 });
 

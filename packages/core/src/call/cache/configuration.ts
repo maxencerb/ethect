@@ -89,11 +89,14 @@ export interface Pending {
   readonly fresh: boolean;
   /** How its request leaves. */
   readonly sink: Sink;
-  /** What `Call.recorded` is told of a read that went through a memory: set only inside it. */
+  /** What `Call.recorded` is told of a read that goes through a memory: set only inside it. */
   readonly note?: Note | undefined;
 }
 
-/** Told the memory and the key of a read that went through a memory, once it succeeded. */
+/**
+ * Told the memory and the key of a read that goes through a memory, as it starts: what it
+ * records is what is still kept under them when the effect ends.
+ */
 export type Note = (memory: Memory, key: string) => void;
 
 /**
@@ -113,10 +116,11 @@ export interface Memory {
    */
   readonly chainId: number | undefined;
   /**
-   * The time left to answers just taken from what was hydrated, by key: set in the step that
-   * ends their lookup, read once by `timeToLive`.
+   * The time left to an answer just taken from what was hydrated: set in the step that ends its
+   * lookup, so that nothing runs before `timeToLive` reads it, and emptied by both. Each taking
+   * empties it first, so that a lookup interrupted in between leaves nothing to another.
    */
-  left: Map<string, Duration.Duration> | undefined;
+  left?: Duration.Duration | undefined;
   /**
    * How a key is read that no read gave: set by `Call.cacheOf`, the only way a program reaches
    * the cache, so that a program that does not use it ships none of it.
@@ -152,13 +156,12 @@ export interface Dehydrated {
 }
 
 /**
- * How a lookup takes what was hydrated under its key: given the memory, the key with its chain,
- * the read, how its bytes decode, and the lookup's fiber, whose clock says the time. The value
- * served, or `undefined` for the store and the node.
+ * How a lookup takes what was hydrated under its key: given the memory, the read, how its bytes
+ * decode, and the lookup's fiber, whose clock says the time. The value served, or `undefined`
+ * for the store and the node.
  */
 export type Take = (
   memory: Memory,
-  where: string,
   pending: Pending,
   decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
   fiber: Fiber.Fiber<unknown, unknown>,
@@ -180,14 +183,14 @@ export interface Registry {
   /** The memory each transport reads with, by the rules object: shared or its own. */
   readonly byTransport: WeakMap<Transport.Transport["Service"], WeakMap<object, Memory>>;
   /**
-   * The memories `Call.dehydrate` walks: shared by chain, with a rule that can keep an answer.
-   * Held weakly: a memory is freed with its function, and its ref goes at the next sweep.
+   * The memories `Call.dehydrate` walks: shared by chain, with a rule of its own (a rule of `0` keeps nothing to walk).
+   * Held weakly: a memory is freed with its function. A ref whose memory is gone is removed by
+   * the walk, and by an adding that brings the set to a power of two: it never holds more than
+   * twice the memories alive at its last sweep.
    */
   readonly kept: Set<{ deref(): Memory | undefined }>;
-  /** How many refs `kept` held when it was last swept: an adding sweeps once it has doubled. */
-  swept: number;
   /** Set by `Call.hydrate`. */
-  hydrated: Hydrated | undefined;
+  hydrated?: Hydrated | undefined;
 }
 
 /** How a program keeps answers. */
@@ -210,15 +213,7 @@ export const registry = (): Registry => ({
   byChain: new Map(),
   byTransport: new WeakMap(),
   kept: new Set(),
-  swept: 0,
-  hydrated: undefined,
 });
-
-/** Removes from `kept` every ref whose memory is gone. */
-export const sweep = (registry: Registry): void => {
-  for (const ref of registry.kept) if (ref.deref() === undefined) registry.kept.delete(ref);
-  registry.swept = registry.kept.size;
-};
 
 /**
  * How the reads inside an effect keep their answers. By default, one registry for the process:

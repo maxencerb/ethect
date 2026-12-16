@@ -206,8 +206,9 @@ export const plan = (
  * revert is kept as the node gave it, and decoded here with the reader's own function.
  */
 export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> => {
-  const { note } = pending;
-  const read = Effect.provideService(
+  // inside `Call.recorded`: the memory and the key; the walk keeps what is still kept at the end
+  pending.note?.(pending.memory, pending.key);
+  return Effect.provideService(
     Effect.mapError(
       pending.fresh
         ? Cache.refresh(pending.memory.cache, pending.key)
@@ -220,13 +221,6 @@ export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transpo
     Pending,
     pending,
   ) as Effect.Effect<any, any, Transport.Transport>;
-  // inside `Call.recorded`: the memory and the key, once the read succeeded
-  return note === undefined
-    ? read
-    : Effect.map(read, (value) => {
-        note(pending.memory, pending.key);
-        return value;
-      });
 };
 
 /**
