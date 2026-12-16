@@ -8,7 +8,11 @@ import { echo, TOKEN } from "./reads.ts";
 const PROBE = `0x${"9b".repeat(20)}` as Address.Address;
 const me = `0x${"a1".repeat(20)}` as Address.Address;
 
-/** Every way a call is printed: as JSON, as text, by node, and in a log line. */
+/** What a call gives as JSON: the type of a write does not say it has a `toJSON`. */
+const json = (call: unknown) =>
+  (call as { toJSON(): Record<string, unknown> & { args: ReadonlyArray<unknown> } }).toJSON();
+
+/** Every way a call is printed: as text, by node, and in a log line. */
 const printings = (call: unknown) =>
   Effect.gen(function* () {
     const lines: Array<string> = [];
@@ -18,7 +22,6 @@ const printings = (call: unknown) =>
       ),
     );
     return {
-      json: JSON.stringify(call),
       text: String(call),
       inspected: inspect(call, { depth: Infinity }),
       logged: lines.join("\n"),
@@ -36,11 +39,12 @@ describe("a call, printed", () => {
   it.effect("a read says its address, its function and its arguments", () =>
     Effect.gen(function* () {
       const read = echo(7n).at(TOKEN);
-      assert.deepStrictEqual(JSON.parse(JSON.stringify(read)), {
+      assert.deepStrictEqual(json(read), {
         _id: "Call.Read",
         to: TOKEN,
         function: "echo",
-        args: ["7n"],
+        args: [7n],
+        value: undefined,
       });
       holds(yield* printings(read), "Call.Read", TOKEN, "echo", "7n");
     }),
@@ -57,6 +61,7 @@ describe("a call, printed", () => {
     Effect.gen(function* () {
       const data = "0xd0e30db0" as Hex.Hex;
       const raw = Call.raw({ to: PROBE, data });
+      // with no bigint in it, it is JSON too
       assert.deepStrictEqual(JSON.parse(JSON.stringify(raw)), {
         _id: "Call.Raw",
         to: PROBE,
@@ -69,11 +74,12 @@ describe("a call, printed", () => {
   it.effect("a write says its address, its function and its arguments", () =>
     Effect.gen(function* () {
       const write = Token(TOKEN).transfer(me, 1000n);
-      assert.deepStrictEqual(JSON.parse(JSON.stringify(write)), {
+      assert.deepStrictEqual(json(write), {
         _id: "Call.Write",
         to: TOKEN,
         function: "transfer",
-        args: [me, "1000n"],
+        args: [me, 1000n],
+        value: undefined,
       });
       holds(yield* printings(write), "Call.Write", TOKEN, "transfer", me, "1000n");
     }),
@@ -82,23 +88,20 @@ describe("a call, printed", () => {
   it.effect("a write with ether says its value", () =>
     Effect.gen(function* () {
       const paid = Probe(PROBE).pay().pipe(Tx.value(5n));
-      assert.deepStrictEqual(JSON.parse(JSON.stringify(paid)), {
+      assert.deepStrictEqual(json(paid), {
         _id: "Call.Write",
         to: PROBE,
         function: "pay",
         args: [],
-        value: "5n",
+        value: 5n,
       });
       holds(yield* printings(paid), "Call.Write", PROBE, "pay", "5n");
-      // without ether, there is no value to say
-      assert.notProperty(JSON.parse(JSON.stringify(Probe(PROBE).pay())), "value");
     }),
   );
 
-  it("a bigint nested in an argument is text too", () => {
+  it("holds its arguments as they are: a bigint is no text, and JSON throws on it as on any", () => {
     const write = Token(TOKEN).transfer(me, 1n);
-    // the arguments as a contract may hold them: a list, a struct
-    Object.assign(write.data, { args: [[1n, { amount: 2n }]] });
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(write)).args, [["1n", { amount: "2n" }]]);
+    assert.strictEqual(json(write).args[1], 1n);
+    assert.throws(() => JSON.stringify(write), /BigInt/);
   });
 });

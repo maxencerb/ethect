@@ -90,31 +90,40 @@ describe("a read finds its reader", () => {
 });
 
 describe("a read with no reader", () => {
-  it.effect("dies with Effect's own error for a missing service, which names the key", () =>
+  it.effect("dies with Effect's message and key for a missing service", () =>
     Effect.gen(function* () {
       // only a program that silenced its types gets here: the read asks for `Call.Reader`
       const read = echo(1n).at(TOKEN) as Effect.Effect<bigint, unknown, Transport.Transport>;
       const exit = yield* Effect.exit(amongOthers(noNode(read)));
       const died = diedWith(exit);
-      assert.isTrue(Context.isServiceNotFoundError(died), "not Effect's ServiceNotFoundError");
+      assert.instanceOf(died, Error);
       assert.strictEqual((died as Context.ServiceNotFoundError).key, READER);
-      assert.include((died as Error).message, READER);
       // the same words Effect has for the service, asked for where it is missing
       const missing = diedWith(
         yield* Effect.exit(Effect.service(Call.Reader) as unknown as Effect.Effect<unknown>),
       );
       assert.strictEqual((died as Error).message, (missing as Error).message);
+      // A known limit: it is not Effect's own error, which only the tag gives, and a definition
+      // does not import the tag. If this fails, src/contract/internal/bound.ts says it wrong.
+      assert.isFalse(Context.isServiceNotFoundError(died));
     }),
   );
 });
 
 describe("what a read relies on in Effect", () => {
-  // A read looks its reader up with `Context.getOrUndefined`, and with none runs `Call.Reader`
-  // itself, an effect that dies when its service is missing. If an upgrade of Effect changes
-  // either, this says which: src/contract/internal/bound.ts relies on both.
-  it("Context.getOrUndefined gives the service in a flat and a layered context, or undefined", () => {
+  // A read looks its reader up with `Context.getOrUndefined`, given the key of the service and
+  // not the service, so that a definition imports none. If an upgrade of Effect changes that,
+  // this says so: src/contract/internal/bound.ts relies on it.
+  it("Context.getOrUndefined finds a service by its key alone, in a flat and a layered context", () => {
+    assert.strictEqual(
+      Call.Reader.key,
+      READER,
+      "Call.Reader is no longer keyed by READER (src/call/key.ts): the reads cannot find it",
+    );
+    const byKey = { key: READER } as unknown as typeof Call.Reader;
     const { reader } = recording();
     const flat = Context.make(Call.Reader, reader);
+    // a context made of several, as `Effect.provideService` makes one
     const layered = Context.add(
       Context.make(Transport.Transport, {} as never),
       Call.Reader,
@@ -122,25 +131,14 @@ describe("what a read relies on in Effect", () => {
     );
     for (const context of [flat, layered]) {
       assert.strictEqual(
-        Context.getOrUndefined(context, Call.Reader),
+        Context.getOrUndefined(context, byKey),
         reader,
-        "Context.getOrUndefined no longer finds a service: src/contract/internal/bound.ts uses it",
+        "Context.getOrUndefined no longer finds a service by its key alone: src/contract/internal/bound.ts looks the reader up so",
       );
     }
     assert.isUndefined(
-      Context.getOrUndefined(Context.make(Transport.Transport, {} as never), Call.Reader),
+      Context.getOrUndefined(Context.make(Transport.Transport, {} as never), byKey),
       "Context.getOrUndefined no longer gives undefined for a missing service",
     );
-    assert.strictEqual(Call.Reader.key, READER, "Call.Reader is no longer keyed by READER");
-  });
-
-  it("a service run as an effect where it is missing dies with a ServiceNotFoundError", () => {
-    const exit = Effect.runSyncExit(Call.Reader as unknown as Effect.Effect<unknown>);
-    const died = diedWith(exit);
-    assert.isTrue(
-      Context.isServiceNotFoundError(died),
-      "a missing service no longer dies with Effect's ServiceNotFoundError: src/contract/internal/bound.ts relies on it",
-    );
-    assert.strictEqual((died as Context.ServiceNotFoundError).key, READER);
   });
 });

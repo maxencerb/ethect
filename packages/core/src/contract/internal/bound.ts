@@ -4,8 +4,9 @@
  * send, with a `pipe`. Nothing here knows how a call is read: that is the reader's, found in
  * the context of whoever runs the call.
  */
-import { Context, type Effect, Effectable, Formatter, Pipeable } from "effect";
-import { Reader } from "../../call/Reader.ts";
+import { Context, type Effect, Effectable, Exit } from "effect";
+import type * as Call from "../../call/Call.ts";
+import { READER } from "../../call/key.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as Fn from "../Fn.ts";
@@ -18,52 +19,42 @@ interface Bound {
 }
 
 /**
- * A value as Effect prints one, and as `JSON.stringify` takes it: a bigint is written as text,
- * `7n`, in arrays and plain objects too.
+ * What a call is, printed, as JSON, by `toString`, by node and in a log: where it goes, and the
+ * function called with its arguments, or the raw bytes. Only a write has a `value` of its own:
+ * the ether it sends.
  */
-const printable = (value: unknown): unknown => {
-  if (typeof value === "bigint") return `${value}n`;
-  if (Array.isArray(value)) return value.map(printable);
-  if (typeof value === "object" && value !== null) {
-    const proto = Object.getPrototypeOf(value);
-    if (proto === Object.prototype || proto === null) {
-      return Object.fromEntries(Object.entries(value).map(([key, at]) => [key, printable(at)]));
-    }
-  }
-  return value;
-};
-
-/**
- * What a call is, printed: where it goes, and the function called with its arguments, or the
- * raw bytes. A write says the ether it sends, when it sends some.
- */
-const printed = (id: string, call: Bound): Record<string, unknown> =>
-  typeof call.data === "string"
-    ? { _id: id, to: call.to, data: call.data }
+function toJSON(this: Bound) {
+  const { to, data, value } = this;
+  return typeof data === "string"
+    ? { _id: "Call.Raw", to, data }
     : {
-        _id: id,
-        to: call.to,
-        function: call.data.fn.name,
-        args: printable(call.data.args),
-        ...(call.value !== undefined && { value: printable(call.value) }),
+        _id: "value" in this ? "Call.Write" : "Call.Read",
+        to,
+        function: data.fn.name,
+        args: data.args,
+        value,
       };
+}
+
+/** The reader, as `Context.getOrUndefined` looks a service up: by its key alone. */
+const reader = { key: READER } as unknown as Context.Key<Call.Reader, Call.Reader>;
 
 /** A call that reads: an effect, which asks the reader of whoever runs it. */
 const reading = Object.assign(
   Effectable.Prototype<Effect.Effect<any, any, any>>({
     label: "Call.Read",
     evaluate(fiber) {
-      const reader = Context.getOrUndefined(fiber.context, Reader);
-      // With none, the service itself is run: Effect dies as it does for any missing service.
-      return reader === undefined ? Reader : reader.read(this as never);
+      // Looked up by its key, so that a definition imports no service: one that encodes ships
+      // none. A test of `Call` checks that Effect still finds a service by its key alone.
+      const found = Context.getOrUndefined(fiber.context, reader);
+      if (found !== undefined) return found.read(this as never);
+      // With none, a program dies with Effect's message and key for a missing service. It is
+      // not Effect's error, which only the tag gives: `Context.isServiceNotFoundError` is false.
+      return Exit.die(Object.assign(new Error(`Service not found: ${READER}`), { key: READER }));
     },
   }),
-  {
-    // `toString` and `util.inspect` of an effect print what this gives
-    toJSON(this: Bound) {
-      return printed(typeof this.data === "string" ? "Call.Raw" : "Call.Read", this);
-    },
-  },
+  // `toString` and `util.inspect` of an effect print what this gives
+  { toJSON },
 );
 
 /** A call that reads, at an address. */
@@ -88,20 +79,19 @@ export const Write = function (
   data: Fn.Data<any, any, any, any>,
   value: bigint | undefined,
 ) => Bound;
+/** What a write takes of a read: functions of `this`, which a write is as well. */
+interface Shared {
+  pipe: unknown;
+  toString: unknown;
+}
+
+// A write is no effect, but prints as one: its `pipe` and `toString` are the read's, Effect's
+// own, and node prints what `toJSON` gives, under Effect's `Inspectable.NodeInspectSymbol`.
 Write.prototype = {
-  pipe() {
-    return Pipeable.pipeArguments(this, arguments);
-  },
-  toJSON(this: Bound) {
-    return printed("Call.Write", this);
-  },
-  toString(this: Bound) {
-    return Formatter.format(printed("Call.Write", this), { space: 2 });
-  },
-  // what node's `util.inspect` prints, as Effect's `Inspectable.NodeInspectSymbol` is
-  [Symbol.for("nodejs.util.inspect.custom")](this: Bound) {
-    return printed("Call.Write", this);
-  },
+  pipe: (reading as Shared).pipe,
+  toJSON,
+  toString: (reading as Shared).toString,
+  [Symbol.for("nodejs.util.inspect.custom")]: toJSON,
 };
 
 /** Whether a function only reads: its calls are read, any other is sent. */

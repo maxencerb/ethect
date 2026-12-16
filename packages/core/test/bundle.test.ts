@@ -351,10 +351,11 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(abi, `"transfer"`);
     assert.notInclude(abi, "eth_call");
     assert.notInclude(abi, "aggregate3");
-    // the transport is not there: its service, by its key. The tag of the reader is, which a
-    // read of a definition asks for, and it holds nothing that reads
+    // no service of ours is made: not the transport's, nor the reader's, which a read of a
+    // definition looks up by its key alone
     assert.notInclude(abi, `"@ethect/core/Transport"`);
     assert.notInclude(abi, "eth_chainId");
+    assert.notInclude(abi, "Context.Service(");
     // nor does a read that is made and not run: the definition imports nothing that reads
     const made = await bundled(
       `import { Erc20 } from ${entry("index")};
@@ -376,6 +377,7 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(read, "eth_call");
     assert.include(read, `"aggregate3"`);
     assert.include(read, `"@ethect/core/Transport"`);
+    assert.include(read, "Context.Service(");
   });
 
   it("a program on the reader that does not batch ships no multicall", async () => {
