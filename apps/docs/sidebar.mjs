@@ -58,6 +58,7 @@ export const parts = [
               { label: "Write to a contract", slug: "guides/write-contract" },
               { label: "Read many things at once", slug: "guides/reading" },
               { label: "Keep answers", slug: "guides/caching" },
+              { label: "Render on a server", slug: "guides/render" },
               { label: "Send transactions", slug: "guides/transactions" },
               { label: "Decode and watch events", slug: "guides/events" },
               { label: "Errors", slug: "guides/errors" },

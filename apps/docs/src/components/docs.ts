@@ -10,6 +10,7 @@ export { default as Trace } from "./motion/Trace.astro";
 
 // The diagrams. Each has its caption in `diagrams/captions.ts`.
 export { default as IndexerPages } from "./diagrams/IndexerPages.astro";
+export { default as HydratedCard } from "./diagrams/HydratedCard.astro";
 export { default as MergedReads } from "./diagrams/MergedReads.astro";
 export { default as ReaderLookup } from "./diagrams/ReaderLookup.astro";
 export { default as NonceLock } from "./diagrams/NonceLock.astro";

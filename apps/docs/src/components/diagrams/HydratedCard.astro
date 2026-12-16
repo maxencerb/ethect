@@ -1,0 +1,157 @@
+---
+// What the browser asks for the card of "Render on a server", in three ways of starting it.
+// A row per way, a column per moment. A filled chip is a call sent; a dashed one is answered
+// from what is kept. The counts are those of the library's tests on its fake node.
+import DiagramFrame from './DiagramFrame.astro';
+
+type Chip = readonly [name: string, sent: boolean];
+interface Row {
+  readonly title: string;
+  readonly how: string;
+  readonly cells: readonly [Cell, Cell];
+  readonly total: string;
+}
+interface Cell {
+  readonly chips: readonly Chip[];
+  readonly note?: string;
+}
+
+const four = ['symbol', 'decimals', 'allowance', 'balanceOf'] as const;
+const all = (sent: boolean): Cell => ({ chips: four.map((name) => [name, sent] as const) });
+const only = (...asked: string[]): Cell => ({
+  chips: four.map((name) => [name, asked.includes(name)] as const),
+});
+
+const rows: readonly Row[] = [
+  {
+    title: 'Nothing sent',
+    how: 'the browser reads alone',
+    cells: [all(true), only('balanceOf')],
+    total: '5 calls in 2 requests',
+  },
+  {
+    title: 'Hydrated',
+    how: 'Call.dehydrate, then Call.hydrate',
+    cells: [only('balanceOf'), only('balanceOf')],
+    total: '2 calls in 2 requests',
+  },
+  {
+    title: 'At one block hash',
+    how: 'Call.recorded, read at that hash',
+    cells: [{ ...all(false), note: 'nothing asked' }, only('allowance', 'balanceOf')],
+    total: '2 calls in 1 request',
+  },
+];
+---
+
+<DiagramFrame name="HydratedCard">
+  <div class="ethect-hc">
+    <span class="ethect-hc-corner"></span>
+    <p class="ethect-dg-said ethect-dg-title ethect-hc-head">the browser starts</p>
+    <p class="ethect-dg-said ethect-dg-title ethect-hc-head">the next read</p>
+    <p class="ethect-dg-said ethect-dg-title ethect-hc-head ethect-hc-sum">asked</p>
+    {
+      rows.map((row) => (
+        <>
+          <div class="ethect-hc-way">
+            <p class="ethect-dg-said ethect-dg-title">{row.title}</p>
+            <p class="ethect-dg-note">{row.how}</p>
+          </div>
+          {row.cells.map((cell) => (
+            <div class="ethect-hc-cell">
+              {cell.chips.map(([name, sent]) => (
+                <span class:list={['ethect-hc-chip', sent ? 'is-sent' : 'is-kept']}>{name}</span>
+              ))}
+              {cell.note && <span class="ethect-dg-note ethect-dg-said">{cell.note}</span>}
+            </div>
+          ))}
+          <p class="ethect-dg-note ethect-dg-said ethect-hc-sum">{row.total}</p>
+        </>
+      ))
+    }
+    <p class="ethect-dg-note ethect-dg-said ethect-hc-key">
+      <span class="ethect-hc-chip is-sent">sent</span> a call in the eth_call
+      <span class="ethect-hc-chip is-kept">kept</span> answered from what is kept
+    </p>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-hc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px 12px;
+    align-items: start;
+  }
+
+  /* Narrow: one way after the other, its two moments under it. */
+  .ethect-hc-corner,
+  .ethect-hc-head {
+    display: none;
+  }
+
+  .ethect-hc-way:not(:first-of-type) {
+    margin-top: 10px;
+  }
+
+  .ethect-hc-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* A call: filled when it is sent, dashed when what is kept answers it. */
+  .ethect-hc-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    border: 1px solid var(--ethect-dg-node);
+    border-radius: var(--ethect-radius-sm);
+    padding: 2px 6px;
+    font-family: var(--ethect-font-mono);
+    font-size: 11px;
+    line-height: 15px;
+    white-space: nowrap;
+  }
+
+  .ethect-hc-chip.is-sent {
+    background-color: color-mix(in oklch, var(--ethect-dg-node) 18%, var(--ethect-surface));
+    color: var(--ethect-heading);
+  }
+
+  .ethect-hc-chip.is-kept {
+    border-style: dashed;
+    border-color: var(--ethect-dg-stroke);
+    background-color: transparent;
+    color: var(--ethect-text-2);
+  }
+
+  .ethect-hc-key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  @container ethect-dg (min-width: 620px) {
+    .ethect-hc {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 1.6fr) minmax(0, 0.9fr);
+      align-items: center;
+    }
+
+    .ethect-hc-corner,
+    .ethect-hc-head {
+      display: block;
+    }
+
+    .ethect-hc-way:not(:first-of-type) {
+      margin-top: 0;
+    }
+
+    .ethect-hc-key {
+      grid-column: 1 / -1;
+    }
+  }
+</style>

@@ -1,0 +1,251 @@
+---
+title: Render on a server
+description: A server renders a page and sends what its reads keep beside it. The browser takes it before its first read, and the same program asks the node only for what was not kept. What is sent, when an answer ends, what is left out, and why a store is not enough.
+---
+
+import { Files, HydratedCard } from '~/components/docs';
+
+A server that renders a page reads the symbol and the decimals of a token. The browser should
+not ask them again. The server sends what its memories keep as one value, and the browser takes
+it before its first read. Both run the same program, and no function is named twice.
+
+<Files>
+```ts title="contracts.ts" {6-8}
+import { Address, Contract, Erc20 } from "@ethect/core";
+
+export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+
+// A standard under the program's rules: `allowance` kept a minute.
+// `symbol` and `decimals` are kept for good by the standard itself.
+export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+```
+```ts title="card.ts" {8-11}
+import { Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { Token } from "./contracts";
+
+// One program for the page: the server runs it, then the browser.
+export const card = (token: Address.Address, spender: Address.Address, me: Address.Address) =>
+  Effect.gen(function* () {
+    const [ticker, units, spendable, balance] = yield* Call.all([
+      Token(token).symbol(), // kept for good
+      Token(token).decimals(), // kept for good
+      Token(token).allowance(me, spender), // kept a minute
+      Token(token).balanceOf(me), // not kept
+    ]);
+    return `<p>${balance} ${ticker} at ${units} decimals, ${spendable} to spend</p>`;
+  });
+```
+```ts title="server.ts" {10}
+import { Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { card } from "./card";
+import { MORPHO, USDC } from "./contracts";
+
+// The page, and what the server's memories keep, as JSON.
+export const render = (me: Address.Address) =>
+  Effect.gen(function* () {
+    const html = yield* card(USDC, MORPHO, me);
+    return JSON.stringify({ html, cache: yield* Call.dehydrate });
+  });
+```
+```ts title="client.ts" {9}
+import { Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { card } from "./card";
+import { MORPHO, USDC } from "./contracts";
+
+// The page's script: what the server sent, taken before the first read.
+export const start = (sent: string, me: Address.Address) =>
+  Effect.gen(function* () {
+    yield* Call.hydrate((JSON.parse(sent) as { readonly cache: Call.Dehydrated }).cache);
+    return yield* card(USDC, MORPHO, me); // symbol, decimals, allowance: from what was sent
+  });
+```
+</Files>
+
+- **The server adds one line**, [`Call.dehydrate`](/reference/call/dehydrate/): everything its
+  memories keep by a rule. When the page reads more, the line stays the same.
+- **The browser adds one line**, [`Call.hydrate`](/reference/call/dehydrate/#hydrate), before its
+  first read. Then the card finds `symbol`, `decimals` and `allowance`, and asks `balanceOf`
+  alone: it has no rule, so the server did not keep it.
+- **Neither asks a node** to send or to take. Both run with the program's layers, the server
+  under its own [`Call.caching`](/reference/call/caching/) or none.
+
+## What the browser asks
+
+<HydratedCard />
+
+On the reader that batches, a wave is one request whatever its size. So at `latest` hydrating
+saves calls and no request: the balance still needs one. A render at one block hash saves the
+request too. Counted by the tests of the library on its fake node.
+
+## What is sent
+
+One plain object, with one entry for each answer kept. `JSON.stringify` takes it, and a loader
+returns it as it is.
+
+- **The key is a store's**: the chain id, then the [key of the read](/reference/call/cache/#keyof).
+  It means the same on any machine.
+- **`answer` is the bytes the contract answered, as hex.** A bigint never travels: the browser
+  decodes the bytes with its own definitions, at its first read, and has the bigint again. A
+  struct, an array, several outputs are one hex string each.
+- **`until` is when the answer ends**, below.
+
+The symbol, the name and the decimals of 20 tokens are 60 entries: 13.4 kB of JSON, 1.1 kB
+gzipped. The fields are in [What is sent](/reference/call/dehydrate/#what-is-sent).
+
+## When an answer ends
+
+`until` is the end of the answer, in milliseconds on the server's clock. An answer kept for good
+has none.
+
+| On the server | In what is sent | In the browser |
+| --- | --- | --- |
+| `decimals`, kept for `"Infinity"` | an entry with no `until` | never asked |
+| `allowance` under a minute's rule, read 20 s before the page opens | an entry whose `until` is 40 s away | served for 40 s: at 39 s from the entry, at 41 s asked |
+| the same, on a page opened two minutes later | an entry whose `until` has passed | dropped at its first read, and asked |
+| `balanceOf` at `latest`, with no rule | no entry | asked |
+| any read at a block hash, given by `Call.recorded` | an entry with no `until` | never asked at that hash |
+
+An answer served from an entry keeps the time it had left. After it, the browser's own rule
+applies: the allowance asked at 41 s is kept a minute from then.
+
+Each entry carries its own end. A browser's clock can be minutes off, and that matters only for
+an entry with an end.
+
+## Everything, or one render
+
+`Call.dehydrate` gives everything the process's memories keep by a rule, whoever read it. Start
+with it. Under the standard's rules, that is the metadata of the tokens the server read: public,
+and the same for every visitor.
+
+[`Call.recorded`](/reference/call/dehydrate/#recorded) gives what one render read. Use it when
+answers are about a visitor: the allowance above has the visitor's address in its key, and
+`Call.dehydrate` would send every visitor's. Use it too for a server that has read thousands of
+tokens.
+
+```ts {8}
+import { Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { card } from "./card";
+import { MORPHO, USDC } from "./contracts";
+
+export const render = (me: Address.Address) =>
+  Effect.gen(function* () {
+    const [cache, html] = yield* card(USDC, MORPHO, me).pipe(Call.recorded);
+    return JSON.stringify({ html, cache }); // nothing another page read
+  });
+```
+
+### At one block hash
+
+An answer at a block hash never changes, so every read there is kept, the balance too.
+`Call.recorded` gives them all. The browser reads the same page at that hash, and asks nothing.
+`Call.dehydrate` leaves answers at a hash out, as a store does.
+
+```ts {8-11,22-23}
+import { Effect } from "effect";
+import { Call, type Address, type Hash } from "@ethect/core";
+import { card } from "./card";
+import { MORPHO, USDC } from "./contracts";
+
+export const pinned = (me: Address.Address, blockHash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const [cache, html] = yield* card(USDC, MORPHO, me).pipe(
+      Call.block({ blockHash }),
+      Call.recorded,
+    );
+    return { html, cache, blockHash };
+  });
+
+// In the browser: the same program at the same block asks nothing.
+// Then it follows the head, as any page does.
+export const resume = (
+  page: { readonly cache: Call.Dehydrated; readonly blockHash: Hash.Hash },
+  me: Address.Address,
+) =>
+  Effect.gen(function* () {
+    yield* Call.hydrate(page.cache);
+    return yield* card(USDC, MORPHO, me).pipe(Call.block({ blockHash: page.blockHash }));
+  });
+```
+
+### At build time
+
+A build step reads a token list once and writes what it keeps to a file. The app ships the file
+and hydrates it, on the server and in the browser. An imported `.json` file types as what
+`Call.hydrate` takes.
+
+```ts {12,17}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+declare const listed: ReadonlyArray<Address.Address>;
+
+export const build = Effect.gen(function* () {
+  yield* Effect.forEach(
+    listed,
+    (token) => Call.all([Erc20(token).symbol(), Erc20(token).name(), Erc20(token).decimals()]),
+    { concurrency: "unbounded", discard: true },
+  );
+  return JSON.stringify(yield* Call.dehydrate);
+});
+
+declare const shipped: Call.Dehydrated; // import shipped from "./tokens.json" with { type: "json" }
+
+export const known = Call.hydrate(shipped);
+```
+
+Several chains go in one value: the chain id is in each key, and two values merge with a spread.
+
+## What is left out
+
+Neither sends:
+
+- a function with no rule, or a rule that keeps nothing;
+- a read on its way, and a kept revert;
+- a memory not shared by chain. Under `Call.caching({ shared: false })` nothing is sent, and
+  nothing hydrated is read. The same for a transport or a wallet given for no chain;
+- the memory of [`Fn.firstOf`](/reference/fn/first-of/);
+- an entry hydrated that no read took yet;
+- a value its function does not encode back, as a number held by
+  `Abi.oneOf(Abi.string, Abi.uint256)`.
+
+`Call.dehydrate` also leaves out an answer at a block hash. Why each is left out:
+[What is left out](/reference/call/dehydrate/#what-is-left-out).
+
+## In the browser
+
+- **An entry is taken once.** The first read of its key takes it out of what was hydrated,
+  after the memory and before the store and the node. From then on it is an answer like another.
+- **A fresh read drops it.** [`Call.fresh`](/reference/call/options/#fresh) asks the node and keeps
+  the new answer.
+- **`Call.uncached` passes it by**, and leaves it for the next read.
+- **It cannot fail.** An entry that has ended, that is not of its shape, or whose bytes do not
+  decode is dropped, and the node is asked.
+- **Run `Call.hydrate` again** when the server sends more, at a navigation. The later entry of a
+  key wins.
+
+### A hydrated answer is believed
+
+It counts as the node's answer. Nothing is checked when it is given: an entry of the wrong shape,
+or that does not decode, is dropped at its read. Nothing says the contract gave it. So hydrate
+what your own server made, sent the way the page itself travels. Never hydrate what a visitor can
+write.
+
+## Beside a store
+
+A [store](/reference/call/caching/#the-store) saves the server's requests: an answer the node gave
+is written there, and the next process reads it back. It does not save the browser's.
+
+- **The browser still asks.** A store is behind the server's memory, not in the page.
+- **A warm server writes nothing.** A server whose memory holds the answer asks no node, so its
+  store sees nothing of that render. `Call.dehydrate` sends what the memory holds.
+- **A hydrated answer is not written to a store**, and the store is not asked for it.
+- **Across visits, a store in the browser.** A `Call.Store` over `localStorage` keeps answers
+  between two visits.
+
+[`Call.rule(fn, { store: false })`](/reference/call/caching/#rule) is about the store alone: the
+answers of that function are sent like any other.
