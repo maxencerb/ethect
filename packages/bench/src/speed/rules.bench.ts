@@ -1,13 +1,14 @@
 /**
  * What the cache of the read costs, and what it saves: one read of a function that says
- * nothing, the same at a block, 100 reads in one `eth_call`, a read of an answer kept for good,
- * and the page's case of 20 holders, each row a `Call.all`, first run and later run. Over the
- * in-memory node of `rpc/node.ts`, which answers `decimals` and `symbol` as a token does.
+ * nothing, the same at a block, one read of a function with a rule that is not kept yet, 100
+ * reads in one `eth_call` (of a function, and raw), a read of an answer kept for good, and the
+ * page's case of 20 holders, each row a `Call.all`, first run and later run. Over the in-memory
+ * node of `rpc/node.ts`, which answers `decimals` and `symbol` as a token does.
  *
  *   cd packages/bench && vpx src/speed/rules.bench.ts [group…]
  */
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { Address, Call, Erc20, Transport } from "@ethect/core";
+import { Address, Call, Erc20, Fn, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import {
   decodeFunctionData,
@@ -31,7 +32,11 @@ const SYMBOL = encodeAbiParameters([{ type: "string" }], ["USDC"]);
 
 /** What one call is answered with: a token's `decimals` and `symbol`, and one word for the rest. */
 const one = (data: string): Hex =>
-  data.startsWith("0x313ce567") ? DECIMALS : data.startsWith("0x95d89b41") ? SYMBOL : Node.WORD;
+  data.startsWith("0x313ce567")
+    ? DECIMALS
+    : data.startsWith("0x95d89b41")
+      ? SYMBOL
+      : (Node.WORD as Hex);
 
 const aggregates = new Map<string, string>();
 const aggregate = (data: string): string => {
@@ -77,10 +82,27 @@ const OWNERS = Array.from({ length: 100 }, (_, index) =>
 const OWNER = OWNERS[0]!;
 const TWENTY = OWNERS.slice(0, 20);
 const usdc = Erc20(USDC);
+const RAW = OWNERS.map((owner) => ({
+  to: USDC,
+  data: Effect.runSync(Fn.encode(Erc20.balanceOf(owner))),
+}));
+
+// `balanceOf` kept a minute, where a version has rules; as it is, where it has none
+const rules = (Fn as { readonly rules?: (fn: unknown, rules: object) => unknown }).rules;
+const kept = (
+  rules === undefined
+    ? Erc20.balanceOf
+    : rules(Erc20.balanceOf, { cache: { timeToLive: "1 minute" } })
+) as typeof Erc20.balanceOf;
+/** An owner not read before: each read of `kept` misses, and leaves an answer in memory. */
+let fresh = 0n;
+const unread = () =>
+  Address.makeUnsafe(`0x${(++fresh + (1n << 100n)).toString(16).padStart(40, "0")}`);
 
 // The cache of this version, when it has one: a memory made for one run (`Call.caching` makes
 // its registry when called), and the process's own for the runtime.
-const caching = (Call as { readonly caching?: (options: object) => Layer.Layer<never> }).caching;
+const caching = (Call as unknown as { readonly caching?: (options: object) => Layer.Layer<never> })
+  .caching;
 const node = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
 const runtime = ManagedRuntime.make(node);
 await runtime.runPromise(Effect.void);
@@ -107,6 +129,14 @@ await run(
 );
 
 await run(
+  "read: one balanceOf with a rule, not kept yet",
+  () => ({
+    "kept(owner).at(USDC), each owner new": () => runtime.runPromise(kept(unread()).at(USDC)),
+  }),
+  { time: 1500 },
+);
+
+await run(
   "read: 100 balanceOf in one eth_call",
   () => ({
     "Call.all": () => runtime.runPromise(Call.all(OWNERS.map((owner) => usdc.balanceOf(owner)))),
@@ -121,7 +151,16 @@ await run(
   { same: (list) => (list as ReadonlyArray<bigint>).join(","), time: 1500 },
 );
 
+await run(
+  "read: 100 raw calls in one eth_call",
+  () => ({
+    "Call.all of Call.raw": () => runtime.runPromise(Call.all(RAW.map((call) => Call.raw(call)))),
+  }),
+  { time: 1500 },
+);
+
 await runtime.runPromise(usdc.decimals());
+take();
 await run(
   "read: decimals, a second time",
   () => ({
@@ -129,6 +168,8 @@ await run(
   }),
   { time: 1500 },
 );
+// kept for good: no request left, where a version has a cache
+if (caching !== undefined && take() !== 0) throw new Error("decimals, a second time, was asked");
 
 await runtime.runPromise(holders);
 take();
