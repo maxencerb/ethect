@@ -117,7 +117,9 @@ its data, which [`at`](/reference/fn/at/) puts at an address: a read.
   function that reads
 
 The functions, in the order they win. They take the same arguments, which the types check both
-ways: each takes the arguments of the first, and no other.
+ways: each takes the arguments of the first, and no other. Types of the same TypeScript type pass
+that check: a `uint256` beside a `uint128`, both `bigint`. A value out of the narrower one's range
+fails the read at run time.
 
 ```ts {6,8}
 import { Abi, Erc20, Fn } from "@ethect/core";
@@ -158,7 +160,8 @@ on its way waits for its answer, and the one that answered at an address is reme
   answered.
 - **When none answers, the read fails with the failure of the last**, as
   `Effect.firstSuccessOf` does: a `Revert.Unknown` when it reverted, an `AbiError` when its
-  answer did not decode.
+  answer did not decode. Bytes the last answered are never read with another function's type,
+  and nothing is kept.
 - **An argument a function cannot encode fails the read** with its `AbiError`.
 
 ### Its functions
@@ -183,8 +186,8 @@ one that answers is remembered in its place.
 
 | Where | Remembers |
 | --- | --- |
-| by default | as many addresses as its memory keeps answers, `capacity`, 1,000 by default. Past it, the address used the longest ago is forgotten first |
-| `capacity: 0` | nothing: every function is asked at each read |
+| by default | as many addresses as the capacity its rule gives, 1,000 by default. Past it, the address used the longest ago is forgotten first |
+| a capacity of 0, `cache: { capacity: 0 }` or `Call.caching({ capacity: 0 })` | nothing: every function is asked at each read |
 | through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) | nothing: its user can change chain under the program, and an address can be another contract there |
 | past the cache: under `Call.caching(false)`, [`Call.rule(fn, false)`](/reference/call/caching/#rule), [`Call.uncached`](/reference/call/options/#uncached), a read with `gas`, `stateOverride` or `blockOverride` | nothing, and it has no memory: every function is asked at each read, and a read on its way is not shared |
 

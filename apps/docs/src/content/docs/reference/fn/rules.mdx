@@ -144,6 +144,10 @@ The same function: called with its arguments, it gives its data, which
 mutability is the one given, `M`, for a function that reads, and `"view"` for a nonpayable
 function said to have no side effects.
 
+`Fn.rules` has one signature. Its rules and its mutability are looked up by the function's, with
+[`Fn.RulesBy`](#types) and [`Fn.ReadAs`](#types). So passed bare to a function of your own, it
+keeps its types.
+
 ## Parameters
 
 ### fn
@@ -195,8 +199,8 @@ says nothing of the cache.
 | `Fn.Rules<A, E>` | what a definition says of its reads: `cache?: Fn.Cache<A, E>`, `gas?: bigint` |
 | `Fn.NoSideEffects<A, E>` | what a nonpayable function that leaves nothing behind says: `sideEffects: false`, and the keys of `Fn.Rules` |
 | `Fn.RulesOf<F>` | the rules a function `F` takes, of what it returns and fails with: `Fn.Rules` for a function that reads, `Fn.NoSideEffects` for a nonpayable one, `never` for a payable one |
-| `Fn.RulesBy<A, E>` | the rules `Fn.rules` takes, by mutability: `view` and `pure` take `Fn.Rules<A, E>`, `nonpayable` takes `Fn.NoSideEffects<A, E>` |
-| `Fn.ReadAs<M>` | the mutability of the function `Fn.rules` gives, by the one it was given: `Fn.ReadAs<M>[M]` is `M` for a function that reads, `"view"` for a nonpayable one |
+| `Fn.RulesBy<A, E>` | the rules a function takes, by its mutability: `view` and `pure` take `Fn.Rules<A, E>`, `nonpayable` takes `Fn.NoSideEffects<A, E>` |
+| `Fn.ReadAs<M>` | the mutability of a function with rules: a nonpayable one said to have no side effects is a view. `Fn.ReadAs<M>[M]` is `M` for a function that reads, `"view"` for a nonpayable one |
 | `Fn.Reading` | the mutabilities of a function that reads, the ones a read rule goes on: `"view" \| "pure"` |
 | `Fn.Cache<A, E>` | how its answers are kept: `timeToLive` and `capacity` |
 | `Fn.Failure<E, F>` | what a read of it can fail with, a failure of the node aside: the errors it declares `E`, what its types of your own fail with `F`, a `Revert.Revert`, an `AbiError` |
