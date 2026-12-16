@@ -128,7 +128,10 @@ const approveOnce = (owner: Address.Address, amount: bigint) =>
   });
 ```
 
-A function taken off the bound contract is bound too: `const { balanceOf } = Erc20(USDC)`.
+A function taken off the bound contract is bound too: `const { balanceOf } = Erc20(USDC)`. It
+can be handed over as it is, `Effect.forEach(holders, usdc.balanceOf)`: it keeps the arguments
+its definition declares, and drops the index `forEach` passes. See
+[its functions, taken off and handed over](/reference/contract/#its-functions-taken-off-and-handed-over).
 
 ## Functions
 

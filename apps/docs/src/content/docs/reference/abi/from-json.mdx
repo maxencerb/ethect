@@ -105,7 +105,9 @@ const totalSupply = (token: Address.Address) =>
 [`Fn.is`](/reference/fn/is/) says that a key holds a function, and
 [`Ev.is`](/reference/ev/is/) and [`Err.is`](/reference/err/is/) an event or an error. The types
 cannot say which functions only read: ask the function its `mutability`, and say so with
-`as Call.Read`, the type of a [read](/reference/call/read/).
+`as Call.Read`, the type of a [read](/reference/call/read/). At an address it is the same:
+`Token(token)` has a function under any name, which may be `undefined`, and its call is typed
+`Call.Read | Call.Write`, so it is not run before you say which.
 
 ### Overloads
 

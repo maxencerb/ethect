@@ -7,7 +7,8 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read several calls together and keep the shape of the input: a tuple gives a tuple, a
 record a record, an array an array. Compatible reads that fit in a Multicall3 batch share
-one `eth_call` and one block.
+one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#call-all-on-it), each
+call is a request of its own.
 
 ## Usage
 
@@ -121,7 +122,7 @@ import { Call, Erc721, type Address } from "@ethect/core";
 
 const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
   Call.all(
-    ids.map((id) => Erc721(nft).ownerOf(id)),
+    ids.map(Erc721(nft).ownerOf),
     { mode: "result" },
   ).pipe(
     // a token that does not exist has no owner: its call reverted, the others did not
@@ -249,8 +250,9 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **It does not wait.** Reads run separately wait a microtask for the others issued with
   them, or for the window `Call.batching` sets. `Call.all` is complete when it is called, so
   its request leaves at once.
-- **One block.** Every call is answered from the same block, also when the calls take several
-  requests: see [the limits](/reference/call/batching/#the-limits).
+- **One block, on the reader that batches.** Every call is answered from the same block, also
+  when the calls take several requests: see [the limits](/reference/call/batching/#the-limits).
+  `Transport.layer` and `Call.batching` give that reader.
 - **The same call twice is asked once.** Both places get the answer.
 - **The first failure fails the whole**, in the order of the calls. A revert is decoded with
   the errors of the call that reverted.
@@ -259,9 +261,12 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **A failure of the node is not an outcome of a call.** It fails the whole in both modes.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
 - **A reader that does not batch gets the calls concurrently.** With
-  [`Call.direct`](/reference/call/reader/#direct), or a
-  [reader](/reference/call/reader/) of your own that has no `callMany`, there is one request
-  per call, and no common block unless you give one.
+  [`Call.direct`](/reference/call/reader/#call-all-on-it), each call is a request of its own,
+  each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
+  blocks. A [reader](/reference/call/reader/#reader) of your own gets the calls as its
+  `callMany` takes them, else one `call` each.
+- **A block named gives one block with any reader.** `Call.block(n)`, or the key `block`, with
+  a number or a hash.
 
 ## Errors
 

@@ -158,9 +158,13 @@ Each option is a function that takes an effect and gives it back, with its sends
 
 ## Behavior
 
-- **Only sends follow them.** Reads have [their own options](/reference/call/options/).
+- **Sends follow them, and a simulation takes `Tx.from`.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it)
+  runs from the sender `Tx.from` says. Reads have [their own options](/reference/call/options/),
+  and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
+- **A key given as `undefined` is not set.** `Tx.send(call, { confirmations: undefined })` waits
+  for the depth piped around it.
 - **They hold for the steps too.** `Tx.plan`, `Tx.submit` and `Tx.wait` read the options around
   them, each the keys of its step.
 

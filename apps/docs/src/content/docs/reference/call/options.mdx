@@ -160,13 +160,24 @@ that way. What the effect succeeds with, fails with and requires does not change
 
 ## Behavior
 
-- **Only reads follow them.** The JSON-RPC methods you call yourself take their own block, and
-  a send has [its own options](/reference/tx/options/).
+- **Reads follow them, and a simulation takes two.** The JSON-RPC methods you call yourself
+  take their own block, and a send has [its own options](/reference/tx/options/). See
+  [what they reach](#what-they-reach).
 - **The nearest one counts.** An option piped closer to the read wins over one further out,
   and a key of `Call.all` wins over both.
+- **A key given as `undefined` is not set.** `Call.all(calls, { block: undefined })` reads at
+  the block piped around it.
 - **Options add up.** `Call.from` and `Call.block` piped together hold together.
 - **A read with `from`, `gas` or an override is sent alone.** A batch is one call from one
   sender, over one state.
+
+### What they reach
+
+| Piped | Reaches |
+| --- | --- |
+| `Call.block`, `Call.stateOverride` | every read inside: a contract's, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [state reads](/reference/call/state/). And [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it), whose argument wins |
+| `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | every read inside. Not a simulation |
+| any of them | not the reads the library makes for itself: those of [ENS](/reference/ens/) are at `latest`, whatever is piped around them. Not a send, not a JSON-RPC method called yourself |
 
 ## Under the hood
 

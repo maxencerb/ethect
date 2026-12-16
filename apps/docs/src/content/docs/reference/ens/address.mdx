@@ -118,6 +118,8 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 
 - **One read.** The Universal Resolver finds the resolver of the name, asks it, and gives its
   answer: one `eth_call`.
+- **At `latest`, whatever is piped.** The [read options](/reference/call/options/#what-they-reach)
+  piped around a lookup do not reach it.
 - **None when there is nothing to find.** No resolver, no address record, an empty one, the
   zero address: `Option.none`. See
   [no answer is not a failure](/reference/ens/#no-answer-is-not-a-failure).

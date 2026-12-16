@@ -143,6 +143,31 @@ const wrapped = (weth: Address.Address, user: Address.Address) =>
   });
 ```
 
+### Options piped around it
+
+What is piped around a simulation holds, and its argument wins. [`Tx.from`](/reference/tx/options/#from)
+gives the sender, [`Call.block`](/reference/call/options/#block) the block and
+[`Call.stateOverride`](/reference/call/options/#stateoverride) the state.
+
+```ts {7-8}
+import { Call, Tx, type Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const preview = (vault: Address.Address, user: Address.Address) =>
+  Tx.simulate(Vault(vault).deposit(100n, user)).pipe(
+    // the sender, and the block whose state the call starts from
+    Tx.from(user),
+    Call.block("finalized"),
+  );
+```
+
+| Piped | Reaches a simulation |
+| --- | --- |
+| `Tx.from` | yes: its sender. `options.from` wins |
+| `Call.block`, `Call.stateOverride` | yes: `options.block` and `options.stateOverride` win |
+| `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | no: they speak of reads |
+| `method` | never piped: a key only |
+
 ## Returns
 
 `Effect<Tx.Simulation<Calls>, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>`
@@ -179,7 +204,8 @@ function, piped as [`Tx.value`](/reference/tx/options/), beside raw bytes, or al
 ### options.from (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
-- **Default:** the zero address
+- **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
+  the zero address
 
 The sender of every call: what each contract sees as `msg.sender` and as `tx.origin`. Value is
 paid from its balance.
@@ -194,6 +220,8 @@ The block whose state the calls start from.
 ### options.stateOverride (optional)
 
 - **Type:** [`StateOverride.StateOverride`](/rpc/types/state-override/)
+- **Default:** the overrides of [`Call.stateOverride`](/reference/call/options/#stateoverride)
+  piped around it, else none
 
 State to pretend is on chain, per account: `balance`, `nonce`, `code`, and `state` or
 `stateDiff`. With `"override"`, the `code` given for the sender is replaced, and everything

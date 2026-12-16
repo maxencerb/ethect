@@ -179,9 +179,10 @@ named by the name's resolver.
   one `eth_call`. Build the layer on `Layer.merge(Transport.bare(mainnet), reader)` to choose
   another: [`Call.batching(…)`](/reference/call/batching/) tunes the merging for the names, and
   `Call.direct` turns it off.
-- **A lookup is read at the latest block of its own chain.** A block set with
-  [`Call.block`](/reference/call/options/#block) is a block of your app's chain: it does not
-  apply.
+- **A lookup is read at the latest block of its own chain, and is told nothing piped.**
+  [`Call.block`](/reference/call/options/#block), `Call.from` and the other
+  [read options](/reference/call/options/#what-they-reach) piped around a lookup speak of your
+  app's reads: none of them reaches the reads of ENS.
 
 - **The default resolver was created at block 23,085,558.** On another chain there is no
   contract at its address: a lookup then fails with an `EnsError` that says so.

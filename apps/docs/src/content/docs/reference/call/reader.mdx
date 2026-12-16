@@ -65,6 +65,24 @@ export const Direct = Layer.merge(Transport.bare(mainnet), Call.direct);
 - **RPC:** `eth_call`, one per read. The state of the chain alone: `eth_blockNumber`,
   `eth_getBalance`, `eth_getBlockByNumber`
 
+### Call.all on it
+
+[`Call.all`](/reference/call/all/) on `Call.direct` is one request per call, sent concurrently,
+each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
+blocks. A block named, with [`Call.block(n)`](/reference/call/options/#block), gives them one
+block. On the reader that batches, the group is one `eth_call`, so one block.
+
+```ts {7}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const both = (a: Address.Address, b: Address.Address, user: Address.Address) =>
+  Effect.gen(function* () {
+    const number = yield* Call.blockNumber;
+    return yield* Call.all([Erc20(a).balanceOf(user), Erc20(b).balanceOf(user)]).pipe(Call.block(number));
+  });
+```
+
 ## reader
 
 `Call.reader(how)` is the layer of a reader of your own, from how its requests reach the node:
@@ -91,22 +109,37 @@ const balance = (token: Address.Address, user: Address.Address) =>
   Erc20(token).balanceOf(user).pipe(Effect.provide(Fake)); // 42n
 ```
 
-A reader that counts what reaches the node wraps `call`:
+A reader that wraps another takes the inner reader from its context, passes each request on to
+it, and is given the inner reader's layer. This one counts the requests that reach the node:
 
-```ts {7-10}
+```ts {8,10,13,18}
 import { Effect, Layer } from "effect";
-import { Call, Transport, type Hex } from "@ethect/core";
+import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-declare const send: (request: Call.Request) => Effect.Effect<Hex.Hex, never, Transport.Transport>;
+let count = 0;
+const Counted = Layer.unwrap(
+  Effect.gen(function* () {
+    const inner = yield* Call.Reader;
+    return Call.reader({
+      call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
+      // passed on when the inner reader has it: Call.all then leaves at once
+      ...(inner.callMany && {
+        callMany: (requests: ReadonlyArray<Call.Request>) =>
+          Effect.andThen(Effect.sync(() => (count += requests.length)), inner.callMany!(requests)),
+      }),
+    });
+  }),
+).pipe(Layer.provide(Call.direct));
 
-let reads = 0;
-const counting = Call.reader({
-  call: (request) => Effect.suspend(() => (reads++, send(request))),
-});
-
-export const Counted = Layer.merge(Transport.bare(mainnet), counting);
+export const App = Layer.merge(Transport.bare(mainnet), Counted);
 ```
+
+- **The inner reader is a layer like any other.** `Layer.provide(Call.batching())` wraps the
+  reader that batches: a `Call.all` of two calls is then one `callMany`, two requests counted,
+  and one `eth_call` to Multicall3.
+- **The wrapper keeps no transport.** `inner.call` uses the `Transport` of whoever reads, as
+  every reader does.
 
 - **Service:** gives `Call.Reader`
 - **RPC:** what `call` and `callMany` send
@@ -136,8 +169,10 @@ interface How {
 | `call(request)` | the bytes the call returned. A revert is a failure: a [`Revert.Unknown`](/reference/revert/) with the revert data, which the read then decodes |
 | `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. [`Call.all`](/reference/call/all/) uses it to leave without waiting. Without it, `Call.all` asks `call` for each, concurrently |
 
-A `Call.Reader` is a `Call.How` with `read`, the read of a call that every reader shares. The
-layers put it there: a reader is made with one of them, never written as an object.
+A `Call.Reader` is a `Call.How` with `read`, the read of a call that every reader shares: it
+encodes the call, gives it the options said around it, and decodes the answer. The layers put it
+there: a reader is made with one of them, never written as an object. An object written by hand
+has no `read`, and is not a `Call.Reader`.
 
 ## Request
 
