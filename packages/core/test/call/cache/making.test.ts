@@ -1,46 +1,54 @@
 /**
  * A version of Effect whose `Cache.makeWith` does not end at once: the memory cannot be made.
- * Mocked here, `Cache.makeWith` yielding once before it gives its cache.
+ * Mocked here, `Cache.makeWith` yielding once before it gives its cache. The suite shares its
+ * modules between files, so the library and Effect are loaded again, inside the test, after the
+ * mock: everything the test runs is of that second load.
  */
-import { assert, it } from "@effect/vitest";
-import { Cause, Effect, Exit } from "effect";
-import { vi } from "vite-plus/test";
-import { Abi, Call, Fn } from "../../../src/index.ts";
-import * as FakeNode from "../fakeNode.ts";
-import { TOKEN } from "../reads.ts";
+import type { Exit } from "effect";
+import { afterAll, assert, it, vi } from "vite-plus/test";
 
-vi.mock("effect", async (importOriginal) => {
-  const original = await importOriginal<typeof import("effect")>();
-  return {
-    ...original,
-    Cache: {
-      ...original.Cache,
-      makeWith: (...args: Parameters<typeof original.Cache.makeWith>) =>
-        original.Effect.andThen(original.Effect.yieldNow, original.Cache.makeWith(...args)),
-    },
-  };
+afterAll(() => {
+  vi.doUnmock("effect");
+  vi.resetModules();
 });
 
-const echo = Fn.view<[value: bigint]>()("echo", {
-  inputs: [Abi.uint256],
-  output: Abi.uint256,
-  cache: { timeToLive: "Infinity" },
+it("a memory that cannot be made at once: the read, Call.all and Call.cacheOf die, none throws", async () => {
+  vi.resetModules();
+  vi.doMock("effect", async (importOriginal) => {
+    const original = await importOriginal<typeof import("effect")>();
+    return {
+      ...original,
+      Cache: {
+        ...original.Cache,
+        makeWith: (...args: Parameters<typeof original.Cache.makeWith>) =>
+          original.Effect.andThen(original.Effect.yieldNow, original.Cache.makeWith(...args)),
+      },
+    };
+  });
+  const { Cause, Effect, Exit } = await import("effect");
+  const { Abi, Call, Fn } = await import("../../../src/index.ts");
+  const FakeNode = await import("../fakeNode.ts");
+  const { TOKEN } = await import("../reads.ts");
+
+  const echo = Fn.view<[value: bigint]>()("echo", {
+    inputs: [Abi.uint256],
+    output: Abi.uint256,
+    cache: { timeToLive: "Infinity" },
+  });
+  /** Whether an exit is a defect that says the memory could not be made. */
+  const unmade = (exit: Exit.Exit<unknown, unknown>) =>
+    Exit.isFailure(exit) &&
+    Cause.hasDies(exit.cause) &&
+    String(Cause.squash(exit.cause)).includes("Cache.makeWith did not end at once");
+
+  const node = FakeNode.make();
+  const exits = await Effect.runPromise(
+    Effect.all([
+      Effect.exit(echo(1n).at(TOKEN)),
+      Effect.exit(Call.all([echo(2n).at(TOKEN)])),
+      Effect.exit(Call.cacheOf(echo)),
+    ]).pipe(node.provide),
+  );
+  assert.deepStrictEqual(exits.map(unmade), [true, true, true]);
+  assert.strictEqual(node.count("eth_call"), 0);
 });
-
-/** Whether an exit is a defect that says the memory could not be made. */
-const unmade = (exit: Exit.Exit<unknown, unknown>) =>
-  Exit.isFailure(exit) &&
-  Cause.hasDies(exit.cause) &&
-  String(Cause.squash(exit.cause)).includes("Cache.makeWith did not end at once");
-
-it.effect(
-  "a memory that cannot be made at once: the read, Call.all and Call.cacheOf die, none throws",
-  () =>
-    Effect.gen(function* () {
-      const node = FakeNode.make();
-      assert.isTrue(unmade(yield* Effect.exit(echo(1n).at(TOKEN)).pipe(node.provide)));
-      assert.isTrue(unmade(yield* Effect.exit(Call.all([echo(2n).at(TOKEN)])).pipe(node.provide)));
-      assert.isTrue(unmade(yield* Effect.exit(Call.cacheOf(echo)).pipe(node.provide)));
-      assert.strictEqual(node.count("eth_call"), 0);
-    }),
-);
