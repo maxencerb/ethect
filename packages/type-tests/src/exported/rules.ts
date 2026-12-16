@@ -312,8 +312,7 @@ const Lean = Transport.bare(mainnet.pipe(Transport.http(URL))).pipe(
 export const Direct = Layer.mergeAll(Lean, Call.direct, Call.caching({ capacity: 200 }));
 
 // The batching reader counts gas: see `gas` on a definition.
-// pull request 3 brings `maxGas`:
-// export const Capped = Layer.merge(Lean, Call.batching({ maxGas: 30_000_000n }));
+export const Capped = Layer.merge(Lean, Call.batching({ maxGas: 30_000_000n }));
 
 // === config: tests.ts ==========================================================================
 // Tests that redeploy at one address: nothing kept.

@@ -402,7 +402,7 @@ describe("bundle", { timeout: 60_000 }, () => {
   });
 
   it("a program ships Fn.optional and Fn.firstOf when it names them, and only then", async () => {
-    // what each is made of: the read path calls what a definition holds (decision 32)
+    // what each is made of: the read path calls what a definition holds, and ships neither
     const optional = /\bisEmpty = /;
     const firstOf = /\bremembered = /;
     const program = (made: string) =>

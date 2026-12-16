@@ -245,7 +245,7 @@ describe("Fn.firstOf", () => {
     }),
   );
 
-  it.effect("stands alone: its answers stay out of the store (decision 34)", () =>
+  it.effect("stands alone: its answers stay out of the store, its key its first function's", () =>
     Effect.gen(function* () {
       const { node } = wrappers({ onChain: true });
       const entries = new Map<string, string>();
@@ -313,7 +313,7 @@ describe("Fn.firstOf", () => {
     }),
   );
 
-  it.effect("shares a read on its way, with no rule: it always has a memory (decision 31)", () =>
+  it.effect("shares a read on its way, with no rule: it always has a memory", () =>
     Effect.gen(function* () {
       const node = FakeNode.make({
         before: () => Effect.yieldNow,
