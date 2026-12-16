@@ -1,11 +1,12 @@
 ---
 title: Fn.rules
-description: Gives the same function with other rules. Its answers are kept as the new rules say, apart from those of the function it was. Fn.Rules, Fn.RulesOf, Fn.Cache and Fn.Failure are the types of a rule.
+description: Gives the same function with other rules. Its answers are kept as the new rules say, apart from those of the function it was. A nonpayable function said to have no side effects reads. Fn.Rules, Fn.NoSideEffects, Fn.RulesOf, Fn.RulesBy, Fn.ReadAs, Fn.Cache and Fn.Failure are the types of a rule.
 ---
 
 Gives the same function with other rules: the same name, selector, arguments and answer. Its
 answers are kept as the new rules say, in a memory of its own, apart from those of the function
-it was.
+it was. A nonpayable function said to have no side effects, `sideEffects: false`, reads from then
+on.
 
 ## Usage
 
@@ -31,6 +32,67 @@ const twice = (token: Address.Address, owner: Address.Address, spender: Address.
 and its definition gives it no rule. To give a rule to a function inside its
 contract, so that `Token(USDC).allowance(…)` follows it, use
 [`Contract.rules`](/reference/contract/rules/).
+
+### A function that writes and leaves nothing behind
+
+Uniswap's QuoterV2 is nonpayable in its ABI: it swaps, then reverts to give the result. Read off
+that ABI, its call is a write, and `yield*` does not compile. Said to have no side effects, its
+call is a read: an effect, batched, merged and kept like a view's.
+
+```ts {11-14,23}
+import { Abi, Address, Fn } from "@ethect/core";
+
+const QuoterV2 = Abi.parse([
+  "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
+]);
+
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+// no side effects: its call is a read. `gas` bounds one quote, for the reader that batches
+export const quoteExactInputSingle = Fn.rules(QuoterV2.quoteExactInputSingle, {
+  sideEffects: false,
+  gas: 500_000n,
+});
+
+export const quote = (quoter: Address.Address, amountIn: bigint) =>
+  quoteExactInputSingle({
+    tokenIn: WETH,
+    tokenOut: USDC,
+    amountIn,
+    fee: 500,
+    sqrtPriceLimitX96: 0n,
+  }).at(quoter); // a read: `yield*` runs it
+```
+
+- **Only a nonpayable function takes it**, and only `false`. A view, a pure function and a
+  payable one do not compile with it. A nonpayable function without it takes no `cache` and no
+  `gas`: it is a write, and a read rule would do nothing.
+- **Only the definer can say it.** Read through Multicall3 beside other calls, a call that
+  writes and does not revert changes what the calls after it in the batch see.
+- **The function given stays a write.** `QuoterV2(quoter).quoteExactInputSingle(…)` is still a call
+  to send: only the function `Fn.rules` gives reads. Its `mutability` is `"view"`, and its
+  rules keep `sideEffects: false`: what the ABI says is kept for what writes the ABI back.
+- **What it gives reads as a view's**, and takes the rest of the rules of a function that reads:
+  `cache`, kept like a view's answers, and `gas`. `sideEffects: false` alone keeps nothing: the
+  function is read past the cache.
+
+To say it of a function inside its contract, so that `Quoter(quoter).quoteExactInputSingle(…)`
+reads, use [`Contract.rules`](/reference/contract/rules/#a-function-that-writes-and-leaves-nothing-behind).
+[Read many things at once](/guides/reading/#quotes) reads a hundred quotes in one request.
+
+```ts {6,8,10}
+import { Fn, Erc20 } from "@ethect/core";
+
+const deposit = Fn.payable()("deposit", { inputs: [] });
+
+// @ts-expect-error a view has nothing to say about side effects
+Fn.rules(Erc20.balanceOf, { sideEffects: false });
+// @ts-expect-error a payable function sends ether: it is no read
+Fn.rules(deposit, { sideEffects: false });
+// @ts-expect-error a read rule on a nonpayable function says it has no side effects first
+Fn.rules(Erc20.transfer, { cache: { timeToLive: 0 } });
+```
 
 ### What a rule says
 
@@ -74,20 +136,26 @@ existed. A `balanceOf` costs what it cost. A read at a block hash has
 
 ## Returns
 
-`Fn.Fn<Name, Args, A, E, M, T>`, the type of the function given
+`Fn.Fn<Name, Args, A, E, Fn.ReadAs<M>[M], T>`: the type of the function given, a nonpayable one
+as a `"view"`
 
 The same function: called with its arguments, it gives its data, which
-[`at`](/reference/fn/at/) puts at an address. It takes the place of the one given anywhere.
+[`at`](/reference/fn/at/) puts at an address. It takes the place of the one given anywhere. Its
+mutability is the one given, `M`, for a function that reads, and `"view"` for a nonpayable
+function said to have no side effects.
 
 ## Parameters
 
 ### fn
 
-- **Type:** `Fn.Fn<Name, Args, A, E, M, T>`, with `M` a [`Fn.Reading`](#types): `"view"` or `"pure"`
+- **Type:** `Fn.Fn<Name, Args, A, E, M, T>`, with `M` a [`Fn.Reading`](#types), `"view"` or
+  `"pure"`, or `"nonpayable"`
 
 A function that reads: one a [definer](/reference/fn/view/) made, one of a contract
-(`Erc20.allowance`), or one [`Fn.parse`](/reference/fn/parse/) read. A function that writes,
-`Erc20.transfer`, does not compile: it is not read, so a read rule means nothing for it.
+(`Erc20.allowance`), one [`Fn.parse`](/reference/fn/parse/) read,
+[`Fn.optional`](/reference/fn/optional/) or [`Fn.firstOf`](/reference/fn/first-of/) gave. Or a
+nonpayable function, with `sideEffects: false` in its rules. A payable function does not compile:
+it is not read, so a read rule means nothing for it.
 
 A function generic over the function it takes can call it:
 
@@ -102,7 +170,8 @@ const aMinute = <Name extends string, Args extends ReadonlyArray<unknown>, E, T>
 
 ### rules
 
-- **Type:** `Fn.Rules<A, Fn.Failure<E, T>>`
+- **Type:** `Fn.RulesBy<A, Fn.Failure<E, T>>[M]`: a `Fn.Rules` for a function that reads, a
+  `Fn.NoSideEffects` for a nonpayable one
 
 What the new function says of its reads. Each key takes the place of the definition's, and
 `cache` is merged field by field: `Fn.rules(Erc20.decimals, { cache: { capacity: 10 } })` keeps
@@ -110,12 +179,24 @@ What the new function says of its reads. Each key takes the place of the definit
 `{ cache: { timeToLive: 0 } }`. A field given as `undefined`, and `cache: undefined`, set
 nothing: the definition's rule holds.
 
+| Key | Type | Is |
+| --- | --- | --- |
+| `cache` | [`Fn.Cache<A, E>`](#cache) | how its answers are kept: see [What a rule says](#what-a-rule-says) |
+| `gas` | `bigint` | the most gas one call takes: a weight the reader that batches counts against its `maxGas`. Never the `gas` of the `eth_call`, and no rule of the cache. See [`gas` on a definition](/reference/fn/view/#definitiongas-optional) |
+| `sideEffects` | `false` | for a nonpayable function only, and required there: its call is a read. See [A function that writes and leaves nothing behind](#a-function-that-writes-and-leaves-nothing-behind) |
+
+`Fn.rules(Erc20.decimals, { gas: 30_000n })` keeps `"Infinity"` from the definition: a `gas`
+says nothing of the cache.
+
 ## Types
 
 | Type | Is |
 | --- | --- |
-| `Fn.Rules<A, E>` | what a definition says of its reads: `cache?: Fn.Cache<A, E>` |
-| `Fn.RulesOf<F>` | the rules a function `F` takes: `Fn.Rules` of what it returns and fails with. `never` for a function that writes |
+| `Fn.Rules<A, E>` | what a definition says of its reads: `cache?: Fn.Cache<A, E>`, `gas?: bigint` |
+| `Fn.NoSideEffects<A, E>` | what a nonpayable function that leaves nothing behind says: `sideEffects: false`, and the keys of `Fn.Rules` |
+| `Fn.RulesOf<F>` | the rules a function `F` takes, of what it returns and fails with: `Fn.Rules` for a function that reads, `Fn.NoSideEffects` for a nonpayable one, `never` for a payable one |
+| `Fn.RulesBy<A, E>` | the rules `Fn.rules` takes, by mutability: `view` and `pure` take `Fn.Rules<A, E>`, `nonpayable` takes `Fn.NoSideEffects<A, E>` |
+| `Fn.ReadAs<M>` | the mutability of the function `Fn.rules` gives, by the one it was given: `Fn.ReadAs<M>[M]` is `M` for a function that reads, `"view"` for a nonpayable one |
 | `Fn.Reading` | the mutabilities of a function that reads, the ones a read rule goes on: `"view" \| "pure"` |
 | `Fn.Cache<A, E>` | how its answers are kept: `timeToLive` and `capacity` |
 | `Fn.Failure<E, F>` | what a read of it can fail with, a failure of the node aside: the errors it declares `E`, what its types of your own fail with `F`, a `Revert.Revert`, an `AbiError` |
@@ -163,6 +244,8 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
   `Call.caching` takes the place of the definition's rule, for every copy of the function. A read
   says [`Call.fresh`](/reference/call/options/#fresh) or
   [`Call.uncached`](/reference/call/options/#uncached).
+- **`gas` and `sideEffects` are not rules of the cache.** A function that says only these is
+  read past the cache, as one that says nothing.
 - **It never throws.** A rule that is not one is refused by the types: `timeToLive: "forever"`
-  does not compile, nor a function that reads an answer of another type, nor a function that
-  writes.
+  does not compile, nor a function that reads an answer of another type, nor a payable
+  function, nor a nonpayable one without `sideEffects: false`.

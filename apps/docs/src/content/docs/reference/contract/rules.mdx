@@ -1,11 +1,12 @@
 ---
 title: Contract.rules
-description: Gives the same contract, the functions it names with rules of their own. A name the contract does not have does not compile. What it gives is a contract, put at an address like any other.
+description: Gives the same contract, the functions it names with rules of their own. A nonpayable function said to have no side effects reads. A name the contract does not have does not compile. What it gives is a contract, put at an address like any other. Contract.Ruled is its type.
 ---
 
 Gives the same contract, the functions it names with rules of their own: how long their answers
-hold. A name the contract does not have does not compile. What it gives is a contract, put at an
-address like any other.
+hold, the gas one call takes, and that a nonpayable function has no side effects. A name the
+contract does not have does not compile. What it gives is a contract, put at an address like any
+other.
 
 ## Usage
 
@@ -56,7 +57,83 @@ Contract.rules(Pool, { decimals: { cache: { timeToLive: "Infinity" } } });
 ```
 
 A function that writes takes no read rule: `Contract.rules(Erc20, { transfer: { cache: … } })`
-does not compile. It is not read, so a rule would do nothing.
+does not compile. It is not read, so a rule would do nothing. A nonpayable function that leaves
+nothing behind says so first.
+
+### A function that writes and leaves nothing behind
+
+Uniswap's QuoterV2 is nonpayable in its ABI: it swaps, then reverts to give the result. With
+`sideEffects: false`, its call is a read: an effect, batched, merged and kept like a view's.
+
+```ts {7-12,23-29}
+import { Effect } from "effect";
+import { Abi, Address, Contract } from "@ethect/core";
+
+// No side effects: QuoterV2 is nonpayable in its ABI, since it swaps and
+// reverts to give the result. `gas` bounds one quote: a request holds as
+// many as the reader's `maxGas` does, 50,000,000 by default.
+export const Quoter = Contract.rules(
+  Abi.parse([
+    "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
+  ]),
+  { quoteExactInputSingle: { sideEffects: false, gas: 500_000n } },
+);
+
+const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+// Said so, its call is a read: an effect, batched, merged and kept like a view's.
+export const quotes = (amounts: ReadonlyArray<bigint>) =>
+  Effect.forEach(
+    amounts,
+    (amountIn) =>
+      Quoter(QUOTER).quoteExactInputSingle({
+        tokenIn: WETH,
+        tokenOut: USDC,
+        amountIn,
+        fee: 500,
+        sqrtPriceLimitX96: 0n,
+      }),
+    { concurrency: "unbounded" },
+  );
+```
+
+The functions it does not name stay as the ABI says: a nonpayable one is still a write. What
+`sideEffects: false` refuses, and why only the definer can say it:
+[`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind). What `gas`
+counts: [`gas` on a definition](/reference/fn/view/#definitiongas-optional).
+
+### Under a name several functions share
+
+The type of a shared name is the type of all its functions. When one of them is said to have no
+side effects, the name is still a write: the function reads under its signature.
+
+```ts {8,12,14}
+import { Abi, Address, Contract } from "@ethect/core";
+
+const Overloaded = Abi.parse([
+  "function quote(uint256 amountIn) returns (uint256 amountOut)",
+  "function quote(uint256 amountIn, uint256 fee) returns (uint256 amountOut)",
+]);
+
+export const Quoter = Contract.rules(Overloaded, { "quote(uint256)": { sideEffects: false } });
+
+const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
+
+export const read = Quoter(QUOTER)["quote(uint256)"](10n ** 18n); // a read
+// still a call to send: the name holds `quote(uint256,uint256)` too
+export const sent = Quoter(QUOTER).quote(10n ** 18n);
+```
+
+A rule of the cache alone, on a function that reads, reaches the name too: the name calls the
+ruled function for its arguments.
+
+### A function named `then`
+
+A contract holds a function named `then` under its signature, `"function then(uint256)"`, so that
+the contract is not taken for a promise. `Contract.rules` does not take it, under either key: rule
+it with [`Fn.rules`](/reference/fn/rules/).
 
 ### A name several functions share
 
@@ -106,11 +183,13 @@ export const Chart = Contract.rules(Feed, {
 
 ## Returns
 
-`Contract.At<C>`, a contract
+`Contract.At<Contract.Ruled<C, R>>`, a contract
 
 The same definitions: each function named is a new function, of the same signature and selector,
 with its rules. Each other function is the function it was, with its memory. The events and the
-errors are those of `contract`.
+errors are those of `contract`. `Contract.Ruled<C, R>` is the contract `C` with the rules `R`: a
+function named with `{ sideEffects: false }` is a `"view"` there, every other definition is as it
+was.
 
 ## Parameters
 
@@ -127,8 +206,10 @@ Any contract: one [`Contract.make`](/reference/contract/#make),
 - **Type:** `Contract.Rules<C>`
 
 The rules of some functions, by their key: what [`Fn.rules`](/reference/fn/rules/#rules) takes
-for each. `Contract.Rules<C>` has an optional key per function of `C` that reads, each typed by
-what that function returns. A name several functions share is there by signature only.
+for each: `cache`, `gas`, and `sideEffects: false` for a nonpayable function. `Contract.Rules<C>`
+has an optional key per function of `C` that reads or is nonpayable, each typed by what that
+function returns. A name several functions share is there by signature only, and a function named
+`then` is not there.
 
 In a function generic over the contract, `C` is not known, and neither are its names: only `{}`
 is taken there. Give the rules where the contract is known.
@@ -155,8 +236,10 @@ is taken there. Give the rules where the contract is known.
 - **A `cache` with no `timeToLive` is still a rule.** When neither it nor the definition gives a
   `timeToLive`, nothing is kept, and a read that starts while the same one is on its way waits
   for its answer. A function with no rule at all is read past the cache.
-- **It never throws.** A key the contract does not have, a function that writes, or a rule of
-  the wrong type, does not compile.
+- **`gas` and `sideEffects` are not rules of the cache.** A function that says only these is
+  read past the cache.
+- **It never throws.** A key the contract does not have, a payable function, a nonpayable one
+  without `sideEffects: false`, a view with it, or a rule of the wrong type, does not compile.
 
 See [Keep answers](/guides/caching/) for what a rule keeps, and
 [`Call.rule`](/reference/call/caching/#rule) for a rule the program gives a function wherever it is
