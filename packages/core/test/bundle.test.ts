@@ -432,6 +432,44 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notMatch(firstOfOnly, optional);
   });
 
+  it("a program ships the taking with Call.hydrate, the walk and the encoding back with Call.dehydrate or Call.recorded, and only then", async () => {
+    // what each is made of: the read path calls what Call.hydrate puts on the registry, and
+    // notes what Call.recorded gives it, knowing neither
+    const taking = /\btaking = /;
+    const walk = /\bencodedBack = /;
+    const dehydrate = /\bdehydrate = /;
+    const recorded = /\brecorded = /;
+    const program = (imports: string, before: string, after: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { ${imports} } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         const read = Call.all([token.decimals(), Fn.optional(Erc20.name)().at("0x0000000000000000000000000000000000000001")]);
+         Effect.runFork(
+           Effect.andThen(${before}, ${after}).pipe(Effect.provide(Transport.layer(mainnet))),
+         );`,
+      );
+    const none = await program("Call, Erc20, Fn, Transport", "Effect.void", "read");
+    for (const made of [taking, walk, dehydrate, recorded]) assert.notMatch(none, made);
+    // a browser that only hydrates: no walk, no encoding back, Fn.optional and all
+    const hydrates = await program("Call, Erc20, Fn, Transport", "Call.hydrate({})", "read");
+    assert.match(hydrates, taking);
+    for (const made of [walk, dehydrate, recorded]) assert.notMatch(hydrates, made);
+    const dehydrates = await program("Call, Erc20, Fn, Transport", "read", "Call.dehydrate");
+    assert.match(dehydrates, walk);
+    assert.match(dehydrates, dehydrate);
+    for (const made of [taking, recorded]) assert.notMatch(dehydrates, made);
+    const records = await program(
+      "Call, Erc20, Fn, Transport",
+      "Effect.void",
+      "Call.recorded(read)",
+    );
+    assert.match(records, walk);
+    assert.match(records, recorded);
+    for (const made of [taking, dehydrate]) assert.notMatch(records, made);
+  });
+
   it("a program that encodes and decodes ships none of the reads", async () => {
     // a function gives data, and the data is encoded in the open: nothing of a node, of the
     // reader or of Multicall3 comes with it

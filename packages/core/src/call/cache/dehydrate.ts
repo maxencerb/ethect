@@ -22,9 +22,9 @@ import { Caching, type Dehydrated, type Memory, type Note } from "./configuratio
  * not encode. An `Option`, as `Fn.optional` gives it (its outputs say how they decode): `None`
  * is `0x`, `Some(v)` is `v` encoded, nested as it is found.
  */
-const encoded = (outputs: Outputs, value: unknown, optional: boolean): Hex.Hex | undefined => {
+const encodedBack = (outputs: Outputs, value: unknown, optional: boolean): Hex.Hex | undefined => {
   if (optional && Option.isOption(value)) {
-    return Option.isNone(value) ? "0x" : encoded(outputs, value.value, true);
+    return Option.isNone(value) ? "0x" : encodedBack(outputs, value.value, true);
   }
   const { types, refused } = outputs;
   if (refused !== undefined || types.length === 0) return undefined;
@@ -49,7 +49,7 @@ const put = (
   const exit = fiber.pollUnsafe();
   if (exit?._tag !== "Success") return;
   const { outputs } = memory.fn[TypeId];
-  const answer = encoded(outputs, exit.value, outputs.decode !== undefined);
+  const answer = encodedBack(outputs, exit.value, outputs.decode !== undefined);
   if (answer === undefined) return;
   into[`${memory.chainId}:${key}`] =
     expiresAt === undefined ? { answer } : { answer, until: expiresAt };
