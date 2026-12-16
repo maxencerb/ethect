@@ -97,12 +97,14 @@ export const dehydrate: Effect.Effect<Dehydrated> = Effect.withFiber((fiber) => 
 });
 
 /**
- * Runs an effect, and gives what its reads got with its result, as `Call.dehydrate` gives it:
- * the answers that went through a memory, kept, joined or asked, and still kept when it ends,
- * those at a block hash included. Nothing another fiber read. The reads of its children count,
- * those inside `Call.all` too. Inside another `Call.recorded`, what it records is the outer's
- * too. A failure of the effect is its failure. Left out as by `Call.dehydrate`, except at a
- * block hash: a read past the cache, a memory not shared by chain, `Fn.firstOf`.
+ * Runs an effect, and gives with its result what its reads asked for and is still kept at its
+ * end, as `Call.dehydrate` gives it: the answers that went through a memory, kept, joined or
+ * asked, those at a block hash included. A read is noted when it is planned, once by memory and
+ * key, so a read that failed gives nothing. Nothing another fiber read. The reads of its
+ * children count, those inside `Call.all` too. Inside another `Call.recorded`, what it records
+ * is the outer's too. A failure of the effect is its failure. Left out as by `Call.dehydrate`, except at a block hash: a read past the cache, a memory
+ * not shared by chain, `Fn.firstOf`. It walks no memory: it is whole where there is no
+ * `WeakRef`.
  *
  * For one render: answers about a visitor, whose address is in their key, or a page read at
  * one block hash, which a browser then reads at that hash asking nothing.
@@ -122,9 +124,14 @@ export const recorded = <A, E, R>(
   Effect.withFiber((fiber) => {
     const options = fiber.getRef(Options);
     const outer = options.note;
-    const noted: Array<readonly [Memory, string]> = [];
+    // by memory and key, once
+    const noted = new Map<Memory, Set<string>>();
     const note: Note = (memory, key) => {
-      if (memory.chainId !== undefined) noted.push([memory, key]);
+      if (memory.chainId !== undefined) {
+        const keys = noted.get(memory);
+        if (keys === undefined) noted.set(memory, new Set([key]));
+        else keys.add(key);
+      }
       outer?.(memory, key);
     };
     const clock = fiber.getRef(Clock.Clock);
@@ -133,7 +140,8 @@ export const recorded = <A, E, R>(
       (result): [Dehydrated, A] => {
         const now = clock.currentTimeMillisUnsafe();
         const dehydrated: Record<string, Dehydrated[string]> = {};
-        for (const [memory, key] of noted) put(dehydrated, memory, key, now);
+        for (const [memory, keys] of noted)
+          for (const key of keys) put(dehydrated, memory, key, now);
         return [dehydrated, result];
       },
     );

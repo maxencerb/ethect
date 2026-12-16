@@ -190,14 +190,16 @@ export const plan = (
   )
     return past(call, request.success, sink);
   const memory = memoryOf(around.caching, around.transport, data.fn);
+  const key = keyOf(memory.blockless, request.success);
+  // inside `Call.recorded`: the memory and the key; it gives what is still kept at its end
+  options.note?.(memory, key);
   return {
     memory,
-    key: keyOf(memory.blockless, request.success),
+    key,
     fn: data.fn,
     request: request.success,
     fresh: options.fresh === true || (fresh === "atBlock" && !memory.blockless),
     sink,
-    note: options.note,
   };
 };
 
@@ -205,10 +207,8 @@ export const plan = (
  * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
  * revert is kept as the node gave it, and decoded here with the reader's own function.
  */
-export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> => {
-  // inside `Call.recorded`: the memory and the key; the walk keeps what is still kept at the end
-  pending.note?.(pending.memory, pending.key);
-  return Effect.provideService(
+export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> =>
+  Effect.provideService(
     Effect.mapError(
       pending.fresh
         ? Cache.refresh(pending.memory.cache, pending.key)
@@ -221,7 +221,6 @@ export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transpo
     Pending,
     pending,
   ) as Effect.Effect<any, any, Transport.Transport>;
-};
 
 /**
  * The read of a call by a reader, through the memory of its function: what every reader is

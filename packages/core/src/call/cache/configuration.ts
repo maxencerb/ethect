@@ -89,13 +89,11 @@ export interface Pending {
   readonly fresh: boolean;
   /** How its request leaves. */
   readonly sink: Sink;
-  /** What `Call.recorded` is told of a read that goes through a memory: set only inside it. */
-  readonly note?: Note | undefined;
 }
 
 /**
- * Told the memory and the key of a read that goes through a memory, as it starts: what it
- * records is what is still kept under them when the effect ends.
+ * Told the memory and the key of a read that goes through a memory, when it is planned: what
+ * `Call.recorded` gives is what is still kept under them when the effect ends.
  */
 export type Note = (memory: Memory, key: string) => void;
 
