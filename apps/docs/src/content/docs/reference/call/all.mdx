@@ -7,7 +7,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read several calls together and keep the shape of the input: a tuple gives a tuple, a
 record a record, an array an array. Compatible reads that fit in a Multicall3 batch share
-one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#call-all-on-it), each
+one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#callall-on-it), each
 call is a request of its own.
 
 ## Usage
@@ -261,7 +261,7 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **A failure of the node is not an outcome of a call.** It fails the whole in both modes.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
 - **A reader that does not batch gets the calls concurrently.** With
-  [`Call.direct`](/reference/call/reader/#call-all-on-it), each call is a request of its own,
+  [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,
   each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
   blocks. A [reader](/reference/call/reader/#reader) of your own gets the calls as its
   `callMany` takes them, else one `call` each.
