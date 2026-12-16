@@ -182,7 +182,8 @@ A read imports no code that reads. Run, it finds `Call.Reader` in the context of
 the key of the service, and hands itself to the reader's `read`. That function, the same for
 every reader, comes with the layer that gives the reader: a program that never provides one
 ships none of it. A program that silenced the types and provides none dies with a defect, an
-`Error` with Effect's message, `Service not found: @ethect/core/Call/Reader`.
+`Error` with Effect's message for a missing service, "Service not found", and the key of
+`Call.Reader`.
 `Context.isServiceNotFoundError` does not recognise it.
 
 <Requests>

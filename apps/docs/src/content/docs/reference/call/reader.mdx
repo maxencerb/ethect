@@ -192,7 +192,8 @@ has no `read`, and is not a `Call.Reader`.
 
 - **It has no default.** A read's type asks for `Call.Reader`: provide none and the program
   does not compile. A program that silenced the types dies with a defect: an `Error` with
-  Effect's message, `Service not found: @ethect/core/Call/Reader`. It is not Effect's own error,
+  Effect's message for a missing service, "Service not found", and the key of `Call.Reader`. It
+  is not Effect's own error,
   and `Context.isServiceNotFoundError` does not recognise it.
 - **A reader sees no ABI.** Its `call` gets bytes and gives bytes. Encoding the call and
   decoding its answer and its revert are done by `read`, around it, the same for every reader.
