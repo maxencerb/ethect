@@ -21,7 +21,7 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
-import { Options } from "./options.ts";
+import { merge, Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
@@ -139,8 +139,12 @@ const run = Effect.fnUntraced(function* (
  */
 export const send: <
   // One signature, so that the function is read whole where it is given as a value:
-  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list.
-  const I extends Call.Call<any, any, any> | ReadonlyArray<Call.Call<any, any, any>>,
+  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list. A write is named
+  // beside the other calls: one whose mutability is a type parameter is a call too.
+  const I extends
+    | Call.Call<any, any, any>
+    | Call.Write<any, any, any, any>
+    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
 >(
   calls: I,
   options?: SendOptions,
@@ -163,7 +167,7 @@ export const send: <
   input: Input,
   given?: SendOptions,
 ): Effect.fn.Return<any, unknown, Needs> {
-  const options = { ...(yield* Options), ...given };
+  const options = merge(yield* Options, given);
   const receipts: Array<Receipt.Receipt> = [];
   yield* run(options, receipts, yield* plan(input, options), 0);
   return isCalls(input) ? receipts : receipts[0];

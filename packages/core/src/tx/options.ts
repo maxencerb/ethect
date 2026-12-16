@@ -1,7 +1,8 @@
 /**
  * How calls are sent, said around what sends them: `Tx.send(calls).pipe(Tx.confirmations(2))`.
  * What is said holds for every send inside, one send or a whole program. Each word is also a
- * key of the verb's second argument, which wins.
+ * key of the verb's second argument, which wins. A key given as `undefined`, piped or as an
+ * argument, is not set: what is said further out holds.
  */
 import { Context, Effect } from "effect";
 import { Write } from "../contract/internal/bound.ts";
@@ -18,10 +19,22 @@ export const Options: Context.Reference<SendOptions> = Context.Reference<SendOpt
   { defaultValue: () => none },
 );
 
+/**
+ * What is said nearer, over what is said further out. A key given as `undefined` is not set:
+ * what is said further out holds.
+ */
+export const merge = <O extends SendOptions>(further: SendOptions, nearer: O | undefined): O => {
+  const merged: Record<string, unknown> = { ...further };
+  for (const [key, option] of Object.entries(nearer ?? {})) {
+    if (option !== undefined) merged[key] = option;
+  }
+  return merged as O;
+};
+
 const said =
   (more: SendOptions) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.updateService(effect, Options, (options) => ({ ...options, ...more }));
+    Effect.updateService(effect, Options, (options) => merge(options, more));
 
 /**
  * How deep the transactions sent inside must be before a send gives their receipts: a number,

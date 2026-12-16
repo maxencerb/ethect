@@ -175,6 +175,24 @@ describe("types of Tx.send", () => {
     expectTypeOf<Extract<Of<typeof handled>["e"], { _tag: "TxReverted" }>>().toEqualTypeOf<never>();
   });
 
+  it("takes a write whose mutability is a type parameter, as a helper of one's own passes it", () => {
+    const sendWrite = <A, E, M extends "nonpayable" | "payable", F>(call: Call.Write<A, E, M, F>) =>
+      Tx.send(call);
+    const sendPiped = <A, E, M extends "nonpayable" | "payable", F>(call: Call.Write<A, E, M, F>) =>
+      call.pipe(Tx.send);
+    type Sent<E, F = never> = Effect.Effect<Receipt.Receipt, Tx.Failure<E, F>, Env>;
+    expectTypeOf(sendWrite(Token(TOKEN).transfer(me, 1n))).toEqualTypeOf<Sent<OfToken>>();
+    expectTypeOf(sendPiped(Token(TOKEN).transfer(me, 1n))).toEqualTypeOf<Sent<OfToken>>();
+    expectTypeOf(sendWrite(Probe(PROBE).pay())).toEqualTypeOf<Sent<Failed>>();
+    // a list of them, too
+    const sendAll = <A, E, M extends "nonpayable" | "payable", F>(
+      calls: ReadonlyArray<Call.Write<A, E, M, F>>,
+    ) => Tx.send(calls);
+    expectTypeOf(sendAll([Token(TOKEN).transfer(me, 1n)])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<OfToken>, Env>
+    >();
+  });
+
   it("takes the options of the three, and no id", () => {
     expectTypeOf(Tx.send).toBeCallableWith(deposit, {
       batch: "never",

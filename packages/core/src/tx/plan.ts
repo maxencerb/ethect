@@ -27,7 +27,7 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "./errors.ts";
-import { Options } from "./options.ts";
+import { merge, Options } from "./options.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
 
 /** Whether several calls were given, and not one. */
@@ -79,7 +79,7 @@ export const plan: <
   TxUnsupported | SignerError | Transport.Error,
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (input: Input, given?: PlanOptions) {
-  const { batch = "auto", from: asked } = { ...(yield* Options), ...given };
+  const { batch = "auto", from: asked } = merge(yield* Options, given);
   const calls = isCalls(input) ? input : [input];
   const { from, chainId } = yield* origin(asked);
   const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({

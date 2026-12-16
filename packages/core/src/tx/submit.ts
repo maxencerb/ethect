@@ -22,7 +22,7 @@ import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
-import { Options } from "./options.ts";
+import { merge, Options } from "./options.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 
@@ -105,7 +105,7 @@ export const submit: <
   | Transport.Error,
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (input: Input | Step<unknown, unknown>, given?: SubmitOptions) {
-  const options: SubmitOptions = { ...(yield* Options), ...given };
+  const options: SubmitOptions = merge(yield* Options, given);
   const step = isStep(input) ? input : yield* together(input, options.from);
   const { calls, atomic, from, chainId } = step;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
