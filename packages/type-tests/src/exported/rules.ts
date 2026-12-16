@@ -54,8 +54,7 @@ export const decimals = Fn.view()("decimals", {
 // A string, else text in 32 bytes: MKR and SAI answer that way.
 export const symbol = Fn.view()("symbol", {
   inputs: [],
-  // pull request 3 brings `Abi.oneOf`: output: Abi.oneOf(Abi.string, text32),
-  output: Abi.string,
+  output: Abi.oneOf(Abi.string, text32),
   cache: { timeToLive: "Infinity" },
 });
 export const symbol32 = Fn.view()("symbol", { inputs: [], output: text32 });
