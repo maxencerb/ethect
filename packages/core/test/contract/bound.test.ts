@@ -1,4 +1,5 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
+import { inspect } from "node:util";
 import { Effect } from "effect";
 import {
   Abi,
@@ -53,6 +54,21 @@ const Colliding = Contract.make({
 const Parsed = Abi.parse(
   colliding.map((name) => `function ${name}(uint256) view returns (uint256)`),
 );
+
+/** The same functions in a JSON ABI, read when the program runs. */
+const Json = Abi.fromJson(
+  colliding.map((name) => ({
+    type: "function",
+    name,
+    stateMutability: "view",
+    inputs: [{ type: "uint256", name: "value" }],
+    outputs: [{ type: "uint256", name: "" }],
+  })) as ReadonlyArray<unknown>,
+);
+
+/** And added to a contract that has none of them, through `Contract.extend`, or extended. */
+const Extended = Contract.extend(Contract.make({ echo }), Parsed);
+const ExtendedJson = Contract.extend(Json, Contract.make({ echo }));
 
 describe("a contract at an address", () => {
   it.effect("gives the calls of its functions there: a read is an effect, a write is data", () => {
@@ -127,6 +143,9 @@ describe("a contract at an address", () => {
   for (const [label, contract] of [
     ["Contract.make", Colliding],
     ["Abi.parse", Parsed],
+    ["Abi.fromJson", Json],
+    ["Contract.extend", Extended],
+    ["Contract.extend of Abi.fromJson", ExtendedJson],
   ] as const) {
     it.effect(`of ${label}: a function named as a member of a JS function works`, () => {
       const node = FakeNode.make();
@@ -153,9 +172,74 @@ describe("a contract at an address", () => {
   it("of a contract that names none of them, a function's own members stay as they are", () => {
     const Plain = Contract.make({ echo });
     assert.strictEqual(typeof Plain, "function");
-    assert.isFunction(Plain.call);
+    // inherited from `Function.prototype`, as any function's: read as a value, it is never called
+    assert.strictEqual(Reflect.get(Plain, "call"), Reflect.get(Function.prototype, "call"));
     assert.deepStrictEqual(Object.keys(Plain), ["echo"]);
     assert.notProperty(Plain(TOKEN), "call");
+  });
+
+  it.effect("gives a function that, handed over as it is, takes the arguments it declares", () => {
+    const reader = FakeReader.make(() => FakeNode.word(7n));
+    const holders = [OTHER, TOKEN];
+    return Effect.gen(function* () {
+      // the index a list gives, and the list, are not arguments of `balanceOf`
+      const balances = yield* Effect.forEach(holders, Erc20(TOKEN).balanceOf);
+      assert.deepStrictEqual(balances, [7n, 7n]);
+      const reads = holders.map(Erc20(TOKEN).balanceOf);
+      assert.deepStrictEqual(
+        reads.map((read) => read.data.args),
+        [[OTHER], [TOKEN]],
+      );
+      assert.deepStrictEqual(yield* Call.all(reads), [7n, 7n]);
+      // a write too
+      const send = Erc20(TOKEN).transfer as (...args: Array<unknown>) => Call.Write<boolean>;
+      assert.deepStrictEqual(send(OTHER, 1n, 0, []).data.args, [OTHER, 1n]);
+      // the definition is as it is: its data holds what it is given
+      assert.deepStrictEqual(
+        (Erc20.balanceOf as (...args: Array<unknown>) => Fn.Data<bigint>)(OTHER, 0).args,
+        [OTHER, 0],
+      );
+    }).pipe(reader.provide);
+  });
+
+  it("gives a name several functions share what it is given: it picks by it", () => {
+    const Setter = Abi.parse([
+      "function set(uint256 value)",
+      "function set(uint256 value, uint256 index)",
+    ]);
+    const { set } = Setter(TOKEN);
+    assert.strictEqual(set(1n, 0n).data.fn.signature, "set(uint256,uint256)");
+    assert.deepStrictEqual(set(1n, 0n).data.args, [1n, 0n]);
+    assert.strictEqual(set(1n).data.fn.signature, "set(uint256)");
+  });
+
+  it("prints as the contract at its address", () => {
+    const token = Erc20(TOKEN);
+    // its type says nothing of how it prints: a lint would take it for a plain object
+    const printed = token as unknown as string;
+    assert.strictEqual(String(printed), `Contract(${TOKEN})`);
+    assert.strictEqual(`${printed}`, `Contract(${TOKEN})`);
+    assert.strictEqual(inspect(token), `Contract(${TOKEN})`);
+    assert.include(inspect({ token }), TOKEN);
+    // the keys of its prototype are its functions, and nothing else
+    assert.deepStrictEqual(Object.keys(Object.getPrototypeOf(Contract.make({ echo })(TOKEN))), [
+      "echo",
+    ]);
+    assert.strictEqual(String(Colliding(TOKEN) as unknown as string), `Contract(${TOKEN})`);
+  });
+
+  it.effect("is taken apart by its functions, and not copied", () => {
+    const reader = FakeReader.make(() => FakeNode.word(2n));
+    return Effect.gen(function* () {
+      const { balanceOf, transfer } = Erc20(TOKEN);
+      assert.strictEqual(yield* balanceOf(OTHER), 2n);
+      assert.strictEqual(transfer(OTHER, 1n).to, TOKEN);
+      // a copy has none of them: they are on its prototype, read at the address
+      // oxlint-disable-next-line typescript/no-misused-spread -- what a spread gives is the test
+      const copy = { ...Erc20(TOKEN) };
+      assert.deepStrictEqual(Object.keys(copy), []);
+      assert.notProperty(copy, "balanceOf");
+    }).pipe(reader.provide);
   });
 
   it.effect("keeps an overloaded function under its key, and under the name they share", () =>

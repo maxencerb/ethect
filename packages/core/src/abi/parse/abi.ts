@@ -23,6 +23,9 @@ const declarationOf = (signature: string, structs: Structs): Declared | undefine
  * A struct declared in the list is used by name in the other signatures. A
  * signature that does not parse does not compile, and the message says why.
  * When the program runs, it gives a definition whose every use fails.
+ *
+ * The contract takes an address, as `Contract.make`'s does: `Pair(PAIR).getReserves()` is a
+ * read at `PAIR`, and `Pair.getReserves` the definition.
  */
 export const parse = <const Signatures extends ReadonlyArray<string>>(
   signatures: Checked<Signatures> extends Signatures ? Signatures : Checked<Signatures>,

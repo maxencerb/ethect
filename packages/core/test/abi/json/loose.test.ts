@@ -318,7 +318,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
         { name: "transfer", inputs: [] },
       ]),
     );
-    assert.deepStrictEqual({ ...contract }, {});
+    assert.deepStrictEqual(Object.keys(contract), []);
   });
 
   it("what is no list declares nothing, and nothing throws", () => {
@@ -326,7 +326,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       const contract = Abi.fromJson(notAList as never) as ReturnType<
         typeof Abi.fromJson<Array<unknown>>
       >;
-      assert.deepStrictEqual({ ...contract }, {});
+      assert.deepStrictEqual(Object.keys(contract), []);
     }
   });
 });

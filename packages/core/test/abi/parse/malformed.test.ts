@@ -260,9 +260,9 @@ describe("a signature that does not parse", () => {
       "",
       "   ",
     ] as Array<string>);
-    assert.deepStrictEqual({ ...contract }, {});
+    assert.deepStrictEqual(Object.keys(contract), []);
     for (const notAList of [undefined, null, "function f()", 7, [7, null, {}]]) {
-      assert.deepStrictEqual({ ...Abi.parse(notAList as never) }, {});
+      assert.deepStrictEqual(Object.keys(Abi.parse(notAList as never)), []);
     }
   });
 });

@@ -1,8 +1,9 @@
 /**
  * Functions as definitions: a name, the types of what it takes and returns,
  * and the errors it can revert with. Called with its arguments, a function
- * gives its data: the function and the arguments, plain data. The address is
- * the call's: `{ to, data: Erc20.balanceOf(owner) }`.
+ * gives its data: the function and the arguments, plain data. `at` puts it at
+ * an address, `Erc20.balanceOf(owner).at(USDC)`, as `Erc20(USDC).balanceOf(owner)`
+ * does: a call, which a read runs and a send sends.
  */
 import { type Effect, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
@@ -52,7 +53,7 @@ export interface Fn<
 
 /**
  * A call of a function, as data: the function and its arguments. Nothing is encoded:
- * `Fn.encode` gives the bytes, and a call puts it at an address, `{ to, data }`.
+ * `Fn.encode` gives the bytes, and `at` puts it at an address, `balanceOf(owner).at(USDC)`.
  *
  * ```text
  * A   what the function returns: what a read gives

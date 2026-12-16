@@ -151,3 +151,36 @@ expectType<Same<Effect.Services<typeof sent>, Signer.Sender | Transport.Transpor
 /** The balance of `owner` in any token, at the last block: its declaration names public types alone. */
 export const balanceAt = <A extends Address.Address>(token: A, owner: Address.Address) =>
   Erc20(token).balanceOf(owner).pipe(Call.block("latest"));
+
+// --- a function of one's own that returns a contract at an address -------------------------
+/** Any contract made at an address: its declaration names the contract it is given. */
+export const madeAt = <const D extends Contract.Any>(definitions: D, to: Address.Address) =>
+  Contract.make(definitions)(to);
+
+/** A standard extended with any contract, at an address. */
+export const extendedAt = <const More extends Contract.Any>(more: More, to: Address.Address) =>
+  Contract.extend(Erc20, more)(to);
+
+/** Any contract, put at an address. */
+export const placedAt = <C extends Contract.Any>(contract: Contract.At<C>, to: Address.Address) =>
+  contract(to);
+
+/** The same, of contracts that are known: their declarations name what they give. */
+export const pausable = Contract.extend(Erc20, Abi.parse(["error Paused()"]));
+export const pausableAt = (to: Address.Address) => pausable(to);
+export const nftAt = madeAt(Nft, NFT);
+export const pausedAt = extendedAt(Abi.parse(["error Paused()"]), USDC);
+export const placedUsdc = placedAt(Erc20, USDC);
+expectType<Same<typeof placedUsdc, Contract.Bound<typeof Erc20>>>();
+expectType<Same<typeof pausedAt, ReturnType<typeof pausableAt>>>();
+
+// @ts-expect-error a function that gives no object is no contract
+Contract.make(() => 1);
+// @ts-expect-error on either side of `extend`
+Contract.extend(Erc20, () => 2);
+
+/** A contract only known when the program runs, at an address: a function under any name. */
+declare const loaded: ReadonlyArray<unknown>;
+export const looseAt = Abi.fromJson(loaded)(USDC);
+export const anything = looseAt["anything"];
+expectType<Same<typeof anything extends undefined ? never : 1, 1>>();

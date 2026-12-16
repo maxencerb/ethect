@@ -14,8 +14,8 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 
-// the shares are an ERC-20 token: the same functions and the same events
-export * from "./Erc20.ts";
+// The shares are an ERC-20 token: the same functions and the same events, exported here too.
+// Not its contract: `Erc20` is `@ethect/core/Erc20`'s.
 import {
   allowance,
   Approval,
@@ -29,6 +29,20 @@ import {
   transfer,
   transferFrom,
 } from "./Erc20.ts";
+
+export {
+  allowance,
+  Approval,
+  approve,
+  balanceOf,
+  decimals,
+  name,
+  symbol,
+  totalSupply,
+  Transfer,
+  transfer,
+  transferFrom,
+};
 
 export const asset = Fn.view()("asset", { inputs: [], output: address });
 

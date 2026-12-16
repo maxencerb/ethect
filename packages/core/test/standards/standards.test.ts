@@ -34,6 +34,8 @@ import { definitionOf as eventOf } from "../../src/contract/internal/event.ts";
 import { isOverloaded } from "../../src/contract/internal/overload.ts";
 import * as FakeReader from "../call/fakeReader.ts";
 import { emitted, fieldsOf } from "../contract/logs.ts";
+import * as Erc20Module from "../../src/standards/Erc20.ts";
+import * as Erc4626Module from "../../src/standards/Erc4626.ts";
 import * as Signatures from "./signatures.ts";
 
 const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
@@ -295,6 +297,16 @@ describe("Erc4626", () => {
       ["Transfer", "Approval", "Deposit", "Withdraw"],
     );
     assert.lengthOf(Object.keys(Erc4626), 9 + 16 + 4);
+  });
+
+  it("is a module of its definitions, those of ERC-20 it shares, and its contract: not `Erc20`", () => {
+    const shared = Object.keys(Erc20Module).filter((key) => key !== "Erc20");
+    assert.sameMembers(Object.keys(Erc4626Module), [...Object.keys(Erc4626), "Erc4626"]);
+    assert.includeMembers(Object.keys(Erc4626Module), shared);
+    assert.notInclude(Object.keys(Erc4626Module), "Erc20");
+    assert.strictEqual(Erc4626Module.Erc4626, Erc4626);
+    assert.strictEqual(Erc4626Module.transfer, Erc20Module.transfer);
+    assert.strictEqual(Erc4626Module.Transfer, Erc20Module.Transfer);
   });
 
   it.effect("gives the data of a deposit, which a call puts at the vault's address", () =>

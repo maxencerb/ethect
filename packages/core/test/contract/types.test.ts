@@ -597,6 +597,36 @@ describe("the types of a parsed contract", () => {
     expectTypeOf(at(parsed, "ownerOf")).toEqualTypeOf<typeof parsed.ownerOf>();
   });
 
+  it("a function that is no contract is refused, by `make` and by `extend`", () => {
+    // @ts-expect-error a function that holds no definition is no contract
+    Contract.make(() => 1);
+    // @ts-expect-error nor is it on either side of `extend`
+    Contract.extend(Erc20, () => 2);
+    // @ts-expect-error
+    Contract.extend(() => 2, Erc20);
+    // a function with definitions on it is one: a contract is
+    expectTypeOf(Contract.extend(byHand, parsed).ownerOf).toExtend<Fn.Any>();
+  });
+
+  it("a contract at an address is typed through a function that takes any contract", () => {
+    const placed = <C extends Contract.Any>(contract: Contract.At<C>, to: Address.Address) =>
+      contract(to);
+    expectTypeOf(placed(Erc20, Address.zero)).toEqualTypeOf(Erc20(Address.zero));
+    expectTypeOf(placed(parsed, Address.zero).ownerOf).toEqualTypeOf(parsed(Address.zero).ownerOf);
+  });
+
+  it("a loose contract at an address has a function under any name", () => {
+    for (const at of [loose(Address.zero), Abi.parse([] as ReadonlyArray<string>)(Address.zero)]) {
+      const one = at["anything"]!;
+      expectTypeOf(one).toBeCallableWith(1n, "0x");
+      expectTypeOf(one).returns.toExtend<
+        | Call.Read<unknown, InstanceType<Err.Any>>
+        | Call.Write<unknown, InstanceType<Err.Any>, Fn.Mutability>
+      >();
+      expectTypeOf(one).returns.not.toBeNever();
+    }
+  });
+
   it("a name several functions share is called as a function is", () => {
     // the name is no function: it has no signature of its own
     expectTypeOf(parsed.safeTransferFrom).not.toExtend<Fn.Any>();

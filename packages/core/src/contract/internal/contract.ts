@@ -1,9 +1,11 @@
 /**
  * A contract as one record of its definitions: functions, events and errors
  * side by side, under their names. How the errors of a record become failures
- * of its functions, and how two records make one. `Contract.make`,
- * `Contract.extend`, `Abi.parse` and `Abi.fromJson` all end here.
+ * of its functions, how two records make one, and how a record is put at an
+ * address. `Contract.make`, `Contract.extend`, `Abi.parse` and `Abi.fromJson`
+ * all end here.
  */
+import { Inspectable } from "effect";
 import type * as Err from "../Err.ts";
 import type * as Ev from "../Ev.ts";
 import type * as Fn from "../Fn.ts";
@@ -101,7 +103,8 @@ interface Placed {
 /**
  * A function of a contract, as a member of the contract at an address: read, it gives the
  * function bound to that address, so that `usdc.balanceOf` is a function of its own, passed
- * to `Effect.forEach` as it is.
+ * to `Effect.forEach` or `map` as it is. It takes the arguments its definition declares and
+ * drops the rest: the index and the list a `map` gives are not arguments of the function.
  */
 const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown)) => {
   // a name that several functions share picks by its arguments: the data says which
@@ -113,21 +116,34 @@ const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown))
     };
   }
   const Bound = (reads(definition) ? Read : Write) as typeof Write;
+  const count = definition[FnTypeId].inputs.length;
   return function (this: Placed) {
     const to = this[At];
-    return (...args: ReadonlyArray<unknown>) => new Bound(to, definition(...args), undefined);
+    return (...args: ReadonlyArray<unknown>) =>
+      new Bound(to, definition(...(args.length > count ? args.slice(0, count) : args)), undefined);
   };
+};
+
+/** How a contract at an address prints: as the address it is at. */
+const shown = function (this: Placed) {
+  return `Contract(${this[At]})`;
 };
 
 /**
  * The record, as something to apply to an address: `Erc20(USDC)` holds each function of the
  * record, bound to that address. The definitions stay under their names on it, whatever the
  * name: a function called `name`, `length`, `call` or `toString` takes the place of the JS
- * function's own, and the contract at an address inherits nothing but its functions.
+ * function's own, and the contract at an address inherits nothing but its functions, and
+ * under two symbols how it prints.
  */
 export const callable = (record: Definitions): Definitions => {
-  // no inherited member: a function called `constructor` or `toString` is the contract's
-  const functions = Object.create(null) as Record<string, unknown>;
+  // No inherited member: a function called `constructor` or `toString` is the contract's. Its
+  // only other members are under symbols, which no name of a function can be: it prints as
+  // its address, in a string and in Node's console.
+  const functions = Object.create(null, {
+    [Symbol.toPrimitive]: { value: shown },
+    [Inspectable.NodeInspectSymbol]: { value: shown },
+  }) as Record<string, unknown>;
   const Placed = function (this: { [At]: Address.Address }, to: Address.Address) {
     this[At] = to;
   } as unknown as new (to: Address.Address) => Placed;
@@ -156,7 +172,8 @@ const errorsIn = (definitions: Definitions): ReadonlyArray<Err.Any> =>
 
 /**
  * The definitions a value holds: what is not a function, a name several share, an event or an
- * error is left out. What is no record holds none: the types refuse it, and nothing throws.
+ * error is left out. What is no record and no contract holds none, and nothing throws: the
+ * types refuse a value that is no object, a list, and a function that gives no object.
  */
 const definitionsOf = (value: unknown): Definitions =>
   (typeof value === "object" || typeof value === "function") &&

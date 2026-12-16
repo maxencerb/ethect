@@ -60,7 +60,7 @@ describe("Contract.make", () => {
     assert.strictEqual(Small.ExceededMaxWithdraw, ExceededMaxWithdraw);
     // and there is nothing else: no part by kind, no `at`: it is given an address by a call
     for (const key of ["fn", "ev", "err", "at", "extend", "then"]) assert.isFalse(key in Small);
-    assert.deepStrictEqual({ ...Contract.make({}) }, {});
+    assert.deepStrictEqual(Object.keys(Contract.make({})), []);
   });
 
   it("keeps each function as it is defined: its name, its signature, its selector", () => {

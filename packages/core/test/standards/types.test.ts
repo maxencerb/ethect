@@ -38,10 +38,10 @@ type Bound = "at" | "fn" | "ev" | "err" | "extend";
 type Exports<M> = { readonly [K in keyof M]: M[K] };
 
 describe("a standard", () => {
-  it("is a module of definitions: no `at`, `fn`, `ev`, `err` or `extend`", () => {
+  it("is a contract, its definitions under their names: no `at`, `fn`, `ev`, `err` or `extend`", () => {
     // @ts-expect-error the address is given by a call of the contract: `Erc20(USDC)`
     void Erc20.at;
-    // @ts-expect-error each function is an export of the module
+    // @ts-expect-error each function is under its name on it
     void Erc20.fn;
     // @ts-expect-error and each event
     void Erc20.ev;
@@ -65,7 +65,7 @@ describe("a standard", () => {
     expectTypeOf<Extract<keyof typeof Erc721, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc1155, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc4626, Bound>>().toEqualTypeOf<never>();
-    // what each exports is a definition: the module is a contract
+    // each is a contract, as any other is
     expectTypeOf(Erc20).toExtend<Contract.Any>();
     expectTypeOf(Erc721).toExtend<Contract.Any>();
     expectTypeOf(Erc1155).toExtend<Contract.Any>();

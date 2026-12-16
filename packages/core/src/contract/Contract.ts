@@ -1,8 +1,9 @@
 /**
  * A contract: one record of its definitions, its functions, events and errors
  * side by side under their names, as a standard's module holds them. Its
- * errors are failures of every function reached through it. Nothing in it is
- * bound to an address: the address is the call's, `{ to, data: Vault.deposit(…) }`.
+ * errors are failures of every function reached through it. Called with an
+ * address, it gives its functions bound there: `Vault(VAULT).deposit(…)` is a
+ * call at `VAULT`, and `Vault.deposit(…)` the data of one, at no address.
  */
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -11,8 +12,10 @@ import type * as Ev from "./Ev.ts";
 import type * as Fn from "./Fn.ts";
 import * as Internal from "./internal/contract.ts";
 
-// Each of the types below ends with `& {}`, so that it is shown, and written in the declarations
-// a program emits, as the object it is: a contract reads as its definitions.
+// Most of the types below end with `& {}`, so that each is shown, and written in the declarations
+// a program emits, as the object it is: a contract reads as its definitions. `Bound` does not: a
+// function of one's own that returns a contract at an address, of any contract, is written with
+// its name, `Contract.Bound<C>`. Expanded, its declaration would index a type it cannot.
 
 /**
  * Several functions under the name they share: one function that takes each
@@ -31,23 +34,37 @@ export type Overloaded<Name extends string, Variants extends Fn.Any> = {
 export type Definition = Fn.Any | Overloaded<string, Fn.Any> | Ev.Any | Err.Any;
 
 /**
- * Any contract: definitions under their names, as they are written for `Contract.make`, or as
- * a contract holds them, which is also what an address is given to.
+ * Any contract: definitions under their names, as they are written for `Contract.make`, or a
+ * contract, which is also a function that an address is given to. A function that gives no
+ * object is none.
  */
-export type Any = { readonly [key: string]: Definition } | ((to: Address.Address) => unknown);
+export type Any = { readonly [key: string]: Definition } | ((to: Address.Address) => object);
+
+/** What is a function under a key of a contract: a function, or a name that several share. */
+type FunctionIn<D> = Extract<D, Fn.Any | Overloaded<string, Fn.Any>>;
 
 /**
  * A contract at an address, `Erc20(USDC)`: each of its functions, bound to that address.
- * Called, one gives its call there: an effect when it only reads, data to send otherwise.
+ * Called, one gives its call there: an effect when it only reads, data to send otherwise. A
+ * function takes the arguments its definition declares: handed over as it is, to
+ * `Effect.forEach` or `map`, it drops the index and the list they give.
+ *
+ * Its functions are on its prototype, read at the address: take them off it,
+ * `const { balanceOf } = Erc20(USDC)`, and do not copy it, `{ ...Erc20(USDC) }` has none of
+ * them. It prints as the address it is at. A contract only known when the program runs, read
+ * from a JSON ABI that is not `as const`, has a function under any name.
  */
 export type Bound<C> = {
-  readonly [
-    K in keyof C as C[K] extends Fn.Any | Overloaded<string, Fn.Any> ? K : never
-  ]: C[K] extends (...args: infer Args) => infer D ? (...args: Args) => Call.Of<D> : never;
-} & {};
+  readonly [K in keyof C as [FunctionIn<C[K]>] extends [never] ? never : K]: FunctionIn<
+    C[K]
+  > extends (...args: infer Args) => infer D
+    ? (...args: Args) => Call.Of<D>
+    : never;
+};
 
 /** Its definitions, and what puts them at an address: `Erc20.balanceOf`, and `Erc20(USDC)`. */
-export type At<C> = C & ((to: Address.Address) => Bound<C>);
+// the function first: a contract of any kind, `At<C>`, called with an address gives `Bound<C>`
+export type At<C> = ((to: Address.Address) => Bound<C>) & C;
 
 /** The functions of a contract, a name that several share included. */
 export type Functions<C> = {
@@ -146,6 +163,9 @@ export type Extended<Base, More> = Made<{ readonly [K in Keys<Base, More>]: Unde
 /**
  * Functions, events and errors, in one record, each under the key it is given. The errors of
  * the record are failures of every function reached through it.
+ *
+ * The contract is also a function that takes an address: `Vault(VAULT)` holds each function
+ * bound there, `Vault(VAULT).deposit(assets, me)`, and `Vault.deposit` stays the definition.
  */
 export const make = <const D extends Any>(definitions: D): At<Made<D>> =>
   Internal.make(definitions as Internal.Definitions) as never;
@@ -154,7 +174,8 @@ export const make = <const D extends Any>(definitions: D): At<Made<D>> =>
  * A contract and another, in one: the functions, events and errors of both, and the errors of
  * both as failures of every function. What `more` declares under a name takes the place of what
  * `base` had under that name, and under its signatures. Either is a contract, `Abi.parse`'s,
- * `Abi.fromJson`'s or `Contract.make`'s, or a standard's module: `Contract.extend(Erc20, …)`.
+ * `Abi.fromJson`'s or `Contract.make`'s, a standard, `Contract.extend(Erc20, …)`, or
+ * definitions as `Contract.make` takes them. What it gives takes an address, as they do.
  */
 export const extend = <const Base extends Any, const More extends Any>(
   base: Base,
