@@ -28,8 +28,9 @@ npm install @ethect/core@alpha effect
 
 ### Write the program
 
-It names no node and no key. A call is plain data: a function's data at an address. Two reads
-leave as one multicall, at one block. Two writes are one prompt on a wallet that batches.
+It names no node and no key. A contract at an address gives its reads as effects and its writes
+as data. Two reads leave as one multicall, at one block. Two writes are one prompt on a wallet
+that batches.
 
 ```ts
 import { Effect } from "effect";
@@ -38,19 +39,19 @@ import { Address, Call, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
+const usdc = Erc20(USDC);
+const vault = Erc4626(VAULT);
+
 const depositAll = Effect.gen(function* () {
   const me = yield* Signer.address;
 
   const { assets, room } = yield* Call.all({
-    assets: { to: USDC, data: Erc20.balanceOf(me) },
-    room: { to: VAULT, data: Erc4626.maxDeposit(me) },
+    assets: usdc.balanceOf(me),
+    room: vault.maxDeposit(me),
   });
   const amount = assets < room ? assets : room;
 
-  return yield* Tx.send([
-    { to: USDC, data: Erc20.approve(VAULT, amount) },
-    { to: VAULT, data: Erc4626.deposit(amount, me) },
-  ]);
+  return yield* Tx.send([usdc.approve(VAULT, amount), vault.deposit(amount, me)]);
 });
 ```
 
@@ -89,7 +90,7 @@ const Resilient = Transport.layer(
 );
 
 const Multichain = Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]);
-const onBase = Call.read(Call.blockNumber).pipe(Transport.on(base));
+const onBase = Call.blockNumber.pipe(Transport.on(base));
 ```
 
 ### Traces and metrics
