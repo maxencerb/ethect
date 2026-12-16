@@ -374,7 +374,7 @@ describe("bundle", { timeout: 60_000 }, () => {
 
   it("a program ships Abi.oneOf when it names it or Erc20, and only then", async () => {
     // what it is made of: its refusals and its trying
-    const oneOf = /Put first the type that can refuse/;
+    const oneOf = /Put the dynamic types first/;
     const program = (imports: string, made: string) =>
       bundled(
         `import { Effect } from "effect";

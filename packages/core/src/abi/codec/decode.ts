@@ -122,7 +122,7 @@ const locate = (input: Input, start: number, head: number, layout: Layout): numb
  */
 const readAt = (input: Input, start: number, head: number, layout: Layout): Value =>
   layout.pick
-    ? layout.pick(input, start, head, readAt, layout)
+    ? layout.pick(input, start, head, readAt)
     : read(input, locate(input, start, head, layout), layout);
 
 /** The components of a tuple from `start`: an array, or for a struct an object built by position. */
