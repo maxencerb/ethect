@@ -150,8 +150,9 @@ export interface Rules<A, E> extends Reads<A, E> {
 export interface NoSideEffects<A, E> extends Reads<A, E> {
   /**
    * `false`: a call of it changes nothing, even run through Multicall3 beside other calls, as
-   * Uniswap's QuoterV2 swaps and reverts to give a quote. Its call is then a read: an effect,
-   * batched, merged and kept like a view's. Only the definer can say it.
+   * Uniswap's QuoterV2 runs a swap, undoes it with a revert it catches, and returns the amounts.
+   * Its call is then a read: an effect, batched, merged and kept like a view's. Only a definition
+   * says it, in `Fn.rules` or `Contract.rules`: `Call.rule` does not take it.
    */
   readonly sideEffects: false;
 }
@@ -394,8 +395,10 @@ export type FirstOf<F extends ReadonlyArray<Any>> = Fn<
  *   answers, its `None` too. "The first that answers, else `None`" is
  *   `Fn.optional(Fn.firstOf([...]))`, which gives `None` at an address with no code. A `gas` given
  *   to the `Fn.firstOf` itself counts for nothing: each function says its own.
- * - A revert, or an answer that does not decode, moves on. A failure of the node fails the read:
- *   it is no answer. When none answers, the read fails with the failure of the last, as
+ * - A revert, or an answer that does not decode, moves on. A failure of the node on a function
+ *   placed before the one that answers fails the read: it is no answer, and under `"together"` a
+ *   later function's answer does not save it. A failure after the one that answered is not
+ *   looked at. When none answers, the read fails with the failure of the last, as
  *   `Effect.firstSuccessOf` does: bytes the last answered that do not decode fail as they do,
  *   never read with another function's type, and nothing is kept.
  * - The one that answered at an address is remembered, per chain (or per transport, as its
