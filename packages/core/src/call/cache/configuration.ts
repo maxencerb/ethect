@@ -140,7 +140,8 @@ export type Keep = (
  * two merge with a spread. A program never reads it.
  *
  * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the
- * bytes the contract answered, as hex, so that a bigint never travels, and when it ends, in the
+ * answer encoded back, as hex, so that a bigint never travels (the bytes the contract answered,
+ * except through an `Abi.oneOf` read by a type that is not its first), and when it ends, in the
  * milliseconds of the clock (since 1970 on the default one), absent for never.
  */
 export interface Dehydrated {
