@@ -1,6 +1,6 @@
 /**
  * A contract: one record of its definitions, its functions, events and errors
- * side by side under their names, as a standard's module holds them. Its
+ * side by side under their names. A standard, `Erc20`, is one. Its
  * errors are failures of every function reached through it. Called with an
  * address, it gives its functions bound there: `Vault(VAULT).deposit(…)` is a
  * call at `VAULT`, and `Vault.deposit(…)` the data of one, at no address.
@@ -47,11 +47,13 @@ type FunctionIn<D> = Extract<D, Fn.Any | Overloaded<string, Fn.Any>>;
  * A contract at an address, `Erc20(USDC)`: each of its functions, bound to that address.
  * Called, one gives its call there: an effect when it only reads, data to send otherwise. A
  * function takes the arguments its definition declares: handed over as it is, to
- * `Effect.forEach` or `map`, it drops the index and the list they give.
+ * `Effect.forEach` or `map`, it drops the index and the list they give. A name that several
+ * functions share takes all it is given and picks by it: hand it over with an arrow,
+ * `(id) => c.get(id)`, or the index picks the function that takes two.
  *
  * Its functions are on its prototype, read at the address: take them off it,
  * `const { balanceOf } = Erc20(USDC)`, and do not copy it, `{ ...Erc20(USDC) }` has none of
- * them. As a string, it is the address it is at. A contract only known when the program runs, read
+ * them. As a string, it is `Contract(0x…)`, with the address it is at. A contract only known when the program runs, read
  * from a JSON ABI that is not `as const`, has a function under any name.
  */
 export type Bound<C> = {

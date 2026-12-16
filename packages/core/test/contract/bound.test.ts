@@ -213,6 +213,28 @@ describe("a contract at an address", () => {
     assert.strictEqual(set(1n).data.fn.signature, "set(uint256)");
   });
 
+  it.effect(
+    "gives a shared name handed over as it is the index too: an arrow hands the id alone",
+    () => {
+      const reader = FakeReader.make(() => FakeNode.word(7n));
+      const Getter = Abi.parse([
+        "function get(uint256 id) view returns (uint256)",
+        "function get(uint256 id, uint8 index) view returns (uint256)",
+      ]);
+      // the bytes each sends: a selector and one word, or a selector and two
+      const words = () => reader.requests.map(({ data }) => (data.length - 10) / 64);
+      return Effect.gen(function* () {
+        const getter = Getter(TOKEN);
+        // as it is, the name takes the index `Effect.forEach` gives, and picks by it
+        yield* Effect.forEach([1n, 2n], getter.get);
+        assert.deepStrictEqual(words(), [2, 2]);
+        // with an arrow, it is given the id alone
+        yield* Effect.forEach([1n, 2n], (id) => getter.get(id));
+        assert.deepStrictEqual(words(), [2, 2, 1, 1]);
+      }).pipe(reader.provide);
+    },
+  );
+
   it("prints as the contract at its address", () => {
     const token = Erc20(TOKEN);
     // its type says nothing of how it prints: a lint would take it for a plain object

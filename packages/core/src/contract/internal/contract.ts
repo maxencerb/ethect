@@ -104,6 +104,8 @@ interface Placed {
  * function bound to that address, so that `usdc.balanceOf` is a function of its own, passed
  * to `Effect.forEach` or `map` as it is. It takes the arguments its definition declares and
  * drops the rest: the index and the list a `map` gives are not arguments of the function.
+ * A name that several functions share takes all it is given and picks by it, so it is handed
+ * over with an arrow, `(id) => c.get(id)`: given the index too, it picks the one of two.
  */
 const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown)) => {
   // a name that several functions share picks by its arguments: the data says which
@@ -123,7 +125,7 @@ const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown))
   };
 };
 
-/** What a contract at an address is as a string: the address it is at. */
+/** What a contract at an address is as a string: `Contract(0x…)`, with the address it is at. */
 const shown = function (this: Placed) {
   return `Contract(${this[At]})`;
 };
@@ -138,7 +140,7 @@ const shown = function (this: Placed) {
 export const callable = (record: Definitions): Definitions => {
   // No inherited member: a function called `constructor` or `toString` is the contract's. Its
   // only other member is under a symbol, which no name of a function can be: as a string, it
-  // is its address. Node's console shows the address under the symbol it is kept at.
+  // is `Contract(0x…)`. Node's console shows the address under the symbol it is kept at.
   const functions = Object.create(null, {
     [Symbol.toPrimitive]: { value: shown },
   }) as Record<string, unknown>;
