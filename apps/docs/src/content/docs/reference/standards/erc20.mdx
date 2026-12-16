@@ -65,8 +65,8 @@ const supply = totalSupply().at(USDC);
 | Export | Kind | Gives |
 | --- | --- | --- |
 | [`Erc20(token)`](#at-an-address) | contract | the functions, bound to the token |
-| [`Erc20.name()`](#functions) | `view` | `string`: the name of the token. [Kept for good](#what-is-kept) |
-| `Erc20.symbol()` | `view` | `string`. Kept for good |
+| [`Erc20.name()`](#functions) | `view` | `string`: the name of the token, [in either shape](#name-and-symbol-in-two-shapes). [Kept for good](#what-is-kept) |
+| `Erc20.symbol()` | `view` | `string`, in either shape. Kept for good |
 | `Erc20.decimals()` | `view` | `number`. Kept for good |
 | `Erc20.totalSupply()` | `view` | `bigint` |
 | `Erc20.balanceOf(owner)` | `view` | `bigint` |
@@ -100,9 +100,67 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 ```
 
 - **`name`, `symbol` and `decimals` are optional in the EIP.** On a token without one of
-  them, reading it fails.
+  them, reading it fails. [`Fn.optional`](#a-token-without-a-symbol) reads the absence as a
+  `None`.
 - **It declares no error.** The EIP has none: each token reverts with its own, and
   [`Contract.extend`](#extend) adds them.
+
+## `name` and `symbol` in two shapes
+
+Most tokens answer `name()` and `symbol()` with a `string`. DSToken, the token of MKR and SAI,
+answers 32 bytes: MKR's symbol is `0x4d4b52` followed by zeros. `Erc20.name` and `Erc20.symbol`
+read both, and give a `string`: a program reads any token one way.
+
+```ts {8-9}
+import { Address, Call, Erc20 } from "@ethect/core";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const MKR = Address.makeUnsafe("0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2");
+
+// one request: ["USDC", "MKR"]
+export const symbols = Call.all([
+  Erc20(USDC).symbol(), // a string
+  Erc20(MKR).symbol(), // 32 bytes
+]);
+```
+
+A string is tried first: it is two words at least, so 32 bytes never decode as one. Then the 32
+bytes, read strictly as text:
+
+| 32 bytes | Read as |
+| --- | --- |
+| UTF-8, then only zero bytes: `0x4d4b5200…00` | the text before the first zero: `"MKR"` |
+| 32 zero bytes | `""` |
+| a byte other than zero after the first zero: an integer, an address, the start of a string cut short | an `AbiError`: "a byte other than zero follows its end" |
+| bytes that are no UTF-8 | an `AbiError`: "they are not UTF-8" |
+
+Their signatures are the EIP's, `symbol() returns (string)`, and their selectors too. The type
+that reads text in 32 bytes is not exported: it decodes only. A function of your own reads the
+two shapes with [`Abi.oneOf`](/reference/abi/one-of/).
+
+### A token without a symbol
+
+A token that has no `symbol()` reverts with no data, and `Erc20(token).symbol()` fails with a
+`Revert.Unknown`. [`Fn.optional`](/reference/fn/optional/) reads that absence, and an address
+with no code, as `None`.
+
+```ts {5,8}
+import { Effect, Option } from "effect";
+import { Erc20, Fn, type Address } from "@ethect/core";
+
+// the rules of `symbol`: a `Some` kept for good, a `None` asked again at each read
+const symbolOf = Fn.optional(Erc20.symbol);
+
+export const label = (token: Address.Address) =>
+  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+```
+
+### What changed
+
+| A program reads | Before | Now |
+| --- | --- | --- |
+| `Erc20(MKR).symbol()`, `name()` | an `AbiError`: 32 bytes are no string | `"MKR"`, `"Maker"` |
+| `symbol()` or `name()` of a token that answers neither a string nor text in 32 bytes | an `AbiError` of a string | an `AbiError` that says why the 32 bytes are no text either |
 
 ## At an address
 
@@ -180,6 +238,8 @@ const rows = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
 - **Until the memory is full.** 1,000 tokens per chain by default. Past it, the token read the
   longest ago is asked again at its next read.
 - **A revert is not kept.** A token without `symbol` is asked at each read, and fails each time.
+  [`Fn.optional(Erc20.symbol)`](#a-token-without-a-symbol) gives `None` there, and keeps the
+  `Some` of the tokens that have one.
 
 ### A token behind a proxy
 
@@ -346,6 +406,7 @@ Erc20.transfer.selector === FromViem.transfer.selector; // true
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
 | [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
+| `AbiError` | reading `name` or `symbol` of a token that answers neither a string nor text in 32 bytes: see [two shapes](#name-and-symbol-in-two-shapes) |
 
 A revert of a token is a [`Revert`](/reference/revert/): `Revert.Reason` for a
 `require(…, "message")`, `Revert.Unknown` for a custom error that the contract does not

@@ -30,7 +30,8 @@ signer is decided where the program runs.
 - **Errors are values.** No effect throws. The custom error of a contract is a typed failure
   caught by its tag, and the compiler knows which failures you have not handled.
 - **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155` and `Erc4626` are
-  built in. Any other contract comes from its signatures, or from the ABI you already have.
+  built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
+  other contract comes from its signatures, or from the ABI you already have.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
   calls are one prompt on a wallet that batches, and the same code elsewhere.

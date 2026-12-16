@@ -79,7 +79,8 @@ exported alone from `@ethect/core/Erc4626`, for a program that ships one functio
 
 The sixteen functions and the two events of the EIP, and
 [those of ERC-20](/reference/standards/erc20/#what-it-declares): the EIP requires EIP-20, with
-its optional `name`, `symbol` and `decimals`.
+its optional `name`, `symbol` and `decimals`. `name` and `symbol` are `Erc20`'s, and read
+[both shapes](/reference/standards/erc20/#name-and-symbol-in-two-shapes).
 
 ```solidity
 function asset() view returns (address)
