@@ -8,6 +8,9 @@
  *   `./chains`, `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`,
  *   `./rpc/Log`): TypeScript names the types of the module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
+ * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
+ *   its own whose module exports each definition alone) is checked as a module: every definition
+ *   on it is one of its exports;
  * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
@@ -239,6 +242,64 @@ const valuesOfEntry = new Map<string, string[]>();
 /** The path each module has, with the file it is built to. */
 const pathOfModule = new Map<string, { name: string; file: string }>();
 
+/** The contracts an entry point exports, `Erc20`, by `Module.name`: checked as modules are. */
+let contractCount = 0;
+
+/**
+ * A contract an entry point exports, `Erc20`: a function with its definitions on it, which has
+ * a path of its own (`./Erc20`) whose module exports the contract and each of its definitions
+ * alone. It is documented as a module is: every definition on it is an export to name. Gives
+ * the names of its definitions, or `undefined` for a value that is no contract.
+ *
+ * What makes it one is checked, not assumed: the value is a function at run time, its type has
+ * a call signature, it holds definitions, and its module exports each of them alone and nothing
+ * else beside the contract. A value that fails any of these is reported, never skipped.
+ */
+function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | undefined {
+  if (target.flags & ts.SymbolFlags.Module || target.flags & ts.SymbolFlags.TypeAlias) {
+    return undefined;
+  }
+  const value = runtime.get(entry.subpath)?.[name] as unknown;
+  if (typeof value !== "function") return undefined;
+  const subpath = `${entry.subpath === "." ? "." : entry.subpath}/${name}`;
+  const file = modulePaths.get(subpath);
+  if (file === undefined) return undefined;
+  const type = checker.getTypeOfSymbol(target);
+  if (type.getCallSignatures().length === 0) return undefined;
+  contractCount++;
+  const definitions = checker
+    .getPropertiesOfType(type)
+    .map((property) => property.name)
+    .filter((key) => Object.hasOwn(value, key));
+  if (definitions.length === 0) fail(`${name}: a contract with no definition on it`);
+  const source = program.getSourceFile(join(coreRoot, file.replace(/\.mjs$/, ".d.mts")));
+  const own = source && checker.getSymbolAtLocation(source);
+  const alone = own === undefined ? [] : checker.getExportsOfModule(own);
+  for (const symbol of alone) symbols.set(`${name}.${symbol.name}`, symbol);
+  const exportedAlone = new Set(alone.map((symbol) => symbol.name));
+  if (!exportedAlone.has(name)) fail(`${subpath}: does not export the contract ${name}`);
+  for (const definition of definitions) {
+    if (!exportedAlone.has(definition)) {
+      fail(`${name}.${definition}: on the contract, and not exported alone by ${subpath}`);
+    }
+  }
+  for (const other of exportedAlone) {
+    // A standard built on another re-exports it whole: `Erc4626` brings `Erc20`, which is
+    // documented as a contract of its own.
+    const another =
+      typeof runtime.get(entry.subpath)?.[other] === "function" &&
+      modulePaths.has(`${entry.subpath === "." ? "." : entry.subpath}/${other}`);
+    if (other !== name && !definitions.includes(other) && !another) {
+      fail(`${subpath}: exports "${other}", which is not a definition of ${name}`);
+    }
+  }
+  pathOfModule.set(subpath, {
+    name,
+    file: `./${relative(coreRoot, target.declarations?.[0]?.getSourceFile().fileName ?? "").replace(/\.d\.mts$/, ".mjs")}`,
+  });
+  return definitions;
+}
+
 /** The modules an entry point exports, each with the names it exports. */
 function modulesOf(entry: Entry): Map<string, string[]> {
   const source = program.getSourceFile(entry.declarations);
@@ -249,6 +310,11 @@ function modulesOf(entry: Entry): Map<string, string[]> {
     const target = resolved(exported);
     if (target.flags & ts.SymbolFlags.TypeAlias) {
       typesOfEntry.set(entry.subpath, [...(typesOfEntry.get(entry.subpath) ?? []), exported.name]);
+      continue;
+    }
+    const contract = contractOf(entry, exported.name, target);
+    if (contract !== undefined) {
+      modules.set(exported.name, contract);
       continue;
     }
     if (!(target.flags & ts.SymbolFlags.Module)) {
@@ -634,7 +700,7 @@ summary.push(`${Object.keys(traces).length + 1} execution scenes`);
 console.log(
   [
     ...summary,
-    `${moduleCount} modules, ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
+    `${moduleCount} modules (${contractCount} of them contracts), ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
     `${constants} values of an entry point (chains)`,
