@@ -1,7 +1,8 @@
 ---
-// What the browser asks for the card of "Render on a server", in three ways of starting it.
-// A row per way, a column per moment. A filled chip is a call sent; a dashed one is answered
-// from what is kept. The counts are those of the library's tests on its fake node.
+// What the browser asks for the card of "Send answers to the browser", in three ways of starting
+// it. A row per way, a column per moment, whose head folds into a note above each cell when the
+// frame is narrow. A filled chip is a call sent; a dashed one is answered from what is kept. The
+// counts are those of the library's fake node.
 import DiagramFrame from './DiagramFrame.astro';
 
 type Chip = readonly [name: string, sent: boolean];
@@ -22,6 +23,8 @@ const only = (...asked: string[]): Cell => ({
   chips: four.map((name) => [name, asked.includes(name)] as const),
 });
 
+const moments = ['the browser starts', 'the next read'] as const;
+
 const rows: readonly Row[] = [
   {
     title: 'Nothing sent',
@@ -31,7 +34,7 @@ const rows: readonly Row[] = [
   },
   {
     title: 'Hydrated',
-    how: 'Call.dehydrate, then Call.hydrate',
+    how: 'Call.recorded, then Call.hydrate',
     cells: [only('balanceOf'), only('balanceOf')],
     total: '2 calls in 2 requests',
   },
@@ -47,8 +50,7 @@ const rows: readonly Row[] = [
 <DiagramFrame name="HydratedCard">
   <div class="ethect-hc">
     <span class="ethect-hc-corner"></span>
-    <p class="ethect-dg-said ethect-dg-title ethect-hc-head">the browser starts</p>
-    <p class="ethect-dg-said ethect-dg-title ethect-hc-head">the next read</p>
+    {moments.map((moment) => <p class="ethect-dg-said ethect-dg-title ethect-hc-head">{moment}</p>)}
     <p class="ethect-dg-said ethect-dg-title ethect-hc-head ethect-hc-sum">asked</p>
     {
       rows.map((row) => (
@@ -57,8 +59,9 @@ const rows: readonly Row[] = [
             <p class="ethect-dg-said ethect-dg-title">{row.title}</p>
             <p class="ethect-dg-note">{row.how}</p>
           </div>
-          {row.cells.map((cell) => (
+          {row.cells.map((cell, index) => (
             <div class="ethect-hc-cell">
+              <span class="ethect-dg-note ethect-dg-said ethect-hc-when">{moments[index]}</span>
               {cell.chips.map(([name, sent]) => (
                 <span class:list={['ethect-hc-chip', sent ? 'is-sent' : 'is-kept']}>{name}</span>
               ))}
@@ -102,6 +105,11 @@ const rows: readonly Row[] = [
   }
 
   /* A call: filled when it is sent, dashed when what is kept answers it. */
+  /* Narrow: the moment of a cell is written above its chips. */
+  .ethect-hc-when {
+    flex: 1 0 100%;
+  }
+
   .ethect-hc-chip {
     display: inline-flex;
     align-items: center;
@@ -144,6 +152,10 @@ const rows: readonly Row[] = [
     .ethect-hc-corner,
     .ethect-hc-head {
       display: block;
+    }
+
+    .ethect-hc-when {
+      display: none;
     }
 
     .ethect-hc-way:not(:first-of-type) {

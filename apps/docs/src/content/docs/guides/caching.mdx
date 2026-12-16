@@ -556,8 +556,8 @@ miss, a `set` is awaited and its failure ignored. A store that hangs holds the r
 that joined it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
 what a store is given: [the store](/reference/call/caching/#the-store).
 
-A store saves the server's requests, not the browser's. To send what a server keeps to the page
-it renders: [Render on a server](/guides/render/).
+A store saves the server's requests. The browser still asks. To send what a server read to the
+page it renders: [Send answers to the browser](/guides/hydrate/).
 
 ## Through a wallet
 
