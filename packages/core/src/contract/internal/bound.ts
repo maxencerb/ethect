@@ -20,13 +20,14 @@ interface Bound {
 
 /**
  * What a call is, printed, as JSON, by `toString`, by node and in a log: where it goes, and the
- * function called with its arguments, or the raw bytes. A write says the ether it sends.
+ * function called with its arguments, or the raw bytes. A write that sends ether says how much.
  */
 function toJSON(this: Bound) {
   const { to, data, value } = this;
-  return typeof data === "string"
-    ? { to, data }
-    : { to, function: data.fn.name, args: data.args, value };
+  if (typeof data === "string") return { to, data };
+  const printed: Record<string, unknown> = { to, function: data.fn.name, args: data.args };
+  if (value !== undefined) printed.value = value;
+  return printed;
 }
 
 /** The reader, as `Context.getOrUndefined` looks a service up: by its key alone. */

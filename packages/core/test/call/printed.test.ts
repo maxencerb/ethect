@@ -43,7 +43,6 @@ describe("a call, printed", () => {
         to: TOKEN,
         function: "echo",
         args: [7n],
-        value: undefined,
       });
       holds(yield* printings(read), TOKEN, "echo", "7n");
     }),
@@ -76,7 +75,6 @@ describe("a call, printed", () => {
         to: TOKEN,
         function: "transfer",
         args: [me, 1000n],
-        value: undefined,
       });
       holds(yield* printings(write), TOKEN, "transfer", me, "1000n");
     }),
@@ -92,6 +90,12 @@ describe("a call, printed", () => {
         value: 5n,
       });
       holds(yield* printings(paid), PROBE, "pay", "5n");
+      // without ether, a write says no value, nor does a read
+      for (const call of [Probe(PROBE).pay(), echo(7n).at(TOKEN)]) {
+        for (const [how, text] of Object.entries(yield* printings(call))) {
+          assert.notInclude(text, "value", `${how} says a value: ${text}`);
+        }
+      }
     }),
   );
 
