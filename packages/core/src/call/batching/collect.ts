@@ -67,13 +67,15 @@ export const collector = (answer: Answer) => {
     return batch;
   };
 
-  return (read: Read): Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport> =>
-    Effect.contextWith((context: Context.Context<Transport>) =>
-      Effect.callback<Hex.Hex, Revert.Unknown | Error>((resume) => {
-        const { waiting } = open ?? opened(context);
-        const entry = { read, resume, context };
-        waiting.add(entry);
-        return Effect.sync(() => void waiting.delete(entry));
-      }),
-    );
+  /** A read, in the context it is made in: its span, and the node of the first read of a batch. */
+  return (
+    read: Read,
+    context: Context.Context<Transport>,
+  ): Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport> =>
+    Effect.callback<Hex.Hex, Revert.Unknown | Error>((resume) => {
+      const { waiting } = open ?? opened(context);
+      const entry = { read, resume, context };
+      waiting.add(entry);
+      return Effect.sync(() => void waiting.delete(entry));
+    });
 };

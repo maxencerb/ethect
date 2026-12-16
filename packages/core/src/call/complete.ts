@@ -5,14 +5,14 @@
  */
 import { Layer } from "effect";
 import type * as Call from "./Call.ts";
-import { readBy } from "./read.ts";
+import { readOf } from "./read.ts";
 import { Reader } from "./Reader.ts";
 
 /** How a reader's requests reach the node: what a reader of your own is made of. */
 export type How = Omit<Call.Reader, "read">;
 
 /** A reader: how its requests reach the node, and the read of a call. */
-export const complete = (how: How): Call.Reader => ({ ...how, read: readBy(how) });
+export const complete = (how: How): Call.Reader => ({ ...how, read: readOf(how) });
 
 /**
  * A reader of your own, from how a request reaches the node: another aggregator, a reader a

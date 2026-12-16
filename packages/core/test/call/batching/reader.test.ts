@@ -86,17 +86,22 @@ describe("the window", () => {
     }),
   );
 
-  it.effect("does not hold Call.all, which is complete when it is called", () =>
+  it.effect("holds Call.all for the window too, with the reads issued separately", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      assert.deepStrictEqual(
-        yield* Call.all(reads(50)).pipe(
-          // the clock never moves: a read that waited for the window would never end
-          Effect.provide(Call.batching({ window: "20 millis" })),
+      const windowed = Effect.provide(Call.batching({ window: "20 millis" }));
+      const both = yield* Effect.forkChild(
+        Effect.all([Call.all(reads(50)), separately(reads(3))], { concurrency: "unbounded" }).pipe(
+          windowed,
           node.provide,
         ),
-        upTo(50),
       );
+      yield* settle;
+      // the calls of a Call.all wait for the window, as any read does, and leave with the others
+      assert.lengthOf(node.requests, 0);
+      yield* TestClock.adjust("20 millis");
+      assert.deepStrictEqual(yield* Fiber.join(both), [upTo(50), upTo(3)]);
+      // the three read separately are three of the Call.all's: they wait for those on their way
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),
         [50],
@@ -1408,40 +1413,38 @@ describe("a caller that gives up", () => {
 });
 
 describe("the reader", () => {
-  it.effect("answers callMany at each block, and sends alone what cannot join", () =>
-    Effect.gen(function* () {
-      const node = FakeNode.make();
-      const reader = yield* Effect.gen(function* () {
-        return yield* Call.Reader;
-      }).pipe(Effect.provide(Call.batching()));
-      const { data } = yield* Call.encode({ to: TOKEN, data: echo(1n) });
-      const request = (block: bigint, batch = true): Call.Request => ({
-        to: TOKEN,
-        data,
-        block,
-        batch,
-      });
-      const other = { ...request(5n), data: `${data.slice(0, -1)}2` as Hex.Hex };
-      const answers = yield* reader.callMany!([
-        request(5n),
-        request(6n),
-        other,
-        request(5n, false),
-        { ...other, block: 6n },
-      ]).pipe(node.provide);
-      assert.deepStrictEqual(
-        answers.map((answer) => Result.getOrThrow(answer)),
-        [1n, 1n, 2n, 1n, 2n].map(FakeNode.word),
-      );
-      assert.sameDeepMembers(
-        callsOf(node).map(({ block, calls }) => [block, calls?.length]),
-        [
-          ["0x5", 2],
-          ["0x6", 2],
-          ["0x5", undefined],
-        ],
-      );
-    }),
+  it.effect(
+    "answers the requests issued together at each block, and sends alone what cannot join",
+    () =>
+      Effect.gen(function* () {
+        const node = FakeNode.make();
+        const reader = yield* Effect.gen(function* () {
+          return yield* Call.Reader;
+        }).pipe(Effect.provide(Call.batching()));
+        const { data } = yield* Call.encode({ to: TOKEN, data: echo(1n) });
+        const request = (block: bigint, batch = true): Call.Request => ({
+          to: TOKEN,
+          data,
+          block,
+          batch,
+        });
+        const other = { ...request(5n), data: `${data.slice(0, -1)}2` as Hex.Hex };
+        // the batching reader has no callMany: what is issued together leaves together
+        const answers = yield* Effect.forEach(
+          [request(5n), request(6n), other, request(5n, false), { ...other, block: 6n }],
+          reader.call,
+          { concurrency: "unbounded" },
+        ).pipe(node.provide);
+        assert.deepStrictEqual(answers, [1n, 1n, 2n, 1n, 2n].map(FakeNode.word));
+        assert.sameDeepMembers(
+          callsOf(node).map(({ block, calls }) => [block, calls?.length]),
+          [
+            ["0x5", 2],
+            ["0x6", 2],
+            ["0x5", undefined],
+          ],
+        );
+      }),
   );
 
   it.effect("is the service a layer gives: Call.batching, or Call.direct that does not batch", () =>
@@ -1452,7 +1455,9 @@ describe("the reader", () => {
       const reader = yield* current.pipe(Effect.provide(Call.batching()));
       const direct = yield* current.pipe(Effect.provide(Call.direct));
       assert.notStrictEqual(reader, direct);
-      assert.isFunction(reader.callMany);
+      // neither has callMany: the calls of a Call.all go through `call`
+      assert.isUndefined(reader.callMany);
+      assert.isUndefined(direct.callMany);
       assert.strictEqual(yield* current.pipe(Effect.provide(Call.direct)), direct);
       // each layer makes a reader of its own, with its own memory of the nodes it asked
       assert.notStrictEqual(yield* current.pipe(Effect.provide(Call.batching({}))), reader);

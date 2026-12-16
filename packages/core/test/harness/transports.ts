@@ -3,12 +3,19 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { anvil } from "../../src/chains.ts";
-import { Transport } from "../../src/index.ts";
+import { Call, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as WalletProvider from "./walletProvider.ts";
 
+/**
+ * How the transports of the harness keep answers: each transport has its own memory, so that a
+ * test that deploys at an address another test used reads its own contract. The cache is still
+ * exercised by every test.
+ */
+export const unshared = Call.caching({ shared: false });
+
 const overNode = <A, E, R>(make: (node: AnvilNode.AnvilNode["Service"]) => Layer.Layer<A, E, R>) =>
-  Layer.unwrap(Effect.map(AnvilNode.AnvilNode, make));
+  Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Layer.merge(make(node), unshared)));
 
 /**
  * The transport of a connector alone, for the suites of what a transport sends: its node is
@@ -32,7 +39,7 @@ export const push = {
   ),
   eip1193: Layer.unwrap(
     Effect.map(WalletProvider.make, (provider) =>
-      Transport.layer(anvil.pipe(Transport.eip1193(provider))),
+      Layer.merge(Transport.layer(anvil.pipe(Transport.eip1193(provider))), unshared),
     ),
   ).pipe(Layer.provide(webSocket)),
 };

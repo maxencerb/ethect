@@ -27,7 +27,7 @@ import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
-import { type Outcome, settled } from "./outcome.ts";
+import type { Outcome } from "./outcome.ts";
 import { pieceOf } from "./piece.ts";
 import { ofReaders } from "./spans.ts";
 
@@ -96,7 +96,10 @@ const windowed = (group: Group, window: Duration.Duration) => {
 /** What one node is asked through: how a group is answered, and how a read waits for others. */
 interface Node {
   readonly group: Group;
-  readonly wait: (read: Read) => Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport>;
+  readonly wait: (
+    read: Read,
+    context: Context.Context<Transport>,
+  ) => Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport>;
 }
 
 const nodeOf = (
@@ -166,27 +169,25 @@ export const make = (options: Batching = {}): Omit<Reader, "read"> => {
   const nodes = new WeakMap<Transport["Service"], Node>();
 
   /** What the node of whoever reads is asked through: made once per transport. */
-  const node = Transport.useSync((transport) => {
+  const nodeFor = (transport: Transport["Service"]) => {
     const known = nodes.get(transport);
     if (known !== undefined) return known;
     const made = nodeOf(settings, chainOf(transport));
     nodes.set(transport, made);
     return made;
-  });
+  };
 
   return {
+    // one step to the node of whoever reads, in the context it reads in
     call: (read) =>
-      joins(read)
-        ? Effect.flatMap(node, ({ wait }) => wait(read))
-        : // what cannot join is a group of one: it leaves at once
-          Effect.flatMap(node, ({ group }) =>
-            Effect.flatMap(group([read]), ([outcome]) => outcome ?? direct.call(read)),
-          ),
-    // complete when called: nothing more can join, so nothing is waited for
-    callMany: (reads) =>
-      Effect.flatMap(node, ({ group }) =>
-        Effect.flatMap(answered(group, reads), (outcomes) => Effect.forEach(outcomes, settled)),
-      ),
+      Effect.withFiber((fiber) => {
+        const context = fiber.context as Context.Context<Transport>;
+        const { group, wait } = nodeFor(Context.getUnsafe(context, Transport));
+        return joins(read)
+          ? wait(read, context)
+          : // what cannot join is a group of one: it leaves at once
+            Effect.flatMap(group([read]), ([outcome]) => outcome ?? direct.call(read));
+      }),
   };
 };
 

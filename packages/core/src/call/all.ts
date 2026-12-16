@@ -1,54 +1,110 @@
 /** Several reads as one: issued together, they leave together. */
-import { Effect, Result } from "effect";
-import { unwrap } from "../abi/codec/parameters.ts";
+import { Cause, type Context, Effect, Exit, Result } from "effect";
 import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
-import { settled } from "./batching/outcome.ts";
-import type { Error as ReadError, Raw, View, ReadOptions } from "./Call.ts";
-import { failureOf, requestOf, resultOf } from "./read.ts";
+import { collector } from "./batching/collect.ts";
+import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
+import { ofNode, Pending, type Pendings, type Sink } from "./cache/memory.ts";
+import { aroundOf, moves, plan, run } from "./read.ts";
 import { Reader } from "./Reader.ts";
+import { merge } from "../internal/merge.ts";
 
 type Reads = ReadonlyArray<Internal.Any>;
 
-/** What a call gave, from what its request was answered with: its result, or the error it reverted with. */
-const readOf = (
-  call: Internal.Any,
-  answer: Result.Result<Hex.Hex, Revert.Unknown>,
-): Result.Result<unknown, unknown> =>
-  Result.isSuccess(answer)
-    ? Result.mapError(resultOf(call, answer.success), unwrap)
-    : Result.fail(failureOf(call, answer.failure.data));
+/**
+ * How the requests of one `Call.all` leave: together through `callMany` when the reader has
+ * one, else each through `call`, which the batching reader groups with the reads of its wave.
+ */
+const sinkOf = (reader: ReaderOf): Sink => {
+  const many = reader.callMany;
+  if (many === undefined) return reader.call;
+  const wait = collector((requests) =>
+    Effect.map(Effect.exit(many(requests)), (exit) => {
+      if (Exit.isFailure(exit))
+        return requests.map(() => exit as Exit.Exit<never, Transport.Error>);
+      const answers = exit.value;
+      if (answers.length !== requests.length) {
+        // a reader of the program's own (`Call.reader`) broke its word: one answer per request
+        const broken = Exit.die(
+          new Error(`callMany answered ${answers.length} of ${requests.length}`),
+        );
+        return requests.map(() => broken);
+      }
+      return answers.map((answer) =>
+        Result.isSuccess(answer) ? Exit.succeed(answer.success) : Exit.fail(answer.failure),
+      );
+    }),
+  );
+  return (request) =>
+    Effect.withFiber((fiber) =>
+      wait(request, fiber.context as Context.Context<Transport.Transport>),
+    );
+};
+
+/** Whether a call reads the state of the chain itself, as `Call.blockNumber` does. */
+const ofState = (call: Internal.Any) => "state" in call;
 
 /**
- * The outcome of each call, in order. The calls that encode are given to the
- * reader at once: one that batches sends them without waiting for others, and
- * one that does not gets them concurrently. Only a failure of the node fails
- * the whole.
+ * The outcome of each call, in order. Each is read through the memory of its function, and
+ * the requests of those not kept leave together. Only a failure of the node fails the whole.
  */
-const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptions) {
-  const reader = yield* Reader;
-  const requests = yield* Effect.forEach(calls, (call) => Effect.result(requestOf(call, options)));
-  const encoded = requests.flatMap((request) =>
-    Result.isSuccess(request) ? [request.success] : [],
+const outcomesOf = (
+  calls: Reads,
+  options: ReadOptions,
+): Effect.Effect<
+  ReadonlyArray<Result.Result<unknown, unknown>>,
+  Transport.Error,
+  Transport.Transport | Reader
+> =>
+  Effect.flatMap(Reader, (reader) =>
+    Effect.withFiber((fiber) => {
+      const sink = sinkOf(reader);
+      const said = aroundOf(fiber);
+      // what was piped and what was given, merged once for every call
+      const around = { ...said, options: merge(said.options, options) };
+      // the state of the chain rides in the call: at a tag that moves, what has a block is asked
+      const block = around.options.block ?? "latest";
+      const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
+      // the reads a lookup serves, given once around all of them
+      const pendings: Pendings = new Map();
+      const reads = calls.map((call) => {
+        const planned = plan(around, call, undefined, sink, fresh);
+        if (planned._tag === "Past") return Effect.exit(planned.read);
+        let mine = pendings.get(planned.memory.cache);
+        if (mine === undefined) {
+          mine = new Map();
+          pendings.set(planned.memory.cache, mine);
+        }
+        mine.set(planned.key, planned.pending);
+        return Effect.exit(run(planned));
+      });
+      const read = Effect.all(reads, { concurrency: "unbounded" }) as Effect.Effect<
+        ReadonlyArray<Exit.Exit<unknown, unknown>>,
+        never,
+        Transport.Transport
+      >;
+      return Effect.flatMap(
+        pendings.size === 0 ? read : Effect.provideService(read, Pending, pendings),
+        (exits) => {
+          const failed = exits.find(ofNode);
+          if (failed !== undefined) return failed as Exit.Exit<never, Transport.Error>;
+          // what is left failed for the call alone: it has an error
+          return Effect.succeed(
+            exits.map((exit) =>
+              Exit.isSuccess(exit)
+                ? Result.succeed(exit.value)
+                : Result.fail(
+                    (exit.cause.reasons.find(Cause.isFailReason) as Cause.Fail<unknown>).error,
+                  ),
+            ),
+          );
+        },
+      );
+    }),
   );
-  const answers = yield* (
-    reader.callMany?.(encoded) ??
-    Effect.forEach(encoded, (request) => settled(reader.call(request)), {
-      concurrency: "unbounded",
-    })
-  );
-  if (answers.length !== encoded.length) {
-    // a reader of the program's own (`Call.reader`) broke its word: one answer per request
-    return yield* Effect.die(new Error(`callMany answered ${answers.length} of ${encoded.length}`));
-  }
-  let answered = 0;
-  return calls.map((call, index) =>
-    Result.flatMap(requests[index]!, () => readOf(call, answers[answered++]!)),
-  );
-});
 
 /**
  * Reads several calls together: a tuple or a record of them. Each is a call that reads,

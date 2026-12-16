@@ -27,6 +27,9 @@ import { Reader as reader } from "./Reader.ts";
 export type { How } from "./complete.ts";
 
 export { all } from "./all.ts";
+export { cacheOf, caching, keyOf, rule } from "./cache/caching.ts";
+export type { Caching, Rule } from "./cache/caching.ts";
+export type { FunctionCaching, Store } from "./cache/configuration.ts";
 export { batching } from "./batching/batching.ts";
 export { reader } from "./complete.ts";
 export { direct } from "./directly.ts";
@@ -163,6 +166,16 @@ export interface ReadOptions {
   readonly blockOverride?: BlockOverride.BlockOverride;
   /** `false` sends the call as its own `eth_call`. Default `true`. */
   readonly batch?: boolean;
+  /**
+   * `true`: ask the node even when an answer is kept, and keep the new one in its place
+   * (`Cache.refresh`). Default `false`. Piped: `Call.fresh`.
+   */
+  readonly fresh?: boolean;
+  /**
+   * `false`: ask the node and keep nothing, past the memory of the function: not even shared
+   * with the same read on its way. Default `true`. Piped: `Call.uncached`.
+   */
+  readonly cache?: boolean;
 }
 
 /** How reads are merged into multicalls. */
@@ -315,4 +328,21 @@ export const blockOverride = (
 /** Every read inside is its own `eth_call`, out of the multicall: the key `batch: false`. */
 export const unbatched: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
   batch: false,
+});
+
+/**
+ * Every read inside asks the node even when an answer is kept, and keeps the new one in its
+ * place for every reader (`Cache.refresh`): the key `fresh: true`. A read on its way is not
+ * joined. A fresh read that fails drops the kept answer: the next read asks the node.
+ */
+export const fresh: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
+  fresh: true,
+});
+
+/**
+ * Every read inside asks the node and keeps nothing, past the memory of its function: the key
+ * `cache: false`. It does not wait for the same read on its way, and no read waits for it.
+ */
+export const uncached: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
+  cache: false,
 });
