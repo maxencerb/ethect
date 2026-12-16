@@ -35,8 +35,8 @@ const ofNode = (outcome: Outcome): boolean =>
 
 /**
  * Makes a function of functions: its name, selector and arguments are the first's. Its read
- * asks each function as itself, and gives its outputs the answer of the one that answered,
- * marked with its place: `<bytes>:<place>`, a form no node answers. Bytes a node answered, as
+ * asks each function as itself, and gives its outputs the bytes of the one it ended on, marked
+ * with its place: `<bytes>:<place>`, a form no node answers. Bytes a node answered, as
  * `Fn.decode` is given, are decoded with the first of the functions they fit. See `Fn.firstOf`.
  */
 export const firstOf = (
@@ -121,12 +121,13 @@ export const firstOf = (
   };
 
   /**
-   * What a read is given of a search: the answer marked with the place of the one that gave it;
-   * with none, the last one's bytes as they are, or its failure.
+   * What a read is given of a search: the bytes of the one it ended on, marked with its place, so
+   * that what the last one gave is decoded with its type alone, and fails as it does; or its
+   * failure. No bytes stay `0x`, which `Fn.optional` reads as `None`.
    */
-  const settled = ([index, outcome, answered]: Found): Effect.Effect<Hex.Hex, unknown> =>
+  const settled = ([index, outcome]: Found): Effect.Effect<Hex.Hex, unknown> =>
     Exit.isSuccess(outcome)
-      ? Effect.succeed<Hex.Hex>(answered ? `${outcome.value}:${index}` : outcome.value)
+      ? Effect.succeed<Hex.Hex>(outcome.value === "0x" ? "0x" : `${outcome.value}:${index}`)
       : (outcome as Exit.Exit<never, unknown>);
 
   const ask: Ask = (request, sink, memory) => {

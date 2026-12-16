@@ -42,6 +42,7 @@ const C_USDC = "0x39aa39c021dfbae8fac545936693ac917d5e7563" as Address.Address;
 const STEAK = "0xbeef01735c132ada46aa9aa4c54623caa92a64cb" as Address.Address;
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address.Address;
 const word = `0x${USDC.slice(2).padStart(64, "0")}` as const;
+const TOKEN_ADDRESS = "0x00000000000000000000000000000000000000bb" as Address.Address;
 
 /**
  * A node where cUSDC answers `underlying()` and steakUSDC `asset()`, each with USDC, and each
@@ -204,6 +205,40 @@ describe("Fn.firstOf", () => {
       const undecoded = FakeNode.make({ contract: () => `0x${"ff".repeat(32)}` });
       const decoded = yield* Effect.flip(Fn.firstOf(four)().at(NOBODY)).pipe(undecoded.provide);
       assert.include(decoded.message, "token");
+    }),
+  );
+
+  it.effect("when none answers, never reads the last one's bytes with another's type", () =>
+    Effect.gen(function* () {
+      // b reverts with no data; a answers a word that is no address
+      const b = Fn.view()("b", { inputs: [], output: Abi.bytes32 });
+      const a = Fn.view()("a", { inputs: [], output: Abi.address });
+      const ff = `0x${"ff".repeat(32)}` as Hex.Hex;
+      const node = FakeNode.make({
+        contract: ({ data }) => (data === toFunctionSelector("a()") ? ff : { revert: "0x" }),
+      });
+      const fails = <A, E>(read: Effect.Effect<A, E, Transport.Transport | Call.Reader>) =>
+        Effect.map(Effect.flip(read.pipe(node.provide)), (failed) => {
+          assert.instanceOf(failed, AbiError.AbiError);
+          assert.include((failed as AbiError.AbiError).message, "address");
+        });
+      yield* fails(a().at(TOKEN_ADDRESS));
+      yield* fails(Fn.firstOf([b, a])().at(TOKEN_ADDRESS));
+      yield* fails(Fn.firstOf([b, a], { ask: "inTurn" })().at(TOKEN_ADDRESS));
+      yield* fails(Fn.optional(Fn.firstOf([b, a]))().at(TOKEN_ADDRESS));
+      yield* fails(Fn.firstOf([b, a])().at(TOKEN_ADDRESS).pipe(Call.uncached));
+      const [result] = yield* Call.all([Fn.firstOf([b, a])().at(TOKEN_ADDRESS)], {
+        mode: "result",
+      }).pipe(node.provide);
+      assert.isTrue(Result.isFailure(result!));
+      // a failure is not kept: the second read asks again
+      const kept = Fn.firstOf([b, a], { cache: { timeToLive: "Infinity" } });
+      yield* fails(kept().at(TOKEN_ADDRESS));
+      const before = ran(node);
+      yield* fails(kept().at(TOKEN_ADDRESS));
+      assert.isAbove(ran(node), before);
+      // bytes a program has are no answer of anyone: the first they fit reads them
+      assert.strictEqual(yield* Fn.decode(Fn.firstOf([b, a]), ff), ff);
     }),
   );
 
@@ -553,6 +588,22 @@ describe("Fn.firstOf asks each function as itself", () => {
         yield* read(wrappersAt[1]!);
         assert.deepStrictEqual(sent(node), [4, 4, 1, 4, 1, 4]);
       }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("remembers nothing under a capacity of 0, its own or the program's", () =>
+    Effect.gen(function* () {
+      const none = Fn.firstOf([asset, underlying], { cache: { capacity: 0, timeToLive: 0 } });
+      const first = wrappers();
+      yield* thrice(none().at(C_USDC)).pipe(first.node.provide);
+      assert.deepStrictEqual(sent(first.node), [2, 2, 2]);
+      const second = wrappers();
+      const plain = Fn.firstOf([asset, underlying]);
+      yield* thrice(plain().at(C_USDC)).pipe(
+        Effect.provide(Call.caching({ capacity: 0 })),
+        second.node.provide,
+      );
+      assert.deepStrictEqual(sent(second.node), [2, 2, 2]);
     }),
   );
 

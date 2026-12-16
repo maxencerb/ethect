@@ -380,7 +380,8 @@ export type FirstOf<F extends ReadonlyArray<Any>> = Fn<
  * answers. Called with the arguments they all take, and put at an address like one function:
  * `underlyingOf().at(wrapper)`. Its name, selector and arguments are the first's; its answer is
  * the union of theirs, and so are its errors. Its functions take the same arguments, which the
- * types check both ways.
+ * types check both ways. Types of the same TypeScript type pass that check, a `uint256` beside
+ * a `uint128`, both `bigint`: a value out of the narrower one's range fails the read at run time.
  *
  * - `ask: "together"`, the default: all of them at once, the first in order that answers
  *   winning. On the batching reader that is one request, and inside a `Call.all` they join its
@@ -393,12 +394,13 @@ export type FirstOf<F extends ReadonlyArray<Any>> = Fn<
  *   to the `Fn.firstOf` itself counts for nothing: each function says its own.
  * - A revert, or an answer that does not decode, moves on. A failure of the node fails the read:
  *   it is no answer. When none answers, the read fails with the failure of the last, as
- *   `Effect.firstSuccessOf` does.
+ *   `Effect.firstSuccessOf` does: bytes the last answered that do not decode fail as they do,
+ *   never read with another function's type, and nothing is kept.
  * - The one that answered at an address is remembered, per chain (or per transport, as its
  *   memory is): later reads there ask it alone, and all of them again when it gives no answer.
- *   It remembers at most as many addresses as its memory keeps answers (`capacity`, 1,000 by
- *   default), the one used the longest ago leaving first. On a wallet given for no chain it
- *   remembers nothing.
+ *   It remembers at most as many addresses as the capacity its rule gives (1,000 by default),
+ *   the one used the longest ago leaving first; none under a capacity of 0. On a wallet given
+ *   for no chain it remembers nothing.
  * - It takes a cache rule like one function, and always has a memory of its own: without
  *   `cache` it keeps no answer, and a read that starts while the same one is on its way waits
  *   for its answer. Its answers stay out of the store, whatever `Call.caching` and `Call.rule`
