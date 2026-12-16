@@ -1,5 +1,5 @@
 /** The wallet signer, as an application puts it beside its transport. */
-import { Eip1193, Signer, Signing, Transport, type Tx } from "@ethect/core";
+import { type Call, Eip1193, Signer, Signing, Transport, type Tx } from "@ethect/core";
 import { Effect, Layer } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -24,7 +24,9 @@ export const Dapp = Layer.merge(Eip1193.layer(provider), signer);
 expectType<
   Same<
     typeof Dapp,
-    Layer.Layer<Transport.Transport | Transport.Subscriptions | Signer.Signer | Signer.Sender>
+    Layer.Layer<
+      Transport.Transport | Transport.Subscriptions | Call.Reader | Signer.Signer | Signer.Sender
+    >
   >
 >();
 

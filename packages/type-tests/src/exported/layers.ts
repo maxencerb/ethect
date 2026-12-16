@@ -1,10 +1,11 @@
 /**
- * Who gives the reader: `Transport.layer` and `Transport.chains` give the transport and the
- * reader that batches, `Transport.bare` and `Transport.bareChains` the transport alone, and
+ * Who gives the reader: `Transport.layer`, `Transport.chains` and `Eip1193.layer` give the
+ * transport and the reader that batches, `Transport.bare`, `Transport.bareChains` and
+ * `Eip1193.bare` the transport alone, and
  * `Call.batching`, `Call.direct` and `Call.reader` a reader to put beside it. The examples of the
  * design "Calls as effects", in a program that emits its declarations.
  */
-import { Call, type Hex, Signer, Transport } from "@ethect/core";
+import { Call, Eip1193, type Hex, Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, type Redacted } from "effect";
 import type { HttpClient } from "effect/http";
@@ -13,6 +14,7 @@ import { expectType, type Same } from "../assert.js";
 declare const url: Redacted.Redacted<string>;
 declare const key: Redacted.Redacted<string>;
 declare const returned: Hex.Hex;
+declare const ethereum: Eip1193.Provider;
 
 // The transport, and the reader that batches: what most programs want.
 export const App = Transport.layer(mainnet.pipe(Transport.http(url)));
@@ -21,6 +23,10 @@ export const Apps = Transport.chains([mainnet.pipe(Transport.http(url)), base]);
 // The transport alone, for a program that reads no contract.
 export const Lean = Transport.bare(mainnet.pipe(Transport.http(url)));
 export const Leans = Transport.bareChains([mainnet.pipe(Transport.http(url)), base]);
+
+// A wallet, on the chain its user chose: with the reader that batches, or alone.
+export const Dapp = Eip1193.layer(ethereum);
+export const DappLean = Eip1193.bare(ethereum);
 
 // The transport, and the reader you choose.
 export const Tuned = Layer.merge(Lean, Call.batching({ window: "10 millis", maxCalls: 200 }));
@@ -57,3 +63,7 @@ expectType<
     Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
   >
 >();
+expectType<
+  Same<typeof Dapp, Layer.Layer<Transport.Transport | Transport.Subscriptions | Call.Reader>>
+>();
+expectType<Same<typeof DappLean, Layer.Layer<Transport.Transport | Transport.Subscriptions>>>();

@@ -30,8 +30,10 @@ expectType<Same<typeof batched, typeof http>>();
 expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
-// a wallet is on the chain its user chose: its provider alone is a layer
-expectType<Same<ReturnType<typeof Eip1193.layer>, Layer.Layer<Pushing>>>();
+// a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or
+// bare without it
+expectType<Same<ReturnType<typeof Eip1193.layer>, Layer.Layer<Pushing | Call.Reader>>>();
+expectType<Same<ReturnType<typeof Eip1193.bare>, Layer.Layer<Pushing>>>();
 
 // with its chain, each gives a layer of what it can do and the reader, which asks for its
 // platform piece

@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Effect, Layer, type Scope } from "effect";
-import { Eip1193, Signer, Transport } from "../../../src/index.ts";
+import { type Call, Eip1193, Signer, Transport } from "../../../src/index.ts";
 import type { Both } from "../../../src/signer/service.ts";
 import { make, type Options, signer } from "../../../src/signer/wallet/make.ts";
 import { MockProvider } from "../../../src/testing.ts";
@@ -27,7 +27,9 @@ describe("types of the wallet signer", () => {
   it("goes beside the transport of the application, and replaces none", () => {
     const Dapp = Layer.merge(Eip1193.layer(provider), Signer.wallet(provider));
     expectTypeOf(Dapp).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Transport.Subscriptions | Signer.Signer | Signer.Sender>
+      Layer.Layer<
+        Transport.Transport | Transport.Subscriptions | Call.Reader | Signer.Signer | Signer.Sender
+      >
     >();
     // alone it provides no transport: a program that reads still needs its node
     expectTypeOf<Layer.Success<ReturnType<typeof Signer.wallet>>>().toEqualTypeOf<

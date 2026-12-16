@@ -59,7 +59,8 @@ const debugging = LogLevel.isEnabled("Debug");
 
 /**
  * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
- * whichever chain its user has it on. Exported as `Eip1193.layer`.
+ * whichever chain its user has it on. Exported as `Eip1193.bare`, and with the reader that
+ * batches as `Eip1193.layer`.
  *
  * The provider correlates calls itself and rejects with the JSON-RPC error
  * object; subscription items are the `message` events it emits, where it
@@ -123,7 +124,7 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
  *
  * A wallet changes chain when its user says so. As the transport of a chain it is checked
  * once, when it is first used: to talk to a wallet whatever its chain, as `Wallet` methods
- * do, provide `Eip1193.layer(provider)`.
+ * do, provide `Eip1193.layer(provider)`, or `Eip1193.bare(provider)` for the transport alone.
  */
 export const eip1193 = (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
   fromLayer(named(layer(provider), "eip1193"));

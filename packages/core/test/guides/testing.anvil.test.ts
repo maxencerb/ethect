@@ -7,7 +7,6 @@ import {
   Abi,
   type Address,
   Block,
-  Call,
   Contract,
   Eip1193,
   Erc20,
@@ -221,8 +220,8 @@ it.effect("guides/testing: under a test clock, a read waits for no clock", () =>
     const balance = yield* Token(token)
       .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
       .pipe(
-        // the provider as a transport, and the reader that batches: the layer gives no reader
-        Effect.provide(Layer.merge(Eip1193.layer(provider), Call.batching())),
+        // the provider as the transport, and the reader that batches: the one layer gives both
+        Effect.provide(Eip1193.layer(provider)),
       );
     assert.strictEqual(balance, 7n);
   }),
