@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, type Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { Call } from "../../../src/index.ts";
+import { type Address, Call } from "../../../src/index.ts";
 import { card, machine, me, MORPHO, Token, token, USDC, wire } from "./machines.ts";
+
+const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
 describe("the card of the page, counted on the browser's node", () => {
   it.effect("nothing sent: 4 calls in 1 request, then at the next block 1 call in 1 request", () =>
@@ -35,6 +37,35 @@ describe("the card of the page, counted on the browser's node", () => {
           Effect.andThen(Call.hydrate(wire(sent.cache)), card(USDC, MORPHO)),
         );
         assert.strictEqual(shown, sent.html);
+        assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
+        browser.node.chain.mine();
+        yield* TestClock.adjust("12 seconds");
+        yield* browser.run(card(USDC, MORPHO));
+        assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
+      }),
+  );
+
+  it.effect(
+    "recorded with Call.recorded at latest: symbol, decimals and the allowance, no balance; the balance alone, 1 call in 1 request, then 1 in 1",
+    () =>
+      Effect.gen(function* () {
+        const server = machine({ contract: token });
+        const [cache, html] = yield* server.run(card(USDC, MORPHO).pipe(Call.recorded));
+        const keys = yield* Effect.all([
+          Call.keyOf(Token(USDC).symbol()),
+          Call.keyOf(Token(USDC).decimals()),
+          Call.keyOf(Token(USDC).allowance(me, MORPHO)),
+        ]);
+        assert.deepStrictEqual(
+          Object.keys(cache).sort(byText),
+          keys.map((key) => `10:${key}`).sort(byText),
+        );
+
+        const browser = machine({ contract: token });
+        const shown = yield* browser.run(
+          Effect.andThen(Call.hydrate(wire(cache)), card(USDC, MORPHO)),
+        );
+        assert.strictEqual(shown, html);
         assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
         browser.node.chain.mine();
         yield* TestClock.adjust("12 seconds");
@@ -168,6 +199,76 @@ describe("the table of the page: when a hydrated answer ends", () => {
         const at = balance.pipe(Call.block({ blockHash }));
         assert.deepStrictEqual(yield* browser.run(Effect.all([at, at])), [1_500_000n, 1_500_000n]);
         assert.strictEqual(browser.node.requests.length, 0);
+      }),
+  );
+});
+
+describe("two visitors rendered in one process", () => {
+  const ALICE = "0x00000000000000000000000000000000000a11ce" as Address.Address;
+  const BOB = "0x0000000000000000000000000000000000000b0b" as Address.Address;
+  /** One visitor's render: the token's metadata, and their own allowance and balance. */
+  const render = (visitor: Address.Address) =>
+    Call.all([
+      Token(USDC).symbol(),
+      Token(USDC).decimals(),
+      Token(USDC).allowance(visitor, MORPHO),
+      Token(USDC).balanceOf(visitor),
+    ]);
+  const allowanceOf = (visitor: Address.Address) =>
+    Effect.map(Call.keyOf(Token(USDC).allowance(visitor, MORPHO)), (key) => `10:${key}`);
+
+  /**
+   * The second visitor's render under `Call.recorded`, then `Call.dehydrate`, after the first
+   * visitor's render: each run through `around`, which gives the memories.
+   */
+  const afterTwo = (run: <A, E>(effect: Effect.Effect<A, E, any>) => Effect.Effect<A, E>) =>
+    Effect.gen(function* () {
+      yield* run(render(ALICE));
+      const [recorded] = yield* run(render(BOB).pipe(Call.recorded));
+      const dehydrated = yield* run(Call.dehydrate);
+      return { recorded, dehydrated };
+    });
+
+  const holds = ({
+    recorded,
+    dehydrated,
+  }: {
+    readonly recorded: Call.Dehydrated;
+    readonly dehydrated: Call.Dehydrated;
+  }) =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Effect.all([allowanceOf(ALICE), allowanceOf(BOB)]);
+      // what the documentation warns of: Call.dehydrate sends the first visitor's allowance
+      assert.isTrue(alice in dehydrated && bob in dehydrated);
+      // Call.recorded around the second render holds the second visitor's alone
+      assert.isFalse(alice in recorded);
+      assert.isTrue(bob in recorded);
+      assert.strictEqual(Object.keys(recorded).length, 3);
+    });
+
+  it.effect(
+    "under one Call.caching shared by both: Call.dehydrate holds the first visitor's allowance, Call.recorded around the second render only the second's",
+    () =>
+      Effect.gen(function* () {
+        const server = machine({ contract: token });
+        yield* holds(yield* afterTwo(server.run));
+      }),
+  );
+
+  it.effect(
+    "under none, the memories of the process (here a registry of the test's own): the same",
+    () =>
+      Effect.gen(function* () {
+        const server = machine({ contract: token });
+        // no `Call.caching` around the renders: the registry they find is the one in context,
+        // which stands for the process's
+        const process: Layer.Layer<never> = Call.caching({});
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* holds(yield* afterTwo((effect) => server.node.provide(effect)));
+          }),
+          process,
+        );
       }),
   );
 });
