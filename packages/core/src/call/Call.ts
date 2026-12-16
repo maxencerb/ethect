@@ -191,6 +191,13 @@ export interface Batching {
   /** The most calldata one `eth_call` carries, in bytes. Default 256 KiB, which a thousand calls fit in. */
   readonly maxBytes?: number;
   /**
+   * The most gas the calls of one `eth_call` may take together, counted with the `gas` their
+   * functions say: a call whose function says none counts 0. Default 50,000,000, Geth's
+   * `--rpc.gascap`: past a node's cap, `aggregate3` runs out of gas and the calls at its end
+   * fail. A call that says more than it is a request alone.
+   */
+  readonly maxGas?: bigint;
+  /**
    * The aggregator to call. By default the Multicall3 of the chain the transport was given
    * for, from the block it was deployed in, and deployless where the chain has none. For a
    * transport that was given for no chain: Multicall3 at its usual address, deployless
@@ -211,6 +218,11 @@ export interface Request {
   readonly blockOverride?: BlockOverride.BlockOverride;
   /** Whether the read may share an `eth_call` with others. */
   readonly batch: boolean;
+  /**
+   * The most gas the call takes, as its function says (`gas`): what the batching reader counts
+   * against `maxGas`. Never sent: the `gas` of an `eth_call` is `gas`.
+   */
+  readonly weight?: bigint;
   /** Set for `Call.blockNumber` and its kind: lets a reader use the plain `eth_` method. */
   readonly state?:
     | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }

@@ -15,7 +15,7 @@
 import { Cache, Cause, Context, Duration, Effect, Exit } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
-import { decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
+import { asked, decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type * as Revert from "../../contract/Revert.ts";
@@ -119,7 +119,8 @@ export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
     errors: (mine ? said.errors : rules.errors) ?? [],
     capacity: said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000,
     shared: said?.shared ?? configuration.shared ?? true,
-    store: said?.store !== false,
+    // a memory that stands alone, as `Fn.firstOf`'s, whatever the program says (decision 34)
+    store: said?.store !== false && rules.store !== false,
   };
 };
 
@@ -148,13 +149,16 @@ const make = (
   const rule = ruleOf(configuration, fn);
   // a wallet given for no chain keeps nothing by a rule: its next answer can be of another
   // chain, at the same key
-  const timeToLive = wallet ? undefined : rule.timeToLive;
-  const blockless = isForever(timeToLive);
+  const said = wallet ? undefined : rule.timeToLive;
+  const blockless = isForever(said);
+  // as the function keeps its answers: `Fn.optional` keeps no `None` by a duration
+  const timeToLive = fn[TypeId].outputs.kept?.(said) ?? said;
   const never = rule.capacity <= 0;
 
   const serve = (pending: Pending, keep: Configuration["keep"]) => {
     const { key, fn: read, request, sink } = pending;
-    const node = sink(request);
+    // asked as it is, or as its function says (`Fn.optional`, `Fn.firstOf`), through this memory
+    const node = asked(read, request, sink, memory);
     const decode = (bytes: Hex.Hex) => decodeOutput(read, bytes, request.to);
     // a store for a shared memory, unless the program's rule says none; `keep`
     // asks whether the rule can keep an answer

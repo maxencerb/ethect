@@ -36,6 +36,8 @@ const settingsOf = (options: Batching) => ({
   window: Option.getOrElse(Duration.fromInput(options.window ?? 0), () => Duration.zero),
   maxCalls: options.maxCalls ?? 1000,
   maxBytes: options.maxBytes ?? 256 * 1024,
+  // Geth's --rpc.gascap
+  maxGas: options.maxGas ?? 50_000_000n,
   multicall: options.multicall,
 });
 

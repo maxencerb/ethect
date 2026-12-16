@@ -6,9 +6,10 @@ import { Cache, Context, Effect, type Fiber, Result } from "effect";
 import { fromCodec, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { decode as revertOf } from "../contract/internal/error.ts";
+import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { TypeId } from "../contract/internal/function.ts";
+import { asked, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
@@ -70,11 +71,18 @@ const changed = (options: ReadOptions) =>
   options.stateOverride !== undefined ||
   options.blockOverride !== undefined;
 
+/** The function a call is of: none for raw bytes, whose `fn` is nothing. */
+const functionOf = (call: Internal.Any): Fn.Any | undefined =>
+  (call.data as { readonly fn?: Fn.Any } | undefined)?.fn;
+
 const requestFrom = (call: Internal.Any, options: ReadOptions) =>
   Result.map(Internal.encode(call), ({ to, data }): Request => {
     const { from, gas, stateOverride, blockOverride } = options;
     const alone = changed(options);
+    // what the function says one call takes: a weight the batching reader counts, never sent
+    const weight = functionOf(call)?.[TypeId].rules.gas;
     return {
+      ...(weight !== undefined && { weight }),
       to,
       data,
       block: options.block ?? "latest",
@@ -110,10 +118,13 @@ export const readBy =
   (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
     Effect.flatMap(requestOf(call, options), (request) => past(call, request, reader.call));
 
-/** A request asked as it is, and its answer decoded: what a read past the cache does. */
+/**
+ * A request asked, and its answer decoded: what a read past the cache does. Asked as it is, or
+ * as its function says (`Fn.optional`, `Fn.firstOf`), with no memory.
+ */
 const past = (call: Internal.Any, request: Request, sink: Sink) =>
   Effect.flatMap(
-    Effect.catchTag(sink(request), "RevertUnknown", (revert) =>
+    Effect.catchTag(asked(functionOf(call), request, sink, undefined), "RevertUnknown", (revert) =>
       Effect.fail(failureOf(call, revert.data)),
     ),
     (data) => fromCodec(Internal.resultOf(call, data)),

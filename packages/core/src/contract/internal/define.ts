@@ -63,7 +63,11 @@ export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
   // a key given as `undefined` is not set: what `fn` said holds
   const merged: Rules = merge(before, rules);
   const cache = before.cache === undefined ? rules.cache : merge(before.cache, rules.cache);
-  return define(fn.mutability, fn.name, {
+  // a nonpayable function said to leave nothing behind is read: a view for whoever calls it.
+  // That the ABI says nonpayable stays in its rules, `sideEffects: false`
+  const mutability =
+    fn.mutability === "nonpayable" && merged.sideEffects === false ? "view" : fn.mutability;
+  return define(mutability, fn.name, {
     ...fn[TypeId],
     rules: Object.freeze({
       ...merged,

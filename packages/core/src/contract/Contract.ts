@@ -196,6 +196,30 @@ export type Rules<C> = {
     : never;
 } & {};
 
+// Mapped over the definitions themselves, as `Made` is, the rule worked out in place: mapped over
+// `Made<D>`, a generic wrapper's declaration writes `R` where nothing binds it.
+/**
+ * The definitions `D` made a contract, as `Made` makes them, the functions named in `R` with rules
+ * of their own: one said to have no side effects, `{ sideEffects: false }`, reads. Every other
+ * definition is as it was.
+ */
+export type Ruled<D, R> = {
+  readonly [K in keyof D as K extends "then" ? never : K]: K extends keyof R
+    ? R[K] extends { readonly sideEffects: false }
+      ? Failing<D[K], Thrown<D>> extends Fn.Fn<
+          infer Name,
+          infer Args,
+          infer A,
+          infer E,
+          "nonpayable",
+          infer T
+        >
+        ? Fn.Fn<Name, Args, A, E, "view", T>
+        : Failing<D[K], Thrown<D>>
+      : Failing<D[K], Thrown<D>>
+    : Failing<D[K], Thrown<D>>;
+} & Then<D> & {};
+
 /**
  * The same contract, the functions named with rules of their own: each keeps its answers apart
  * from those of the function it was, in a memory of its own. What a rule says takes the place
@@ -207,8 +231,19 @@ export type Rules<C> = {
  * In a function generic over the contract, `C` is not known, so neither are its names: only
  * `{}` is taken there. Rule the functions where the contract is known.
  *
+ * A nonpayable function said to have no side effects, `{ sideEffects: false }`, reads from
+ * then on: its call is an effect, batched, merged and kept like a view's.
+ *
  * ```ts
  * const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } })
+ * const Quoter = Contract.rules(QuoterV2, {
+ *   quoteExactInputSingle: { sideEffects: false, gas: 500_000n },
+ * })
+ * ```
+ *
+ * ```text
+ * service   none
+ * RPC       none
  * ```
  */
 export const rules = <
@@ -219,4 +254,4 @@ export const rules = <
 >(
   contract: C,
   rules: R,
-): At<Made<C>> => Internal.rules(contract as Internal.Definitions, rules as never) as never;
+): At<Ruled<C, R>> => Internal.rules(contract as Internal.Definitions, rules as never) as never;

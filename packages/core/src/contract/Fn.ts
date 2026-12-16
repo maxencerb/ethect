@@ -16,6 +16,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
 import { define, withRules } from "./internal/define.ts";
+import { firstOf as firstOfFunctions } from "./internal/firstOf.ts";
 import type * as Revert from "./Revert.ts";
 import * as Internal from "./internal/function.ts";
 
@@ -127,14 +128,40 @@ export interface Cache<A, E> {
 export interface Rules<A, E> {
   /** How its answers are kept. */
   readonly cache?: Cache<A, E> | undefined;
+  /**
+   * The most gas one call takes. A weight on its request, which the batching reader counts
+   * against its `maxGas`: a request holds no more calls than that. Never the `gas` of the
+   * `eth_call`. Not a rule of the cache: a function that says only this is read past it.
+   */
+  readonly gas?: bigint | undefined;
 }
 
 /**
- * The rules a function takes: those of what it answers and fails with. `never` for a function
- * that writes: a read rule goes on a function that reads.
+ * What a nonpayable function that leaves nothing behind says, in `Fn.rules` and
+ * `Contract.rules`: `sideEffects: false`, and then the rules of a function that reads.
+ */
+export interface NoSideEffects<A, E> extends Rules<A, E> {
+  /**
+   * `false`: a call of it changes nothing, even run through Multicall3 beside other calls, as
+   * Uniswap's QuoterV2 swaps and reverts to give a quote. Its call is then a read: an effect,
+   * batched, merged and kept like a view's. Only the definer can say it.
+   */
+  readonly sideEffects: false;
+}
+
+/**
+ * The rules a function takes: those of what it answers and fails with. For a nonpayable
+ * function, `sideEffects: false` first, which makes it read. `never` for a payable function,
+ * and one whose mutability is not known: a read rule goes on a function that reads.
  */
 export type RulesOf<F> =
-  F extends Fn<string, any, infer A, infer E, Reading, infer T> ? Rules<A, Failure<E, T>> : never;
+  F extends Fn<string, any, infer A, infer E, infer M, infer T>
+    ? [M] extends [Reading]
+      ? Rules<A, Failure<E, T>>
+      : [M] extends ["nonpayable"]
+        ? NoSideEffects<A, Failure<E, T>>
+        : never
+    : never;
 
 /**
  * Defines a function of one mutability.
@@ -172,6 +199,11 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
           >
         >
       : never;
+    /**
+     * The most gas one call takes: the batching reader puts no more calls in one request than
+     * its `maxGas` holds. A function that writes takes none: it is not read.
+     */
+    readonly gas?: M extends Reading ? bigint : never;
   },
 ) => Fn<
   Name,
@@ -202,6 +234,7 @@ interface Written {
   readonly outputs?: Abi.Fields | undefined;
   readonly errors?: ReadonlyArray<Err.Any>;
   readonly cache?: Cache<any, any> | undefined;
+  readonly gas?: bigint | undefined;
 }
 
 /** What the function returns: several values by name, the one there is, or nothing. */
@@ -218,10 +251,11 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
       inputs: written.inputs,
       outputs: outputsOf(written),
       errors: written.errors ?? [],
+      // a gas of 0 weighs nothing: as none
       rules:
-        written.cache === undefined
-          ? undefined
-          : Object.freeze({ cache: written.cache, errors: written.errors ?? [] }),
+        written.cache || written.gas
+          ? Object.freeze({ cache: written.cache, gas: written.gas, errors: written.errors ?? [] })
+          : undefined,
     })) as Definer<M>;
 
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
@@ -262,21 +296,111 @@ export const decode = <A, F>(
  * kept apart from those of `fn`, in a memory of its own. What `rules` says takes the place of
  * what the definition said, key by key, and inside `cache` field by field: a `capacity` alone
  * keeps the definition's `timeToLive`. To keep nothing, say `cache: { timeToLive: 0 }`. A new
- * memory at each call: call it once, where the function is defined. A function that writes
- * takes no read rule.
+ * memory at each call: call it once, where the function is defined.
+ *
+ * A function that writes takes no read rule, with one exception: a nonpayable function said to
+ * have no side effects, `sideEffects: false`, is a view from then on. Its call is a read, and
+ * it takes `cache` and `gas`. Its mutability is `"view"`; that its ABI says nonpayable stays
+ * in what it says, `sideEffects: false`.
  *
  * ```ts
  * const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } })
+ * const quote = Fn.rules(Quoter.quoteExactInputSingle, { sideEffects: false, gas: 500_000n })
+ * ```
+ *
+ * ```text
+ * service   none
+ * RPC       none
  * ```
  */
-export const rules = <
-  Name extends string,
-  Args extends ReadonlyArray<unknown>,
-  A,
-  E,
-  M extends Reading,
-  T,
+export const rules: {
+  <Name extends string, Args extends ReadonlyArray<unknown>, A, E, M extends Reading, T>(
+    fn: Fn<Name, Args, A, E, M, T>,
+    rules: Rules<A, Failure<E, T>>,
+  ): Fn<Name, Args, A, E, M, T>;
+  <Name extends string, Args extends ReadonlyArray<unknown>, A, E, T>(
+    fn: Fn<Name, Args, A, E, "nonpayable", T>,
+    rules: NoSideEffects<A, Failure<E, T>>,
+  ): Fn<Name, Args, A, E, "view", T>;
+} = (fn: Any, rules: Rules<any, any>): any => withRules(fn, rules as Internal.Rules);
+
+export { optional } from "./internal/optional.ts";
+
+/** How `Fn.firstOf` asks its functions, and keeps its answers. */
+export interface FirstOfOptions<A, E> {
+  /**
+   * `"together"`: every function, in one request with the batching reader; the first in order
+   * that answers wins. `"inTurn"`: the next only after the one before gave no answer. Default
+   * `"together"`.
+   */
+  readonly ask?: "together" | "inTurn" | undefined;
+  /** How its answers are kept, as for one function. Without it, none is kept. */
+  readonly cache?: Cache<A, E> | undefined;
+}
+
+/**
+ * The function `Fn.firstOf` makes of `F`: called with the arguments they all take, put at an
+ * address like one function. Its name and selector are the first's; its answer is the union of
+ * theirs, and so are its errors.
+ */
+export type FirstOf<F extends ReadonlyArray<Any>> = Fn<
+  F[0]["name"],
+  Parameters<F[0]>,
+  F[number] extends Fn<string, any, infer A, any, any, any> ? A : never,
+  F[number] extends Fn<string, any, any, infer E, any, any> ? E : never,
+  "view",
+  F[number] extends Fn<string, any, any, any, any, infer T> ? T : never
+>;
+
+/**
+ * Functions that give the same information, read as one function: the answer of the first that
+ * answers. Called with the arguments they all take, and put at an address like one function:
+ * `underlyingOf().at(wrapper)`.
+ *
+ * - `ask: "together"`, the default: all of them in one request with the batching reader, the
+ *   first in order that answers winning. `"inTurn"`: the next only after one gave no answer.
+ * - A revert, or an answer that does not decode, moves on. A failure of the node fails the read:
+ *   it is no answer. When none answers, the read fails with the failure of the last, as
+ *   `Effect.firstSuccessOf` does.
+ * - The one that answered at an address is remembered, per chain (or per transport, as its
+ *   memory is): later reads there ask it alone, and all of them again when it gives no answer.
+ * - It takes a cache rule like one function, and always has a memory of its own: without
+ *   `cache` it keeps no answer, and a read that starts while the same one is on its way waits
+ *   for its answer. Its answers stay out of the store, whatever `Call.caching` and `Call.rule`
+ *   say: under the key of its first function, it keeps what another answered. A program that keeps nothing for it (`Call.caching(false)`,
+ *   `Call.rule(fn, false)`, `Call.uncached`) asks all of them at each read, and remembers none.
+ *
+ * Its functions take the same arguments: the types check it. Its name, selector and arguments
+ * are the first's. A read of it keeps the place of the function that answered beside the bytes
+ * it answered, and decodes them with that function: `Fn.decode` of it reads that form.
+ *
+ * ```ts
+ * const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
+ *   cache: { timeToLive: "Infinity" },
+ * })
+ * ```
+ *
+ * ```text
+ * service   none: its call at an address reads as a view's does
+ * RPC       none; a read of it: an eth_call of each function asked, which the batching reader
+ *           sends in one eth_call to Multicall3 aggregate3
+ * ```
+ */
+export const firstOf: <
+  const F extends readonly [
+    Fn<string, any, any, any, Reading, any>,
+    ...Array<Fn<string, any, any, any, Reading, any>>,
+  ],
 >(
-  fn: Fn<Name, Args, A, E, M, T>,
-  rules: Rules<A, Failure<E, T>>,
-): Fn<Name, Args, A, E, M, T> => withRules(fn, rules as Internal.Rules);
+  functions: F & {
+    readonly [I in keyof F]: Fn<string, Parameters<F[0]>, any, any, Reading, any>;
+  },
+  options?: FirstOfOptions<
+    F[number] extends Fn<string, any, infer A, any, any, any> ? A : never,
+    Failure<
+      F[number] extends Fn<string, any, any, infer E, any, any> ? E : never,
+      F[number] extends Fn<string, any, any, any, any, infer T> ? T : never
+    >
+  >,
+) => FirstOf<F> = (functions: ReadonlyArray<Any>, options?: FirstOfOptions<any, any>) =>
+  firstOfFunctions(functions, options ?? {}) as never;

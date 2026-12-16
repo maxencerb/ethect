@@ -3,7 +3,10 @@
  * it returns, and its errors. Plain functions that return a `Result`: a call
  * is encoded and its answer decoded with these.
  */
-import { Result } from "effect";
+import { type Effect, Result } from "effect";
+import type { Request } from "../../call/Call.ts";
+import type { Sink, TimeToLive } from "../../call/cache/configuration.ts";
+import type { Transport } from "../../transport/service.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters, encodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import type { Type } from "../../abi/Type.ts";
@@ -25,18 +28,69 @@ export interface Outputs<out F = unknown> {
   readonly result: (values: ReadonlyArray<unknown>) => unknown;
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
+  /**
+   * How the bytes a read keeps are decoded, when not by `types`: `Fn.optional` reads `0x` as
+   * `None`, `Fn.firstOf` decodes with the function that answered.
+   */
+  readonly decode?: (
+    data: Hex.Hex,
+    to: Address.Address | undefined,
+  ) => Result.Result<unknown, Failed>;
+  /**
+   * The rule its answers are kept by, from the rule a read has: that rule, when it does not
+   * say. `Fn.optional` keeps a `None` by no duration (decision 30).
+   */
+  readonly kept?: (timeToLive: TimeToLive | undefined) => TimeToLive | undefined;
 }
 
 /**
- * What a definition says of its reads: how long an answer holds (`cache`). Plain data, made
- * once with the function and frozen: its identity is that of the memory of the function's
- * answers, so a copy that only adds errors keeps it, and `Fn.rules` makes another.
+ * How a read of a function asks the node, when not with its request as it is: `Fn.optional`
+ * takes a revert with no data for an answer of no bytes, `Fn.firstOf` asks several functions.
+ * Given the request of the read, how a request leaves, and the memory the read goes through,
+ * none past the cache. It gives the bytes the function's outputs decode, or fails as `sink`
+ * does. The read path calls it without knowing what made it (decision 32).
+ */
+export type Ask = (
+  request: Request,
+  sink: Sink,
+  memory: object | undefined,
+) => Effect.Effect<Hex.Hex, unknown, Transport>;
+
+/**
+ * What a read of `fn` asks the node: its request as it is, or as `fn` says, through `memory`
+ * (decision 32). No function, as raw bytes have none: the request as it is.
+ */
+export const asked = (
+  fn: Fn.Any | undefined,
+  request: Request,
+  sink: Sink,
+  memory: object | undefined,
+): ReturnType<Sink> =>
+  (fn?.[TypeId].ask?.(request, sink, memory) ?? sink(request)) as ReturnType<Sink>;
+
+/**
+ * What a definition says of its reads: how long an answer holds (`cache`), the most gas one
+ * call takes (`gas`), and that a nonpayable function leaves nothing behind (`sideEffects`).
+ * Plain data, made once with the function and frozen: its identity is that of the memory of
+ * the function's answers, so a copy that only adds errors keeps it, and `Fn.rules` makes
+ * another.
  */
 export interface Rules {
-  readonly cache?: {
-    readonly capacity?: number | undefined;
-    readonly timeToLive?: unknown;
-  };
+  readonly cache?:
+    | {
+        readonly capacity?: number | undefined;
+        readonly timeToLive?: unknown;
+      }
+    | undefined;
+  /** A weight on its request, which the batching reader counts against `maxGas`. */
+  readonly gas?: bigint | undefined;
+  /** Said of a nonpayable function, by `Fn.rules` and `Contract.rules`: it is then read. */
+  readonly sideEffects?: false | undefined;
+  /**
+   * `false`: its memory asks no store and writes none, whatever the program says. `Fn.firstOf`'s:
+   * its key is its first function's, and its answer can be another's (decision 34).
+   */
+  readonly store?: false | undefined;
   /** The errors of the function `cache` was written on: a revert its rule is given is theirs. */
   readonly errors?: ReadonlyArray<Err.Any>;
 }
@@ -53,6 +107,8 @@ export interface Definition<out F = unknown> {
   readonly errors: ReadonlyArray<Err.Any>;
   /** What it says of its reads. */
   readonly rules: Rules;
+  /** How a read of it asks the node, when not with its request as it is. */
+  readonly ask?: Ask | undefined;
 }
 
 /** A function that returns nothing: what a node answers is not read. */
@@ -101,8 +157,9 @@ export const decodeOutput = (
   data: Hex.Hex,
   to?: Address.Address,
 ): Result.Result<unknown, Failed> => {
-  const { types, result, refused } = fn[TypeId].outputs;
+  const { types, result, refused, decode } = fn[TypeId].outputs;
   if (refused !== undefined) return of(fn, Result.fail(refused));
+  if (decode !== undefined) return decode(data, to);
   if (types.length === 0) return Result.succeed(undefined);
   if (data === "0x") {
     const where = to ?? "the address called";

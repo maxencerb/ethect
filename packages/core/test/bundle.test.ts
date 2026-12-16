@@ -372,6 +372,37 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.match(stored, /\bkeeping = /);
   });
 
+  it("a program ships Fn.optional and Fn.firstOf when it names them, and only then", async () => {
+    // what each is made of: the read path calls what a definition holds (decision 32)
+    const optional = /\bisEmpty = /;
+    const firstOf = /\brequestsOf = /;
+    const program = (made: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { Abi, Call, Erc20, Fn, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+         const token2 = Fn.view()("token", { inputs: [], output: Abi.address });
+         Effect.runFork(
+           Call.all([token.decimals(), ${made}]).pipe(Effect.provide(Transport.layer(mainnet))),
+         );`,
+      );
+    const neither = await program(`asset().at("0x0000000000000000000000000000000000000002")`);
+    assert.notMatch(neither, optional);
+    assert.notMatch(neither, firstOf);
+    const optionalOnly = await program(
+      `Fn.optional(Erc20.symbol)().at("0x0000000000000000000000000000000000000002")`,
+    );
+    assert.match(optionalOnly, optional);
+    assert.notMatch(optionalOnly, firstOf);
+    const firstOfOnly = await program(
+      `Fn.firstOf([asset, token2])().at("0x0000000000000000000000000000000000000002")`,
+    );
+    assert.match(firstOfOnly, firstOf);
+    assert.notMatch(firstOfOnly, optional);
+  });
+
   it("a program that encodes and decodes ships none of the reads", async () => {
     // a function gives data, and the data is encoded in the open: nothing of a node, of the
     // reader or of Multicall3 comes with it

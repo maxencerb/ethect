@@ -12,9 +12,18 @@ const request = (bytes: number): Call.Request => ({
 
 /** The sizes of the pieces, in calls. */
 const sizes = (bytes: ReadonlyArray<number>, maxCalls: number, maxBytes: number) =>
-  cut(bytes.map(request), { maxCalls, maxBytes }).map((piece) => piece.length);
+  cut(bytes.map(request), { maxCalls, maxBytes, maxGas: unweighed }).map((piece) => piece.length);
 
 const unbound = Number.POSITIVE_INFINITY;
+/** More gas than any test weighs. */
+const unweighed = 1n << 255n;
+
+/** The sizes of the pieces of calls that say these weights, `undefined` for none, in calls. */
+const weighed = (weights: ReadonlyArray<bigint | undefined>, maxGas: bigint) =>
+  cut(
+    weights.map((weight) => ({ ...request(36), ...(weight !== undefined && { weight }) })),
+    { maxCalls: unbound, maxBytes: unbound, maxGas },
+  ).map((piece) => piece.length);
 
 describe("a group cut in pieces", () => {
   it("is one piece when it fits, and none when there is nothing", () => {
@@ -25,7 +34,10 @@ describe("a group cut in pieces", () => {
   it("has at most maxCalls calls in a piece, in order", () => {
     assert.deepStrictEqual(sizes(Array(7).fill(36), 3, unbound), [3, 3, 1]);
     const requests = [1, 2, 3, 4, 5].map(request);
-    assert.deepStrictEqual(cut(requests, { maxCalls: 2, maxBytes: unbound }).flat(), requests);
+    assert.deepStrictEqual(
+      cut(requests, { maxCalls: 2, maxBytes: unbound, maxGas: unweighed }).flat(),
+      requests,
+    );
   });
 
   it("counts a call as aggregate3 encodes it: five words, and its calldata in whole words", () => {
@@ -43,5 +55,23 @@ describe("a group cut in pieces", () => {
   it("makes each call a piece under a limit that lets nothing through", () => {
     assert.deepStrictEqual(sizes([36, 36, 36], 0, unbound), [1, 1, 1]);
     assert.deepStrictEqual(sizes([36, 36, 36], unbound, 0), [1, 1, 1]);
+  });
+
+  it("holds no more gas in a piece than maxGas, as the functions weigh their calls", () => {
+    // 100 quotes at 500,000 gas fill 50,000,000 exactly: one piece, the 101st starts another
+    assert.deepStrictEqual(weighed(Array(101).fill(500_000n), 50_000_000n), [100, 1]);
+    assert.deepStrictEqual(weighed(Array(100).fill(500_000n), 30_000_000n), [60, 40]);
+    // the weight that passes the cap starts the next piece, in order
+    assert.deepStrictEqual(weighed([4n, 4n, 4n, 1n], 10n), [2, 2]);
+  });
+
+  it("counts 0 for a call whose function says no gas", () => {
+    assert.deepStrictEqual(weighed([undefined, 10n, undefined, undefined], 10n), [4]);
+    assert.deepStrictEqual(weighed([10n, undefined, 1n], 10n), [2, 1]);
+  });
+
+  it("leaves a call heavier than maxGas alone in its piece", () => {
+    assert.deepStrictEqual(weighed([1n, 11n, 1n, 1n], 10n), [1, 1, 2]);
+    assert.deepStrictEqual(weighed([11n, 11n], 10n), [1, 1]);
   });
 });
