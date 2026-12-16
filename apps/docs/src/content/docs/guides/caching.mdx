@@ -269,6 +269,101 @@ export const Morpho = Contract.make({
 - **Before this version**, each `Call.all` was a request of its own, and nothing was kept: the
   20 rows sent `decimals` and `symbol` 20 times, at each run.
 
+## An answer that may be missing
+
+EIP-20 says `name`, `symbol` and `decimals` may be missing. A token without `symbol()` reverts
+with no data, and a revert is never kept by a duration: it is asked at each read, and fails each
+time. [`Fn.optional`](/reference/fn/optional/) reads that absence as a `None`, and a rule decides
+how long each is kept.
+
+```ts {6-11,15}
+import { Effect, Exit, Option } from "effect";
+import { Erc20, Fn, type Address } from "@ethect/core";
+
+// EIP-20 says `name`, `symbol` and `decimals` may be missing. `None` is kept
+// for an hour only: an address with no code yet answers nothing too.
+export const symbolOf = Fn.rules(Fn.optional(Erc20.symbol), {
+  cache: {
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && Option.isSome(exit.value) ? "Infinity" : "1 hour",
+  },
+});
+
+// A function alone, at an address: the symbol, or the address when there is none.
+export const label = (token: Address.Address) =>
+  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+```
+
+- **A duration keeps a `Some`, never a `None`.** `Fn.optional(Erc20.symbol)` alone keeps the
+  symbol for good, and asks again where there was none: an address with no code yet answers
+  nothing too.
+- **A rule `(exit) => …` is given the `Option`**, and decides for both, as here.
+- **Its memory is its own**, apart from the memory of `Erc20.symbol`. At a block hash, and in a
+  store: [what is kept](/reference/fn/optional/#what-is-kept).
+
+## One information from several functions
+
+The asset under a wrapper has four names: `underlying()` under cUSDC (Compound),
+`UNDERLYING_ASSET_ADDRESS()` under aEthUSDC (Aave v3), `token()` under yvUSDC (Yearn v2),
+`asset()` under steakUSDC (a Morpho vault, ERC-4626). Each reverts with no data on the other
+three. Read three times at cUSDC, on the reader that batches:
+
+| Program | First read | Second read | Third read | In all |
+| --- | --- | --- | --- | --- |
+| in the open: a `Call.all` of the four | 4 calls | 4 calls | 4 calls | 12 calls in 3 requests |
+| `Fn.firstOf`, its answer not kept | 4 calls | `underlying()` | `underlying()` | 6 calls in 3 requests |
+| `Fn.firstOf`, kept for `"Infinity"` | 4 calls | nothing asked | nothing asked | 4 calls in 1 request |
+
+Counted by the tests of the library on its fake node. A rule cannot help the reads in the open:
+a revert is not kept by a duration, so the three that revert are asked each time.
+[`Fn.firstOf`](/reference/fn/first-of/) remembers the one that answered at an address and asks it
+alone, and keeps the answer as its rule says.
+
+<Files>
+```ts title="underlying.ts" {11-13,16}
+import { Abi, Fn, type Address } from "@ethect/core";
+
+export const asset = Fn.view()("asset", { inputs: [], output: Abi.address }); // ERC-4626
+export const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address }); // Compound
+export const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
+  inputs: [],
+  output: Abi.address,
+}); // Aave
+export const token = Fn.view()("token", { inputs: [], output: Abi.address }); // Yearn v2
+
+export const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
+  cache: { timeToLive: "Infinity" },
+});
+
+// called like one function, and put at an address like one
+export const unwrap = (wrapper: Address.Address) => underlyingOf().at(wrapper);
+```
+```ts title="in-the-open.ts" {9-12}
+import { Effect, Option, Result } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { asset, token, underlying, UNDERLYING_ASSET_ADDRESS } from "./underlying";
+
+// Without it, in the open: every read asks the four,
+// and the reverts are never kept.
+export const unwrapInTheOpen = (wrapper: Address.Address) =>
+  Effect.gen(function* () {
+    const answers = yield* Call.all(
+      [asset, underlying, UNDERLYING_ASSET_ADDRESS, token].map((fn) => fn().at(wrapper)),
+      { mode: "result" },
+    );
+    const found = answers.find(Result.isSuccess);
+    return found === undefined ? Option.none() : Option.some(found.success);
+  });
+```
+</Files>
+
+- **Its answers stay out of the store.** Its key is its first function's, and what it keeps can
+  be another's answer: see [what it keeps](/reference/fn/first-of/#what-it-keeps).
+- **Without `cache`, it still remembers** the one that answered, and asks it alone: the 6 calls
+  of the table. What it remembers, and where it remembers nothing:
+  [what it remembers](/reference/fn/first-of/#what-it-remembers).
+- **"The first that answers, else `None`"** is `Fn.optional(Fn.firstOf([…]))`.
+
 ## Read fresh, or past the memory
 
 Two words, each piped on one read or on a whole program, and each a key of `Call.all`.

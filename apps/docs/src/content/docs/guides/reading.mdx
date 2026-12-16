@@ -141,6 +141,7 @@ issued together, are one request.
 | issued together with others, on the same node and block | with them, a microtask later |
 | after a `yield*` | in a request of its own: the one before has left |
 | with `Call.from`, `Call.gas`, `Call.stateOverride` or `Call.blockOverride` | alone |
+| past the gas its group may take, as its function says with `gas` | in the next request: see [Quotes](#quotes) |
 | piped with `Call.unbatched` | alone |
 | at another block, or on another chain | with the reads of that block and that chain |
 | `Call.blockNumber`, `Call.baseFee` and the other values of the chain | with the others, inside their `eth_call`: they are of its block |
@@ -165,6 +166,59 @@ const limits = (vault: Address.Address, gated: Address.Address, user: Address.Ad
 
 [`Call.batching`](/reference/call/batching/) has the full table and the size limits.
 [`Call.direct`](/reference/call/reader/#direct) is the reader that never merges.
+
+## Quotes
+
+A quoter answers what a swap would give: Uniswap's QuoterV2 runs the swap, then reverts to give
+the result. Its functions are nonpayable in its ABI, so their calls are writes, and `yield*`
+does not compile. The definer knows better: said to have no side effects, a quote is a read, and
+merges with the others.
+
+```ts {7-12,23-29}
+import { Effect } from "effect";
+import { Abi, Address, Contract } from "@ethect/core";
+
+// No side effects: QuoterV2 is nonpayable in its ABI, since it swaps and
+// reverts to give the result. `gas` bounds one quote: a request holds as
+// many as the reader's `maxGas` does, 50,000,000 by default.
+export const Quoter = Contract.rules(
+  Abi.parse([
+    "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
+  ]),
+  { quoteExactInputSingle: { sideEffects: false, gas: 500_000n } },
+);
+
+const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+// 100 amounts: one request. A 101st leaves in a second one
+export const quotes = (amounts: ReadonlyArray<bigint>) =>
+  Effect.forEach(
+    amounts,
+    (amountIn) =>
+      Quoter(QUOTER).quoteExactInputSingle({
+        tokenIn: WETH,
+        tokenOut: USDC,
+        amountIn,
+        fee: 500,
+        sqrtPriceLimitX96: 0n,
+      }),
+    { concurrency: "unbounded" },
+  );
+```
+
+- **`sideEffects: false` makes the call a read**: an effect, merged with the reads of its wave,
+  and kept when a `cache` says so. Only the functions named: what else the ABI declares stays as
+  it is. What it refuses: [`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind).
+- **`gas` bounds one call.** A node caps the gas of one `eth_call`, 50,000,000 on Geth by
+  default, and the calls of a multicall share it. The reader that batches puts no more calls in a
+  request than [`maxGas`](/reference/call/batching/#optionsmaxgas-optional) allows: 100 quotes at
+  500,000. Lower it for a node with a lower cap: `Call.batching({ maxGas: 30_000_000n })` sends
+  the 100 in two requests, of 60 and 40, read at one block.
+- **The bound is a guess.** A quote that crosses many ticks costs more than one that crosses
+  none. The gas of a read is never set by it: [`gas`](/reference/fn/view/#definitiongas-optional)
+  is a weight, and nothing of it is sent.
 
 ## Read again
 
