@@ -298,6 +298,20 @@ export const decode = <A, F>(
 ): Effect.Effect<A, AbiError | F> =>
   effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;
 
+/** The rules a function takes, by its mutability. */
+export interface RulesBy<A, E> {
+  readonly view: Rules<A, E>;
+  readonly pure: Rules<A, E>;
+  readonly nonpayable: NoSideEffects<A, E>;
+}
+
+/** The mutability of a function with rules: a nonpayable one said to have no side effects is a view. */
+export interface ReadAs<M> {
+  readonly view: M;
+  readonly pure: M;
+  readonly nonpayable: "view";
+}
+
 /**
  * The same function with other rules: the same selector, arguments and answer, and its answers
  * kept apart from those of `fn`, in a memory of its own. What `rules` says takes the place of
@@ -310,6 +324,9 @@ export const decode = <A, F>(
  * it takes `cache` and `gas`. Its mutability is `"view"`; that its ABI says nonpayable stays
  * in what it says, `sideEffects: false`.
  *
+ * One signature, its rules and mutability looked up by the function's (`RulesBy`, `ReadAs`):
+ * passed bare to a function of one's own, it keeps its types.
+ *
  * ```ts
  * const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } })
  * const quote = Fn.rules(Quoter.quoteExactInputSingle, { sideEffects: false, gas: 500_000n })
@@ -320,21 +337,6 @@ export const decode = <A, F>(
  * RPC       none
  * ```
  */
-/** The rules a function takes, by its mutability. */
-export interface RulesBy<A, E> {
-  readonly view: Rules<A, E>;
-  readonly pure: Rules<A, E>;
-  readonly nonpayable: NoSideEffects<A, E>;
-}
-
-/** The mutability of a function with rules: a nonpayable one said to have no side effects reads. */
-export interface ReadAs<M> {
-  readonly view: M;
-  readonly pure: M;
-  readonly nonpayable: "view";
-}
-
-// one signature: passed bare to a function of one's own, `Fn.rules` keeps its types
 export const rules = <
   Name extends string,
   Args extends ReadonlyArray<unknown>,
