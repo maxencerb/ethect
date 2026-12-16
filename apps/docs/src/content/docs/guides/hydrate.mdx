@@ -72,6 +72,9 @@ export const start = (sent: string, me: Address.Address) =>
 - **The browser adds one line**, [`Call.hydrate`](/reference/call/dehydrate/#hydrate), before its
   first read. Then the card finds `symbol`, `decimals` and `allowance`, and asks `balanceOf`
   alone: it has no rule, so the server did not keep it.
+- **Both sides import `contracts.ts`.** A browser decodes an entry with whatever definition reads
+  its key. Two definitions of one selector with different outputs read one key, and one would be
+  served the other's bytes.
 - **Neither asks a node** to send or to take. Both run with the program's layers. On the
   server, every request shares one set of memories: the
   [`Call.caching`](/reference/call/caching/) its layers give, else the process's.
@@ -92,9 +95,14 @@ returns it as it is.
 
 - **The key is a store's**: the chain id, then the [key of the read](/reference/call/cache/#keyof).
   It means the same on any machine.
-- **`answer` is the bytes the contract answered, as hex.** A bigint never travels: the browser
+- **`answer` is the answer encoded back, as hex**: the bytes the contract answered, except through
+  an `Abi.oneOf` read by a type that is not its first. A bigint never travels: the browser
   decodes the bytes with its own definitions, at its first read, and has the bigint again. A
-  struct, an array, several outputs are one hex string each.
+  struct, an array, several outputs are one hex string each. An answer is sent only when its
+  bytes decode back to it, so `Erc20.symbol` of a token that answers 32 bytes travels as a
+  `string`.
+- **One entry per key.** A function and its twin by `Fn.rules` share a key: the earlier end is
+  sent.
 - **`until` is when the answer ends**, below.
 
 The symbol, the name and the decimals of 20 tokens are 60 entries: about 13.4 kB of JSON, 1.1 to
@@ -113,11 +121,14 @@ has none.
 | `balanceOf` at `latest`, with no rule | no entry | asked |
 | any read at a block hash, given by `Call.recorded` | an entry with no `until` | never asked at that hash |
 
-An answer served from an entry keeps the time it had left. After it, the browser's own rule
-applies: the allowance asked at 41 s is kept a minute from then.
+An answer served from an entry is kept as the browser's own rule keeps it from then, and never
+past its `until`. Here both sides keep the allowance a minute, so it ends when the server's would
+have. The allowance asked at 41 s is kept a minute from then.
 
-Each entry carries its own end. A browser's clock can be minutes off, and that matters only for
-an entry with an end.
+Each entry carries its own end, and the browser's rule caps it. A browser's clock can be minutes
+off. Behind, the browser keeps an answer at most its own rule's time. Ahead, it drops the entries
+that have an end, and asks. A shorter rule in the browser, a rule that keeps nothing, an answer
+at a block hash: [When an entry ends, on two clocks](/reference/call/dehydrate/#when-an-entry-ends-on-two-clocks).
 
 ## One render, or everything
 
@@ -127,7 +138,8 @@ an entry with an end.
 [`Call.dehydrate`](/reference/call/dehydrate/) gives what every request of the server read,
 whoever read it. Send it for what every visitor may see, or from a build. An answer about a
 visitor, such as the allowance above, goes through `Call.recorded`: its key holds the visitor's
-address, and `Call.dehydrate` would send every visitor's allowance to every page.
+address, and `Call.dehydrate` would send every visitor's allowance to every page. On an old
+runtime with no `WeakRef`, `Call.dehydrate` gives nothing, and `Call.recorded` is whole.
 
 ### At one block hash
 
@@ -204,32 +216,36 @@ Neither sends:
   nothing hydrated is read. The same for a transport or a wallet given for no chain;
 - the memory of [`Fn.firstOf`](/reference/fn/first-of/);
 - an entry hydrated that no read took yet;
-- a value its function does not encode back, as a number held by
-  `Abi.oneOf(Abi.string, Abi.uint256)`.
+- a value that does not come back the same: one whose encoding throws, as a one-way `Abi.map`'s,
+  or a number held by `Abi.oneOf(Abi.string, Abi.uint256)`. Neither fails the render.
 
 `Call.dehydrate` also leaves out an answer at a block hash. Why each is left out:
 [What is left out](/reference/call/dehydrate/#what-is-left-out).
 
 ## In the browser
 
-- **An entry is taken once.** The first read of its key takes it out of what was hydrated,
+- **An entry is taken once.** The first read of its key whose lookup runs takes it out of what was
+  hydrated,
   after the memory and before the store and the node. From then on it is an answer like another.
 - **A fresh read drops it.** [`Call.fresh`](/reference/call/options/#fresh) asks the node and keeps
   the new answer.
 - **`Call.uncached` passes it by**, and leaves it for the next read.
 - **It cannot fail.** An entry that has ended, that is not of its shape, or whose bytes do not
   decode is dropped, and the node is asked.
-- **Run `Call.hydrate` again** when the server sends more, at a navigation. The later entry of a
-  key wins.
+- **Run `Call.hydrate` again** when the server sends more, at a navigation. An entry whose key the
+  browser already holds, or is reading, is skipped: it keeps what it has. Between two entries of a
+  key not read yet, the later wins. After a write, read with `Call.fresh`, or drop the key with
+  `Cache.invalidate` on [`Call.cacheOf`](/reference/call/cache/): the node answers.
 
 ### A hydrated answer is believed
 
 It counts as the node's answer. Any value the function's outputs decode is taken as what the
 contract answered, for the contract, the arguments, the sender, the block and the chain its key
 names. At a block hash, it is taken as that block's state. Nothing checks that a contract gave
-it. An entry of the wrong shape, or that does not decode, is dropped at its read. So hydrate what
-your own server made, sent the way the page itself travels. Never hydrate what a visitor can
-write.
+it. It is kept no longer than the browser's own rule keeps an answer of that function, so a value
+from elsewhere cannot outlast the rule. Nothing else is checked when it is given: an entry of the
+wrong shape, or that does not decode, is dropped at its read. So hydrate what your own server
+made, sent the way the page itself travels. Never hydrate what a visitor can write.
 
 ## Beside a store
 

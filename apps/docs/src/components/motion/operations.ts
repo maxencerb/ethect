@@ -661,7 +661,7 @@ export const operations = {
           ["Program", "The entries are held by key. None is decoded.", "Call.hydrate"],
           [
             "Program",
-            "`decimals` misses the memory and takes its entry: decoded, kept for its time left.",
+            "`decimals` misses the memory and takes its entry: decoded, kept by its rule, never past its `until`.",
             "No request",
           ],
           ["Node", "`balanceOf` has no entry: the node is asked.", "1 call"],
