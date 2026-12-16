@@ -70,40 +70,36 @@ export const oneOf = <const Types extends readonly [Type<any, any>, ...Array<Typ
   Types[number] extends Type<any, infer E> ? E : never
 > => {
   const among = types.map(layoutOf);
-  const first = among[0];
-  const refused = among.find((layout) => layout.kind === "invalid");
+  const first = among[0]!;
+  const named = among.map((one) => one.signature).join(", ");
   const layout: Layout =
-    first === undefined
-      ? invalid("Abi.oneOf takes one type or more")
-      : (refused ??
-        (!among.every((one) => one.headSize === first.headSize)
-          ? invalid(
-              `The types of Abi.oneOf take the same room: ${among.map((one) => one.signature).join(", ")} do not`,
-            )
-          : among.some((one, index) => index < among.length - 1 && isStatic(one))
-            ? invalid(
-                `Abi.oneOf tries its types in order, and only the last may be static: a static type reads the offset a dynamic answer starts with. Put the dynamic types first, in ${among.map((one) => one.signature).join(", ")}`,
-              )
-            : {
-                ...first,
-                among,
-                // each in turn till one fits, the value given with the place of the type that
-                // read it. What a try read stays spent: the decoder's bound holds. A dynamic try
-                // stands only where its offset leads past its own head, as an encoding's always
-                // does: a word of zeros is no empty string, it is the static type's
-                pick: (reading, start, head, readAt) => {
-                  for (let index = 0; ; index++) {
-                    const value =
-                      among[index]!.dynamic &&
-                      start + Number(readAt(reading, start, head, offset)) < head + 32
-                        ? (reading.failure = `The offset at byte ${head} leads into the heads`)
-                        : readAt(reading, start, head, among[index]!);
-                    if (reading.failure === undefined) return [index, value] as never;
-                    if (index === among.length - 1) return "";
-                    reading.failure = undefined;
-                  }
-                },
-              }));
+    among.find((one) => one.kind === "invalid") ??
+    (!among.every((one) => one.headSize === first.headSize)
+      ? invalid(`Abi.oneOf: its types must take the same room: ${named}`)
+      : among.some((one, index) => index < among.length - 1 && isStatic(one))
+        ? invalid(
+            `Abi.oneOf: only the last may be static, as it reads a dynamic answer's offset. Put the dynamic types first: ${named}`,
+          )
+        : {
+            ...first,
+            among,
+            // each in turn till one fits, the value given with the place of the type that
+            // read it. What a try read stays spent: the decoder's bound holds. A dynamic try
+            // stands only where its offset leads past its own head, as an encoding's always
+            // does: a word of zeros is no empty string, it is the static type's
+            pick: (reading, start, head, readAt) => {
+              for (let index = 0; ; index++) {
+                const value =
+                  among[index]!.dynamic &&
+                  start + Number(readAt(reading, start, head, offset)) < head + 32
+                    ? (reading.failure = `The offset at byte ${head} leads into the heads`)
+                    : readAt(reading, start, head, among[index]!);
+                if (reading.failure === undefined) return [index, value] as never;
+                if (index === among.length - 1) return "";
+                reading.failure = undefined;
+              }
+            },
+          });
   return make({
     layout,
     // written as the first type writes it

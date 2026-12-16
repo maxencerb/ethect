@@ -6,7 +6,7 @@ import { Duration, Effect, Exit, Option, Result } from "effect";
 import type * as Fn from "../Fn.ts";
 import type * as Revert from "../Revert.ts";
 import { define } from "./define.ts";
-import { type Ask, decodeOutput, type Rules, TypeId } from "./function.ts";
+import { type Ask, asked, decodeOutput, type Rules, TypeId } from "./function.ts";
 
 /** Whether a failure is a revert with no data: what a contract without the function gives. */
 const isEmpty = (error: unknown): boolean =>
@@ -47,14 +47,9 @@ export const optional = <
   fn: Fn.Fn<Name, Args, A, E, M, T>,
 ): Fn.Fn<Name, Args, Option.Option<A>, E, M, T> => {
   const definition = fn[TypeId];
-  const asked = definition.ask;
   // a revert with no data is an answer of no bytes: `None`, which a rule is given
   const ask: Ask = (request, sink, memory) =>
-    Effect.catchIf(
-      asked === undefined ? sink(request) : asked(request, sink, memory),
-      isEmpty,
-      () => Effect.succeed("0x" as const),
-    );
+    Effect.catchIf(asked(fn, request, sink, memory), isEmpty, () => Effect.succeed("0x" as const));
   return define(fn.mutability, fn.name, {
     ...definition,
     outputs: {

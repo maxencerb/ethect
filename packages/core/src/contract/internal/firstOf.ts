@@ -111,7 +111,8 @@ export const firstOf = (
       return from(0);
     }
     return Effect.flatMap(Effect.forEach(places, ask, { concurrency: "unbounded" }), (outcomes) => {
-      let found: Exit.Exit<Found, unknown> = Exit.succeed([0, Exit.succeed("0x"), false]);
+      // there is one place at least
+      let found!: Exit.Exit<Found, unknown>;
       for (let at = 0; at < places.length; at++) {
         found = judged(places[at]!, outcomes[at]!);
         if (Exit.isFailure(found) || found.value[2]) return found;
