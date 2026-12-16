@@ -7,6 +7,9 @@
  *
  * It declares no error. The standard has none: a token reverts with its own,
  * and `Contract.extend(Erc20, …)` adds them.
+ *
+ * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
+ * bytes, as MKR and SAI answer. A program reads any token one way.
  */
 import { bool, string } from "../abi/types/elementary.ts";
 import { address } from "../abi/types/hex.ts";
@@ -16,17 +19,25 @@ import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
+import { oneOf } from "../abi/types/oneOf.ts";
+import { text32 } from "./internal/text32.ts";
+
+// A string, else text in 32 bytes, as DSToken (MKR, SAI) answers: a program reads any token one
+// way. A string is tried first: it is two words at least, so 32 bytes never decode as one.
+const text = oneOf(string, text32);
 
 // What never changes says so: each is asked once per token and chain, and kept for good.
+/** The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string. */
 export const name = Fn.view()("name", {
   inputs: [],
-  output: string,
+  output: text,
   cache: { timeToLive: "Infinity" },
 });
 
+/** The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string. */
 export const symbol = Fn.view()("symbol", {
   inputs: [],
-  output: string,
+  output: text,
   cache: { timeToLive: "Infinity" },
 });
 
