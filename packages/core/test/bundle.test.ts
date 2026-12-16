@@ -363,6 +363,9 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.notInclude(made, "eth_call");
     assert.notInclude(made, "aggregate3");
+    // nor Effect's cache, which only a read brings: a definition says its rule as data
+    assert.notInclude(abi, "effect/Cache");
+    assert.notInclude(made, "effect/Cache");
     // a program that reads ships them, with the layer that gives its reader
     const read = await bundled(
       `import { Effect } from "effect";
@@ -376,6 +379,7 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.include(read, "eth_call");
     assert.include(read, `"aggregate3"`);
+    assert.include(read, "effect/Cache");
     assert.include(read, `"@ethect/core/Transport"`);
     assert.include(read, "Context.Service(");
   });
