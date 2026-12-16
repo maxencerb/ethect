@@ -34,9 +34,10 @@ const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
 
 /** The layer of the README: anvil's first key in place of the one of the environment. */
 const local = (httpUrl: string) =>
-  Layer.merge(
+  Layer.mergeAll(
     Signer.privateKey(keyOf(alice)),
     Transport.layer(anvil.pipe(Transport.http(httpUrl))),
+    Call.caching({ shared: false }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */

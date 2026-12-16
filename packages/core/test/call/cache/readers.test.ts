@@ -21,7 +21,12 @@ type Node = ReturnType<typeof FakeNode.make>;
 /** The calls each `eth_call` the node got carried: an aggregate's, or 1 for a call of its own. */
 const sent = (node: Node) => callsOf(node).map(({ calls }) => calls?.length ?? 1);
 
-const echo = Fn.view<[value: bigint]>()("echo", { inputs: [Abi.uint256], output: Abi.uint256 });
+/** A function whose rule keeps nothing: it has a memory, which shares the reads on their way. */
+const echo = Fn.view<[value: bigint]>()("echo", {
+  inputs: [Abi.uint256],
+  output: Abi.uint256,
+  cache: { timeToLive: 0 },
+});
 const forever = Fn.view<[value: bigint]>()("echo", {
   inputs: [Abi.uint256],
   output: Abi.uint256,

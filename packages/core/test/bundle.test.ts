@@ -337,6 +337,41 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(verifying, "eth_call");
   });
 
+  it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {
+    // Effect bundled too: the cache is found by its own TypeId, whichever module of Effect brings it
+    const cache = `"~effect/Cache"`;
+    const definitions = await bundled(
+      `import { Effect } from "effect";
+       import { Erc20, Fn } from ${entry("index")};
+       console.log(
+         Erc20("0x0000000000000000000000000000000000000001").decimals(),
+         Effect.runSync(Fn.decode(Erc20.decimals, "0x06")),
+       );`,
+      { external: false },
+    );
+    assert.notInclude(definitions, cache);
+    const reads = (layer: string) =>
+      bundled(
+        `import { Effect, Layer } from "effect";
+         import { Call, Erc20, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         Effect.runFork(
+           Call.all([token.decimals(), token.symbol()]).pipe(Effect.provide(${layer})),
+         );`,
+        { external: false },
+      );
+    const plain = await reads("Transport.layer(mainnet)");
+    assert.include(plain, cache);
+    // the store's code, and the reading of a key by `Call.cacheOf`, come with what names them
+    assert.notMatch(plain, /\bkeeping = /);
+    assert.notInclude(plain, "unasked ??=");
+    const stored = await reads(
+      "Layer.merge(Transport.layer(mainnet), Call.caching({ store: Effect.succeed({ get: () => Effect.succeed(undefined), set: () => Effect.void }) }))",
+    );
+    assert.match(stored, /\bkeeping = /);
+  });
+
   it("a program that encodes and decodes ships none of the reads", async () => {
     // a function gives data, and the data is encoded in the open: nothing of a node, of the
     // reader or of Multicall3 comes with it
@@ -390,10 +425,9 @@ describe("bundle", { timeout: 60_000 }, () => {
         `import { Effect, Layer } from "effect";
          import { Call, Erc20, Transport } from ${entry("index")};
          import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
          Effect.runFork(
-           Erc20("0x0000000000000000000000000000000000000001")
-             .decimals()
-             .pipe(Effect.provide(${layer})),
+           Call.all([token.decimals(), token.symbol()]).pipe(Effect.provide(${layer})),
          );`,
       );
     const direct = await program("Layer.merge(Transport.bare(mainnet), Call.direct)");

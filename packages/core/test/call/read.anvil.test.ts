@@ -48,6 +48,22 @@ anvil("a read on a node", (it) => {
     }),
   );
 
+  it.effect("keeps an answer its rule keeps: decimals read twice is one request", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const token = yield* deploy(CompiledToken);
+      yield* send(alice, { to: token, data: Token.mint(alice, 10n) });
+      const counting = Counting.make();
+      // one transport for both reads: an unshared memory is the transport's own
+      const [first, second] = yield* Effect.flatMap(Erc20(token).decimals(), (first) =>
+        Effect.map(Erc20(token).decimals(), (second) => [first, second] as const),
+      ).pipe(counting.provide);
+      assert.strictEqual(first, 18);
+      assert.strictEqual(second, 18);
+      assert.strictEqual(counting.count("eth_call"), 1);
+    }),
+  );
+
   it.effect("reads raw bytes at an address: the bytes as they are returned", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;

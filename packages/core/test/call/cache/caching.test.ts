@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cache, Context, Duration, Effect, Layer } from "effect";
+import { Cache, Cause, Context, Duration, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { Abi, Call, Contract, Fn, type Hex, type Transport } from "../../../src/index.ts";
+import { Abi, Call, Contract, Err, Fn, type Hex, type Transport } from "../../../src/index.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
@@ -194,6 +194,44 @@ const recording = (
   };
 };
 
+describe("what a memory is", () => {
+  it.effect("Call.rule's shared takes the place of Call.caching's", () =>
+    Effect.gen(function* () {
+      const fn = echo({ timeToLive: "Infinity" });
+      const read = fn(1n).at(TOKEN);
+      const [first, second] = [onChain(), onChain()];
+      const apart = Call.caching({ shared: true, functions: [Call.rule(fn, { shared: false })] });
+      yield* read.pipe(Effect.provide(apart), first.provide);
+      yield* read.pipe(Effect.provide(apart), second.provide);
+      assert.deepStrictEqual([ran(first), ran(second)], [1, 1]);
+      const [third, fourth] = [onChain(), onChain()];
+      const together = Call.caching({
+        shared: false,
+        functions: [Call.rule(fn, { shared: true })],
+      });
+      yield* read.pipe(Effect.provide(together), third.provide);
+      yield* read.pipe(Effect.provide(together), fourth.provide);
+      assert.deepStrictEqual([ran(third), ran(fourth)], [1, 0]);
+    }),
+  );
+
+  it.effect(
+    "a memory is the rules object's: a contract that declares an error shares it with the function (decision 18)",
+    () =>
+      Effect.gen(function* () {
+        class Paused extends Err.make("Paused", {}) {}
+        const node = FakeNode.make();
+        const fn = echo({ timeToLive: "Infinity" });
+        const Guarded = Contract.make({ echo: fn, Paused });
+        // the contract's copy is another function, with the same rules object
+        assert.notStrictEqual(Guarded.echo, fn);
+        yield* fn(1n).at(TOKEN).pipe(node.provide);
+        yield* Guarded(TOKEN).echo(1n).pipe(node.provide);
+        assert.strictEqual(ran(node), 1);
+      }),
+  );
+});
+
 describe("the store", () => {
   const word = FakeNode.word;
 
@@ -218,20 +256,82 @@ describe("the store", () => {
     }),
   );
 
-  it.effect("is written nothing that is not kept, nor what is kept only for its block hash", () =>
+  it.effect(
+    "is not asked for a rule that cannot keep, nor for a hash read with no rule (decision 21)",
+    () =>
+      Effect.gen(function* () {
+        const node = onChain();
+        const kept = recording();
+        const layer = Call.caching({ store: Effect.succeed(kept.store) });
+        // no rule: past the cache
+        yield* echo()(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+        // a rule that keeps nothing
+        yield* echo({ timeToLive: 0 })(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+        // at a hash with no rule: kept in memory only
+        yield* echo()(1n)
+          .at(TOKEN)
+          .pipe(
+            Call.block({ blockHash: node.chain.at(3).hash }),
+            Effect.provide(layer),
+            node.provide,
+          );
+        assert.deepStrictEqual([kept.asked, kept.written], [[], []]);
+        // a function rule can keep: asked, and written for what it gives
+        const decided = echo({ timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 hour" : 0) });
+        yield* decided(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+        assert.lengthOf(kept.asked, 1);
+        assert.deepStrictEqual(kept.written[0]?.[2], Duration.hours(1));
+      }),
+  );
+
+  it.effect(
+    "that dies in get is a miss, and in set is ignored; an interruption stays one (decision 27)",
+    () =>
+      Effect.gen(function* () {
+        const node = onChain();
+        const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
+        const dying: Call.Store = {
+          get: () => Effect.die("get died"),
+          set: () => Effect.die("set died"),
+        };
+        const layer = Call.caching({ store: Effect.succeed(dying) });
+        assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
+        const interrupted: Call.Store = { get: () => Effect.interrupt, set: () => Effect.void };
+        const exit = yield* Effect.exit(
+          echo({ timeToLive: "Infinity" })(1n)
+            .at(TOKEN)
+            .pipe(
+              Effect.provide(Call.caching({ store: Effect.succeed(interrupted) })),
+              node.provide,
+            ),
+        );
+        assert.isTrue(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause));
+      }),
+  );
+
+  it.effect("is the one of the build the lookup runs in (decision 26)", () =>
     Effect.gen(function* () {
       const node = onChain();
-      const kept = recording();
-      const layer = Call.caching({ store: Effect.succeed(kept.store) });
-      const read = echo()(1n).at(TOKEN);
-      yield* read.pipe(Effect.provide(layer), node.provide);
-      yield* read.pipe(
-        Call.block({ blockHash: node.chain.at(3).hash }),
-        Effect.provide(layer),
-        node.provide,
+      const stores: Array<ReturnType<typeof recording>> = [];
+      // a store made at each build of the layer
+      const layer = Call.caching({
+        store: Effect.sync(() => {
+          const made = recording();
+          stores.push(made);
+          return made.store;
+        }),
+      });
+      const fn = echo({ timeToLive: "1 minute" });
+      yield* fn(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      yield* fn(2n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      assert.lengthOf(stores, 2);
+      assert.deepStrictEqual(
+        stores.map(({ asked }) => asked.length),
+        [1, 1],
       );
-      assert.lengthOf(kept.asked, 2);
-      assert.lengthOf(kept.written, 0);
+      // the memory is the layer's, shared by both builds (decision 10)
+      yield* fn(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      assert.strictEqual(ran(node), 2);
     }),
   );
 

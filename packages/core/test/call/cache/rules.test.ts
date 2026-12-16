@@ -58,19 +58,54 @@ const flaky = () => {
 const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
   Effect.all([read, read], { concurrency: 1 });
 
+/** Reads at once. */
+const together = <A, E, R>(...reads: ReadonlyArray<Effect.Effect<A, E, R>>) =>
+  Effect.all(reads, { concurrency: "unbounded" });
+
+/**
+ * A node that takes its time: a request yields before it is answered, so that a read issued
+ * beside it is on its way. On `Call.direct`, which merges nothing itself, only the memory of a
+ * function shares a read.
+ */
+const slow = () => FakeNode.make({ before: () => Effect.yieldNow });
+
+/** Runs on `Call.direct` with this node. */
+const onDirect =
+  (node: ReturnType<typeof FakeNode.make>) =>
+  <A, E>(effect: Effect.Effect<A, E, Call.Reader | Transport.Transport>) =>
+    effect.pipe(Effect.provide(Call.direct), node.provide);
+
 describe("timeToLive, as the page's table says", () => {
-  it.effect("0, the default: not kept, and a read on its way is waited for", () =>
+  it.effect("none, the default: read past the cache, and not shared on its way (decision 24)", () =>
     Effect.gen(function* () {
-      const node = FakeNode.make();
+      const node = slow();
       const read = echo()(1n).at(TOKEN);
-      assert.deepStrictEqual(yield* twice(read).pipe(node.provide), [1n, 1n]);
-      assert.deepStrictEqual(sent(node), [1, 1]);
-      // two at once: the second waits for the first
-      assert.deepStrictEqual(
-        yield* Effect.all([read, read], { concurrency: "unbounded" }).pipe(node.provide),
-        [1n, 1n],
+      assert.deepStrictEqual(yield* twice(read).pipe(onDirect(node)), [1n, 1n]);
+      // two at once, on a reader that merges nothing itself: two requests
+      assert.deepStrictEqual(yield* together(read, read).pipe(onDirect(node)), [1n, 1n]);
+      assert.strictEqual(node.count("eth_call"), 4);
+      // no memory is made for it
+      const cache = yield* Call.cacheOf(echo()).pipe(node.provide);
+      assert.strictEqual(yield* Cache.size(cache), 0);
+    }),
+  );
+
+  it.effect("0: not kept, and a read on its way is waited for", () =>
+    Effect.gen(function* () {
+      const node = slow();
+      const read = echo({ timeToLive: 0 })(1n).at(TOKEN);
+      yield* twice(read).pipe(onDirect(node));
+      assert.strictEqual(node.count("eth_call"), 2);
+      assert.deepStrictEqual(yield* together(read, read, read).pipe(onDirect(node)), [1n, 1n, 1n]);
+      assert.strictEqual(node.count("eth_call"), 3);
+      // a rule by the program alone is a rule too
+      const bare = echo();
+      const ruled = Call.caching({ functions: [Call.rule(bare, { timeToLive: 0 })] });
+      yield* together(bare(2n).at(TOKEN), bare(2n).at(TOKEN)).pipe(
+        Effect.provide(ruled),
+        onDirect(node),
       );
-      assert.deepStrictEqual(sent(node), [1, 1, 1]);
+      assert.strictEqual(node.count("eth_call"), 4);
     }),
   );
 
@@ -376,6 +411,20 @@ describe("Call.fresh", () => {
     }),
   );
 
+  it.effect(
+    "two at once ask twice on Call.direct, once on the reader that batches (decision 3)",
+    () =>
+      Effect.gen(function* () {
+        const node = slow();
+        const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN).pipe(Call.fresh);
+        yield* together(read, read).pipe(onDirect(node));
+        assert.strictEqual(node.count("eth_call"), 2);
+        const batched = FakeNode.make();
+        yield* together(read, read).pipe(batched.provide);
+        assert.deepStrictEqual(sent(batched), [1]);
+      }),
+  );
+
   it.effect("that fails drops the kept answer: the next read asks the node (decision 3)", () =>
     Effect.gen(function* () {
       const { node, failing } = flaky();
@@ -393,12 +442,13 @@ describe("Call.fresh", () => {
 describe("capacity", () => {
   it.effect("0 keeps nothing, and still shares a read on its way (decision 2)", () =>
     Effect.gen(function* () {
-      const node = FakeNode.make();
+      const node = slow();
       const read = echo({ timeToLive: "Infinity", capacity: 0 })(1n).at(TOKEN);
-      yield* twice(read).pipe(node.provide);
-      assert.strictEqual(ran(node), 2);
-      yield* Effect.all([read, read, read], { concurrency: "unbounded" }).pipe(node.provide);
-      assert.deepStrictEqual(sent(node), [1, 1, 1]);
+      yield* twice(read).pipe(onDirect(node));
+      assert.strictEqual(node.count("eth_call"), 2);
+      // three at once on a reader that merges nothing: one request, shared by the memory
+      yield* together(read, read, read).pipe(onDirect(node));
+      assert.strictEqual(node.count("eth_call"), 3);
     }),
   );
 

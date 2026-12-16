@@ -375,10 +375,9 @@ anvil("Call.all on a node", (it) => {
         [15n, 1n],
         [15n, 2n],
       ]);
-      // the supply is read twice at once: the second waits for the first, on any reader
       assert.deepStrictEqual(
         callsOf(counting).map(({ calls }) => calls),
-        [undefined, undefined, undefined],
+        [undefined, undefined, undefined, undefined],
       );
     }),
   );

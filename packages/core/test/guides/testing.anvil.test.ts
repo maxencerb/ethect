@@ -7,6 +7,7 @@ import {
   Abi,
   type Address,
   Block,
+  Call,
   Contract,
   Eip1193,
   Erc20,
@@ -30,11 +31,15 @@ const pay = (to: Address.Address) =>
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
 
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
+// A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
+// its own answers: a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+    Layer.merge(
+      Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+      Call.caching({ shared: false }),
+    ),
   ),
 );
 const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
