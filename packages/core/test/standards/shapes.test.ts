@@ -40,6 +40,8 @@ const ODD: Readonly<Record<string, Hex.Hex>> = {
   "0x89d24a6b4ccb1b6faa2625fe562bdd9a23260359": word("534149", "right"),
   // nothing in 32 bytes: the empty text
   "0x0000000000000000000000000000000000000a01": word("", "right"),
+  // a byte order mark, then "A": the mark is kept, as a string keeps it
+  "0x0000000000000000000000000000000000000a06": word("efbbbf41", "right"),
   // an integer: 18
   "0x0000000000000000000000000000000000000a02": word("12", "left"),
   // an address
@@ -96,20 +98,25 @@ describe("Erc20.symbol and Erc20.name, in both shapes", () => {
         tokens.map((token) => Erc20(token).symbol()),
         { mode: "result" },
       ).pipe(Effect.provide(Call.caching({})), node.provide);
-      const [sai, empty, ...refused] = results;
-      assert.deepStrictEqual([sai, empty], [Result.succeed("SAI"), Result.succeed("")]);
+      const [sai, empty, marked, ...refused] = results;
+      assert.deepStrictEqual(
+        [sai, empty, marked],
+        [Result.succeed("SAI"), Result.succeed(""), Result.succeed("\uFEFFA")],
+      );
       for (const result of refused) {
         assert.isTrue(Result.isFailure(result));
         assert.instanceOf((result as Result.Failure<never, unknown>).failure, AbiError.AbiError);
       }
-      // each says why
+      // each says which word is no text
       const messages = refused.map(
         (result) => (result as Result.Failure<never, AbiError.AbiError>).failure.message,
       );
-      assert.include(messages[0], "a byte other than zero follows its end");
-      assert.include(messages[1], "a byte other than zero follows its end");
-      assert.include(messages[2], "a byte other than zero follows its end");
-      assert.include(messages[3], "not UTF-8");
+      assert.include(
+        messages[0],
+        `No text in 32 bytes: ${ODD["0x0000000000000000000000000000000000000a02"]}`,
+      );
+      assert.include(messages[1], "No text in 32 bytes: 0x000000000000000000000000a0b8");
+      assert.include(messages[3], `No text in 32 bytes: 0x${"ff".repeat(32)}`);
     }),
   );
 });
