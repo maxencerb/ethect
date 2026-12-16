@@ -301,7 +301,7 @@ export const label = (token: Address.Address) =>
 - **Its memory is its own**, apart from the memory of `Erc20.symbol`. At a block hash, and in a
   store: [what is kept](/reference/fn/optional/#what-is-kept).
 
-## One information from several functions
+## One piece of information from several functions
 
 The asset under a wrapper has four names: `underlying()` under cUSDC (Compound),
 `UNDERLYING_ASSET_ADDRESS()` under aEthUSDC (Aave v3), `token()` under yvUSDC (Yearn v2),
@@ -314,8 +314,9 @@ three. Read three times at cUSDC, on the reader that batches:
 | `Fn.firstOf`, its answer not kept | 4 calls | `underlying()` | `underlying()` | 6 calls in 3 requests |
 | `Fn.firstOf`, kept for `"Infinity"` | 4 calls | nothing asked | nothing asked | 4 calls in 1 request |
 
-Counted by the tests of the library on its fake node. A rule cannot help the reads in the open:
-a revert is not kept by a duration, so the three that revert are asked each time.
+Counted by the tests of the library on its fake node. A rule does little for the reads in the
+open: it keeps `underlying()`'s answer, and a duration never keeps a revert, so the three that
+revert are asked at each read: 10 calls in 3 requests.
 [`Fn.firstOf`](/reference/fn/first-of/) remembers the one that answered at an address and asks it
 alone, and keeps the answer as its rule says.
 

@@ -42,9 +42,10 @@ Read three times at cUSDC, where `underlying()` answers, on the reader that batc
 | `Fn.firstOf`, no `cache` | 4 calls | `underlying()` alone | `underlying()` alone | 6 calls in 3 requests |
 | `Fn.firstOf`, `cache: { timeToLive: "Infinity" }` | 4 calls | nothing asked | nothing asked | 4 calls in 1 request |
 
-Counted by the tests of the library on its fake node. A rule cannot help the reads in the open:
-a duration never keeps a revert, so the three that revert are asked each time.
-[Keep answers](/guides/caching/#one-information-from-several-functions) has the three programs
+Counted by the tests of the library on its fake node. A rule does little for the reads in the
+open: it keeps `underlying()`'s answer, and a duration never keeps a revert, so the three that
+revert are asked at each read: 10 calls in 3 requests.
+[Keep answers](/guides/caching/#one-piece-of-information-from-several-functions) has the three programs
 side by side.
 
 ### In turn
@@ -155,11 +156,12 @@ on its way waits for its answer, and the one that answered at an address is reme
 ## How its functions are asked
 
 - **A revert, or an answer that does not decode, moves on** to the next function.
-- **A failure of the node fails the read.** It is no answer: the node cannot be reached, or
-  refuses. Under `"together"`, a failure on any function fails the read, though a later one
-  answered.
+- **A failure of the node on a function placed before the one that answers fails the read.** It
+  is no answer: the node cannot be reached, or refuses. Under `"together"`, a later function's
+  answer does not save it. A failure after the one that answered is not looked at. On the reader
+  that batches they share one request, and fail together.
 - **When none answers, the read fails with the failure of the last**, as
-  `Effect.firstSuccessOf` does: a `Revert.Unknown` when it reverted, an `AbiError` when its
+  `Effect.firstSuccessOf` does: a `Revert` when it reverted (`Revert.Unknown` with no data), an `AbiError` when its
   answer did not decode. Bytes the last answered are never read with another function's type,
   and nothing is kept.
 - **An argument a function cannot encode fails the read** with its `AbiError`.
@@ -189,7 +191,7 @@ one that answers is remembered in its place.
 | by default | as many addresses as the capacity its rule gives, 1,000 by default. Past it, the address used the longest ago is forgotten first |
 | a capacity of 0, `cache: { capacity: 0 }` or `Call.caching({ capacity: 0 })` | nothing: every function is asked at each read |
 | through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) | nothing: its user can change chain under the program, and an address can be another contract there |
-| past the cache: under `Call.caching(false)`, [`Call.rule(fn, false)`](/reference/call/caching/#rule), [`Call.uncached`](/reference/call/options/#uncached), a read with `gas`, `stateOverride` or `blockOverride` | nothing, and it has no memory: every function is asked at each read, and a read on its way is not shared |
+| past the cache: under `Call.caching(false)`, [`Call.rule(fn, false)`](/reference/call/caching/#rule), [`Call.uncached`](/reference/call/options/#uncached), a read with `gas`, `stateOverride` or `blockOverride` | nothing, and it has no memory: every function is asked at each read, and a read on its way is not shared, except in one wave of the reader that batches |
 
 ## What it keeps
 
@@ -235,7 +237,7 @@ what it misses is a search of its functions, which leaves through the reader in 
 
 <Requests>
   <Phase when="`yield* underlyingOf().at(cUSDC)`, the first time">
-    <Request to="program" label="memory">`Cache.get` on `<block>:<cUSDC>:<asset() calldata>`. A miss. No store is asked</Request>
+    <Request to="program" label="memory">`Cache.get` on `<cUSDC>:<asset() calldata>`, with the block first under any rule but `"Infinity"`. A miss. No store is asked</Request>
     <Request to="node" label="Call.Reader" method="eth_call({ to: Multicall3, data: aggregate3([asset(), underlying(), UNDERLYING_ASSET_ADDRESS(), token()]) })">`"together"`: the four, each as its own call. `"inTurn"`: one `eth_call` each, in order, till one answers</Request>
     <Request to="program">the first in order whose answer decodes: `underlying()`. Remembered for cUSDC</Request>
     <Request to="program" label="memory">kept for the rule's time, given the exit</Request>

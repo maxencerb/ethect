@@ -732,7 +732,7 @@ export const operations = {
           api: "yield* underlyingOf().at(cUSDC)",
           moves: [
             ["Node", "4 calls", "Replies", "3 reverts · USDC"],
-            ["select", ["asset", "underlying", "token"], "Answered", "underlying"],
+            ["select", ["3 reverts", "underlying"], "Answered", "underlying"],
             ["store", "underlying", "Remember", "cUSDC → underlying"],
           ],
         },
@@ -758,7 +758,7 @@ export const operations = {
       {
         label: "Next read",
         summary:
-          "Read it again with no `cache`: nothing is kept, the one that answered is asked alone.",
+          "A read the memory misses, with no `cache` or past its capacity: the one that answered is asked alone.",
         demo: {
           api: "yield* underlyingOf().at(cUSDC)",
           moves: [
