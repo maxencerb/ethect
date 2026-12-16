@@ -7,8 +7,10 @@ describe("references", () => {
   it.effect("have a default, so a program provides one only to replace it", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* Block.Interval, "auto");
-      // the reader that merges reads into multicalls: it can take several at once
-      assert.isFunction((yield* Call.Reader).callMany);
+      // the reader has none: a layer gives it. The one that merges reads into multicalls can
+      // take several at once
+      const reader = yield* Effect.provide(Effect.service(Call.Reader), Call.batching());
+      assert.isFunction(reader.callMany);
       assert.isFunction((yield* Tx.Broadcast).send);
       assert.isFunction((yield* Ev.Source).logs);
     }),

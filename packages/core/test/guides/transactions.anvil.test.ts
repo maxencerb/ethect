@@ -27,8 +27,8 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
     const me = yield* Signer.address;
     // Two calls. Each is signed, sent, and waited for until it is in a block.
     const receipts = yield* Tx.send([
-      { to: usdc, data: Erc20.approve(vault, amount) },
-      { to: vault, data: Vault.deposit(amount, me) },
+      Erc20(usdc).approve(vault, amount),
+      Vault(vault).deposit(amount, me),
     ]);
     return receipts.map((receipt) => receipt.transactionHash);
   });
@@ -69,7 +69,7 @@ const addresses = Effect.map(setup, ({ alice, token, vault }) => ({
   alice,
   usdc: token,
   vault,
-  shares: Call.read({ to: vault, data: Erc4626.balanceOf(alice) }),
+  shares: Erc4626(vault).balanceOf(alice),
 }));
 
 anvil("guides/transactions", (it) => {
@@ -138,9 +138,7 @@ anvil("guides/transactions", (it) => {
     Effect.gen(function* () {
       const { alice, vault } = yield* addresses;
       // No approval: the vault fails with the token's ERC20InsufficientAllowance.
-      const undeclared = yield* Effect.flip(
-        Tx.send({ to: vault, data: Vault.deposit(40n, alice) }),
-      );
+      const undeclared = yield* Effect.flip(Vault(vault).deposit(40n, alice).pipe(Tx.send));
       assert.strictEqual(
         undeclared._tag === "TxReverted" && undeclared.reason._tag,
         "RevertUnknown",
@@ -151,9 +149,7 @@ anvil("guides/transactions", (it) => {
           "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
         ]),
       );
-      const declared = yield* Effect.flip(
-        Tx.send({ to: vault, data: Declared.deposit(40n, alice) }),
-      );
+      const declared = yield* Effect.flip(Declared(vault).deposit(40n, alice).pipe(Tx.send));
       assert.strictEqual(
         declared._tag === "TxReverted" &&
           declared.reason._tag === "ERC20InsufficientAllowance" &&
@@ -172,10 +168,7 @@ anvil("guides/transactions", (it) => {
       });
       // Three blocks deep takes two more blocks: one is mined every 30 ms beside the test.
       yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-      const calls = [
-        { to: usdc, data: Erc20.approve(vault, 40n) },
-        { to: vault, data: Vault.deposit(40n, alice) },
-      ];
+      const calls = [Erc20(usdc).approve(vault, 40n), Vault(vault).deposit(40n, alice)];
       // a key signs both calls at one step
       assert.strictEqual(yield* steps(calls).pipe(Effect.provide(Logger.layer([logger]))), 1);
       assert.strictEqual(yield* shares, 40n);

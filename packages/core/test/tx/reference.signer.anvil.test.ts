@@ -63,7 +63,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
       /** Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. */
       const bump = (call: Call.Call<unknown, unknown>, sent: Sent) =>
         Tx.submit(call, {
-          transaction: {
+          fields: {
             nonce: sent.nonce,
             // its gas too: a node may measure the call on top of the transaction it replaces
             gas: sent.gas,
@@ -76,7 +76,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
       const call = { to: bob, value: 1n };
       const nonce = yield* Eth.getTransactionCount(alice, "pending");
       const sent: Sent = { nonce, gas: 21_000n, ...fees };
-      const stuck = yield* Tx.submit(call, { transaction: sent });
+      const stuck = yield* Tx.submit(call, { fields: sent });
       const again = yield* bump(call, sent);
       const waiting = yield* Effect.forkChild(Tx.wait(stuck));
       yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
@@ -103,7 +103,7 @@ anvil("reference: Signer.wallet", (it) => {
     Tx.send(
       { to, value },
       {
-        transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
+        fields: { gas: 21_000n }, // optional: what you set is not left to the wallet
       },
     ).pipe(
       // the user said no: nothing was sent
@@ -147,7 +147,7 @@ anvil("reference: Signer.wallet", (it) => {
       ];
       const receipts = yield* together(calls, id).pipe(sign);
       assert.strictEqual(receipts.length, 1);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
       const asked = (yield* made.requests).filter(
         (request) => request.method === "wallet_getCallsStatus",
       );
@@ -233,7 +233,7 @@ anvil("reference: TestSigner", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(quickly),
   );
 

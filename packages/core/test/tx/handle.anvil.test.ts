@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Call, Err, type Hash, Revert, Signer, Tx } from "../../src/index.ts";
+import { Err, type Hash, Revert, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
@@ -46,7 +46,7 @@ anvil("Tx.wait: a handle", (it) => {
         receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
         [[pending.id as Hash.Hash, "success"]],
       );
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -65,7 +65,7 @@ anvil("Tx.wait: a handle", (it) => {
   it.effect("that reverted fails with TxReverted, which names no call", () =>
     Effect.gen(function* () {
       // its gas is set: nothing is estimated, and the batch is mined and reverts
-      const { pending } = yield* deposit(CAP + 1n, { transaction: { gas: 500_000n } });
+      const { pending } = yield* deposit(CAP + 1n, { fields: { gas: 500_000n } });
       const error = yield* Tx.wait(pending).pipe(Effect.flip);
       assert.instanceOf(error, Tx.Reverted);
       assert.isUndefined(error.call);
@@ -152,7 +152,7 @@ anvil("Tx.wait: a handle", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(quickly),
   );
 });

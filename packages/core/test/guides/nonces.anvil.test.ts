@@ -84,7 +84,7 @@ anvil("guides/nonces", (it) => {
       const to = yield* recipient;
       // More ether than the account has: the node refuses the transaction.
       const tooMuch = { to, value: 10n ** 30n };
-      const refused = yield* Effect.flip(Tx.submit(tooMuch, { transaction: { gas: 21_000n } }));
+      const refused = yield* Effect.flip(Tx.submit(tooMuch, { fields: { gas: 21_000n } }));
       assert.strictEqual(refused._tag, "RpcError");
       const receipt = yield* Tx.send({ to, value: 1n });
       assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
@@ -108,14 +108,14 @@ anvil("guides/nonces", (it) => {
       /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
       const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
         // `sent` has its gas with its nonce: see below
-        Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+        Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
 
       /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
       const cancel = (me: Address.Address, sent: Tx.Fields) =>
         Tx.submit(
           { to: me },
           {
-            transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+            fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
           },
         );
 
@@ -187,10 +187,8 @@ anvil("guides/nonces", (it) => {
       const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
       const outcomes = yield* Effect.all(
         [
-          Effect.result(Tx.submit({ to, value: 1n }, { transaction: fees })),
-          Effect.result(
-            Tx.submit({ to, value: 2n }, { transaction: fees }).pipe(Effect.provide(other)),
-          ),
+          Effect.result(Tx.submit({ to, value: 1n }, { fields: fees })),
+          Effect.result(Tx.submit({ to, value: 2n }, { fields: fees }).pipe(Effect.provide(other))),
         ],
         { concurrency: "unbounded" },
       ).pipe(together);

@@ -79,15 +79,14 @@ const setup = Effect.gen(function* () {
   const [alice] = yield* Eth.accounts();
   const token = yield* deploy(TokenCode);
   const vault = yield* deploy(VaultCode, token, 10n ** 18n);
-  yield* sendNow(alice!, { to: token, data: Token.mint(alice!, 10n ** 18n) });
-  yield* sendNow(alice!, { to: token, data: Token.approve(vault, 10n ** 18n) });
+  yield* sendNow(alice!, Token(token).mint(alice!, 10n ** 18n));
+  yield* sendNow(alice!, Token(token).approve(vault, 10n ** 18n));
   const first = (yield* Eth.blockNumber()) + 1n;
   return {
     vault,
     /** The first block a deposit can be in. */
     first,
-    deposit: (assets: bigint) =>
-      sendNow(alice!, { to: vault, data: Vault.deposit(assets, alice!) }),
+    deposit: (assets: bigint) => sendNow(alice!, Vault(vault).deposit(assets, alice!)),
   };
 });
 

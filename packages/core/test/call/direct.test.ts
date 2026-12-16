@@ -35,10 +35,18 @@ const node = (answers: Readonly<Record<string, Answer>> = {}) => {
     transport,
     /** Every request the node got: its method, then its params. */
     calls: calls as ReadonlyArray<ReadonlyArray<unknown>>,
+    /** The request, as the reader `Call.direct` gives calls it. */
     call: (request: Partial<Call.Request>) =>
-      Call.direct
-        .call({ to: TOKEN, data: "0x18160ddd", block: "latest", batch: true, ...request })
-        .pipe(Effect.provideService(Transport.Transport, transport)),
+      Effect.gen(function* () {
+        const reader = yield* Call.Reader;
+        return yield* reader.call({
+          to: TOKEN,
+          data: "0x18160ddd",
+          block: "latest",
+          batch: true,
+          ...request,
+        });
+      }).pipe(Effect.provide(Call.direct), Effect.provideService(Transport.Transport, transport)),
   };
 };
 

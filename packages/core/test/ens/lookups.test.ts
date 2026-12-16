@@ -98,7 +98,7 @@ describe("a lookup is one read of the Universal Resolver", () => {
     () =>
       Effect.gen(function* () {
         const { requests } = yield* lookup(
-          Call.withBlock(19_000_000n)(Ens.address("vitalik.eth")),
+          Call.block(19_000_000n)(Ens.address("vitalik.eth")),
           () => Names.resolved(address(VITALIK)),
         );
         assert.strictEqual(requests[0]!.block, "latest");

@@ -4,6 +4,7 @@ import type { HttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
+  type Call,
   Chain,
   Connection,
   type Eip1193,
@@ -218,7 +219,12 @@ describe("types of Signer.connected", () => {
       );
     expectTypeOf(App).returns.toEqualTypeOf<
       Layer.Layer<
-        Signer.Signer | Signer.Sender | Connection.Connection | Wallets.Wallets | Transport.Chains,
+        | Signer.Signer
+        | Signer.Sender
+        | Connection.Connection
+        | Wallets.Wallets
+        | Transport.Chains
+        | Call.Reader,
         never,
         HttpClient.HttpClient
       >

@@ -125,7 +125,7 @@ const Token = Contract.extend(Erc20, Abi.parse(["function mint(address to, uint2
 const staged = (creation: Hex.Hex, owner: Address.Address) =>
   Effect.gen(function* () {
     const token = yield* deploy(creation);
-    yield* Tx.send({ to: token, data: Token.mint(owner, 5n) });
+    yield* Token(token).mint(owner, 5n).pipe(Tx.send);
     return token; // its address: `Token.balanceOf(owner)` read there is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 
@@ -146,8 +146,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         Effect.gen(function* () {
           const [alice, bob] = yield* Eth.accounts();
           const token = yield* staged(TokenCode.creation, alice!);
-          const balanceOf = (owner: Address.Address) =>
-            Call.read({ to: token, data: Token.balanceOf(owner) });
+          const balanceOf = (owner: Address.Address) => Token(token).balanceOf(owner);
           assert.strictEqual(yield* balanceOf(alice!), 5n);
           assert.strictEqual(yield* balanceOf(bob!), 0n);
         }),
@@ -219,10 +218,12 @@ it.effect("guides/testing: under a test clock, a read waits for no clock", () =>
       MockProvider.handler(Eth.call, () => Effect.succeed(`0x${"0".repeat(63)}7` as Hex.Hex)),
     ]);
     const token = `0x${"11".repeat(20)}` as Address.Address;
-    const balance = yield* Call.read({
-      to: token,
-      data: Token.balanceOf(`0x${"22".repeat(20)}` as Address.Address),
-    }).pipe(Effect.provide(Eip1193.layer(provider)));
+    const balance = yield* Token(token)
+      .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
+      .pipe(
+        // the provider as a transport, and the reader that batches: the layer gives no reader
+        Effect.provide(Layer.merge(Eip1193.layer(provider), Call.batching())),
+      );
     assert.strictEqual(balance, 7n);
   }),
 );

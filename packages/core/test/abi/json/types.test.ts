@@ -132,9 +132,12 @@ describe("the types of Abi.fromJson", () => {
   it("a function takes its arguments by position, gives its data, and is what its stateMutability says", () => {
     expectTypeOf(contract.balanceOf).parameters.toEqualTypeOf<[Address.Address]>();
     expectTypeOf(contract.balanceOf(user)).toEqualTypeOf<Fn.Data<bigint, TooLate, "view">>();
-    expectTypeOf(Call.read({ to: TOKEN, data: contract.balanceOf(user) })).toEqualTypeOf<
-      Effect.Effect<bigint, TooLate | Call.Error, Transport.Transport>
-    >();
+    const read = contract(TOKEN).balanceOf(user);
+    expectTypeOf(read).toEqualTypeOf<Call.Read<bigint, TooLate>>();
+    expectTypeOf<
+      Effect.Effect<Effect.Success<typeof read>, Effect.Error<typeof read>>
+    >().toEqualTypeOf<Effect.Effect<bigint, TooLate | Call.Error>>();
+    expectTypeOf<Effect.Services<typeof read>>().toEqualTypeOf<Transport.Transport | Call.Reader>();
     // a payable one takes no value: its call carries it
     expectTypeOf(contract.wrap).parameters.toEqualTypeOf<[Address.Address]>();
     expectTypeOf({ to: TOKEN, data: contract.wrap(user), value: 1n }).toExtend<
@@ -268,7 +271,9 @@ describe("the types of Abi.fromJson", () => {
     ];
     const loose = Abi.fromJson(loaded);
     expectTypeOf(loose).toEqualTypeOf<
-      Readonly<Record<string, LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any>>
+      Contract.At<
+        Readonly<Record<string, LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any>>
+      >
     >();
     const one = loose["anything"];
     if (Fn.is(one)) {

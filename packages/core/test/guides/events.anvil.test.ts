@@ -25,7 +25,7 @@ const { Deposit, Transfer } = Erc4626;
 const program = (vault: Address.Address) =>
   Effect.gen(function* () {
     // From the past: the deposits of the last thousand blocks, in one array.
-    const head = yield* Call.read(Call.blockNumber);
+    const head = yield* Call.blockNumber;
     const past = yield* Ev.logs(Deposit, { address: vault, fromBlock: head - 1000n });
     yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
 
@@ -53,7 +53,7 @@ const theirs = (vault: Address.Address, owners: ReadonlyArray<Address.Address>, 
 // "From a receipt"
 const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send({ to: vault, data: Erc4626.deposit(assets, me) });
+    const receipt = yield* Erc4626(vault).deposit(assets, me).pipe(Tx.send);
     const [deposit] = Ev.decode(Erc4626.Deposit, receipt.logs);
     return deposit?.shares; // what the vault gave for the assets
   });
@@ -74,11 +74,10 @@ const deposited = Effect.gen(function* () {
   const [alice] = (yield* Eth.accounts()) as [Address.Address];
   const token = yield* deploy(TokenCode);
   const vault = yield* deploy(VaultCode, token, 10n ** 18n);
-  yield* sendNow(alice, { to: token, data: Token.mint(alice, 10n ** 18n) });
-  yield* sendNow(alice, { to: token, data: Token.approve(vault, 10n ** 18n) });
+  yield* sendNow(alice, Token(token).mint(alice, 10n ** 18n));
+  yield* sendNow(alice, Token(token).approve(vault, 10n ** 18n));
   yield* Chain.mine(1000);
-  const deposit = (assets: bigint) =>
-    sendNow(alice, { to: vault, data: VaultFixture.deposit(assets, alice) });
+  const deposit = (assets: bigint) => sendNow(alice, VaultFixture(vault).deposit(assets, alice));
   yield* deposit(30n);
   yield* deposit(12n);
   return { alice, vault, deposit };

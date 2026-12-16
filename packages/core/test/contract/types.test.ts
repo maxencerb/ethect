@@ -66,6 +66,12 @@ const version = Fn.pure()("version", { inputs: [], output: Abi.string });
 /** What a read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
 
+/** What a read needs: a transport, and the reader its layer gives. */
+type Needs = Transport.Transport | Call.Reader;
+
+/** A read as the effect it is: what it gives, fails with and needs. */
+type Run<T> = Effect.Effect<Effect.Success<T>, Effect.Error<T>, Effect.Services<T>>;
+
 /** What the data of a function gives. */
 type Returned<D> = D extends Fn.Data<infer A, any, any> ? A : never;
 
@@ -112,35 +118,36 @@ describe("the types of Fn", () => {
     expectTypeOf(deposit(100n, user)).not.toExtend<Effect.Effect<any, any, any>>();
     void (() =>
       Effect.gen(function* () {
-        // @ts-expect-error data is not an effect: a read of it is, `Call.read({ to, data })`
+        // @ts-expect-error data is not an effect: a read of it is, `data.at(to)`
         return yield* Erc20.balanceOf(user);
       }));
   });
 
   it("a call reads its data at an address: a view's, and never a write's", () => {
     const read = { to: VAULT, data: maxWithdraw(user) };
-    expectTypeOf(read).toExtend<Call.Read<bigint, never>>();
-    expectTypeOf(Call.read(read)).toEqualTypeOf<
-      Effect.Effect<bigint, ReadError, Transport.Transport>
-    >();
-    expectTypeOf(Call.read({ to: VAULT, data: version() })).toEqualTypeOf<
-      Effect.Effect<string, ReadError, Transport.Transport>
-    >();
+    expectTypeOf(read).toExtend<Call.View<bigint, never>>();
+    const run = read.data.at(VAULT);
+    expectTypeOf(run).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf<Run<typeof run>>().toEqualTypeOf<Effect.Effect<bigint, ReadError, Needs>>();
+    const named = version().at(VAULT);
+    expectTypeOf<Run<typeof named>>().toEqualTypeOf<Effect.Effect<string, ReadError, Needs>>();
     const write = { to: VAULT, data: deposit(100n, user) };
     expectTypeOf(write).toExtend<Call.Call<bigint, ExceededMaxDeposit>>();
-    expectTypeOf(write).not.toExtend<Call.Read<any, any>>();
+    expectTypeOf(write).not.toExtend<Call.View<any, any>>();
+    expectTypeOf(write.data.at(VAULT)).not.toExtend<Effect.Effect<any, any, any>>();
   });
 
   it("a call fails with the errors of its function, and with what any read fails with", () => {
-    const read = Call.read({ to: VAULT, data: ownerOf(42n) });
+    const read = ownerOf(42n).at(VAULT);
     expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<NonexistentToken | ReadError>();
     expectTypeOf<Effect.Success<typeof read>>().toEqualTypeOf<Address.Address>();
-    expectTypeOf<Effect.Services<typeof read>>().toEqualTypeOf<Transport.Transport>();
-    expectTypeOf(Call.read({ to: VAULT, data: ownerOf(42n) }, { block: 1n })).toEqualTypeOf<
-      Effect.Effect<Address.Address, NonexistentToken | ReadError, Transport.Transport>
+    expectTypeOf<Effect.Services<typeof read>>().toEqualTypeOf<Needs>();
+    expectTypeOf(ownerOf(42n).at(VAULT).pipe(Call.block(1n))).toEqualTypeOf<
+      Effect.Effect<Address.Address, NonexistentToken | ReadError, Needs>
     >();
     // @ts-expect-error a write is not read: it is sent
-    void (() => Call.read({ to: VAULT, data: deposit(100n, user) }));
+    const sent: Effect.Effect<unknown, unknown, unknown> = deposit(100n, user).at(VAULT);
+    void sent;
   });
 
   it("several returned values are an object of them, and a struct is its class", () => {
@@ -277,8 +284,9 @@ describe("the types of Contract", () => {
     expectTypeOf(Vault.deposit(100n, user)).toEqualTypeOf<
       Fn.Data<bigint, VaultError, "nonpayable">
     >();
-    expectTypeOf(Call.read({ to: VAULT, data: Vault.maxWithdraw(user) })).toEqualTypeOf<
-      Effect.Effect<bigint, VaultError | ReadError, Transport.Transport>
+    const read = Vault(VAULT).maxWithdraw(user);
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<
+      Effect.Effect<bigint, VaultError | ReadError, Needs>
     >();
     // the function it was given is as it was defined
     expectTypeOf(maxWithdraw(user)).toEqualTypeOf<Fn.Data<bigint, never, "view">>();
@@ -421,8 +429,9 @@ describe("the types of Contract.extend", () => {
     expectTypeOf(Both.balanceOf(user)).toEqualTypeOf<Fn.Data<bigint, Failures, "view">>();
     expectTypeOf(Both.nonces(user)).toEqualTypeOf<Fn.Data<bigint, Failures, "view">>();
     expectTypeOf(Both.transfer(user, 1n)).toEqualTypeOf<Fn.Data<boolean, Failures, "nonpayable">>();
-    expectTypeOf(Call.read({ to: VAULT, data: Both.nonces(user) })).toEqualTypeOf<
-      Effect.Effect<bigint, Failures | ReadError, Transport.Transport>
+    const read = Both(VAULT).nonces(user);
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<
+      Effect.Effect<bigint, Failures | ReadError, Needs>
     >();
     expectTypeOf(Err.of([{ to: VAULT, data: Both.transfer(user, 1n) }])).toEqualTypeOf<
       ReadonlyArray<Err.Declared<Failures>>
@@ -767,9 +776,9 @@ describe("the types of Call", () => {
     expectTypeOf(raw).toExtend<Call.Call<unknown, never>>();
     expectTypeOf(raw).not.toExtend<Effect.Effect<any, any, any>>();
     expectTypeOf({}).toExtend<Call.Call<unknown, never>>();
-    expectTypeOf(Call.read({ to: VAULT, data })).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, ReadError, Transport.Transport>
-    >();
+    const read = Call.raw({ to: VAULT, data });
+    expectTypeOf(read).toEqualTypeOf<Call.RawRead>();
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<Effect.Effect<Hex.Hex, ReadError, Needs>>();
   });
 
   it("any call is encoded and named, and neither needs a node", () => {
@@ -781,27 +790,39 @@ describe("the types of Call", () => {
   });
 
   it("a block for a whole program leaves the program as it is typed", () => {
-    const program = Call.read({ to: VAULT, data: ownerOf(1n) });
-    expectTypeOf(program.pipe(Call.withBlock(19_000_000n))).toEqualTypeOf<
-      Effect.Effect<Address.Address, NonexistentToken | ReadError, Transport.Transport>
+    const program = ownerOf(1n).at(VAULT);
+    expectTypeOf(program.pipe(Call.block(19_000_000n))).toEqualTypeOf<
+      Effect.Effect<Address.Address, NonexistentToken | ReadError, Needs>
     >();
     // @ts-expect-error a block is a number, a tag or a hash
-    void (() => Call.withBlock("newest"));
+    void (() => Call.block("newest"));
   });
 
-  it("the options of a read are typed", () => {
-    expectTypeOf(Call.read).toBeCallableWith(
-      { to: VAULT, data: maxWithdraw(user) },
-      {
+  it("the options of a read are typed, piped one word each, and as the argument of Call.all", () => {
+    const read = maxWithdraw(user).at(VAULT);
+    expectTypeOf(
+      read.pipe(
+        Call.block("finalized"),
+        Call.from(user),
+        Call.gas(1n),
+        Call.stateOverride({ [VAULT]: { stateDiff: { "0x01": "0x02" } } }),
+        Call.blockOverride({ number: 1n }),
+        Call.unbatched,
+      ),
+    ).toEqualTypeOf<Effect.Effect<bigint, ReadError, Needs>>();
+    expectTypeOf(
+      Call.all([read], {
         block: "finalized",
         from: user,
         gas: 1n,
         stateOverride: { [VAULT]: { stateDiff: { "0x01": "0x02" } } },
         blockOverride: { number: 1n },
         batch: false,
-      },
-    );
+      }),
+    ).toEqualTypeOf<Effect.Effect<readonly [bigint], ReadError, Needs>>();
     // @ts-expect-error gas is a bigint
-    void (() => Call.read({ to: VAULT, data: maxWithdraw(user) }, { gas: 1 }));
+    void (() => Call.gas(1));
+    // @ts-expect-error nor in the options of Call.all
+    void (() => Call.all([read], { gas: 1 }));
   });
 });

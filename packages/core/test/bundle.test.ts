@@ -164,12 +164,19 @@ describe("bundle", { timeout: 60_000 }, () => {
        console.log(Contract.extend(Contract.make({ balanceOf }), Abi.parse(["error Paused()"])));`,
     );
     assert.deepStrictEqual(holds(none), []);
-    // a standard is a module of definitions: a program ships the one it names, not its siblings
+    // a standard's module is of definitions: a program that imports one of them ships it, not
+    // its siblings
     const one = await bundled(
-      `import { Erc20 } from ${entry("index")}; console.log({ to: "0x", data: Erc20.transfer("0x", 1n) });`,
+      `import { transfer } from ${entry("standards/Erc20")}; console.log(transfer("0x", 1n).at("0x"));`,
     );
     assert.include(one, `"transfer"`);
     assert.deepStrictEqual(holds(one), []);
+    // the contract is one value: a program that names it ships its functions, whichever it calls
+    const named = await bundled(
+      `import { Erc20 } from ${entry("index")}; console.log(Erc20("0x").transfer("0x", 1n));`,
+    );
+    assert.include(named, `"transfer"`);
+    assert.deepStrictEqual(holds(named), ["Erc20"]);
     assert.deepStrictEqual(holds(await using("Erc20")), ["Erc20"]);
     assert.deepStrictEqual(holds(await using("Erc721")), ["Erc721"]);
     assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
@@ -345,12 +352,59 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(abi, "eth_call");
     assert.notInclude(abi, "aggregate3");
     assert.notInclude(abi, "Transport");
-    // a program that reads ships them
+    // nor does a read that is made and not run: the definition imports nothing that reads
+    const made = await bundled(
+      `import { Erc20 } from ${entry("index")};
+       console.log(Erc20("0x0000000000000000000000000000000000000001").decimals());`,
+    );
+    assert.notInclude(made, "eth_call");
+    assert.notInclude(made, "aggregate3");
+    // a program that reads ships them, with the layer that gives its reader
     const read = await bundled(
-      `import { Call, Erc20 } from ${entry("index")};
-       console.log(Call.read({ to: "0x0000000000000000000000000000000000000001", data: Erc20.decimals() }));`,
+      `import { Effect } from "effect";
+       import { Erc20, Transport } from ${entry("index")};
+       import { mainnet } from ${entry("chains")};
+       Effect.runFork(
+         Erc20("0x0000000000000000000000000000000000000001")
+           .decimals()
+           .pipe(Effect.provide(Transport.layer(mainnet))),
+       );`,
     );
     assert.include(read, "eth_call");
-    assert.include(read, "aggregate3");
+    assert.include(read, `"aggregate3"`);
+  });
+
+  it("a program on the reader that does not batch ships no multicall", async () => {
+    const program = (layer: string) =>
+      bundled(
+        `import { Effect, Layer } from "effect";
+         import { Call, Erc20, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         Effect.runFork(
+           Erc20("0x0000000000000000000000000000000000000001")
+             .decimals()
+             .pipe(Effect.provide(${layer})),
+         );`,
+      );
+    const direct = await program("Layer.merge(Transport.bare(mainnet), Call.direct)");
+    assert.include(direct, "eth_call");
+    assert.notInclude(direct, `"aggregate3"`);
+    // on the transport's layer, the reader that batches comes with it
+    assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
+  });
+
+  it("a program on the transport alone ships no reader", async () => {
+    const program = (layer: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { Eth } from ${entry("rpc")};
+         import { Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         Effect.runFork(
+           Eth.getBalance("0x0000000000000000000000000000000000000001").pipe(Effect.provide(${layer})),
+         );`,
+      );
+    assert.notInclude(await program("Transport.bare(mainnet)"), `"aggregate3"`);
+    assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
   });
 });

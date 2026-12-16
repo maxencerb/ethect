@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, Call, Erc20, Signer, Tx } from "../../src/index.ts";
+import { type Address, Erc20, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -19,8 +19,8 @@ const payment = (USDC: Address.Address, TO: Address.Address) => {
   const pay = (amount: bigint) =>
     Effect.gen(function* () {
       // 2. `yield*` is `await`: a read, then a send.
-      const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(yield* Signer.address) });
-      const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, amount) });
+      const balance = yield* Erc20(USDC).balanceOf(yield* Signer.address);
+      const receipt = yield* Erc20(USDC).transfer(TO, amount).pipe(Tx.send);
       return `Sent in block ${receipt.blockNumber}. You had ${balance}`;
     }).pipe(
       // 3. A failure is a value, caught by its tag.
@@ -33,35 +33,37 @@ const payment = (USDC: Address.Address, TO: Address.Address) => {
 /** "A program is a description". */
 const richer = (token: Address.Address, a: Address.Address, b: Address.Address) => {
   // A description of a read: it can run once, twice, or never.
-  const read = Call.read({ to: token, data: Erc20.balanceOf(a) });
+  const read = Erc20(token).balanceOf(a);
   return Effect.gen(function* () {
     // `first` is a bigint, and not an Effect. The steps run in order.
     const first = yield* read;
-    const second = yield* Call.read({ to: token, data: Erc20.balanceOf(b) });
+    const second = yield* Erc20(token).balanceOf(b);
     return first > second ? a : b;
   });
 };
 
 /** "A failure is in the type". */
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Tx.send({ to: token, data: Erc20.transfer(to, amount) }).pipe(
-    Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
-    // one failure, by its tag
-    Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
-    // several at once
-    Effect.catchTags({
-      SignerRejected: () => Effect.succeed("You refused in the wallet"),
-      TransportError: () => Effect.succeed("The node did not answer"),
-    }),
-  );
+  Erc20(token)
+    .transfer(to, amount)
+    .pipe(
+      Tx.send,
+      Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
+      // one failure, by its tag
+      Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
+      // several at once
+      Effect.catchTags({
+        SignerRejected: () => Effect.succeed("You refused in the wallet"),
+        TransportError: () => Effect.succeed("The node did not answer"),
+      }),
+    );
 
 // --- what surrounds it ------------------------------------------------------------------------
 
 const methods = (counting: ReturnType<typeof Counting.make>) =>
   counting.requests.map((request) => request.method);
 
-const balanceOf = (token: Address.Address, owner: Address.Address) =>
-  Call.read({ to: token, data: Erc20.balanceOf(owner) });
+const balanceOf = (token: Address.Address, owner: Address.Address) => Erc20(token).balanceOf(owner);
 
 anvil("guides/effect-essentials", (it) => {
   it.effect("pay.ts: a description sends nothing, then a read and a send, in that order", () =>

@@ -144,8 +144,8 @@ describe("an overloaded name", () => {
             [data.startsWith(toFunctionSelector("get(uint256)")) ? 7n : 8n],
           ),
         );
-        assert.strictEqual(yield* node.provide(Call.read({ to: NFT, data: get(1n) })), 7n);
-        assert.strictEqual(yield* node.provide(Call.read({ to: NFT, data: get(alice) })), 8n);
+        assert.strictEqual(yield* node.provide(get(1n).at(NFT)), 7n);
+        assert.strictEqual(yield* node.provide(get(alice).at(NFT)), 8n);
       }),
   );
 

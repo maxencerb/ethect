@@ -1,6 +1,6 @@
 import { layer, type Vitest } from "@effect/vitest";
 import { Layer } from "effect";
-import type { Transport } from "../../src/index.ts";
+import type { Call, Transport } from "../../src/index.ts";
 import type { AnvilNode } from "../../src/testing.ts";
 import * as Transports from "./transports.ts";
 
@@ -27,16 +27,16 @@ const suites = <R>(
 /** Runs a suite against a fresh anvil per test, over HTTP. `options` are those of the anvil. */
 export const anvil = (
   name: string,
-  suite: Suite<Transport.Transport>,
+  suite: Suite<Transport.Transport | Call.Reader>,
   options?: AnvilNode.Options,
 ) => suites(name, { http: Transports.all.http }, suite, options);
 
 /** Runs a suite once per transport: HTTP, WebSocket, IPC and EIP-1193. */
-export const everyTransport = (name: string, suite: Suite<Transport.Transport>) =>
+export const everyTransport = (name: string, suite: Suite<Transport.Transport | Call.Reader>) =>
   suites(name, Transports.all, suite);
 
 /** Runs a suite once per transport that can push: WebSocket, IPC and EIP-1193. */
 export const everyPushTransport = (
   name: string,
-  suite: Suite<Transport.Transport | Transport.Subscriptions>,
+  suite: Suite<Transport.Transport | Transport.Subscriptions | Call.Reader>,
 ) => suites(name, Transports.push, suite);

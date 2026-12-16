@@ -4,7 +4,6 @@ import { encodeErrorResult } from "viem";
 import {
   Abi,
   type Address,
-  Call,
   Contract,
   Erc20,
   Erc721,
@@ -59,9 +58,9 @@ describe("Contract.make", () => {
     // an event and an error are the classes it was given
     assert.strictEqual(Small.Deposit, Deposit);
     assert.strictEqual(Small.ExceededMaxWithdraw, ExceededMaxWithdraw);
-    // and there is nothing else: no part by kind, no address to bind to
+    // and there is nothing else: no part by kind, no `at`: it is given an address by a call
     for (const key of ["fn", "ev", "err", "at", "extend", "then"]) assert.isFalse(key in Small);
-    assert.deepStrictEqual(Contract.make({}), {});
+    assert.deepStrictEqual({ ...Contract.make({}) }, {});
   });
 
   it("keeps each function as it is defined: its name, its signature, its selector", () => {
@@ -81,7 +80,7 @@ describe("Contract.make", () => {
       assert.isFalse(Effect.isEffect(Small.totalAssets()));
       // a read of it is made at the address of the call
       const reader = FakeReader.make(() => `0x${5n.toString(16).padStart(64, "0")}`);
-      const read = Call.read({ to: VAULT, data: Small.totalAssets() });
+      const read = Small(VAULT).totalAssets();
       assert.strictEqual(yield* reader.provide(read), 5n);
       assert.strictEqual(reader.requests[0]?.to, VAULT);
       assert.strictEqual(reader.requests[0]?.data, Small.totalAssets.selector);
@@ -103,7 +102,9 @@ describe("Contract.make", () => {
 
   it("leaves out what is no definition: a class Err.make did not build is no error", () => {
     // the types refuse each of these
-    const make = Contract.make as (definitions: object) => Contract.Any;
+    const make = Contract.make as (
+      definitions: object,
+    ) => Contract.At<{ readonly [key: string]: Contract.Definition }>;
     const Odd = make({ totalAssets, ExceededMaxDeposit, Stray: class {}, poke: () => {}, one: 1 });
     assert.deepStrictEqual(Object.keys(Odd), ["totalAssets", "ExceededMaxDeposit"]);
     const read = Odd["totalAssets"];
@@ -122,14 +123,10 @@ describe("Contract.make", () => {
         Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as never, data })),
       );
       // through the contract: the error is the contract's
-      const typed = yield* Effect.flip(
-        reverting.provide(Call.read({ to: VAULT, data: Small.totalAssets() })),
-      );
+      const typed = yield* Effect.flip(reverting.provide(Small(VAULT).totalAssets()));
       assert.instanceOf(typed, ExceededMaxWithdraw);
       // the function alone declares no error: the same data is data nothing reads
-      const plain = yield* Effect.flip(
-        reverting.provide(Call.read({ to: VAULT, data: totalAssets() })),
-      );
+      const plain = yield* Effect.flip(reverting.provide(totalAssets().at(VAULT)));
       assert.instanceOf(plain, Revert.Unknown);
       // and an error of another contract is not one of this one's
       const other = encodeErrorResult({
@@ -141,11 +138,11 @@ describe("Contract.make", () => {
         Effect.fail(new Revert.Unknown({ selector: other.slice(0, 10) as never, data: other })),
       );
       assert.instanceOf(
-        yield* Effect.flip(foreign.provide(Call.read({ to: VAULT, data: Small.totalAssets() }))),
+        yield* Effect.flip(foreign.provide(Small(VAULT).totalAssets())),
         Revert.Unknown,
       );
       assert.instanceOf(
-        yield* Effect.flip(foreign.provide(Call.read({ to: VAULT, data: Vault.totalAssets() }))),
+        yield* Effect.flip(foreign.provide(Vault(VAULT).totalAssets())),
         InsufficientBalance,
       );
     }),

@@ -95,7 +95,9 @@ describe("a name that a function, an event or an error share", () => {
       const moved = Merged["function Moved(uint256)"];
       assert.isTrue(Fn.is(moved));
       assert.strictEqual(moved.signature, "Moved(uint256)");
-      assert.deepStrictEqual(moved(1n), { fn: moved, args: [1n] });
+      const data = moved(1n);
+      assert.strictEqual(data.fn, moved);
+      assert.deepStrictEqual(data.args, [1n]);
       assert.strictEqual(Merged["function Moved()"].selector, toFunctionSelector("Moved()"));
     });
 
@@ -118,19 +120,19 @@ describe("a name that a function, an event or an error share", () => {
       () =>
         Effect.gen(function* () {
           const Moved = Forge["error Moved()"];
-          const call = { to: CONTRACT, data: Forge.f(1n) };
+          const call = Forge(CONTRACT).f(1n);
           assert.deepStrictEqual([...Err.of([call])], [Moved]);
           const data = encodeErrorResult({ abi: parseAbi(forge), errorName: "Moved" });
-          const failure = yield* reverting(data).provide(Effect.flip(Call.read(call)));
+          const failure = yield* reverting(data).provide(Effect.flip(call));
           assert.instanceOf(failure, Moved);
           const caught = yield* reverting(data).provide(
-            Call.read(call).pipe(Effect.catchTag("Moved", (error) => Effect.succeed(error._tag))),
+            call.pipe(Effect.catchTag("Moved", (error) => Effect.succeed(error._tag))),
           );
           assert.strictEqual(caught, "Moved");
           // and of each function of the name it shares
-          const moved = { to: CONTRACT, data: Merged["function Moved(uint256)"](1n) };
+          const moved = Merged["function Moved(uint256)"](1n).at(CONTRACT);
           assert.deepStrictEqual([...Err.of([moved])], [Merged["error Moved()"]]);
-          const revert = yield* reverting(data).provide(Effect.flip(Call.read(moved)));
+          const revert = yield* reverting(data).provide(Effect.flip(moved));
           assert.instanceOf(revert, Merged["error Moved()"]);
         }),
     );
@@ -148,7 +150,7 @@ describe("a name that a function, an event or an error share", () => {
       InstanceType<(typeof Forge)["event Moved(uint256)"]>["amount"]
     >().toEqualTypeOf<bigint>();
     expectTypeOf<Moved["_tag"]>().toEqualTypeOf<"Moved">();
-    const read = Call.read({ to: CONTRACT, data: Forge.f(1n) });
+    const read = Forge(CONTRACT).f(1n);
     expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<Moved | Call.Error>();
     // @ts-expect-error the name is none of theirs
     void (() => Forge.Moved);
@@ -224,7 +226,8 @@ describe("a definition named then", () => {
         const Thenable = Abi.parse(thenables.function);
         const then = Thenable["function then(uint256)"];
         assert.strictEqual(then.name, "then");
-        assert.deepStrictEqual(then(1n), { fn: then, args: [1n] });
+        assert.strictEqual(then(1n).fn, then);
+        assert.deepStrictEqual(then(1n).args, [1n]);
         assert.strictEqual(
           yield* Fn.encode(then(1n)),
           encodeFunctionData({

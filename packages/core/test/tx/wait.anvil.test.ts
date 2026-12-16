@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Call, Err, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Err, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
@@ -350,7 +350,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
     const { alice, token, vault } = yield* setup;
     yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
     const call = { to: vault, data: Vault.deposit(CAP + 1n, alice) };
-    const pending = yield* Tx.submit(call, { transaction: { gas: 200_000n } });
+    const pending = yield* Tx.submit(call, { fields: { gas: 200_000n } });
     // this signer gives hashes: the node alone says where they stand
     return { alice, call, pending: pending as Tx.Transactions };
   }).pipe(Effect.provide(TestSigner.layer()));
@@ -410,7 +410,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
           { to: vault, data: Vault.deposit(1n, alice) },
         ],
         {
-          transaction: { gas: 200_000n },
+          fields: { gas: 200_000n },
         },
       );
       yield* Chain.mine();
@@ -487,7 +487,7 @@ anvil("Tx.wait: what was submitted", (it) => {
         receipts.map((receipt) => receipt.transactionHash),
         (submitted as Tx.Transactions).hashes,
       );
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 3n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
       assert.strictEqual(receipts[0]?.from, alice);
     }).pipe(Effect.provide(TestSigner.layer({ unattended: true }))),
   );

@@ -54,8 +54,8 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
         const answering = Reader.make(() =>
           encodeFunctionResult({ abi: erc20Abi, functionName: "balanceOf", result: 7n }),
         );
-        const call = { to: TOKEN, data: balanceOf(alice) } as Call.Read;
-        const balance = yield* answering.provide(Call.read(call));
+        const call = balanceOf(alice).at(TOKEN) as Call.Read;
+        const balance = yield* answering.provide(call);
         assert.strictEqual(balance, 7n);
         // an argument of the wrong type gives data, and fails when it is encoded
         const failure = yield* Effect.flip(Fn.encode(balanceOf(7n)));
@@ -195,11 +195,10 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       assert.strictEqual(fn.mutability, "view");
       // called, it gives its data all the same
       const data = fn(1n, 2n);
-      assert.deepStrictEqual(data, { fn, args: [1n, 2n] });
+      assert.strictEqual(data.fn, fn);
+      assert.deepStrictEqual(data.args, [1n, 2n]);
       const silent = Reader.make(() => "0x");
-      const failure = yield* silent.provide(
-        Effect.flip(Call.read({ to: TOKEN, data } as Call.Read)),
-      );
+      const failure = yield* silent.provide(Effect.flip(data.at(TOKEN) as Call.Read));
       assert.instanceOf(failure, AbiError.AbiError);
       assert.lengthOf(silent.requests, 0);
       assert.instanceOf(yield* Effect.flip(Fn.decode(fn, "0x")), AbiError.AbiError);
@@ -319,7 +318,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
         { name: "transfer", inputs: [] },
       ]),
     );
-    assert.deepStrictEqual(contract, {});
+    assert.deepStrictEqual({ ...contract }, {});
   });
 
   it("what is no list declares nothing, and nothing throws", () => {
@@ -327,7 +326,7 @@ describe("Abi.fromJson of an ABI that is not `as const`", () => {
       const contract = Abi.fromJson(notAList as never) as ReturnType<
         typeof Abi.fromJson<Array<unknown>>
       >;
-      assert.deepStrictEqual(contract, {});
+      assert.deepStrictEqual({ ...contract }, {});
     }
   });
 });

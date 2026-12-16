@@ -4,7 +4,6 @@ import { encodeErrorResult, encodeFunctionData, parseAbi } from "viem";
 import {
   Abi,
   type Address,
-  Call,
   Contract,
   Erc20,
   Erc721,
@@ -113,21 +112,19 @@ describe("Contract.extend", () => {
       const Both = Contract.extend(Token, Permit);
       const expired = revertingWith("ExpiredSignature(uint256 deadline)", [7n]);
       // a function of the contract, an error of what it is extended with
-      const failure = yield* Effect.flip(
-        expired.provide(Call.read({ to: TOKEN, data: Both.balanceOf(alice) })),
-      );
+      const failure = yield* Effect.flip(expired.provide(Both(TOKEN).balanceOf(alice)));
       assert.instanceOf(failure, Permit.ExpiredSignature);
       assert.instanceOf(failure, Both.ExpiredSignature);
       assert.strictEqual(failure._tag === "ExpiredSignature" && failure.deadline, 7n);
       // before it was extended, the same bytes are an error it does not know
       assert.instanceOf(
-        yield* Effect.flip(expired.provide(Call.read({ to: TOKEN, data: Token.balanceOf(alice) }))),
+        yield* Effect.flip(expired.provide(Token(TOKEN).balanceOf(alice))),
         Revert.Unknown,
       );
       // a function of what it is extended with, an error of the contract
       const short = revertingWith("InsufficientBalance(uint256 balance, uint256 needed)", [1n, 2n]);
       assert.instanceOf(
-        yield* Effect.flip(short.provide(Call.read({ to: TOKEN, data: Both.nonces(alice) }))),
+        yield* Effect.flip(short.provide(Both(TOKEN).nonces(alice))),
         Token.InsufficientBalance,
       );
       // and what the errors of a call decode the same bytes to
@@ -313,13 +310,11 @@ describe("Contract.extend", () => {
           "InsufficientBalance(address sender, uint256 balance, uint256 needed)",
           [alice, 1n, 2n],
         );
-        const failure = yield* Effect.flip(
-          three.provide(Call.read({ to: TOKEN, data: Both.balanceOf(alice) })),
-        );
+        const failure = yield* Effect.flip(three.provide(Both(TOKEN).balanceOf(alice)));
         assert.instanceOf(failure, Both.InsufficientBalance);
         const two = revertingWith("InsufficientBalance(uint256 balance, uint256 needed)", [1n, 2n]);
         assert.instanceOf(
-          yield* Effect.flip(two.provide(Call.read({ to: TOKEN, data: Both.balanceOf(alice) }))),
+          yield* Effect.flip(two.provide(Both(TOKEN).balanceOf(alice))),
           Revert.Unknown,
         );
         // nor does a call of it declare the other
@@ -339,9 +334,7 @@ describe("Contract.extend", () => {
           1n,
           2n,
         ]);
-        const failure = yield* Effect.flip(
-          short.provide(Call.read({ to: TOKEN, data: Twice.balanceOf(alice) })),
-        );
+        const failure = yield* Effect.flip(short.provide(Twice(TOKEN).balanceOf(alice)));
         assert.instanceOf(failure, Twice.InsufficientBalance);
         assert.notInstanceOf(failure, Token.InsufficientBalance);
       }),
@@ -540,7 +533,10 @@ describe("Contract.extend", () => {
 
   it("never throws: what is no contract adds nothing", () => {
     // the types refuse each of these
-    const extend = Contract.extend as (base: Contract.Any, more: unknown) => Contract.Any;
+    const extend = Contract.extend as (
+      base: Contract.Any,
+      more: unknown,
+    ) => Contract.At<{ readonly [key: string]: Contract.Definition }>;
     for (const nothing of [undefined, null, 1, "transfer", [], {}, { fn: 1, ev: null }]) {
       const Same = extend(Token, nothing);
       assert.deepStrictEqual(Object.keys(Same), Object.keys(Token));

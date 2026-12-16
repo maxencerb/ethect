@@ -19,7 +19,7 @@ const overTheCap = Effect.gen(function* () {
   const { alice, token, vault } = yield* setup;
   yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
   const call = { to: vault, data: Vault.deposit(CAP + 1n, alice) };
-  const pending = yield* Tx.submit(call, { transaction: { gas: 200_000n } });
+  const pending = yield* Tx.submit(call, { fields: { gas: 200_000n } });
   const hash = (pending as Tx.Transactions).hashes[0]!;
   // anvil answers `eth_sendTransaction` before it mines: the tests below read a transaction
   // that is in its block, whatever the pace of the machine

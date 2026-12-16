@@ -44,9 +44,12 @@ describe("Abi.parse: the grammar", () => {
       "function transfer(address to, uint256 amount) returns (bool)",
       "function version() pure returns (string)",
     ]);
-    assert.deepStrictEqual(balanceOf(alice), { fn: balanceOf, args: [alice] });
-    assert.deepStrictEqual(transfer(alice, 1n), { fn: transfer, args: [alice, 1n] });
-    assert.deepStrictEqual(version(), { fn: version, args: [] });
+    assert.strictEqual(balanceOf(alice).fn, balanceOf);
+    assert.deepStrictEqual(balanceOf(alice).args, [alice]);
+    assert.strictEqual(transfer(alice, 1n).fn, transfer);
+    assert.deepStrictEqual(transfer(alice, 1n).args, [alice, 1n]);
+    assert.strictEqual(version().fn, version);
+    assert.deepStrictEqual(version().args, []);
     // nothing is read or sent: the data is plain, and the address is the call's
     assert.isFalse(Effect.isEffect(balanceOf(alice)));
     assert.typeOf(balanceOf, "function");

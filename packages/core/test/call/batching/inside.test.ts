@@ -15,7 +15,7 @@ const reverted = Exit.fail(new Revert.Unknown({ selector: "0x", data: "0x" }));
 const requestOf = (call: Call.Read<unknown>, block: Call.Request["block"] = "latest") =>
   Effect.gen(function* () {
     const reader = FakeReader.make(() => word(0n));
-    yield* Call.read(call, { block }).pipe(reader.provide);
+    yield* call.pipe(Call.block(block), reader.provide);
     return reader.requests[0]!;
   });
 

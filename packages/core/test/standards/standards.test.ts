@@ -302,10 +302,13 @@ describe("Erc4626", () => {
       const deposit = Erc4626.deposit(100n, alice);
       assert.strictEqual(deposit.fn, Erc4626.deposit);
       assert.deepStrictEqual(deposit.args, [100n, alice]);
-      // data, and no effect: a read too, until `Call.read` reads it at an address
+      // data, and no effect: a read too, until it is put at an address with `at`
       assert.isFalse(Effect.isEffect(deposit));
       assert.isFalse(Effect.isEffect(Erc4626.previewDeposit(100n)));
-      assert.isTrue(Effect.isEffect(Call.read({ to: TOKEN, data: Erc4626.previewDeposit(100n) })));
+      assert.isTrue(Effect.isEffect(Erc4626.previewDeposit(100n).at(TOKEN)));
+      assert.isTrue(Effect.isEffect(Erc4626(TOKEN).previewDeposit(100n)));
+      // a write at an address is still no effect: it is sent
+      assert.isFalse(Effect.isEffect(deposit.at(TOKEN)));
       assert.deepStrictEqual(yield* Call.encode({ to: TOKEN, data: deposit }), {
         to: TOKEN,
         data: encodeFunctionData({ abi: erc4626Abi, functionName: "deposit", args: [100n, alice] }),
@@ -389,7 +392,8 @@ describe("Erc721", () => {
         [...functionsOf(Erc721).values()]
           .filter((fn) => fn.mutability === "payable")
           .map((fn) => fn.signature),
-        ["transferFrom(address,address,uint256)", "approve(address,uint256)", three, four],
+        // in the order the contract lists them
+        [three, four, "transferFrom(address,address,uint256)", "approve(address,uint256)"],
       );
     }),
   );
@@ -429,10 +433,7 @@ describe("Erc1155", () => {
         reader.requests.map((request) => request.to),
         [TOKEN, TOKEN, TOKEN],
       );
-      assert.strictEqual(
-        yield* reader.provide(Call.read({ to: TOKEN, data: Erc1155.balanceOf(alice, 1n) })),
-        3n,
-      );
+      assert.strictEqual(yield* reader.provide(Erc1155(TOKEN).balanceOf(alice, 1n)), 3n);
     }),
   );
 });
@@ -499,16 +500,12 @@ describe("Contract.extend, of a standard", () => {
       const reverting = FakeReader.make(() =>
         Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as never, data })),
       );
-      const failure = yield* Effect.flip(
-        reverting.provide(Call.read({ to: TOKEN, data: Token.balanceOf(alice) })),
-      );
+      const failure = yield* Effect.flip(reverting.provide(Token(TOKEN).balanceOf(alice)));
       assert.instanceOf(failure, Token.ERC20InsufficientBalance);
       assert.strictEqual(failure.needed, 2n);
       // the standard alone does not know the error
       assert.instanceOf(
-        yield* Effect.flip(
-          reverting.provide(Call.read({ to: TOKEN, data: Erc20.balanceOf(alice) })),
-        ),
+        yield* Effect.flip(reverting.provide(Erc20(TOKEN).balanceOf(alice))),
         Revert.Unknown,
       );
     }),

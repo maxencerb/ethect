@@ -106,7 +106,7 @@ describe("how the hex of an answer is checked", () => {
       });
       const [first, second] = reads(2);
       const refused = (read: NonNullable<typeof first>) =>
-        Effect.map(Effect.flip(Call.read(read)), (error) =>
+        Effect.map(Effect.flip(read), (error) =>
           error._tag === "TransportError" ? error.reason._tag : error._tag,
         );
       const together = (asked: Hex.Check | undefined) =>
@@ -116,7 +116,11 @@ describe("how the hex of an answer is checked", () => {
             asked === undefined ? refused(second!) : refused(second!).pipe(Hex.withCheck(asked)),
           );
           return [yield* Fiber.join(loose), yield* Fiber.join(asking)];
-        }).pipe(Effect.provideService(Transport.Transport, garbled));
+        }).pipe(
+          Effect.provideService(Transport.Transport, garbled),
+          // one reader for both: their reads leave together
+          Effect.provide(Call.batching()),
+        );
 
       // the reads left together, and the answer is theirs both: the node is the one refused
       assert.deepStrictEqual(yield* together("strict"), ["MalformedResponse", "MalformedResponse"]);
@@ -124,7 +128,7 @@ describe("how the hex of an answer is checked", () => {
       assert.deepStrictEqual(yield* together(undefined), ["AbiError", "AbiError"]);
       // the node itself answers hex
       assert.deepStrictEqual(
-        yield* Effect.forEach(reads(2), (read) => Call.read(read)).pipe(strict, node.provide),
+        yield* Effect.forEach(reads(2), (read) => read).pipe(strict, node.provide),
         upTo(2),
       );
     }),

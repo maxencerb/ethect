@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Call, Fn, Tx } from "../../src/index.ts";
+import { Fn, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import {
@@ -28,9 +28,9 @@ anvil("Tx.submit: one signature", (it) => {
       assert.deepStrictEqual([pending.from, pending.chainId], [alice, ANVIL]);
       assert.strictEqual((pending as Tx.Transactions).hashes.length, 1);
       // it is in the pool, and in no block
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 0n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 0n);
       yield* Chain.mine();
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 10n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 10n);
     }).pipe(Effect.provide(TestSigner.layer())),
   );
 
@@ -67,12 +67,12 @@ anvil("Tx.submit: one signature", (it) => {
         ],
         {
           // the second call depends on the first: its gas cannot be measured before it is mined
-          transaction: [{}, { gas: 200_000n }],
+          fields: [{}, { gas: 200_000n }],
         },
       );
       assert.strictEqual((pending as Tx.Transactions).hashes.length, 2);
       yield* Tx.wait(pending);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(Effect.provide(TestSigner.layer({ unattended: true }))),
   );
 
@@ -85,7 +85,7 @@ anvil("Tx.submit: one signature", (it) => {
       ]);
       assert.strictEqual(pending._tag, "Handle");
       yield* Tx.wait(pending);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(Effect.provide(TestSigner.layer({ atomic: "supported" }))),
   );
 
@@ -173,7 +173,7 @@ anvil("Tx.submit: a call that would revert", (it) => {
       assert.strictEqual(error.call, 1);
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       // all or nothing: the approval did not go either
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.allowance(alice, vault) }), 0n);
+      assert.strictEqual(yield* Token(token).allowance(alice, vault), 0n);
     }).pipe(Effect.provide(TestSigner.layer({ atomic: "supported" }))),
   );
 

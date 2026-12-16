@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { encodeFunctionResult, multicall3Abi, toFunctionSelector } from "viem";
-import { type Address, type Hex, RpcError, Transport } from "../../src/index.ts";
+import { type Address, Call, type Hex, RpcError, Transport } from "../../src/index.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import { AGGREGATE3, aggregated, ARBSYS, HISTORY, MULTICALL3 } from "./aggregates.ts";
 
@@ -235,6 +235,9 @@ export const make = (options: Options = {}) => {
       }),
   });
 
+  // one reader for the node, as a transport's layer gives one: reads run apart are merged
+  const reader = Call.batching();
+
   return {
     chain,
     transport,
@@ -242,8 +245,13 @@ export const make = (options: Options = {}) => {
     requests: requests as ReadonlyArray<(typeof requests)[number]>,
     /** How many of them called `method`. */
     count: (method: string) => requests.filter((request) => request.method === method).length,
-    /** Runs an effect whose transport is this node. */
-    provide: <A, E>(effect: Effect.Effect<A, E, Transport.Transport>): Effect.Effect<A, E> =>
-      Effect.provideService(effect, Transport.Transport, transport),
+    /**
+     * Runs an effect whose transport is this node, with the reader that batches, as
+     * `Transport.layer` gives them. A reader provided inside takes its place.
+     */
+    provide: <A, E>(
+      effect: Effect.Effect<A, E, Transport.Transport | Call.Reader>,
+    ): Effect.Effect<A, E> =>
+      Effect.provideService(Effect.provide(effect, reader), Transport.Transport, transport),
   };
 };

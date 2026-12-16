@@ -35,6 +35,6 @@ export const funded = Effect.gen(function* () {
 
 /** The balance of every holder, each read issued on its own. */
 export const balances = (token: Address.Address) =>
-  Effect.forEach(holders, (holder) => Call.read({ to: token, data: Token.balanceOf(holder) }), {
+  Effect.forEach(holders, (holder) => Token(token).balanceOf(holder), {
     concurrency: "unbounded",
   });

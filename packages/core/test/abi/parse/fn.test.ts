@@ -23,9 +23,10 @@ describe("Fn.parse", () => {
       );
       const abi = parseAbi([signature]);
       const node = Reader.make(() => encodeFunctionResult({ abi, result: 7n }));
-      assert.deepStrictEqual(balanceOf(alice), { fn: balanceOf, args: [alice] });
+      assert.strictEqual(balanceOf(alice).fn, balanceOf);
+      assert.deepStrictEqual(balanceOf(alice).args, [alice]);
       assert.strictEqual(balanceOf.length, 1);
-      const read = Call.read({ to: TOKEN, data: balanceOf(alice) });
+      const read = balanceOf(alice).at(TOKEN);
       assert.strictEqual(yield* node.provide(read), 7n);
       assert.strictEqual(node.requests[0]?.to, TOKEN);
       assert.strictEqual(node.requests[0]?.data, encodeFunctionData({ abi, args: [alice] }));

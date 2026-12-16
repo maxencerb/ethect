@@ -42,15 +42,11 @@ const callsOf = (
   account: Address.Address | undefined,
 ): Calls => {
   if (!account) return [];
-  return [
-    { to: usdc, data: Erc20.approve(vault, amount) },
-    { to: vault, data: Vault.deposit(amount, account) },
-  ];
+  return [Erc20(usdc).approve(vault, amount), Vault(vault).deposit(amount, account)];
 };
 
 /** The shares an account holds in the vault: what a deposit gave. */
-const sharesOf = (vault: Address.Address, owner: Address.Address) =>
-  Call.read({ to: vault, data: Vault.balanceOf(owner) });
+const sharesOf = (vault: Address.Address, owner: Address.Address) => Vault(vault).balanceOf(owner);
 
 // --- `flow.tsx` and `settled.ts`, over the storage of one page ------------------------------
 
@@ -431,7 +427,7 @@ anvil("guide: a button with steps", (it) => {
       assert.notInclude(error.message, "ERC4626ExceededMaxDeposit(");
       assert.include(error.message, "0x");
       // All or nothing: the approval of the batch did not stay either.
-      assert.strictEqual(yield* Call.read({ to: token, data: Erc20.allowance(alice, vault) }), 0n);
+      assert.strictEqual(yield* Erc20(token).allowance(alice, vault), 0n);
       assert.strictEqual(yield* sharesOf(vault, alice), 0n);
     }),
   );

@@ -101,7 +101,7 @@ export const table = <E extends Call | Fetch>(exchanges: ReadonlyArray<E>) => {
  * One `eth_call` per read, as they were recorded and as viem sends them: what the
  * reader merges is no longer the request of one lookup.
  */
-export const unbatched = Call.batching(false);
+export const unbatched = Call.direct;
 
 /**
  * The names, answered from a recording: the node and the servers are both

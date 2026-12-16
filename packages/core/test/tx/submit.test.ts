@@ -85,11 +85,11 @@ describe("Tx.submit: what the signer is asked", () => {
   it.effect("the id and the transaction fields, as they are given", () =>
     Effect.gen(function* () {
       const signer = taking();
-      const transaction = { nonce: 7, maxFeePerGas: 9n };
-      yield* Tx.submit(transfer, { id: "0xb47c", transaction }).pipe(signer.provide, onChain(1));
+      const fields = { nonce: 7, maxFeePerGas: 9n };
+      yield* Tx.submit(transfer, { id: "0xb47c", fields }).pipe(signer.provide, onChain(1));
       const [request] = signer.asked.submits;
       assert.strictEqual(request?.id, "0xb47c");
-      assert.strictEqual(request?.transaction, transaction);
+      assert.strictEqual(request?.transaction, fields);
       assert.isFalse("capabilities" in request!);
     }),
   );
