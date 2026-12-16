@@ -124,8 +124,8 @@ export const symbols = Call.all([
 ]);
 ```
 
-A string is tried first: it is two words at least, so 32 bytes never decode as one. Then the 32
-bytes, read strictly as text:
+A string starts with an offset that leads past its own word. A lone word has none, so it reads
+as 32 bytes, strictly as text:
 
 | 32 bytes | Read as |
 | --- | --- |
@@ -133,8 +133,7 @@ bytes, read strictly as text:
 | 32 zero bytes | `""` |
 | a byte other than zero after the first zero: an integer, an address, the start of a string cut short | an `AbiError`: "No text in 32 bytes", and the word |
 | bytes that are no UTF-8 | an `AbiError`: "No text in 32 bytes", and the word |
-
-A byte order mark at the start is kept, as the decoder of a `string` keeps it.
+| a byte order mark at the start, `0xefbbbf…` | kept in the text, as the decoder of a `string` keeps it |
 
 Their signatures are the EIP's, `symbol() returns (string)`, and their selectors too. The type
 that reads text in 32 bytes is not exported: it decodes only. A function of your own reads the

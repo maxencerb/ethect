@@ -172,7 +172,7 @@ export const Capped = Layer.merge(
 ```
 
 - **A call whose function says no `gas` counts 0.** A group of such calls is cut by `maxCalls`
-  and `maxBytes` alone, as before `maxGas` existed.
+  and `maxBytes` alone.
 - **A `gas` that is no positive number counts for nothing**: a negative one takes nothing back
   from the sum of a request.
 - **A call heavier than `maxGas` leaves alone**, in a request of its own.

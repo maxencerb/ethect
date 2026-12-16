@@ -20,18 +20,16 @@ export const symbol = Fn.view()("symbol", { inputs: [], output: text });
 
 const MKR = "0x4d4b520000000000000000000000000000000000000000000000000000000000";
 
-// one word is no string: it decodes as the second type, the hex of the word
+// a lone word reads as the last type: the hex of the word
 export const decoded = Abi.decode(text, MKR);
 ```
 
-A `string` is at least two words, where it starts and its length: 32 bytes never decode as one.
-So the string is tried first, and one word reads as `bytes32`. Its answer is the union of its
-types, `string | Hex.Hex` here.
+Its answer is the union of its types, `string | Hex.Hex` here.
 
 Its place is a lone value: a function's only output. Put the dynamic types first, and at most one
-static type, last. A dynamic type is read only where its offset leads past its own word, as an
-encoding's always does. So a lone word reads as the last type. A word of zeros is `0n` of
-`Abi.oneOf(Abi.string, Abi.uint256)`, and never `""`.
+static type, last. A `string` starts with an offset that leads past its own word, as an
+encoding's always does. A dynamic type is read only there. So a lone word reads as the last type.
+A word of zeros is `0n` of `Abi.oneOf(Abi.string, Abi.uint256)`, and never `""`.
 
 [`Erc20.symbol` and `Erc20.name`](/reference/standards/erc20/#name-and-symbol-in-two-shapes) read
 both shapes with it, and give the 32 bytes as text.
@@ -146,8 +144,7 @@ and for most static ones, more for a static tuple. The types of one `Abi.oneOf` 
 - **A type of your own that refuses after reading, [`Abi.mapOrFail`](/reference/abi/#abimaporfail),
   does not move on.** Its failure is the decoding's: the next type is not tried.
 - **A try that fails is spent.** The decoder bounds what it reads over the data. An answer that
-  makes it read the same bytes again and again is refused within that bound, as with any type:
-  1,000 texts in 32 bytes under `Abi.array(Abi.oneOf(Abi.string, Abi.bytes32))` still decode.
+  makes it read the same bytes again and again is refused within that bound, as with any type.
 
 ## Behavior
 
