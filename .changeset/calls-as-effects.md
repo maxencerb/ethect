@@ -20,14 +20,33 @@ program.pipe(Call.block(19_000_000n), Tx.confirmations(2));
 What changes in a program. These are compile errors:
 
 - `Call.read({ to: USDC, data: Erc20.balanceOf(me) })` becomes `Erc20(USDC).balanceOf(me)`, or `Erc20.balanceOf(me).at(USDC)` for a function imported alone.
-- `Call.read(call, { block })` becomes `call.pipe(Call.block(block))`. So do `from`, `gas`, `stateOverride` and `blockOverride`: `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`. `Call.unbatched` reads alone. What is piped holds for every read inside, `Call.all` and `Call.raw` too. A key given to the verb wins over what is piped, and the option piped nearest wins over one further out.
+- `Call.read(call, { block })` becomes `call.pipe(Call.block(block))`. So do `from`, `gas`, `stateOverride` and `blockOverride`: `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`. `Call.unbatched` reads alone. What is piped holds for every read inside, `Call.all` and `Call.raw` too. A key given to the verb wins over what is piped, and the option piped nearest wins over one further out; a key given as `undefined` is not set. The reads the library makes for itself, those of ENS, are told nothing of what is piped around them.
 - `Call.read({ to, data: "0x…" })` becomes `Call.raw({ to, data: "0x…" })`, an effect of the bytes the node answers.
 - `Call.read(Call.blockNumber)` becomes `Call.blockNumber`: a state read is an effect too, as are `Call.balance`, `Call.timestamp` and the others.
 - `Call.withBlock(block)` becomes `Call.block(block)`.
 - `Call.batching(false)` becomes `Call.direct`, the reader that sends each read to its contract. `Call.batching(options)` is the reader that merges reads into Multicall3, as a layer.
 - `Call.Reader` was a reference with a default reader. It is a service without one: a layer gives it. `Call.reader({ call, callMany? })` makes the layer of a reader of your own, and `Call.How` is what it is given.
-- `Ens.layer()` needed the transport. It needs the reader too.
-- `Tx.send(calls, { transaction: { … } })` becomes `Tx.send(calls, { fields: { … } })`. The key is renamed wherever it holds the fields of a transaction: `Tx.submit`, `Signer.signTransaction(call, { fields })`, and the request a `Sender` is given to `submit`, for a signer of your own. `Tx.fields`, `Tx.from`, `Tx.batch`, `Tx.capabilities` and `Tx.confirmations` say the same around a send, `Tx.value(wei)` gives ether to the call of a payable function.
+- `Call.direct` was a reader, `{ call }`. It is a layer that gives one: `Effect.provideService(effect, Call.Reader, Call.direct)` becomes `Effect.provide(effect, Call.direct)`.
+- A `Call.Reader` has `read`, which runs a call with the options said around it, beside `call` and `callMany`. An object written by hand as a reader no longer is one, and a reader that delegated to `Call.direct.call(request)` takes the reader it wraps from the context instead:
+
+```ts
+// before
+const Counted = Layer.succeed(Call.Reader)({
+  call: (request) => Effect.andThen(Effect.sync(() => count++), Call.direct.call(request)),
+});
+
+// after
+const Counted = Layer.unwrap(
+  Effect.gen(function* () {
+    const inner = yield* Call.Reader;
+    return Call.reader({
+      call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
+    });
+  }),
+).pipe(Layer.provide(Call.direct));
+```
+- `Ens.layer()` needed the transport. It needs the reader too. Its reads are at `latest`, whatever is piped around them.
+- `Tx.send(calls, { transaction: { … } })` becomes `Tx.send(calls, { fields: { … } })`. The key is renamed wherever it holds the fields of a transaction: `Tx.submit`, `Signer.signTransaction(call, { fields })`, and the request a `Sender` is given to `submit`, for a signer of your own. `Tx.fields`, `Tx.from`, `Tx.batch`, `Tx.capabilities` and `Tx.confirmations` say the same around a send, `Tx.value(wei)` gives ether to the call of a payable function. `Tx.simulate` takes the sender `Tx.from` says, and the block and state overrides `Call.block` and `Call.stateOverride` say; its argument wins.
 - `Tx.send<A, E>(…)` with type arguments: it has one generic signature, so that `call.pipe(Tx.send)` keeps its errors. The type arguments are inferred.
 - The type `Call.Read`, the shape `{ to, data }`, is `Call.View`. `Call.Read<A, E>` names the read effect.
 - `Fn.Data` written by hand as `{ fn, args }`: data has `at`, and is made by calling the function. `deepStrictEqual(data, { fn, args })` fails.
