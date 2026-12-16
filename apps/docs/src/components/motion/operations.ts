@@ -631,13 +631,13 @@ export const operations = {
         demo: {
           api: "yield* Call.dehydrate",
           moves: [
-            ["Node", "4 calls", "Replies", "4 answers"],
-            ["pack", ["symbol", "decimals", "allowance"], "Sent", "3 entries"],
+            ["Node", "3 calls", "Replies", "3 answers"],
+            ["pack", ["symbol", "decimals"], "Sent", "2 entries"],
           ],
         },
         names: ["Read", "Send"],
         steps: [
-          ["Node", "The card asks its four reads in one `eth_call`.", "1 request"],
+          ["Node", "The card asks its three reads in one `eth_call`.", "1 request"],
           [
             "Program",
             "Each answer kept by a rule, encoded back to its bytes. `balanceOf` has no rule.",

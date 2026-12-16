@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 What the memories of a server keep, as one plain value a browser takes. The server reads, then
 sends `Call.dehydrate`. The browser runs [`Call.hydrate`](#hydrate) before its first read, and
 the same program finds what the server kept. [`Call.recorded`](#recorded) gives what one effect
-read, in place of everything. [Render on a server](/guides/render/) puts the three in a page.
+read, in place of everything. [Send answers to the browser](/guides/hydrate/) puts the three in a page.
 
 ## Usage
 
@@ -47,11 +47,15 @@ has no rule: it is not kept, not sent, and the browser asks it.
 
 It cannot fail. It needs no service: run it where the reads ran, under the same `Call.caching`.
 
+`Call.dehydrate` gives what every request of the server read, whoever read it: the requests share
+one set of memories. Send it for what every visitor may see, or from a build. An answer about a
+visitor, such as an allowance, goes through [`Call.recorded`](#recorded).
+
 ## What is sent
 
 `Call.Dehydrated` is plain data: `JSON.stringify` takes it, and `JSON.parse` gives it back.
 
-```ts {6-8,11-14}
+```ts {6-8,10-13}
 import type { Call } from "@ethect/core";
 
 // the keys are shortened here
@@ -70,7 +74,7 @@ export const sent: Call.Dehydrated = {
 
 | Part | Is |
 | --- | --- |
-| the key | the chain id, then the [key of the read](/reference/call/cache/#keyof): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`. A store has the same key |
+| the key | the chain id, then the [key of the read](/reference/call/cache/#keyof): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`, and `:<from>` at the end for a read with a sender. A store has the same key |
 | `answer` | the bytes the contract answered, as hex. A `None` of [`Fn.optional`](/reference/fn/optional/) is `0x` |
 | `until` | when the answer ends, in milliseconds on the clock of the server: since 1970 on the default clock. Absent for an answer kept for good |
 
@@ -142,7 +146,7 @@ A failure of the effect is its failure.
   when it ends. The reads of its children count, those inside `Call.all` too.
 - **Nothing another fiber read**, though the same memories hold it.
 - **An answer at a block hash too.** A page read at one hash, read again at that hash in the
-  browser, asks nothing: see [At one block hash](/guides/render/#at-one-block-hash).
+  browser, asks nothing: see [At one block hash](/guides/hydrate/#at-one-block-hash).
 - **Nested, the outer has what the inner gave.**
 - **Left out as by `Call.dehydrate`**, except at a block hash.
 
@@ -185,8 +189,9 @@ it.
   the store and the node. Its bytes are decoded then, with the function of that read.
 - **It is served while it has time.** Its `until` is read on the clock of the program. An entry
   past it is dropped, and the node is asked. One without `until` is served at any time.
-- **Served, it keeps the time it had left**, not the rule's. When that ends, the next read asks
-  the node and follows the rule.
+- **Served, it keeps the time it had left.** When that ends, the next read asks the node and
+  follows the rule.
+- **Under `capacity: 0` it serves one read**, and keeps nothing: the next read asks the node.
 - **An entry that is not of its shape, or whose bytes do not decode, is dropped.** The node is
   asked, and the read does not fail.
 - **A fresh read drops it.** [`Call.fresh`](/reference/call/options/#fresh) asks the node and
@@ -200,9 +205,11 @@ it.
 
 ### A hydrated answer is believed
 
-It counts as the node's answer. Nothing says the contract gave it, or at which block. Hydrate
-what your own server made, sent the way the page itself travels. Never hydrate what a visitor
-can write.
+It counts as the node's answer. Any value the function's outputs decode is taken as what the
+contract answered, for the contract, the arguments, the sender, the block and the chain its key
+names. At a block hash, it is taken as that block's state. Nothing checks that a contract gave
+it. Hydrate what your own server made, sent the way the page itself travels. Never hydrate what a
+visitor can write.
 
 ## Types
 
@@ -218,7 +225,8 @@ can write.
 - **A program that names none of them ships none of them.** A browser that only hydrates ships
   neither the walk nor the encoding back. Beside a program that reads an ERC-20, 212.6 kB
   minified with rolldown, `Call.hydrate` adds 0.6 kB, `Call.dehydrate` 0.8 kB and
-  `Call.recorded` 0.7 kB.
+  `Call.recorded` 0.7 kB. With esbuild, import `Call` from `@ethect/core/Call`: from
+  `@ethect/core` it keeps all three, about 2 kB.
 
 ## Under the hood
 

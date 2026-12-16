@@ -46,7 +46,7 @@ const program = Effect.gen(function* () {
 | [`Call.rule(fn, caching)`](/reference/call/caching/#rule) | function | The program's rule for one function, field by field in place of its definition's. A function it names goes through the cache, or past it with `false`. |
 | [`Call.cacheOf(fn)`](/reference/call/cache/) | function | The memory of a function on the program's chain, as Effect's `Cache`: seed it, drop from it, count it. |
 | [`Call.keyOf(call, options?)`](/reference/call/cache/#keyof) | function | The key of a call in the memory of its function. |
-| [`Call.dehydrate`](/reference/call/dehydrate/) | effect | Everything the program's memories keep by a rule, as plain JSON a browser takes. |
+| [`Call.dehydrate`](/reference/call/dehydrate/) | effect | What every request of the program read and kept by a rule, as plain JSON a browser takes: for what every visitor may see. |
 | [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) | function | Runs an effect, and gives what its reads got with its result: one render's answers. |
 | [`Call.hydrate(dehydrated)`](/reference/call/dehydrate/#hydrate) | function | Takes what a server sent into the program's memories, before the first read. |
 | [`Call.encode(call)`](/reference/call/encode/) | function | The call as a transaction carries it. The only place a call is encoded. |
