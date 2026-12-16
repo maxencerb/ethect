@@ -136,7 +136,7 @@ export interface Transactions {
   readonly nonces?: ReadonlyArray<number>;
   /**
    * What each transaction went out with, one per hash, in order: its nonce, its
-   * gas, its fees, and what else was set. Given back as the `transaction` of a
+   * gas, its fees, and what else was set. Given back as the `fields` of a
    * submit, with more fees, it sends another one in its place.
    *
    * Only a signer that signs in the program knows them. A wallet says the hash

@@ -118,7 +118,7 @@ describe("types of the local signers", () => {
     expectTypeOf(Signer.signTypedData).returns.toEqualTypeOf<
       Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, Signer.Signer>
     >();
-    expectTypeOf(Signer.signTransaction(call, { transaction: { nonce: 1 } })).toEqualTypeOf<
+    expectTypeOf(Signer.signTransaction(call, { fields: { nonce: 1 } })).toEqualTypeOf<
       Effect.Effect<
         Signer.Signed,
         Signer.Rejected | Tx.Unsupported | AbiError.AbiError | Signer.Error | Transport.Error,

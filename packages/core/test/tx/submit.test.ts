@@ -89,7 +89,7 @@ describe("Tx.submit: what the signer is asked", () => {
       yield* Tx.submit(transfer, { id: "0xb47c", fields }).pipe(signer.provide, onChain(1));
       const [request] = signer.asked.submits;
       assert.strictEqual(request?.id, "0xb47c");
-      assert.strictEqual(request?.transaction, fields);
+      assert.strictEqual(request?.fields, fields);
       assert.isFalse("capabilities" in request!);
     }),
   );

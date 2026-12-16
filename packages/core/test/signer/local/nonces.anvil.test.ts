@@ -54,13 +54,13 @@ anvil("the nonces of a local signer", (it) => {
         // its gas is set: the node refuses the transaction itself, not its estimate
         const transaction = { gas: 21_000n };
         const refused = yield* Effect.flip(
-          submit(alice.address, [pay(bob.address)], { transaction }),
+          submit(alice.address, [pay(bob.address)], { fields: transaction }),
         );
         assert.strictEqual(refused._tag, "RpcError");
         assert.match(refused.message, /insufficient funds/i);
 
         yield* Anvil.setBalance(alice.address, 10n ** 18n);
-        const pending = yield* sent(alice.address, [pay(bob.address)], { transaction });
+        const pending = yield* sent(alice.address, [pay(bob.address)], { fields: transaction });
         assert.deepStrictEqual(pending.nonces, [0]);
         yield* receipts(pending);
       }).pipe(counter.provide);
@@ -163,7 +163,7 @@ anvil("the nonces of a local signer", (it) => {
       const [first] = yield* transactions(stuck);
       const nonce = stuck.nonces![0]!;
       const bumped = yield* sent(alice.address, [pay(bob.address, 2n)], {
-        transaction: {
+        fields: {
           nonce,
           maxFeePerGas: first!.maxFeePerGas! * 2n,
           maxPriorityFeePerGas: first!.maxPriorityFeePerGas! * 2n,
@@ -186,7 +186,7 @@ anvil("the nonces of a local signer", (it) => {
   it.effect("a nonce that is set moves the counter past it, once the node accepted it", () =>
     Effect.gen(function* () {
       yield* Chain.automine(false);
-      const ahead = yield* sent(alice.address, [pay(bob.address)], { transaction: { nonce: 2 } });
+      const ahead = yield* sent(alice.address, [pay(bob.address)], { fields: { nonce: 2 } });
       assert.deepStrictEqual(ahead.nonces, [2]);
       // 0 and 1 are missing: the node does not count 2 among what comes next. The counter does.
       assert.isBelow(yield* Eth.getTransactionCount(alice.address, "pending"), 3);

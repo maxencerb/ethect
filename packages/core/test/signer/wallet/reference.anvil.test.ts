@@ -30,7 +30,7 @@ const pay = (to: Address.Address, value: bigint) =>
       atomic: false,
       from: yield* Signer.address,
       chainId: yield* Transport.chainId, // the chain of your node
-      transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
+      fields: { gas: 21_000n }, // optional: what you set is not left to the wallet
     });
     // { _tag: "Transactions", hashes: [hash], from, chainId }
     return pending;

@@ -71,10 +71,10 @@ const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
 /** Two transactions, signed and not sent: what `eth_sendBundle` takes. */
 const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>, fields: Tx.Fields) =>
   Effect.gen(function* () {
-    const one = yield* Signer.signTransaction(first, { transaction: fields });
+    const one = yield* Signer.signTransaction(first, { fields: fields });
     // Signing takes no nonce: without this, both would carry the same one.
     const two = yield* Signer.signTransaction(second, {
-      transaction: { ...fields, nonce: one.nonce + 1 },
+      fields: { ...fields, nonce: one.nonce + 1 },
     });
     return [one, two] as const; // the page gives their `raw`
   });

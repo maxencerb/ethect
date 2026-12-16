@@ -5,7 +5,7 @@
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, transaction })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields })
  *   a call would revert            → TxReverted, read with the errors of that call first, then
  *                                    with those of the other calls. Nothing was sent
  * ```
@@ -113,7 +113,7 @@ export const submit: <
   const capabilities = yield* offered(options.capabilities, () =>
     signer.capabilities(from, chainId),
   );
-  const { id, fields: transaction } = options;
+  const { id, fields } = options;
   return yield* signer
     .submit({
       calls: yield* Effect.forEach(calls, Call.encode),
@@ -122,7 +122,7 @@ export const submit: <
       chainId,
       ...(id !== undefined && { id }),
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
-      ...(transaction !== undefined && { transaction }),
+      ...(fields !== undefined && { fields }),
     })
     .pipe(
       Effect.catchTag("EstimateReverted", ({ call, data }) => {

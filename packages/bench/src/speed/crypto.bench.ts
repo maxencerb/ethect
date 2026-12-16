@@ -238,7 +238,7 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
   await signer.runPromise(Effect.void);
   const { to: callee, value, data, ...fields } = eip1559;
   const call = { to: Address.makeUnsafe(callee), value, data };
-  const signed = Signer.signTransaction(call, { transaction: fields });
+  const signed = Signer.signTransaction(call, { fields });
   /** The signer's steps without the Effect around it: hashed once, its own signature trusted. */
   const steps = (transaction: typeof eip1559) => {
     const digest = Result.getOrThrow(Transaction.digest(transaction as never));

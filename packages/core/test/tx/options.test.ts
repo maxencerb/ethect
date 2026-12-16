@@ -36,7 +36,7 @@ describe("Tx.fields", () => {
       const signer = taking();
       const fields = { nonce: 7, maxFeePerGas: 9n };
       yield* Tx.submit(transfer).pipe(Tx.fields(fields), signer.provide, onChain(1));
-      assert.strictEqual(signer.asked.submits[0]?.transaction, fields);
+      assert.strictEqual(signer.asked.submits[0]?.fields, fields);
     }),
   );
 
@@ -49,7 +49,7 @@ describe("Tx.fields", () => {
         yield* Tx.submit(approve);
       }).pipe(Tx.fields(fields), signer.provide, onChain(1));
       assert.deepStrictEqual(
-        signer.asked.submits.map((request) => request.transaction),
+        signer.asked.submits.map((request) => request.fields),
         [fields, fields],
       );
     }),
@@ -64,7 +64,7 @@ describe("Tx.fields", () => {
         signer.provide,
         onChain(1),
       );
-      assert.strictEqual(signer.asked.submits[0]?.transaction, given);
+      assert.strictEqual(signer.asked.submits[0]?.fields, given);
     }),
   );
 });
@@ -179,7 +179,7 @@ describe("Tx options: the nearest wins", () => {
         onChain(1),
       );
       const [request] = signer.asked.submits;
-      assert.deepStrictEqual([request?.from, request?.transaction], [carol, fields]);
+      assert.deepStrictEqual([request?.from, request?.fields], [carol, fields]);
     }),
   );
 });

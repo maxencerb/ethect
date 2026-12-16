@@ -129,7 +129,7 @@ anvil("the key of a local signer stays secret", (it) => {
       yield* Anvil.setBalance(holder.address, 0n);
       const failures: Record<string, Failing> = {
         // refused by the node, when it is sent
-        noFunds: submit(holder.address, [pay(bob.address)], { transaction: { gas: 21_000n } }),
+        noFunds: submit(holder.address, [pay(bob.address)], { fields: { gas: 21_000n } }),
         // found by the estimate, of one call and of several
         revert: submit(holder.address, [probe(contract, fail)]),
         reverts: submit(holder.address, [pay(bob.address, 0n), probe(contract, fail)]),
@@ -139,9 +139,9 @@ anvil("the key of a local signer stays secret", (it) => {
         otherAccount: submit(bob.address, [pay(holder.address)]),
         otherChain: submit(holder.address, [pay(bob.address)], { chainId: 1 }),
         asOne: submit(holder.address, [pay(bob.address), pay(bob.address)], { atomic: true }),
-        type: submit(holder.address, [pay(bob.address)], { transaction: { type: "eip4844" } }),
+        type: submit(holder.address, [pay(bob.address)], { fields: { type: "eip4844" } }),
         fees: submit(holder.address, [pay(bob.address)], {
-          transaction: { maxFeePerGas: 1n, maxPriorityFeePerGas: 2n },
+          fields: { maxFeePerGas: 1n, maxPriorityFeePerGas: 2n },
         }),
         typedData: Signer.signTypedData({ ...Fixtures.permit, primaryType: "Missing" }),
         handle: Signer.Sender.use((signer) =>

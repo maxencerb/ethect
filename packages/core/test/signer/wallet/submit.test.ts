@@ -56,10 +56,10 @@ describe("Signer.wallet: one call", () => {
       const signer = yield* over(provider);
       yield* signer.submit({
         ...submission,
-        transaction: { nonce: 7, gas: 21_000n, maxFeePerGas: undefined, type: "eip1559" },
+        fields: { nonce: 7, gas: 21_000n, maxFeePerGas: undefined, type: "eip1559" },
       });
       // a list has one set of fields per call
-      yield* signer.submit({ ...submission, transaction: [{ gasPrice: 5n }] });
+      yield* signer.submit({ ...submission, fields: [{ gasPrice: 5n }] });
       assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
         [
           {
@@ -209,12 +209,12 @@ describe("Signer.wallet: several calls, or capabilities", () => {
       const provider = willing();
       const signer = yield* over(provider);
       const fields = [{ gas: undefined }, { nonce: 4 }];
-      const error = yield* Effect.flip(signer.submit({ ...several, transaction: fields }));
+      const error = yield* Effect.flip(signer.submit({ ...several, fields: fields }));
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
       assert.include(error.message, "nonce");
       assert.deepStrictEqual(asked(provider), []);
       // fields that are all left to the wallet are no fields
-      const pending = yield* signer.submit({ ...several, transaction: { gas: undefined } });
+      const pending = yield* signer.submit({ ...several, fields: { gas: undefined } });
       assert.strictEqual(pending._tag, "Handle");
     }).pipe(node()),
   );

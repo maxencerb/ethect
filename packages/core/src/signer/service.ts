@@ -56,7 +56,7 @@ export class Sender extends Context.Service<
       readonly chainId: number;
       readonly id?: string;
       readonly capabilities?: WalletCapabilities.Request;
-      readonly transaction?: Tx.Fields | ReadonlyArray<Tx.Fields>;
+      readonly fields?: Tx.Fields | ReadonlyArray<Tx.Fields>;
     }) => Effect.Effect<
       Tx.Pending,
       | SignerRejected

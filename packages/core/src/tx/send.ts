@@ -32,10 +32,10 @@ type Needs = Sender | Transport.Transport;
 
 /** The transaction fields of the calls of one step: a list has one set per call sent. */
 const fieldsOf = (
-  transaction: Fields | ReadonlyArray<Fields> | undefined,
+  fields: Fields | ReadonlyArray<Fields> | undefined,
   first: number,
   { calls }: Step<unknown, unknown>,
-) => (Array.isArray(transaction) ? transaction.slice(first, first + calls.length) : transaction);
+) => (Array.isArray(fields) ? fields.slice(first, first + calls.length) : fields);
 
 /**
  * What a failure holds, as the plain data it was made of: every field, whichever they are.
