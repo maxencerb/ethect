@@ -59,7 +59,7 @@ const deposit = (vault: Address.Address, user: Address.Address, assets: bigint) 
 | --- | --- | --- |
 | [`Contract.make(definitions)`](#make) | function | A contract from one record of functions, events and errors. |
 | [`Contract.extend(base, more)`](/reference/contract/extend/) | function | Two contracts in one. What `more` declares under a name takes the place of what `base` had. |
-| [`Contract.rules(contract, rules)`](/reference/contract/rules/) | function | The same contract, the functions named with rules of their own: how long their answers hold. |
+| [`Contract.rules(contract, rules)`](/reference/contract/rules/) | function | The same contract, the functions named with rules of their own: how long their answers hold, the most gas a call takes, and `sideEffects: false` for a nonpayable function that leaves nothing behind. |
 | [`Contract.Bound<C>`](#at-an-address) | type | A contract at an address, `Erc20(USDC)`: each of its functions, bound there. |
 | [`Contract.At<C>`](#at-an-address) | type | A contract: its definitions, and the function that puts them at an address. |
 | [`Contract.Any`](#types) | type | Any contract: definitions under their keys, or a contract as `Contract.make` gives it. |
@@ -70,6 +70,7 @@ const deposit = (vault: Address.Address, user: Address.Address, assets: bigint) 
 | [`Contract.Errors<C>`](#types) | type | The errors of a contract. |
 | [`Contract.Extended<Base, More>`](/reference/contract/extend/#returns) | type | The contract that `Contract.extend(base, more)` gives. |
 | [`Contract.Rules<C>`](/reference/contract/rules/#rules) | type | The rules `Contract.rules` takes: an optional key per function of `C`. |
+| [`Contract.Ruled<C, R>`](/reference/contract/rules/#returns) | type | The contract `Contract.rules(contract, rules)` gives: `C` with the rules `R`, a nonpayable function said to have no side effects as a view. |
 
 [`Abi.parse`](/reference/abi/parse/) and [`Abi.fromJson`](/reference/abi/from-json/) build the
 same contract from signatures and from a JSON ABI. [`Erc20`](/reference/standards/erc20/),

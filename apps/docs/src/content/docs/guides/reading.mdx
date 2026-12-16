@@ -169,8 +169,8 @@ const limits = (vault: Address.Address, gated: Address.Address, user: Address.Ad
 
 ## Quotes
 
-A quoter answers what a swap would give: Uniswap's QuoterV2 runs the swap, then reverts to give
-the result. Its functions are nonpayable in its ABI, so their calls are writes, and `yield*`
+A quoter answers what a swap would give: Uniswap's QuoterV2 runs the swap, undoes it with a
+revert it catches, and returns the amounts. Its functions are nonpayable in its ABI, so their calls are writes, and `yield*`
 does not compile. The definer knows better: said to have no side effects, a quote is a read, and
 merges with the others.
 
@@ -178,8 +178,8 @@ merges with the others.
 import { Effect } from "effect";
 import { Abi, Address, Contract } from "@ethect/core";
 
-// No side effects: QuoterV2 is nonpayable in its ABI, since it swaps and
-// reverts to give the result. `gas` bounds one quote: a request holds as
+// No side effects: QuoterV2 runs the swap, undoes it with a revert it
+// catches, and returns the amounts. `gas` bounds one quote: a request holds as
 // many as the reader's `maxGas` does, 50,000,000 by default.
 export const Quoter = Contract.rules(
   Abi.parse([

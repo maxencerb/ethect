@@ -52,7 +52,7 @@ const program = Effect.gen(function* () {
 | [`Fn.RulesOf<F>`](/reference/fn/rules/#types) | type | The rules a function takes, typed by what it returns and fails with: `Fn.NoSideEffects` for a nonpayable one, `never` for a payable one. |
 | [`Fn.RulesBy<A, E>`](/reference/fn/rules/#types) | type | The rules a function takes, by its mutability. |
 | [`Fn.ReadAs<M>`](/reference/fn/rules/#types) | type | The mutability of a function with rules: a nonpayable one said to have no side effects is a view. |
-| [`Fn.Reading`](/reference/fn/rules/#types) | type | The mutabilities of a function that reads, `"view" \| "pure"`: the ones a read rule goes on. |
+| [`Fn.Reading`](/reference/fn/rules/#types) | type | The mutabilities that read, `"view" \| "pure"`. A nonpayable function takes read rules too, once it says `sideEffects: false`. |
 | [`Fn.Cache<A, E>`](/reference/fn/rules/#cache) | type | How its answers are kept: `timeToLive` and `capacity`. |
 | [`Fn.Failure<E, F>`](/reference/fn/rules/#types) | type | What a read of it can fail with, a failure of the node aside: what a rule is given, and may keep. |
 | [`Fn.FirstOf<F>`](/reference/fn/first-of/#types) | type | The function `Fn.firstOf` makes of the functions `F`. |

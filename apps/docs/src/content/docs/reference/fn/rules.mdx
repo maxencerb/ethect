@@ -35,7 +35,8 @@ contract, so that `Token(USDC).allowance(…)` follows it, use
 
 ### A function that writes and leaves nothing behind
 
-Uniswap's QuoterV2 is nonpayable in its ABI: it swaps, then reverts to give the result. Read off
+Uniswap's QuoterV2 is nonpayable in its ABI: it runs the swap, undoes it with a revert it
+catches, and returns the amounts. Read off
 that ABI, its call is a write, and `yield*` does not compile. Said to have no side effects, its
 call is a read: an effect, batched, merged and kept like a view's.
 
@@ -68,11 +69,11 @@ export const quote = (quoter: Address.Address, amountIn: bigint) =>
 - **Only a nonpayable function takes it**, and only `false`. A view, a pure function and a
   payable one do not compile with it. A nonpayable function without it takes no `cache` and no
   `gas`: it is a write, and a read rule would do nothing.
-- **Only the definer can say it.** Read through Multicall3 beside other calls, a call that
-  writes and does not revert changes what the calls after it in the batch see.
-- **The function given stays a write.** `QuoterV2(quoter).quoteExactInputSingle(…)` is still a call
-  to send: only the function `Fn.rules` gives reads. Its `mutability` is `"view"`, and its
-  rules keep `sideEffects: false`: what the ABI says is kept for what writes the ABI back.
+- **Only a definition says it**, in `Fn.rules` or `Contract.rules`: `Call.rule` does not take
+  it. It is a promise about the contract: through Multicall3, a call that writes and does not
+  revert changes what the calls after it see.
+- **The function given stays a write:** `QuoterV2(quoter).quoteExactInputSingle(…)` is still a
+  call to send. The function `Fn.rules` gives reads, and its `mutability` is `"view"`.
 - **What it gives reads as a view's**, and takes the rest of the rules of a function that reads:
   `cache`, kept like a view's answers, and `gas`. `sideEffects: false` alone keeps nothing: the
   function is read past the cache.
@@ -146,7 +147,17 @@ function said to have no side effects.
 
 `Fn.rules` has one signature. Its rules and its mutability are looked up by the function's, with
 [`Fn.RulesBy`](#types) and [`Fn.ReadAs`](#types). So passed bare to a function of your own, it
-keeps its types.
+keeps its types. A function that names its return type writes `Fn.ReadAs<M>[M]`:
+
+```ts {6}
+import { Fn } from "@ethect/core";
+
+// a minute, for any function that reads: a view stays a view, a pure function pure
+export const forAMinute = <Name extends string, Args extends ReadonlyArray<unknown>, A, E, M extends Fn.Reading, T>(
+  fn: Fn.Fn<Name, Args, A, E, M, T>,
+): Fn.Fn<Name, Args, A, E, Fn.ReadAs<M>[M], T> =>
+  Fn.rules(fn, { cache: { timeToLive: "1 minute" } });
+```
 
 ## Parameters
 
@@ -201,7 +212,7 @@ says nothing of the cache.
 | `Fn.RulesOf<F>` | the rules a function `F` takes, of what it returns and fails with: `Fn.Rules` for a function that reads, `Fn.NoSideEffects` for a nonpayable one, `never` for a payable one |
 | `Fn.RulesBy<A, E>` | the rules a function takes, by its mutability: `view` and `pure` take `Fn.Rules<A, E>`, `nonpayable` takes `Fn.NoSideEffects<A, E>` |
 | `Fn.ReadAs<M>` | the mutability of a function with rules: a nonpayable one said to have no side effects is a view. `Fn.ReadAs<M>[M]` is `M` for a function that reads, `"view"` for a nonpayable one |
-| `Fn.Reading` | the mutabilities of a function that reads, the ones a read rule goes on: `"view" \| "pure"` |
+| `Fn.Reading` | the mutabilities that read: `"view" \| "pure"`. A nonpayable function takes the same rules once it says `sideEffects: false` |
 | `Fn.Cache<A, E>` | how its answers are kept: `timeToLive` and `capacity` |
 | `Fn.Failure<E, F>` | what a read of it can fail with, a failure of the node aside: the errors it declares `E`, what its types of your own fail with `F`, a `Revert.Revert`, an `AbiError` |
 
