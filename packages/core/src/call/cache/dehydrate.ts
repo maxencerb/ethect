@@ -1,40 +1,52 @@
 /**
  * What a server's memories hold, as plain data a browser takes: `Call.dehydrate`, everything
- * kept by a rule, and `Call.recorded`, what one effect read. Each answer is encoded back to the
- * bytes the contract answered, here alone: a browser that only hydrates ships none of it.
+ * kept by a rule, and `Call.recorded`, what one effect read. Each answer is encoded back to
+ * bytes here alone, and sent only when they decode back to it: a browser that only hydrates
+ * ships none of it.
  *
  * ```text
- * the walk       the memories sent and with a rule of their own, entries kept and unexpired
+ * the walk       the memories sent, entries kept and unexpired
  * left out       a read on its way, a kept revert, at a block hash (Call.dehydrate only), a
- *                memory not shared by chain, Fn.firstOf, a value that does not encode
+ *                memory not shared by chain, Fn.firstOf, a value that does not encode back
+ *                to itself, or whose encoding throws
  * an entry       <chain id>:<key>: { answer: the bytes as hex, until: expiresAt, if any }
+ * one key twice  a function and its twin by Fn.rules: the earlier end wins
  * ```
  */
-import { Clock, type Cache, Effect, MutableHashMap, Option, Result } from "effect";
+import { Clock, type Cache, Effect, Equal, MutableHashMap, Option, Result } from "effect";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
-import { type Outputs, TypeId } from "../../contract/internal/function.ts";
+import { decodeOutput, type Outputs, TypeId } from "../../contract/internal/function.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { Options } from "../read.ts";
 import { Caching, type Dehydrated, type Memory, type Note } from "./configuration.ts";
 
 /**
- * A value back to the bytes its function's outputs decode it from, or `undefined` when it does
- * not encode. An `Option`, as `Fn.optional` gives it (its outputs say how they decode): `None`
- * is `0x`, `Some(v)` is `v` encoded, nested as it is found.
+ * The bytes a value could have been decoded from, by its function's outputs: as its types
+ * encode it, and for an `Option` that `Fn.optional` may have made (its outputs say how they
+ * decode), `None` as `0x` and `Some(v)` as `v` would be, nested as it is found. Which one is
+ * right is known only by decoding them back. One whose encoding throws gives nothing.
  */
-const encodedBack = (outputs: Outputs, value: unknown, optional: boolean): Hex.Hex | undefined => {
+const encodedBack = (outputs: Outputs, value: unknown, optional: boolean): Array<Hex.Hex> => {
+  const each: Array<Hex.Hex> = [];
   if (optional && Option.isOption(value)) {
-    return Option.isNone(value) ? "0x" : encodedBack(outputs, value.value, true);
+    if (Option.isNone(value)) each.push("0x");
+    else each.push(...encodedBack(outputs, value.value, true));
   }
-  const { types, refused } = outputs;
-  if (refused !== undefined || types.length === 0) return undefined;
-  // several values are an object by name, in the order of the outputs
-  const values = types.length === 1 ? [value] : Object.values(value as object);
-  const bytes = encodeParameters(types, values);
-  return Result.isSuccess(bytes) ? Hex.fromBytes(bytes.success) : undefined;
+  try {
+    const { types } = outputs;
+    // several values are an object by name, in the order of the outputs; none is `0x`
+    const bytes = encodeParameters(types, types.length === 1 ? [value] : Object.values(value ?? 0));
+    if (Result.isSuccess(bytes)) each.push(Hex.fromBytes(bytes.success));
+  } catch {
+    // a type of the program's own that encodes one way only
+  }
+  return each;
 };
 
-/** Puts the answer a memory keeps under `key` in `into`, when it is kept, unexpired and encodes. */
+/**
+ * Puts the answer a memory keeps under `key` in `into`, when it is kept, unexpired, and bytes
+ * decode back to it. Under a key already there, the earlier end wins, and an end over none.
+ */
 const put = (
   into: Record<string, Dehydrated[string]>,
   memory: Memory,
@@ -48,29 +60,52 @@ const put = (
   // a read on its way has no exit yet, and a kept revert is a failure
   const exit = fiber.pollUnsafe();
   if (exit?._tag !== "Success") return;
-  const { outputs } = memory.fn[TypeId];
-  const answer = encodedBack(outputs, exit.value, outputs.decode !== undefined);
+  const { fn } = memory;
+  const { outputs } = fn[TypeId];
+  const answer = encodedBack(outputs, exit.value, outputs.decode !== undefined).find((bytes) => {
+    try {
+      const back = decodeOutput(fn, bytes);
+      return Result.isSuccess(back) && Equal.equals(back.success, exit.value);
+    } catch {
+      return false;
+    }
+  });
   if (answer === undefined) return;
-  into[`${memory.chainId}:${key}`] =
-    expiresAt === undefined ? { answer } : { answer, until: expiresAt };
+  const where = `${memory.chainId}:${key}`;
+  const before = into[where];
+  if (
+    before === undefined ||
+    (expiresAt !== undefined && (before.until === undefined || expiresAt < before.until))
+  )
+    into[where] = expiresAt === undefined ? { answer } : { answer, until: expiresAt };
 };
 
 /**
  * Everything the memories of the program hold by a rule, on every chain, as one value that
  * `Call.hydrate` takes in a browser: an answer kept by the standard's rules, as `Erc20.decimals`,
- * or by the program's. Each entry holds the bytes the contract answered, as hex, so a bigint
- * never travels, and when the answer ends, in the clock's milliseconds.
+ * or by the program's. It walks the memories of the `Call.caching` in context, else of the
+ * process: on a server, what every request read. Send it for what every visitor may see, the
+ * tokens' metadata or what a build read, and `Call.recorded` for one visitor's render.
+ *
+ * Each entry holds its answer encoded back to bytes, as hex, so a bigint never travels: the
+ * bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its
+ * first. An answer is sent only when those bytes decode back to it with its function: a browser
+ * decodes an entry with whatever definition reads its key, so both sides read with the same
+ * definitions. Each entry holds when the answer ends, in the clock's milliseconds, absent for
+ * never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
  *
  * Left out: an answer at a block hash, as a store leaves it (`Call.recorded` gives those), a
  * kept revert, a read on its way, an answer under `Call.caching({ shared: false })` or of a
  * transport given for no chain, the answers of `Fn.firstOf`, an entry hydrated that no read took
- * yet, and a value its function's outputs do not encode: one an `Abi.oneOf` holds that its first
- * type does not encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. A function the
- * program keeps out of the store, `Call.rule(fn, { store: false })`, is in it.
+ * yet, and a value that does not come back the same: one whose encoding throws, as a one-way
+ * `Abi.map`'s, or one an `Abi.oneOf` holds that its first type does not encode, as a number in
+ * `Abi.oneOf(Abi.string, Abi.uint256)`. A function the program keeps out of the store,
+ * `Call.rule(fn, { store: false })`, is in it. Where there is no `WeakRef`, no memory is
+ * walked: it gives nothing. It never fails, and never dies for a value.
  *
  * ```ts
- * const html = yield* render
- * return { html, cache: yield* Call.dehydrate }
+ * const metadata = yield* Effect.forEach(tokens, (token) => Erc20(token).symbol())
+ * return { metadata, cache: yield* Call.dehydrate }
  * ```
  *
  * ```text
@@ -102,7 +137,8 @@ export const dehydrate: Effect.Effect<Dehydrated> = Effect.withFiber((fiber) => 
  * asked, those at a block hash included. A read is noted when it is planned, once by memory and
  * key, so a read that failed gives nothing. Nothing another fiber read. The reads of its
  * children count, those inside `Call.all` too. Inside another `Call.recorded`, what it records
- * is the outer's too. A failure of the effect is its failure. Left out as by `Call.dehydrate`, except at a block hash: a read past the cache, a memory
+ * is the outer's too. A failure of the effect is its failure, and a value it cannot send never
+ * is. Left out as by `Call.dehydrate`, except at a block hash: a read past the cache, a memory
  * not shared by chain, `Fn.firstOf`. It walks no memory: it is whole where there is no
  * `WeakRef`.
  *

@@ -105,6 +105,43 @@ describe("values come back the same: the bytes the contract answered travel", ()
     }),
   );
 
+  it.effect(
+    "Fn.optional of a type that decodes to an Option: Some(None) travels as its word, not as 0x, and Some(Some) travels",
+    () =>
+      Effect.gen(function* () {
+        // 0 is no value: an `Option` of the program's own, under `Fn.optional`'s
+        const maybe = Abi.uint256.pipe(
+          Abi.map({
+            decode: (value: bigint) => (value === 0n ? Option.none() : Option.some(value)),
+            encode: (value: Option.Option<bigint>) => Option.getOrElse(value, () => 0n),
+          }),
+        );
+        const plain = Fn.view()("price", { inputs: [], output: maybe, cache: forever });
+        const fn = Fn.optional(plain);
+        const zero = yield* across(fn, FakeNode.word(0));
+        assert.deepStrictEqual(zero.there, Option.some(Option.none()));
+        assert.deepStrictEqual(zero.here, zero.there);
+        assert.deepStrictEqual(Object.values(zero.sent), [{ answer: FakeNode.word(0) }]);
+        assert.strictEqual(zero.calls, 0);
+        const five = yield* across(fn, FakeNode.word(5));
+        assert.deepStrictEqual(five.there, Option.some(Option.some(5n)));
+        assert.deepStrictEqual(five.here, five.there);
+        assert.deepStrictEqual(Object.values(five.sent), [{ answer: FakeNode.word(5) }]);
+        assert.strictEqual(five.calls, 0);
+      }),
+  );
+
+  it.effect("a function with no outputs travels as 0x", () =>
+    Effect.gen(function* () {
+      const fn = Fn.view()("ping", { inputs: [], cache: forever });
+      const { there, here, sent, calls } = yield* across(fn, "0x");
+      assert.isUndefined(there);
+      assert.isUndefined(here);
+      assert.deepStrictEqual(Object.values(sent), [{ answer: "0x" }]);
+      assert.strictEqual(calls, 0);
+    }),
+  );
+
   it.effect("Erc20.symbol of a token that answers bytes32 travels as a string", () =>
     Effect.gen(function* () {
       // MKR's symbol(), as `cast call` gives it on mainnet

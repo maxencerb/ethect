@@ -40,11 +40,10 @@ const recording = () => {
 };
 
 describe("Call.dehydrate leaves out", () => {
-  it.effect("a kept revert", () =>
+  it.effect("a kept revert, of a function with no outputs, whose answer of none would encode", () =>
     Effect.gen(function* () {
-      const fn = Fn.view()("read", {
+      const fn = Fn.view()("ping", {
         inputs: [],
-        output: Abi.uint256,
         // a function rule that keeps a revert too
         cache: { timeToLive: () => "1 hour" },
       });
@@ -189,6 +188,74 @@ describe("Call.dehydrate leaves out", () => {
       assert.deepStrictEqual(Object.keys(again), Object.keys(sent).slice(0, 1));
     }),
   );
+});
+
+describe("a value that does not come back the same", () => {
+  /** A type of the program's own that decodes, and refuses to encode. */
+  const oneWay = Abi.uint256.pipe(
+    Abi.map({
+      decode: (value: bigint) => ({ value }),
+      encode: (wrapped: { readonly value: bigint }): bigint => {
+        throw new Error(`one way: ${wrapped.value}`);
+      },
+    }),
+  );
+  const wrapped = Fn.view()("wrapped", { inputs: [], output: oneWay, cache: forever });
+  const plain = echo(forever);
+
+  it.effect("is left out: Call.dehydrate gives the other entries, and does not die", () =>
+    Effect.gen(function* () {
+      const server = machine({ contract: () => FakeNode.word(5) });
+      const sent = yield* server.run(
+        Effect.andThen(Effect.all([wrapped().at(AT), plain(5n).at(AT)]), Call.dehydrate),
+      );
+      const key = yield* Call.keyOf(plain(5n).at(AT));
+      assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+    }),
+  );
+
+  it.effect("is left out: Call.recorded gives the result of its effect and the other entries", () =>
+    Effect.gen(function* () {
+      const server = machine({ contract: () => FakeNode.word(5) });
+      const [sent, result] = yield* server.run(
+        Effect.all([wrapped().at(AT), plain(5n).at(AT)]).pipe(Call.recorded),
+      );
+      assert.deepStrictEqual(result, [{ value: 5n }, 5n]);
+      const key = yield* Call.keyOf(plain(5n).at(AT));
+      assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+    }),
+  );
+});
+
+describe("one key in two memories: a function and its twin by Fn.rules", () => {
+  const rules: ReadonlyArray<readonly [string, Fn.Cache<bigint, Fn.Failure<never>>]> = [
+    ["an hour and 10 seconds: the earlier end", { timeToLive: "1 hour" }],
+    ["for good and 10 seconds: an end over none", { timeToLive: () => "Infinity" }],
+  ];
+  for (const [name, rule] of rules) {
+    it.effect(`${name}, whichever is read first`, () =>
+      Effect.gen(function* () {
+        const fn = echo(rule);
+        const twin = Fn.rules(fn, { cache: { timeToLive: "10 seconds" } });
+        for (const order of [
+          [fn, twin],
+          [twin, fn],
+        ]) {
+          const server = machine();
+          const sent = yield* server.run(
+            Effect.andThen(
+              Effect.forEach(order, (each) => each(1n).at(AT)),
+              Call.dehydrate,
+            ),
+          );
+          assert.deepStrictEqual(
+            Object.values(sent).map(({ until }) => until),
+            [10_000],
+          );
+        }
+      }),
+    );
+  }
 });
 
 describe("where there is no WeakRef", () => {
