@@ -207,6 +207,16 @@ describe("a read takes what was hydrated", () => {
       assert.strictEqual(browser.since().calls, 0);
     }),
   );
+
+  it.effect("an unshared memory looks under no chain: not even a key that names none", () =>
+    Effect.gen(function* () {
+      const browser = browserOf({ caching: Call.caching({ shared: false }) });
+      const key = (yield* browser.run(keyOf)).slice(3);
+      yield* browser.run(Call.hydrate({ [`undefined:${key}`]: { answer: FakeNode.word(7) } }));
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
+      assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
 });
 
 describe("the time a hydrated answer has left", () => {
@@ -268,5 +278,20 @@ describe("the time a hydrated answer has left", () => {
         const cache = yield* browser.run(Call.cacheOf(minute));
         assert.strictEqual(yield* Cache.size(cache), 1);
       }),
+  );
+
+  it.effect("a Cache.set after a taking keeps for the rule's time, not the entry's", () =>
+    Effect.gen(function* () {
+      const sent = yield* sentForAnHour;
+      const browser = browserOf();
+      const key = (yield* browser.run(keyOf)).slice(3);
+      yield* browser.run(Call.hydrate(sent));
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 7n);
+      const other = yield* browser.run(Call.keyOf(minute(8n).at(AT)));
+      const cache = yield* browser.run(Call.cacheOf(minute));
+      yield* Cache.set(cache, other, 8n);
+      assert.deepStrictEqual(yield* browser.run(endOf(key)), Option.some(3_600_000));
+      assert.deepStrictEqual(yield* browser.run(endOf(other)), Option.some(60_000));
+    }),
   );
 });
