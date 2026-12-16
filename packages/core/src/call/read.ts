@@ -17,12 +17,33 @@ const none: ReadOptions = {};
 
 /**
  * How the reads inside an effect are made, as the piped options said it around them:
- * `Call.block`, `Call.from`, `Call.unbatched`. What a verb is given as its argument wins.
+ * `Call.block`, `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`,
+ * `Call.unbatched`. What a verb is given as its argument wins.
  */
 export const Options: Context.Reference<ReadOptions> = Context.Reference<ReadOptions>(
   "@ethect/core/Call/Options",
   { defaultValue: () => none },
 );
+
+/**
+ * Two sets of options as one: a key `nearer` sets wins, and a key it leaves `undefined` is not
+ * set, so what `further` said holds.
+ */
+export const merge = (further: ReadOptions, nearer: ReadOptions): ReadOptions => {
+  if (further === none) return nearer;
+  const merged: Record<string, unknown> = { ...further };
+  for (const [key, option] of Object.entries(nearer)) {
+    if (option !== undefined) merged[key] = option;
+  }
+  return merged;
+};
+
+/**
+ * A read the library makes for itself, as ENS does: told nothing by the options piped around
+ * it. It is at the latest block, free to join a batch, unless its own options say otherwise.
+ */
+export const unpiped = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.provideService(effect, Options, none);
 
 /**
  * A call that reads the state of the chain itself, as `Call.blockNumber`
@@ -44,7 +65,8 @@ const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
 
 /**
  * The request of a read: the call encoded, at the block the options say, else the latest.
- * What was piped around the read is merged with what its verb was given, which wins. A
+ * What was piped around the read is merged with what its verb was given, which wins; a key
+ * given as `undefined` is not set, and what was piped holds. A
  * sender, a gas limit or an override keeps it out of a batch, since a batch is one call from
  * one sender.
  */
@@ -55,7 +77,7 @@ export const requestOf: (
   // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
   const { to, data } = yield* fromCodec(Internal.encode(call));
   const said = yield* Options;
-  const options = given === undefined ? said : said === none ? given : { ...said, ...given };
+  const options = given === undefined ? said : merge(said, given);
   const set = alone(options);
   return {
     to,

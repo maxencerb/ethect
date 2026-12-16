@@ -189,5 +189,8 @@ export const make = (options: Batching = {}): Omit<Reader, "read"> => {
   };
 };
 
-/** The reader a program gets when it provides none: reads merged into multicalls, as `Call.batching({})` does. */
+/**
+ * The reader that batches, untuned: reads merged into multicalls, as `Call.batching()` does. The one
+ * `Transport.layer`, `Transport.chains` and `Eip1193.layer` give.
+ */
 export const reader: Omit<Reader, "read"> = make();

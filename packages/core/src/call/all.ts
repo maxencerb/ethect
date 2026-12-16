@@ -40,6 +40,14 @@ const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptio
       concurrency: "unbounded",
     })
   );
+  if (answers.length !== encoded.length) {
+    // a reader of the program's own (`Call.reader`) broke its word: one answer per request
+    return yield* Effect.die(
+      new globalThis.Error(
+        `The reader's callMany was asked ${encoded.length} requests and answered ${answers.length}`,
+      ),
+    );
+  }
   let answered = 0;
   return calls.map((call, index) =>
     Result.flatMap(requests[index]!, () => readOf(call, answers[answered++]!)),
@@ -47,9 +55,23 @@ const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptio
 });
 
 /**
- * Reads several calls together, at one block, in one `eth_call`: a tuple or a record of them.
- * Each is a call that reads, `{ to, data: Erc20.balanceOf(owner) }`, raw bytes, or a state read
- * (`Call.blockNumber`).
+ * Reads several calls together: a tuple or a record of them. Each is a call that reads,
+ * `Erc20(USDC).balanceOf(owner)`, raw bytes (`Call.raw`), or a state read (`Call.blockNumber`).
+ * Its options are those of a read, as a second argument or piped (`Call.block(n)`); its key
+ * wins.
+ *
+ * With the reader that batches, `Transport.layer`'s or `Call.batching`'s, the calls leave at
+ * once, in one `eth_call` to Multicall3 `aggregate3`: they are read at one block. With
+ * `Call.direct`, each is a request of its own, sent concurrently: at a tag that moves, as
+ * `"latest"`, two of them can be read at two blocks. With a reader of your own, as its
+ * `callMany` makes them, else as its `call` does. A block named, `Call.block(n)`, gives one
+ * block with any reader.
+ *
+ * ```text
+ * service   Call.Reader, Transport
+ * RPC       with the reader that batches: eth_call to Multicall3 aggregate3. With
+ *           Call.direct: an eth_call per call, or the plain method of a state read
+ * ```
  *
  * Its types are written with public names alone, no helper of `src/internal/`:
  * a program that exports what this gives has to be able to name it.

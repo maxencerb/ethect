@@ -16,7 +16,26 @@ export const complete = (how: How): Call.Reader => ({ ...how, read: readBy(how) 
 
 /**
  * A reader of your own, from how a request reaches the node: another aggregator, a reader a
- * test counts the requests of. `call` reads one request, `callMany` several at once.
+ * test counts the requests of. `call` reads one request, `callMany` several at once, and gives
+ * one answer per request, in order (`Call.all` uses it when it is there).
+ *
+ * One that wraps another takes the inner reader from its context, passes each request on to
+ * it, and is given the inner reader's layer:
+ *
+ * ```ts
+ * const Counted = Layer.unwrap(
+ *   Effect.gen(function* () {
+ *     const inner = yield* Call.Reader
+ *     return Call.reader({
+ *       call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
+ *       ...(inner.callMany && {
+ *         callMany: (requests: ReadonlyArray<Call.Request>) =>
+ *           Effect.andThen(Effect.sync(() => (count += requests.length)), inner.callMany!(requests)),
+ *       }),
+ *     })
+ *   }),
+ * ).pipe(Layer.provide(Call.direct))
+ * ```
  *
  * ```text
  * service   gives Call.Reader

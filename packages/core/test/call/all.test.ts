@@ -1,6 +1,13 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, Result } from "effect";
-import { type AbiError, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
+import { Cause, Effect, Exit, Result } from "effect";
+import {
+  type AbiError,
+  Call,
+  type Hex,
+  Revert,
+  type Transport,
+  TransportError,
+} from "../../src/index.ts";
 import { callsOf } from "./aggregates.ts";
 import * as FakeNode from "./fakeNode.ts";
 import * as FakeReader from "./fakeReader.ts";
@@ -92,6 +99,40 @@ describe("Call.all", () => {
       );
       assert.instanceOf(yield* Effect.flip(Call.all(calls).pipe(reader.provide)), Revert.Unknown);
     }),
+  );
+
+  it.effect(
+    "dies, saying so, when a reader's callMany answers fewer or more than it was asked",
+    () =>
+      Effect.gen(function* () {
+        const answering = (count: number) =>
+          Call.reader({
+            call: () => Effect.succeed(FakeNode.word(1n)),
+            callMany: () =>
+              Effect.succeed(
+                Array.from({ length: count }, () => Result.succeed(FakeNode.word(1n))),
+              ),
+          });
+        const calls = [echoed(1n), echoed(2n), echoed(3n)];
+        const reads: ReadonlyArray<
+          readonly [number, Effect.Effect<unknown, unknown, Call.Reader | Transport.Transport>]
+        > = [
+          [1, Call.all(calls)],
+          [1, Call.all(calls, { mode: "result" })],
+          [4, Call.all(calls)],
+        ];
+        for (const [count, read] of reads) {
+          const exit = yield* Effect.exit(
+            Effect.provide(read, answering(count)).pipe(FakeNode.make().provide),
+          );
+          assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
+          const died = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+          assert.strictEqual(
+            (died as Error).message,
+            `The reader's callMany was asked 3 requests and answered ${count}`,
+          );
+        }
+      }),
   );
 
   it.effect("fails as a whole when the node fails, in either mode", () =>

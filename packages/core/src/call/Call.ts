@@ -20,7 +20,7 @@ import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../transport/service.ts";
 import { Read as Bound } from "../contract/internal/bound.ts";
-import { Options } from "./read.ts";
+import { merge, Options } from "./read.ts";
 import { Reader as reader } from "./Reader.ts";
 
 export type { How } from "./complete.ts";
@@ -147,7 +147,11 @@ export interface Encoded {
   readonly value: bigint;
 }
 
-/** How a read is made. */
+/**
+ * How a read is made: the keys of `Call.all`, and what `Call.block`, `Call.from`, `Call.gas`,
+ * `Call.stateOverride`, `Call.blockOverride` and `Call.unbatched` say piped. A key given wins
+ * over what is piped; a key given as `undefined` is not set, and what is piped holds.
+ */
 export interface ReadOptions {
   /** The block to read at. Default `"latest"`. */
   readonly block?: BlockId.BlockId;
@@ -260,7 +264,7 @@ export const encode = <F = never>(call: Call<any, any, F>): Effect.Effect<Encode
 const said =
   (more: ReadOptions) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.updateService(effect, Options, (options) => ({ ...options, ...more }));
+    Effect.updateService(effect, Options, (options) => merge(options, more));
 
 /**
  * Raw bytes at an address, as a call that reads: run, it gives the bytes returned. Without

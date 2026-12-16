@@ -61,6 +61,29 @@ describe("a lookup is one read of the Universal Resolver", () => {
     }),
   );
 
+  it.effect("is told nothing by the read options piped around it: its read leaves as it is", () =>
+    Effect.gen(function* () {
+      const answer = () => Names.resolved(address(VITALIK));
+      const { requests: plain } = yield* lookup(Ens.address("vitalik.eth"), answer);
+      const piped = Ens.address("vitalik.eth").pipe(
+        Call.block(5n),
+        Call.from(VITALIK),
+        Call.gas(100_000n),
+        Call.stateOverride({ [VITALIK]: { balance: 1n } }),
+        Call.blockOverride({ number: 5n }),
+        Call.unbatched,
+      );
+      const { result, requests } = yield* lookup(piped, answer);
+      assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
+      assert.lengthOf(requests, 1);
+      // the whole request, as the reader gets it: at the latest block, free to join a batch
+      assert.deepStrictEqual(requests, plain);
+      assert.deepStrictEqual(Object.keys(requests[0]!).sort(), ["batch", "block", "data", "to"]);
+      assert.strictEqual(requests[0]!.block, "latest");
+      assert.isTrue(requests[0]!.batch);
+    }),
+  );
+
   it.effect("a text record: resolveWithGateways(name, text(node, key))", () =>
     Effect.gen(function* () {
       const { result, requests } = yield* lookup(Ens.text("vitalik.eth", "url"), () =>

@@ -18,7 +18,7 @@ import { type EnsError, gateway, resolver } from "./errors.ts";
 import { ask } from "./gateway.ts";
 import { type Http, within } from "./http.ts";
 import { LOCAL_BATCH } from "./resolver.ts";
-import { readBy } from "../call/read.ts";
+import { readBy, unpiped } from "../call/read.ts";
 
 /** What a contract reverts with to say: ask these servers, then call me back. */
 class OffchainLookup extends Err.make("OffchainLookup", {
@@ -113,7 +113,9 @@ export const following = (reader: Call.Reader, client: HttpClient.HttpClient): F
 
 /**
  * Reads a call at the latest block, with a reader that follows offchain
- * lookups.
+ * lookups. A read of ENS is the library's own: the read options piped around a
+ * lookup (`Call.block`, `Call.from`, `Call.gas`, an override, `Call.unbatched`)
+ * do not reach it.
  *
  * `Call.Reader` says a reader fails with a revert or with a transport's
  * failure. This one can also fail with an `EnsError`, and the read of a call
@@ -124,6 +126,5 @@ export const read = (reader: Following) => {
   const reading = readBy(reader as Call.How);
   return <A, E>(
     call: Call.View<A, E>,
-  ): Effect.Effect<A, E | Call.Error | EnsError, Transport.Transport> =>
-    reading(call, { block: "latest" });
+  ): Effect.Effect<A, E | Call.Error | EnsError, Transport.Transport> => unpiped(reading(call));
 };

@@ -8,6 +8,10 @@ import { Reader } from "./Reader.ts";
  * The reader that does not batch: each read is one request. No multicall is shipped with it.
  * Beside `Transport.bare`, a program that reads contracts ships no batching.
  *
+ * `Call.all` on it is a request per call, sent concurrently, each at the block said: at a tag
+ * that moves, as `"latest"`, two calls can be read at two blocks. A block named,
+ * `Call.block(n)`, gives them one block.
+ *
  * ```text
  * service   gives Call.Reader
  * RPC       eth_call, one per read. The state of the chain alone: its plain method,
