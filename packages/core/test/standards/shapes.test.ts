@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { toFunctionSelector } from "viem";
-import { type Address, Call, Erc20, Fn, type Hex } from "../../src/index.ts";
+import { type Address, AbiError, Call, Erc20, Fn, type Hex } from "../../src/index.ts";
 import * as Erc20Module from "../../src/standards/Erc20.ts";
 import { callsOf } from "../call/aggregates.ts";
 import * as FakeNode from "../call/fakeNode.ts";
@@ -29,6 +29,29 @@ const MAINNET: Readonly<Record<Address.Address, Readonly<Record<Hex.Hex, Hex.Hex
 /** A node whose two tokens answer as they do on mainnet. */
 const mainnet = () =>
   FakeNode.make({ contract: ({ to, data }) => MAINNET[to]?.[data] ?? { revert: "0x" } });
+
+/** A word of 32 bytes: `hex` padded on the left (`"left"`) or on the right. */
+const word = (hex: string, side: "left" | "right"): Hex.Hex =>
+  `0x${side === "left" ? hex.padStart(64, "0") : hex.padEnd(64, "0")}`;
+
+/** What tokens of no standard answer `symbol()` with, by address. */
+const ODD: Readonly<Record<string, Hex.Hex>> = {
+  // SAI, as MKR: text in 32 bytes
+  "0x89d24a6b4ccb1b6faa2625fe562bdd9a23260359": word("534149", "right"),
+  // nothing in 32 bytes: the empty text
+  "0x0000000000000000000000000000000000000a01": word("", "right"),
+  // an integer: 18
+  "0x0000000000000000000000000000000000000a02": word("12", "left"),
+  // an address
+  "0x0000000000000000000000000000000000000a03": word(
+    "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "left",
+  ),
+  // a string cut after its offset
+  "0x0000000000000000000000000000000000000a04": word("20", "left"),
+  // 32 bytes that are no UTF-8
+  "0x0000000000000000000000000000000000000a05": `0x${"ff".repeat(32)}`,
+};
 
 describe("Erc20.symbol and Erc20.name, in both shapes", () => {
   it.effect("decode USDC's string and MKR's 32 bytes, in one request", () =>
@@ -59,6 +82,34 @@ describe("Erc20.symbol and Erc20.name, in both shapes", () => {
       // decoded as a program decodes bytes it has, too
       assert.strictEqual(yield* Fn.decode(Erc20.name, MAINNET[MKR]![NAME]!), "Maker");
       assert.strictEqual(Erc20.symbol.signature, "symbol()");
+    }),
+  );
+
+  it.effect("read text in 32 bytes strictly: UTF-8, then zeros, else an AbiError", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        contract: ({ to, data }) =>
+          (data === SYMBOL ? ODD[to as string] : undefined) ?? { revert: "0x" },
+      });
+      const tokens = Object.keys(ODD) as unknown as ReadonlyArray<Address.Address>;
+      const results = yield* Call.all(
+        tokens.map((token) => Erc20(token).symbol()),
+        { mode: "result" },
+      ).pipe(Effect.provide(Call.caching({})), node.provide);
+      const [sai, empty, ...refused] = results;
+      assert.deepStrictEqual([sai, empty], [Result.succeed("SAI"), Result.succeed("")]);
+      for (const result of refused) {
+        assert.isTrue(Result.isFailure(result));
+        assert.instanceOf((result as Result.Failure<never, unknown>).failure, AbiError.AbiError);
+      }
+      // each says why
+      const messages = refused.map(
+        (result) => (result as Result.Failure<never, AbiError.AbiError>).failure.message,
+      );
+      assert.include(messages[0], "a byte other than zero follows its end");
+      assert.include(messages[1], "a byte other than zero follows its end");
+      assert.include(messages[2], "a byte other than zero follows its end");
+      assert.include(messages[3], "not UTF-8");
     }),
   );
 });

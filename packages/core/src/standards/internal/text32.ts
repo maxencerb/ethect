@@ -1,38 +1,38 @@
 /**
- * Text in 32 bytes, as DSToken (MKR, SAI) answers `symbol` and `name`: the bytes before the
- * first zero byte, as UTF-8. Not exported: `Erc20` reads it beside a `string`.
+ * Text in 32 bytes, as DSToken (MKR, SAI) answers `symbol` and `name`: UTF-8, then zeros. Not
+ * exported: `Erc20` reads it beside a `string`, and nothing encodes with it.
  */
 import { bytes32 } from "../../abi/types/fixedBytes.ts";
-import { codecOf, make, type Type } from "../../abi/Type.ts";
+import { codecOf, make, Refusal, type Type } from "../../abi/Type.ts";
 import * as Hex from "../../primitives/Hex.ts";
 
-const decoder = new TextDecoder();
-const encoder = new TextEncoder();
+// a byte that is no UTF-8 throws: 32 bytes of 0xff are no text
+const decoder = new TextDecoder("utf-8", { fatal: true });
 
-/** The text before the first zero byte of a word. */
-const textOf = (word: Hex.Hex): string => {
+/**
+ * The text of a word: its bytes up to the first zero, UTF-8, and only zeros after. Anything
+ * else is refused: an integer, an address or the start of a string a token answered is no text.
+ */
+const textOf = (word: Hex.Hex): string | Refusal => {
   // a word bytes32 decoded: always 32 bytes of hex
   const bytes = (Hex.toBytesResult(word) as { readonly success: Uint8Array }).success;
   const end = bytes.indexOf(0);
-  return decoder.decode(end === -1 ? bytes : bytes.subarray(0, end));
+  const text = end === -1 ? bytes : bytes.subarray(0, end);
+  if (end !== -1 && bytes.subarray(end).some((byte) => byte !== 0)) {
+    return new Refusal(`32 bytes are no text: a byte other than zero follows its end, in ${word}`);
+  }
+  try {
+    return decoder.decode(text);
+  } catch {
+    return new Refusal(`32 bytes are no text: they are not UTF-8, in ${word}`);
+  }
 };
 
-/** The word of a text: its bytes, then zeros. A text longer than 32 bytes is refused as bytes32 refuses it. */
-const wordOf = (text: string): Hex.Hex => {
-  const bytes = encoder.encode(text);
-  const word = new Uint8Array(Math.max(32, bytes.length));
-  word.set(bytes);
-  return Hex.fromBytes(word);
-};
-
-const word = codecOf(bytes32);
-
-// what `bytes32.pipe(Abi.map(…))` makes, without shipping `Abi.map` to every program of `Erc20`
 export const text32: Type<string> = make({
-  layout: word.layout,
-  // a word of more than 32 bytes is refused as bytes32 refuses it
-  toPlain: (text) => word.toPlain(wordOf(text as string)),
+  layout: codecOf(bytes32).layout,
+  // never reached: `Abi.oneOf` encodes with its first type, and this one is not exported
+  toPlain: () => new Refusal("Text in 32 bytes is read only"),
   fromPlain: (plain) => textOf(plain as Hex.Hex),
   same: false,
-  source: { kind: "map", from: bytes32, decode: textOf, encode: wordOf, fails: false },
+  source: { kind: "elementary" },
 });
