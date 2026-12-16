@@ -2,13 +2,16 @@
  * What the cache of the read costs, and what it saves: one read of a function that says
  * nothing, the same at a block, one read of a function with a rule that is not kept yet, 100
  * reads in one `eth_call` (of a function, and raw), a read of an answer kept for good, and the
- * page's case of 20 holders, each row a `Call.all`, first run and later run. Over the in-memory
- * node of `rpc/node.ts`, which answers `decimals` and `symbol` as a token does.
+ * page's case of 20 holders, each row a `Call.all`, first run and later run. Then what a
+ * definition can say: `symbol` decoded through `Abi.oneOf` against a string alone, and 100
+ * quotes of a function said to have no side effects, at 500,000 gas each, counted in requests.
+ * Over the in-memory node of `rpc/node.ts`, which answers `decimals` and `symbol` as a token
+ * does.
  *
  *   cd packages/bench && vpx src/speed/rules.bench.ts [group…]
  */
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { Address, Call, Erc20, Fn, Transport } from "@ethect/core";
+import { Abi, Address, Call, Contract, Erc20, Fn, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import {
   decodeFunctionData,
@@ -188,4 +191,44 @@ await runtime.runPromise(first(holders));
 const firstRequests = take();
 await runtime.runPromise(holders);
 console.log(`20 holders: first run ${firstRequests} eth_call, later run ${take()} eth_call`);
+
+// `symbol` of a token that answers a string: what `Abi.oneOf` costs on its first shape. A version
+// without it decodes `Erc20.symbol` as a string.
+const oneOf = (Abi as { readonly oneOf?: (...types: ReadonlyArray<unknown>) => unknown }).oneOf;
+const asString = Fn.view()("symbol", { inputs: [], output: Abi.string });
+await run(
+  "decode: symbol, a string",
+  () => ({
+    "Fn.decode(Erc20.symbol, string)": () => Effect.runSync(Fn.decode(Erc20.symbol, SYMBOL)),
+    "Fn.decode(of Abi.string, string)": () => Effect.runSync(Fn.decode(asString, SYMBOL)),
+    ...(oneOf === undefined
+      ? {}
+      : {
+          "Abi.decode(Abi.oneOf(string, bytes32), string)": (
+            (text) => () =>
+              Effect.runSync(Abi.decode(text, SYMBOL))
+          )(oneOf(Abi.string, Abi.bytes32) as typeof Abi.string),
+        }),
+  }),
+  { same: (text) => text, time: 1500 },
+);
+
+// 100 quotes of a function said to have no side effects, at 500,000 gas each: the requests they
+// leave in, with the reader's `maxGas` of 50,000,000. A version without the rule has no such read.
+if (oneOf !== undefined) {
+  const Quoter = Contract.rules(
+    Abi.parse(["function quote(uint256 amountIn) returns (uint256 amountOut)"]),
+    { quote: { sideEffects: false, gas: 500_000n } } as never,
+  ) as unknown as (at: Address.Address) => {
+    readonly quote: (amountIn: bigint) => Effect.Effect<bigint>;
+  };
+  const quoter = Quoter(USDC);
+  const quotes = Effect.forEach(OWNERS, (_, index) => quoter.quote(BigInt(index)), {
+    concurrency: "unbounded",
+  });
+  await runtime.runPromise(quotes);
+  take();
+  await runtime.runPromise(quotes);
+  console.log(`100 quotes at 500,000 gas: ${take()} eth_call`);
+}
 await runtime.dispose();
