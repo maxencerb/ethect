@@ -15,7 +15,8 @@ import { Reader } from "./Reader.ts";
  * ```text
  * service   gives Call.Reader
  * RPC       eth_call, one per read. The state of the chain alone: its plain method,
- *           eth_blockNumber, eth_getBalance, eth_getBlockByNumber
+ *           eth_blockNumber, eth_chainId, eth_getBalance, eth_getBlockByNumber, or
+ *           eth_getBlockByHash for a block named by its hash
  * ```
  */
 export const direct: Layer.Layer<Call.Reader> = Layer.succeed(Reader)(complete(how));

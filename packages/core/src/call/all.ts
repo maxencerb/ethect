@@ -59,8 +59,8 @@ const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptio
  * wins.
  *
  * With the reader that batches, `Transport.layer`'s or `Call.batching`'s, the calls leave at
- * once, in one `eth_call` to Multicall3 `aggregate3`: they are read at one block. With
- * `Call.direct`, each is a request of its own, sent concurrently: at a tag that moves, as
+ * once, in one `eth_call` to Multicall3 `aggregate3` or, past the limits of a multicall, in
+ * several pinned to one block: they are read at one block. With `Call.direct`, each is a request of its own, sent concurrently: at a tag that moves, as
  * `"latest"`, two of them can be read at two blocks. With a reader of your own, as its
  * `callMany` makes them, else as its `call` does. A block named, `Call.block(n)`, gives one
  * block with any reader.

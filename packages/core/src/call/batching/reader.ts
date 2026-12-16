@@ -5,7 +5,8 @@
  * the key of a group    the transport of whoever reads, and the block
  * where Multicall3 is   what the chain of that transport says, when it was given for one
  * what joins a group    a request with `batch: true` and an address to call
- * everything else       goes straight to Call.direct
+ * everything else       goes straight to the node, one request each, as the reader that
+ *                       does not batch sends it (`direct` in `call/direct.ts`)
  * the window            how long a group waits for more reads; with none, it takes the reads
  *                       issued together, till the code that issued them gives the thread back
  * ```

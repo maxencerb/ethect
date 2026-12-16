@@ -4,7 +4,8 @@
  * ```text
  * 1. eth_call to Multicall3
  * 2. it answers nothing: the same eth_call, with its code placed by a state override
- * 3. the node refuses overrides: every call alone, through Call.direct
+ * 3. the node refuses overrides: every call alone, as the reader that does not batch
+ *    sends it (`direct` in `call/direct.ts`)
  * ```
  *
  * A piece that fails as a whole is halved, and a piece of one call is that call
