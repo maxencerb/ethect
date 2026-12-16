@@ -24,6 +24,9 @@ export { parse } from "../abi/parse/fn.ts";
 /** What a function does to the chain, as Solidity says it. */
 export type Mutability = "pure" | "view" | "nonpayable" | "payable";
 
+/** The mutabilities of a function that reads, the ones a read rule (`cache`) goes on. */
+export type Reading = "view" | "pure";
+
 /**
  * A function of a contract. Call it with its arguments to get its data: nothing is encoded,
  * and nothing is sent. Its own `name` is the Solidity name, and its `length` the number of its
@@ -89,25 +92,31 @@ export type Failure<E, F = never> = E | F | Revert.Revert | AbiError;
  * answers, `E` what a read of it can fail with (`Fn.Failure`).
  *
  * ```text
- * timeToLive: 0              the default: not kept, and a read that starts while the same one
- *                            is on its way waits for its answer
+ * no rule                    the default: read past the cache, as if there were none; reads on
+ *                            their way are not shared, except at a block hash
+ * timeToLive: 0              not kept, and a read that starts while the same one is on its way
+ *                            waits for its answer
  * timeToLive: "1 minute"     an answer the contract gave holds a minute, at any block
  * timeToLive: "Infinity"     it holds at every block: its key has no block
  * timeToLive: (exit) => …    decided by the answer, a revert included
  * ```
  *
- * A failure of the node is never kept, whatever the rule.
+ * At a block hash, an answer the contract gave is kept for good, in memory only, whatever the
+ * function. A revert is kept as the node gave it, and each read decodes it with the errors of
+ * its own contract; a rule `(exit) => …` is given it decoded by the read that asked the node.
+ * A failure of the node is never kept, whatever the rule. Nothing is kept under
+ * `Call.caching(false)`, `Call.rule(fn, false)` or a capacity of 0.
  */
 export interface Cache<A, E> {
   /**
    * How many answers are kept, per chain. Past it, the answer read the longest ago leaves
-   * first. Default 1,000.
+   * first. Default 1,000. `0` keeps none in memory, and reads on their way are still shared.
    */
   readonly capacity?: number | undefined;
   /**
    * How long an answer holds after it is read, whatever the block it was read at. A duration
    * keeps an answer the contract gave, and no revert. A function is given every answer, a
-   * revert included, as `Cache.makeWith` gives it. Default `0`.
+   * revert included, as `Cache.makeWith` gives it. Without one, nothing is kept.
    */
   readonly timeToLive?: Duration.Input | ((exit: Exit.Exit<A, E>) => Duration.Input) | undefined;
 }
@@ -118,9 +127,12 @@ export interface Rules<A, E> {
   readonly cache?: Cache<A, E> | undefined;
 }
 
-/** The rules a function takes: those of what it answers and fails with. */
+/**
+ * The rules a function takes: those of what it answers and fails with. `never` for a function
+ * that writes: a read rule goes on a function that reads.
+ */
 export type RulesOf<F> =
-  F extends Fn<string, any, infer A, infer E, any, infer T> ? Rules<A, Failure<E, T>> : never;
+  F extends Fn<string, any, infer A, infer E, Reading, infer T> ? Rules<A, Failure<E, T>> : never;
 
 /**
  * Defines a function of one mutability.
@@ -145,14 +157,19 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
     readonly outputs?: Outputs;
     /** The custom errors the function can revert with. */
     readonly errors?: Errors;
-    /** How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes. */
-    readonly cache?: Cache<
-      Returned<Output, Outputs>,
-      Failure<
-        InstanceType<Errors[number]>,
-        ErrorOf<readonly [...Inputs, Output]> | ErrorOf<Outputs>
-      >
-    >;
+    /**
+     * How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes.
+     * A function that writes takes none: it is not read.
+     */
+    readonly cache?: M extends Reading
+      ? Cache<
+          Returned<Output, Outputs>,
+          Failure<
+            InstanceType<Errors[number]>,
+            ErrorOf<readonly [...Inputs, Output]> | ErrorOf<Outputs>
+          >
+        >
+      : never;
   },
 ) => Fn<
   Name,
@@ -238,12 +255,23 @@ export const decode = <A, F>(
 /**
  * The same function with other rules: the same selector, arguments and answer, and its answers
  * kept apart from those of `fn`, in a memory of its own. What `rules` says takes the place of
- * what the definition said. A new memory at each call: call it once, where the function is
- * defined.
+ * what the definition said, key by key, and inside `cache` field by field: a `capacity` alone
+ * keeps the definition's `timeToLive`. To keep nothing, say `cache: { timeToLive: 0 }`. A new
+ * memory at each call: call it once, where the function is defined. A function that writes
+ * takes no read rule.
  *
  * ```ts
  * const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } })
  * ```
  */
-export const rules = <F extends Any>(fn: F, rules: RulesOf<F>): F =>
-  withRules(fn, rules as Internal.Rules);
+export const rules = <
+  Name extends string,
+  Args extends ReadonlyArray<unknown>,
+  A,
+  E,
+  M extends Reading,
+  T,
+>(
+  fn: Fn<Name, Args, A, E, M, T>,
+  rules: Rules<A, Failure<E, T>>,
+): Fn<Name, Args, A, E, M, T> => withRules(fn, rules as Internal.Rules);

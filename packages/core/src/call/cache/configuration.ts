@@ -22,8 +22,14 @@ import type { Reader, Request } from "../Call.ts";
 
 /**
  * Where answers go besides the memory: kept across restarts, or between processes. Its key is
- * `<chain id>:<key of the read>`, its value the bytes the contract answered, as hex. A store
- * that fails is a miss: the read asks the node, and what it answers is not written again.
+ * `<chain id>:<key of the read>`, its value the bytes the contract answered, as hex. Asked only
+ * for a function whose rule can keep an answer, on a memory shared by chain.
+ *
+ * A `get` that fails or dies is a miss: the read asks the node. A `set` that fails or dies is
+ * ignored: the read still gives what the node answered. An interruption stays one. A store
+ * that hangs holds the read, and the reads that joined it: give it a timeout of its own
+ * (`Effect.timeout`). An answer found in the store is kept in memory for the rule's whole
+ * time again: a store must let a key expire by the `timeToLive` it was written with.
  */
 export interface Store {
   /** The bytes kept under `key`, or `undefined`. */
@@ -41,7 +47,10 @@ export interface Store {
 
 /** The program's rule for one function: what `Call.rule` takes. */
 export interface FunctionCaching<A, E> {
-  /** Answers kept in memory. `0`: none, and a store stands alone in front of the node. */
+  /**
+   * Answers kept in memory. Past it, the answer read the longest ago leaves first. `0`: none,
+   * reads on their way still shared, and a store stands alone in front of the node.
+   */
   readonly capacity?: number | undefined;
   /** `true`: one memory per chain. `false`: one per transport. */
   readonly shared?: boolean | undefined;
@@ -61,26 +70,28 @@ export type Sink = (
 
 /** The read a lookup serves: the first caller's, as the lookup runs with its context. */
 export interface Pending {
+  /** The memory and the key it is read under: a lookup serves only its own. */
+  readonly memory: Memory;
+  readonly key: string;
   /** The function read, with the errors of the contract it was read through. */
   readonly fn: Fn.Any;
   readonly request: Request;
-  /** Whether the store is passed by. */
+  /** Whether the node is asked in any case, and the store passed by. */
   readonly fresh: boolean;
   /** How its request leaves. */
   readonly sink: Sink;
 }
 
-/** The memory of one function, on one chain or one transport: an Effect `Cache` and what it was made for. */
+/**
+ * The memory of one function, on one chain or one transport: an Effect `Cache` of what the
+ * node said, the answer decoded on success and the revert as the node gave it on failure.
+ */
 export interface Memory {
   readonly cache: Cache.Cache<string, unknown, unknown, Transport.Transport | Reader>;
-  /** The function it was made for. */
+  /** The function it was made for: its outputs decode every answer kept. */
   readonly fn: Fn.Any;
-  /** The chain it is shared on, `undefined` when it is the memory of one transport alone. */
-  readonly chainId: number | undefined;
   /** Whether its keys have no block: the rule is the constant `"Infinity"`. */
   readonly blockless: boolean;
-  /** How long its answers hold, fixed when it was made. */
-  readonly rule: TimeToLive | undefined;
   /**
    * How a key is read that no read gave: set by `Call.cacheOf`, the only way a program reaches
    * the cache, so that a program that does not use it ships none of it.
@@ -89,26 +100,25 @@ export interface Memory {
 }
 
 /**
- * What a store does in the lookup of a shared memory: asked before the node unless the read is
- * fresh, and what the node answers written to it. Made by `Call.caching` from the program's
- * store, so that a program without one ships none of it.
+ * What a store does in a lookup: asked before the node unless the read is fresh (`stored`),
+ * and what the node answers written to it for the time `timeToLive` gives the decoded answer.
+ * Made by `Call.caching` from the program's store, so that a program without one ships none
+ * of it.
  */
 export type Keep = (
   where: string,
-  read: {
-    readonly stored: boolean;
-    readonly node: Effect.Effect<Hex.Hex, unknown, Transport.Transport>;
-    readonly decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>;
-    readonly timeToLive: (value: unknown) => Duration.Duration;
-  },
+  stored: boolean,
+  node: Effect.Effect<Hex.Hex, unknown, Transport.Transport>,
+  decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
+  timeToLive: (value: unknown) => Duration.Duration,
 ) => Effect.Effect<unknown, unknown, Transport.Transport>;
 
-/** Where the memories of a program are. */
+/** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {
   /** The memories shared by chain, by the rules object of their function. */
-  readonly byChain: Map<number, Map<object, Memory>>;
+  readonly byChain: Map<number, WeakMap<object, Memory>>;
   /** The memory each transport reads with, by the rules object: shared or its own. */
-  readonly byTransport: WeakMap<Transport.Transport["Service"], Map<object, Memory>>;
+  readonly byTransport: WeakMap<Transport.Transport["Service"], WeakMap<object, Memory>>;
 }
 
 /** How a program keeps answers. */
@@ -117,9 +127,9 @@ export interface Configuration {
   readonly off: boolean;
   readonly capacity: number | undefined;
   readonly shared: boolean | undefined;
-  /** The store, as the lookup uses it. */
+  /** The store, as the lookup that runs under this configuration uses it. */
   readonly keep: Keep | undefined;
-  readonly functions: ReadonlyMap<object, FunctionCaching<any, any> | false>;
+  readonly functions: ReadonlyMap<object, FunctionCaching<never, never> | false>;
 }
 
 /** A registry with no memory yet. */

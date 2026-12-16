@@ -4,7 +4,9 @@
  *
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
- * the lookup      the store, when the program gave one and the read is not fresh, then the node
+ * the lookup      the store, when the rule can keep and the read is not fresh, then the node
+ * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
+ *                 with its own function
  * how long        the rule, given the exit: a failure of the node 0; at a block hash an
  *                 answer is kept for good, in memory only
  * ```
@@ -14,19 +16,17 @@ import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
 import type * as Fn from "../../contract/Fn.ts";
-import type * as Revert from "../../contract/Revert.ts";
 import { chainOf } from "../../internal/chain.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type { Transport as Node } from "../../transport/service.ts";
-import type { Request } from "../Call.ts";
-import type { Reader } from "../Call.ts";
+import type { Reader, Request } from "../Call.ts";
+import { Caching } from "./configuration.ts";
 import type {
   Configuration,
   FunctionCaching,
   Memory,
   Pending as Asked,
-  Sink,
   TimeToLive,
 } from "./configuration.ts";
 
@@ -34,15 +34,12 @@ export type { Sink } from "./configuration.ts";
 /** The read a lookup serves. */
 export type Pending = Asked;
 
-/** The reads of a `Call.all`, by the cache of their memory and their key. */
-export type Pendings = Map<Memory["cache"], Map<string, Pending>>;
-
 /**
- * What the lookups inside an effect serve, given around `Cache.get`: one read, or those of a
- * `Call.all`, given once around all of them.
+ * The read a lookup serves, given around its `Cache.get`. A lookup serves it only when it is of
+ * its memory and its key: inside a reader of the program's own, another read's can be in context.
  */
-export const Pending: Context.Reference<Pending | Pendings | undefined> = Context.Reference<
-  Pending | Pendings | undefined
+export const Pending: Context.Reference<Pending | undefined> = Context.Reference<
+  Pending | undefined
 >("@ethect/core/Call/Pending", { defaultValue: () => undefined });
 
 const zero = Duration.zero;
@@ -97,30 +94,35 @@ export const keyOf = (blockless: boolean, request: Request): string => {
   return request.from === undefined ? key : `${key}:${request.from.toLowerCase()}`;
 };
 
-/** The bytes a request answered, or the error the function reverted with. */
-const asked = (fn: Fn.Any, request: Request, sink: Sink): Effect.Effect<Hex.Hex, unknown, Node> =>
-  Effect.catchTag(sink(request), "RevertUnknown", (revert: Revert.Unknown) =>
-    Effect.fail(revertOf(fn[TypeId].errors, revert.data)),
-  );
+/**
+ * Whether a function has a rule: on its definition, or by `Call.rule`. One that has none is
+ * read past the cache, except at a block hash (decision 24).
+ */
+export const hasRule = (configuration: Configuration, fn: Fn.Any): boolean => {
+  const rules: Rules = fn[TypeId].rules;
+  return rules.cache !== undefined || configuration.functions.has(rules);
+};
 
 /** The rule a function has in a program, from the program's rule, its definition, then the defaults. */
 export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
-  const own: FunctionCaching<any, any> | false | undefined = configuration.functions.get(
+  const own: FunctionCaching<never, never> | false | undefined = configuration.functions.get(
     fn[TypeId].rules,
   );
   const defined = (fn[TypeId].rules as Rules).cache;
-  const off = configuration.off || own === false;
   const said = own === false ? undefined : own;
-  const capacity = said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000;
   return {
     timeToLive: (said?.timeToLive ?? defined?.timeToLive) as TimeToLive | undefined,
-    capacity,
-    // nothing kept in memory: still shared on its way
-    never: off || capacity <= 0,
+    capacity: said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000,
+    // nothing kept, in memory or in the store: still shared on its way
+    off: configuration.off || own === false,
     shared: said?.shared ?? configuration.shared ?? true,
-    keep: off || said?.store === false ? undefined : configuration.keep,
+    store: said?.store !== false,
   };
 };
+
+/** The rule's time for an answer the store is written with. */
+const timeOf = (rule: TimeToLive | undefined) => (value: unknown) =>
+  Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
 
 /**
  * Makes the memory of a function. Its cache is made in a fiber of its own, with no context, so
@@ -128,77 +130,95 @@ export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
  */
 const make = (configuration: Configuration, fn: Fn.Any, chainId: number | undefined): Memory => {
   const rule = ruleOf(configuration, fn);
-  const blockless = isForever(rule.timeToLive);
-  // a store is the shared memory's alone
-  const keep = chainId === undefined ? undefined : rule.keep;
+  const { timeToLive } = rule;
+  const blockless = isForever(timeToLive);
+  const never = rule.off || rule.capacity <= 0;
+  // a store for a shared memory whose rule can keep an answer (decisions 12 and 21)
+  const stores =
+    chainId !== undefined &&
+    !rule.off &&
+    rule.store &&
+    timeToLive !== undefined &&
+    (typeof timeToLive === "function" || !Duration.isZero(Duration.fromInputUnsafe(timeToLive)));
+  // a revert as the function of the reader that ran the lookup decodes it, for a rule that
+  // looks at it: read by `timeToLive`, which Effect calls as the lookup ends
+  const decoded = new Map<string, unknown>();
 
-  const serve = (key: string, { fn: read, request, sink, fresh }: Pending) => {
-    const node = asked(read, request, sink);
+  const serve = (pending: Pending, keep: Configuration["keep"]) => {
+    const { key, fn: read, request, sink } = pending;
+    const answered = sink(request);
+    const node =
+      typeof timeToLive === "function"
+        ? Effect.tapError(answered, (error) =>
+            Effect.sync(() => {
+              if (error._tag === "RevertUnknown")
+                decoded.set(key, revertOf(read[TypeId].errors, error.data));
+            }),
+          )
+        : answered;
     const decode = (bytes: Hex.Hex) => decodeOutput(read, bytes, request.to);
-    return keep === undefined
-      ? Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)))
-      : keep(`${chainId}:${key}`, {
-          stored: !fresh,
-          node,
-          decode,
-          timeToLive: (value) =>
-            Duration.fromInputUnsafe(ruled(rule.timeToLive, Exit.succeed(value))),
-        });
+    return stores && keep !== undefined
+      ? keep(`${chainId}:${key}`, !pending.fresh, node, decode, timeOf(timeToLive))
+      : Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)));
   };
 
   const lookup = (key: string): Effect.Effect<unknown, unknown, Node | Reader> =>
     Effect.withFiber((fiber) => {
       const given = fiber.getRef(Pending);
-      const pending = given instanceof Map ? given.get(cache)?.get(key) : given;
+      // only a read of this memory and this key: another lookup's read can be in the context
+      const pending = given?.memory === memory && given.key === key ? given : undefined;
+      const keep = fiber.getRef(Caching).keep;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
       return pending === undefined
-        ? Effect.flatMap(memory.unasked!(key), (again) => serve(key, again))
-        : serve(key, pending);
+        ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep))
+        : serve(pending, keep);
     });
 
   const made = Cache.makeWith(lookup, {
     // what is on its way counts against the capacity: with none kept, room for it
-    capacity: rule.never ? 1000 : rule.capacity,
+    capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
-    timeToLive: (exit, key) =>
-      rule.never || ofNode(exit)
+    timeToLive: (exit, key) => {
+      let seen = exit;
+      if (decoded.has(key)) {
+        seen = Exit.fail(decoded.get(key));
+        decoded.delete(key);
+      }
+      return never || ofNode(exit)
         ? zero
         : // at a block hash, an answer the contract gave holds for good
           Exit.isSuccess(exit) && !blockless && key.startsWith("0x")
           ? Duration.infinity
-          : ruled(rule.timeToLive, exit),
+          : ruled(timeToLive, seen);
+    },
   });
   // making a cache is a step that never waits: the fiber has ended when it is returned
-  const cache = (
-    Effect.runForkWith(Context.empty())(made).pollUnsafe() as Exit.Success<Memory["cache"], never>
-  ).value;
-  const memory: Memory = {
-    cache,
-    fn,
-    chainId,
-    blockless,
-    rule: rule.timeToLive,
-    unasked: undefined,
-  };
+  const exit = Effect.runForkWith(Context.empty())(made).pollUnsafe();
+  if (exit === undefined || exit._tag !== "Success")
+    throw new Error(
+      "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
+    );
+  const memory: Memory = { cache: exit.value, fn, blockless, unasked: undefined };
   return memory;
 };
 
 /** The map at a key of a registry, made empty at its first use. */
 const within = <K>(
   outer: {
-    get(key: K): Map<object, Memory> | undefined;
-    set(key: K, value: Map<object, Memory>): unknown;
+    get(key: K): WeakMap<object, Memory> | undefined;
+    set(key: K, value: WeakMap<object, Memory>): unknown;
   },
   key: K,
-): Map<object, Memory> => {
+): WeakMap<object, Memory> => {
   let inner = outer.get(key);
-  if (inner === undefined) outer.set(key, (inner = new Map()));
+  if (inner === undefined) outer.set(key, (inner = new WeakMap()));
   return inner;
 };
 
 /**
  * The memory of a function for a transport: shared by chain when the program says so and the
- * transport was given for one, else the transport's own. Made at its first read.
+ * transport was given for one, else the transport's own. Made at its first read, and held as
+ * long as the rules object of the function (decision 28).
  */
 export const memoryOf = (
   configuration: Configuration,

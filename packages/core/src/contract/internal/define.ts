@@ -54,10 +54,17 @@ export const withErrors = <F extends Fn.Any>(
 
 /**
  * The same function with other rules: a new rules object, so answers kept apart from those of
- * `fn`. What `rules` says takes the place of what `fn` said, key by key.
+ * `fn`. What `rules` says takes the place of what `fn` said, key by key, and `cache` field by
+ * field (decision 22).
  */
-export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F =>
-  define(fn.mutability, fn.name, {
+export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
+  const before = fn[TypeId].rules;
+  return define(fn.mutability, fn.name, {
     ...fn[TypeId],
-    rules: Object.freeze({ ...fn[TypeId].rules, ...rules }),
+    rules: Object.freeze({
+      ...before,
+      ...rules,
+      ...(rules.cache !== undefined && { cache: { ...before.cache, ...rules.cache } }),
+    }),
   }) as F;
+};

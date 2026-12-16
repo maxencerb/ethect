@@ -2,7 +2,7 @@
  * How a program keeps answers, and its hands on what is kept: `Call.caching`, `Call.rule`,
  * `Call.cacheOf`, `Call.keyOf`. Each is dropped from a program that does not use it.
  */
-import { type Cache, Context, Duration, Effect, Layer, Result, type Scope } from "effect";
+import { type Cache, Cause, Context, Duration, Effect, Layer, Result, type Scope } from "effect";
 import { unwrap } from "../../abi/codec/parameters.ts";
 import * as Internal from "../../contract/internal/call.ts";
 import { TypeId } from "../../contract/internal/function.ts";
@@ -30,16 +30,20 @@ import { isForever, keyOf as keyIn, memoryOf, ruleOf } from "./memory.ts";
 export interface Rule {
   /** The function: its rules object says which memory the rule is for. */
   readonly fn: Fn.Any;
-  /** `false`: its answers are never kept. */
-  readonly caching: FunctionCaching<any, any> | false;
+  /**
+   * `false`: its answers are never kept. Typed by no answer in particular, so that one list
+   * takes the rules of different functions: `Call.rule` checks each against its function.
+   */
+  readonly caching: FunctionCaching<never, never> | false;
 }
 
 /** What `Call.caching` takes: how a program keeps answers, for every function and for some. */
 export interface Caching<E = never, R = never> {
   /**
    * Answers kept in memory, per function and per chain. Default: what the function's rule in
-   * the program says, else its definition, else this, else 1,000. `0`: none in memory, and a
-   * store stands alone in front of the node.
+   * the program says, else its definition, else this, else 1,000. Past it, the answer read the
+   * longest ago leaves first. `0`: none in memory, reads on their way still shared, and a store
+   * stands alone in front of the node.
    */
   readonly capacity?: number | undefined;
   /**
@@ -58,46 +62,55 @@ export interface Caching<E = never, R = never> {
 
 /**
  * The program's rule for one function: in `functions` of `Call.caching`, it takes the place of
- * what the definition says, for every copy of the function a contract makes. `false`: its
- * answers are never kept, in memory or in the store.
+ * what the definition says field by field, for every copy of the function a contract makes. A
+ * function given a rule here has a memory even when its definition says nothing. `false`: its
+ * answers are never kept, in memory or in the store; reads on their way are still shared.
  *
  * ```ts
  * Call.caching({ functions: [Call.rule(Erc20.symbol, { timeToLive: "1 day" })] })
+ * ```
+ *
+ * ```text
+ * service   none: what Call.caching is given
+ * RPC       none
  * ```
  */
 export const rule = <A, E, F>(
   fn: Fn.Fn<string, any, A, E, "view" | "pure", F>,
   caching: FunctionCaching<A, Fn.Failure<E, F>> | false,
-): Rule => ({ fn, caching });
+): Rule => ({ fn, caching: caching as FunctionCaching<never, never> | false });
 
 const made = (said: Omit<Configuration, "registry" | "keep">) =>
   Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined });
 
+/** What a store's step gives when it failed or died: `orElse`, unless it was interrupted. */
+const survived = <A>(step: Effect.Effect<A, unknown>, orElse: A) =>
+  Effect.catchCause(step, (cause) =>
+    Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.succeed(orElse),
+  );
+
 /**
- * The store in the lookup of a shared memory: asked first unless the read is fresh, and what the
- * node answers written to it for the rule's time, when it is above 0. A store that fails is a
- * miss, and a write that fails is ignored. Bytes that do not decode are a miss.
+ * The store in a lookup: asked first unless the read is fresh, and what the node answers
+ * written to it for the rule's time, when it is above 0. A store that fails or dies is a miss,
+ * and a write that fails or dies is ignored. Bytes that do not decode are a miss.
  */
 const keeping =
   (store: Store): Keep =>
-  (where, { stored, node, decode, timeToLive }) => {
+  (where, stored, node, decode, timeToLive) => {
     const asked = Effect.flatMap(node, (bytes) =>
       Effect.flatMap(Effect.fromResult(decode(bytes)), (value) => {
         const time = timeToLive(value);
         return Duration.isZero(time)
           ? Effect.succeed(value)
-          : Effect.as(Effect.ignore(store.set(where, bytes, time)), value);
+          : Effect.as(survived(store.set(where, bytes, time), undefined), value);
       }),
     );
     if (!stored) return asked;
-    return Effect.flatMap(
-      Effect.orElseSucceed(store.get(where), () => undefined),
-      (bytes) => {
-        if (bytes === undefined) return asked;
-        const found = decode(bytes as Hex.Hex);
-        return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
-      },
-    );
+    return Effect.flatMap(survived(store.get(where), undefined), (bytes) => {
+      if (bytes === undefined) return asked;
+      const found = decode(bytes as Hex.Hex);
+      return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
+    });
   };
 
 /**
@@ -143,8 +156,11 @@ export const caching: {
  * The memory of a function on the chain of the transport, as Effect's `Cache`: `Cache.set`,
  * `invalidate`, `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys
  * `Call.keyOf` gives. Made if it is not yet. `Cache.get` on it reads what is not kept, at the
- * latest block for a key without one: it needs the transport and the reader. Under a rule that
- * keeps nothing, `Cache.set` keeps nothing either.
+ * latest block for a key without one: it needs the transport and the reader. A revert is kept
+ * as the node gave it, a `Revert.Unknown`: a read of the function decodes it with the errors of
+ * its own contract, `Cache.get` gives it as it is. Under a rule that keeps nothing, `Cache.set`
+ * keeps nothing either. A function with no rule is read past its memory, except at a block
+ * hash: what is set there is not found by its reads at another block.
  *
  * ```text
  * service   Transport
@@ -167,6 +183,8 @@ export const cacheOf = <A, E, F>(
     // a key no read gave is read through the reader of whoever asks
     memory.unasked ??= (key) =>
       Effect.map(Reader, (reader) => ({
+        memory,
+        key,
         fn: memory.fn,
         request: requestOf(memory.blockless, key),
         fresh: false,
@@ -199,7 +217,8 @@ const requestOf = (blockless: boolean, key: string): Request => {
 /**
  * The key of a read in the memory of its function: `<block>:<address>:<calldata>`, and
  * `:<from>` with a sender, in lowercase. A function kept for `"Infinity"` has no block in its
- * key. The block is the one given, else the one piped around, else `"latest"`.
+ * key: the rule is the one of the `Call.caching` in context, so the key is too. The block is
+ * the one given, else the one piped around, else `"latest"`.
  *
  * ```text
  * service   none

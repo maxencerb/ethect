@@ -7,7 +7,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import { collector } from "./batching/collect.ts";
 import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
-import { ofNode, Pending, type Pendings, type Sink } from "./cache/memory.ts";
+import { ofNode, type Sink } from "./cache/memory.ts";
 import { aroundOf, moves, plan, run } from "./read.ts";
 import { Reader } from "./Reader.ts";
 import { merge } from "../internal/merge.ts";
@@ -68,41 +68,29 @@ const outcomesOf = (
       // the state of the chain rides in the call: at a tag that moves, what has a block is asked
       const block = around.options.block ?? "latest";
       const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
-      // the reads a lookup serves, given once around all of them
-      const pendings: Pendings = new Map();
       const reads = calls.map((call) => {
         const planned = plan(around, call, undefined, sink, fresh);
-        if (planned._tag === "Past") return Effect.exit(planned.read);
-        let mine = pendings.get(planned.memory.cache);
-        if (mine === undefined) {
-          mine = new Map();
-          pendings.set(planned.memory.cache, mine);
-        }
-        mine.set(planned.key, planned.pending);
-        return Effect.exit(run(planned));
+        return Effect.exit("memory" in planned ? run(planned) : planned);
       });
       const read = Effect.all(reads, { concurrency: "unbounded" }) as Effect.Effect<
         ReadonlyArray<Exit.Exit<unknown, unknown>>,
         never,
         Transport.Transport
       >;
-      return Effect.flatMap(
-        pendings.size === 0 ? read : Effect.provideService(read, Pending, pendings),
-        (exits) => {
-          const failed = exits.find(ofNode);
-          if (failed !== undefined) return failed as Exit.Exit<never, Transport.Error>;
-          // what is left failed for the call alone: it has an error
-          return Effect.succeed(
-            exits.map((exit) =>
-              Exit.isSuccess(exit)
-                ? Result.succeed(exit.value)
-                : Result.fail(
-                    (exit.cause.reasons.find(Cause.isFailReason) as Cause.Fail<unknown>).error,
-                  ),
-            ),
-          );
-        },
-      );
+      return Effect.flatMap(read, (exits) => {
+        const failed = exits.find(ofNode);
+        if (failed !== undefined) return failed as Exit.Exit<never, Transport.Error>;
+        // what is left failed for the call alone: it has an error
+        return Effect.succeed(
+          exits.map((exit) =>
+            Exit.isSuccess(exit)
+              ? Result.succeed(exit.value)
+              : Result.fail(
+                  (exit.cause.reasons.find(Cause.isFailReason) as Cause.Fail<unknown>).error,
+                ),
+          ),
+        );
+      });
     }),
   );
 
@@ -112,17 +100,27 @@ const outcomesOf = (
  * Its options are those of a read, as a second argument or piped (`Call.block(n)`); its key
  * wins.
  *
- * With the reader that batches, `Transport.layer`'s or `Call.batching`'s, the calls leave at
- * once, in one `eth_call` to Multicall3 `aggregate3` or, past the limits of a multicall, in
- * several pinned to one block: they are read at one block. With `Call.direct`, each is a request of its own, sent concurrently: at a tag that moves, as
- * `"latest"`, two of them can be read at two blocks. With a reader of your own, as its
- * `callMany` makes them, else as its `call` does. A block named, `Call.block(n)`, gives one
- * block with any reader.
+ * What is kept is not asked: an answer from the memory of its function, or from the same read
+ * already on its way, is taken as it is. The rest leaves together. With the reader that
+ * batches, `Transport.layer`'s or `Call.batching`'s, it leaves with the other reads of the
+ * wave, after the `window` when there is one, in one `eth_call` to Multicall3 `aggregate3` or,
+ * past the limits of a multicall, in several pinned to one block: the calls asked are read at
+ * one block. With `Call.direct`, each call asked is a request of its own, sent concurrently: at
+ * a tag that moves, as `"latest"`, two of them can be read at two blocks. With a reader of your
+ * own, as its `callMany` makes them, else as its `call` does. A block named, `Call.block(n)`,
+ * gives one block with any reader.
+ *
+ * At a tag that moves, an answer taken from memory or from a read on its way can be of an
+ * earlier block than the calls asked. A read of the state of the chain among the calls
+ * (`Call.blockNumber` and the others) asks again every other call whose key has a block, so
+ * that what it gives is the block of every answer; a call kept for `"Infinity"` is still taken
+ * from memory. At a number or a hash, every answer is of that block.
  *
  * ```text
  * service   Call.Reader, Transport
- * RPC       with the reader that batches: eth_call to Multicall3 aggregate3. With
- *           Call.direct: an eth_call per call, or the plain method of a state read
+ * RPC       none for the calls kept. With the reader that batches: eth_call to Multicall3
+ *           aggregate3, shared with the wave. With Call.direct: an eth_call per call asked,
+ *           or the plain method of a state read
  * ```
  *
  * Its types are written with public names alone, no helper of `src/internal/`:

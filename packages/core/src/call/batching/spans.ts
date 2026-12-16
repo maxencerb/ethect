@@ -10,6 +10,11 @@
  * a reader asks `"strict"` the answer is every reader's: its hex is checked in full (`Hex.Check`)
  * none does                by shape
  * ```
+ *
+ * A read that joins the same read on its way through the memory of its function, or is
+ * answered from it, is not in the group: it gets the answer as the reader that asked the node
+ * had it checked. A program that reads under `Hex.withCheck("strict")` and shares a function
+ * with reads that do not gets their answers as they were checked.
  */
 import { Context, Effect, Option, Tracer } from "effect";
 import * as Hex from "../../primitives/Hex.ts";

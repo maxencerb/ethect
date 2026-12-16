@@ -187,7 +187,8 @@ export const extend = <const Base extends Any, const More extends Any>(
 
 /**
  * The rules of the functions of a contract, by name: what `Fn.rules` takes for each. A name the
- * contract does not have does not compile.
+ * contract does not have does not compile, nor a function that writes. A name several functions
+ * share is ruled by the signature of each, `"f(uint256)"`: the bare name is refused.
  */
 export type Rules<C> = {
   readonly [K in keyof Functions<C>]?: C[K & keyof C] extends Fn.Any
@@ -197,9 +198,14 @@ export type Rules<C> = {
 
 /**
  * The same contract, the functions named with rules of their own: each keeps its answers apart
- * from those of the function it was, in a memory of its own. What it gives is a contract, put at
- * an address like any other. A new memory at each call: call it once, where the contract is
- * defined.
+ * from those of the function it was, in a memory of its own. What a rule says takes the place
+ * of what the definition said, and inside `cache` field by field: a `capacity` alone keeps the
+ * definition's `timeToLive`; `cache: { timeToLive: 0 }` keeps nothing. What it gives is a
+ * contract, put at an address like any other. A new memory at each call: call it once, where
+ * the contract is defined.
+ *
+ * In a function generic over the contract, `C` is not known, so neither are its names: only
+ * `{}` is taken there. Rule the functions where the contract is known.
  *
  * ```ts
  * const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } })

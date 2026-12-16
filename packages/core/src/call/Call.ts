@@ -172,8 +172,9 @@ export interface ReadOptions {
    */
   readonly fresh?: boolean;
   /**
-   * `false`: ask the node and keep nothing, past the memory of the function: not even shared
-   * with the same read on its way. Default `true`. Piped: `Call.uncached`.
+   * `false`: ask the node and keep nothing, past the memory of the function: the read joins no
+   * read on its way, and none joins it. The reader that batches still sends the same call of
+   * one wave once, whoever asks it. Default `true`. Piped: `Call.uncached`.
    */
   readonly cache?: boolean;
 }
@@ -333,7 +334,15 @@ export const unbatched: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effe
 /**
  * Every read inside asks the node even when an answer is kept, and keeps the new one in its
  * place for every reader (`Cache.refresh`): the key `fresh: true`. A read on its way is not
- * joined. A fresh read that fails drops the kept answer: the next read asks the node.
+ * joined. A fresh read that fails drops the kept answer: the next read asks the node. Two fresh
+ * reads at once ask twice: on `Call.direct`, two requests; the reader that batches sends the
+ * same call of one wave once. A function with no rule keeps nothing to refresh: it is asked,
+ * as always.
+ *
+ * ```text
+ * service   none: it sets what the reads inside it are
+ * RPC       none of its own; each read inside asks the node
+ * ```
  */
 export const fresh: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
   fresh: true,
@@ -341,7 +350,13 @@ export const fresh: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A
 
 /**
  * Every read inside asks the node and keeps nothing, past the memory of its function: the key
- * `cache: false`. It does not wait for the same read on its way, and no read waits for it.
+ * `cache: false`. It does not wait for the same read on its way, and no read waits for it. The
+ * reader that batches still sends the same call of one wave once, whoever asks it.
+ *
+ * ```text
+ * service   none: it sets what the reads inside it are
+ * RPC       none of its own; each read inside asks the node
+ * ```
  */
 export const uncached: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
   cache: false,

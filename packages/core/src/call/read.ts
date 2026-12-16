@@ -8,12 +8,12 @@ import * as Internal from "../contract/internal/call.ts";
 import { decode as revertOf } from "../contract/internal/error.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { encodeInput } from "../contract/internal/function.ts";
+import { TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
-import { Caching, type Configuration, type Memory } from "./cache/configuration.ts";
-import { keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
+import { Caching, type Configuration } from "./cache/configuration.ts";
+import { hasRule, keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -46,14 +46,6 @@ export interface OfState {
 
 const isOfState = (call: object): call is OfState => "state" in call;
 
-/** What a read sets of the options that make it a call of its own. An option left `undefined` is not set. */
-const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
-  Object.fromEntries(
-    Object.entries({ from, gas, stateOverride, blockOverride }).filter(
-      ([, option]) => option !== undefined,
-    ),
-  ) as Pick<Request, "from" | "gas" | "stateOverride" | "blockOverride">;
-
 /**
  * The request of a read: the call encoded, at the block the options say, else the latest.
  * What was piped around the read is merged with what its verb was given, which wins; a key
@@ -72,15 +64,29 @@ export const requestOf: (
   });
 
 /** The request of a call, under options already merged. */
+/** Whether `gas` or an override changes a read: it is sent alone, and past the cache. */
+const changed = (options: ReadOptions) =>
+  options.gas !== undefined ||
+  options.stateOverride !== undefined ||
+  options.blockOverride !== undefined;
+
 const requestFrom = (call: Internal.Any, options: ReadOptions) =>
   Result.map(Internal.encode(call), ({ to, data }): Request => {
-    const set = alone(options);
+    const { from, gas, stateOverride, blockOverride } = options;
+    const alone = changed(options);
     return {
       to,
       data,
       block: options.block ?? "latest",
-      ...set,
-      batch: (options.batch ?? true) && Object.keys(set).length === 0,
+      ...(from !== undefined && { from }),
+      ...(alone &&
+        (Object.fromEntries(
+          Object.entries({ gas, stateOverride, blockOverride }).filter(
+            ([, option]) => option !== undefined,
+          ),
+        ) as Pick<Request, "gas" | "stateOverride" | "blockOverride">)),
+      // a batch is one call from one sender
+      batch: (options.batch ?? true) && from === undefined && !alone,
       ...(isOfState(call) ? { state: call.state } : {}),
     };
   });
@@ -117,16 +123,6 @@ const past = (call: Internal.Any, request: Request, sink: Sink) =>
 export const moves = (block: ReadOptions["block"]): boolean =>
   typeof block === "string" && block !== "earliest";
 
-/** A read, planned: past the cache, or a key in the memory of its function. */
-export type Planned =
-  | { readonly _tag: "Past"; readonly read: Effect.Effect<any, any, Transport.Transport> }
-  | {
-      readonly _tag: "Kept";
-      readonly memory: Memory;
-      readonly key: string;
-      readonly pending: Pending;
-    };
-
 /** What every read of one fiber shares: the options piped, how answers are kept, the transport. */
 export interface Around {
   readonly options: ReadOptions;
@@ -145,12 +141,13 @@ export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
 });
 
 /**
- * How a read is made: past the cache, or through the memory of its function, its request
- * leaving by `sink`. `fresh` asks the node in any case, as `Call.fresh`; `"atBlock"` does for
- * a key that has a block.
+ * How a read is made: past the cache, as an effect, or as the read of a key in the memory of
+ * its function, its request leaving by `sink`. `fresh` asks the node in any case, as
+ * `Call.fresh`; `"atBlock"` does for a key that has a block.
  *
  * ```text
- * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override
+ * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, and a
+ *                  function with no rule, unless at a block hash (decision 24)
  * the memory       Cache.get, or Cache.refresh when fresh, on the memory of the function
  * ```
  */
@@ -160,53 +157,50 @@ export const plan = (
   given: ReadOptions | undefined,
   sink: Sink,
   fresh?: "atBlock",
-): Planned => {
+): Effect.Effect<any, any, Transport.Transport> | Pending => {
   const options = given === undefined ? around.options : merge(around.options, given);
+  const request = requestFrom(call, options);
+  if (Result.isFailure(request)) return Effect.fail(unwrap(request.failure));
   const data = call.data;
+  const { block } = options;
   if (
     typeof data !== "object" ||
     isOfState(call) ||
     options.cache === false ||
-    options.gas !== undefined ||
-    options.stateOverride !== undefined ||
-    options.blockOverride !== undefined
-  ) {
-    const request = requestFrom(call, options);
-    return {
-      _tag: "Past",
-      read: Result.isSuccess(request)
-        ? past(call, request.success, sink)
-        : Effect.fail(unwrap(request.failure)),
-    };
-  }
-  const encoded = encodeInput(data.fn, data.args);
-  if (Result.isFailure(encoded))
-    return { _tag: "Past", read: Effect.fail(unwrap(encoded.failure)) };
-  const { from } = options;
-  const request: Request = {
-    to: call.to,
-    data: encoded.success,
-    block: options.block ?? "latest",
-    ...(from !== undefined && { from }),
-    batch: (options.batch ?? true) && from === undefined,
-  };
+    changed(options) ||
+    // the one condition of decision 24: no rule, and not at a block hash
+    !(hasRule(around.caching, data.fn) || (typeof block === "object" && "blockHash" in block))
+  )
+    return past(call, request.success, sink);
   const memory = memoryOf(around.caching, around.transport, data.fn);
   return {
-    _tag: "Kept",
     memory,
-    key: keyOf(memory.blockless, request),
-    pending: {
-      fn: data.fn,
-      request,
-      fresh: options.fresh === true || (fresh === "atBlock" && !memory.blockless),
-      sink,
-    },
+    key: keyOf(memory.blockless, request.success),
+    fn: data.fn,
+    request: request.success,
+    fresh: options.fresh === true || (fresh === "atBlock" && !memory.blockless),
+    sink,
   };
 };
 
-/** The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. */
-export const run = ({ memory, key, pending }: Extract<Planned, { _tag: "Kept" }>) =>
-  pending.fresh ? Cache.refresh(memory.cache, key) : Cache.get(memory.cache, key);
+/**
+ * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
+ * revert is kept as the node gave it, and decoded here with the reader's own function.
+ */
+export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> =>
+  Effect.provideService(
+    Effect.mapError(
+      pending.fresh
+        ? Cache.refresh(pending.memory.cache, pending.key)
+        : Cache.get(pending.memory.cache, pending.key),
+      (error) =>
+        (error as Revert.Unknown)?._tag === "RevertUnknown"
+          ? revertOf(pending.fn[TypeId].errors, (error as Revert.Unknown).data)
+          : error,
+    ),
+    Pending,
+    pending,
+  ) as Effect.Effect<any, any, Transport.Transport>;
 
 /**
  * The read of a call by a reader, through the memory of its function: what every reader is
@@ -222,11 +216,5 @@ export const readOf =
   (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
     Effect.withFiber((fiber) => {
       const planned = plan(aroundOf(fiber), call, options, reader.call);
-      return planned._tag === "Past"
-        ? planned.read
-        : (Effect.provideService(run(planned), Pending, planned.pending) as Effect.Effect<
-            any,
-            any,
-            Transport.Transport
-          >);
+      return "memory" in planned ? run(planned) : planned;
     });
