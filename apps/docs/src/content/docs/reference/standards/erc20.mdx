@@ -131,8 +131,10 @@ bytes, read strictly as text:
 | --- | --- |
 | UTF-8, then only zero bytes: `0x4d4b5200…00` | the text before the first zero: `"MKR"` |
 | 32 zero bytes | `""` |
-| a byte other than zero after the first zero: an integer, an address, the start of a string cut short | an `AbiError`: "a byte other than zero follows its end" |
-| bytes that are no UTF-8 | an `AbiError`: "they are not UTF-8" |
+| a byte other than zero after the first zero: an integer, an address, the start of a string cut short | an `AbiError`: "No text in 32 bytes", and the word |
+| bytes that are no UTF-8 | an `AbiError`: "No text in 32 bytes", and the word |
+
+A byte order mark at the start is kept, as the decoder of a `string` keeps it.
 
 Their signatures are the EIP's, `symbol() returns (string)`, and their selectors too. The type
 that reads text in 32 bytes is not exported: it decodes only. A function of your own reads the
@@ -160,7 +162,7 @@ export const label = (token: Address.Address) =>
 | A program reads | Before | Now |
 | --- | --- | --- |
 | `Erc20(MKR).symbol()`, `name()` | an `AbiError`: 32 bytes are no string | `"MKR"`, `"Maker"` |
-| `symbol()` or `name()` of a token that answers neither a string nor text in 32 bytes | an `AbiError` of a string | an `AbiError` that says why the 32 bytes are no text either |
+| `symbol()` or `name()` of a token that answers neither a string nor text in 32 bytes | an `AbiError` of a string | an `AbiError` that says the 32 bytes are no text either: "No text in 32 bytes", and the word |
 
 ## At an address
 
