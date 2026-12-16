@@ -5,8 +5,10 @@
  * page's case of 20 holders, each row a `Call.all`, first run and later run. Then what a
  * definition can say: `symbol` decoded through `Abi.oneOf` against a string alone, and 100
  * quotes of a function said to have no side effects, at 500,000 gas each, counted in requests.
- * Over the in-memory node of `rpc/node.ts`, which answers `decimals` and `symbol` as a token
- * does.
+ * Then what travels: the first read of a hydrated key beside a read of a kept answer, and
+ * `Call.dehydrate` and `Call.hydrate` of 60 entries, the symbol, name and decimals of 20 tokens.
+ * Over the in-memory node of `rpc/node.ts`, which answers `decimals`, `symbol` and `name` as a
+ * token does.
  *
  *   cd packages/bench && vpx src/speed/rules.bench.ts [group…]
  */
@@ -32,14 +34,17 @@ const run = async (group: string, contenders: () => Contenders, options: Compare
 
 const DECIMALS = encodeAbiParameters([{ type: "uint8" }], [6]);
 const SYMBOL = encodeAbiParameters([{ type: "string" }], ["USDC"]);
+const NAME = encodeAbiParameters([{ type: "string" }], ["USD Coin"]);
 
-/** What one call is answered with: a token's `decimals` and `symbol`, and one word for the rest. */
+/** What one call is answered with: a token's `decimals`, `symbol` and `name`, and one word for the rest. */
 const one = (data: string): Hex =>
   data.startsWith("0x313ce567")
     ? DECIMALS
     : data.startsWith("0x95d89b41")
       ? SYMBOL
-      : (Node.WORD as Hex);
+      : data.startsWith("0x06fdde03")
+        ? NAME
+        : (Node.WORD as Hex);
 
 const aggregates = new Map<string, string>();
 const aggregate = (data: string): string => {
@@ -230,5 +235,61 @@ if (oneOf !== undefined) {
   take();
   await runtime.runPromise(quotes);
   console.log(`100 quotes at 500,000 gas: ${take()} eth_call`);
+}
+// What travels from a server to a browser, where a version has it.
+const travel = Call as unknown as {
+  readonly hydrate?: (dehydrated: object) => Effect.Effect<void>;
+  readonly dehydrate?: Effect.Effect<Readonly<Record<string, unknown>>>;
+};
+const { hydrate, dehydrate } = travel;
+if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
+  // a kept answer; and a memory of its own for what is hydrated, whose 1,000 answers at most
+  // push nothing out of `kept`'s: its key for any owner, made from the key of `OWNER`'s
+  await runtime.runPromise(kept(OWNER).at(USDC));
+  const taken = rules!(Erc20.balanceOf, {
+    cache: { timeToLive: "1 minute" },
+  }) as typeof Erc20.balanceOf;
+  const template = `${mainnet.id}:${await runtime.runPromise(Call.keyOf(taken(OWNER).at(USDC)))}`;
+  const word = OWNER.slice(2).toLowerCase();
+  const entryOf = (owner: Address.Address) => ({
+    [template.replace(word, owner.slice(2).toLowerCase())]: { answer: Node.WORD },
+  });
+  const OTHER = OWNERS[1]!;
+  take();
+  await run(
+    "hydrated: a first read of a hydrated key, beside a read of a kept answer",
+    () => ({
+      "kept(owner), kept": () => runtime.runPromise(kept(OWNER).at(USDC)),
+      "Call.hydrate of 1, then its first read": () => {
+        const owner = unread();
+        return runtime.runPromise(Effect.andThen(hydrate(entryOf(owner)), taken(owner).at(USDC)));
+      },
+      "Call.hydrate of 1, alone": () => runtime.runPromise(hydrate(entryOf(OTHER))),
+    }),
+    { time: 1500 },
+  );
+  if (take() !== 0) throw new Error("a hydrated read, or a kept one, was asked");
+
+  // 60 entries: symbol, name and decimals of 20 tokens, on a server with a memory of its own
+  const server = ManagedRuntime.make(Layer.merge(node, caching({})));
+  const browser = ManagedRuntime.make(Layer.merge(node, caching({})));
+  const tokens = OWNERS.slice(0, 20).map((address) => Erc20(address));
+  await server.runPromise(
+    Effect.forEach(tokens, (token) => Call.all([token.symbol(), token.name(), token.decimals()]), {
+      concurrency: "unbounded",
+    }),
+  );
+  const sent = await server.runPromise(dehydrate);
+  if (Object.keys(sent).length !== 60) throw new Error(`${Object.keys(sent).length} entries`);
+  await run(
+    "hydrated: Call.dehydrate and Call.hydrate of 60 entries",
+    () => ({
+      "Call.dehydrate, 60": () => server.runPromise(dehydrate),
+      "Call.hydrate, 60": () => browser.runPromise(hydrate(sent)),
+    }),
+    { time: 1500 },
+  );
+  await server.dispose();
+  await browser.dispose();
 }
 await runtime.dispose();
