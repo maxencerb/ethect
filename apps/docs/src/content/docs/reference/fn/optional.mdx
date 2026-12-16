@@ -1,0 +1,143 @@
+---
+title: Fn.optional
+description: Gives the same function, its answer an Option. None when the contract reverts with no data or answers no bytes, as a contract without the function does. Some of the answer otherwise.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Gives the same function, its answer an `Option`: `None` when the contract reverts with no data
+or answers no bytes, as a contract without the function does, and `Some` of the answer
+otherwise. A revert with data and a failure of the node are still failures.
+
+## Usage
+
+```ts {5,9}
+import { Effect, Option } from "effect";
+import { Erc20, Fn, type Address } from "@ethect/core";
+
+// EIP-20 says `name`, `symbol` and `decimals` may be missing
+const symbolOf = Fn.optional(Erc20.symbol);
+
+// the symbol, or the address when the token has none
+const label = (token: Address.Address) =>
+  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+```
+
+`Erc20(token).symbol()` fails on a token without `symbol()`, with a `Revert.Unknown` whose data
+is `0x`. `symbolOf().at(token)` gives `None` there, and is read as any function: alone, in a
+[`Call.all`](/reference/call/all/), merged with the reads of its wave.
+
+### Keep the answer, and not the absence
+
+A duration keeps a `Some` and never a `None`: an address with no code yet answers nothing too,
+and is asked again at its next read. A rule `(exit) => …` is given the `Option` and decides for
+both.
+
+```ts {6-11}
+import { Effect, Exit, Option } from "effect";
+import { Erc20, Fn, type Address } from "@ethect/core";
+
+// The symbol for good, its absence for an hour: a token deployed later is
+// read again within the hour.
+const symbolOf = Fn.rules(Fn.optional(Erc20.symbol), {
+  cache: {
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && Option.isSome(exit.value) ? "Infinity" : "1 hour",
+  },
+});
+
+export const label = (token: Address.Address) =>
+  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+```
+
+`Fn.optional(Erc20.symbol)` alone keeps the rule of `symbol`, `"Infinity"`: a `Some` for good,
+and a `None` asked at each read.
+
+## Returns
+
+`Fn.Fn<Name, Args, Option<A>, E, M, T>`
+
+A function of its own, with the name, signature, selector, arguments and errors of `fn`. Its
+answer is an `Option` of what `fn` answers. Called with its arguments, it gives its data, which
+[`at`](/reference/fn/at/) puts at an address: a read.
+
+## Parameters
+
+### fn
+
+- **Type:** `Fn.Fn<Name, Args, A, E, M, T>`, with `M` a [`Fn.Reading`](/reference/fn/rules/#types)
+
+A function that reads: one a [definer](/reference/fn/view/) made, one of a contract, one of
+[`Fn.rules`](/reference/fn/rules/), a nonpayable function said to have
+[no side effects](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind), or a
+[`Fn.firstOf`](/reference/fn/first-of/). A function that writes does not compile:
+`Fn.optional(Erc20.transfer)`.
+
+## What it gives
+
+| The node answers | A read of `fn` | A read of `Fn.optional(fn)` |
+| --- | --- | --- |
+| bytes that decode | the answer | `Some` of the answer |
+| a revert with no data: no such function, or a contract that reverts with nothing | fails with a `Revert.Unknown` of data `0x` | `None` |
+| no bytes, `0x`: no code at the address | fails with an `AbiError` | `None` |
+| a revert with data | fails with the error it decodes to | fails the same way |
+| bytes that do not decode | fails with an `AbiError` | fails the same way |
+| nothing: the node cannot be reached, or refuses | fails with that failure | fails the same way: never a `None` |
+
+A call that runs out of gas also reverts with no data: on a function that can run out of gas,
+`None` does not tell it from a missing function.
+
+## What is kept
+
+It keeps the rules of `fn`, in a memory of its own: its answers are kept apart from those of
+`fn`, and [`Call.rule`](/reference/call/caching/#rule) names it, not `fn`.
+
+| The rule of `fn` | `Some` | `None` |
+| --- | --- | --- |
+| none | not kept | not kept |
+| `0` | not kept: a read on its way is shared | not kept: a read on its way is shared |
+| a duration, `"Infinity"` included | kept for that long | not kept: asked at the next read |
+| `(exit) => …` | what it says for the `Some` | what it says for the `None` |
+| any, at a block hash | kept for good, in memory, as any answer the contract gave there | as the rule says at a block number: only a function rule keeps it |
+
+At a block hash, a [contract's answer is kept for good](/reference/call/caching/#at-a-block-hash).
+A `None` there is no answer the contract gave: a revert with no data is also what a call out of
+gas gives. So it follows the rule, as at a block number.
+
+In a [store](/reference/call/caching/#the-store), a `None` is kept as `0x`, and read back as a
+`None`. A duration writes none there, as it keeps none in memory.
+
+## Behavior
+
+- **Nothing is sent.** It needs no service and defines a function. A read of its call sends what
+  a read of `fn` sends.
+- **A new memory at each call.** Call it once, where the function is defined: two calls give two
+  functions, each with its own memory.
+- **`fn` is not changed.** It keeps its rules and its memory.
+- **Past the cache as through it.** Under `Call.caching(false)` or
+  [`Call.uncached`](/reference/call/options/#uncached), a revert with no data is a `None` too.
+- **[`Fn.decode`](/reference/fn/decode/)** of it reads `0x` as a `None`.
+- **Around a `Fn.firstOf`, "the first that answers, else `None`".**
+  `Fn.optional(Fn.firstOf([…]))` gives `None` where none of the functions answers bytes. A
+  `Fn.optional` among the functions of a `Fn.firstOf` always answers, its `None` too: see
+  [`Fn.firstOf`](/reference/fn/first-of/#its-functions).
+- **A program that does not name it ships none of it.**
+- **It never throws.** A function that writes, or a value that is not a function, does not
+  compile.
+
+## Under the hood
+
+<Trace />
+
+The read is the read of `fn`, to the same address with the same calldata. What comes back is
+read in two places: where the request ends, a revert with no data becomes an answer of no bytes,
+which the memory is given; where it is decoded, no bytes are a `None`.
+
+<Requests>
+  <Phase when="`yield* symbolOf().at(token)`">
+    <Request to="node" label="Call.Reader" method='eth_call({ to: token, data: 0x95d89b41 }, "latest")'>the read of `symbol()`, merged with its wave as any read</Request>
+    <Request to="program">a revert with no data: the answer `0x`. A revert with data, a failure of the node: the read fails</Request>
+    <Request to="program" label="memory">with a rule, the `Option` is given to it: a duration keeps a `Some` only</Request>
+    <Request to="program">`0x`: `None`. Other bytes: decoded as `symbol` decodes them, then `Some`</Request>
+  </Phase>
+</Requests>

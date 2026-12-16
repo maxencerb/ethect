@@ -38,6 +38,8 @@ const program = Effect.gen(function* () {
 | [`Fn.payable<Names>()(name, definition)`](/reference/fn/view/#payable) | function | Defines a function that writes and takes ether: a call of it carries `value`. |
 | [`Fn.parse(signature)`](/reference/fn/parse/) | function | A function from its human-readable signature. |
 | [`Fn.rules(fn, rules)`](/reference/fn/rules/) | function | The same function with other rules: its answers kept as they say, in a memory of its own. |
+| [`Fn.optional(fn)`](/reference/fn/optional/) | function | The same function, its answer an `Option`: `None` when the contract reverts with no data or answers no bytes. |
+| [`Fn.firstOf(functions, options?)`](/reference/fn/first-of/) | function | Several functions that give the same information, read as one: the answer of the first that answers. |
 | [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
 | [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
 | [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
@@ -45,11 +47,16 @@ const program = Effect.gen(function* () {
 | [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`, and [`at`](/reference/fn/at/), which puts them at an address. |
 | `Fn.Any` | type | Any function, whatever it takes and returns. |
 | [`Fn.Mutability`](#mutability) | type | `"pure" \| "view" \| "nonpayable" \| "payable"`. |
-| [`Fn.Rules<A, E>`](/reference/fn/rules/#types) | type | What a definition says of its reads: `cache`. |
-| [`Fn.RulesOf<F>`](/reference/fn/rules/#types) | type | The rules a function takes, typed by what it returns and fails with. `never` for a function that writes. |
+| [`Fn.Rules<A, E>`](/reference/fn/rules/#types) | type | What a definition says of its reads: `cache` and `gas`. |
+| [`Fn.NoSideEffects<A, E>`](/reference/fn/rules/#types) | type | What a nonpayable function that leaves nothing behind says: `sideEffects: false`, then `cache` and `gas`. |
+| [`Fn.RulesOf<F>`](/reference/fn/rules/#types) | type | The rules a function takes, typed by what it returns and fails with: `Fn.NoSideEffects` for a nonpayable one, `never` for a payable one. |
+| [`Fn.RulesBy<A, E>`](/reference/fn/rules/#types) | type | The rules `Fn.rules` takes, by mutability. |
+| [`Fn.ReadAs<M>`](/reference/fn/rules/#types) | type | The mutability of a function with rules, by its own: a nonpayable one reads as `"view"`. |
 | [`Fn.Reading`](/reference/fn/rules/#types) | type | The mutabilities of a function that reads, `"view" \| "pure"`: the ones a read rule goes on. |
 | [`Fn.Cache<A, E>`](/reference/fn/rules/#cache) | type | How its answers are kept: `timeToLive` and `capacity`. |
 | [`Fn.Failure<E, F>`](/reference/fn/rules/#types) | type | What a read of it can fail with, a failure of the node aside: what a rule is given, and may keep. |
+| [`Fn.FirstOf<F>`](/reference/fn/first-of/#types) | type | The function `Fn.firstOf` makes of the functions `F`. |
+| [`Fn.FirstOfOptions<A, E>`](/reference/fn/first-of/#types) | type | How `Fn.firstOf` asks its functions, `ask`, and keeps its answers, `cache`. |
 | [`_`](#names) | type | Stands for the type of an input whose name alone is said, as in `Fn.view<[owner: _]>()`. Exported by `@ethect/core` itself. |
 
 ## What a function holds
@@ -156,7 +163,7 @@ The definer says what the data of the function is for.
 | --- | --- | --- | --- |
 | `Fn.view` | `view` | at an address, a [read](/reference/call/read/): an effect | no |
 | `Fn.pure` | `pure` | read, as a view's | no |
-| `Fn.nonpayable` | neither | at an address, a write: sent with [`Tx.send`](/reference/tx/send/). It is no effect | no |
+| `Fn.nonpayable` | neither | at an address, a write: sent with [`Tx.send`](/reference/tx/send/). It is no effect, unless [`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) says it has no side effects: then a read | no |
 | `Fn.payable` | `payable` | a write that takes ether: [`Tx.value`](/reference/tx/options/#value) | yes |
 
 ## Names
@@ -194,6 +201,11 @@ be one for each input: any other number does not compile.
   [`cache`](/reference/fn/view/#definitioncache-optional) in its definition, its answers are kept,
   per chain, as long as it says. Without, it is read past the cache, as if there were none. Only a
   function that reads takes one. See [Keep answers](/guides/caching/).
+- **A function says more of its reads.** The most gas one call takes,
+  [`gas`](/reference/fn/view/#definitiongas-optional). That its answer may be missing:
+  [`Fn.optional`](/reference/fn/optional/). That several functions give it:
+  [`Fn.firstOf`](/reference/fn/first-of/). That it comes in several shapes: a type made with
+  [`Abi.oneOf`](/reference/abi/one-of/).
 
 ## Under the hood
 

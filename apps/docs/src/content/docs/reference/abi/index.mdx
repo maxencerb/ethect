@@ -42,6 +42,7 @@ const program = Effect.gen(function* () {
 | [`Abi.tuple(items)`](/reference/abi/tuple/) | function | Unnamed components, as a readonly tuple. |
 | [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
 | [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
+| [`Abi.oneOf(first, ...more)`](/reference/abi/one-of/) | function | One value, several encodings: decodes with the first of its types the bytes fit, encodes with the first. |
 | [`Abi.indexed(type, stored?)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. A reference type is stored as its hash. |
 | [`Abi.map({ decode, encode })`](#abimap) | function | A type of your own, stored as another type is, by two plain functions. |
 | [`Abi.mapOrFail({ decode, encode })`](#abimaporfail) | function | The same, for a conversion that can refuse a value: each function gives a `Result`, and the type fails with its error. |

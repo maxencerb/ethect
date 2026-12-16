@@ -667,6 +667,117 @@ export const operations = {
       },
     ],
   },
+  "reference/fn/optional": {
+    question: "What does `Fn.optional(Erc20.symbol)` give a token without `symbol`?",
+    paths: [
+      {
+        label: "No symbol",
+        summary: "Read the symbol of a token that has none: the contract reverts with no data.",
+        demo: {
+          api: "yield* symbolOf().at(token)",
+          moves: [
+            ["Node", "0x95d89b41", "Reply", "revert 0x"],
+            ["test", ["revert", "no data"], "Answer", "0x"],
+            ["decode", "0x", "Symbol", "None"],
+          ],
+        },
+        names: ["Ask", "Absent", "Decode"],
+        steps: [
+          [
+            "Node",
+            "Run `symbol()` in the `eth_call` of its wave: it reverts with no data.",
+            "eth_call",
+          ],
+          [
+            "Program",
+            "A revert with no data is an answer of no bytes. With data, it would fail.",
+            "Revert 0x: answer 0x",
+          ],
+          ["Program", "No bytes decode as `None`. A duration does not keep it.", "None"],
+        ],
+      },
+      {
+        label: "A symbol",
+        summary:
+          "Read the symbol of USDC: the answer is decoded, and kept by the rule of `symbol`.",
+        demo: {
+          api: "yield* symbolOf().at(USDC)",
+          moves: [
+            ["Node", "0x95d89b41", "Reply", "0x00…20…USDC"],
+            ["decode", "0x00…20…USDC", "Symbol", "Some(USDC)"],
+            ["store", "Some(USDC)", "Memory", "for good"],
+          ],
+        },
+        names: ["Ask", "Decode", "Keep"],
+        steps: [
+          ["Node", "Run `symbol()`: it answers a string.", "eth_call"],
+          ["Program", "Decode it as `symbol` does, then wrap it: `Some`.", "Some(USDC)"],
+          [
+            "Program",
+            'The rule of `symbol`, `"Infinity"`, keeps a `Some`: the next read asks nothing.',
+            "Kept for good",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/fn/first-of": {
+    question: "What does `underlyingOf().at(cUSDC)` ask, and what does it remember?",
+    paths: [
+      {
+        label: "First read",
+        summary:
+          "Read the asset under cUSDC: the four functions together, the first that answers wins.",
+        demo: {
+          api: "yield* underlyingOf().at(cUSDC)",
+          moves: [
+            ["Node", "4 calls", "Replies", "3 reverts · USDC"],
+            ["select", ["asset", "underlying", "token"], "Answered", "underlying"],
+            ["store", "underlying", "Remember", "cUSDC → underlying"],
+          ],
+        },
+        names: ["Ask", "Pick", "Remember"],
+        steps: [
+          [
+            "Node",
+            "`asset()`, `underlying()`, `UNDERLYING_ASSET_ADDRESS()` and `token()` in one `aggregate3`.",
+            "4 calls, 1 request",
+          ],
+          [
+            "Program",
+            "Three revert with no data: they move on. `underlying()` answers an address.",
+            "underlying() answers",
+          ],
+          [
+            "Program",
+            "Remember `underlying()` for cUSDC, on this chain. Its answer is kept by the rule.",
+            "Remembered",
+          ],
+        ],
+      },
+      {
+        label: "Next read",
+        summary:
+          "Read it again with no `cache`: nothing is kept, the one that answered is asked alone.",
+        demo: {
+          api: "yield* underlyingOf().at(cUSDC)",
+          moves: [
+            ["store", "cUSDC", "Remember", "underlying"],
+            ["Node", "underlying()", "Replies", "USDC"],
+          ],
+        },
+        names: ["Recall", "Ask"],
+        steps: [
+          ["Program", "cUSDC answered `underlying()` before.", "Remembered"],
+          [
+            "Node",
+            "`underlying()` alone. Had it given no answer, the four would be asked again.",
+            "1 call, 1 request",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/tx/options": {
     question: "Which confirmations does a send wait for?",
     paths: [

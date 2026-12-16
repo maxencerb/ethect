@@ -1,0 +1,243 @@
+---
+title: Fn.firstOf
+description: Several functions that give the same information, read as one function. The answer of the first that answers, and the one that answered at an address remembered and asked alone next time. Fn.FirstOf and Fn.FirstOfOptions are its types.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Several functions that give the same information, read as one function: the answer of the first
+that answers. Called with the arguments they all take, and put at an address like one function.
+The one that answered at an address is remembered, and asked alone at the next read there.
+
+## Usage
+
+The asset under a wrapper has four names: `asset()` under an ERC-4626 vault, `underlying()`
+under a Compound market, `UNDERLYING_ASSET_ADDRESS()` under an Aave token, `token()` under a
+Yearn v2 vault. Each wrapper reverts with no data on the other three.
+
+```ts {11-13,16}
+import { Abi, Fn, type Address } from "@ethect/core";
+
+const asset = Fn.view()("asset", { inputs: [], output: Abi.address }); // ERC-4626
+const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address }); // Compound
+const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
+  inputs: [],
+  output: Abi.address,
+}); // Aave
+const token = Fn.view()("token", { inputs: [], output: Abi.address }); // Yearn v2
+
+export const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
+  cache: { timeToLive: "Infinity" },
+});
+
+// called like one function, and put at an address like one
+export const unwrap = (wrapper: Address.Address) => underlyingOf().at(wrapper);
+```
+
+Read three times at cUSDC, where `underlying()` answers, on the reader that batches:
+
+| Read | First | Second | Third | In all |
+| --- | --- | --- | --- | --- |
+| the four in a `Call.all`, in the open | 4 calls | 4 calls | 4 calls | 12 calls in 3 requests |
+| `Fn.firstOf`, no `cache` | 4 calls | `underlying()` alone | `underlying()` alone | 6 calls in 3 requests |
+| `Fn.firstOf`, `cache: { timeToLive: "Infinity" }` | 4 calls | nothing asked | nothing asked | 4 calls in 1 request |
+
+Counted by the tests of the library on its fake node. A rule cannot help the reads in the open:
+a duration never keeps a revert, so the three that revert are asked each time.
+[Keep answers](/guides/caching/#one-information-from-several-functions) has the three programs
+side by side.
+
+### In turn
+
+`ask: "inTurn"` asks the next function only after the one before gave no answer: fewer calls
+when the first ones usually answer, one request for each function tried.
+
+```ts {6}
+import { Abi, Fn } from "@ethect/core";
+
+const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+
+export const underlyingOf = Fn.firstOf([asset, underlying], { ask: "inTurn" });
+```
+
+At cUSDC: `asset()`, then `underlying()`, two requests of one call. The next read there asks
+`underlying()` alone.
+
+### The first that answers, else `None`
+
+When none answers, the read fails with the failure of the last function. To read "no answer" as
+a value, wrap it in [`Fn.optional`](/reference/fn/optional/): `None` where every function
+reverted with no data or answered no bytes, as at an address with no code.
+
+```ts {6}
+import { Abi, Fn } from "@ethect/core";
+
+const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+
+export const underlyingOrNone = Fn.optional(Fn.firstOf([asset, underlying]));
+```
+
+### Different contracts
+
+`Fn.firstOf` reads one address. A price from a Chainlink feed, else from a Uniswap pool, is two
+contracts and two reads: a read is an effect, and Effect's own `Effect.firstSuccessOf` takes
+them as they are. Nothing is remembered, and a failure of the node moves on too.
+
+```ts {13}
+import { BigDecimal, Effect } from "effect";
+import { Abi, Contract, Fn, type Address, type Transport } from "@ethect/core";
+
+const Feed = Contract.make({
+  latestAnswer: Fn.view()("latestAnswer", { inputs: [], output: Abi.int256 }),
+});
+
+declare const FEED: Address.Address;
+declare const fromPool: Effect.Effect<BigDecimal.BigDecimal, Error, Transport.Transport>;
+
+const fromFeed = Feed(FEED).latestAnswer().pipe(Effect.map((answer) => BigDecimal.make(answer, 8)));
+
+export const ethUsd = Effect.firstSuccessOf([fromFeed, fromPool]);
+```
+
+## Returns
+
+[`Fn.FirstOf<F>`](#types), a `Fn.Fn` of mutability `"view"`
+
+A function with the name, selector, signature and arguments of the first. Its answer is the
+union of the answers of its functions, and so are its errors. Called with its arguments, it gives
+its data, which [`at`](/reference/fn/at/) puts at an address: a read.
+
+## Parameters
+
+### functions
+
+- **Type:** a tuple of one [`Fn.Fn`](/reference/fn/#what-a-function-holds) or more, each a
+  function that reads
+
+The functions, in the order they win. They take the same arguments, which the types check both
+ways: each takes the arguments of the first, and no other.
+
+```ts {6,8}
+import { Abi, Erc20, Fn } from "@ethect/core";
+
+const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+
+// @ts-expect-error the functions take the same arguments
+Fn.firstOf([asset, Erc20.balanceOf]);
+// @ts-expect-error a function that writes is sent: nothing is read of it
+Fn.firstOf([asset, Erc20.transfer]);
+```
+
+### options.ask (optional)
+
+- **Type:** `"together" | "inTurn"`
+- **Default:** `"together"`
+
+| `ask` | Asks | The first in order that answers |
+| --- | --- | --- |
+| `"together"` | every function at once: on the reader that batches, one request. In a [`Call.all`](/reference/call/all/), they join its calls | wins, though a later one answered too |
+| `"inTurn"` | the first, then the next only after one gave no answer: a request for each | ends the search |
+
+### options.cache (optional)
+
+- **Type:** [`Fn.Cache<A, Fn.Failure<E, T>>`](/reference/fn/rules/#cache), of the union of the
+  answers
+- **Default:** no answer kept
+
+How its answers are kept, as for [one function](/reference/fn/view/#definitioncache-optional).
+Without it, it still has a memory: it keeps no answer, a read that starts while the same one is
+on its way waits for its answer, and the one that answered at an address is remembered.
+
+## How its functions are asked
+
+- **A revert, or an answer that does not decode, moves on** to the next function.
+- **A failure of the node fails the read.** It is no answer: the node cannot be reached, or
+  refuses. Under `"together"`, a failure on any function fails the read, though a later one
+  answered.
+- **When none answers, the read fails with the failure of the last**, as
+  `Effect.firstSuccessOf` does: a `Revert.Unknown` when it reverted, an `AbiError` when its
+  answer did not decode.
+- **An argument a function cannot encode fails the read** with its `AbiError`.
+
+### Its functions
+
+Each function is asked as itself, past its own cache: its own calldata, its own way of asking,
+its own [`gas`](/reference/fn/view/#definitiongas-optional), which the reader that batches counts
+against [`maxGas`](/reference/call/batching/#optionsmaxgas-optional). So:
+
+- **A `Fn.firstOf` among them** asks its own functions, and answers where they do.
+- **A [`Fn.optional`](/reference/fn/optional/) among them always answers**: its `None` is an
+  answer, and wins over the functions after it. "The first that answers, else `None`" is
+  `Fn.optional(Fn.firstOf([…]))`, around it.
+- **A `gas` given to the `Fn.firstOf` itself**, with `Fn.rules`, counts for nothing: each
+  function says its own.
+
+## What it remembers
+
+The function that answered at an address is remembered beside its memory: per chain, for every
+transport given with that chain, or per transport, as [the memory](/reference/call/caching/#where-a-memory-lives)
+is. Later reads there ask it alone. When it gives no answer, all of them are asked again, and the
+one that answers is remembered in its place.
+
+| Where | Remembers |
+| --- | --- |
+| by default | as many addresses as its memory keeps answers, `capacity`, 1,000 by default. Past it, the address used the longest ago is forgotten first |
+| `capacity: 0` | nothing: every function is asked at each read |
+| through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) | nothing: its user can change chain under the program, and an address can be another contract there |
+| past the cache: under `Call.caching(false)`, [`Call.rule(fn, false)`](/reference/call/caching/#rule), [`Call.uncached`](/reference/call/options/#uncached), a read with `gas`, `stateOverride` or `blockOverride` | nothing, and it has no memory: every function is asked at each read, and a read on its way is not shared |
+
+## What it keeps
+
+It takes a cache rule like one function, and [`Call.rule`](/reference/call/caching/#rule) names it
+like one. Its memory stands alone:
+
+- **Its answers stay out of the store**, whatever `Call.caching` and `Call.rule` say. Its key is
+  the key of its first function's read, and what it keeps under it can be the answer of another:
+  written to a store, `asset()` read plainly at cUSDC would be given the bytes `underlying()`
+  answered. So no store is asked or written for it.
+- **Its answers are kept apart from its first function's.** The same key, in another memory.
+- **The functions it asks are asked past their caches**: their rules keep nothing of these reads.
+
+## Behavior
+
+- **Nothing is sent.** It needs no service and defines a function. A read of its call sends the
+  calls of its functions.
+- **A new memory at each call.** Call it once, where the function is defined.
+- **Read alone, on the reader that batches**, its functions leave in one request, with the reads
+  of the wave. On [`Call.direct`](/reference/call/reader/#direct), one request each.
+- **Read alone, on a [reader of your own](/reference/call/reader/#reader) that has
+  `callMany`**, each function is asked through `call`. Inside a `Call.all`, they join its
+  `callMany`.
+- **[`Fn.decode`](/reference/fn/decode/)** of it reads bytes a node answered with the first of its
+  functions they fit.
+- **A program that does not name it ships none of it.**
+- **It never throws.** Functions that take other arguments, or a function that writes, do not
+  compile.
+
+## Types
+
+| Type | Is |
+| --- | --- |
+| `Fn.FirstOf<F>` | the function `Fn.firstOf` makes of the tuple `F`: the name and the arguments of `F[0]`, the answers and the errors of all, mutability `"view"` |
+| `Fn.FirstOfOptions<A, E>` | its options: `ask` and `cache`, with `A` the union of the answers and `E` what a read can fail with |
+
+## Under the hood
+
+<Trace />
+
+Its key is the key of a read of its first function. The memory is asked as for one function;
+what it misses is a search of its functions, which leaves through the reader in context.
+
+<Requests>
+  <Phase when="`yield* underlyingOf().at(cUSDC)`, the first time">
+    <Request to="program" label="memory">`Cache.get` on `<block>:<cUSDC>:<asset() calldata>`. A miss. No store is asked</Request>
+    <Request to="node" label="Call.Reader" method="eth_call({ to: Multicall3, data: aggregate3([asset(), underlying(), UNDERLYING_ASSET_ADDRESS(), token()]) })">`"together"`: the four, each as its own call. `"inTurn"`: one `eth_call` each, in order, till one answers</Request>
+    <Request to="program">the first in order whose answer decodes: `underlying()`. Remembered for cUSDC</Request>
+    <Request to="program" label="memory">kept for the rule's time, given the exit</Request>
+  </Phase>
+  <Phase when="the next read at cUSDC that the memory misses">
+    <Request to="node" label="Call.Reader" method="eth_call({ to: cUSDC, data: underlying() })">the one remembered, alone. No answer: the four again</Request>
+  </Phase>
+</Requests>
