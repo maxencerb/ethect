@@ -25,7 +25,8 @@ another library or from a relayer, or the creation code of a contract to run onc
 ### Beside other reads
 
 It is still `{ to, data }`, so [`Call.all`](/reference/call/all/) takes it beside the calls of
-contracts, in one `eth_call`. Options are piped as for any read.
+contracts: in one `eth_call` on the reader that batches. A raw read with no `to` is never put in
+a batch. Options are piped as for any read.
 
 ```ts {6,9}
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
@@ -74,7 +75,8 @@ The bytes that came back. It is also a `Call.Raw`: `to` and `data`, as given.
 
 ## Behavior
 
-- **Nothing is checked.** The bytes are sent as you gave them.
+- **No ABI is checked.** The types take hex, and bytes that are not hex are refused before
+  anything is sent. Nothing else is checked of them.
 - **A raw read gives bytes.** Alone or in `Call.all`, what came back is a `Hex.Hex`.
   [`Tx.simulate`](/reference/tx/simulate/) gives it as the result of that call.
 - **A raw read carries no value.** `Call.Raw` has no `value`. To run bytes with ether, simulate

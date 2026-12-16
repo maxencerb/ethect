@@ -23,9 +23,9 @@ It reads and writes contracts, sends transactions, follows events and connects w
 ## Why
 
 ethect is a TypeScript library for Ethereum built on Effect. A read of a contract is an effect,
-a write is data, and a program is a description. Its type says what it returns, how it can fail, and what it
-needs: a node, and someone who signs. Which node and which signer is decided where the program
-runs.
+a write is data, and a program is a description. Its type says what it returns, how it can
+fail, and what it needs: a node and its reader, and someone who signs. Which node and which
+signer is decided where the program runs.
 
 - **Errors are values.** No effect throws. The custom error of a contract is a typed failure
   caught by its tag, and the compiler knows which failures you have not handled.

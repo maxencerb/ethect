@@ -1,14 +1,14 @@
 ---
 title: Calls and reads (Call)
-description: A contract at an address gives calls. A call that reads is an effect, run with yield*. A call that writes is data, sent with Tx. Call.all reads several in one eth_call.
+description: A contract at an address gives calls. A call that reads is an effect, run with yield*. A call that writes is data, sent with Tx. Call.all reads several together: in one eth_call on the reader that batches.
 ---
 
 import { Phase, ReaderLookup, Request, Requests, Trace } from '~/components/docs';
 
 A contract at an address gives calls: `Erc20(USDC).balanceOf(owner)`. A call of a function that
 only reads is an effect: `yield*` runs it. A call of any other function is data:
-[`Tx.send`](/reference/tx/send/) sends it. [`Call.all`](/reference/call/all/) reads several in
-one `eth_call`, and an option of a read is piped by its word: [`Call.block`](/reference/call/options/).
+[`Tx.send`](/reference/tx/send/) sends it. [`Call.all`](/reference/call/all/) reads several
+together, in one `eth_call` on the reader that batches, and an option of a read is piped by its word: [`Call.block`](/reference/call/options/).
 
 ```ts {8,10,12,14}
 import { Effect } from "effect";
@@ -32,7 +32,7 @@ const program = Effect.gen(function* () {
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Call.Read<A, E>`](/reference/call/read/) | type | A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function returns. |
-| [`Call.all(calls, options?)`](/reference/call/all/) | function | Reads several calls together, at one block, in one `eth_call`: a tuple or a record of them. |
+| [`Call.all(calls, options?)`](/reference/call/all/) | function | Reads several calls together: a tuple or a record of them. On the reader that batches, in one `eth_call`, at one block. |
 | [`Call.raw(call)`](/reference/call/raw/) | function | Raw bytes at an address, as a read: `Call.RawRead`, which gives the bytes returned. |
 | [`Call.block`, `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`, `Call.unbatched`](/reference/call/options/) | function | The options of a read, piped around what they hold for: one read, or a whole program. |
 | [`Call.blockNumber`, `Call.timestamp`, `Call.chainId`, `Call.baseFee`, `Call.gasLimit`](/reference/call/state/) | read | The state of the chain, as reads: run alone, or beside others in their `eth_call`. |

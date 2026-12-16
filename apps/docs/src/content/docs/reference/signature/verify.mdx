@@ -108,7 +108,6 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **A failure is no answer.** A node that cannot be reached, a call it refuses, or one that
   runs out of gas fails with a `Transport.Error`. It is never turned into `false`.
 - **The latest block is asked**, or the one of `Call.block`.
-
 - **64 bytes are `r ‖ s`.** The signature is the account's when either parity recovers it.
   See [64 bytes](/reference/signature/#64-bytes).
 - **One signature has several writings.** `v` as 0 or as 27, `s` in either half of the order:
@@ -143,5 +142,6 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 
 The validator is the reference implementation of
 [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492), from the text of the standard, compiled
-into the library: 3.4 kB that only a program that calls `verify*` ships. The call goes through
-[`Call.Reader`](/reference/call/reader/), alone: it is never put in a multicall.
+into the library: 3.4 kB that only a program that calls `verify*` ships. The call is sent to
+the node by the transport itself, alone, with no reader: a [`Call.Reader`](/reference/call/reader/)
+never sees it.

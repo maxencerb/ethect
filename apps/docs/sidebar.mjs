@@ -206,7 +206,7 @@ export const parts = [
               { label: "all", slug: "reference/call/all" },
               { label: "raw", slug: "reference/call/raw" },
               { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
-              { label: "Reader, direct, reader", slug: "reference/call/reader" },
+              { label: "Reader: direct, your own", slug: "reference/call/reader" },
               { label: "batching", slug: "reference/call/batching" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },

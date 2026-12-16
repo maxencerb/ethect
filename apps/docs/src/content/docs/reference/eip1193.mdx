@@ -99,9 +99,9 @@ import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 declare const provider: Eip1193.Provider;
-const Wallet_ = Eip1193.bare(provider);
+const Injected = Eip1193.bare(provider);
 
-const accounts = Wallet.requestAccounts().pipe(Effect.provide(Wallet_));
+const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
 ```
 
 ## accountsChanged

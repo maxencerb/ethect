@@ -153,8 +153,9 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 - **Nothing is sent when the arguments do not encode.** The read fails with an `AbiError`
   first.
 - **A function that returns nothing reads nothing.** Its result is `void`, whatever came back.
-- **One read alone is one request**, sent a microtask after it is run, once the reads run
-  together are in: those [merge into one](/reference/call/batching/). Two `yield*` in a row
+- **One read alone is one request.** On the reader that batches it leaves a microtask after it
+  is run, once the reads run together are in: those [merge into one](/reference/call/batching/).
+  `Call.direct` sends it at once. Two `yield*` in a row
   are two requests.
 - **Only a `view` or a `pure` function gives a read.** Any other gives a
   [`Call.Write`](/reference/call/#what-a-call-is), which is no effect.

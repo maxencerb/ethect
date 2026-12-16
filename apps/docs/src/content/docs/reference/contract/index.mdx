@@ -109,7 +109,9 @@ const flow = (vault: Address.Address, user: Address.Address) => {
 
 The functions of a contract at an address are read there: take them off it, or hand one over
 as it is. A function keeps the arguments its definition declares, so `Effect.forEach` and
-`map` can be given it: the index and the list they pass are dropped.
+`map` can be given it: the index and the list they pass are dropped. A name that several
+functions share is not trimmed: it picks a function by what it is given, so it gets the index
+too. Hand it over with an arrow.
 
 ```ts {5-6,8}
 import { Effect } from "effect";
@@ -127,7 +129,7 @@ const balances = (token: Address.Address, holders: ReadonlyArray<Address.Address
 | You write | It is |
 | --- | --- |
 | `const { balanceOf } = Erc20(USDC)` | the function, bound to `USDC` |
-| `{ ...Erc20(USDC) }` | an empty object: the functions are not copied |
+| `{ ...Erc20(USDC) }` | none of the functions: they are not copied |
 | `` `${Erc20(USDC)}` `` | `Contract(0xa0b8…eb48)`: the address it is at, in lower case |
 
 ### How a call shows in a log
@@ -168,7 +170,8 @@ Vault.ExceededMaxDeposit; // the error class
 
 ### Returns
 
-The record, under the keys you gave.
+A contract: its definitions under the keys you gave, and a function that takes an address and
+gives them [bound there](#at-an-address).
 
 | You gave | The record holds |
 | --- | --- |

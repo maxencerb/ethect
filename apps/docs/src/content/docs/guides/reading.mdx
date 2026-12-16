@@ -138,7 +138,7 @@ Without `concurrency`, `Effect.forEach` and `Effect.all` run one step after the 
 | in a `Call.all` | with the others of that `Call.all`, at once |
 | issued together with others, on the same node and block | with them, a microtask later |
 | after a `yield*` | in a request of its own: the one before has left |
-| with `Call.from`, `Call.gas` or `Call.stateOverride` | alone |
+| with `Call.from`, `Call.gas`, `Call.stateOverride` or `Call.blockOverride` | alone |
 | piped with `Call.unbatched` | alone |
 | at another block, or on another chain | with the reads of that block and that chain |
 | `Call.blockNumber`, `Call.baseFee` and the other values of the chain | with the others, inside their `eth_call`: they are of its block |
