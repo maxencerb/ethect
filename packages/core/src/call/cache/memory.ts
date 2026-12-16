@@ -158,7 +158,8 @@ const make = (
   const serve = (pending: Pending, keep: Configuration["keep"]) => {
     const { key, fn: read, request, sink } = pending;
     // asked as it is, or as its function says (`Fn.optional`, `Fn.firstOf`), through this memory
-    const node = asked(read, request, sink, memory);
+    // a wallet given for no chain: nothing remembered of what answered on the chain before
+    const node = asked(read, request, sink, wallet ? undefined : memory);
     const decode = (bytes: Hex.Hex) => decodeOutput(read, bytes, request.to);
     // a store for a shared memory, unless the program's rule says none; `keep`
     // asks whether the rule can keep an answer

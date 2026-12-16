@@ -1,17 +1,21 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, Option, Result } from "effect";
+import { Effect, Layer, Option, Result, type Scope } from "effect";
 import { toFunctionSelector } from "viem";
 import {
   Abi,
   type Address,
+  AbiError,
   Call,
+  Eip1193,
   Erc20,
   Fn,
   Revert,
   TransportError,
-  type Transport,
+  Transport,
+  type Hex,
 } from "../../../src/index.ts";
 import { register } from "../../../src/internal/chain.ts";
+import { TestWallet } from "../../../src/testing.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
@@ -376,3 +380,216 @@ describe("Fn.firstOf", () => {
     Fn.firstOf([asset, Erc20.transfer]);
   });
 });
+
+describe("Fn.firstOf asks each function as itself", () => {
+  it.effect("with its own gas: two of 2,000,000 leave apart under a maxGas of 3,000,000", () =>
+    Effect.gen(function* () {
+      const { node } = wrappers();
+      const heavy = (name: string) =>
+        Fn.view()(name, { inputs: [], output: Abi.address, gas: 2_000_000n });
+      const either = Fn.firstOf([heavy("asset"), heavy("underlying")]);
+      const read = either()
+        .at(C_USDC)
+        .pipe(Effect.provide(Call.batching({ maxGas: 3_000_000n })));
+      assert.strictEqual(yield* read.pipe(node.provide), USDC);
+      assert.deepStrictEqual(sent(node), [1, 1]);
+    }),
+  );
+
+  it.effect("so a Fn.firstOf among them answers where its own functions do", () =>
+    Effect.gen(function* () {
+      const { node } = wrappers();
+      const nested = Fn.firstOf([Fn.firstOf([asset, underlying]), token]);
+      assert.strictEqual(yield* nested().at(C_USDC).pipe(node.provide), USDC);
+    }),
+  );
+
+  it.effect("so a Fn.optional among them always answers: its None wins", () =>
+    Effect.gen(function* () {
+      const { node } = wrappers();
+      const first = Fn.firstOf([Fn.optional(asset), underlying]);
+      // asset() reverts with no data at cUSDC: None, though underlying() answers
+      assert.deepStrictEqual(yield* first().at(C_USDC).pipe(node.provide), Option.none());
+    }),
+  );
+
+  it.effect("Fn.optional of it gives None at an address with no code", () =>
+    Effect.gen(function* () {
+      // no code: every call answers no bytes, and reverts nothing
+      const node = FakeNode.make({ contract: () => "0x" });
+      const maybe = Fn.optional(Fn.firstOf(four));
+      assert.deepStrictEqual(yield* maybe().at(C_USDC).pipe(node.provide), Option.none());
+      // and without Fn.optional, the last says why
+      const failed = yield* Effect.flip(Fn.firstOf(four)().at(C_USDC)).pipe(node.provide);
+      assert.instanceOf(failed, AbiError.AbiError);
+      assert.include(failed.message, "token");
+    }),
+  );
+
+  it.effect("Fn.decode reads the bytes a node answered, with the first function they fit", () =>
+    Effect.gen(function* () {
+      const n2 = Fn.view()("pair", { inputs: [], output: Abi.tuple([Abi.uint256, Abi.uint256]) });
+      const n1 = Fn.view()("one", { inputs: [], output: Abi.uint256 });
+      const either = Fn.firstOf([n2, n1]);
+      const pair = `${FakeNode.word(2n ** 248n)}${FakeNode.word(5n).slice(2)}` as Hex.Hex;
+      assert.deepStrictEqual(yield* Fn.decode(either, pair), [2n ** 248n, 5n]);
+      // one word fits only the second
+      assert.strictEqual(yield* Fn.decode(either, FakeNode.word(7n)), 7n);
+      // nothing fits: as the last fails
+      const failed = yield* Effect.flip(Fn.decode(either, "0x01"));
+      assert.include(failed.message, "one");
+      // a read of it gives the answer of the one that answered, though it fits the first
+      const node = FakeNode.make({
+        contract: ({ data }) => (data === toFunctionSelector("one()") ? pair : { revert: "0x" }),
+      });
+      assert.strictEqual(yield* either().at(C_USDC).pipe(node.provide), 2n ** 248n);
+      // inside a Fn.firstOf, it marks its own: both read back
+      const nested = Fn.firstOf([Fn.firstOf([n2, n1]), n1]);
+      assert.strictEqual(yield* nested().at(C_USDC).pipe(node.provide), 2n ** 248n);
+    }),
+  );
+
+  it.effect("a function it cannot encode for fails the read with that failure", () =>
+    Effect.gen(function* () {
+      const { node } = wrappers();
+      // refused by the types; given anyway, the failure to encode is the read's
+      const wrong = Fn.firstOf([Erc20.balanceOf, Erc20.totalSupply] as never) as unknown as (
+        owner: Address.Address,
+      ) => Fn.Data<bigint, never, "view", never>;
+      const failed = yield* Effect.flip(wrong(USDC).at(C_USDC)).pipe(node.provide);
+      assert.instanceOf(failed, AbiError.AbiError);
+      assert.include(failed.message, "takes 0 values, not 1");
+    }),
+  );
+
+  it.effect('under "together", the first in order wins when several answer', () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        contract: ({ data }) =>
+          data === toFunctionSelector("asset()")
+            ? word
+            : data === toFunctionSelector("underlying()")
+              ? `0x${"00".repeat(12)}${"11".repeat(20)}`
+              : { revert: "0x" },
+      });
+      assert.strictEqual(
+        yield* Fn.firstOf([asset, underlying])().at(C_USDC).pipe(node.provide),
+        USDC,
+      );
+      assert.strictEqual(
+        yield* Fn.firstOf([underlying, asset])().at(C_USDC).pipe(node.provide),
+        `0x${"11".repeat(20)}`,
+      );
+    }),
+  );
+
+  it.effect(
+    'under "together", a failure of the node on one call fails the read, though a later one answers',
+    () =>
+      Effect.gen(function* () {
+        const node = FakeNode.make({
+          contract: ({ data }) =>
+            data === toFunctionSelector("underlying()") ? word : { revert: "0x" },
+        });
+        // on Call.direct each function is a request: asset()'s fails as a node fails
+        const failingFirst = Layer.unwrap(
+          Effect.gen(function* () {
+            const inner = yield* Call.Reader;
+            return Call.reader({
+              call: (request) =>
+                request.data === toFunctionSelector("asset()")
+                  ? Effect.fail(
+                      new TransportError.TransportError({
+                        reason: { _tag: "Unreachable" },
+                        message: "The node cannot be reached",
+                      }),
+                    )
+                  : inner.call(request),
+            });
+          }),
+        ).pipe(Layer.provide(Call.direct));
+        const failed = yield* Effect.flip(Fn.firstOf([asset, underlying])().at(C_USDC)).pipe(
+          Effect.provide(failingFirst),
+          node.provide,
+        );
+        assert.instanceOf(failed, TransportError.TransportError);
+      }),
+  );
+
+  it.effect('"inTurn" with none answering fails with the last one\'s failure', () =>
+    Effect.gen(function* () {
+      // each reverts with data of its own
+      const node = FakeNode.make({
+        contract: ({ data }) => ({ revert: `0x${data.slice(2, 10)}` as Hex.Hex }),
+      });
+      const failed = yield* Effect.flip(
+        Fn.firstOf([asset, underlying, token], { ask: "inTurn" })().at(C_USDC),
+      ).pipe(node.provide);
+      assert.instanceOf(failed, Revert.Unknown);
+      assert.strictEqual((failed as Revert.Unknown).data, toFunctionSelector("token()"));
+    }),
+  );
+
+  it.effect("remembers at most as many addresses as its memory keeps", () =>
+    Effect.gen(function* () {
+      const { node, answering } = wrappers();
+      const wrappersAt = [
+        "0x0000000000000000000000000000000000000b01",
+        "0x0000000000000000000000000000000000000b02",
+        "0x0000000000000000000000000000000000000b03",
+      ] as unknown as ReadonlyArray<Address.Address>;
+      for (const at of wrappersAt) answering.set(at, toFunctionSelector("token()"));
+      const underlyingOf = Fn.firstOf(four, { cache: { capacity: 2, timeToLive: 0 } });
+      const read = (at: Address.Address) => underlyingOf().at(at);
+      yield* Effect.gen(function* () {
+        // the first two remembered: each asked alone again
+        yield* read(wrappersAt[0]!);
+        yield* read(wrappersAt[1]!);
+        yield* read(wrappersAt[0]!);
+        assert.deepStrictEqual(sent(node), [4, 4, 1]);
+        // a third: the second, used the longest ago, leaves; the first stays
+        yield* read(wrappersAt[2]!);
+        yield* read(wrappersAt[0]!);
+        yield* read(wrappersAt[1]!);
+        assert.deepStrictEqual(sent(node), [4, 4, 1, 4, 1, 4]);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect(
+    "remembers nothing on a wallet given for no chain: after a silent switch, all asked",
+    () =>
+      Effect.gen(function* () {
+        const one = wrappers();
+        const other = wrappers();
+        // on the other chain, cUSDC answers token() only
+        other.answering.set(C_USDC, toFunctionSelector("token()"));
+        const current = { node: one.node };
+        const wallet = yield* walletOver(current);
+        const underlyingOf = Fn.firstOf(four, { ask: "inTurn" });
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* underlyingOf().at(C_USDC), USDC);
+          assert.deepStrictEqual(sent(one.node), [1, 1]);
+          current.node = other.node;
+          assert.strictEqual(yield* underlyingOf().at(C_USDC), USDC);
+          // asked from the first again, not underlying() alone
+          assert.deepStrictEqual(sent(other.node), [1, 1, 1, 1]);
+        }).pipe(Effect.provide(Eip1193.layer(wallet)));
+      }).pipe(Effect.scoped),
+  );
+});
+
+const account = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed" as Address.Address;
+
+/** The test wallet over the node `current` says, read each time: its user can switch it. */
+const walletOver = (current: { node: Node }): Effect.Effect<Eip1193.Provider, never, Scope.Scope> =>
+  TestWallet.make({ accounts: [account] }).pipe(
+    Effect.map(({ provider }) => provider),
+    Effect.provideService(
+      Transport.Transport,
+      Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => current.node.transport.request(method, params)),
+      }),
+    ),
+  );

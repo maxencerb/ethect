@@ -12,7 +12,14 @@ import type { Sink } from "../../call/cache/configuration.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as Fn from "../Fn.ts";
 import { define } from "./define.ts";
-import { type Ask, decodeOutput, encodeInput, TypeId } from "./function.ts";
+import {
+  type Ask,
+  asked,
+  decodeOutput,
+  encodeInput,
+  type Remembering,
+  TypeId,
+} from "./function.ts";
 
 /** One function asked: the bytes it answered, or why it gave none. */
 type Outcome = Exit.Exit<Hex.Hex, unknown>;
@@ -27,9 +34,10 @@ const ofNode = (outcome: Outcome): boolean =>
     ?._tag !== "RevertUnknown";
 
 /**
- * Makes a function of functions: its name, selector and arguments are the first's, and the
- * bytes a read of it keeps are the place of the function that answered, then its answer, which
- * its outputs decode with that function. See `Fn.firstOf`.
+ * Makes a function of functions: its name, selector and arguments are the first's. Its read
+ * asks each function as itself, and gives its outputs the answer of the one that answered,
+ * marked with its place: `<bytes>:<place>`, a form no node answers. Bytes a node answered, as
+ * `Fn.decode` is given, are decoded with the first of the functions they fit. See `Fn.firstOf`.
  */
 export const firstOf = (
   functions: ReadonlyArray<Fn.Any>,
@@ -42,40 +50,46 @@ export const firstOf = (
   const { inputs } = first[TypeId];
   const errors = [...new Set(functions.flatMap((fn) => fn[TypeId].errors))];
   const every = functions.map((_, index) => index);
-  /** The function that answered at an address, by memory: per chain, or per transport. */
-  const remembered = new WeakMap<object, Map<string, number>>();
-
-  /** The request of each function: the arguments of the first's, encoded for each. */
-  const requestsOf = (request: Request): ReadonlyArray<Result.Result<Request, unknown>> => {
-    const args = Result.flatMap(bytesOf(`0x${request.data.slice(10)}`), (bytes) =>
-      decodeParameters(inputs, bytes),
-    );
-    const { weight: _, ...plain } = request;
-    return functions.map((fn, index) => {
-      if (index === 0) return Result.succeed(request);
-      const gas = fn[TypeId].rules.gas;
-      return Result.map(
-        Result.flatMap(args, (values) => encodeInput(fn, values)),
-        (data): Request => ({ ...plain, data, ...(gas !== undefined && { weight: gas }) }),
-      );
-    });
-  };
+  /**
+   * The place of the function that answered at an address, by memory: per chain, or per
+   * transport. At most as many addresses as the memory keeps answers, the one used the longest
+   * ago leaving first.
+   */
+  const remembered = new WeakMap<Remembering, Map<string, number>>();
 
   /**
-   * The functions at `places`, asked together or in turn: the first in order that answers. A
-   * failure of the node before it fails the search; with no answer, it ends on the last.
+   * The functions at `places`, asked together or in turn, each as itself: its own request, its
+   * own weight, its own way of asking. The first in order that answers wins. A failure of the
+   * node before it fails the search; with no answer, it ends on the last.
    */
   const search = (
     request: Request,
     sink: Sink,
     places: ReadonlyArray<number>,
   ): Effect.Effect<Found, unknown, any> => {
-    const requests = requestsOf(request);
-    const asked = (index: number): Effect.Effect<Outcome, never, any> => {
-      const one = requests[index]!;
-      return Result.isSuccess(one)
-        ? Effect.exit(sink(one.success))
-        : Effect.succeed(Exit.fail(one.failure));
+    // the arguments, read once from the request with the first's inputs
+    const args = Result.flatMap(bytesOf(`0x${request.data.slice(10)}`), (bytes) =>
+      decodeParameters(inputs, bytes),
+    );
+    const { weight: _, ...plain } = request;
+    const ask = (index: number): Effect.Effect<Outcome, never, any> => {
+      const fn = functions[index]!;
+      const gas = fn[TypeId].rules.gas;
+      // a function's calldata, encoded when it is asked; a failure to encode is its own
+      const data =
+        index === 0
+          ? Result.succeed(request.data)
+          : Result.flatMap(args, (values) => encodeInput(fn, values));
+      return Result.isSuccess(data)
+        ? Effect.exit(
+            asked(
+              fn,
+              { ...plain, data: data.success, ...(gas !== undefined && { weight: gas }) },
+              sink,
+              undefined,
+            ),
+          )
+        : Effect.succeed(Exit.fail(data.failure));
     };
     /** What one gave: a failure of the node, an answer, or neither. */
     const judged = (index: number, outcome: Outcome): Exit.Exit<Found, unknown> =>
@@ -89,45 +103,52 @@ export const firstOf = (
           ]);
     if (options.ask === "inTurn") {
       const from = (at: number): Effect.Effect<Found, unknown, any> =>
-        Effect.flatMap(asked(places[at]!), (outcome) =>
+        Effect.flatMap(ask(places[at]!), (outcome) =>
           Effect.flatMap(judged(places[at]!, outcome), (found) =>
             found[2] || at === places.length - 1 ? Effect.succeed(found) : from(at + 1),
           ),
         );
       return from(0);
     }
-    return Effect.flatMap(
-      Effect.forEach(places, asked, { concurrency: "unbounded" }),
-      (outcomes) => {
-        let found: Exit.Exit<Found, unknown> = Exit.succeed([0, Exit.succeed("0x"), false]);
-        for (let at = 0; at < places.length; at++) {
-          found = judged(places[at]!, outcomes[at]!);
-          if (Exit.isFailure(found) || found.value[2]) return found;
-        }
-        return found;
-      },
-    );
+    return Effect.flatMap(Effect.forEach(places, ask, { concurrency: "unbounded" }), (outcomes) => {
+      let found: Exit.Exit<Found, unknown> = Exit.succeed([0, Exit.succeed("0x"), false]);
+      for (let at = 0; at < places.length; at++) {
+        found = judged(places[at]!, outcomes[at]!);
+        if (Exit.isFailure(found) || found.value[2]) return found;
+      }
+      return found;
+    });
   };
 
-  /** What a read keeps of a search: the bytes of the one that answered, or the last's failure. */
-  const settled = ([index, outcome]: Found): Effect.Effect<Hex.Hex, unknown> =>
+  /**
+   * What a read is given of a search: the answer marked with the place of the one that gave it;
+   * with none, the last one's bytes as they are, or its failure.
+   */
+  const settled = ([index, outcome, answered]: Found): Effect.Effect<Hex.Hex, unknown> =>
     Exit.isSuccess(outcome)
-      ? Effect.succeed<Hex.Hex>(`0x${index.toString(16).padStart(2, "0")}${outcome.value.slice(2)}`)
+      ? Effect.succeed<Hex.Hex>(answered ? `${outcome.value}:${index}` : outcome.value)
       : (outcome as Exit.Exit<never, unknown>);
 
   const ask: Ask = (request, sink, memory) => {
     const where = request.to?.toLowerCase() ?? "";
-    const known = memory === undefined ? undefined : remembered.get(memory);
+    const capacity = memory?.cache.capacity ?? 0;
+    let known = memory === undefined ? undefined : remembered.get(memory);
     const one = known?.get(where);
     const everyOne = Effect.flatMap(search(request, sink, every), (found) => {
-      if (found[2] && memory !== undefined) {
-        if (known === undefined) remembered.set(memory, new Map([[where, found[0]]]));
-        else known.set(where, found[0]);
+      if (found[2] && memory !== undefined && capacity > 0) {
+        if (known === undefined) remembered.set(memory, (known = new Map()));
+        known.delete(where);
+        known.set(where, found[0]);
+        // the address used the longest ago leaves first
+        if (known.size > capacity) known.delete(known.keys().next().value!);
       }
       return settled(found);
     });
     if (one === undefined) return everyOne;
-    // the one that answered there, alone: all again when it gives no answer
+    // the one that answered there, alone, and now the address used last: all again when it
+    // gives no answer
+    known!.delete(where);
+    known!.set(where, one);
     return Effect.flatMap(search(request, sink, [one]), (found) => {
       if (found[2]) return settled(found);
       known!.delete(where);
@@ -135,21 +156,35 @@ export const firstOf = (
     });
   };
 
+  /**
+   * The answer of a read, marked with its place, decoded with the function that gave it; bytes a
+   * node answered, with the first function they fit, else as the last fails.
+   */
+  const decode = (data: Hex.Hex, to: Parameters<typeof decodeOutput>[2]) => {
+    // the last mark is this one's: a Fn.firstOf among its functions marks its own before it
+    const mark = data.lastIndexOf(":");
+    if (mark !== -1) {
+      return decodeOutput(
+        functions[Number(data.slice(mark + 1))]!,
+        data.slice(0, mark) as Hex.Hex,
+        to,
+      );
+    }
+    let decoded = decodeOutput(first, data, to);
+    for (let index = 1; index < functions.length && Result.isFailure(decoded); index++) {
+      decoded = decodeOutput(functions[index]!, data, to);
+    }
+    return decoded;
+  };
+
   return define("view", first.name, {
     inputs,
-    outputs: {
-      ...first[TypeId].outputs,
-      decode: (data, to) =>
-        decodeOutput(
-          functions[Number.parseInt(data.slice(2, 4), 16)] ?? first,
-          `0x${data.slice(4)}`,
-          to,
-        ),
-    },
+    outputs: { ...first[TypeId].outputs, decode },
     errors,
     ask,
-    // always a memory of its own (decision 31): with no `cache`, it keeps no answer. It stands
-    // alone: under its first function's key it keeps what another answered (decision 34)
+    // always a memory of its own, which remembers who answered: with no `cache`, it keeps no
+    // answer. It asks no store and writes none: its key is its first function's, and what it
+    // keeps under it can be another's answer
     rules: Object.freeze({ cache: options.cache ?? {}, errors, store: false as const }),
   });
 };

@@ -227,15 +227,15 @@ export const cacheOf = <A, E, F>(
         memory,
         key,
         fn: memory.fn,
-        request: requestOf(memory.blockless, key),
+        request: requestOf(memory.blockless, key, memory.fn[TypeId].rules.gas),
         fresh: false,
         sink: reader.call,
       }));
     return Effect.succeed(memory.cache as never);
   });
 
-/** The request a key stands for: at the latest block for a key without one. */
-const requestOf = (blockless: boolean, key: string): Request => {
+/** The request a key stands for, with its function's weight: at the latest block for a key without one. */
+const requestOf = (blockless: boolean, key: string, weight: bigint | undefined): Request => {
   const parts = key.split(":");
   const block = blockless ? "latest" : parts.shift()!;
   const [to, data, from] = parts as [Address.Address, Hex.Hex, Address.Address?];
@@ -252,6 +252,8 @@ const requestOf = (blockless: boolean, key: string): Request => {
         : (block as BlockId.Tag),
     ...(from !== undefined && { from }),
     batch: from === undefined,
+    // the weight a read of its function gives, so that it is cut as one
+    ...(weight !== undefined && { weight }),
   };
 };
 

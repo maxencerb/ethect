@@ -355,24 +355,36 @@ export type FirstOf<F extends ReadonlyArray<Any>> = Fn<
 /**
  * Functions that give the same information, read as one function: the answer of the first that
  * answers. Called with the arguments they all take, and put at an address like one function:
- * `underlyingOf().at(wrapper)`.
+ * `underlyingOf().at(wrapper)`. Its name, selector and arguments are the first's; its answer is
+ * the union of theirs, and so are its errors. Its functions take the same arguments, which the
+ * types check both ways.
  *
- * - `ask: "together"`, the default: all of them in one request with the batching reader, the
- *   first in order that answers winning. `"inTurn"`: the next only after one gave no answer.
+ * - `ask: "together"`, the default: all of them at once, the first in order that answers
+ *   winning. On the batching reader that is one request, and inside a `Call.all` they join its
+ *   `callMany`; alone, on a reader of the program's own with `callMany`, each is asked through
+ *   `call`. `"inTurn"`: the next only after one gave no answer.
+ * - Each function is asked as itself, past its own cache: its own request, its own `gas`, its
+ *   own way of asking. So a `Fn.firstOf` among them works, and a `Fn.optional` among them always
+ *   answers, its `None` too. "The first that answers, else `None`" is
+ *   `Fn.optional(Fn.firstOf([...]))`, which gives `None` at an address with no code. A `gas` given
+ *   to the `Fn.firstOf` itself counts for nothing: each function says its own.
  * - A revert, or an answer that does not decode, moves on. A failure of the node fails the read:
  *   it is no answer. When none answers, the read fails with the failure of the last, as
  *   `Effect.firstSuccessOf` does.
  * - The one that answered at an address is remembered, per chain (or per transport, as its
  *   memory is): later reads there ask it alone, and all of them again when it gives no answer.
+ *   It remembers at most as many addresses as its memory keeps answers (`capacity`, 1,000 by
+ *   default), the one used the longest ago leaving first. On a wallet given for no chain it
+ *   remembers nothing.
  * - It takes a cache rule like one function, and always has a memory of its own: without
  *   `cache` it keeps no answer, and a read that starts while the same one is on its way waits
  *   for its answer. Its answers stay out of the store, whatever `Call.caching` and `Call.rule`
- *   say: under the key of its first function, it keeps what another answered. A program that keeps nothing for it (`Call.caching(false)`,
- *   `Call.rule(fn, false)`, `Call.uncached`) asks all of them at each read, and remembers none.
- *
- * Its functions take the same arguments: the types check it. Its name, selector and arguments
- * are the first's. A read of it keeps the place of the function that answered beside the bytes
- * it answered, and decodes them with that function: `Fn.decode` of it reads that form.
+ *   say: under the key of its first function, it keeps what another answered.
+ * - Past the cache it has no memory: it remembers nothing and asks every function at each read.
+ *   So under `Call.caching(false)`, `Call.rule(fn, false)` and `Call.uncached`, and for a read
+ *   with `gas`, a `stateOverride` or a `blockOverride`.
+ * - `Fn.decode` of it reads the bytes a node answered, with the first of its functions they
+ *   fit.
  *
  * ```ts
  * const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
@@ -393,7 +405,10 @@ export const firstOf: <
   ],
 >(
   functions: F & {
-    readonly [I in keyof F]: Fn<string, Parameters<F[0]>, any, any, Reading, any>;
+    // the same arguments both ways: each takes the first's, and takes no other
+    readonly [I in keyof F]: [Parameters<F[I]>] extends [Parameters<F[0]>]
+      ? Fn<string, Parameters<F[0]>, any, any, Reading, any>
+      : never;
   },
   options?: FirstOfOptions<
     F[number] extends Fn<string, any, infer A, any, any, any> ? A : never,

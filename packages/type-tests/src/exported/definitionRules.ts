@@ -102,6 +102,8 @@ expectType<Same<Effect.Success<ReturnType<typeof unwrap>>, Address.Address>>();
 
 // @ts-expect-error the functions take the same arguments
 Fn.firstOf([asset, Erc20.balanceOf]);
+// @ts-expect-error both ways: a later function takes no more than the first
+Fn.firstOf([Erc20.balanceOf, Erc20.totalSupply]);
 
 // === shapes: in-the-open.ts ====================================================================
 // Without it, in the open: every read asks the four,

@@ -1,5 +1,5 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Cache, Effect } from "effect";
 import { Abi, Call, Contract, Erc20, Fn } from "../../src/index.ts";
 import { TypeId } from "../../src/contract/internal/function.ts";
 import { callsOf } from "./aggregates.ts";
@@ -121,6 +121,29 @@ describe("gas, and maxGas on the batching reader", () => {
         node.provide,
       );
       assert.deepStrictEqual(sent(node).slice(-3), [1, 1, 2]);
+    }),
+  );
+
+  it.effect("a key no read gave, read through Call.cacheOf, keeps its function's weight", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const keys = yield* Effect.all([
+        Call.keyOf(Quoter(TOKEN).quote(1n)),
+        Call.keyOf(Quoter(TOKEN).quote(2n)),
+      ]);
+      const answers = yield* Effect.gen(function* () {
+        const cache = yield* Call.cacheOf(Quoter.quote);
+        return yield* Effect.forEach(keys, (key) => Cache.get(cache, key), {
+          concurrency: "unbounded",
+        });
+      }).pipe(
+        Effect.provide(Call.caching({})),
+        Effect.provide(Call.batching({ maxGas: 600_000n })),
+        node.provide,
+      );
+      assert.deepStrictEqual(answers, [1n, 2n]);
+      // two of 500,000 do not fit 600,000: one request each
+      assert.deepStrictEqual(sent(node), [1, 1]);
     }),
   );
 

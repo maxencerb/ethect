@@ -48,23 +48,29 @@ export interface Outputs<out F = unknown> {
  * takes a revert with no data for an answer of no bytes, `Fn.firstOf` asks several functions.
  * Given the request of the read, how a request leaves, and the memory the read goes through,
  * none past the cache. It gives the bytes the function's outputs decode, or fails as `sink`
- * does. The read path calls it without knowing what made it (decision 32).
+ * does. The read path calls it without knowing what made it: a program that does not import
+ * `Fn.optional` or `Fn.firstOf` ships neither.
  */
 export type Ask = (
   request: Request,
   sink: Sink,
-  memory: object | undefined,
+  memory: Remembering | undefined,
 ) => Effect.Effect<Hex.Hex, unknown, Transport>;
 
+/** What a definition's `ask` sees of the memory a read goes through: what it may hold. */
+export interface Remembering {
+  readonly cache: { readonly capacity: number };
+}
+
 /**
- * What a read of `fn` asks the node: its request as it is, or as `fn` says, through `memory`
- * (decision 32). No function, as raw bytes have none: the request as it is.
+ * What a read of `fn` asks the node: its request as it is, or as `fn` says, through `memory`.
+ * No function, as raw bytes have none: the request as it is.
  */
 export const asked = (
   fn: Fn.Any | undefined,
   request: Request,
   sink: Sink,
-  memory: object | undefined,
+  memory: Remembering | undefined,
 ): ReturnType<Sink> =>
   (fn?.[TypeId].ask?.(request, sink, memory) ?? sink(request)) as ReturnType<Sink>;
 
