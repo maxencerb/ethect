@@ -119,7 +119,7 @@ const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown))
   return function (this: Placed) {
     const to = this[At];
     return (...args: ReadonlyArray<unknown>) =>
-      new Bound(to, definition(...(args.length > count ? args.slice(0, count) : args)), undefined);
+      new Bound(to, definition(...args.slice(0, count)), undefined);
   };
 };
 
