@@ -120,8 +120,9 @@ const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown))
   const count = definition[FnTypeId].inputs.length;
   return function (this: Placed) {
     const to = this[At];
+    // sliced only when it has more: a copy of every list, or a cut in it, makes each call slower
     return (...args: ReadonlyArray<unknown>) =>
-      new Bound(to, definition(...args.slice(0, count)), undefined);
+      new Bound(to, definition(...(args.length > count ? args.slice(0, count) : args)), undefined);
   };
 };
 
@@ -141,9 +142,8 @@ export const callable = (record: Definitions): Definitions => {
   // No inherited member: a function called `constructor` or `toString` is the contract's. Its
   // only other member is under a symbol, which no name of a function can be: as a string, it
   // is `Contract(0x…)`. Node's console shows the address under the symbol it is kept at.
-  const functions = Object.create(null, {
-    [Symbol.toPrimitive]: { value: shown },
-  }) as Record<string, unknown>;
+  const functions = Object.create(null) as Record<PropertyKey, unknown>;
+  functions[Symbol.toPrimitive] = shown;
   const Placed = function (this: { [At]: Address.Address }, to: Address.Address) {
     this[At] = to;
   } as unknown as new (to: Address.Address) => Placed;
