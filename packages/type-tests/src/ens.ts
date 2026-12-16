@@ -1,5 +1,11 @@
 /** The names, as an application reads them: from the entry point of their own. */
-import { type Address, type RpcError, Transport, type TransportError } from "@ethect/core";
+import {
+  type Address,
+  type Call,
+  type RpcError,
+  Transport,
+  type TransportError,
+} from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Effect, Layer, Option } from "effect";
@@ -11,11 +17,11 @@ declare const user: Address.Address;
 type Failure = Ens.Error | RpcError.RpcError | TransportError.TransportError;
 type Lookup<A> = Effect.Effect<Option.Option<A>, Failure, Ens.Ens>;
 
-// --- the layer: a transport of its own, and a client for gateways and metadata ---
+// --- the layer: a transport and a reader of its own, and a client for gateways and metadata ---
 expectType<
   Same<
     ReturnType<typeof Ens.layer>,
-    Layer.Layer<Ens.Ens, never, Transport.Transport | HttpClient.HttpClient>
+    Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient.HttpClient>
   >
 >();
 

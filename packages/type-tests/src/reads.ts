@@ -49,7 +49,7 @@ const tuple = Call.all([
 expectType<
   Same<
     typeof tuple,
-    Effect.Effect<readonly [string, bigint, bigint], ReadError, Transport.Transport>
+    Effect.Effect<readonly [string, bigint, bigint], ReadError, Transport.Transport | Call.Reader>
   >
 >();
 
@@ -95,7 +95,7 @@ expectType<
         Result.Result<Address.Address, NonexistentToken | Revert.Revert | AbiError.AbiError>,
       ],
       Transport.Error,
-      Transport.Transport
+      Transport.Transport | Call.Reader
     >
   >
 >();
@@ -129,12 +129,11 @@ expectType<Same<typeof Call.gasLimit, Call.Read<bigint>>>();
 expectType<Same<typeof Call.balance, (account: Address.Address) => Call.Read<bigint>>>();
 expectType<Same<typeof Call.blockHash, (block: bigint) => Call.Read<Hash.Hash>>>();
 
-// each is a call: read alone, or beside others in one eth_call
-export const head: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.read(
-  Call.blockNumber,
-);
-// @ts-expect-error a call is data: it is no effect
-export const notAnEffect: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.blockNumber;
+// each is a read: run alone, or beside others in one eth_call
+export const head: Effect.Effect<bigint, ReadError, Transport.Transport | Call.Reader> =
+  Call.blockNumber;
+// @ts-expect-error a read needs the reader: the transport alone does not run it
+export const noReader: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.blockNumber;
 const state = Call.all({ block: Call.blockNumber, chain: Call.chainId, ether: Call.balance(user) });
 expectType<
   Same<
@@ -147,17 +146,27 @@ export const notAnAccount = () => Call.balance("vitalik.eth");
 
 // --- Call.batching --------------------------------------------------------------
 const tuned = Call.batching({ window: "20 millis", maxCalls: 200, maxBytes: 64 * 1024 });
-expectType<Same<typeof tuned, Layer.Layer<never>>>();
-export const off: Layer.Layer<never> = Call.batching(false);
+expectType<Same<typeof tuned, Layer.Layer<Call.Reader>>>();
+// no batching: each read is a request of its own
+expectType<Same<typeof Call.direct, Layer.Layer<Call.Reader>>>();
 export const placed = Call.batching({ multicall: "deployless" });
 export const elsewhere = Call.batching({ multicall: TOKEN });
-// a program reads the same with it: the layer provides no service a read asks for
+// the layer gives the reader: what is left is the transport
 const provided = tuple.pipe(Effect.provide(tuned));
 expectType<Same<Effect.Services<typeof provided>, Transport.Transport>>();
-// @ts-expect-error on is the default: batching is tuned, or turned off
+// @ts-expect-error batching is tuned, or left out with Call.direct
 export const notOn = () => Call.batching(true);
+// @ts-expect-error Call.batching(false) is Call.direct
+export const off = () => Call.batching(false);
 
 // --- a reader of one's own ------------------------------------------------------
+declare const ask: (
+  request: Call.Request,
+) => Effect.Effect<Hex.Hex, Transport.Error, Transport.Transport>;
 // `callMany` is optional: a reader without it is given the calls of `Call.all` one by one
-export const counting: Call.Reader = { call: (request) => Call.direct.call(request) };
-export const unbatched = Effect.provideService(tuple, Call.Reader, Call.direct);
+export const how: Call.How = { call: ask };
+const counting = Call.reader({ call: (request) => ask(request) });
+expectType<Same<typeof counting, Layer.Layer<Call.Reader>>>();
+// what is read on it needs the transport alone
+const unbatched = tuple.pipe(Effect.provide(Call.direct));
+expectType<Same<Effect.Services<typeof unbatched>, Transport.Transport>>();

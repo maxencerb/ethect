@@ -1,12 +1,12 @@
 /**
  * Contracts from signatures and from a JSON ABI, in a program that emits its declarations.
  *
- * It imports `Abi`, `Call` and `Fn`, and no other module of the library. Everything it exports
+ * It imports `Abi`, `Call`, `Fn` and `Tx`, and no other module of the library. Everything it exports
  * is typed by modules it does not import: a function, its data, an address, an event, an error,
- * and the contract itself, a record of its definitions. And no type that computed a contract is
+ * the contract at an address, and the contract itself, a record of its definitions. And no type that computed a contract is
  * left in what it exports: a parsed contract is written as its functions, events and errors.
  */
-import { Abi, Call, Fn } from "@ethect/core";
+import { Abi, Call, Fn, Tx } from "@ethect/core";
 import { Effect } from "effect";
 
 // --- declared ---------------------------------------------------------------------
@@ -132,13 +132,19 @@ export const tooLate = new Exchange.TooLate({ deadline: 1n, arg1: 2 });
 export const Paused = Exchange.Paused;
 
 // a read is an effect: what it fails with and what it needs are named too
-export const caught = Call.read(owner).pipe(
-  Effect.catchTag("ERC721NonexistentToken", (failure) => Effect.succeed(failure.tokenId)),
-);
+export const caught = Erc721(NFT)
+  .ownerOf(1n)
+  .pipe(Effect.catchTag("ERC721NonexistentToken", (failure) => Effect.succeed(failure.tokenId)));
+export const pinned = Erc721(NFT).ownerOf(1n).pipe(Call.block("safe"));
 export const program = Effect.gen(function* () {
-  const { maker } = yield* Call.read({ to: NFT, data: Exchange.orderOf("0x") });
-  return { maker, call: { to: NFT, data: Erc721.safeTransferFrom(maker, user, 1n) } };
+  const { maker } = yield* Exchange(NFT).orderOf("0x");
+  return { maker, call: Erc721(NFT).safeTransferFrom(maker, user, 1n) };
 });
+// a parsed contract at an address, and a call of it there
+export const exchange = Exchange(NFT);
+export const filling = Exchange(NFT)
+  .fill({ maker: user, amounts: [1n, 2n], legs: [] }, [[1n, true]])
+  .pipe(Tx.value(1n));
 
 // what a loose contract gives, and how its definitions are told apart
 export const anything = Loose["anything"];

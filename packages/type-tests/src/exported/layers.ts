@@ -1,0 +1,59 @@
+/**
+ * Who gives the reader: `Transport.layer` and `Transport.chains` give the transport and the
+ * reader that batches, `Transport.bare` and `Transport.bareChains` the transport alone, and
+ * `Call.batching`, `Call.direct` and `Call.reader` a reader to put beside it. The examples of the
+ * design "Calls as effects", in a program that emits its declarations.
+ */
+import { Call, type Hex, Signer, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Effect, Layer, type Redacted } from "effect";
+import type { HttpClient } from "effect/http";
+import { expectType, type Same } from "../assert.js";
+
+declare const url: Redacted.Redacted<string>;
+declare const key: Redacted.Redacted<string>;
+declare const returned: Hex.Hex;
+
+// The transport, and the reader that batches: what most programs want.
+export const App = Transport.layer(mainnet.pipe(Transport.http(url)));
+export const Apps = Transport.chains([mainnet.pipe(Transport.http(url)), base]);
+
+// The transport alone, for a program that reads no contract.
+export const Lean = Transport.bare(mainnet.pipe(Transport.http(url)));
+export const Leans = Transport.bareChains([mainnet.pipe(Transport.http(url)), base]);
+
+// The transport, and the reader you choose.
+export const Tuned = Layer.merge(Lean, Call.batching({ window: "10 millis", maxCalls: 200 }));
+export const Direct = Layer.merge(Lean, Call.direct); // no multicall in the bundle
+
+export const Script = Layer.merge(Signer.privateKey(key), App);
+
+// A reader of one's own: how a request reaches the node.
+export const how: Call.How = { call: () => Effect.succeed(returned) };
+export const Own = Call.reader(how);
+export const Counted = Layer.merge(Lean, Own);
+
+// --- each exported on its own: none of them is `any` -------------------------------
+expectType<
+  Same<
+    typeof App,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
+>();
+expectType<
+  Same<typeof Lean, Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>>
+>();
+expectType<
+  Same<typeof Apps, Layer.Layer<Transport.Chains | Call.Reader, never, HttpClient.HttpClient>>
+>();
+expectType<Same<typeof Leans, Layer.Layer<Transport.Chains, never, HttpClient.HttpClient>>>();
+expectType<Same<typeof Call.reader, (how: Call.How) => Layer.Layer<Call.Reader>>>();
+expectType<Same<typeof Own, Layer.Layer<Call.Reader>>>();
+expectType<Same<typeof Call.direct, Layer.Layer<Call.Reader>>>();
+expectType<Same<ReturnType<typeof Call.batching>, Layer.Layer<Call.Reader>>>();
+expectType<
+  Same<
+    typeof Direct,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
+>();

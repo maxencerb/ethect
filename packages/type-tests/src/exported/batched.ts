@@ -14,7 +14,7 @@ export const outcomes = Call.all([read, owner], { mode: "result" });
 
 // how reads are merged into multicalls
 export const tuned = Call.batching({ window: "10 millis", maxCalls: 500 });
-export const unbatched = Call.batching(false);
+export const direct = Call.direct;
 
 // the state of the chain: a call to read beside the others
 export const height = Call.blockNumber;
@@ -22,14 +22,14 @@ export const chain = Call.chainId;
 export const balance = Call.balance(user);
 export const hash = Call.blockHash(1n);
 export const withState = Call.all({ balance: read, height: Call.blockNumber, at: Call.timestamp });
-export const heightAlone = Call.read(Call.blockNumber);
+export const heightAt = Call.blockNumber.pipe(Call.block("finalized"));
 
 // a function of one's own over any calls: its type is said with the calls it is given
-export const readAll = <const C extends ReadonlyArray<Call.Read<any, any> | Call.Raw>>(calls: C) =>
+export const readAll = <const C extends ReadonlyArray<Call.View<any, any> | Call.Raw>>(calls: C) =>
   Call.all(calls);
-export const readEach = <const C extends ReadonlyArray<Call.Read<any, any> | Call.Raw>>(calls: C) =>
+export const readEach = <const C extends ReadonlyArray<Call.View<any, any> | Call.Raw>>(calls: C) =>
   Call.all(calls, { mode: "result" });
-export const readRecord = <const C extends Readonly<Record<string, Call.Read<any, any>>>>(
+export const readRecord = <const C extends Readonly<Record<string, Call.View<any, any>>>>(
   calls: C,
 ) => Call.all(calls);
-export const readOne = <A, E>(call: Call.Read<A, E>) => Call.read(call);
+export const readOne = <A, E>(read: Call.Read<A, E>) => read.pipe(Call.unbatched);

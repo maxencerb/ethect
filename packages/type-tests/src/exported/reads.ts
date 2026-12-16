@@ -6,6 +6,7 @@ import {
   ExceededMaxDeposit,
   Named,
   NonexistentToken,
+  ownerOf,
   position,
   Transfer,
 } from "./definitions.js";
@@ -27,6 +28,6 @@ export const raw = { to: VAULT, data, value: 1n };
 export const encodedCall = Call.encode(write);
 export const encodedRaw = Call.encode(raw);
 export const callKey = Call.key(read);
-export const past = Call.read(owner, { block: 19_000_000n, from: user });
-export const pinned = Call.read(owner).pipe(Call.withBlock("finalized"));
+export const past = ownerOf(1n).at(VAULT).pipe(Call.block(19_000_000n), Call.from(user));
+export const pinned = ownerOf(1n).at(VAULT).pipe(Call.block("finalized"));
 export const reader = Call.direct;

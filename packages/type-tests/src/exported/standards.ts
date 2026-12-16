@@ -54,7 +54,7 @@ export const withData = Erc721["safeTransferFrom(address,address,uint256,bytes)"
 
 // --- used ---------------------------------------------------------------------------
 // An address is what a call's `to` takes: no module is imported for its type.
-declare const USDC: Call.Read["to"];
+declare const USDC: Call.View["to"];
 declare const me: typeof USDC;
 
 export const balance = { to: USDC, data: Erc20.balanceOf(me) };
@@ -74,16 +74,19 @@ export const insufficient = new Token.ERC20InsufficientBalance({
 });
 
 // a read is an effect: what it fails with and what it needs are named too
-export const caught = Call.read({ to: USDC, data: Token.balanceOf(me) }).pipe(
-  Effect.catchTag("ERC20InsufficientBalance", (failure) => Effect.succeed(failure.needed)),
-);
+export const caught = Token(USDC)
+  .balanceOf(me)
+  .pipe(Effect.catchTag("ERC20InsufficientBalance", (failure) => Effect.succeed(failure.needed)));
 export const program = Effect.gen(function* () {
-  const shares = yield* Call.read({ to: USDC, data: MyVault.balanceOf(me) });
-  return [
-    { to: USDC, data: Erc20.approve(USDC, shares) },
-    { to: USDC, data: MyVault.redeem(shares, me, me) },
-  ] as const;
+  const shares = yield* MyVault(USDC).balanceOf(me);
+  return [Erc20(USDC).approve(USDC, shares), MyVault(USDC).redeem(shares, me, me)] as const;
 });
+// a standard at an address, and an extended one
+export const usdc = Erc20(USDC);
+export const vault = MyVault(USDC);
+export const nft = Erc721(USDC);
+export const settled = Erc4626(USDC).totalAssets().pipe(Call.block("finalized"));
+export const sentBound = MyVault(USDC).harvest().pipe(Tx.send);
 
 // --- functions of one's own over any contract ------------------------------------------
 const Pausable = Abi.parse(["function pause()", "error EnforcedPause()"]);

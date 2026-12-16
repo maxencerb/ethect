@@ -1,5 +1,13 @@
 /** Wallets, the connection and the signer that follows it, as an application puts them together. */
-import { type Address, Connection, type Eip1193, Signer, Transport, Wallets } from "@ethect/core";
+import {
+  type Address,
+  type Call,
+  Connection,
+  type Eip1193,
+  Signer,
+  Transport,
+  Wallets,
+} from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, Stream } from "effect";
 import type { HttpClient } from "effect/http";
@@ -48,7 +56,12 @@ expectType<
   Same<
     ReturnType<typeof App>,
     Layer.Layer<
-      Signer.Signer | Signer.Sender | Connection.Connection | Wallets.Wallets | Transport.Chains,
+      | Signer.Signer
+      | Signer.Sender
+      | Connection.Connection
+      | Wallets.Wallets
+      | Transport.Chains
+      | Call.Reader,
       never,
       HttpClient.HttpClient
     >

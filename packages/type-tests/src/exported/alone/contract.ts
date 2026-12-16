@@ -16,10 +16,11 @@ export const Token = Contract.make({
   transfer: Fn.nonpayable()("transfer", { inputs: [Abi.address, Abi.uint256], output: Abi.bool }),
 });
 
-type Address = Call.Read["to"];
+type Address = Call.View["to"];
 
-export const balanceOf = (token: Address, owner: Address) =>
-  Call.read({ to: token, data: Token.balanceOf(owner) });
+export const balanceOf = (token: Address, owner: Address) => Token(token).balanceOf(owner);
+export const balanceAtBlock = (token: Address, owner: Address, block: bigint) =>
+  Token(token).balanceOf(owner).pipe(Call.block(block));
 export const total = (token: Address, owners: ReadonlyArray<Address>) =>
   Effect.map(
     Call.all(owners.map((owner) => ({ to: token, data: Token.balanceOf(owner) }))),
@@ -27,7 +28,9 @@ export const total = (token: Address, owners: ReadonlyArray<Address>) =>
   );
 // a function of one's own over any function that reads
 export const reading = <A, E>(fn: Fn.Fn<string, [Address], A, E, "view">, to: Address) =>
-  Call.read({ to, data: fn(to) });
+  fn(to).at(to);
+// a contract at an address
+export const token = (to: Address) => Token(to);
 // and one that extends any contract
 const Paused = Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) });
 export const Pausable = Contract.extend(Token, Paused);

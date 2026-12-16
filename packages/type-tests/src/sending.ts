@@ -112,14 +112,25 @@ export const options = Tx.send(calls, {
   from: me,
   confirmations: "finalized",
   capabilities: { paymasterService: { url: "https://paymaster.example", optional: true } },
-  transaction: [{ gas: 60_000n }, { gas: 200_000n, maxFeePerGas: 1n }],
+  fields: [{ gas: 60_000n }, { gas: 200_000n, maxFeePerGas: 1n }],
 });
+// or piped: the same words, and the argument wins
+export const piped = Tx.send(calls, { confirmations: 2 }).pipe(
+  Tx.batch("atomic"),
+  Tx.from(me),
+  Tx.confirmations("finalized"),
+  Tx.capabilities({ paymasterService: { url: "https://paymaster.example", optional: true } }),
+  Tx.fields([{ gas: 60_000n }, { gas: 200_000n, maxFeePerGas: 1n }]),
+);
+expectType<Same<typeof piped, typeof options>>();
 // @ts-expect-error an id names one signature, and a send may take several
 Tx.send(calls, { id: "0x01" });
 // @ts-expect-error calls go together when the signer can, as one, or never
 Tx.send(calls, { batch: "always" });
 // @ts-expect-error a nonce is a number
-Tx.send(deposit, { transaction: { nonce: 1n } });
+Tx.send(deposit, { fields: { nonce: 1n } });
+// @ts-expect-error a nonce is a number, piped too
+Tx.fields({ nonce: 1n });
 
 // --- plan, submit, wait: the same send, with its steps in the open -----------------------------
 export const flow = Effect.gen(function* () {
@@ -204,7 +215,7 @@ expectType<Same<typeof stored, Option.Option<Tx.Pending>>>();
 expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
 // what each transaction went out with is the fields of a submit: given back with no cast
 expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
-export const again = (sent: Tx.Fields) => Tx.submit(deposit, { transaction: sent });
+export const again = (sent: Tx.Fields) => Tx.submit(deposit, { fields: sent });
 
 // --- receipt: where one transaction stands now, and nothing is waited for ----------------------
 export const now = Tx.receipt(hash);
