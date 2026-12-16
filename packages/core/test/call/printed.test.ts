@@ -40,20 +40,19 @@ describe("a call, printed", () => {
     Effect.gen(function* () {
       const read = echo(7n).at(TOKEN);
       assert.deepStrictEqual(json(read), {
-        _id: "Call.Read",
         to: TOKEN,
         function: "echo",
         args: [7n],
         value: undefined,
       });
-      holds(yield* printings(read), "Call.Read", TOKEN, "echo", "7n");
+      holds(yield* printings(read), TOKEN, "echo", "7n");
     }),
   );
 
   it.effect("a read made by a contract, with an address among its arguments", () =>
     Effect.gen(function* () {
       const read = Token(TOKEN).allowance(me, PROBE);
-      holds(yield* printings(read), "Call.Read", TOKEN, "allowance", me, PROBE);
+      holds(yield* printings(read), TOKEN, "allowance", me, PROBE);
     }),
   );
 
@@ -63,11 +62,10 @@ describe("a call, printed", () => {
       const raw = Call.raw({ to: PROBE, data });
       // with no bigint in it, it is JSON too
       assert.deepStrictEqual(JSON.parse(JSON.stringify(raw)), {
-        _id: "Call.Raw",
         to: PROBE,
         data,
       });
-      holds(yield* printings(raw), "Call.Raw", PROBE, data);
+      holds(yield* printings(raw), PROBE, data);
     }),
   );
 
@@ -75,13 +73,12 @@ describe("a call, printed", () => {
     Effect.gen(function* () {
       const write = Token(TOKEN).transfer(me, 1000n);
       assert.deepStrictEqual(json(write), {
-        _id: "Call.Write",
         to: TOKEN,
         function: "transfer",
         args: [me, 1000n],
         value: undefined,
       });
-      holds(yield* printings(write), "Call.Write", TOKEN, "transfer", me, "1000n");
+      holds(yield* printings(write), TOKEN, "transfer", me, "1000n");
     }),
   );
 
@@ -89,13 +86,12 @@ describe("a call, printed", () => {
     Effect.gen(function* () {
       const paid = Probe(PROBE).pay().pipe(Tx.value(5n));
       assert.deepStrictEqual(json(paid), {
-        _id: "Call.Write",
         to: PROBE,
         function: "pay",
         args: [],
         value: 5n,
       });
-      holds(yield* printings(paid), "Call.Write", PROBE, "pay", "5n");
+      holds(yield* printings(paid), PROBE, "pay", "5n");
     }),
   );
 

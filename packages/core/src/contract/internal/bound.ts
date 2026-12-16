@@ -20,20 +20,13 @@ interface Bound {
 
 /**
  * What a call is, printed, as JSON, by `toString`, by node and in a log: where it goes, and the
- * function called with its arguments, or the raw bytes. Only a write has a `value` of its own:
- * the ether it sends.
+ * function called with its arguments, or the raw bytes. A write says the ether it sends.
  */
 function toJSON(this: Bound) {
   const { to, data, value } = this;
   return typeof data === "string"
-    ? { _id: "Call.Raw", to, data }
-    : {
-        _id: "value" in this ? "Call.Write" : "Call.Read",
-        to,
-        function: data.fn.name,
-        args: data.args,
-        value,
-      };
+    ? { to, data }
+    : { to, function: data.fn.name, args: data.args, value };
 }
 
 /** The reader, as `Context.getOrUndefined` looks a service up: by its key alone. */
