@@ -121,7 +121,7 @@ decides how far it is shared.
 | --- | --- |
 | `"latest"`, and the other tags | share the answer while it is on its way, for a function with a rule. A later read follows the rule. With no rule, each read asks |
 | a number | the same, as `"latest"` does |
-| a hash | share the answer for good, for a function with a rule or none, in memory only: the block never changes. A revert there follows the rule. Not under `Call.caching(false)`, `Call.rule(fn, false)` or a capacity of 0 |
+| a hash | share the answer for good, for a function with a rule or none, in memory only: the block never changes. A revert there follows the rule. Not with a capacity of 0. A function that is off, by `Call.caching(false)` or `Call.rule(fn, false)`, is read past the cache there too |
 
 A read joined to another, or answered from memory, decodes a revert with the errors of its own
 contract, and gets the answer as the first read [checked its hex](/reference/primitives/hex/#check).
@@ -393,23 +393,26 @@ import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Feed } from "./contracts";
 
-// For every function and for some: a bigger memory, and the program's own rule for three.
+// For every function and for some: a bigger memory, the program's own rule for two, one off.
 export const App = Layer.mergeAll(
   Transport.layer(mainnet),
   Call.caching({
     capacity: 10_000,
     functions: [
-      Call.rule(Erc20.symbol, { timeToLive: "1 day" }),
+      Call.rule(Erc20.name, { timeToLive: "1 day" }),
       Call.rule(Feed.latestAnswer, { capacity: 50 }), // keeps its minute
-      // never kept, but two reads of one balance at once ask once
-      Call.rule(Erc20.balanceOf, false),
+      // off: a token whose symbol changes, asked at each read
+      Call.rule(Erc20.symbol, false),
     ],
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-- **`Call.rule` gives the function a rule**, even when its definition says nothing: its reads go
-  through the cache. It takes the place of the definition's rule field by field.
+- **`Call.rule(fn, { … })` gives the function a rule**, even when its definition says nothing:
+  its reads go through the cache. It takes the place of the definition's rule field by field.
+  A rule `(exit) => …` in it is given a revert decoded with the errors of the function named.
+- **`Call.rule(fn, false)` turns the function off**: its reads go past the cache, as
+  `Call.uncached` does for one read.
 - **`Call.rule` holds for every copy of the function** a contract makes: `Call.rule(Erc20.symbol, …)`
   is the rule of `Erc20(token).symbol()` and of the same function inside `Contract.extend(Erc20, …)`.
   A function of [`Contract.rules`](/reference/contract/rules/) is another: name it.
@@ -449,8 +452,8 @@ It is asked only for a function whose rule can keep an answer: a duration above 
 the layer uses the store it made, and the builds share the memory.
 
 A store must let a key expire when the `timeToLive` it is given ends. An answer it gives back is
-kept in memory again for the rule's whole time. A `get` that fails or dies is a miss, a `set` is
-awaited and its failure ignored. A store that hangs holds the read and every read that joined
+kept in memory again for the rule's whole time. A `get` that fails, dies or throws when called is a
+miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read that joined
 it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of what a store
 is given: [the store](/reference/call/caching/#the-store).
 
@@ -462,15 +465,16 @@ is given: [the store](/reference/call/caching/#the-store).
 | one function | `Call.rule(fn, false)` in `Call.caching` |
 | one read, or the reads of an effect | `.pipe(Call.uncached)` |
 
-A read of a function with a rule that starts while the same one is on its way still waits for
-its answer under `Call.caching(false)`: nothing is kept, and nothing is asked twice at once. A test that deploys
+Each sends its reads past the cache, as before rules existed: nothing is kept, no read joins the
+same read on its way, and a read at a block hash is asked too. To keep nothing and still ask
+once for two reads of one call at once, give `capacity: 0`. A test that deploys
 again at one address needs a memory of its own: see [Testing](/guides/testing/#what-a-test-keeps).
 
 ## What changes for a program written before
 
 | Before | Now |
 | --- | --- |
-| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, `Call.caching(false)` keeps nothing |
+| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, and so does every read under `Call.caching(false)` |
 | a read of a function with a rule that started while the same read was on its way asked again | it waits for that answer. At `"latest"`, it is the answer of the block the first read saw |
 | a read at a block hash was asked at each read | an answer the contract gave is kept for good, for every function |
 | each read checked the hex of its answer | a read that joins another, or is answered from memory, gets it as the read that asked checked it |

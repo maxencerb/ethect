@@ -64,8 +64,9 @@ const version = Fn.rules(Fn.parse("function version() view returns (string)"), {
 ```
 
 The function is given the exit of the read: `Exit.isSuccess(exit)` and `exit.value` are what
-the function returns, typed. A failure is one of `Fn.Failure<E, F>`, decoded with the errors of
-the read that asked the node.
+the function returns, typed. A failure is one of `Fn.Failure<E, F>`, a revert decoded with the
+errors of the function the rule is written on: here the function given to `Fn.rules`. What it
+sees, and so what is kept, does not depend on which read asked first.
 
 A function with no rule is read past the cache: its reads make no memory, as before rules
 existed. A `balanceOf` costs what it cost. Read at a block hash, it goes through the cache all
@@ -106,7 +107,8 @@ const aMinute = <Name extends string, Args extends ReadonlyArray<unknown>, E, T>
 What the new function says of its reads. Each key takes the place of the definition's, and
 `cache` is merged field by field: `Fn.rules(Erc20.decimals, { cache: { capacity: 10 } })` keeps
 `"Infinity"` from the definition, and holds 10 answers per chain. To keep nothing, say it:
-`{ cache: { timeToLive: 0 } }`.
+`{ cache: { timeToLive: 0 } }`. A field given as `undefined`, and `cache: undefined`, set
+nothing: the definition's rule holds.
 
 ## Types
 
@@ -148,6 +150,10 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
   contract: a contract that declares `Paused` and the bare function share one memory, and the
   first fails with `Paused`, the second with a `Revert.Unknown`. Joined to another read, or
   answered from memory, a read never fails with an error its type does not name.
+- **A rule `(exit) => …` sees the errors of the function it is written on.** A rule in a
+  definition that declares no error is given a `Revert.Unknown`, even when a contract that
+  declares `Paused` read first. Written in `Fn.rules` on that contract's function, it is given
+  `Paused`.
 - **A failure of the node is never kept**, whatever the rule: a `TransportError` or an
   `RpcError` is asked again by the next read.
 - **A function rule keeps the block in its key**, even when it gives `"Infinity"`: an answer

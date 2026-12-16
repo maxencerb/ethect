@@ -278,7 +278,8 @@ nothing: [`Call.uncached`](/reference/call/options/#uncached).
 
 - **What is kept is not asked.** Each call of a function with a rule goes through the memory of
   its function, as a read alone does. A call kept is answered from memory, and a call on its way
-  is waited for. A call of a function with no rule goes past the cache, except at a block hash.
+  is waited for. A call of a function with no rule goes past the cache, except at a block hash,
+  and a call of a function that is off goes past it at every block.
 - **It leaves with the wave.** On the reader that batches, the calls not kept join the reads
   issued with them, in one `eth_call`, and wait for the window `Call.batching` sets, as any
   read does.

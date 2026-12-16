@@ -57,6 +57,9 @@ layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it)
 });
 ```
 
+A test that reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
+address, gives each test a memory of its own: see [What a test keeps](/guides/testing/#what-a-test-keeps).
+
 The examples below leave the node out.
 
 ### What it says it can do

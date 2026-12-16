@@ -200,8 +200,9 @@ const now = (token: Address.Address, user: Address.Address) =>
 On the reader that batches, two reads of one call issued together are still one call of the
 multicall: the reader sends the same call of a group once. `Call.uncached` keeps the answer out
 of the memory, and leaves the merging to the reader. A function with no rule is read this way
-without it. For a whole program,
-[`Call.caching(false)`](/reference/call/caching/#off) keeps nothing.
+without it. For a whole program, [`Call.caching(false)`](/reference/call/caching/#off) reads
+every function this way, and [`Call.rule(fn, false)`](/reference/call/caching/#rule) one
+function.
 
 ## ReadOptions
 

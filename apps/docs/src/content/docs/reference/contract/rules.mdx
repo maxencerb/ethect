@@ -147,7 +147,11 @@ is taken there. Give the rules where the contract is known.
   calls the ruled function for those arguments.
 - **What a rule says takes the place of the definition's, and `cache` is merged field by
   field.** `Contract.rules(Erc20, { decimals: { cache: { capacity: 5 } } })` keeps `"Infinity"`
-  with a capacity of 5. To keep nothing, say `{ cache: { timeToLive: 0 } }`.
+  with a capacity of 5. To keep nothing, say `{ cache: { timeToLive: 0 } }`. A field given as
+  `undefined`, and `cache: undefined`, set nothing: the definition's rule holds.
+- **A rule `(exit) => …` is given a revert decoded with the errors of the contract.** It is
+  written on the contract's copy of the function, so an error the contract declares reaches it,
+  whichever read asked first.
 - **A `cache` with no `timeToLive` is still a rule.** Nothing of it is kept, and a read
   that starts while the same one is on its way waits for its answer. A function with no rule at
   all is read past the cache.

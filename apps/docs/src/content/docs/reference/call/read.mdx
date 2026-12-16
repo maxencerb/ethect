@@ -182,7 +182,9 @@ they are piped on:
 | [`Call.fresh`](/reference/call/options/#fresh) | `fresh: true` | asks the node even when an answer is kept, and keeps the new one in its place |
 | [`Call.uncached`](/reference/call/options/#uncached) | `cache: false` | asks the node, keeps nothing, and shares nothing with a read on its way |
 
-A read with `gas`, `stateOverride` or `blockOverride` is never kept. A failure of the node is
+A function that is off, every function under [`Call.caching(false)`](/reference/call/caching/#off)
+or one under `Call.rule(fn, false)`, is read past the cache at every block. A read with `gas`,
+`stateOverride` or `blockOverride` is never kept. A failure of the node is
 never kept, whatever the rule. See [Keep answers](/guides/caching/).
 
 ## Errors

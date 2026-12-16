@@ -159,14 +159,18 @@ const onDeposit = () => runtime.runPromise(deposit);
 
 ### Test against anvil
 
-A fork of mainnet for the test, and a wallet that says no.
+A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1: it keeps
+its answers apart from those of mainnet.
 
 ```ts
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
 const Fork = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
+    Layer.merge(
+      Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
+      Call.caching({ shared: false }),
+    ),
   ),
 ).pipe(
   Layer.provideMerge(

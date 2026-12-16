@@ -66,9 +66,10 @@ const forget = (token: Address.Address, owner: Address.Address, spender: Address
 
 `Cache.get` of a key that is not kept reads it, as a read of the call would: through the reader
 in context, at the block of the key, `"latest"` for a key without one. Its type says so: it needs
-the transport and the reader, and fails as a read. A revert comes out of it as the node gave it,
-a [`Revert.Unknown`](/reference/revert/#what-is-unknown): a read of the function decodes it with the errors of
-its own contract, `Cache.get` does not.
+the transport and the reader, and fails as what it holds. A revert comes out of it as the node
+gave it, a [`Revert.Unknown`](/reference/revert/#what-is-unknown): a read of the function
+decodes it with the errors of its own contract, `Cache.get` does not. A `catchTag` of an error
+the contract declares does not compile on it.
 
 ```ts {6}
 import { Cache, Effect } from "effect";
@@ -77,17 +78,19 @@ import { Call, Erc20, type Address } from "@ethect/core";
 const units = (token: Address.Address) =>
   Effect.gen(function* () {
     const memory = yield* Call.cacheOf(Erc20.decimals);
-    // Effect<number, Fn.Failure<never> | Transport.Error, Transport | Call.Reader>
+    // Effect<number, Revert.Unknown | AbiError | Transport.Error, Transport | Call.Reader>
     return yield* Cache.get(memory, yield* Call.keyOf(Erc20(token).decimals()));
   });
 ```
 
 ## Returns
 
-`Effect<Cache.Cache<string, A, Fn.Failure<E, F> | Transport.Error, Transport | Call.Reader>, never, Transport>`
+`Effect<Cache.Cache<string, A, Revert.Unknown | AbiError | F | Transport.Error, Transport | Call.Reader>, never, Transport>`
 
-The memory of the function, made if it is not yet. `A` is what the function returns,
-[`Fn.Failure<E, F>`](/reference/fn/rules/#types) what a read of it fails with. The memory is the
+The memory of the function, made if it is not yet. `A` is what the function returns. It fails
+with what it holds: a revert undecoded, `Revert.Unknown`, an `AbiError`, what the function's
+types of your own fail with, `F`, and a failure of the node. The errors the function declares,
+`E`, are not among them: a read decodes them, the cache does not. The memory is the
 one of the chain of the transport in context, or of that transport alone when the program says
 `shared: false` or the transport was given for no chain.
 
@@ -100,18 +103,21 @@ one of the chain of the transport in context, or of that transport alone when th
 A function that reads, with a rule: `Erc20.decimals`, a function of a contract whose definition
 says `cache`, one [`Fn.rules`](/reference/fn/rules/) made, or one a
 [`Call.rule`](/reference/call/caching/#rule) of the program names. A function with no rule is
-read past its memory. A copy a contract makes of a function shares its
+read past its memory, except at a block hash. A copy a contract makes of a function shares its
 memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …)` reads too.
 
 ## Behavior
 
 - **It is the memory the reads use**, under the [`Call.caching`](/reference/call/caching/) in
   context. Run it inside the layers the program reads with.
-- **Under a rule that keeps nothing, `Cache.set` keeps nothing either.** `timeToLive: 0`,
-  `Call.rule(fn, false)`, `capacity: 0` and `Call.caching(false)` keep no value set by hand.
-- **A function with no rule is read past its memory.** `Call.cacheOf` on it is a cache no read
-  fills, and a value set there is not kept, except under a key at a block hash: a read at that
-  hash finds it.
+- **Under a rule that keeps nothing, `Cache.set` keeps nothing either.** `timeToLive: 0` and
+  `capacity: 0` keep no value set by hand.
+- **A function with no rule is read past its memory, except at a block hash.** Only its reads
+  at a hash fill it. A value set there is not kept, except under a key at a block hash: a read
+  at that hash finds it.
+- **A function that is off is read past its memory at every block**: under
+  `Call.caching(false)` or `Call.rule(fn, false)`, no read fills it, and no read finds what is
+  set there.
 - **Under a rule of a duration, a value set holds for that duration.** Under `"Infinity"`, for
   good. Under a function, for what the function gives that value.
 - **A value set is not written to the store.** Only what the node answers is.

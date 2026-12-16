@@ -192,7 +192,8 @@ keeps the first answer it read. To say otherwise:
 | keep it a day, in the whole program | `Call.rule(Erc20.symbol, { timeToLive: "1 day" })` in [`Call.caching`](/reference/call/caching/#rule) |
 | keep it an hour, for a contract of your own | `Contract.rules(Erc20, { symbol: { cache: { timeToLive: "1 hour" } } })` |
 | drop the answer of one token | `Cache.invalidate` on [`Call.cacheOf(Erc20.symbol)`](/reference/call/cache/) |
-| keep nothing at all | `Call.caching(false)` |
+| ask at each read, for this function in the whole program | `Call.rule(Erc20.symbol, false)` in `Call.caching` |
+| ask at each read, for every function | `Call.caching(false)` |
 
 ```ts {6-8}
 import { Layer } from "effect";
