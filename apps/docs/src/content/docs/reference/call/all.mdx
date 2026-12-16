@@ -7,7 +7,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read several calls together and keep the shape of the input: a tuple gives a tuple, a
 record a record, an array an array. What is kept is taken from memory. The other calls leave
-together, with the other reads of the wave: compatible reads that fit in a Multicall3 batch
+together, a call of a function with no rule among them, with the other reads of the wave: compatible reads that fit in a Multicall3 batch
 share one `eth_call` and one block. On [`Call.direct`](/reference/call/reader/#callall-on-it),
 each call is a request of its own.
 
@@ -59,7 +59,7 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 <Requests>
   <Phase when="`Call.all([a, b, c])`">
     <Request to="program" label="encode">each call: selector + arguments. No request</Request>
-    <Request to="program" label="memory">each call in the memory of its function: what is kept is taken, what is on its way is waited for. No request</Request>
+    <Request to="program" label="memory">each call of a function with a rule, or at a block hash, in the memory of its function: what is kept is taken, what is on its way is waited for. Any other call goes past it. No request</Request>
     <Request to="program" label="Call.Reader" method="call(request)">each call left, together: they join the reads of the wave</Request>
     <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)">the calls left, with the other reads of the wave</Request>
     <Request to="program" label="decode">each answer as what its function returns, each revert with the errors of its function. No request</Request>
@@ -69,7 +69,7 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 | Calls | Requests |
 | --- | --- |
 | all kept | none |
-| some kept, or on their way | the others: a call kept is not asked, a call on its way is waited for |
+| some kept, or on their way | the others: a call kept is not asked, a call on its way is waited for. Only a function with a rule, or a read at a block hash, is kept or waited for |
 | two or more, same options | one `eth_call` of `aggregate3`, shared with the reads of the wave |
 | one | the `eth_call` of that call |
 | with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
@@ -78,7 +78,8 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 | with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
 
-On each reader, for a `Call.all` of N calls, k of them kept and m on their way:
+On each reader, for a `Call.all` of N calls, k of them kept and m on their way. Only a call of a
+function with a rule, or at a block hash, is among k and m:
 
 | Reader | Requests | Calls asked |
 | --- | --- | --- |
@@ -261,7 +262,8 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **Type:** `boolean`
 
 `fresh: true` asks the node for every call, kept or not, and keeps the new answers:
-[`Call.fresh`](/reference/call/options/#fresh). `cache: false` asks for every call and keeps
+[`Call.fresh`](/reference/call/options/#fresh). Two fresh reads of one call at once ask twice on
+`Call.direct`, and once in a wave of the reader that batches. `cache: false` asks for every call and keeps
 nothing: [`Call.uncached`](/reference/call/options/#uncached).
 
 ### options.batch (optional)
@@ -274,18 +276,22 @@ nothing: [`Call.uncached`](/reference/call/options/#uncached).
 
 ## Behavior
 
-- **What is kept is not asked.** Each call goes through the memory of its function, as a read
-  alone does. A call kept is answered from memory, and a call on its way is waited for.
+- **What is kept is not asked.** Each call of a function with a rule goes through the memory of
+  its function, as a read alone does. A call kept is answered from memory, and a call on its way
+  is waited for. A call of a function with no rule goes past the cache, except at a block hash.
 - **It leaves with the wave.** On the reader that batches, the calls not kept join the reads
   issued with them, in one `eth_call`, and wait for the window `Call.batching` sets, as any
   read does.
-- **One block for what it asks.** The calls it sends are answered from the same block, also
+- **One block for its misses.** The calls it sends are answered from the same block, also
   when they take several requests: see [the limits](/reference/call/batching/#the-limits). An
   answer taken from memory, or from a read already on its way, can be of an earlier block when
   the block is a tag that moves, as `"latest"`. At a number or a hash everything is exact.
-- **The same call twice is asked once.** Both places get the answer.
+- **The same call twice is asked once** for a function with a rule, and on the reader that
+  batches for any function: both places get the answer. A function with no rule on
+  `Call.direct` is asked twice.
 - **The first failure fails the whole**, in the order of the calls. A revert is decoded with
-  the errors of the call that reverted.
+  the errors of the call that reverted, its own function's even when it shares the answer of
+  another call or of a kept revert.
 - **In `mode: "result"`, a call that cannot be encoded fails alone too**, with an `AbiError`,
   and the others are read.
 - **A failure of the node is not an outcome of a call.** It fails the whole in both modes.

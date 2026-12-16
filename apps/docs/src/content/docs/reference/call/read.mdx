@@ -146,9 +146,10 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
   the transport put it there, or [`Call.direct`](/reference/call/reader/#direct), or a reader
   of your own. The read itself is the same for every reader.
 - **Six steps, and nothing else.** The call is encoded. The request is built with the options
-  around it. Its key is looked up in the memory of its function. On a miss the reader is asked.
-  A revert is decoded with the errors of the function. What came back is decoded as what the
-  function returns, and kept as long as the rule says.
+  around it. For a function with a rule, or at a block hash, its key is looked up in the memory
+  of its function; any other read goes straight on. On a miss the reader is asked. A revert is
+  decoded with the errors of the read's own function, even when the answer was another read's.
+  What came back is decoded as what the function returns, and kept as long as the rule says.
 - **A read with `from`, `gas` or an override is never batched.** A batch is one call from one
   sender, over one state. The request says so, whatever else was said.
 - **Nothing is sent when the arguments do not encode.** The read fails with an `AbiError`
@@ -158,9 +159,11 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
   is run, once the reads run together are in: those [merge into one](/reference/call/batching/).
   `Call.direct` sends it at once. Two `yield*` in a row
   are two requests, unless the answer of the first is kept.
-- **The same read on its way is waited for.** A read that starts while the same call, at the
-  same block, is on its way gets that answer, on any reader. At `"latest"`, it is the answer of
-  the block the first read saw.
+- **The same read on its way is waited for, for a function with a rule or at a block hash.**
+  A read that starts while the same call, at the same block, is on its way gets that answer, on
+  any reader, checked as the first read [checked its hex](/reference/primitives/hex/#check). At
+  `"latest"`, it is the answer of the block the first read saw. A function with no rule is not
+  joined: on the reader that batches, the same call of one wave is still sent once.
 - **Only a `view` or a `pure` function gives a read.** Any other gives a
   [`Call.Write`](/reference/call/#what-a-call-is), which is no effect.
 
@@ -168,7 +171,11 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 
 A read follows the rule of its function: [`cache`](/reference/fn/view/#definitioncache-optional) on its
 definition, or [`Call.rule`](/reference/call/caching/#rule) in the program. A function that says
-nothing keeps nothing. Two words change one read, or every read of a program they are piped on:
+nothing has no rule: it is read past the cache, as before rules existed, and a read of
+`balanceOf` costs what it cost. A rule that keeps nothing, `cache: { timeToLive: 0 }`, is still
+a rule: a read on its way is shared. At a block hash, an answer the contract gave is kept for
+good, in memory, whatever the function. Two words change one read, or every read of a program
+they are piped on:
 
 | Piped | Key | The read |
 | --- | --- | --- |
@@ -209,11 +216,15 @@ ships none of it. A program that silenced the types and provides none dies with 
   <Phase when="`yield* Erc20(USDC).balanceOf(owner)`">
     <Request to="program" label="Call.Reader">looked up in the context of the fiber. No request</Request>
     <Request to="program" label="encode">selector + arguments, with the options around it. No request</Request>
-    <Request to="program" label="memory">the key in the memory of the function. Kept: answered here, and nothing below runs. On its way: waits for it</Request>
+    <Case when="a function with a rule, or a read at a block hash: not `balanceOf`">
+      <Request to="program" label="memory">the key in the memory of the function. Kept: answered here, and nothing below runs. On its way: waits for it</Request>
+    </Case>
     <Request to="node" label="Call.Reader" method="eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)">alone, or in the reader's multicall</Request>
     <Case when="a revert: the node answers an error with the revert data">decoded with the errors of the function. No request</Case>
     <Request to="program" label="decode">what the function returns. No request</Request>
-    <Request to="program" label="memory">kept as long as the rule says, given the answer. A failure of the node: not kept</Request>
+    <Case when="a function with a rule, or a read at a block hash">
+      <Request to="program" label="memory">kept as long as the rule says, given the answer. A failure of the node: not kept</Request>
+    </Case>
   </Phase>
 </Requests>
 

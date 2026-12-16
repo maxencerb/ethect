@@ -55,6 +55,32 @@ export const Pool = Contract.rules(
 Contract.rules(Pool, { decimals: { cache: { timeToLive: "Infinity" } } });
 ```
 
+A function that writes takes no read rule: `Contract.rules(Erc20, { transfer: { cache: … } })`
+does not compile. It is not read, so a rule would do nothing.
+
+### A name several functions share
+
+Each function of an [overloaded name](/reference/abi/from-json/#overloads) is ruled by its
+signature. The bare name does not compile: it would not say which.
+
+```ts {9,13}
+import { Abi, Contract } from "@ethect/core";
+
+const Oracle = Abi.parse([
+  "function price() view returns (uint256)",
+  "function price(address asset) view returns (uint256)",
+]);
+
+export const Prices = Contract.rules(Oracle, {
+  "price()": { cache: { timeToLive: "1 minute" } },
+});
+
+// @ts-expect-error: `price` is two functions
+Contract.rules(Oracle, { price: { cache: { timeToLive: "1 minute" } } });
+```
+
+`Prices(oracle).price()` follows the rule, and `Prices(oracle).price(asset)` is read as before.
+
 ### Another staleness, another contract
 
 A read has no time to live of its own. Two screens that accept two stalenesses read two
@@ -101,23 +127,32 @@ gave, or a standard such as `Erc20`.
 - **Type:** `Contract.Rules<C>`
 
 The rules of some functions, by their key: what [`Fn.rules`](/reference/fn/rules/#rules) takes
-for each. `Contract.Rules<C>` has an optional key per function of `C`, each typed by what that
-function returns.
+for each. `Contract.Rules<C>` has an optional key per function of `C` that reads, each typed by
+what that function returns. A name several functions share is there by signature only.
+
+In a function generic over the contract, `C` is not known, and neither are its names: only `{}`
+is taken there. Give the rules where the contract is known.
 
 ## Behavior
 
 - **Nothing is sent.** It needs no service: it reads definitions, and gives definitions.
 - **It changes nothing of `contract`.** `Erc20.allowance` keeps its rules and its memory.
-- **A new memory for each function named, at each call.** Call it once, where the contract is
-  defined, never in a loop or a render.
+- **A new memory for each function named, at each call.** A memory lives as long as its
+  function: a contract made at run time frees its memories with itself. Call it once, where the
+  contract is defined, never in a loop or a render: each call starts with nothing kept.
 - **The functions not named share their memory** with those of `contract`, and with every copy
   a contract makes of them: a function that gains errors in
   [`Contract.extend`](/reference/contract/extend/) is a new function with the same memory.
-- **A name several functions share** gives its rules to each of them.
-- **What `cache` says takes the place of the definition's, whole.** Say `timeToLive` again to
-  keep it with another `capacity`.
-- **It never throws.** A key the contract does not have, or a rule of the wrong type, does not
-  compile.
+- **A name several functions share** is ruled by signature, `"price()"`. The shared name then
+  calls the ruled function for those arguments.
+- **What a rule says takes the place of the definition's, and `cache` is merged field by
+  field.** `Contract.rules(Erc20, { decimals: { cache: { capacity: 5 } } })` keeps `"Infinity"`
+  with a capacity of 5. To keep nothing, say `{ cache: { timeToLive: 0 } }`.
+- **A `cache` with no `timeToLive` is still a rule.** Nothing of it is kept, and a read
+  that starts while the same one is on its way waits for its answer. A function with no rule at
+  all is read past the cache.
+- **It never throws.** A key the contract does not have, a function that writes, or a rule of
+  the wrong type, does not compile.
 
 See [Keep answers](/guides/caching/) for what a rule keeps, and [`Call.rule`](/reference/call/caching/#rule)
 for a rule the program gives a function wherever it is read.

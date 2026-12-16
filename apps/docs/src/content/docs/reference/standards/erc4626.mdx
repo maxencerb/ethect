@@ -128,7 +128,7 @@ The token a vault holds never changes: `asset` says `cache: { timeToLive: "Infin
 asked once per vault and chain, and kept for good, on any reader. `decimals`, `symbol` and
 `name` are those of [`Erc20`](/reference/standards/erc20/#what-is-kept), and share their memory:
 `Erc4626(VAULT).decimals()` and `Erc20(VAULT).decimals()` are one answer. The other functions
-say nothing, and are asked at each read.
+have no rule: they are read past the cache, at each read.
 
 ```ts {9,10}
 import { Call, Erc20, Erc4626, type Address } from "@ethect/core";

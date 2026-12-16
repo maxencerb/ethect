@@ -171,11 +171,14 @@ const approve = (token: Address.Address, owner: Address.Address, spender: Addres
   });
 ```
 
-- **A read on its way is not joined.** Two fresh reads of one call at once ask twice.
+- **A read on its way is not joined.** Two fresh reads of one call at once ask twice: two
+  requests on [`Call.direct`](/reference/call/reader/#direct). The reader that batches sends the
+  same call of one wave once.
 - **A fresh read that fails drops the kept answer.** The next read asks the node.
 - **A store is not asked**, and is written with what the node answers.
-- **What keeps nothing is read as usual.** A function with no rule, [`Call.raw`](/reference/call/raw/)
-  and the [reads of the state](/reference/call/state/) ask the node in any case.
+- **What keeps nothing is read as usual.** A function with no rule has nothing to refresh: it is
+  asked, as always. So are [`Call.raw`](/reference/call/raw/) and the
+  [reads of the state](/reference/call/state/).
 
 ## uncached
 
@@ -196,7 +199,8 @@ const now = (token: Address.Address, user: Address.Address) =>
 
 On the reader that batches, two reads of one call issued together are still one call of the
 multicall: the reader sends the same call of a group once. `Call.uncached` keeps the answer out
-of the memory, and leaves the merging to the reader. For a whole program,
+of the memory, and leaves the merging to the reader. A function with no rule is read this way
+without it. For a whole program,
 [`Call.caching(false)`](/reference/call/caching/#off) keeps nothing.
 
 ## ReadOptions

@@ -526,6 +526,22 @@ export const operations = {
         ],
       },
       {
+        label: "No rule",
+        summary: "Read `balanceOf`: it has no rule, so the read goes past the cache.",
+        demo: {
+          api: "yield* usdc.balanceOf(me)",
+          moves: [
+            ["Node", "0x70a08231…", "Reply", "0x…"],
+            ["select", ["memory", "node"], "Source", "node"],
+          ],
+        },
+        names: ["Ask", "Answer"],
+        steps: [
+          ["Node", "Answer `balanceOf(me)`. No memory is looked at, and no store.", "eth_call"],
+          ["Program", "Give the balance. Nothing is kept: the next read asks again.", "Not kept"],
+        ],
+      },
+      {
         label: "With a store",
         summary: "After a restart the memory is empty: the store answers before the node.",
         demo: {

@@ -13,7 +13,6 @@ it was.
 import { Effect } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
-
 // an allowance a minute old is fine on this screen
 const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } });
 
@@ -29,7 +28,7 @@ const twice = (token: Address.Address, owner: Address.Address, spender: Address.
 ```
 
 `Erc20(token).allowance(owner, spender)` is still asked at each read: it is another function,
-with its own memory and the rule of its definition. To give a rule to a function inside its
+and its definition gives it no rule. To give a rule to a function inside its
 contract, so that `Token(USDC).allowance(…)` follows it, use
 [`Contract.rules`](/reference/contract/rules/).
 
@@ -40,7 +39,8 @@ Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the lookup i
 
 | `timeToLive` | What it means |
 | --- | --- |
-| `0` | The default. Not kept. A read that starts while the same one is on its way waits for its answer |
+| nothing said | The default. Read past the cache, as if there were none: not kept, and not shared with the same read on its way. At a block hash, see below |
+| `0` | Not kept. A read that starts while the same one is on its way waits for its answer |
 | `"1 minute"` | An answer the contract gave holds a minute, at any block: a staleness the program accepts |
 | `"Infinity"` | The answer holds at every block. The key of such a function has no block |
 | `(exit) => …` | Decided by the answer, a revert included: a pool once made, a market that exists |
@@ -64,11 +64,16 @@ const version = Fn.rules(Fn.parse("function version() view returns (string)"), {
 ```
 
 The function is given the exit of the read: `Exit.isSuccess(exit)` and `exit.value` are what
-the function returns, typed. A failure is one of `Fn.Failure<E, F>`.
+the function returns, typed. A failure is one of `Fn.Failure<E, F>`, decoded with the errors of
+the read that asked the node.
+
+A function with no rule is read past the cache: its reads make no memory, as before rules
+existed. A `balanceOf` costs what it cost. Read at a block hash, it goes through the cache all
+the same: an answer the contract gave there is kept for good, in memory only.
 
 ## Returns
 
-`F`, the type of the function given
+`Fn.Fn<Name, Args, A, E, M, T>`, the type of the function given
 
 The same function: called with its arguments, it gives its data, which
 [`at`](/reference/fn/at/) puts at an address. It takes the place of the one given anywhere.
@@ -77,25 +82,39 @@ The same function: called with its arguments, it gives its data, which
 
 ### fn
 
-- **Type:** `Fn.Any`
+- **Type:** `Fn.Fn<Name, Args, A, E, M, T>`, with `M` a [`Fn.Reading`](#types): `"view"` or `"pure"`
 
-A function: one a [definer](/reference/fn/view/) made, one of a contract (`Erc20.allowance`),
-or one [`Fn.parse`](/reference/fn/parse/) read.
+A function that reads: one a [definer](/reference/fn/view/) made, one of a contract
+(`Erc20.allowance`), or one [`Fn.parse`](/reference/fn/parse/) read. A function that writes,
+`Erc20.transfer`, does not compile: it is not read, so a read rule means nothing for it.
+
+A function generic over the function it takes can call it:
+
+```ts {6}
+import { Fn } from "@ethect/core";
+
+// a minute, for any function that reads and answers a bigint
+const aMinute = <Name extends string, Args extends ReadonlyArray<unknown>, E, T>(
+  fn: Fn.Fn<Name, Args, bigint, E, Fn.Reading, T>,
+) => Fn.rules(fn, { cache: { timeToLive: "1 minute" } });
+```
 
 ### rules
 
-- **Type:** `Fn.RulesOf<F>`
+- **Type:** `Fn.Rules<A, Fn.Failure<E, T>>`
 
-What the new function says of its reads. `cache` takes the place of what the definition said,
-whole: `Fn.rules(Erc20.decimals, { cache: { capacity: 10 } })` keeps nothing, since it says
-no `timeToLive`.
+What the new function says of its reads. Each key takes the place of the definition's, and
+`cache` is merged field by field: `Fn.rules(Erc20.decimals, { cache: { capacity: 10 } })` keeps
+`"Infinity"` from the definition, and holds 10 answers per chain. To keep nothing, say it:
+`{ cache: { timeToLive: 0 } }`.
 
 ## Types
 
 | Type | Is |
 | --- | --- |
 | `Fn.Rules<A, E>` | what a definition says of its reads: `cache?: Fn.Cache<A, E>` |
-| `Fn.RulesOf<F>` | the rules a function `F` takes: `Fn.Rules` of what it returns and fails with |
+| `Fn.RulesOf<F>` | the rules a function `F` takes: `Fn.Rules` of what it returns and fails with. `never` for a function that writes |
+| `Fn.Reading` | the mutabilities of a function that reads, the ones a read rule goes on: `"view" \| "pure"` |
 | `Fn.Cache<A, E>` | how its answers are kept: `timeToLive` and `capacity` |
 | `Fn.Failure<E, F>` | what a read of it can fail with, a failure of the node aside: the errors it declares `E`, what its types of your own fail with `F`, a `Revert.Revert`, an `AbiError` |
 
@@ -103,10 +122,10 @@ no `timeToLive`.
 
 | Field | Type | Is |
 | --- | --- | --- |
-| `timeToLive` | `Duration.Input \| ((exit: Exit<A, E>) => Duration.Input)` | how long an answer holds after it is read. Default `0`: not kept |
-| `capacity` | `number` | answers kept, per chain. Past it, the answer read the longest ago leaves first. Default 1,000 |
+| `timeToLive` | `Duration.Input \| ((exit: Exit<A, E>) => Duration.Input)` | how long an answer holds after it is read. Without one, nothing is kept: a `cache` that says only `capacity` is still a rule, and shares a read on its way |
+| `capacity` | `number` | answers kept, per chain. Past it, the answer read the longest ago leaves first. Default 1,000. `0` keeps none in memory, and reads on their way are still shared |
 
-```ts {5}
+```ts {4}
 import type { Erc20, Fn } from "@ethect/core";
 
 // the rules `Erc20.balanceOf` takes: its answer is a bigint, and it declares no error
@@ -119,11 +138,16 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
 - **Nothing is sent.** It needs no service and defines a function. A rule acts when a call of
   the function is read.
 - **A new memory at each call.** Two calls of `Fn.rules` on one function give two functions,
-  each with its own memory, kept as long as the program runs. Call it once, where the function
-  is defined, and never in a loop or a render.
+  each with its own memory. A memory lives as long as the function it belongs to: one made at
+  run time is freed with it. Call it once, where the function is defined, and never in a loop
+  or a render: each call starts with nothing kept.
 - **The function given is not changed.** It keeps its rules and its memory.
 - **A duration keeps an answer the contract gave, never a revert.** A revert is kept only by a
   function rule that says so, for the time it says.
+- **A revert is kept as the node gave it.** Each read decodes it with the errors of its own
+  contract: a contract that declares `Paused` and the bare function share one memory, and the
+  first fails with `Paused`, the second with a `Revert.Unknown`. Joined to another read, or
+  answered from memory, a read never fails with an error its type does not name.
 - **A failure of the node is never kept**, whatever the rule: a `TransportError` or an
   `RpcError` is asked again by the next read.
 - **A function rule keeps the block in its key**, even when it gives `"Infinity"`: an answer
@@ -134,4 +158,5 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
   says [`Call.fresh`](/reference/call/options/#fresh) or
   [`Call.uncached`](/reference/call/options/#uncached).
 - **It never throws.** A rule that is not one is refused by the types: `timeToLive: "forever"`
-  does not compile, nor a function that reads an answer of another type.
+  does not compile, nor a function that reads an answer of another type, nor a function that
+  writes.

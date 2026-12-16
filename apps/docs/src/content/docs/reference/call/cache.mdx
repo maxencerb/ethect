@@ -66,7 +66,9 @@ const forget = (token: Address.Address, owner: Address.Address, spender: Address
 
 `Cache.get` of a key that is not kept reads it, as a read of the call would: through the reader
 in context, at the block of the key, `"latest"` for a key without one. Its type says so: it needs
-the transport and the reader, and fails as a read.
+the transport and the reader, and fails as a read. A revert comes out of it as the node gave it,
+a [`Revert.Unknown`](/reference/revert/#what-is-unknown): a read of the function decodes it with the errors of
+its own contract, `Cache.get` does not.
 
 ```ts {6}
 import { Cache, Effect } from "effect";
@@ -95,16 +97,21 @@ one of the chain of the transport in context, or of that transport alone when th
 
 - **Type:** `Fn.Fn<string, any, A, E, "view" | "pure", F>`
 
-A function that reads: `Erc20.decimals`, a function of a contract, or one
-[`Fn.rules`](/reference/fn/rules/) made. A copy a contract makes of a function shares its
+A function that reads, with a rule: `Erc20.decimals`, a function of a contract whose definition
+says `cache`, one [`Fn.rules`](/reference/fn/rules/) made, or one a
+[`Call.rule`](/reference/call/caching/#rule) of the program names. A function with no rule is
+read past its memory. A copy a contract makes of a function shares its
 memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …)` reads too.
 
 ## Behavior
 
 - **It is the memory the reads use**, under the [`Call.caching`](/reference/call/caching/) in
   context. Run it inside the layers the program reads with.
-- **Under a rule that keeps nothing, `Cache.set` keeps nothing either.** A function with no rule,
+- **Under a rule that keeps nothing, `Cache.set` keeps nothing either.** `timeToLive: 0`,
   `Call.rule(fn, false)`, `capacity: 0` and `Call.caching(false)` keep no value set by hand.
+- **A function with no rule is read past its memory.** `Call.cacheOf` on it is a cache no read
+  fills, and a value set there is not kept, except under a key at a block hash: a read at that
+  hash finds it.
 - **Under a rule of a duration, a value set holds for that duration.** Under `"Infinity"`, for
   good. Under a function, for what the function gives that value.
 - **A value set is not written to the store.** Only what the node answers is.
@@ -158,8 +165,9 @@ It fails when the arguments do not encode, as the read would: with an
 
 - **A function kept for the constant `"Infinity"` has no block in its key.** Its answer holds at
   every block. A rule given as a function keeps the block, even when it gives `"Infinity"`.
-- **The rule is the one of the program.** Under `Call.rule(Erc20.decimals, { timeToLive: "1 day" })`
-  the key of `decimals` has a block: run `Call.keyOf` under the same `Call.caching` as the reads.
+- **The key depends on the `Call.caching` in context.** Under
+  `Call.rule(Erc20.decimals, { timeToLive: "1 day" })` the key of `decimals` has a block: run
+  `Call.keyOf` under the same `Call.caching` as the reads.
 - **The chain is not in it.** The memory is the chain's already. A store gets the key with the
   chain id in front: `1:0xa0b8…eb48:0x313ce567`.
 - **It is not [`Call.key`](/reference/call/key/).** `Call.key` names any call for a cache of your

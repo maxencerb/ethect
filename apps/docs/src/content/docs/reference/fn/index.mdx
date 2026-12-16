@@ -46,7 +46,8 @@ const program = Effect.gen(function* () {
 | `Fn.Any` | type | Any function, whatever it takes and returns. |
 | [`Fn.Mutability`](#mutability) | type | `"pure" \| "view" \| "nonpayable" \| "payable"`. |
 | [`Fn.Rules<A, E>`](/reference/fn/rules/#types) | type | What a definition says of its reads: `cache`. |
-| [`Fn.RulesOf<F>`](/reference/fn/rules/#types) | type | The rules a function takes, typed by what it returns and fails with. |
+| [`Fn.RulesOf<F>`](/reference/fn/rules/#types) | type | The rules a function takes, typed by what it returns and fails with. `never` for a function that writes. |
+| [`Fn.Reading`](/reference/fn/rules/#types) | type | The mutabilities of a function that reads, `"view" \| "pure"`: the ones a read rule goes on. |
 | [`Fn.Cache<A, E>`](/reference/fn/rules/#cache) | type | How its answers are kept: `timeToLive` and `capacity`. |
 | [`Fn.Failure<E, F>`](/reference/fn/rules/#types) | type | What a read of it can fail with, a failure of the node aside: what a rule is given, and may keep. |
 | [`_`](#names) | type | Stands for the type of an input whose name alone is said, as in `Fn.view<[owner: _]>()`. Exported by `@ethect/core` itself. |
@@ -191,7 +192,8 @@ be one for each input: any other number does not compile.
   `data.at(DAI)` read two balances.
 - **A function says how long its answer holds.** With
   [`cache`](/reference/fn/view/#definitioncache-optional) in its definition, its answers are kept, per
-  chain, as long as it says. Without, nothing is kept. See [Keep answers](/guides/caching/).
+  chain, as long as it says. Without, it is read past the cache, as if there were none. Only a
+  function that reads takes one. See [Keep answers](/guides/caching/).
 
 ## Under the hood
 

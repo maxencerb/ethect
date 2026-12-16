@@ -8,12 +8,12 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {11-15,30,39}
+```ts title="pay.test.ts" {11-15,24,34,43}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Address, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, Call, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
@@ -25,11 +25,15 @@ const pay = (to: Address.Address) =>
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
 
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
+// A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
+// its own answers: a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+    Layer.merge(
+      Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+      Call.caching({ shared: false }),
+    ),
   ),
 );
 const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
@@ -64,6 +68,8 @@ bun add -d vitest @effect/vitest @effect/platform-node
   `Signer.wallet(wallet.provider)` a wallet, as `window.ethereum` would be in a browser.
 - **`@effect/vitest`** makes [Vitest](https://vitest.dev) run a test that is an `Effect`.
   `layer(Chain)` gives every test of the block what `Chain` provides.
+- **`Call.caching({ shared: false })`** gives each test's transport a memory of its own: what one
+  test keeps, the next does not read. See [What a test keeps](#what-a-test-keeps).
 - **`AnvilNode` needs [Foundry](https://getfoundry.sh)** installed, on your machine and in CI.
 
 ## A node per test
@@ -233,38 +239,21 @@ export const staged = (creation: Hex.Hex, owner: Address.Address) =>
 
 A test that deploys a contract on a fresh anvil gets the address the test before it got: the same
 deployer, the same nonce. The chain id is the same too, and answers are kept per chain: the
-`decimals` of the first token is kept for good, and the second test reads it. Give each test a
-memory of its own:
+`decimals` of the first token is kept for good, and the second test reads it. So the `Chain` of
+`pay.test.ts`, at the top of this page, merges `Call.caching({ shared: false })` with its
+transport: one memory per transport, and each test builds its own.
 
-```ts title="chain.ts" {11,15}
-import { NodeServices } from "@effect/platform-node";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Call, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { AnvilNode } from "@ethect/core/testing";
-
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-
-// One memory per transport: each test's transport keeps its own answers.
-const Unshared = Call.caching({ shared: false });
-
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Layer.merge(Transport.layer(anvil.pipe(Transport.http(node.httpUrl))), Unshared),
-  ),
-);
-export const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
-```
-
-| Layer | The test |
+| Beside the transport | The test |
 | --- | --- |
 | `Call.caching({ shared: false })` | keeps answers within the test, on its own transport. The cache runs as it does in the app |
-| `Call.caching(false)` | keeps nothing. A read on its way is still shared |
+| `Call.caching(false)` | keeps nothing. A read of a function with a rule still joins the same read on its way |
 | neither | shares the memory of the process with every test on that chain id: a test can read what another kept |
 
-- **A test that mines and reads again** at `"latest"` gets a new answer for a function that says
-  nothing. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
+- **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so
+  does a function whose definition, `Fn.rules` or `Call.rule` says `cache`. A `balanceOf` is
+  asked at each read, as before, in every test.
+- **A test that mines and reads again** at `"latest"` gets a new answer for a function with no
+  rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
   [`Call.fresh`](/reference/call/options/#fresh) on that read.
 - **A test of the memory itself** gives its own `Call.caching({})` and counts requests on its
   transport: see [Keep answers](/guides/caching/).

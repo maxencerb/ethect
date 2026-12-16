@@ -52,7 +52,8 @@ export const Tuned = Layer.merge(
 What is kept is decided in the read every reader shares, in front of how a request leaves. A
 function kept for good is asked once on `Call.direct` and on a reader of your own too, and
 [`Call.caching`](/reference/call/caching/) is a layer beside any of them. The memory is the
-chain's, not the reader's: a program that changes its reader keeps what it kept.
+chain's, not the reader's: a program that changes its reader keeps what it kept. A function
+with no rule is read past the cache on every reader: each of its reads reaches the reader.
 
 ```ts {9}
 import { Layer } from "effect";
@@ -68,7 +69,7 @@ export const Direct = Layer.mergeAll(
 ```
 
 A reader of your own sees only what leaves: a read answered from memory never reaches its
-`call`. To see every read, count them above the memory, around the effect that reads.
+`call`, and nor does one that joined the same read on its way. To see every read, count them above the memory, around the effect that reads.
 
 ## direct
 
@@ -233,8 +234,9 @@ has no `read`, and is not a `Call.Reader`.
   reader serves every chain of a program.
 - **`Signature.verify` does not ask it.** It sends its one `eth_call` through the transport
   itself: a reader of your own does not see that call.
-- **An answer kept never reaches it.** The read looks the memory up first. A read that waits
-  for the same read on its way does not reach it either.
+- **An answer kept never reaches it.** For a function with a rule, the read looks the memory up
+  first. A read that waits for the same read on its way does not reach it either. A function
+  with no rule reaches it at each read.
 
 ## Under the hood
 

@@ -8,7 +8,8 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 How a program keeps the answers of its reads: a layer beside the reader's. It says how many
 answers are kept, whether they are shared by chain, where else they go, and the program's own
 rule for some functions. Without it, each function keeps what its definition says, one memory
-per chain for the whole process.
+per chain for the whole process. A function with no rule, from its definition or from
+`Call.rule`, is read past the cache: what `Call.caching` says does not reach it.
 
 ## Usage
 
@@ -25,7 +26,7 @@ export const App = Layer.mergeAll(
     capacity: 10_000,
     functions: [
       Call.rule(Erc20.symbol, { timeToLive: "1 day" }),
-      Call.rule(Erc20.balanceOf, false),
+      Call.rule(Erc20.allowance, { timeToLive: "30 seconds" }),
     ],
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -63,8 +64,8 @@ import { mainnet } from "@ethect/core/chains";
 export const Tests = Layer.merge(Transport.layer(mainnet), Call.caching(false));
 ```
 
-`Call.caching(false)` keeps nothing, for every function. A read that starts while the same one is
-on its way still waits for its answer. For one function, [`Call.rule(fn, false)`](#rule). For one
+`Call.caching(false)` keeps nothing, for every function. A read of a function with a rule that
+starts while the same one is on its way still waits for its answer. For one function, [`Call.rule(fn, false)`](#rule). For one
 read, [`Call.uncached`](/reference/call/options/#uncached).
 
 ## Which rule wins
@@ -77,14 +78,19 @@ Each level says only what it can. The most specific wins.
 | the program, for one function | [`Call.rule(fn, …)`](#rule): `timeToLive`, `capacity`, `shared`, `store`, or `false` |
 | the definition | [`cache: { timeToLive, capacity }`](/reference/fn/view/#definitioncache-optional): what the function is |
 | the program, for all | `Call.caching({ capacity, shared, store })`, or `Call.caching(false)` |
-| the defaults | not kept, 1,000 answers in memory per function, shared by chain, no store |
+| the defaults | no rule: read past the cache. With a rule, 1,000 answers in memory per function, shared by chain, no store |
 
 | Setting | Taken from, in order |
 | --- | --- |
-| `timeToLive` | `Call.rule`, the definition, then `0` |
+| whether there is a rule | `Call.rule` names the function, or its definition says `cache`. Else none: read past the cache |
+| `timeToLive` | `Call.rule`, the definition, then nothing kept |
 | `capacity` | `Call.rule`, the definition, `Call.caching`, then 1,000 |
 | `shared` | `Call.rule`, `Call.caching`, then `true` |
 | the store | `Call.caching`, unless `Call.rule(fn, { store: false })` |
+
+A `Call.rule` takes the place of the definition's rule field by field: `{ capacity: 50 }` keeps
+the definition's `timeToLive`. A function it names has a rule, even when its definition says
+nothing: its reads go through its memory.
 
 A read has no time to live of its own. A screen that accepts another staleness reads a contract
 of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-another-contract).
@@ -99,6 +105,8 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
 - **`Call.caching` makes its memory when it is called.** A layer kept in a constant is one memory
   however often it is provided. A layer made inside a function is a new memory at each call.
 - **Without `Call.caching`, the process has one memory.** Every program run in it shares it.
+- **A memory lives as long as its function**, and as its transport when it has one of its own. A
+  function defined at run time, by `Abi.parse` in a handler, frees its memory with itself.
 - **The inner `Call.caching` wins, whole.** Provided around a part of a program, it takes the place
   of the outer one there. Nothing of the two is merged.
 
@@ -118,7 +126,8 @@ export const Node = Layer.merge(Transport.layer(anvil), Fork);
 
 The store is opt-in, and sits behind the memory: the memory first, then the store, then the node.
 It keeps answers across restarts, or between processes. `store` is an effect that makes it, run
-when the layer is built: the layer needs what it needs.
+when the layer is built: the layer needs what it needs. It is asked only for a function whose
+rule can keep an answer: a `balanceOf` with no rule costs no round trip to it.
 
 ```ts {16,34-38}
 import { Duration, Effect, Layer } from "effect";
@@ -137,9 +146,13 @@ declare const kv: Kv;
 
 // Kept as long as each rule says. KV expires nothing sooner than 60 s.
 const Persistent = Effect.succeed<Call.Store>({
+  // a store that does not answer in 50 ms is a miss: the node is asked
   get: (key) =>
     Effect.map(
-      Effect.tryPromise(() => kv.get(key)),
+      Effect.timeout(
+        Effect.tryPromise(() => kv.get(key)),
+        "50 millis",
+      ),
       (value) => value ?? undefined,
     ),
   set: (key, value, timeToLive) =>
@@ -156,8 +169,8 @@ const Persistent = Effect.succeed<Call.Store>({
 
 export const Persisted: Layer.Layer<never> = Call.caching({
   store: Persistent,
-  // a balance a minute old is worth no round trip to KV
-  functions: [Call.rule(Erc20.balanceOf, { timeToLive: "1 minute", store: false })],
+  // an allowance a minute old is worth no round trip to KV
+  functions: [Call.rule(Erc20.allowance, { timeToLive: "1 minute", store: false })],
 });
 ```
 
@@ -200,10 +213,11 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
 | --- | --- |
 | is given | the key `<chain id>:<key of the read>`, as `1:0xa0b8…eb48:0x313ce567`, and the bytes the contract answered, as hex |
 | must | let a key expire when its `timeToLive` ends. An answer it gives back is kept in memory again for the rule's whole time, so a store that keeps longer serves stale answers longer |
-| is asked | on a miss of the memory, before the node, unless the read is [fresh](/reference/call/options/#fresh) |
+| is asked | on a miss of the memory, before the node, for a function whose rule can keep: a duration above 0, `"Infinity"`, or a function. Not for a function with no rule, a constant `0`, a read at a block hash with no rule, or a [fresh](/reference/call/options/#fresh) read |
 | is written | after the node answered, for the rule's time, when it is above 0. Never with `0` |
 | is not written | a revert, a failure, an answer kept only for being at a block hash |
-| may fail | a `get` that fails is a miss: the node is asked. A `set` is awaited, and its failure ignored |
+| may fail | a `get` that fails or dies is a miss: the node is asked. A `set` is awaited, and its failure or death ignored. An interruption stays one |
+| must not hang | a `get` that never answers holds the read, and every read that joined it. Give it a timeout, `Effect.timeout` |
 | may hold anything | bytes that do not decode as the function's answer are a miss |
 
 - **Only a memory shared by chain uses it.** With `shared: false`, or on a transport given for no
@@ -211,11 +225,15 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
 - **`capacity: 0` leaves the store alone** in front of the node: nothing in memory, and a read on
   its way is still shared.
 - **The store has its own size.** `capacity` is the memory's.
+- **Each build of the layer uses its own store.** A layer kept in a constant and provided twice
+  makes its store twice: the two builds share the memory, and each reads and writes the store
+  it made.
 
 ## rule
 
-`Call.rule(fn, caching)` is the program's rule for one function, given in `functions`. It takes
-the place of what the definition says, for every copy of the function a contract makes:
+`Call.rule(fn, caching)` is the program's rule for one function, given in `functions`. It gives
+the function a rule, so its reads go through the cache, and takes the place of what the
+definition says, field by field, for every copy of the function a contract makes:
 `Call.rule(Erc20.symbol, …)` holds for `Erc20(token).symbol()` and for the same function inside
 `Contract.extend(Erc20, …)`. A function made by [`Fn.rules`](/reference/fn/rules/) or
 [`Contract.rules`](/reference/contract/rules/) is another function: name it.
@@ -227,6 +245,7 @@ import { Call, Erc20, Erc4626 } from "@ethect/core";
 export const Configured = Call.caching({
   functions: [
     Call.rule(Erc20.symbol, { timeToLive: "1 day" }),
+    // never kept, but two reads of one balance at once ask once
     Call.rule(Erc20.balanceOf, false),
     Call.rule(Erc4626.totalAssets, {
       timeToLive: (exit) => (Exit.isSuccess(exit) ? "12 seconds" : 0),
@@ -244,7 +263,7 @@ export const Configured = Call.caching({
 | `capacity` | answers kept in memory. `0`: none, and a store stands alone in front of the node |
 | `shared` | `true`: one memory per chain. `false`: one per transport |
 | `store` | `false`: this function's answers stay out of the store. Default `true` |
-| `false` | its answers are never kept, in memory or in the store |
+| `false` | its answers are never kept, in memory or in the store. It is still a rule: a read on its way is shared |
 
 - **Service:** none. It is data for `Call.caching`
 - **RPC:** none
@@ -253,10 +272,11 @@ It takes a function that reads, `view` or `pure`. Its type is `Call.Rule`.
 
 ## Returns
 
-`Layer.Layer<never, E, R>`
+`Layer.Layer<never, E, Exclude<R, Scope.Scope>>`
 
 A layer that gives nothing a program asks for by name: it says how the reads inside keep their
-answers. `E` and `R` are what the store fails with and needs, `never` without a store.
+answers. `E` and `R` are what the store fails with and needs, `never` without a store. A store
+that needs a `Scope` gets the layer's: it is closed when the layer is released.
 `Call.caching(false)` is a `Layer.Layer<never>`.
 
 ## Parameters
@@ -267,7 +287,8 @@ answers. `E` and `R` are what the store fails with and needs, `never` without a 
 - **Default:** 1,000
 
 Answers kept in memory, per function and per chain, for a function whose rule says none. Past it,
-the answer read the longest ago leaves first. `0`: none in memory.
+the answer read the longest ago leaves first. `0`: none in memory, and reads on their way are
+still shared.
 
 ### options.shared (optional)
 
@@ -281,7 +302,7 @@ transport.
 
 - **Type:** `Effect.Effect<Call.Store, E, R>`
 
-Where answers also go, behind the memory. Made when the layer is built.
+Where answers also go, behind the memory. Made each time the layer is built.
 
 ### options.functions (optional)
 
@@ -291,7 +312,7 @@ The program's rules for some functions, made with [`Call.rule`](#rule).
 
 ### off
 
-`Call.caching(false)`: nothing is kept.
+`Call.caching(false)`: nothing is kept. A function with a rule still shares a read on its way.
 
 ## Types
 
@@ -308,7 +329,10 @@ import type { Duration, Effect } from "effect";
 interface Store {
   /** The bytes kept under `key`, or `undefined`. */
   readonly get: (key: string) => Effect.Effect<string | undefined, unknown>;
-  /** Keeps `value` under `key` for `timeToLive`: the key must expire then. Never called with 0. */
+  /**
+   * Keeps `value` under `key` for `timeToLive`, the rule's time for that answer: a store must
+   * let the key expire when it ends. Never called with `0`.
+   */
   readonly set: (
     key: string,
     value: string,
@@ -323,28 +347,41 @@ interface Store {
   gives or fails with.
 - **A failure of the node is never kept**, whatever a rule says: a `TransportError` or an
   `RpcError` is asked again by the next read.
+- **A function with no rule is read past the cache**, as before rules existed: not kept, and not
+  shared with the same read on its way. The reader that batches still sends the same call of one
+  wave once.
 - **Past the cache always, with nothing shared:** [`Call.raw`](/reference/call/raw/), the
   [reads of the state](/reference/call/state/), a read with `gas`, `stateOverride` or
   `blockOverride`, a read with `cache: false`. A read with `from` is kept, under a key that ends
   with the sender.
-- **At a block hash, an answer the contract gave is kept for good**, in memory only, whatever the
-  rule: the block never changes. A revert there follows the rule. A hash with
+- **At a block hash, an answer the contract gave is kept for good**, in memory only, for a
+  function with a rule or none: the block never changes. Not under `Call.caching(false)`,
+  `Call.rule(fn, false)` or a capacity of 0. A revert there follows the rule. A hash with
   `requireCanonical: true` is a key of its own.
 - **The reads ENS makes for itself** go past the cache.
 - **Two layers of `Call.caching` never see each other's memory.** Each call of `Call.caching`
   makes its own.
+- **A revert is kept as the node gave it.** Each read decodes it with its own function: a read
+  joined to another, or answered from memory, fails with the errors its own contract declares.
+- **A read that joins another, or is answered from memory, gets the answer as the first read
+  checked it** with [`Hex.withCheck`](/reference/primitives/hex/#check). For a strict check of every
+  answer, give `Hex.Check` to the whole program.
 
 ## Under the hood
 
 <Trace />
 
-`Call.caching` sends nothing. A read finds it in the context of its fiber, then the memory of its
-function for its transport, made at the first read with the rule fixed then.
+`Call.caching` sends nothing. A read of a function with a rule, or at a block hash, finds it in
+the context of its fiber, then the memory of its function for its transport, made at the first
+read with the rule fixed then. A read of a function with no rule goes straight to the reader.
 
 <Requests>
+  <Phase when="a function with no rule, not at a block hash">
+    <Request to="node" label="Call.Reader" method="eth_call(…)">past the cache: no memory, no store</Request>
+  </Phase>
   <Phase when="a read through the memory of its function">
     <Request to="program" label="memory">`Cache.get` on the key. Kept: answered here. On its way: waits for it. No request</Request>
-    <Case when="a miss, a store given, a memory shared by chain, the read not fresh">
+    <Case when="a miss, a rule that can keep, a store given, a memory shared by chain, the read not fresh">
       <Request to="program" label="store">`store.get("<chain id>:<key>")`. Found and decoded: kept, and no request</Request>
     </Case>
     <Request to="node" label="Call.Reader" method="eth_call(…)">how the reader sends it: in the wave's multicall, or alone</Request>

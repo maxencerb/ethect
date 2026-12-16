@@ -73,7 +73,7 @@ export const guides = {
         demo: {
           api: "holders: 20 × Call.all",
           moves: [
-            ["store", "60 reads", "Memory", "empty"],
+            ["store", "40 reads", "Memory", "empty"],
             ["Node", "22 calls", "Reply", "1 request"],
             ["store", ["decimals", "symbol"], "Memory", "2 kept"],
           ],
@@ -82,8 +82,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "20 `Call.all` of `balanceOf`, `decimals` and `symbol`, issued together. Nothing is kept.",
-            "60 reads",
+            "20 `Call.all`: the 40 reads of `decimals` and `symbol` look in memory, empty yet. `balanceOf` has no rule: past it.",
+            "40 looked up",
           ],
           [
             "Node",
@@ -92,7 +92,7 @@ export const guides = {
           ],
           [
             "Program",
-            "`decimals` and `symbol` are kept for good. The balances say nothing: not kept.",
+            "`decimals` and `symbol` are kept for good. The balances have no rule: never kept.",
             "Kept for good",
           ],
         ],
