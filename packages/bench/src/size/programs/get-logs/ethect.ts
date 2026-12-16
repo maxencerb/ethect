@@ -6,7 +6,7 @@ import { mainnet } from "@ethect/core/chains";
 import { URL, USDC } from "../constants.ts";
 
 const program = Effect.gen(function* () {
-  const head = yield* Call.read(Call.blockNumber);
+  const head = yield* Call.blockNumber;
   return yield* Ev.logs(Erc20.Transfer, {
     address: Address.makeUnsafe(USDC),
     fromBlock: head - 100n,

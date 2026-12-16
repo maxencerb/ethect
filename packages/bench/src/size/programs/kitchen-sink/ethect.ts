@@ -16,11 +16,11 @@ const program = Effect.gen(function* () {
   const digest = Hash.keccak256Utf8(MESSAGE);
   const data = yield* Call.encode({ to: USDC_ADDRESS, data: Erc20.balanceOf(user) });
   const balance = yield* Eth.getBalance(user, "latest");
-  const tokens = yield* Call.read({ to: USDC_ADDRESS, data: Erc20.balanceOf(user) });
+  const tokens = yield* Erc20(USDC_ADDRESS).balanceOf(user);
   const balances = yield* Call.all(
     TOKENS.map((token) => ({ to: Address.makeUnsafe(token), data: Erc20.balanceOf(user) })),
   );
-  const head = yield* Call.read(Call.blockNumber);
+  const head = yield* Call.blockNumber;
   const transfers = yield* Ev.logs(Erc20.Transfer, {
     address: USDC_ADDRESS,
     fromBlock: head - 100n,
