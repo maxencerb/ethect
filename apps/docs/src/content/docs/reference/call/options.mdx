@@ -111,7 +111,8 @@ Without it, the sender depends on how the read left:
 ## gas
 
 `Call.gas(limit)`, the key `gas`. The gas each read may use. Without it the node applies its
-own cap. Each read is then sent alone.
+own cap. Each read is then sent alone. The `gas` of a definition is another thing: a weight the
+reader that batches counts, never sent. See [`gas` on a definition](/reference/fn/view/#definitiongas-optional).
 
 ## stateOverride
 

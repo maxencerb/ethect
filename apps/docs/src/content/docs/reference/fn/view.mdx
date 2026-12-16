@@ -154,7 +154,10 @@ const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
 
 A function that writes, and takes no ether: neither `view` nor `payable` in Solidity. Its data
 at an address is a call to send, `approve(spender, amount).at(token).pipe(Tx.send)`
-([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it.
+([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it. A nonpayable function
+that swaps and reverts to give a result, as a quoter does, is read once
+[`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) says it has
+no side effects.
 
 ```ts
 import { Abi, Fn, type _ } from "@ethect/core";
@@ -288,6 +291,44 @@ A function with no `cache` has no rule: each read asks the node, and two reads o
 once are not joined, except in one wave of the reader that batches. `cache: { timeToLive: 0 }`
 is a rule that keeps nothing: two reads of one call at once ask once. A read at a block hash
 has [its own rule](/reference/call/caching/#at-a-block-hash).
+
+### definition.gas (optional)
+
+- **Type:** `bigint`
+- **Default:** none: the call weighs nothing
+
+The most gas one call of the function takes. The reader that batches counts it against its
+[`maxGas`](/reference/call/batching/#optionsmaxgas-optional), 50,000,000 by default: one request
+holds no more calls than that. A function whose call runs long, a quote that simulates a swap,
+says it so that a hundred of them do not pass the gas a node gives one `eth_call`.
+
+```ts {7}
+import { Abi, Fn, type _ } from "@ethect/core";
+
+// a lens that walks every market of a protocol
+const positions = Fn.view<[user: _]>()("positions", {
+  inputs: [Abi.address],
+  output: Abi.array(Abi.uint256),
+  gas: 5_000_000n,
+});
+```
+
+- **It is a weight, never the `gas` of the `eth_call`.** Nothing of it is sent.
+  [`Call.gas`](/reference/call/options/#gas) sets the gas of a read, and sends it alone.
+- **It is no rule of the cache.** A function that says only `gas` is read past the cache, as one
+  that says nothing.
+- **A call heavier than `maxGas` leaves alone**, in a request of its own. A `gas` that is no
+  positive number counts for nothing.
+- **Only the reader that batches counts it.** [`Call.direct`](/reference/call/reader/#direct)
+  sends one call a request, and a [reader of your own](/reference/call/reader/#reader) is given
+  it as the `weight` of the request.
+- **Only `Fn.view` and `Fn.pure` take it.** On `Fn.nonpayable` and `Fn.payable` it does not
+  compile: a function that writes is not read. A nonpayable function said to have
+  [no side effects](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) takes
+  it in `Fn.rules` and `Contract.rules`.
+
+The bound is the definer's guess: a quote that crosses many ticks costs more than one that
+crosses none.
 
 ## Behavior
 

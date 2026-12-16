@@ -140,6 +140,47 @@ The most calls one `eth_call` carries.
 The most calldata one `eth_call` carries, as `aggregate3` encodes its calls: a call whose own
 calldata is 36 bytes takes 224. A thousand such calls fit.
 
+### options.maxGas (optional)
+
+- **Type:** `bigint`
+- **Default:** `50_000_000n`
+
+The most gas the calls of one `eth_call` may take together, as their functions say it with
+[`gas`](/reference/fn/view/#definitiongas-optional). A node caps the gas of an `eth_call`: Geth's
+`--rpc.gascap` is 50,000,000 by default. Past it, `aggregate3` runs out of gas and the calls at
+its end fail. A quote that simulates a swap can take 500,000: a hundred fill the cap.
+
+```ts {6,17}
+import { Effect, Layer } from "effect";
+import { Abi, Call, Contract, Transport, type Address } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const QuoterV2 = Abi.parse(["function quote(uint256 amountIn) returns (uint256 amountOut)"]);
+const Quoter = Contract.rules(QuoterV2, { quote: { sideEffects: false, gas: 500_000n } });
+
+// 100 quotes: one request under the default. A 101st leaves in a second request
+export const quotes = (quoter: Address.Address, amounts: ReadonlyArray<bigint>) =>
+  Effect.forEach(amounts, (amountIn) => Quoter(quoter).quote(amountIn), {
+    concurrency: "unbounded",
+  });
+
+// a node whose cap is 30,000,000: 100 quotes leave in two requests, of 60 and 40
+export const Capped = Layer.merge(
+  Transport.bare(mainnet),
+  Call.batching({ maxGas: 30_000_000n }),
+);
+```
+
+- **A call whose function says no `gas` counts 0.** A group of such calls is cut by `maxCalls`
+  and `maxBytes` alone, as before `maxGas` existed.
+- **A `gas` that is no positive number counts for nothing**: a negative one takes nothing back
+  from the sum of a request.
+- **A call heavier than `maxGas` leaves alone**, in a request of its own.
+- **The pieces are read at one block**, as every cut group is: see [The limits](#the-limits).
+- **`gas` is a guess of the definer.** A quote that crosses many ticks costs more than it says:
+  set `maxGas` below the node's cap to leave room.
+- **[`Call.direct`](/reference/call/reader/#direct) counts nothing**: it sends one call a request.
+
 ### options.multicall (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/) `| "deployless"`
@@ -179,7 +220,7 @@ A group is the reads of one transport at one block. One group is one `eth_call`.
 
 ## The limits
 
-A group larger than `maxCalls` or `maxBytes` is cut in pieces, one `eth_call` each, sent
+A group larger than `maxCalls` or `maxBytes`, or heavier than `maxGas`, is cut in pieces, one `eth_call` each, sent
 together. Every piece is read at the same block: when the block is a tag, its number is asked
 first and the pieces run at that number. The pieces are tied by that number, not by a hash:
 if the chain reorganises that block between two pieces, they read the two blocks that had
@@ -193,7 +234,9 @@ The defaults are far below what nodes take. Measured with calls of `balanceOf`:
 | Geth 1.17, mainnet | answered, 0.2 s | answered, 0.6 s | out of gas: 50 million per call | answered |
 | reth 2.11, mainnet | answered, 0.2 s | answered, 0.5 s | request too large | answered |
 
-A thousand calls are a request body of about 440 KiB.
+A thousand calls are a request body of about 440 KiB. The out of gas of Geth at 10,000 calls is
+its `--rpc.gascap`. [`maxGas`](#optionsmaxgas-optional) cuts a group by the gas its functions say
+they take: calls whose function says none, as these, are cut by `maxCalls` and `maxBytes` alone.
 
 ## The three tiers
 
