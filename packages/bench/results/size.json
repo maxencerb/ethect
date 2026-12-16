@@ -1,5 +1,5 @@
 {
-  "measured": "2026-12-16T15:39:52.062Z",
+  "measured": "2026-12-16T16:14:44.481Z",
   "note": "bytes; min = minified, gzip = level 9, brotli = quality 11; packages: esbuild exact, rolldown a share scaled from pre-minification bytes",
   "rows": [
     {
@@ -223,26 +223,26 @@
       "program": "abi",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 44907,
-      "gzip": 16292,
-      "brotli": 14910,
+      "min": 46563,
+      "gzip": 16862,
+      "brotli": 15372,
       "packages": {
-        "effect": 26833,
-        "@ethect/core": 12672,
-        "@noble/hashes": 5164,
-        "program": 237
+        "effect": 27956,
+        "@ethect/core": 13193,
+        "@noble/hashes": 5176,
+        "program": 238
       }
     },
     {
       "program": "abi",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 185932,
-      "gzip": 64602,
-      "brotli": 57288,
+      "min": 186678,
+      "gzip": 64847,
+      "brotli": 57367,
       "packages": {
-        "effect": 143747,
-        "@ethect/core": 35563,
+        "effect": 143741,
+        "@ethect/core": 36315,
         "@noble/hashes": 6175,
         "program": 353
       }
@@ -321,12 +321,12 @@
       "program": "abi",
       "library": "ethect-abi",
       "bundler": "esbuild",
-      "min": 185974,
-      "gzip": 64519,
-      "brotli": 57082,
+      "min": 186720,
+      "gzip": 64744,
+      "brotli": 57261,
       "packages": {
-        "effect": 143840,
-        "@ethect/core": 35533,
+        "effect": 143834,
+        "@ethect/core": 36285,
         "@noble/hashes": 6175,
         "program": 332
       }
@@ -335,26 +335,26 @@
       "program": "abi",
       "library": "ethect-contract",
       "bundler": "rolldown",
-      "min": 49081,
-      "gzip": 17652,
-      "brotli": 16099,
+      "min": 50877,
+      "gzip": 18252,
+      "brotli": 16609,
       "packages": {
-        "effect": 26832,
-        "@ethect/core": 16887,
-        "@noble/hashes": 5153,
-        "program": 208
+        "effect": 27961,
+        "@ethect/core": 17541,
+        "@noble/hashes": 5166,
+        "program": 209
       }
     },
     {
       "program": "abi",
       "library": "ethect-contract",
       "bundler": "esbuild",
-      "min": 174904,
-      "gzip": 61469,
-      "brotli": 54372,
+      "min": 175650,
+      "gzip": 61728,
+      "brotli": 54698,
       "packages": {
-        "effect": 137888,
-        "@ethect/core": 30440,
+        "effect": 137882,
+        "@ethect/core": 31192,
         "@noble/hashes": 6175,
         "program": 307
       }
@@ -363,26 +363,26 @@
       "program": "abi",
       "library": "ethect-parse",
       "bundler": "rolldown",
-      "min": 60781,
-      "gzip": 21860,
-      "brotli": 19709,
+      "min": 62579,
+      "gzip": 22515,
+      "brotli": 20213,
       "packages": {
-        "effect": 26777,
-        "@ethect/core": 28630,
-        "@noble/hashes": 5129,
-        "program": 245
+        "effect": 27890,
+        "@ethect/core": 29303,
+        "@noble/hashes": 5140,
+        "program": 246
       }
     },
     {
       "program": "abi",
       "library": "ethect-parse",
       "bundler": "esbuild",
-      "min": 185960,
-      "gzip": 64607,
-      "brotli": 57335,
+      "min": 186706,
+      "gzip": 64846,
+      "brotli": 57305,
       "packages": {
-        "effect": 143747,
-        "@ethect/core": 35563,
+        "effect": 143741,
+        "@ethect/core": 36315,
         "@noble/hashes": 6175,
         "program": 381
       }
@@ -391,12 +391,12 @@
       "program": "get-balance",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 199125,
-      "gzip": 67847,
-      "brotli": 59797,
+      "min": 199213,
+      "gzip": 67865,
+      "brotli": 59861,
       "packages": {
-        "effect": 153607,
-        "@ethect/core": 40995,
+        "effect": 153614,
+        "@ethect/core": 41077,
         "@noble/hashes": 4385,
         "program": 137
       }
@@ -405,12 +405,12 @@
       "program": "get-balance",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 294553,
-      "gzip": 103432,
-      "brotli": 90657,
+      "min": 294651,
+      "gzip": 103472,
+      "brotli": 90817,
       "packages": {
         "effect": 216647,
-        "@ethect/core": 71399,
+        "@ethect/core": 71497,
         "@noble/hashes": 6175,
         "program": 238
       }
@@ -419,13 +419,13 @@
       "program": "get-balance",
       "library": "ethect-subpaths",
       "bundler": "rolldown",
-      "min": 199113,
-      "gzip": 67837,
-      "brotli": 59795,
+      "min": 199207,
+      "gzip": 67872,
+      "brotli": 59660,
       "packages": {
-        "effect": 153575,
-        "@ethect/core": 41013,
-        "@noble/hashes": 4384,
+        "effect": 153586,
+        "@ethect/core": 41095,
+        "@noble/hashes": 4385,
         "program": 141
       }
     },
@@ -433,12 +433,12 @@
       "program": "get-balance",
       "library": "ethect-subpaths",
       "bundler": "esbuild",
-      "min": 207778,
-      "gzip": 72261,
-      "brotli": 63721,
+      "min": 207876,
+      "gzip": 72288,
+      "brotli": 63722,
       "packages": {
         "effect": 151343,
-        "@ethect/core": 50084,
+        "@ethect/core": 50182,
         "@noble/hashes": 6175,
         "program": 175
       }
@@ -550,12 +550,12 @@
       "program": "get-balance",
       "library": "ethect-bare",
       "bundler": "esbuild",
-      "min": 294552,
-      "gzip": 103434,
-      "brotli": 90592,
+      "min": 294650,
+      "gzip": 103474,
+      "brotli": 90747,
       "packages": {
         "effect": 216647,
-        "@ethect/core": 71399,
+        "@ethect/core": 71497,
         "@noble/hashes": 6175,
         "program": 237
       }
@@ -592,13 +592,13 @@
       "program": "erc20-read",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 205250,
-      "gzip": 69953,
-      "brotli": 61540,
+      "min": 206065,
+      "gzip": 70197,
+      "brotli": 61729,
       "packages": {
-        "effect": 154305,
-        "@ethect/core": 46376,
-        "@noble/hashes": 4403,
+        "effect": 154488,
+        "@ethect/core": 47002,
+        "@noble/hashes": 4408,
         "program": 167
       }
     },
@@ -606,12 +606,12 @@
       "program": "erc20-read",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 292116,
-      "gzip": 102722,
-      "brotli": 89984,
+      "min": 292950,
+      "gzip": 102946,
+      "brotli": 90155,
       "packages": {
-        "effect": 216267,
-        "@ethect/core": 69281,
+        "effect": 216265,
+        "@ethect/core": 70117,
         "@noble/hashes": 6175,
         "program": 299
       }
@@ -620,13 +620,13 @@
       "program": "erc20-read",
       "library": "ethect-subpaths",
       "bundler": "rolldown",
-      "min": 205254,
-      "gzip": 69878,
-      "brotli": 61534,
+      "min": 206069,
+      "gzip": 70139,
+      "brotli": 61725,
       "packages": {
-        "effect": 154303,
-        "@ethect/core": 46377,
-        "@noble/hashes": 4403,
+        "effect": 154487,
+        "@ethect/core": 47003,
+        "@noble/hashes": 4408,
         "program": 171
       }
     },
@@ -634,12 +634,12 @@
       "program": "erc20-read",
       "library": "ethect-subpaths",
       "bundler": "esbuild",
-      "min": 214110,
-      "gzip": 74491,
-      "brotli": 65745,
+      "min": 214950,
+      "gzip": 74773,
+      "brotli": 65895,
       "packages": {
-        "effect": 151469,
-        "@ethect/core": 56229,
+        "effect": 151445,
+        "@ethect/core": 57093,
         "@noble/hashes": 6175,
         "program": 236
       }
@@ -740,13 +740,13 @@
       "program": "erc20-read",
       "library": "ethect-direct",
       "bundler": "rolldown",
-      "min": 187688,
-      "gzip": 63909,
-      "brotli": 56426,
+      "min": 188503,
+      "gzip": 64146,
+      "brotli": 56609,
       "packages": {
-        "effect": 149340,
-        "@ethect/core": 33882,
-        "@noble/hashes": 4294,
+        "effect": 149545,
+        "@ethect/core": 34485,
+        "@noble/hashes": 4300,
         "program": 172
       }
     },
@@ -754,12 +754,12 @@
       "program": "erc20-read",
       "library": "ethect-direct",
       "bundler": "esbuild",
-      "min": 298035,
-      "gzip": 104688,
-      "brotli": 91550,
+      "min": 299009,
+      "gzip": 104947,
+      "brotli": 91967,
       "packages": {
-        "effect": 219344,
-        "@ethect/core": 72104,
+        "effect": 219342,
+        "@ethect/core": 73080,
         "@noble/hashes": 6175,
         "program": 318
       }
@@ -768,26 +768,26 @@
       "program": "erc20-read",
       "library": "ethect-lone",
       "bundler": "rolldown",
-      "min": 201427,
-      "gzip": 68651,
-      "brotli": 60532,
+      "min": 202102,
+      "gzip": 68840,
+      "brotli": 60549,
       "packages": {
-        "effect": 153909,
-        "@ethect/core": 42957,
-        "@noble/hashes": 4394,
-        "program": 167
+        "effect": 154069,
+        "@ethect/core": 43468,
+        "@noble/hashes": 4398,
+        "program": 168
       }
     },
     {
       "program": "erc20-read",
       "library": "ethect-lone",
       "bundler": "esbuild",
-      "min": 288152,
-      "gzip": 101233,
-      "brotli": 88782,
+      "min": 288845,
+      "gzip": 101426,
+      "brotli": 88783,
       "packages": {
-        "effect": 216173,
-        "@ethect/core": 65418,
+        "effect": 216171,
+        "@ethect/core": 66113,
         "@noble/hashes": 6175,
         "program": 292
       }
@@ -796,26 +796,26 @@
       "program": "multicall",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 206198,
-      "gzip": 70449,
-      "brotli": 61980,
+      "min": 207159,
+      "gzip": 70769,
+      "brotli": 62215,
       "packages": {
-        "effect": 154504,
-        "@ethect/core": 46919,
-        "@noble/hashes": 4408,
-        "program": 367
+        "effect": 154740,
+        "@ethect/core": 47636,
+        "@noble/hashes": 4415,
+        "program": 368
       }
     },
     {
       "program": "multicall",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 295390,
-      "gzip": 104059,
-      "brotli": 91104,
+      "min": 296364,
+      "gzip": 104339,
+      "brotli": 91325,
       "packages": {
-        "effect": 216277,
-        "@ethect/core": 72110,
+        "effect": 216275,
+        "@ethect/core": 73086,
         "@noble/hashes": 6175,
         "program": 734
       }
@@ -888,13 +888,13 @@
       "program": "get-logs",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 212920,
-      "gzip": 72675,
-      "brotli": 63870,
+      "min": 213738,
+      "gzip": 72929,
+      "brotli": 64070,
       "packages": {
-        "effect": 155267,
-        "@ethect/core": 53013,
-        "@noble/hashes": 4424,
+        "effect": 155445,
+        "@ethect/core": 53648,
+        "@noble/hashes": 4430,
         "program": 216
       }
     },
@@ -902,12 +902,12 @@
       "program": "get-logs",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 314139,
-      "gzip": 110910,
-      "brotli": 97170,
+      "min": 315113,
+      "gzip": 111252,
+      "brotli": 97331,
       "packages": {
-        "effect": 220219,
-        "@ethect/core": 87283,
+        "effect": 220217,
+        "@ethect/core": 88259,
         "@noble/hashes": 6175,
         "program": 368
       }
@@ -1006,14 +1006,14 @@
       "program": "send-tx",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 297424,
-      "gzip": 103800,
-      "brotli": 90349,
+      "min": 297582,
+      "gzip": 103828,
+      "brotli": 90292,
       "packages": {
-        "effect": 185484,
-        "@ethect/core": 76545,
-        "@noble/hashes": 9389,
-        "@noble/curves": 25786,
+        "effect": 185503,
+        "@ethect/core": 76682,
+        "@noble/hashes": 9390,
+        "@noble/curves": 25788,
         "program": 219
       }
     },
@@ -1021,12 +1021,12 @@
       "program": "send-tx",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 391058,
-      "gzip": 140420,
-      "brotli": 121914,
+      "min": 391841,
+      "gzip": 140627,
+      "brotli": 121888,
       "packages": {
-        "effect": 225739,
-        "@ethect/core": 118406,
+        "effect": 225737,
+        "@ethect/core": 119191,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 381
@@ -1036,14 +1036,14 @@
       "program": "send-tx",
       "library": "ethect-subpaths",
       "bundler": "rolldown",
-      "min": 297424,
-      "gzip": 103795,
-      "brotli": 90353,
+      "min": 297582,
+      "gzip": 103827,
+      "brotli": 90448,
       "packages": {
-        "effect": 185467,
-        "@ethect/core": 76562,
-        "@noble/hashes": 9388,
-        "@noble/curves": 25784,
+        "effect": 185485,
+        "@ethect/core": 76698,
+        "@noble/hashes": 9389,
+        "@noble/curves": 25786,
         "program": 223
       }
     },
@@ -1051,12 +1051,12 @@
       "program": "send-tx",
       "library": "ethect-subpaths",
       "bundler": "esbuild",
-      "min": 306807,
-      "gzip": 109613,
-      "brotli": 95808,
+      "min": 306975,
+      "gzip": 109643,
+      "brotli": 95898,
       "packages": {
         "effect": 174594,
-        "@ethect/core": 85670,
+        "@ethect/core": 85838,
         "@noble/hashes": 12830,
         "@noble/curves": 33111,
         "program": 301
@@ -1159,14 +1159,14 @@
       "program": "send-tx",
       "library": "ethect-bare",
       "bundler": "rolldown",
-      "min": 276526,
-      "gzip": 96463,
-      "brotli": 84491,
+      "min": 276596,
+      "gzip": 96473,
+      "brotli": 84361,
       "packages": {
-        "effect": 181807,
-        "@ethect/core": 59874,
-        "@noble/hashes": 9243,
-        "@noble/curves": 25384,
+        "effect": 181825,
+        "@ethect/core": 59923,
+        "@noble/hashes": 9244,
+        "@noble/curves": 25386,
         "program": 218
       }
     },
@@ -1174,12 +1174,12 @@
       "program": "send-tx",
       "library": "ethect-bare",
       "bundler": "esbuild",
-      "min": 391057,
-      "gzip": 140421,
-      "brotli": 121777,
+      "min": 391840,
+      "gzip": 140629,
+      "brotli": 121912,
       "packages": {
-        "effect": 225739,
-        "@ethect/core": 118406,
+        "effect": 225737,
+        "@ethect/core": 119191,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 380
@@ -1189,14 +1189,14 @@
       "program": "transfer",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 303573,
-      "gzip": 105997,
-      "brotli": 92222,
+      "min": 304460,
+      "gzip": 106249,
+      "brotli": 92337,
       "packages": {
-        "effect": 185892,
-        "@ethect/core": 82188,
-        "@noble/hashes": 9406,
-        "@noble/curves": 25832,
+        "effect": 186037,
+        "@ethect/core": 82900,
+        "@noble/hashes": 9414,
+        "@noble/curves": 25853,
         "program": 256
       }
     },
@@ -1204,12 +1204,12 @@
       "program": "transfer",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 396857,
-      "gzip": 142579,
-      "brotli": 123573,
+      "min": 397781,
+      "gzip": 142840,
+      "brotli": 123847,
       "packages": {
-        "effect": 225834,
-        "@ethect/core": 124036,
+        "effect": 225832,
+        "@ethect/core": 124962,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 455
@@ -1252,14 +1252,14 @@
       "program": "transfer",
       "library": "ethect-bare",
       "bundler": "rolldown",
-      "min": 283691,
-      "gzip": 98953,
-      "brotli": 86522,
+      "min": 284494,
+      "gzip": 99185,
+      "brotli": 86732,
       "packages": {
-        "effect": 182362,
-        "@ethect/core": 66357,
-        "@noble/hashes": 9267,
-        "@noble/curves": 25451,
+        "effect": 182500,
+        "@ethect/core": 66995,
+        "@noble/hashes": 9275,
+        "@noble/curves": 25471,
         "program": 254
       }
     },
@@ -1267,12 +1267,12 @@
       "program": "transfer",
       "library": "ethect-bare",
       "bundler": "esbuild",
-      "min": 396856,
-      "gzip": 142580,
-      "brotli": 123621,
+      "min": 397780,
+      "gzip": 142842,
+      "brotli": 123707,
       "packages": {
-        "effect": 225834,
-        "@ethect/core": 124036,
+        "effect": 225832,
+        "@ethect/core": 124962,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 454
@@ -1282,14 +1282,14 @@
       "program": "transfer",
       "library": "ethect-lone-bare",
       "bundler": "rolldown",
-      "min": 279873,
-      "gzip": 97663,
-      "brotli": 85409,
+      "min": 280535,
+      "gzip": 97874,
+      "brotli": 85539,
       "packages": {
-        "effect": 182097,
-        "@ethect/core": 62841,
-        "@noble/hashes": 9257,
-        "@noble/curves": 25423,
+        "effect": 182215,
+        "@ethect/core": 63361,
+        "@noble/hashes": 9264,
+        "@noble/curves": 25441,
         "program": 254
       }
     },
@@ -1297,12 +1297,12 @@
       "program": "transfer",
       "library": "ethect-lone-bare",
       "bundler": "esbuild",
-      "min": 392908,
-      "gzip": 141069,
-      "brotli": 122299,
+      "min": 393691,
+      "gzip": 141332,
+      "brotli": 122530,
       "packages": {
-        "effect": 225740,
-        "@ethect/core": 120188,
+        "effect": 225738,
+        "@ethect/core": 120973,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 448
@@ -1312,13 +1312,13 @@
       "program": "wallet-transfer",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 269805,
-      "gzip": 92456,
-      "brotli": 80965,
+      "min": 270692,
+      "gzip": 92705,
+      "brotli": 81060,
       "packages": {
-        "effect": 187031,
-        "@ethect/core": 78041,
-        "@noble/hashes": 4514,
+        "effect": 187208,
+        "@ethect/core": 78747,
+        "@noble/hashes": 4519,
         "program": 218
       }
     },
@@ -1326,12 +1326,12 @@
       "program": "wallet-transfer",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 396638,
-      "gzip": 142433,
-      "brotli": 123440,
+      "min": 397562,
+      "gzip": 142734,
+      "brotli": 123649,
       "packages": {
-        "effect": 225680,
-        "@ethect/core": 124036,
+        "effect": 225678,
+        "@ethect/core": 124962,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 390
@@ -1341,13 +1341,13 @@
       "program": "wallet-transfer",
       "library": "ethect-bare",
       "bundler": "rolldown",
-      "min": 249929,
-      "gzip": 85370,
-      "brotli": 75315,
+      "min": 250732,
+      "gzip": 85647,
+      "brotli": 75422,
       "packages": {
-        "effect": 182842,
-        "@ethect/core": 62440,
-        "@noble/hashes": 4432,
+        "effect": 183011,
+        "@ethect/core": 63069,
+        "@noble/hashes": 4436,
         "program": 216
       }
     },
@@ -1355,12 +1355,12 @@
       "program": "wallet-transfer",
       "library": "ethect-bare",
       "bundler": "esbuild",
-      "min": 396637,
-      "gzip": 142434,
-      "brotli": 123340,
+      "min": 397561,
+      "gzip": 142736,
+      "brotli": 123715,
       "packages": {
-        "effect": 225680,
-        "@ethect/core": 124036,
+        "effect": 225678,
+        "@ethect/core": 124962,
         "@noble/hashes": 12830,
         "@noble/curves": 33308,
         "program": 389
@@ -1385,12 +1385,12 @@
       "program": "sign",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 274919,
+      "min": 274904,
       "gzip": 98129,
-      "brotli": 86305,
+      "brotli": 86154,
       "packages": {
         "effect": 171638,
-        "@ethect/core": 56164,
+        "@ethect/core": 56149,
         "@noble/hashes": 12830,
         "@noble/curves": 33129,
         "program": 764
@@ -1505,12 +1505,12 @@
       "program": "sign-message",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 274355,
+      "min": 274340,
       "gzip": 97840,
-      "brotli": 85975,
+      "brotli": 86017,
       "packages": {
         "effect": 171638,
-        "@ethect/core": 56164,
+        "@ethect/core": 56149,
         "@noble/hashes": 12830,
         "@noble/curves": 33129,
         "program": 200
@@ -1562,12 +1562,12 @@
       "program": "wallet-login",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 274006,
+      "min": 273991,
       "gzip": 97682,
-      "brotli": 85821,
+      "brotli": 85786,
       "packages": {
         "effect": 171372,
-        "@ethect/core": 56164,
+        "@ethect/core": 56149,
         "@noble/hashes": 12830,
         "@noble/curves": 33129,
         "program": 117
@@ -1577,13 +1577,13 @@
       "program": "ens",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 257775,
-      "gzip": 102225,
-      "brotli": 90387,
+      "min": 258455,
+      "gzip": 102389,
+      "brotli": 90628,
       "packages": {
-        "effect": 174736,
-        "@ethect/core": 78135,
-        "@noble/hashes": 4772,
+        "effect": 174832,
+        "@ethect/core": 78716,
+        "@noble/hashes": 4775,
         "program": 132
       }
     },
@@ -1591,12 +1591,12 @@
       "program": "ens",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 341236,
-      "gzip": 134071,
-      "brotli": 118172,
+      "min": 341930,
+      "gzip": 134258,
+      "brotli": 118274,
       "packages": {
-        "effect": 221152,
-        "@ethect/core": 112273,
+        "effect": 221150,
+        "@ethect/core": 112969,
         "@noble/hashes": 6175,
         "program": 210
       }
@@ -1673,26 +1673,26 @@
       "program": "watch-ws",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 247125,
-      "gzip": 84659,
-      "brotli": 74386,
+      "min": 247941,
+      "gzip": 84931,
+      "brotli": 74574,
       "packages": {
-        "effect": 180155,
-        "@ethect/core": 62420,
-        "@noble/hashes": 4304,
-        "program": 246
+        "effect": 180342,
+        "@ethect/core": 63044,
+        "@noble/hashes": 4308,
+        "program": 247
       }
     },
     {
       "program": "watch-ws",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 361532,
-      "gzip": 124568,
-      "brotli": 108509,
+      "min": 362368,
+      "gzip": 124895,
+      "brotli": 108501,
       "packages": {
         "effect": 270317,
-        "@ethect/core": 84501,
+        "@ethect/core": 85337,
         "@noble/hashes": 6175,
         "program": 445
       }
@@ -1767,26 +1767,26 @@
       "program": "watch-ws",
       "library": "ethect-bare",
       "bundler": "rolldown",
-      "min": 222746,
-      "gzip": 76090,
-      "brotli": 67149,
+      "min": 223478,
+      "gzip": 76357,
+      "brotli": 67355,
       "packages": {
-        "effect": 174175,
-        "@ethect/core": 44144,
-        "@noble/hashes": 4187,
-        "program": 240
+        "effect": 174358,
+        "@ethect/core": 44688,
+        "@noble/hashes": 4191,
+        "program": 241
       }
     },
     {
       "program": "watch-ws",
       "library": "ethect-bare",
       "bundler": "esbuild",
-      "min": 361531,
-      "gzip": 124569,
-      "brotli": 108504,
+      "min": 362367,
+      "gzip": 124897,
+      "brotli": 108783,
       "packages": {
         "effect": 270317,
-        "@ethect/core": 84501,
+        "@ethect/core": 85337,
         "@noble/hashes": 6175,
         "program": 444
       }
@@ -1795,27 +1795,27 @@
       "program": "kitchen-sink",
       "library": "ethect",
       "bundler": "rolldown",
-      "min": 362896,
-      "gzip": 140797,
-      "brotli": 123323,
+      "min": 363934,
+      "gzip": 141117,
+      "brotli": 123449,
       "packages": {
-        "effect": 199762,
-        "@ethect/core": 124579,
-        "@noble/hashes": 9943,
-        "@noble/curves": 27306,
-        "program": 1306
+        "effect": 199889,
+        "@ethect/core": 125464,
+        "@noble/hashes": 9949,
+        "@noble/curves": 27324,
+        "program": 1307
       }
     },
     {
       "program": "kitchen-sink",
       "library": "ethect",
       "bundler": "esbuild",
-      "min": 468160,
-      "gzip": 182603,
-      "brotli": 158700,
+      "min": 469229,
+      "gzip": 182947,
+      "brotli": 159122,
       "packages": {
-        "effect": 229424,
-        "@ethect/core": 188698,
+        "effect": 229422,
+        "@ethect/core": 189769,
         "@noble/hashes": 12832,
         "@noble/curves": 33419,
         "program": 2061
