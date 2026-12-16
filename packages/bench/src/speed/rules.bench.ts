@@ -6,7 +6,8 @@
  * definition can say: `symbol` decoded through `Abi.oneOf` against a string alone, and 100
  * quotes of a function said to have no side effects, at 500,000 gas each, counted in requests.
  * Then what travels: the first read of a hydrated key beside a read of a kept answer, and
- * `Call.dehydrate` and `Call.hydrate` of 60 entries, the symbol, name and decimals of 20 tokens.
+ * `Call.dehydrate` and `Call.hydrate` of 60 entries, the symbol, name and decimals of 20 tokens,
+ * and `Call.recorded` of one key read 1,000 times.
  * Over the in-memory node of `rpc/node.ts`, which answers `decimals`, `symbol` and `name` as a
  * token does.
  *
@@ -240,8 +241,9 @@ if (oneOf !== undefined) {
 const travel = Call as unknown as {
   readonly hydrate?: (dehydrated: object) => Effect.Effect<void>;
   readonly dehydrate?: Effect.Effect<Readonly<Record<string, unknown>>>;
+  readonly recorded?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<unknown, E, R>;
 };
-const { hydrate, dehydrate } = travel;
+const { hydrate, dehydrate, recorded } = travel;
 if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
   // a kept answer; and a memory of its own for what is hydrated, whose 1,000 answers at most
   // push nothing out of `kept`'s: its key for any owner, made from the key of `OWNER`'s
@@ -289,6 +291,19 @@ if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
     }),
     { time: 1500 },
   );
+
+  // one key read 1,000 times inside `Call.recorded`: what it notes and encodes at the end
+  if (recorded !== undefined) {
+    const thousand = Effect.forEach(Array.from({ length: 1000 }), () => tokens[0]!.decimals());
+    await run(
+      "hydrated: Call.recorded of one key read 1,000 times",
+      () => ({
+        "Call.recorded(1,000 reads)": () => server.runPromise(recorded(thousand)),
+        "the 1,000 reads alone": () => server.runPromise(thousand),
+      }),
+      { time: 1500 },
+    );
+  }
   await server.dispose();
   await browser.dispose();
 }
