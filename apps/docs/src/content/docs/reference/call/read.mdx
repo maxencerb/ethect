@@ -181,8 +181,9 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 A read imports no code that reads. Run, it finds `Call.Reader` in the context of its fiber, by
 the key of the service, and hands itself to the reader's `read`. That function, the same for
 every reader, comes with the layer that gives the reader: a program that never provides one
-ships none of it. A program that silenced the types and provides none dies with Effect's own
-"Service not found".
+ships none of it. A program that silenced the types and provides none dies with a defect, an
+`Error` with Effect's message, `Service not found: @ethect/core/Call/Reader`.
+`Context.isServiceNotFoundError` does not recognise it.
 
 <Requests>
   <Phase when="`yield* Erc20(USDC).balanceOf(owner)`">

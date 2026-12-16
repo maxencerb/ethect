@@ -128,9 +128,26 @@ const balances = (token: Address.Address, holders: ReadonlyArray<Address.Address
 | --- | --- |
 | `const { balanceOf } = Erc20(USDC)` | the function, bound to `USDC` |
 | `{ ...Erc20(USDC) }` | an empty object: the functions are not copied |
-| `String(Erc20(USDC))` | `Contract(0xa0b8…eb48)`: the address it is at, in lower case |
-| `String(Erc20(USDC).balanceOf(me))` | the call as JSON: `_id`, `"Call.Read"` or `"Call.Write"`, then `to`, `function` and `args`. A bigint is written as `"1n"` |
-| `String(Call.raw({ to, data }))` | `_id` `"Call.Raw"`, `to` and `data`: see [`Call.raw`](/reference/call/raw/) |
+| `` `${Erc20(USDC)}` `` | `Contract(0xa0b8…eb48)`: the address it is at, in lower case |
+
+### How a call shows in a log
+
+A read or a write shows its `to`, `function`, `args` and `value`, and a call of
+[raw bytes](/reference/call/raw/) its `to` and `data`. The arguments are kept as they are: as
+text, in node's inspection and in `Effect.log`, a `bigint` shows as `1n`.
+
+```ts
+import { Effect } from "effect";
+import { Erc20, type Address } from "@ethect/core";
+
+declare const USDC: Address.Address;
+declare const to: Address.Address;
+
+const logged = Effect.log(Erc20(USDC).transfer(to, 1n));
+// { to: '0xa0b8…eb48', function: 'transfer', args: [ '0x7099…79c8', 1n ], value: undefined }
+```
+
+`JSON.stringify` of a call with a `bigint` argument throws, as it does on any `bigint`.
 
 `Contract.At<C>` is the type of a contract: its definitions `C`, and the function from an address
 to `Contract.Bound<C>`. A bound contract has no member of its own: a function named `name`,
