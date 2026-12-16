@@ -223,11 +223,17 @@ export const rules = (
     if (isFunction(fn)) ruled.set(fn, withRules(fn, said));
   }
   const change = (fn: Fn.Any): Fn.Any => ruled.get(fn) ?? fn;
+  // under a name several share, a function said to have no side effects is still sent, as the
+  // name's type says: it reads under its signature
+  const shared = (fn: Fn.Any): Fn.Any => {
+    const one = change(fn);
+    return one.mutability === fn.mutability ? one : fn;
+  };
   const record: Record<string, Definition> = {};
   for (const [key, one] of Object.entries(made)) {
     const value = isOverloaded(one)
       ? variantsOf(one).some((fn) => ruled.has(fn))
-        ? (one[Shared as never] as Again)(change)
+        ? (one[Shared as never] as Again)(shared)
         : one
       : isFunction(one)
         ? change(one)

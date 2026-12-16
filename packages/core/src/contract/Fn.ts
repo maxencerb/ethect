@@ -124,8 +124,8 @@ export interface Cache<A, E> {
   readonly timeToLive?: Duration.Input | ((exit: Exit.Exit<A, E>) => Duration.Input) | undefined;
 }
 
-/** What a definition says of its reads. */
-export interface Rules<A, E> {
+/** What a function that reads says of its reads, and one said to have no side effects. */
+interface Reads<A, E> {
   /** How its answers are kept. */
   readonly cache?: Cache<A, E> | undefined;
   /**
@@ -136,11 +136,17 @@ export interface Rules<A, E> {
   readonly gas?: bigint | undefined;
 }
 
+/** What a definition says of its reads. */
+export interface Rules<A, E> extends Reads<A, E> {
+  /** Nothing: a function that reads has no side effects to speak of. */
+  readonly sideEffects?: never;
+}
+
 /**
  * What a nonpayable function that leaves nothing behind says, in `Fn.rules` and
  * `Contract.rules`: `sideEffects: false`, and then the rules of a function that reads.
  */
-export interface NoSideEffects<A, E> extends Rules<A, E> {
+export interface NoSideEffects<A, E> extends Reads<A, E> {
   /**
    * `false`: a call of it changes nothing, even run through Multicall3 beside other calls, as
    * Uniswap's QuoterV2 swaps and reverts to give a quote. Its call is then a read: an effect,
@@ -313,16 +319,32 @@ export const decode = <A, F>(
  * RPC       none
  * ```
  */
-export const rules: {
-  <Name extends string, Args extends ReadonlyArray<unknown>, A, E, M extends Reading, T>(
-    fn: Fn<Name, Args, A, E, M, T>,
-    rules: Rules<A, Failure<E, T>>,
-  ): Fn<Name, Args, A, E, M, T>;
-  <Name extends string, Args extends ReadonlyArray<unknown>, A, E, T>(
-    fn: Fn<Name, Args, A, E, "nonpayable", T>,
-    rules: NoSideEffects<A, Failure<E, T>>,
-  ): Fn<Name, Args, A, E, "view", T>;
-} = (fn: Any, rules: Rules<any, any>): any => withRules(fn, rules as Internal.Rules);
+/** The rules a function takes, by its mutability. */
+export interface RulesBy<A, E> {
+  readonly view: Rules<A, E>;
+  readonly pure: Rules<A, E>;
+  readonly nonpayable: NoSideEffects<A, E>;
+}
+
+/** The mutability of a function with rules: a nonpayable one said to have no side effects reads. */
+export interface ReadAs<M> {
+  readonly view: M;
+  readonly pure: M;
+  readonly nonpayable: "view";
+}
+
+// one signature: passed bare to a function of one's own, `Fn.rules` keeps its types
+export const rules = <
+  Name extends string,
+  Args extends ReadonlyArray<unknown>,
+  A,
+  E,
+  M extends Reading | "nonpayable",
+  T,
+>(
+  fn: Fn<Name, Args, A, E, M, T>,
+  rules: RulesBy<A, Failure<E, T>>[M],
+): Fn<Name, Args, A, E, ReadAs<M>[M], T> => withRules(fn as Any, rules as Internal.Rules) as never;
 
 export { optional } from "./internal/optional.ts";
 

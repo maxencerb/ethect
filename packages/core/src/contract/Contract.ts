@@ -188,12 +188,13 @@ export const extend = <const Base extends Any, const More extends Any>(
 /**
  * The rules of the functions of a contract, by name: what `Fn.rules` takes for each. A name the
  * contract does not have does not compile, nor a function that writes. A name several functions
- * share is ruled by the signature of each, `"f(uint256)"`: the bare name is refused.
+ * share is ruled by the signature of each, `"f(uint256)"`: the bare name is refused. Nor does a
+ * function named `then`, which a contract holds under its signature: rule it with `Fn.rules`.
  */
 export type Rules<C> = {
-  readonly [K in keyof Functions<C>]?: C[K & keyof C] extends Fn.Any
-    ? Fn.RulesOf<C[K & keyof C]>
-    : never;
+  readonly [
+    K in keyof Functions<C> as K extends "then" | `${"" | "function "}then(${string}` ? never : K
+  ]?: C[K & keyof C] extends Fn.Any ? Fn.RulesOf<C[K & keyof C]> : never;
 } & {};
 
 // Mapped over the definitions themselves, as `Made` is, the rule worked out in place: mapped over
@@ -232,7 +233,9 @@ export type Ruled<D, R> = {
  * `{}` is taken there. Rule the functions where the contract is known.
  *
  * A nonpayable function said to have no side effects, `{ sideEffects: false }`, reads from
- * then on: its call is an effect, batched, merged and kept like a view's.
+ * then on: its call is an effect, batched, merged and kept like a view's. Under a name several
+ * functions share, as its type says, it is still sent: it reads under its signature,
+ * `Quoter(QUOTER)["quote(uint256)"](amountIn)`.
  *
  * ```ts
  * const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } })
@@ -249,7 +252,7 @@ export type Ruled<D, R> = {
 export const rules = <
   const C extends Any,
   const R extends Rules<C> & {
-    readonly [K in Exclude<keyof R, keyof Functions<C>>]: never;
+    readonly [K in Exclude<keyof R, keyof Rules<C>>]: never;
   },
 >(
   contract: C,

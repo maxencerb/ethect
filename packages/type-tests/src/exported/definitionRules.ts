@@ -203,6 +203,24 @@ export const firstOfTwo = <A, B, E, F>(
 ) => Fn.firstOf([first, second], { ask: "inTurn" });
 export const oneOfTwo = <A, B>(first: Abi.Type<A>, second: Abi.Type<B>) => Abi.oneOf(first, second);
 export const weighed = (maxGas: bigint) => Call.batching({ maxGas });
+// A function that reads, of any mutability that reads, kept a minute.
+export const keptAMinute = <
+  Name extends string,
+  Args extends ReadonlyArray<unknown>,
+  A,
+  E,
+  M extends Fn.Reading,
+  T,
+>(
+  fn: Fn.Fn<Name, Args, A, E, M, T>,
+) => Fn.rules(fn, { cache: { timeToLive: "1 minute" } });
+// Fn.rules passed bare to a function of the program's own: typed by its one signature.
+const call2 = <A, B, R>(f: (a: A, b: B) => R, a: A, b: B): R => f(a, b);
+const minute: Fn.Cache<bigint, Fn.Failure<never>> = { timeToLive: "1 minute" };
+export const bareKept = call2(Fn.rules, Erc20.balanceOf, { cache: minute });
+export const bareQuote = call2(Fn.rules, Unruled.quoteExactInputSingle, {
+  sideEffects: false as const,
+});
 
 // each emitted on its own: none of them is `any`
 expectType<
@@ -232,3 +250,9 @@ expectType<
   >
 >();
 expectType<Same<ReturnType<typeof oneOfTwo<"a", "b">>, Abi.Type<"a" | "b">>>();
+expectType<
+  Same<
+    ReturnType<typeof keptAMinute<"x", [], bigint, never, "pure", never>>,
+    Fn.Fn<"x", [], bigint, never, "pure", never>
+  >
+>();

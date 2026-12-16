@@ -63,6 +63,63 @@ describe("sideEffects: false", () => {
     assert.isTrue(Effect.isEffect(Quoter(TOKEN).quote(1n)));
   });
 
+  it.effect("is not a rule of the cache: a function that says only it is read past it", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const quote = Fn.rules(QuoterV2.quote, { sideEffects: false });
+      yield* Effect.all([quote(5n).at(TOKEN), quote(5n).at(TOKEN)], { concurrency: 1 }).pipe(
+        Effect.provide(Call.direct),
+        node.provide,
+      );
+      assert.lengthOf(sent(node), 2);
+    }),
+  );
+
+  it("leaves another nonpayable function a write", () => {
+    const Two = Abi.parse([
+      "function quote(uint256 amountIn) returns (uint256 amountOut)",
+      "function swap(uint256 amountIn) returns (uint256 amountOut)",
+    ]);
+    const Ruled = Contract.rules(Two, { quote: { sideEffects: false } });
+    assert.isTrue(Effect.isEffect(Ruled(TOKEN).quote(1n)));
+    assert.isFalse(Effect.isEffect(Ruled(TOKEN).swap(1n)));
+    assert.strictEqual(Ruled.swap.mutability, "nonpayable");
+    expectTypeOf(Ruled(TOKEN).quote(1n)).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf(Ruled(TOKEN).swap(1n)).toEqualTypeOf<Call.Write<bigint>>();
+  });
+
+  it("under a name several share, reads under its signature and is sent under the name", () => {
+    const Overloaded = Abi.parse([
+      "function quote(uint256 amountIn) returns (uint256 amountOut)",
+      "function quote(uint256 amountIn, uint256 fee) returns (uint256 amountOut)",
+    ]);
+    const Ruled = Contract.rules(Overloaded, { "quote(uint256)": { sideEffects: false } });
+    const at = Ruled(TOKEN);
+    // what the types say runs: the name's call is sent, the signature's read
+    assert.isFalse(Effect.isEffect(at.quote(1n)));
+    assert.isFalse(Effect.isEffect(at.quote(1n, 3n)));
+    assert.isTrue(Effect.isEffect(at["quote(uint256)"](1n)));
+    expectTypeOf(at.quote(1n)).toEqualTypeOf<Call.Write<bigint>>();
+    expectTypeOf(at["quote(uint256)"](1n)).toEqualTypeOf<Call.Read<bigint>>();
+  });
+
+  it.effect("under a name several share, a rule of the cache alone still reaches the name", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const Views = Abi.parse([
+        "function quote(uint256 amountIn) view returns (uint256 amountOut)",
+        "function quote(uint256 amountIn, uint256 fee) view returns (uint256 amountOut)",
+      ]);
+      const Kept = Contract.rules(Views, {
+        "quote(uint256)": { cache: { timeToLive: "1 minute" } },
+      });
+      yield* Effect.all([Kept(TOKEN).quote(2n), Kept(TOKEN)["quote(uint256)"](2n)], {
+        concurrency: 1,
+      }).pipe(node.provide);
+      assert.deepStrictEqual(sent(node), [1]);
+    }),
+  );
+
   it("is typed as a read, and refused where it says nothing", () => {
     expectTypeOf(Quoter(TOKEN).quote(1n)).toEqualTypeOf<Call.Read<bigint>>();
     expectTypeOf(Quoter.quote).toEqualTypeOf<
@@ -77,6 +134,18 @@ describe("sideEffects: false", () => {
     Fn.rules(Fn.payable()("deposit", { inputs: [] }), { sideEffects: false });
     // @ts-expect-error a read rule on a nonpayable function says it has no side effects first
     Fn.rules(Erc20.transfer, { cache: { timeToLive: 0 } });
+    // @ts-expect-error a view has nothing to say about side effects, in a contract too
+    Contract.rules(Erc20, { balanceOf: { sideEffects: false, gas: 1n } });
+    const then = Fn.nonpayable<[value: bigint]>()("then", { inputs: [Abi.uint256] });
+    // a function named then is held under its signature: ruled with Fn.rules, not here
+    /* oxlint-disable unicorn/no-thenable */
+    // @ts-expect-error under its name
+    Contract.rules(Contract.make({ then }), { then: { sideEffects: false } });
+    // @ts-expect-error under its signature
+    Contract.rules(Contract.make({ then }), { "function then(uint256)": { sideEffects: false } });
+    // @ts-expect-error a record given as it is
+    Contract.rules({ then }, { then: { sideEffects: false } });
+    /* oxlint-enable unicorn/no-thenable */
   });
 });
 
@@ -155,28 +224,26 @@ describe("gas, and maxGas on the batching reader", () => {
     }),
   );
 
-  it.effect(
-    "is not a rule of the cache: a function that says only gas is read past it (decision 33)",
-    () =>
-      Effect.gen(function* () {
-        const node = FakeNode.make({ before: () => Effect.yieldNow });
-        const weighed = Fn.view<[value: bigint]>()("weighed", {
-          inputs: [Abi.uint256],
-          output: Abi.uint256,
-          gas: 1n,
-        });
-        const read = weighed(1n).at(TOKEN);
-        yield* Effect.all([read, read], { concurrency: "unbounded" }).pipe(
-          Effect.provide(Call.direct),
-          node.provide,
-        );
-        // on a reader that merges nothing itself, not shared on its way: two requests
-        assert.lengthOf(sent(node), 2);
-        // Fn.rules with gas alone keeps the definition's cache
-        const kept = Fn.rules(Erc20.decimals, { gas: 30_000n });
-        assert.deepStrictEqual(kept[TypeId].rules.cache, { timeToLive: "Infinity" });
-        assert.strictEqual(kept[TypeId].rules.gas, 30_000n);
-      }),
+  it.effect("is not a rule of the cache: a function that says only gas is read past it", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ before: () => Effect.yieldNow });
+      const weighed = Fn.view<[value: bigint]>()("weighed", {
+        inputs: [Abi.uint256],
+        output: Abi.uint256,
+        gas: 1n,
+      });
+      const read = weighed(1n).at(TOKEN);
+      yield* Effect.all([read, read], { concurrency: "unbounded" }).pipe(
+        Effect.provide(Call.direct),
+        node.provide,
+      );
+      // on a reader that merges nothing itself, not shared on its way: two requests
+      assert.lengthOf(sent(node), 2);
+      // Fn.rules with gas alone keeps the definition's cache
+      const kept = Fn.rules(Erc20.decimals, { gas: 30_000n });
+      assert.deepStrictEqual(kept[TypeId].rules.cache, { timeToLive: "Infinity" });
+      assert.strictEqual(kept[TypeId].rules.gas, 30_000n);
+    }),
   );
 
   it.effect("is never the gas of the eth_call", () =>
