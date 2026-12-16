@@ -160,7 +160,10 @@ the contract's answer: it follows the rule.
 The store is opt-in, and sits behind the memory: the memory first, then the store, then the node.
 It keeps answers across restarts, or between processes. `store` is an effect that makes it, run
 when the layer is built: the layer needs what it needs. It is asked only for a function whose
-rule can keep an answer: a `balanceOf` with no rule costs no round trip to it.
+rule can keep an answer: a `balanceOf` with no rule costs no round trip to it. A
+[`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) never asks it nor writes it, whatever the
+rules say. A `None` of [`Fn.optional`](/reference/fn/optional/#what-is-kept) is kept there as
+`0x`.
 
 ```ts {20-22,31-33,39,41}
 import { Duration, Effect, Layer } from "effect";

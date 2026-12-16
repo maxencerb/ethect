@@ -120,6 +120,7 @@ const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(O
 | an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
 | `Cache.set` on [`Call.cacheOf`](/reference/call/cache/) | keeps nothing | keeps |
 | the [store](/reference/call/caching/#the-store) | never asked | asked as the rule says |
+| the function that answered at an address, for a [`Fn.firstOf`](/reference/fn/first-of/#what-it-remembers) | not remembered: all its functions are asked at each read | remembered |
 
 Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
 the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and
