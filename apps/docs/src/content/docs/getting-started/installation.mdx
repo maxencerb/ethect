@@ -34,7 +34,7 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
 
 | Requirement | Version | Notes |
 | --- | --- | --- |
-| `effect` | `^4.2.1` | Required peer dependency. ethect is built on Effect v4. |
+| `effect` | `^4.2.1` | Required peer dependency. ethect is built on Effect v4. On a version whose `Cache.makeWith` does not end at once, a read that keeps answers dies with a defect that says so: nothing throws. |
 | Dependencies | | Two, installed with the package: `@noble/curves` and `@noble/hashes`, for signatures and hashes. |
 | TypeScript | | Types resolve under `moduleResolution` `nodenext` and `bundler`. Set `"strict": true`. |
 | Type checker | | The package and consumer fixtures are checked with TypeScript 7, `bun check` and tsrs. |
@@ -143,7 +143,7 @@ rest, whatever the form of the import.
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 131.6 kB | 43.6 kB |
 | ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 162.5 kB | 54.7 kB |
-| ethect, the same request on `Transport.layer` | 204.2 kB | 69.8 kB |
+| ethect, the same request on `Transport.layer` | 204.0 kB | 69.7 kB |
 
 Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
 for the browser and minified with rolldown, on `effect` 4.2.1.
