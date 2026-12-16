@@ -103,9 +103,11 @@ export type Failure<E, F = never> = E | F | Revert.Revert | AbiError;
  *
  * At a block hash, an answer the contract gave is kept for good, in memory only, whatever the
  * function. A revert is kept as the node gave it, and each read decodes it with the errors of
- * its own contract; a rule `(exit) => …` is given it decoded by the read that asked the node.
- * A failure of the node is never kept, whatever the rule. Nothing is kept under
- * `Call.caching(false)`, `Call.rule(fn, false)` or a capacity of 0.
+ * its own contract; a rule `(exit) => …` is given it decoded with the errors of the function
+ * the rule was written on, whichever read asked the node. A failure of the node is never kept,
+ * whatever the rule. Nothing is kept under `Call.caching(false)`, `Call.rule(fn, false)` or a
+ * capacity of 0, nor by a rule on a wallet given for no chain, `Eip1193.layer(provider)`: give
+ * it its chain to keep (decision 43).
  */
 export interface Cache<A, E> {
   /**
