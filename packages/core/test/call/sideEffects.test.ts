@@ -193,6 +193,34 @@ describe("gas, and maxGas on the batching reader", () => {
     }),
   );
 
+  it.effect("a weight that is no positive number counts for nothing", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const weighing = (gas: bigint) =>
+        Fn.view<[value: bigint]>()("weighing", { inputs: [Abi.uint256], output: Abi.uint256, gas });
+      const reads = [30_000_000n, -30_000_000n, 30_000_000n, 30_000_000n].map((gas, index) =>
+        weighing(gas)(BigInt(index)).at(TOKEN),
+      );
+      yield* Call.all(reads).pipe(
+        Effect.provide(Call.batching({ maxGas: 40_000_000n })),
+        node.provide,
+      );
+      // the negative one takes back nothing: counted, it let a third in with the first
+      assert.deepStrictEqual(sent(node).slice(-3), [2, 1, 1]);
+    }),
+  );
+
+  it.effect("101 quotes at 500,000 gas on the default reader: 100, then 1", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const more = Array.from({ length: 101 }, (_, index) => BigInt(index + 1));
+      yield* Effect.forEach(more, (amountIn) => Quoter(TOKEN).quote(amountIn), {
+        concurrency: "unbounded",
+      }).pipe(node.provide);
+      assert.deepStrictEqual(sent(node), [100, 1]);
+    }),
+  );
+
   it.effect("a key no read gave, read through Call.cacheOf, keeps its function's weight", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();

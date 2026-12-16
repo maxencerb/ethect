@@ -130,8 +130,9 @@ interface Reads<A, E> {
   readonly cache?: Cache<A, E> | undefined;
   /**
    * The most gas one call takes. A weight on its request, which the batching reader counts
-   * against its `maxGas`: a request holds no more calls than that. Never the `gas` of the
-   * `eth_call`. Not a rule of the cache: a function that says only this is read past it.
+   * against its `maxGas`: a request holds no more calls than that. One that is no positive
+   * number counts for nothing. Never the `gas` of the `eth_call`. Not a rule of the cache: a
+   * function that says only this is read past it.
    */
   readonly gas?: bigint | undefined;
 }

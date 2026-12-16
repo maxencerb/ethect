@@ -192,7 +192,8 @@ export interface Batching {
   readonly maxBytes?: number;
   /**
    * The most gas the calls of one `eth_call` may take together, counted with the `gas` their
-   * functions say: a call whose function says none counts 0. Default 50,000,000, Geth's
+   * functions say: a call whose function says none, or a `gas` that is no positive number,
+   * counts 0. Default 50,000,000, Geth's
    * `--rpc.gascap`: past a node's cap, `aggregate3` runs out of gas and the calls at its end
    * fail. A call that says more than it is a request alone.
    */

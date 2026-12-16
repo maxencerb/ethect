@@ -7,7 +7,10 @@ export interface Limits {
   readonly maxCalls: number;
   /** Of calldata, as `aggregate3` encodes its calls. */
   readonly maxBytes: number;
-  /** Of gas, as the functions of the calls say it: a call that says none counts 0. */
+  /**
+   * Of gas, as the functions of the calls say it: a call that says none, or a weight that is no
+   * positive number, counts 0.
+   */
   readonly maxGas: bigint;
 }
 
@@ -27,26 +30,24 @@ export const cut = (
   { maxCalls, maxBytes, maxGas }: Limits,
 ): ReadonlyArray<ReadonlyArray<Request>> => {
   const pieces: Array<Array<Request>> = [];
+  let piece: Array<Request> | undefined;
   let bytes = 0;
   let gas = 0n;
   for (const request of requests) {
     const size = sizeOf(request);
-    const weight = request.weight ?? 0n;
-    const piece = pieces.at(-1);
+    // a weight that is no positive number counts for nothing
+    const weight = request.weight! > 0n ? request.weight! : 0n;
+    // what a piece holds, counted as the call is tried in it: reset when it starts another
     if (
       piece === undefined ||
       piece.length >= maxCalls ||
-      bytes + size > maxBytes ||
-      gas + weight > maxGas
+      (bytes += size) > maxBytes ||
+      (gas += weight) > maxGas
     ) {
-      pieces.push([request]);
+      pieces.push((piece = [request]));
       bytes = size;
       gas = weight;
-    } else {
-      piece.push(request);
-      bytes += size;
-      gas += weight;
-    }
+    } else piece.push(request);
   }
   return pieces;
 };
