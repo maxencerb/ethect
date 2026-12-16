@@ -5,7 +5,7 @@
  * an address, `Erc20.balanceOf(owner).at(USDC)`, as `Erc20(USDC).balanceOf(owner)`
  * does: a call, which a read runs and a send sends.
  */
-import { type Effect, Predicate } from "effect";
+import { type Duration, type Effect, type Exit, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import type * as Call from "../call/Call.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
@@ -15,7 +15,8 @@ import type { Matching, Named, Unnamed } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
-import { define } from "./internal/define.ts";
+import { define, withRules } from "./internal/define.ts";
+import type * as Revert from "./Revert.ts";
 import * as Internal from "./internal/function.ts";
 
 export { parse } from "../abi/parse/fn.ts";
@@ -76,6 +77,52 @@ export interface Data<out A, out E = never, out M extends Mutability = Mutabilit
 export type Any = Fn<string, any, any, any, any, any>;
 
 /**
+ * What a read of a function can fail with, a failure of the node aside: the errors it reverts
+ * with `E`, what its types of your own fail with `F`, a revert it does not declare, an
+ * `AbiError`. What a rule of its cache is given, and may keep.
+ */
+export type Failure<E, F = never> = E | F | Revert.Revert | AbiError;
+
+/**
+ * How the answers of a function are kept, on each chain it is read on: the options of Effect's
+ * `Cache.make` and `Cache.makeWith`, without the lookup, which is the read. `A` is what it
+ * answers, `E` what a read of it can fail with (`Fn.Failure`).
+ *
+ * ```text
+ * timeToLive: 0              the default: not kept, and a read that starts while the same one
+ *                            is on its way waits for its answer
+ * timeToLive: "1 minute"     an answer the contract gave holds a minute, at any block
+ * timeToLive: "Infinity"     it holds at every block: its key has no block
+ * timeToLive: (exit) => …    decided by the answer, a revert included
+ * ```
+ *
+ * A failure of the node is never kept, whatever the rule.
+ */
+export interface Cache<A, E> {
+  /**
+   * How many answers are kept, per chain. Past it, the answer read the longest ago leaves
+   * first. Default 1,000.
+   */
+  readonly capacity?: number | undefined;
+  /**
+   * How long an answer holds after it is read, whatever the block it was read at. A duration
+   * keeps an answer the contract gave, and no revert. A function is given every answer, a
+   * revert included, as `Cache.makeWith` gives it. Default `0`.
+   */
+  readonly timeToLive?: Duration.Input | ((exit: Exit.Exit<A, E>) => Duration.Input) | undefined;
+}
+
+/** What a definition says of its reads. */
+export interface Rules<A, E> {
+  /** How its answers are kept. */
+  readonly cache?: Cache<A, E> | undefined;
+}
+
+/** The rules a function takes: those of what it answers and fails with. */
+export type RulesOf<F> =
+  F extends Fn<string, any, infer A, infer E, any, infer T> ? Rules<A, Failure<E, T>> : never;
+
+/**
  * Defines a function of one mutability.
  *
  * The type argument names the inputs, in a tuple whose labels are the names
@@ -98,6 +145,14 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
     readonly outputs?: Outputs;
     /** The custom errors the function can revert with. */
     readonly errors?: Errors;
+    /** How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes. */
+    readonly cache?: Cache<
+      Returned<Output, Outputs>,
+      Failure<
+        InstanceType<Errors[number]>,
+        ErrorOf<readonly [...Inputs, Output]> | ErrorOf<Outputs>
+      >
+    >;
   },
 ) => Fn<
   Name,
@@ -127,6 +182,7 @@ interface Written {
   readonly output?: Abi.Type<any, any>;
   readonly outputs?: Abi.Fields | undefined;
   readonly errors?: ReadonlyArray<Err.Any>;
+  readonly cache?: Cache<any, any> | undefined;
 }
 
 /** What the function returns: several values by name, the one there is, or nothing. */
@@ -143,6 +199,7 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
       inputs: written.inputs,
       outputs: outputsOf(written),
       errors: written.errors ?? [],
+      rules: written.cache === undefined ? undefined : Object.freeze({ cache: written.cache }),
     })) as Definer<M>;
 
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
@@ -177,3 +234,16 @@ export const decode = <A, F>(
   data: Hex.Hex,
 ): Effect.Effect<A, AbiError | F> =>
   effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;
+
+/**
+ * The same function with other rules: the same selector, arguments and answer, and its answers
+ * kept apart from those of `fn`, in a memory of its own. What `rules` says takes the place of
+ * what the definition said. A new memory at each call: call it once, where the function is
+ * defined.
+ *
+ * ```ts
+ * const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } })
+ * ```
+ */
+export const rules = <F extends Any>(fn: F, rules: RulesOf<F>): F =>
+  withRules(fn, rules as Internal.Rules);

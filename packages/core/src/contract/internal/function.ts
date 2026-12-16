@@ -28,6 +28,18 @@ export interface Outputs<out F = unknown> {
 }
 
 /**
+ * What a definition says of its reads: how long an answer holds (`cache`). Plain data, made
+ * once with the function and frozen: its identity is that of the memory of the function's
+ * answers, so a copy that only adds errors keeps it, and `Fn.rules` makes another.
+ */
+export interface Rules {
+  readonly cache?: {
+    readonly capacity?: number | undefined;
+    readonly timeToLive?: unknown;
+  };
+}
+
+/**
  * What a function is made of. `F` is what its types of your own fail with: `Fn.Fn` says it of
  * the definition it holds.
  */
@@ -37,6 +49,8 @@ export interface Definition<out F = unknown> {
   readonly outputs: Outputs<F>;
   /** The custom errors a call of it can revert with. */
   readonly errors: ReadonlyArray<Err.Any>;
+  /** What it says of its reads. */
+  readonly rules: Rules;
 }
 
 /** A function that returns nothing: what a node answers is not read. */

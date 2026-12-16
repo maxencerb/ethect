@@ -17,11 +17,24 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 
-export const name = Fn.view()("name", { inputs: [], output: string });
+// What never changes says so: each is asked once per token and chain, and kept for good.
+export const name = Fn.view()("name", {
+  inputs: [],
+  output: string,
+  cache: { timeToLive: "Infinity" },
+});
 
-export const symbol = Fn.view()("symbol", { inputs: [], output: string });
+export const symbol = Fn.view()("symbol", {
+  inputs: [],
+  output: string,
+  cache: { timeToLive: "Infinity" },
+});
 
-export const decimals = Fn.view()("decimals", { inputs: [], output: uint8 });
+export const decimals = Fn.view()("decimals", {
+  inputs: [],
+  output: uint8,
+  cache: { timeToLive: "Infinity" },
+});
 
 export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });
 

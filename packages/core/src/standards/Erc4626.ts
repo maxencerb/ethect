@@ -44,7 +44,12 @@ export {
   transferFrom,
 };
 
-export const asset = Fn.view()("asset", { inputs: [], output: address });
+// The token of a vault never changes: asked once per vault and chain, and kept for good.
+export const asset = Fn.view()("asset", {
+  inputs: [],
+  output: address,
+  cache: { timeToLive: "Infinity" },
+});
 
 export const totalAssets = Fn.view()("totalAssets", { inputs: [], output: uint256 });
 

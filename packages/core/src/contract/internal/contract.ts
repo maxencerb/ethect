@@ -10,10 +10,10 @@ import type * as Ev from "../Ev.ts";
 import type * as Fn from "../Fn.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { at, Read, reads, Write } from "./bound.ts";
-import { withErrors } from "./define.ts";
+import { withErrors, withRules } from "./define.ts";
 import { definitionOf as errorOf } from "./error.ts";
 import { definitionOf as eventOf } from "./event.ts";
-import { TypeId as FnTypeId } from "./function.ts";
+import { TypeId as FnTypeId, type Rules } from "./function.ts";
 import { type Again, isOverloaded, TypeId as Shared, variantsOf } from "./overload.ts";
 
 /** What a record holds under a key: a function, a name several functions share, an event, an error. */
@@ -204,4 +204,40 @@ export const extend = (contract: Definitions, extension: Definitions): Definitio
   const errors = errorsIn(merged);
   const gone = errorsIn(base).filter((error) => !errors.includes(error));
   return callable(failing(merged, errors, gone));
+};
+
+/**
+ * The record of a contract, the functions named with rules of their own: each a new function,
+ * with a memory of its own. A name that several functions share holds the new ones where it
+ * held the old. The others are the same functions, with the same memory.
+ */
+export const rules = (
+  contract: Definitions,
+  byName: Readonly<Record<string, Rules>>,
+): Definitions => {
+  const definitions = definitionsOf(contract);
+  const made = failing(definitions, errorsIn(definitions), []);
+  const ruled = new Map<Fn.Any, Fn.Any>();
+  for (const [key, said] of Object.entries(byName)) {
+    const fn = made[key];
+    if (isFunction(fn)) ruled.set(fn, withRules(fn, said));
+  }
+  const change = (fn: Fn.Any): Fn.Any => ruled.get(fn) ?? fn;
+  const record: Record<string, Definition> = {};
+  for (const [key, one] of Object.entries(made)) {
+    const value = isOverloaded(one)
+      ? variantsOf(one).some((fn) => ruled.has(fn))
+        ? (one[Shared as never] as Again)(change)
+        : one
+      : isFunction(one)
+        ? change(one)
+        : one;
+    Object.defineProperty(record, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return callable(record);
 };

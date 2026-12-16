@@ -184,3 +184,33 @@ export const extend = <const Base extends Any, const More extends Any>(
   more: More,
 ): At<Extended<Base, More>> =>
   Internal.extend(base as Internal.Definitions, more as Internal.Definitions) as never;
+
+/**
+ * The rules of the functions of a contract, by name: what `Fn.rules` takes for each. A name the
+ * contract does not have does not compile.
+ */
+export type Rules<C> = {
+  readonly [K in keyof Functions<C>]?: C[K & keyof C] extends Fn.Any
+    ? Fn.RulesOf<C[K & keyof C]>
+    : never;
+} & {};
+
+/**
+ * The same contract, the functions named with rules of their own: each keeps its answers apart
+ * from those of the function it was, in a memory of its own. What it gives is a contract, put at
+ * an address like any other. A new memory at each call: call it once, where the contract is
+ * defined.
+ *
+ * ```ts
+ * const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } })
+ * ```
+ */
+export const rules = <
+  const C extends Any,
+  const R extends Rules<C> & {
+    readonly [K in Exclude<keyof R, keyof Functions<C>>]: never;
+  },
+>(
+  contract: C,
+  rules: R,
+): At<Made<C>> => Internal.rules(contract as Internal.Definitions, rules as never) as never;
