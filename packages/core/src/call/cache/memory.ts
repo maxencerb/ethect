@@ -12,7 +12,7 @@
  *                 answer is kept for good, in memory only
  * ```
  */
-import { Cache, Cause, Context, Duration, Effect, Exit } from "effect";
+import { Cache, Cause, Context, Duration, Effect, Exit, type Fiber } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { asked, decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
@@ -24,8 +24,14 @@ import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type { Transport as Node } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
-import { Caching } from "./configuration.ts";
-import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
+import { Caching, sweep } from "./configuration.ts";
+import type {
+  Configuration,
+  Hydrated,
+  Memory,
+  Pending as Asked,
+  TimeToLive,
+} from "./configuration.ts";
 
 export type { Sink } from "./configuration.ts";
 /** The read a lookup serves. */
@@ -120,8 +126,10 @@ export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
     capacity: said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000,
     shared: said?.shared ?? configuration.shared ?? true,
     // a memory that stands alone, as `Fn.firstOf`'s, whatever the program says: its key is its
-    // first function's, and its answer can be another's
+    // first function's, and its answer can be another's. It is never sent either, where the
+    // program's `store: false` is about the store alone
     store: said?.store !== false && rules.store !== false,
+    alone: rules.store === false,
     // how the function keeps its answers: `Fn.optional` keeps no `None` by a duration
     kept: rules.kept,
   };
@@ -159,16 +167,23 @@ const make = (
   const atHash = rule.kept?.("Infinity") ?? "Infinity";
   const never = rule.capacity <= 0;
 
-  const serve = (pending: Pending, keep: Configuration["keep"]) => {
+  const serve = (
+    pending: Pending,
+    keep: Configuration["keep"],
+    hydrated: Hydrated | undefined,
+    fiber: Fiber.Fiber<unknown, unknown>,
+  ) => {
     const { key, fn: read, request, sink } = pending;
     // asked as it is, or as its function says (`Fn.optional`, `Fn.firstOf`), through this memory
     // a wallet given for no chain: nothing remembered of what answered on the chain before; a
     // capacity of 0: nothing remembered at all
     const node = asked(read, request, sink, wallet || never ? undefined : memory);
     const decode = (bytes: Hex.Hex) => decodeOutput(read, bytes, request.to);
-    // a store for a shared memory, unless the program's rule says none; `keep`
-    // asks whether the rule can keep an answer
+    // what was hydrated, for a memory that is sent; then a store for a shared memory, unless
+    // the program's rule says none; `keep` asks whether the rule can keep an answer
     return (
+      (memory.chainId !== undefined &&
+        hydrated?.take(memory, `${chainId}:${key}`, pending, decode, fiber)) ||
       (chainId !== undefined &&
         rule.store &&
         keep?.(`${chainId}:${key}`, !pending.fresh, node, decode, timeToLive)) ||
@@ -181,27 +196,33 @@ const make = (
       const given = fiber.getRef(Pending);
       // only a read of this memory and this key: another lookup's read can be in the context
       const pending = given?.memory === memory && given.key === key ? given : undefined;
-      const keep = fiber.getRef(Caching).keep;
+      const { keep, registry } = fiber.getRef(Caching);
+      const { hydrated } = registry;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
       return pending === undefined
-        ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep))
-        : serve(pending, keep);
+        ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, hydrated, fiber))
+        : serve(pending, keep, hydrated, fiber);
     });
 
   const made = Cache.makeWith(lookup, {
     // what is on its way counts against the capacity: with none kept, room for it
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
-    timeToLive: (exit, key) =>
-      never || ofNode(exit)
+    timeToLive: (exit, key) => {
+      // an answer taken from what was hydrated keeps the time it had left
+      const left = memory.left?.get(key);
+      if (left !== undefined) memory.left!.delete(key);
+      return never || ofNode(exit)
         ? zero
-        : // a revert, or what the function keeps by no duration, gives `zero` itself
-          !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
-          ? Duration.infinity
-          : ruled(
-              timeToLive,
-              typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
-            ),
+        : (left ??
+            // a revert, or what the function keeps by no duration, gives `zero` itself
+            (!blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
+              ? Duration.infinity
+              : ruled(
+                  timeToLive,
+                  typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
+                )));
+    },
   });
   // in a fiber of its own with no context: `Cache.makeWith` keeps the context it is made in,
   // and gives it to every lookup (`Effect.runSync` would add its scheduler of one step)
@@ -214,7 +235,24 @@ const make = (
       "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
     );
   }
-  const memory: Memory = { cache: exit.value, fn, blockless, unasked: undefined };
+  const memory: Memory = {
+    cache: exit.value,
+    fn,
+    blockless,
+    chainId: rule.alone ? undefined : chainId,
+    left: undefined,
+    unasked: undefined,
+  };
+  // what `Call.dehydrate` walks: a memory that is sent, whose rule can keep an answer
+  if (
+    memory.chainId !== undefined &&
+    said !== undefined &&
+    (typeof said === "function" || !Duration.isZero(Duration.fromInputUnsafe(said)))
+  ) {
+    const { registry } = configuration;
+    registry.kept.add(new WeakRef(memory));
+    if (registry.kept.size >= 2 * registry.swept) sweep(registry);
+  }
   return memory;
 };
 

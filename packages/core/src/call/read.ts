@@ -13,19 +13,24 @@ import { asked, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
-import { Caching, type Configuration } from "./cache/configuration.ts";
+import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
 import { cached, keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
-const none: ReadOptions = {};
+/** The options piped around reads, and what `Call.recorded` is told of them: in no public type. */
+export interface Piped extends ReadOptions {
+  readonly note?: Note | undefined;
+}
+
+const none: Piped = {};
 
 /**
  * How the reads inside an effect are made, as the piped options said it around them:
  * `Call.block`, `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`,
  * `Call.unbatched`. What a verb is given as its argument wins.
  */
-export const Options: Context.Reference<ReadOptions> = Context.Reference<ReadOptions>(
+export const Options: Context.Reference<Piped> = Context.Reference<Piped>(
   "@ethect/core/Call/Options",
   { defaultValue: () => none },
 );
@@ -135,7 +140,7 @@ export const moves = (block: ReadOptions["block"]): boolean =>
 
 /** What every read of one fiber shares: the options piped, how answers are kept, the transport. */
 export interface Around {
-  readonly options: ReadOptions;
+  readonly options: Piped;
   readonly caching: Configuration;
   readonly transport: Transport.Transport["Service"];
 }
@@ -170,7 +175,7 @@ export const plan = (
   sink: Sink,
   fresh?: "atBlock",
 ): Effect.Effect<any, any, Transport.Transport> | Pending => {
-  const options = given === undefined ? around.options : merge(around.options, given);
+  const options: Piped = given === undefined ? around.options : merge(around.options, given);
   const request = requestFrom(call, options);
   if (Result.isFailure(request)) return Effect.fail(unwrap(request.failure));
   const data = call.data;
@@ -192,6 +197,7 @@ export const plan = (
     request: request.success,
     fresh: options.fresh === true || (fresh === "atBlock" && !memory.blockless),
     sink,
+    note: options.note,
   };
 };
 
@@ -199,8 +205,9 @@ export const plan = (
  * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
  * revert is kept as the node gave it, and decoded here with the reader's own function.
  */
-export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> =>
-  Effect.provideService(
+export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> => {
+  const { note } = pending;
+  const read = Effect.provideService(
     Effect.mapError(
       pending.fresh
         ? Cache.refresh(pending.memory.cache, pending.key)
@@ -213,6 +220,14 @@ export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transpo
     Pending,
     pending,
   ) as Effect.Effect<any, any, Transport.Transport>;
+  // inside `Call.recorded`: the memory and the key, once the read succeeded
+  return note === undefined
+    ? read
+    : Effect.map(read, (value) => {
+        note(pending.memory, pending.key);
+        return value;
+      });
+};
 
 /**
  * The read of a call by a reader, through the memory of its function: what every reader is

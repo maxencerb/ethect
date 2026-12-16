@@ -12,7 +12,15 @@
  * functions   the program's own rule for some functions, by the rules object of each
  * ```
  */
-import { Context, type Cache, type Duration, type Effect, type Exit, type Result } from "effect";
+import {
+  Context,
+  type Cache,
+  type Duration,
+  type Effect,
+  type Exit,
+  type Fiber,
+  type Result,
+} from "effect";
 import type { Failed } from "../../abi/codec/parameters.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
@@ -81,7 +89,12 @@ export interface Pending {
   readonly fresh: boolean;
   /** How its request leaves. */
   readonly sink: Sink;
+  /** What `Call.recorded` is told of a read that went through a memory: set only inside it. */
+  readonly note?: Note | undefined;
 }
+
+/** Told the memory and the key of a read that went through a memory, once it succeeded. */
+export type Note = (memory: Memory, key: string) => void;
 
 /**
  * The memory of one function, on one chain or one transport: an Effect `Cache` of what the
@@ -93,6 +106,17 @@ export interface Memory {
   readonly fn: Fn.Any;
   /** Whether its keys have no block: the rule is the constant `"Infinity"`. */
   readonly blockless: boolean;
+  /**
+   * The chain it is shared on, which prefixes its keys when its answers are sent: `undefined`
+   * for a transport's own memory, and for one that stands alone (`Fn.firstOf`'s). Such a memory
+   * is never dehydrated, recorded or hydrated.
+   */
+  readonly chainId: number | undefined;
+  /**
+   * The time left to answers just taken from what was hydrated, by key: set in the step that
+   * ends their lookup, read once by `timeToLive`.
+   */
+  left: Map<string, Duration.Duration> | undefined;
   /**
    * How a key is read that no read gave: set by `Call.cacheOf`, the only way a program reaches
    * the cache, so that a program that does not use it ships none of it.
@@ -114,12 +138,56 @@ export type Keep = (
   timeToLive: TimeToLive | undefined,
 ) => Effect.Effect<unknown, unknown, Transport.Transport> | undefined;
 
+/**
+ * What a server sends of what its reads keep, and what a browser takes: `Call.dehydrate` and
+ * `Call.recorded` make it, `Call.hydrate` takes it. Plain data: `JSON.stringify` takes it, and
+ * two merge with a spread. A program never reads it.
+ *
+ * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the
+ * bytes the contract answered, as hex, so that a bigint never travels, and when it ends, in the
+ * milliseconds of the clock (since 1970 on the default one), absent for never.
+ */
+export interface Dehydrated {
+  readonly [key: string]: { readonly answer: string; readonly until?: number };
+}
+
+/**
+ * How a lookup takes what was hydrated under its key: given the memory, the key with its chain,
+ * the read, how its bytes decode, and the lookup's fiber, whose clock says the time. The value
+ * served, or `undefined` for the store and the node.
+ */
+export type Take = (
+  memory: Memory,
+  where: string,
+  pending: Pending,
+  decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
+  fiber: Fiber.Fiber<unknown, unknown>,
+) => Effect.Effect<unknown> | undefined;
+
+/**
+ * What was hydrated and not taken yet, by key with its chain, and how a lookup takes it. Set by
+ * `Call.hydrate`, so that a program that never hydrates ships none of it.
+ */
+export interface Hydrated {
+  readonly entries: Map<string, unknown>;
+  readonly take: Take;
+}
+
 /** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {
   /** The memories shared by chain, by the rules object of their function. */
   readonly byChain: Map<number, WeakMap<object, Memory>>;
   /** The memory each transport reads with, by the rules object: shared or its own. */
   readonly byTransport: WeakMap<Transport.Transport["Service"], WeakMap<object, Memory>>;
+  /**
+   * The memories `Call.dehydrate` walks: shared by chain, with a rule that can keep an answer.
+   * Held weakly: a memory is freed with its function, and its ref goes at the next sweep.
+   */
+  readonly kept: Set<{ deref(): Memory | undefined }>;
+  /** How many refs `kept` held when it was last swept: an adding sweeps once it has doubled. */
+  swept: number;
+  /** Set by `Call.hydrate`. */
+  hydrated: Hydrated | undefined;
 }
 
 /** How a program keeps answers. */
@@ -138,7 +206,19 @@ export interface Configuration {
 }
 
 /** A registry with no memory yet. */
-export const registry = (): Registry => ({ byChain: new Map(), byTransport: new WeakMap() });
+export const registry = (): Registry => ({
+  byChain: new Map(),
+  byTransport: new WeakMap(),
+  kept: new Set(),
+  swept: 0,
+  hydrated: undefined,
+});
+
+/** Removes from `kept` every ref whose memory is gone. */
+export const sweep = (registry: Registry): void => {
+  for (const ref of registry.kept) if (ref.deref() === undefined) registry.kept.delete(ref);
+  registry.swept = registry.kept.size;
+};
 
 /**
  * How the reads inside an effect keep their answers. By default, one registry for the process:
