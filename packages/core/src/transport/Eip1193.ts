@@ -94,6 +94,11 @@ const reads = Layer.succeed(Reader)(complete(batched));
  * effect, `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives, and its reads go
  * through the wallet to its node, merged into `eth_call`s to Multicall3. What a dapp that reads
  * through the wallet wants.
+ *
+ * Its user can move the wallet to another chain, and not every wallet says so: given for no
+ * chain, it keeps no answer by a read rule, and a read rule only shares a read on its way. An
+ * answer at a block hash is kept. To keep answers, give it its chain:
+ * `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`.
  */
 export const layer = (provider: Provider): Layer.Layer<Transport | Subscriptions | Reader> =>
   Layer.merge(transport(provider), reads);

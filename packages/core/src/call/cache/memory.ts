@@ -4,6 +4,7 @@
  *
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
+ * a wallet        given for no chain: no rule, its reads on their way shared (decision 43)
  * the lookup      the store, when the rule can keep and the read is not fresh, then the node
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
  *                 with its own function
@@ -18,7 +19,7 @@ import { decodeOutput, type Rules, TypeId } from "../../contract/internal/functi
 import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type * as Revert from "../../contract/Revert.ts";
-import { chainOf } from "../../internal/chain.ts";
+import { chainOf, moving } from "../../internal/chain.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type { Transport as Node } from "../../transport/service.ts";
@@ -138,9 +139,16 @@ const decodedWith = (
  * version of Effect where it did would make the read die with a message that says so, the
  * fiber of the making interrupted. A read, a `Call.all` and `Call.cacheOf` die; none throws.
  */
-const make = (configuration: Configuration, fn: Fn.Any, chainId: number | undefined): Memory => {
+const make = (
+  configuration: Configuration,
+  fn: Fn.Any,
+  chainId: number | undefined,
+  wallet: boolean,
+): Memory => {
   const rule = ruleOf(configuration, fn);
-  const { timeToLive } = rule;
+  // a wallet given for no chain keeps nothing by a rule: its next answer can be of another
+  // chain, at the same key (decision 43)
+  const timeToLive = wallet ? undefined : rule.timeToLive;
   const blockless = isForever(timeToLive);
   const never = rule.capacity <= 0;
 
@@ -230,7 +238,7 @@ export const memoryOf = (
   if (memory === undefined) {
     const chainId = ruleOf(configuration, fn).shared ? chainOf(transport)?.id : undefined;
     const onChain = chainId === undefined ? undefined : within(byChain, chainId);
-    memory = onChain?.get(rules) ?? make(configuration, fn, chainId);
+    memory = onChain?.get(rules) ?? make(configuration, fn, chainId, moving(transport));
     onChain?.set(rules, memory);
     mine.set(rules, memory);
   }

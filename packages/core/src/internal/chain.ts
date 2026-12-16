@@ -5,11 +5,26 @@
  *
  * It is kept by the transport itself, the object that sends the requests. A transport that
  * wraps another one is another object: nothing is known of its chain, and it is asked.
+ *
+ * A transport over a wallet is marked where it is made: given for no chain, it is on whichever
+ * chain its user has the wallet on, and it moves (decision 43). Every wrap of a transport is of
+ * a chain, `Transport.wrap`, `measured`, `fallback`, `weighted`, `custom`: what it makes is
+ * registered for that chain, and the mark of what it wraps does not matter.
  */
 import type * as Chain from "../chain/Chain.ts";
 import type { Transport } from "../transport/service.ts";
 
 const chains = new WeakMap<Transport["Service"], Chain.Any>();
+const wallets = new WeakSet<Transport["Service"]>();
+
+/** Says that a transport sends to a wallet, whose chain its user changes. */
+export const mark = (transport: Transport["Service"]): void => {
+  wallets.add(transport);
+};
+
+/** Whether a transport is a wallet's given for no chain: the chain of its answers can change. */
+export const moving = (transport: Transport["Service"]): boolean =>
+  wallets.has(transport) && !chains.has(transport);
 
 /** Says which chain a transport is on, once its node was checked against it. */
 export const register = (transport: Transport["Service"], chain: Chain.Any): void => {

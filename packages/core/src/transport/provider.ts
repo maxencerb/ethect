@@ -13,6 +13,7 @@ import {
   Stream,
 } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
+import { mark } from "../internal/chain.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import { type Connector, fromLayer, named } from "./connector.ts";
@@ -103,7 +104,10 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
         }),
       );
 
-      return Context.make(Transport, { request }).pipe(
+      const transport = { request };
+      // on whichever chain the wallet is: a memory of its reads keeps nothing by a rule
+      mark(transport);
+      return Context.make(Transport, transport).pipe(
         Context.add(
           Subscriptions,
           SubscriptionsOver.make({
