@@ -5,7 +5,6 @@
  * address. `Contract.make`, `Contract.extend`, `Abi.parse` and `Abi.fromJson`
  * all end here.
  */
-import { Inspectable } from "effect";
 import type * as Err from "../Err.ts";
 import type * as Ev from "../Ev.ts";
 import type * as Fn from "../Fn.ts";
@@ -124,7 +123,7 @@ const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown))
   };
 };
 
-/** How a contract at an address prints: as the address it is at. */
+/** What a contract at an address is as a string: the address it is at. */
 const shown = function (this: Placed) {
   return `Contract(${this[At]})`;
 };
@@ -134,15 +133,14 @@ const shown = function (this: Placed) {
  * record, bound to that address. The definitions stay under their names on it, whatever the
  * name: a function called `name`, `length`, `call` or `toString` takes the place of the JS
  * function's own, and the contract at an address inherits nothing but its functions, and
- * under two symbols how it prints.
+ * under a symbol what it is as a string.
  */
 export const callable = (record: Definitions): Definitions => {
   // No inherited member: a function called `constructor` or `toString` is the contract's. Its
-  // only other members are under symbols, which no name of a function can be: it prints as
-  // its address, in a string and in Node's console.
+  // only other member is under a symbol, which no name of a function can be: as a string, it
+  // is its address. Node's console shows the address under the symbol it is kept at.
   const functions = Object.create(null, {
     [Symbol.toPrimitive]: { value: shown },
-    [Inspectable.NodeInspectSymbol]: { value: shown },
   }) as Record<string, unknown>;
   const Placed = function (this: { [At]: Address.Address }, to: Address.Address) {
     this[At] = to;

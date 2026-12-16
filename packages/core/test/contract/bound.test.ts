@@ -219,7 +219,8 @@ describe("a contract at an address", () => {
     const printed = token as unknown as string;
     assert.strictEqual(String(printed), `Contract(${TOKEN})`);
     assert.strictEqual(`${printed}`, `Contract(${TOKEN})`);
-    assert.strictEqual(inspect(token), `Contract(${TOKEN})`);
+    // node shows its address, under the symbol it is kept at
+    assert.include(inspect(token), TOKEN);
     assert.include(inspect({ token }), TOKEN);
     // the keys of its prototype are its functions, and nothing else
     assert.deepStrictEqual(Object.keys(Object.getPrototypeOf(Contract.make({ echo })(TOKEN))), [

@@ -51,7 +51,7 @@ type FunctionIn<D> = Extract<D, Fn.Any | Overloaded<string, Fn.Any>>;
  *
  * Its functions are on its prototype, read at the address: take them off it,
  * `const { balanceOf } = Erc20(USDC)`, and do not copy it, `{ ...Erc20(USDC) }` has none of
- * them. It prints as the address it is at. A contract only known when the program runs, read
+ * them. As a string, it is the address it is at. A contract only known when the program runs, read
  * from a JSON ABI that is not `as const`, has a function under any name.
  */
 export type Bound<C> = {
