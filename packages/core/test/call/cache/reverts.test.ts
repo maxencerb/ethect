@@ -65,28 +65,51 @@ describe("a revert is decoded by each read with its own function (decision 25)",
   );
 
   it.effect(
-    "kept: each read decodes the revert again, and the rule is given it as the read that asked decoded it",
+    "kept: the rule is given the revert as its own function decodes it, whoever read first (decision 25)",
     () =>
       Effect.gen(function* () {
-        const seen: Array<string> = [];
-        const fn = echo({
-          timeToLive: (exit) => {
-            seen.push(tagOf(exit));
-            return Exit.isFailure(exit) ? "Infinity" : 0;
-          },
-        });
-        const Guarded = Contract.make({ echo: fn, Paused });
-        const { counted, layer } = pausing();
-        const byContract = yield* Effect.exit(Guarded(TOKEN).echo(7n)).pipe(Effect.provide(layer));
-        const byBare = yield* Effect.exit(fn(7n).at(TOKEN)).pipe(Effect.provide(layer));
-        const again = yield* Effect.exit(Guarded(TOKEN).echo(7n)).pipe(Effect.provide(layer));
-        assert.strictEqual(counted.calls, 1);
-        assert.deepStrictEqual(
-          [tagOf(byContract), tagOf(byBare), tagOf(again)],
-          ["Paused", "RevertUnknown", "Paused"],
-        );
-        // the contract's read asked the node: the rule saw its error
-        assert.deepStrictEqual(seen, ["Paused"]);
+        const keepFailures = (seen: Array<string>) => (exit: Exit.Exit<unknown, unknown>) => {
+          seen.push(tagOf(exit));
+          return Exit.isFailure(exit) ? "Infinity" : 0;
+        };
+        for (const order of ["contract first", "bare first"] as const) {
+          // the rule on the bare definition: it names no error, and is given none
+          const onBare: Array<string> = [];
+          const fn = echo({ timeToLive: keepFailures(onBare) });
+          const Guarded = Contract.make({ echo: fn, Paused });
+          // the program's rule on the contract's copy: it names `Paused`, and is given it
+          const onCopy: Array<string> = [];
+          const plain = Fn.view<[value: bigint]>()("echo", {
+            inputs: [Abi.uint256],
+            output: Abi.uint256,
+          });
+          const Copy = Contract.make({ echo: plain, Paused });
+          const rules = Call.caching({
+            functions: [Call.rule(Copy.echo, { timeToLive: keepFailures(onCopy) })],
+          });
+          const { counted, layer } = pausing();
+          const reads = [
+            Guarded(TOKEN).echo(7n),
+            fn(7n).at(TOKEN),
+            Copy(TOKEN).echo(8n),
+            plain(8n).at(TOKEN),
+          ];
+          const ordered =
+            order === "contract first" ? reads : [reads[1]!, reads[0]!, reads[3]!, reads[2]!];
+          const first = yield* Effect.forEach(ordered, (read) => Effect.exit(read)).pipe(
+            Effect.provide(Layer.merge(layer, rules)),
+          );
+          assert.strictEqual(counted.calls, 2, order);
+          assert.deepStrictEqual(onBare, ["RevertUnknown"], order);
+          assert.deepStrictEqual(onCopy, ["Paused"], order);
+          // each read still fails with what its own function names
+          const tags = first.map(tagOf);
+          assert.deepStrictEqual(
+            order === "contract first" ? tags : [tags[1], tags[0], tags[3], tags[2]],
+            ["Paused", "RevertUnknown", "Paused", "RevertUnknown"],
+            order,
+          );
+        }
       }),
   );
 

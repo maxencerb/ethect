@@ -2,6 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cache, Cause, Context, Duration, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { Abi, Call, Contract, Err, Fn, type Hex, type Transport } from "../../../src/index.ts";
+import { Caching } from "../../../src/call/cache/configuration.ts";
+import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
@@ -70,21 +72,34 @@ describe("Call.caching and Call.rule", () => {
     }),
   );
 
-  it.effect("Call.caching(false) keeps nothing, and shares a read on its way", () =>
-    Effect.gen(function* () {
-      const node = FakeNode.make();
-      const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
-      const off = Call.caching(false);
-      yield* twice(read).pipe(Effect.provide(off), node.provide);
-      assert.strictEqual(ran(node), 2);
-      // on Call.direct, where the reader merges nothing itself, with a node that takes its time
-      const slow = FakeNode.make({ before: () => Effect.yieldNow });
-      yield* Effect.all([read, read], { concurrency: "unbounded" }).pipe(
-        Effect.provide(Layer.merge(off, Call.direct)),
-        slow.provide,
-      );
-      assert.strictEqual(slow.count("eth_call"), 1);
-    }),
+  it.effect(
+    "off is past the cache: Call.caching(false) and Call.rule(fn, false) keep nothing, and share no read on its way, at a block hash too (decision 29)",
+    () =>
+      Effect.gen(function* () {
+        const fn = echo({ timeToLive: "Infinity" });
+        for (const off of [
+          Call.caching(false),
+          Call.caching({ functions: [Call.rule(fn, false)] }),
+        ]) {
+          // on Call.direct, where the reader merges nothing itself, with a node that takes its time
+          const slow = FakeNode.make({ before: () => Effect.yieldNow });
+          const at = (read: Effect.Effect<bigint, unknown, Transport.Transport | Call.Reader>) =>
+            Effect.all([read, read], { concurrency: "unbounded" }).pipe(
+              Effect.provide(Layer.merge(off, Call.direct)),
+              slow.provide,
+            );
+          yield* at(fn(1n).at(TOKEN));
+          assert.strictEqual(slow.count("eth_call"), 2);
+          yield* at(
+            fn(1n)
+              .at(TOKEN)
+              .pipe(Call.block({ blockHash: slow.chain.at(3).hash })),
+          );
+          assert.strictEqual(slow.count("eth_call"), 4);
+          yield* at(fn(1n).at(TOKEN));
+          assert.strictEqual(slow.count("eth_call"), 6);
+        }
+      }),
   );
 
   it.effect("the inner Call.caching holds, whole", () =>
@@ -309,6 +324,23 @@ describe("the store", () => {
       }),
   );
 
+  it.effect("that throws when called is a store that fails: get a miss, set ignored", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const throwing: Call.Store = {
+        get: () => {
+          throw new Error("get threw");
+        },
+        set: () => {
+          throw new Error("set threw");
+        },
+      };
+      const layer = Call.caching({ store: Effect.succeed(throwing) });
+      const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
+      assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
+    }),
+  );
+
   it.effect("is the one of the build the lookup runs in (decision 26)", () =>
     Effect.gen(function* () {
       const node = onChain();
@@ -488,4 +520,66 @@ describe("Call.cacheOf", () => {
     const needs: Needs = undefined as unknown as Transport.Transport | Call.Reader;
     assert.isUndefined(needs);
   });
+});
+
+describe("the rules a function is given", () => {
+  const forever = () => echo({ timeToLive: "Infinity" });
+  /** The eth_calls two reads of `read` send, one after the other. */
+  const sent = (read: Effect.Effect<bigint, unknown, Transport.Transport | Call.Reader>) =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* twice(read).pipe(node.provide);
+      return ran(node);
+    });
+
+  it.effect(
+    "merge cache field by field: a capacity alone keeps the time to live (decision 22)",
+    () =>
+      Effect.gen(function* () {
+        const fn = forever();
+        const roomy = Fn.rules(fn, { cache: { capacity: 5 } });
+        assert.strictEqual(yield* sent(roomy(1n).at(TOKEN)), 1);
+        const Token = Contract.rules(Contract.make({ echo: fn }), {
+          echo: { cache: { capacity: 5 } },
+        });
+        assert.strictEqual(yield* sent(Token(TOKEN).echo(1n)), 1);
+        // and what keeps nothing says so
+        const none = Fn.rules(fn, { cache: { timeToLive: 0 } });
+        assert.strictEqual(yield* sent(none(1n).at(TOKEN)), 2);
+      }),
+  );
+
+  it.effect("given as undefined, a field or cache is not set: the definition's holds", () =>
+    Effect.gen(function* () {
+      const fn = forever();
+      const Made = Contract.make({ echo: fn });
+      const reads = [
+        Fn.rules(fn, { cache: { timeToLive: undefined } })(1n).at(TOKEN),
+        Fn.rules(fn, { cache: undefined })(1n).at(TOKEN),
+        Contract.rules(Made, { echo: { cache: { timeToLive: undefined } } })(TOKEN).echo(1n),
+        Contract.rules(Made, { echo: { cache: undefined } })(TOKEN).echo(1n),
+      ];
+      for (const read of reads) assert.strictEqual(yield* sent(read), 1);
+      // as for Call.rule
+      const ruled = Call.caching({ functions: [Call.rule(fn, { timeToLive: undefined })] });
+      assert.strictEqual(yield* sent(fn(1n).at(TOKEN).pipe(Effect.provide(ruled))), 1);
+    }),
+  );
+});
+
+describe("the registry", () => {
+  it.effect(
+    "holds each memory weakly: by its rules object, for a chain and for a transport (decision 28)",
+    () =>
+      Effect.gen(function* () {
+        const node = onChain();
+        const fn = echo({ timeToLive: "Infinity" });
+        const { registry } = yield* Caching;
+        yield* fn(1n).at(TOKEN).pipe(node.provide);
+        assert.instanceOf(registry.byTransport, WeakMap);
+        assert.instanceOf(registry.byTransport.get(node.transport), WeakMap);
+        assert.instanceOf(registry.byChain.get(10), WeakMap);
+        assert.isTrue(registry.byChain.get(10)!.has(fn[TypeId].rules));
+      }).pipe(Effect.provide(Call.caching({}))),
+  );
 });
