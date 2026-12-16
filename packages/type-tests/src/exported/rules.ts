@@ -7,14 +7,17 @@
  */
 import {
   Abi,
+  AbiError,
   Address,
   Block,
   Call,
   Contract,
   Erc20,
   Erc4626,
+  Err,
   Fn,
   type Hex,
+  Revert,
   Transport,
   Tx,
   type _,
@@ -416,11 +419,23 @@ Fn.view()("decimals", {
   cache: { timeToLive: "forever" },
 });
 
-// @ts-expect-error a function's rule is given its own answer: a bigint, not a string
-Fn.rules(Erc20.allowance, { cache: { timeToLive: (exit) => (exit.value === "" ? 0 : 1) } });
+// A function's rule is given its own answer: a bigint here, and not a string.
+Fn.rules(Erc20.allowance, {
+  cache: { timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === 0n ? 0 : 1) },
+});
+Fn.rules(Erc20.allowance, {
+  // @ts-expect-error a function's rule is given its own answer: a bigint, not a string
+  cache: { timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === "" ? 0 : 1) },
+});
 
-// @ts-expect-error a rule of the program is given the function's answer: a string here
-Call.rule(Erc20.symbol, { timeToLive: (exit) => (exit.value === 1n ? 0 : 1) });
+// A rule of the program is given the function's answer: a string here, and not a bigint.
+Call.rule(Erc20.symbol, {
+  timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === "" ? 0 : 1),
+});
+Call.rule(Erc20.symbol, {
+  // @ts-expect-error a rule of the program is given the function's answer: a string here
+  timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === 1n ? 0 : 1),
+});
 
 // A function that writes keeps nothing: `cache` is refused on it, in each place.
 Fn.nonpayable<[to: _, amount: _]>()("transfer", {
@@ -447,14 +462,29 @@ export const listed: ReadonlyArray<Call.Rule> = [
   Call.rule(Morpho.idToMarketParams, false),
 ];
 
-// a get reads what is not kept: it needs the transport and the reader, and can fail as a read
+// a get reads what is not kept: it needs the transport and the reader, and fails with what
+// the memory holds, a revert undecoded
 export const got = Effect.flatMap(Call.cacheOf(Erc20.decimals), (units) => Cache.get(units, "key"));
 expectType<
   Same<
     typeof got,
-    Effect.Effect<number, Fn.Failure<never> | Transport.Error, Transport.Transport | Call.Reader>
+    Effect.Effect<
+      number,
+      Revert.Unknown | AbiError.AbiError | Transport.Error,
+      Transport.Transport | Call.Reader
+    >
   >
 >();
+
+// so an error the contract declares never comes out of it
+class Paused extends Err.make("Paused", {}) {}
+const Guarded = Contract.make({ decimals, Paused });
+export const caught = Effect.flatMap(Call.cacheOf(Guarded.decimals), (units) =>
+  Cache.get(units, "key").pipe(
+    // @ts-expect-error a kept revert is undecoded: no `Paused` comes out of the cache
+    Effect.catchTag("Paused", () => Effect.succeed(0)),
+  ),
+);
 
 export const key = Call.keyOf(Erc20(USDC).decimals(), { block: 12n });
 expectType<Same<Effect.Services<typeof key>, never>>();
@@ -512,7 +542,7 @@ expectType<
       Cache.Cache<
         string,
         bigint,
-        Fn.Failure<never> | Transport.Error,
+        Revert.Unknown | AbiError.AbiError | Transport.Error,
         Transport.Transport | Call.Reader
       >,
       never,
