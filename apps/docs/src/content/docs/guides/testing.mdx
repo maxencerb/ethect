@@ -216,8 +216,8 @@ export const Token = Contract.extend(
 export const staged = (creation: Hex.Hex, owner: Address.Address) =>
   Effect.gen(function* () {
     const token = yield* deploy(creation);
-    yield* Tx.send({ to: token, data: Token.mint(owner, 5n) });
-    return token; // its address: `Token.balanceOf(owner)` read there is 5n
+    yield* Token(token).mint(owner, 5n).pipe(Tx.send);
+    return token; // its address: `Token(token).balanceOf(owner)` is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 ```
 

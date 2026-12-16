@@ -12,22 +12,22 @@ you get, what the package holds, and what it does not have.
 
 ```ts {4-5,9-10}
 import { Effect } from "effect";
-import { Address, Call, Erc20, Signer, Tx } from "@ethect/core";
+import { Address, Erc20, Signer, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
-  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(me) }); // bigint
-  return yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) }); // the receipt
+  const balance = yield* Erc20(USDC).balanceOf(me); // bigint
+  return yield* Erc20(USDC).transfer(TO, balance / 2n).pipe(Tx.send); // the receipt
 });
-// Effect<Receipt, …, Sender | Transport>
+// Effect<Receipt, …, Call.Reader | Sender | Transport>
 ```
 
-`Erc20.balanceOf(me)` is data: the function and its argument. A call puts it at an address,
-`{ to, data }`, and [`Call.read`](/reference/call/read/) reads it. The type of the program says
-what it returns, how it can fail, and what it needs: a node, and someone who signs. Which node
+`Erc20(USDC)` is the token at its address, and `balanceOf(me)` on it is a
+[read](/reference/call/read/): `yield*` runs it. The type of the program says what it returns,
+how it can fail, and what it needs: a node and its reader, and someone who signs. Which node
 and which signer is decided where the program runs: see the
 [quick start](/getting-started/quick-start/).
 
@@ -39,7 +39,7 @@ and which signer is decided where the program runs: see the
   [`Contract.extend`](/reference/contract/extend/) adds what a contract has more.
 - **Any other contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
   as text, [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call
-  is plain data, `{ to, data }`: it is built, passed around, and read or sent later.
+  is a value: it is built, passed around, and read or sent later.
 - **Reads merge by themselves.** Reads issued together leave as
   [one multicall](/guides/reading/), at one block. Nothing has to be gathered by hand.
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
@@ -103,8 +103,8 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 
 | | viem | ethect |
 | --- | --- | --- |
-| A read | `await client.readContract({ address, abi, functionName, args })` | `yield* Call.read({ to: token, data: Erc20.balanceOf(owner) })` |
-| A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Tx.send({ to: token, data: Erc20.transfer(recipient, amount) })` |
+| A read | `await client.readContract({ address, abi, functionName, args })` | `yield* Erc20(token).balanceOf(owner)` |
+| A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Erc20(token).transfer(recipient, amount).pipe(Tx.send)` |
 | When it runs | when you call it | when you run the program |
 | Where it goes | the client you created | the transport and the signer you provide |
 | Several reads | `multicall`, or `batch.multicall` on the client | merged without asking |

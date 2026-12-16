@@ -49,8 +49,9 @@ const signIn = Effect.gen(function* () {
 );
 ```
 
-[`Eip1193.layer`](/reference/eip1193/#layer) turns the provider into a transport, and
-every function of [`Wallet`](/rpc/wallet/) and [`Eth`](/rpc/eth/) then goes to the wallet.
+[`Eip1193.layer`](/reference/eip1193/#layer) turns the provider into a transport, with the
+reader of contracts over it, and every function of [`Wallet`](/rpc/wallet/) and
+[`Eth`](/rpc/eth/) then goes to the wallet.
 Nothing is kept between two calls: no state, no listener, no account.
 
 ## Getting the provider

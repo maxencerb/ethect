@@ -11,12 +11,12 @@ reads a contract over HTTP.
 
 <Files>
 ```ts title="supply.ts" {6}
-import { Address, Call, Erc20 } from "@ethect/core";
+import { Address, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 /** A read of a contract. It names no node: it runs over any transport. */
-export const supply = Call.read({ to: USDC, data: Erc20.totalSupply() });
+export const supply = Erc20(USDC).totalSupply();
 ```
 ```ts title="main.ts" {7-9,11}
 import { Effect, Layer } from "effect";
@@ -41,7 +41,7 @@ Three things make the layer of `main.ts`.
 | --- | --- |
 | `Transport.http(url)` | the way to reach a node. Alone it is no layer: it does not say which chain the node is on |
 | `mainnet.pipe(Transport.http(url))` | mainnet, reached at that URL |
-| `Transport.layer(…)` | the `Layer` the program is provided with |
+| `Transport.layer(…)` | the `Layer` the program is provided with: the transport, and the [reader](/reference/call/reader/) that sends reads |
 
 - **The node is asked which chain it is on, once.** When the layer is built, with
   `eth_chainId`. The URL of another chain fails there with `TransportUnknownChain`, before
@@ -49,6 +49,9 @@ Three things make the layer of `main.ts`.
 - **The chain says what is true of every node of it**: where Multicall3 is, and how often a
   block comes. The transport starts with that, and does not have to find it out. See
   [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
+- **The layer gives the reader that batches.** Reads issued together go in one Multicall3
+  request. [`Transport.bare`](/reference/transport/layer/#bare) gives the transport alone, for
+  a program that only sends or signs, or that brings its own reader.
 - **The chains** are in [`@ethect/core/chains`](/reference/chains/).
   [`Chain.make`](/reference/chain/) writes one that is not there.
 
@@ -225,7 +228,7 @@ const WebSocket = Transport.layer(
 const runtime = ManagedRuntime.make(WebSocket);
 
 const total = await runtime.runPromise(supply);
-const block = await runtime.runPromise(Call.read(Call.blockNumber));
+const block = await runtime.runPromise(Call.blockNumber);
 
 // when the app shuts down: closes the connection
 await runtime.dispose();

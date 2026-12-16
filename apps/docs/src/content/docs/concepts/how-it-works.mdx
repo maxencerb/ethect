@@ -12,13 +12,13 @@ library asks one of them or both, and its type says which.
 <TwoServices />
 
 ```ts {5,7}
-import { Call, Erc20, Tx, type Address } from "@ethect/core";
+import { Erc20, Tx, type Address } from "@ethect/core";
 
 const both = (token: Address.Address, user: Address.Address) => ({
-  // Effect<bigint, …, Transport>: a read asks the node
-  balance: Call.read({ to: token, data: Erc20.balanceOf(user) }),
+  // Effect<bigint, …, Call.Reader | Transport>: a read asks the node, through the reader
+  balance: Erc20(token).balanceOf(user),
   // Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
-  sent: Tx.send({ to: token, data: Erc20.transfer(user, 1n) }),
+  sent: Erc20(token).transfer(user, 1n).pipe(Tx.send),
 });
 ```
 
@@ -31,7 +31,7 @@ Each service is provided by a `Layer`, once, where the program runs.
 
 | Service | Is | Provided by |
 | --- | --- | --- |
-| [`Transport`](/reference/transport/) | a node | `Transport.http`, `Transport.webSocket`, `Transport.ipc`, `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/) |
+| [`Transport`](/reference/transport/) | a node | `Transport.layer` with `Transport.http`, `Transport.webSocket`, `Transport.ipc` or `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/). The same layer gives the [`Call.Reader`](/reference/call/reader/) that sends reads |
 | [`Signer`](/reference/signer/) | what signs | `Signer.privateKey` and `Signer.fromSign` for a key, `Signer.wallet` and `Signer.connected` for a wallet |
 
 ```ts {7,10,19}
@@ -99,14 +99,14 @@ Three layers sit on top of each other, and each is usable alone.
 
 | Layer | You write | It is |
 | --- | --- | --- |
-| The main APIs | `Call.read(call)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
+| The main APIs | `Erc20(token).balanceOf(user)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
 | The [JSON-RPC layer](/rpc/) | `Eth.call({ to, data }, "latest")` | one typed function per method. From `@ethect/core/rpc` |
 | The transport | `transport.request("eth_call", […])` | one function that sends, and returns what the node answered |
 
 A read goes down through all three:
 
 <Requests>
-  <Phase when="`Call.read({ to: token, data: Erc20.balanceOf(user) })`">
+  <Phase when="`yield* Erc20(token).balanceOf(user)`">
     <Request to="program" label="encode">the selector of `balanceOf`, then the address. No request</Request>
     <Request to="program" label="Call.Reader">merges the reads issued together into one multicall</Request>
     <Request to="program" label="Eth.call">params through a schema: a block number becomes hex. No request</Request>
@@ -134,12 +134,13 @@ bundler drops the ones a program does not call: see
 
 ## The parts you can replace
 
-Five decisions have a default and one place to change it. Each is a service with a default
-value: a program provides one only to replace it.
+Five decisions have a default and one place to change it. The reader comes with the layer of
+the transport. The other four are services with a default value: a program provides one only
+to replace it.
 
 | Part | Decides | Default |
 | --- | --- | --- |
-| [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls |
+| [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls, by the reader `Transport.layer` gives. `Transport.bare` gives none |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
 | [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
 | [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |

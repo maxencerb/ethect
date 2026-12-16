@@ -196,8 +196,10 @@ This works for a function with fixed-size arguments and one number as its result
 anything else, let the library encode: [`Fn.encode`](/reference/fn/encode/) builds the
 calldata, and [`Fn.decode`](/reference/fn/decode/) reads the answer.
 
-[`Call.read`](/reference/call/read/) does both, merges with the reads beside it, and types a
-revert: see [Read from a contract](/guides/contracts/).
+A [read](/reference/call/read/) of a contract, `yield* Erc20(usdc).balanceOf(me)`, does both,
+merges with the reads beside it, and types a revert: see
+[Read from a contract](/guides/contracts/).
+
 
 ## A method without a definition
 

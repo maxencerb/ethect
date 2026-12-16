@@ -66,7 +66,7 @@ export const guides = {
   },
   "guides/contracts": {
     family: "exchange",
-    question: "How does `Call.read` turn a USDC balance into a bigint?",
+    question: "How does a read turn a USDC balance into a bigint?",
     paths: [
       {
         label: "Read",
@@ -93,12 +93,12 @@ export const guides = {
         steps: [
           [
             "Program",
-            "`Erc20.balanceOf(me)` describes a function and its argument locally.",
+            "`Erc20(USDC).balanceOf(me)` describes the call. Nothing is sent until it runs.",
             "balanceOf(me)",
           ],
           [
             "Program",
-            "`Call.read` encodes the selector `0x70a08231` and the padded address `me` for `TOKEN`.",
+            "Running it encodes the selector `0x70a08231` and the padded address `me` for `USDC`.",
             "Encode calldata",
           ],
           [
@@ -108,7 +108,7 @@ export const guides = {
           ],
           [
             "Program",
-            "The last byte is `0x2a` and the others are zero. `Call.read` returns `42n` in raw token units.",
+            "The last byte is `0x2a` and the others are zero. The read gives `42n` in raw token units.",
             "balance: bigint",
           ],
         ],
@@ -150,12 +150,12 @@ export const guides = {
         steps: [
           [
             "Node",
-            "`Call.read` looks up the signer’s USDC balance. Here it returns `42n` in raw units.",
+            "`usdc.balanceOf(me)` reads the signer’s USDC balance. Here it gives `42n` in raw units.",
             "balanceOf(me)",
           ],
           [
             "Program",
-            "`Tx.send` encodes `Erc20.transfer(TO, balance / 2n)` locally. The first four bytes are `0xa9059cbb`.",
+            "`Tx.send` encodes `usdc.transfer(TO, balance / 2n)` locally. The first four bytes are `0xa9059cbb`.",
             "transfer(…)",
           ],
           ["Node", "Supply fees, estimate gas and return the pending nonce.", "Fees · gas · nonce"],
@@ -261,7 +261,7 @@ export const guides = {
         label: "Read",
         summary: "Look up a missing NFT and return `undefined` for that specific error.",
         demo: {
-          api: "Call.read → Effect.catchTag",
+          api: "ownerOf(42n) → catchTag",
           moves: [
             ["Node", "ownerOf(42)", "Revert", "0x7e27…2a", true],
             ["decode", "0x7e27…2a", "Token", "42n"],

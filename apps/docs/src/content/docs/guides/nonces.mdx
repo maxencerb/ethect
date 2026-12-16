@@ -142,12 +142,12 @@ const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx
 /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
 export const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
   // `sent` has its gas with its nonce: see below
-  Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+  Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
 
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 export const cancel = (me: Address.Address, sent: Tx.Fields) =>
   Tx.submit({ to: me }, {
-    transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
   });
 
 /** What the first transaction of a pending went out with. A wallet does not say: undefined. */

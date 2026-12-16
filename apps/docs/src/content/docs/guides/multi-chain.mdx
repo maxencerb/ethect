@@ -11,7 +11,7 @@ program says which chain it is on.
 ```ts title="app.ts" {10-11,17-20,28-29,34-36}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Address, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 // The wallet: `window.ethereum`, or the provider a wallet SDK returns.
@@ -36,15 +36,15 @@ const program = Effect.gen(function* () {
   // A balance on each chain: each read says which chain it is on.
   const [held, heldOnBase] = yield* Effect.all(
     [
-      Call.read({ to: USDC_MAINNET, data: Erc20.balanceOf(me) }).pipe(Transport.on(mainnet)),
-      Call.read({ to: USDC_BASE, data: Erc20.balanceOf(me) }).pipe(Transport.on(base)),
+      Erc20(USDC_MAINNET).balanceOf(me).pipe(Transport.on(mainnet)),
+      Erc20(USDC_BASE).balanceOf(me).pipe(Transport.on(base)),
     ],
     { concurrency: "unbounded" },
   );
   // A send on one: a transaction for Base, whatever chain the wallet is on.
-  const receipt = yield* Tx.send({ to: USDC_BASE, data: Erc20.transfer(TO, 1_000_000n) }).pipe(
-    Transport.on(base),
-  );
+  const receipt = yield* Erc20(USDC_BASE)
+    .transfer(TO, 1_000_000n)
+    .pipe(Tx.send, Transport.on(base));
   return { mainnet: held, base: heldOnBase, receipt };
 });
 
@@ -56,8 +56,8 @@ const result = await program.pipe(Effect.provide(App), Effect.runPromise);
 - **`App`** is what the program runs with: the nodes it reads, and the wallet that signs.
 - **`mainnet` and `base`** come from [`@ethect/core/chains`](/reference/chains/). A chain is
   plain data: its id, its name, where Multicall3 is, how often a block comes.
-- **A call names an address, and no chain.** `Erc20.balanceOf(me)` is the same data on both
-  chains: only the address differs. What puts a read on a chain is `Transport.on`.
+- **A call names an address, and no chain.** `Erc20(address).balanceOf(me)` is the same read on
+  both chains: only the address differs. What puts a read on a chain is `Transport.on`.
 
 With viem you make one client per chain and pass the right one around. Here the chain is
 said once, around a part of the program.
@@ -148,7 +148,7 @@ class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actu
 
 /** Fails unless the node this runs on is on `expected`. Put it first in the program. */
 export const onlyOn = (expected: number) =>
-  Effect.flatMap(Call.read(Call.chainId), (actual) =>
+  Effect.flatMap(Call.chainId, (actual) =>
     actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
   );
 ```
@@ -233,7 +233,7 @@ Each chain has its node, and the wallet is asked only to sign.
     <Request to="node" label="node of mainnet" method="eth_call">one read on this chain, directly to its USDC contract</Request>
     <Request to="node" label="node of Base" method="eth_call">one read on Base, also direct</Request>
   </Phase>
-  <Phase when="`Tx.send(…).pipe(Transport.on(base))`, with a wallet on mainnet">
+  <Phase when="`transfer(…).pipe(Tx.send, Transport.on(base))`, with a wallet on mainnet">
     <Request to="wallet" method="eth_chainId">0x1: not the chain of the send</Request>
     <Request to="wallet" method="wallet_switchEthereumChain">a prompt. With `"fail"`: `ChainMismatch`, no prompt</Request>
     <Request to="wallet" method="eth_chainId">verify that the wallet switched to Base</Request>

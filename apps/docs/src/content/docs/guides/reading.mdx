@@ -22,7 +22,7 @@ const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address
   Effect.gen(function* () {
     const [block, ...balances] = yield* Call.all([
       Call.blockNumber,
-      ...tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })),
+      ...tokens.map((token) => Erc20(token).balanceOf(user)),
     ]);
     return { block, balances };
   });
@@ -48,8 +48,8 @@ An example result:
 { block: 26534066n, balances: [42191050n, 337290488n, 14372082162212001768n] }
 ```
 
-[`Erc20.balanceOf(user)` describes the call](/guides/contracts/#a-function-gives-data).
-Inside `Effect.gen`, `yield*` gives you the results. The program runs when you supply the
+[`Erc20(token).balanceOf(user)` is a read](/guides/contracts/#a-contract-at-an-address).
+`Call.all` takes reads and gives their results. Inside `Effect.gen`, `yield*` gives you the results. The program runs when you supply the
 transport and HTTP client and call `Effect.runPromise`. See [Effect essentials](/guides/effect-essentials/).
 
 ## Under the hood
@@ -85,15 +85,15 @@ The portfolio uses an array. `Call.all` keeps the shape of the calls you give it
 `Call.blockNumber` is a call like any other, and so are the other
 [values of the chain](/reference/call/state/): `Call.timestamp`, `Call.balance(account)`,
 `Call.chainId`. Read beside the balances, the number is that of the block the balances are
-read at. `Call.read(Call.blockNumber)` reads it alone.
+read at. `yield* Call.blockNumber` reads it alone.
 
 ```ts {4-9}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
-    symbol: { to: token, data: Erc20.symbol() }, // string
-    tokens: { to: token, data: Erc20.balanceOf(user) }, // bigint
+    symbol: Erc20(token).symbol(), // string
+    tokens: Erc20(token).balanceOf(user), // bigint
     ether: Call.balance(user), // bigint, in wei
     time: Call.timestamp, // bigint, in seconds
   });
@@ -107,19 +107,19 @@ on its own.
 
 ```ts {6,7,13,14}
 import { Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
+import { Erc20, type Address } from "@ethect/core";
 
 // One request: the twenty reads are issued together.
 const together = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
-  Effect.forEach(tokens, (token) => Call.read({ to: token, data: Erc20.balanceOf(user) }), {
+  Effect.forEach(tokens, (token) => Erc20(token).balanceOf(user), {
     concurrency: "unbounded",
   });
 
 // Two requests: the second read is issued when the first has answered.
 const inARow = (a: Address.Address, b: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
-    const first = yield* Call.read({ to: a, data: Erc20.balanceOf(user) });
-    const second = yield* Call.read({ to: b, data: Erc20.balanceOf(user) });
+    const first = yield* Erc20(a).balanceOf(user);
+    const second = yield* Erc20(b).balanceOf(user);
     return [first, second];
   });
 ```
@@ -138,14 +138,15 @@ Without `concurrency`, `Effect.forEach` and `Effect.all` run one step after the 
 | in a `Call.all` | with the others of that `Call.all`, at once |
 | issued together with others, on the same node and block | with them, a microtask later |
 | after a `yield*` | in a request of its own: the one before has left |
-| with `from`, `gas` or a state override | alone |
-| with `batch: false` | alone |
+| with `Call.from`, `Call.gas` or `Call.stateOverride` | alone |
+| piped with `Call.unbatched` | alone |
 | at another block, or on another chain | with the reads of that block and that chain |
 | `Call.blockNumber`, `Call.baseFee` and the other values of the chain | with the others, inside their `eth_call`: they are of its block |
 | twice the same call | once: both places get the answer |
 
 The merged request is one `eth_call` to Multicall3. So inside it, the contract you read sees
-Multicall3 as `msg.sender`, and not you. A view that depends on who asks takes `from`:
+Multicall3 as `msg.sender`. A view that depends on who asks is piped with
+[`Call.from`](/reference/call/options/#from):
 
 ```ts {9}
 import { Abi, Call, Erc4626, type Address } from "@ethect/core";
@@ -154,14 +155,14 @@ const Gated = Abi.parse(["function myLimit() view returns (uint256)"]);
 
 const limits = (vault: Address.Address, gated: Address.Address, user: Address.Address) => [
   // takes the account as an argument: it merges
-  Call.read({ to: vault, data: Erc4626.maxWithdraw(user) }),
+  Erc4626(vault).maxWithdraw(user),
   // reads `msg.sender`: sent alone, as `user`
-  Call.read({ to: gated, data: Gated.myLimit() }, { from: user }),
+  Gated(gated).myLimit().pipe(Call.from(user)),
 ];
 ```
 
-[`Call.batching`](/reference/call/batching/) has the full table, the size limits, and how to
-turn merging off.
+[`Call.batching`](/reference/call/batching/) has the full table and the size limits.
+[`Call.direct`](/reference/call/reader/#direct) is the reader that never merges.
 
 ## When one read fails
 
@@ -176,7 +177,7 @@ import { Call, Erc20, type Address } from "@ethect/core";
 // A list anyone can add to: one address may be no token at all.
 const listed = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   Call.all(
-    tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })),
+    tokens.map((token) => Erc20(token).balanceOf(user)),
     { mode: "result" },
   ).pipe(
     // `undefined` for the reads that failed, a balance for the others
