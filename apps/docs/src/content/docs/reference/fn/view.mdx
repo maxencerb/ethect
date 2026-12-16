@@ -11,7 +11,7 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 ```ts {7-10,17}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
+import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // function balanceOf(address owner) view returns (uint256)
@@ -25,7 +25,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
   // balanceOf(owner: Address): the name comes from the type argument
-  return yield* Call.read({ to: USDC, data: balanceOf(USER) });
+  return yield* balanceOf(USER).at(USDC);
 });
 
 const balance = await program.pipe(
@@ -44,7 +44,7 @@ argument, then with the name and the definition. The examples below leave the tr
 
 ```ts {6-9,14}
 import { Effect } from "effect";
-import { Abi, Address, Call, Fn } from "@ethect/core";
+import { Abi, Address, Fn } from "@ethect/core";
 
 // function getReserves() view
 //   returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)
@@ -56,7 +56,7 @@ const getReserves = Fn.view()("getReserves", {
 const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc");
 
 const price = Effect.gen(function* () {
-  const { reserve0, reserve1 } = yield* Call.read({ to: PAIR, data: getReserves() });
+  const { reserve0, reserve1 } = yield* getReserves().at(PAIR);
   return reserve1 / reserve0;
 });
 ```
@@ -68,7 +68,7 @@ and an [`Abi.Class`](/reference/abi/class/) comes back as an instance of the cla
 
 ```ts {4-12,15-18,25}
 import { Effect } from "effect";
-import { Abi, Address, Call, Fn, type Hex, type _ } from "@ethect/core";
+import { Abi, Address, Fn, type Hex, type _ } from "@ethect/core";
 
 class Position extends Abi.Class<Position>("Position")({
   supplyShares: Abi.uint256,
@@ -91,7 +91,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const isEmpty = (market: Hex.Hex) =>
   Effect.gen(function* () {
-    return (yield* Call.read({ to: MORPHO, data: position(market, USER) })).isEmpty;
+    return (yield* position(market, USER).at(MORPHO)).isEmpty;
   });
 ```
 
@@ -102,7 +102,7 @@ it then fails with them as typed failures, in a read and in a send.
 
 ```ts {4-6,12,18}
 import { Effect, Option } from "effect";
-import { Abi, Call, Err, Fn, type Address, type _ } from "@ethect/core";
+import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
 class NonexistentToken extends Err.make("ERC721NonexistentToken", {
   tokenId: Abi.uint256,
@@ -116,7 +116,7 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Call.read({ to: nft, data: ownerOf(tokenId) }).pipe(
+  ownerOf(tokenId).at(nft).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );
@@ -124,8 +124,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 ## view
 
-A function that reads the chain: `view` in Solidity. Its data is read at an address:
-[`Call.read({ to, data })`](/reference/call/read/), or an entry of
+A function that reads the chain: `view` in Solidity. Its data at an address is a
+[read](/reference/call/read/), `totalAssets().at(VAULT)`: an effect, and an entry of
 [`Call.all`](/reference/call/all/).
 
 ```ts
@@ -153,8 +153,8 @@ const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
 ## nonpayable
 
 A function that writes, and takes no ether: neither `view` nor `payable` in Solidity. Its data
-is sent as a transaction, [`Tx.send({ to, data })`](/reference/tx/send/). `Call.read` refuses
-it.
+at an address is a call to send, `approve(spender, amount).at(token).pipe(Tx.send)`
+([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it.
 
 ```ts
 import { Abi, Fn, type _ } from "@ethect/core";
@@ -169,29 +169,30 @@ const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
 ## payable
 
 A function that writes and takes ether: `payable` in Solidity. The ether is the call's, not
-an argument: `value`, in wei, beside the data.
+an argument: [`Tx.value`](/reference/tx/options/), in wei, piped on the call.
 
 ```ts {4,7,8}
-import { Fn, type Address } from "@ethect/core";
+import { Fn, Tx, type Address } from "@ethect/core";
 
 // function deposit() payable
 const deposit = Fn.payable()("deposit", { inputs: [] });
 
 const wrap = (weth: Address.Address) => [
-  { to: weth, data: deposit(), value: 10n ** 18n }, // one ether
-  { to: weth, data: deposit() }, // none
+  deposit().at(weth).pipe(Tx.value(10n ** 18n)), // one ether
+  deposit().at(weth), // none
 ];
 ```
 
-Of the functions, only a payable one's data goes with a `value`: a call of any other function
+Of the functions, only a payable one's call takes a value: a call of any other function
 does not compile with one.
 
-```ts {5}
+```ts {5,6}
 import { Abi, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 const approve = Fn.nonpayable<[spender: _]>()("approve", { inputs: [Abi.address] });
-// @ts-expect-error a function that is not payable takes no value
-const paid = (token: Address.Address) => Tx.send({ to: token, data: approve(token), value: 1n });
+const paid = (token: Address.Address) =>
+  // @ts-expect-error a function that is not payable takes no value
+  approve(token).at(token).pipe(Tx.value(1n));
 ```
 
 ## Returns

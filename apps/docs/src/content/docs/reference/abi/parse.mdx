@@ -11,7 +11,7 @@ events and errors are the definitions you would write by hand.
 ```ts {6-11,17,18}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Transport } from "@ethect/core";
+import { Abi, Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Erc20 = Abi.parse([
@@ -25,8 +25,8 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
-  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(USER) }); // one `eth_call`
-  const call = { to: USDC, data: Erc20.transfer(USER, balance) }; // a write: plain data, to send
+  const balance = yield* Erc20(USDC).balanceOf(USER); // one `eth_call`
+  const call = Erc20(USDC).transfer(USER, balance); // a write: a call, to send
   return { balance, call };
 });
 
@@ -46,7 +46,7 @@ A struct declared in the list is used by its name in the other signatures. It ca
 before or after them, and hold other structs.
 
 ```ts {4,5,6,12,14}
-import { Abi, type Address } from "@ethect/core";
+import { Abi, type Address, Tx } from "@ethect/core";
 
 const Exchange = Abi.parse([
   "struct Leg { uint8 kind; bytes data; }",
@@ -54,13 +54,12 @@ const Exchange = Abi.parse([
   "function fill(Order order) payable returns (bool)",
 ]);
 
-const fill = (exchange: Address.Address, maker: Address.Address) => ({
-  to: exchange,
-  // a struct is an object of its members
-  data: Exchange.fill({ maker, amount: 100n, legs: [] }),
-  // the function is payable: the call carries a value
-  value: 10n ** 18n,
-});
+const fill = (exchange: Address.Address, maker: Address.Address) =>
+  Exchange(exchange)
+    // a struct is an object of its members
+    .fill({ maker, amount: 100n, legs: [] })
+    // the function is payable: the call carries a value
+    .pipe(Tx.value(10n ** 18n));
 ```
 
 Parameters in parentheses are a type written in place. With a name on each, the value is an
@@ -75,8 +74,8 @@ const Positions = Abi.parse([
 ]);
 
 const calls = (pool: Address.Address, owner: Address.Address) => [
-  { to: pool, data: Positions.open({ owner, amount: 1n }) },
-  { to: pool, data: Positions.batch([[owner, 1n]]) },
+  Positions(pool).open({ owner, amount: 1n }),
+  Positions(pool).batch([[owner, 1n]]),
 ];
 ```
 
@@ -88,7 +87,7 @@ of the list is a typed failure of every function.
 
 ```ts {11,14,16}
 import { Effect, Option } from "effect";
-import { Abi, Call, type Address, Ev } from "@ethect/core";
+import { Abi, type Address, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
 const Nft = Abi.parse([
@@ -100,7 +99,7 @@ const Nft = Abi.parse([
 const transfers = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Nft.Transfer, logs);
 
 const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
+  Nft(nft).ownerOf(tokenId).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );
@@ -127,9 +126,9 @@ const Token = Abi.parse([
 
 const calls = (token: Address.Address, to: Address.Address) => [
   // the arguments say which `transfer`, or its signature does
-  { to: token, data: Token.transfer(to, 1n) },
-  { to: token, data: Token.transfer(to, 1n, "0x") },
-  { to: token, data: Token["transfer(address,uint256,bytes)"](to, 1n, "0x") },
+  Token(token).transfer(to, 1n),
+  Token(token).transfer(to, 1n, "0x"),
+  Token(token)["transfer(address,uint256,bytes)"](to, 1n, "0x"),
 ];
 
 // a name an event and an error share is none of theirs: each is under its kind and signature
@@ -190,8 +189,9 @@ item a JSON ABI has for it.
 
 ## Returns
 
-A [contract](/reference/contract/): one record of the definitions, as
-[`Contract.make`](/reference/contract/#make) gives.
+A [contract](/reference/contract/), as [`Contract.make`](/reference/contract/#make) gives: a
+function with its definitions on it. Called with an address, `Erc20(USDC)`, it gives its
+functions bound there.
 
 | Under | Is |
 | --- | --- |

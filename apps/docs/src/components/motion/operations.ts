@@ -8,7 +8,7 @@ export const operations = {
         label: "Contract read",
         summary: "Follow one contract read from its arguments to its decoded result.",
         demo: {
-          api: "Call.read(call)",
+          api: "yield* usdc.balanceOf(me)",
           moves: [
             ["pack", ["USDC", "balanceOf"], "Target", "USDC"],
             ["pack", ["0x70a08231", "USER"], "Data", "0x70a0…2266"],
@@ -18,8 +18,16 @@ export const operations = {
         },
         names: ["Describe", "Encode", "Call", "Decode"],
         steps: [
-          ["Program", "Build `{ to, data }`. Nothing leaves the program.", "{ to, data }"],
-          ["Program", "Run `Call.read` to encode the selector and arguments.", "Encode calldata"],
+          [
+            "Program",
+            "`Erc20(USDC).balanceOf(me)` is `{ to, data }`. Nothing leaves the program.",
+            "{ to, data }",
+          ],
+          [
+            "Program",
+            "Run it: the reader of the fiber encodes the selector and arguments.",
+            "Encode calldata",
+          ],
           ["Node", "Execute this single read with `eth_call`.", "eth_call"],
           ["Program", "Decode the return value or the function’s revert data.", "Decode result"],
         ],
@@ -79,8 +87,9 @@ export const operations = {
         ],
       },
       {
-        label: "batch: false",
-        summary: "Run the same three reads separately and compare the number of requests.",
+        label: "Call.direct",
+        summary:
+          "Run the same three reads on the reader that does not batch and compare the number of requests.",
         names: ["Encode", "Direct", "Decode"],
         steps: [
           ["Program", "Encode the same three reads. Skip aggregation.", "Encode 3 reads"],
@@ -231,7 +240,7 @@ export const operations = {
         label: "Success",
         summary: "Decode the return bytes of a successful contract read.",
         demo: {
-          api: "Call.read(balance)",
+          api: "yield* usdc.balanceOf(me)",
           moves: [
             ["pack", ["balanceOf", "USER"], "Data", "0x70a0…2266"],
             ["Node", "0x70a0…2266", "Reply", "0x00…2a"],
@@ -242,7 +251,7 @@ export const operations = {
         steps: [
           [
             "Program",
-            "Encode the selector and arguments. This read has no neighbours.",
+            "Find `Call.Reader` in the fiber, then encode the selector and arguments. This read has no neighbours.",
             "Encode calldata",
           ],
           ["Node", 'Execute `eth_call({ to, data }, "latest")`. Return the bytes.', "eth_call"],
@@ -253,7 +262,7 @@ export const operations = {
         label: "Revert",
         summary: "Match the contract’s revert bytes to a declared error.",
         demo: {
-          api: "Call.read → Nft.ownerOf(42n)",
+          api: "yield* Nft(NFT).ownerOf(42n)",
           moves: [
             ["pack", ["ownerOf", "42n"], "Data", "0x6352…2a"],
             ["Node", "0x6352…2a", "Revert", "0x7e27…2a", true],
@@ -284,7 +293,7 @@ export const operations = {
         label: "Contract",
         summary: "Send a contract’s calldata to the node and return the bytes.",
         demo: {
-          api: "Call.read({ to: USDC, data })",
+          api: "yield* usdc.balanceOf(me)",
           moves: [
             ["pack", ["USDC", "balanceOf"], "Data", "0x70a0…2266"],
             ["Node", "0x70a0…2266", "Reply", "0x00…2a"],
@@ -297,7 +306,7 @@ export const operations = {
           ["Transport", "Pass the block and any overrides to a single `eth_call`.", "eth_call"],
           [
             "Node",
-            "The reader returns the bytes ending in `2a`. `Call.read` decodes the balance as `42n`.",
+            "The reader returns the bytes ending in `2a`. Its `read` decodes the balance as `42n`.",
             "Return bytes",
           ],
         ],
@@ -306,7 +315,7 @@ export const operations = {
         label: "Balance",
         summary: "Choose the native balance method for a balance lookup.",
         demo: {
-          api: "Call.read(Call.balance(user))",
+          api: "yield* Call.balance(user)",
           moves: [
             ["store", "0xf39f…2266", "Account", "0xf39f…2266"],
             ["select", ["eth_call", "getBalance"], "RPC", "getBalance"],
@@ -333,7 +342,7 @@ export const operations = {
         label: "Alone",
         summary: "Read the current height with one direct request.",
         demo: {
-          api: "Call.read(Call.blockNumber)",
+          api: "yield* Call.blockNumber",
           moves: [
             ["store", "latest", "Read", "latest"],
             ["Node", "blockNumber", "Hex", "0x69"],
@@ -379,14 +388,14 @@ export const operations = {
       },
     ],
   },
-  "reference/call/with-block": {
+  "reference/call/options": {
     question: "Which block wins when a read has its own option?",
     paths: [
       {
         label: "Inherited block",
         summary: "Give reads a shared block number through the surrounding Effect.",
         demo: {
-          api: "Call.withBlock(19_000_000n)",
+          api: "Call.block(19_000_000n)",
           moves: [
             ["store", "19000000n", "Block", "19000000"],
             ["pack", ["totalAssets", "balanceOf"], "Reads", "2"],
@@ -395,7 +404,7 @@ export const operations = {
         },
         names: ["Set", "Inherit", "Read"],
         steps: [
-          ["Program", "Set `19_000_000n` with `Call.withBlock`. No RPC.", "19_000_000n"],
+          ["Program", "Pipe `Call.block(19_000_000n)` around the program. No RPC.", "19_000_000n"],
           [
             "Program",
             "Use that number for both `totalAssets()` and `balanceOf(user)`.",
@@ -408,7 +417,7 @@ export const operations = {
         label: "Explicit option",
         summary: "Set a different block on one read and see which number wins.",
         demo: {
-          api: "Call.read → block: 18_000_000n",
+          api: "read.pipe(Call.block(18_000_000n))",
           moves: [
             ["store", "19000000n", "Default", "19000000"],
             ["select", ["19000000", "18000000"], "Override", "18000000"],
@@ -420,10 +429,119 @@ export const operations = {
           ["Program", "Set the same default for two balance reads.", "19_000_000n"],
           [
             "Program",
-            "The second read specifies `block: 18_000_000n`. Its option wins.",
+            "The second read is piped with its own `Call.block(18_000_000n)`. The nearest wins.",
             "Override block",
           ],
           ["Node", "Read at 19,000,000 first, then at 18,000,000.", "19M → 18M"],
+        ],
+      },
+    ],
+  },
+  "reference/call/raw": {
+    question: "What comes back from bytes read at an address?",
+    paths: [
+      {
+        label: "Bytes",
+        summary: "Read the selector of `totalSupply()` at USDC and keep the bytes as they come.",
+        demo: {
+          api: 'Call.raw({ to: USDC, data: "0x18160ddd" })',
+          moves: [
+            ["store", "0x18160ddd", "Data", "0x18160ddd"],
+            ["Node", "0x18160ddd", "Reply", "0x00…2a"],
+            ["store", "0x00…2a", "Bytes", "0x00…2a"],
+          ],
+        },
+        names: ["Describe", "Call", "Bytes"],
+        steps: [
+          ["Program", "Keep `{ to, data }` as given. Nothing is encoded.", "{ to, data }"],
+          ["Node", "Execute `eth_call`, alone or in the reader's multicall.", "eth_call"],
+          ["Program", "Give the bytes back as a `Hex`. Nothing is decoded.", "Hex"],
+        ],
+      },
+    ],
+  },
+  "reference/fn/at": {
+    question: "What does `at` give for a read and for a write?",
+    paths: [
+      {
+        label: "A read",
+        summary: "Put `getReserves()` at a pair and run it.",
+        demo: {
+          api: "yield* getReserves().at(PAIR)",
+          moves: [
+            ["pack", ["getReserves", "PAIR"], "Call", "Read"],
+            ["Node", "0x0902f1ac", "Reply", "0x00…"],
+            ["decode", "0x00…", "Reserves", "r0 · r1 · t"],
+          ],
+        },
+        names: ["At", "Call", "Decode"],
+        steps: [
+          ["Program", "`at` makes the call of a view: an effect. No RPC.", "Call.Read"],
+          ["Node", "Running it sends `eth_call` through the reader.", "eth_call"],
+          ["Program", "Decode the three reserves by name.", "Decode result"],
+        ],
+      },
+      {
+        label: "A write",
+        summary: "Put `skim(me)` at a pair: data, sent with `Tx.send`.",
+        demo: {
+          api: "skim(me).at(PAIR).pipe(Tx.send)",
+          moves: [
+            ["pack", ["skim", "PAIR"], "Call", "Write"],
+            ["select", ["run", "Tx.send"], "Verb", "Tx.send"],
+            ["Node", "raw tx", "Receipt", "success"],
+          ],
+        },
+        names: ["At", "Verb", "Send"],
+        steps: [
+          [
+            "Program",
+            "`at` makes the call of a nonpayable function: data, no effect.",
+            "Call.Write",
+          ],
+          ["Program", "Only a verb sends it: `Tx.send`.", "Tx.send"],
+          ["Node", "The signer sends it and the node gives the receipt.", "Receipt"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/options": {
+    question: "Which confirmations does a send wait for?",
+    paths: [
+      {
+        label: "Piped",
+        summary: 'Pipe `Tx.confirmations("safe")` around a program of two sends.',
+        demo: {
+          api: 'program.pipe(Tx.confirmations("safe"))',
+          moves: [
+            ["store", "safe", "Depth", "safe"],
+            ["pack", ["approve", "deposit"], "Sends", "2"],
+            ["Node", "receipts", "Waited", "safe · safe"],
+          ],
+        },
+        names: ["Set", "Inherit", "Wait"],
+        steps: [
+          ["Program", 'Pipe `Tx.confirmations("safe")`. No RPC.', "safe"],
+          ["Program", "Both sends inside read it when they merge their options.", "Inherit depth"],
+          ["Node", "Each receipt is given once its block is safe.", "eth_getBlockByNumber"],
+        ],
+      },
+      {
+        label: "The key",
+        summary: "Give one send `{ confirmations: 2 }` inside the same program.",
+        demo: {
+          api: "Tx.send(call, { confirmations: 2 })",
+          moves: [
+            ["store", "safe", "Piped", "safe"],
+            ["select", ["safe", "2"], "Key", "2"],
+            ["Node", "receipt", "Waited", "2 blocks"],
+          ],
+        },
+        names: ["Set", "Key", "Wait"],
+        steps: [
+          ["Program", 'The program is piped with `"safe"`.', "safe"],
+          ["Program", "The key of the verb is closer to the send. It wins.", "Key wins"],
+          ["Node", "The receipt is given two blocks deep.", "2 confirmations"],
         ],
       },
     ],

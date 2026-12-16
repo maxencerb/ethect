@@ -27,25 +27,26 @@ const program = Signature.verify({
 });
 
 const signed = await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.bare(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // true
 ```
 
-The examples below leave the transport out.
+It needs the transport alone: [`Transport.bare`](/reference/transport/layer/) is enough, and
+`Transport.layer` works too. The examples below leave the transport out.
 
 ### At a block
 
 A contract account can change who signs for it. Ask what it said at a block with
-[`Call.withBlock`](/reference/call/with-block/).
+[`Call.block`](/reference/call/options/#block).
 
 ```ts {5}
 import { Call, Signature, type Address, type Hash, type Hex } from "@ethect/core";
 
 const signedThen = (address: Address.Address, digest: Hash.Hash, signature: Hex.Hex) =>
   Signature.verify({ address, digest, signature }).pipe(
-    Call.withBlock(19_000_000n),
+    Call.block(19_000_000n),
   );
 ```
 
@@ -106,7 +107,8 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   that is not 32 bytes, the zero address, which no key and no contract has.
 - **A failure is no answer.** A node that cannot be reached, a call it refuses, or one that
   runs out of gas fails with a `Transport.Error`. It is never turned into `false`.
-- **The latest block is asked**, or the one of `Call.withBlock`.
+- **The latest block is asked**, or the one of `Call.block`.
+
 - **64 bytes are `r ‖ s`.** The signature is the account's when either parity recovers it.
   See [64 bytes](/reference/signature/#64-bytes).
 - **One signature has several writings.** `v` as 0 or as 27, `s` in either half of the order:

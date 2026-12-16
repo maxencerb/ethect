@@ -25,15 +25,15 @@ const Vault = Contract.extend(Erc4626, Fees);
 const read = (vault: Address.Address, user: Address.Address) =>
   Call.all([
     // a function of `Fees`
-    { to: vault, data: Vault.fee() },
+    Vault(vault).fee(),
     // a function of the standard, which also fails with the error of `Fees`
-    { to: vault, data: Vault.maxDeposit(user) },
+    Vault(vault).maxDeposit(user),
   ]).pipe(Effect.catchTag("NotCurator", (failure) => Effect.succeed(failure.caller)));
 ```
 
 `Contract.extend` takes two contracts, and nothing else. Signatures go through
 [`Abi.parse`](/reference/abi/parse/) first, as above, and a JSON ABI through
-[`Abi.fromJson`](/reference/abi/from-json/). Either side may be a standard's module:
+[`Abi.fromJson`](/reference/abi/from-json/). Either side may be a standard:
 [`Erc20`](/reference/standards/erc20/#extend), `Erc721`, `Erc1155` or `Erc4626`.
 
 ### A standard as the second
@@ -93,12 +93,12 @@ const Both = Contract.extend(
 );
 
 const calls = (token: Address.Address, to: Address.Address) => [
-  { to: token, data: WithData.transfer(to, 1n, "0x") },
-  // @ts-expect-error the `transfer` of two arguments is not there any more
-  { to: token, data: WithData.transfer(to, 1n) },
-  { to: token, data: Both.transfer(to, 1n) },
-  { to: token, data: Both.transfer(to, 1n, "0x") },
-  { to: token, data: Both["transfer(address,uint256,bytes)"](to, 1n, "0x") },
+  WithData(token).transfer(to, 1n, "0x"),
+  // @ts-expect-error the `transfer` of two arguments is not in WithData
+  WithData(token).transfer(to, 1n),
+  Both(token).transfer(to, 1n),
+  Both(token).transfer(to, 1n, "0x"),
+  Both(token)["transfer(address,uint256,bytes)"](to, 1n, "0x"),
 ];
 ```
 

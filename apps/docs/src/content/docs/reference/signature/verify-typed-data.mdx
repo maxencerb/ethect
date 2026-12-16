@@ -51,13 +51,15 @@ const signed = await Signature.verifyTypedData({
   signature:
     "0x6b13efcf3f9fdce3e36de59e0208e5b91d85f17bfd9d7e6be21a74324d9be56b1794577252bbc1ea3bdc4fe5d3f9b8a00931fd7a07e02e4892c6acab1284e6011b",
 }).pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.bare(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // true
 ```
 
-It needs a node, which it asks only when the signature is not the one of a key.
+It needs a node, which it asks only when the signature is not the one of a key: the transport
+alone, so [`Transport.bare`](/reference/transport/layer/) is enough.
+
 
 ### An address from a request
 

@@ -1,0 +1,100 @@
+---
+title: Call.raw
+description: Raw bytes at an address, as a read. Run, it gives the bytes returned, not decoded. Without to, the bytes run as the code of a deployment.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Raw bytes at an address, as a read: `Call.RawRead`. Run, it gives the bytes returned, not
+decoded. Without `to`, the bytes run as the code of a deployment.
+
+## Usage
+
+```ts {5}
+import { Call, type Address } from "@ethect/core";
+
+// `totalSupply()`, written by hand: its selector
+const supply = (token: Address.Address) =>
+  Call.raw({ to: token, data: "0x18160ddd" });
+// Call.RawRead: an Effect<Hex, Call.Error, Call.Reader | Transport>
+```
+
+A raw call has no function and no ABI: the bytes as they are. Calldata you have already, from
+another library or from a relayer, or the creation code of a contract to run once.
+
+### Beside other reads
+
+It is still `{ to, data }`, so [`Call.all`](/reference/call/all/) takes it beside the calls of
+contracts, in one `eth_call`. Options are piped as for any read.
+
+```ts {6,9}
+import { Call, Erc20, type Address, type Hex } from "@ethect/core";
+
+const both = (token: Address.Address, user: Address.Address, calldata: Hex.Hex) =>
+  Call.all([
+    Erc20(token).balanceOf(user), // bigint
+    Call.raw({ to: token, data: calldata }), // Hex
+  ]).pipe(
+    // both at one block
+    Call.block("finalized"),
+  );
+```
+
+### Bytes to send
+
+A raw call is sent like any other, written out as `{ to, data, value }`, alone or beside calls
+of functions, with [`Tx`](/reference/tx/).
+
+```ts {5,7,9}
+import { type Address, type Call, type Hex } from "@ethect/core";
+
+const calls = (treasury: Address.Address, bytecode: Hex.Hex): ReadonlyArray<Call.Call> => [
+  // a transfer of ether: no data
+  { to: treasury, value: 10n ** 17n },
+  // calldata you have already: from another library, from a relayer
+  { to: treasury, data: "0xd0e30db0", value: 1n },
+  // a deployment: no address, the creation code as data
+  { data: bytecode },
+];
+```
+
+## Returns
+
+`Call.RawRead`, an `Effect<Hex.Hex, Call.Error, Call.Reader | Transport>`
+
+The bytes that came back. It is also a `Call.Raw`: `to` and `data`, as given.
+
+## Parameters
+
+### call
+
+- **Type:** `Call.Raw`
+
+`{ to, data }`: the address, optional, and the calldata as a `Hex.Hex`.
+
+## Behavior
+
+- **Nothing is checked.** The bytes are sent as you gave them.
+- **A raw read gives bytes.** Alone or in `Call.all`, what came back is a `Hex.Hex`.
+  [`Tx.simulate`](/reference/tx/simulate/) gives it as the result of that call.
+- **A raw read carries no value.** `Call.Raw` has no `value`. To run bytes with ether, simulate
+  them with [`Tx.simulate`](/reference/tx/simulate/).
+- **A revert is a plain [`Revert`](/reference/revert/).** Raw bytes declare no error to decode
+  it with.
+- **Encoded for a send, the missing parts are filled.** No `data` is `"0x"`, and no `value` is
+  `0n`.
+
+## Under the hood
+
+<Trace />
+
+The same path as [any read](/reference/call/read/#under-the-hood), without the encoding and the
+decoding.
+
+<Requests>
+  <Phase when="`yield* Call.raw({ to, data })`">
+    <Request to="program" label="Call.Reader">looked up in the context of the fiber. No request</Request>
+    <Request to="node" method="eth_call({ to, data }, block)">alone, or in the reader's multicall</Request>
+    <Request to="program">the bytes, as they came back. No request</Request>
+  </Phase>
+</Requests>

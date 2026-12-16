@@ -1,19 +1,20 @@
 ---
 title: ERC-1155 token (Erc1155)
-description: The ERC-1155 multi-token, built in. A module of its functions and its events, with no ABI to write, for a token at any address, and what a token adds to them.
+description: The ERC-1155 multi-token, built in. A contract of its functions and its events, with no ABI to write, for a token at any address, and what a token adds to them.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The ERC-1155 multi-token, built in: the functions and the events of
 [EIP-1155](https://eips.ethereum.org/EIPS/eip-1155), with no ABI to write. `Erc1155` is a
-module of definitions, as a [contract](/reference/contract/) is: `Erc1155.balanceOfBatch` is a
-function, and `Erc1155.TransferBatch` an event. A function gives data, and the address is the
-[call](/reference/call/)'s: `{ to: ITEMS, data: Erc1155.uri(id) }`.
+[contract](/reference/contract/): a function with its definitions on it. `Erc1155(ITEMS)` gives
+its functions bound to the address of a token: `Erc1155(ITEMS).uri(id)` is a read, and
+`Erc1155(ITEMS).setApprovalForAll(operator, true)` a call to send. `Erc1155.balanceOfBatch` is
+the function itself, and `Erc1155.TransferBatch` an event.
 
-```ts {11-14,16-19}
+```ts {10,12,14}
 import { Effect } from "effect";
-import { Address, Call, Erc1155, Signer, Tx } from "@ethect/core";
+import { Address, Erc1155, Signer, Tx } from "@ethect/core";
 
 const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -21,24 +22,21 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const give = (ids: ReadonlyArray<bigint>) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
+    const items = Erc1155(ITEMS);
     // one read for the balances of several ids
-    const balances = yield* Call.read({
-      to: ITEMS,
-      data: Erc1155.balanceOfBatch(ids.map(() => me), ids),
-    });
+    const balances = yield* items.balanceOfBatch(ids.map(() => me), ids);
     // and one transaction that moves them all
-    return yield* Tx.send({
-      to: ITEMS,
-      data: Erc1155.safeBatchTransferFrom(me, TO, ids, balances, "0x"),
-    });
+    return yield* items.safeBatchTransferFrom(me, TO, ids, balances, "0x").pipe(Tx.send);
   });
 ```
 
-Import it from the root, `import { Erc1155 } from "@ethect/core"`, or as a module of its own,
-`import * as Erc1155 from "@ethect/core/Erc1155"`: the same definitions.
+Import it from the root, `import { Erc1155 } from "@ethect/core"`. Each definition is also
+exported alone from `@ethect/core/Erc1155`, for a program that ships one function:
+`import { uri } from "@ethect/core/Erc1155"`, then `uri(id).at(ITEMS)`.
 
 | Export | Kind | Gives |
 | --- | --- | --- |
+| [`Erc1155(token)`](#functions) | contract | the functions, bound to the token |
 | [`Erc1155.balanceOf(owner, id)`](#functions) | `view` | `bigint` |
 | `Erc1155.balanceOfBatch(owners, ids)` | `view` | `ReadonlyArray<bigint>` |
 | `Erc1155.setApprovalForAll(operator, approved)` | `nonpayable` | `void` |
@@ -85,22 +83,21 @@ event URI(string value, uint256 indexed id)
 ## Functions
 
 Each function takes the arguments of the EIP, by the names it gives them, and gives its
-[data](/reference/fn/#its-data). An array is a `ReadonlyArray`. A call puts the data at the
-address of a token: read it with [`Call.read`](/reference/call/read/), send it with
+[data](/reference/fn/#its-data). An array is a `ReadonlyArray`. `Erc1155(token)` puts each at
+the address of a token: a call of a `view` is a [read](/reference/call/read/), an effect that
+`yield*` runs, and a call of a `nonpayable` function is a call to give to
 [`Tx.send`](/reference/tx/send/).
 
-```ts {6,8-11}
-import { Address, Erc1155 } from "@ethect/core";
+```ts {6,8}
+import { Address, Erc1155, Tx } from "@ethect/core";
 
 const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
 
-// a view: its data is read at the token
-const balance = (owner: Address.Address) => ({ to: ITEMS, data: Erc1155.balanceOf(owner, 1n) });
-// a write: its data is sent
-const approval = (operator: Address.Address) => ({
-  to: ITEMS,
-  data: Erc1155.setApprovalForAll(operator, true),
-});
+// a view: a read at the token
+const balance = (owner: Address.Address) => Erc1155(ITEMS).balanceOf(owner, 1n);
+// a write: a call, sent
+const approve = (operator: Address.Address) =>
+  Erc1155(ITEMS).setApprovalForAll(operator, true).pipe(Tx.send);
 ```
 
 ## Events
@@ -119,11 +116,11 @@ const moved = (logs: ReadonlyArray<Log.Log>) =>
 ## Extend
 
 [`Contract.extend(Erc1155, more)`](/reference/contract/extend/) gives ERC-1155 and what a token
-adds to it, in one contract.
+adds to it, in one contract: a contract too, called with an address as `Erc1155` is.
 
 ```ts {4-11,14}
 import { Effect } from "effect";
-import { Abi, Call, Contract, Erc1155, type Address } from "@ethect/core";
+import { Abi, Contract, Erc1155, type Address } from "@ethect/core";
 
 const Items = Contract.extend(
   Erc1155,
@@ -135,7 +132,7 @@ const Items = Contract.extend(
 );
 
 const balance = (items: Address.Address, owner: Address.Address) =>
-  Call.read({ to: items, data: Items.balanceOf(owner, 1n) }).pipe(
+  Items(items).balanceOf(owner, 1n).pipe(
     Effect.catchTag("ERC1155MissingApprovalForAll", () => Effect.succeed(0n)),
   );
 ```
@@ -159,14 +156,16 @@ above. The ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 
 ## Behavior
 
-- **Nothing is encoded or sent.** `Erc1155` is definitions. A function gives data when you
-  call it, and a call of it reaches a node when it is read or sent.
-- **Nothing is bound to an address.** The same `Erc1155.uri(1n)` reads any token.
+- **Nothing is encoded or sent.** `Erc1155(ITEMS)` asks no node. A read reaches a node when it
+  is run, a call to send when it is given to `Tx.send`.
+- **One contract reads any token.** `Erc1155(ITEMS).uri(1n)` and the same call at another
+  address are the same function, bound to two addresses.
 - **The arguments have names.** An editor shows `balanceOf(owner, id)`.
 - **The lengths of the arrays are not checked.** `ids` and `values` of two lengths give data,
   and the token reverts.
 - **`Contract.extend` changes nothing of `Erc1155`.** It gives a new contract.
-- **A program ships what it uses.** Each export is one definition.
+- **A program ships what it uses.** `Erc1155` holds every definition of the EIP. A program
+  that imports `uri` from `@ethect/core/Erc1155` ships that function alone.
 
 ## Errors
 
@@ -186,10 +185,10 @@ above. The ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 is read or sent.
 
 <Requests>
-  <Phase when="`Erc1155.balanceOfBatch(owners, ids)`">
-    <Request to="program">no request: the data is plain, `{ fn: balanceOfBatch, args: [owners, ids] }`</Request>
+  <Phase when="`Erc1155(ITEMS).balanceOfBatch(owners, ids)`">
+    <Request to="program">no request: a read of the data `{ fn: balanceOfBatch, args: [owners, ids] }` at ITEMS</Request>
   </Phase>
-  <Phase when="`Call.read({ to: ITEMS, data })`">
+  <Phase when="`yield*` of the read">
     <Request to="node" method="eth_call({ to: ITEMS, data: 0x4e1273f4 + owners + ids })">the read</Request>
   </Phase>
 </Requests>

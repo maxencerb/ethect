@@ -54,7 +54,8 @@ import { type Address, Err, type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
 
 const paid = (usdc: Address.Address, to: Address.Address, hash: Hash.Hash) => {
-  const call = { to: usdc, data: Token.transfer(to, 1_000_000n) };
+  const call = Token(usdc).transfer(to, 1_000_000n);
+
   // none: not in a block yet. A receipt: it is paid.
   return Tx.receipt(hash, { errors: Err.of([call]) }).pipe(
     Effect.map(Option.isSome),

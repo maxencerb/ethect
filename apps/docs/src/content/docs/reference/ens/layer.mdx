@@ -137,12 +137,14 @@ const Names = Ens.layer({
 
 ## Returns
 
-`Layer<Ens.Ens, never, Transport.Transport | HttpClient>`
+`Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient>`
 
 A layer that provides [the service](/reference/ens/#the-service). It needs a
-[`Transport`](/reference/transport/), which becomes the transport of the names, and Effect's
-`HttpClient`, which the gateways of offchain names and the metadata of NFT avatars are asked
-with. It cannot fail to be built.
+[`Transport`](/reference/transport/), which becomes the transport of the names, a
+[`Call.Reader`](/reference/call/reader/), which reads them, and Effect's `HttpClient`, which
+the gateways of offchain names and the metadata of NFT avatars are asked with.
+[`Transport.layer`](/reference/transport/layer/) gives the first two. It cannot fail to be
+built.
 
 ## Parameters
 
@@ -174,11 +176,13 @@ named by the name's resolver.
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
   lookups followed on top of it. By default that reader merges the lookups made together into
-  one `eth_call`. Provide [`Call.batching(…)`](/reference/call/batching/) to the layer to tune
-  that for the names, or to turn it off.
+  one `eth_call`. Build the layer on `Layer.merge(Transport.bare(mainnet), reader)` to choose
+  another: [`Call.batching(…)`](/reference/call/batching/) tunes the merging for the names, and
+  `Call.direct` turns it off.
 - **A lookup is read at the latest block of its own chain.** A block set with
-  [`Call.withBlock`](/reference/call/with-block/) is a block of your app's chain: it does not
+  [`Call.block`](/reference/call/options/#block) is a block of your app's chain: it does not
   apply.
+
 - **The default resolver was created at block 23,085,558.** On another chain there is no
   contract at its address: a lookup then fails with an `EnsError` that says so.
 

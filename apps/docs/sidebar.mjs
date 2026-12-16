@@ -136,6 +136,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/fn" },
               { label: "view, pure, nonpayable, payable", slug: "reference/fn/view" },
+              { label: "at", slug: "reference/fn/at" },
               { label: "parse", slug: "reference/fn/parse" },
               { label: "encode", slug: "reference/fn/encode" },
               { label: "decode", slug: "reference/fn/decode" },
@@ -200,14 +201,15 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/call" },
-              { label: "read", slug: "reference/call/read" },
+              { label: "Read", slug: "reference/call/read" },
+              { label: "block, from, gas, …", slug: "reference/call/options" },
               { label: "all", slug: "reference/call/all" },
-              { label: "batching", slug: "reference/call/batching" },
+              { label: "raw", slug: "reference/call/raw" },
               { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
+              { label: "Reader, direct, reader", slug: "reference/call/reader" },
+              { label: "batching", slug: "reference/call/batching" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },
-              { label: "withBlock", slug: "reference/call/with-block" },
-              { label: "Reader", slug: "reference/call/reader" },
             ],
           },
           {
@@ -217,6 +219,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/tx" },
               { label: "send", slug: "reference/tx/send" },
+              { label: "confirmations, value, …", slug: "reference/tx/options" },
               { label: "plan", slug: "reference/tx/plan" },
               { label: "submit", slug: "reference/tx/submit" },
               { label: "wait", slug: "reference/tx/wait" },
@@ -305,8 +308,8 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/transport" },
-              { label: "layer", slug: "reference/transport/layer" },
-              { label: "chains", slug: "reference/transport/chains" },
+              { label: "layer, bare", slug: "reference/transport/layer" },
+              { label: "chains, bareChains", slug: "reference/transport/chains" },
               { label: "http", slug: "reference/transport/http" },
               { label: "webSocket", slug: "reference/transport/web-socket" },
               { label: "ipc", slug: "reference/transport/ipc" },

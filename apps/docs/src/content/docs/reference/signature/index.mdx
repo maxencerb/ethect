@@ -11,7 +11,7 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Hex, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet).pipe(
+const Node = Transport.bare(mainnet).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -48,7 +48,7 @@ import { Signature } from "@ethect/core";
 | Question | Functions | Needs |
 | --- | --- | --- |
 | Who signed? | [`recoverMessage`](/reference/signature/recover-message/), [`recoverTypedData`](/reference/signature/recover-typed-data/), [`recover`](/reference/signature/recover/) | nothing: it is arithmetic |
-| Did this account sign? | [`verifyMessage`](/reference/signature/verify-message/), [`verifyTypedData`](/reference/signature/verify-typed-data/), [`verify`](/reference/signature/verify/) | a node, for an account that is a contract |
+| Did this account sign? | [`verifyMessage`](/reference/signature/verify-message/), [`verifyTypedData`](/reference/signature/verify-typed-data/), [`verify`](/reference/signature/verify/) | a node, for an account that is a contract: the transport alone, [`Transport.bare`](/reference/transport/layer/) |
 
 They are not the same question. An account can be a contract: a multisig, a smart wallet, an
 account behind a passkey. It has no key. A key signs for it, and the contract says whether

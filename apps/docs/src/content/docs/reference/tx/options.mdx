@@ -1,0 +1,177 @@
+---
+title: Send options
+description: Tx.confirmations, Tx.batch, Tx.from, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.value gives ether to a call, before the verb.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+An option of a send has one word. It is a key of the second argument of
+[`Tx.send`](/reference/tx/send/), and a function piped after the verb. Piped, it holds for every
+send inside what it is piped on: one send, or a whole program. [`Tx.value`](#value) is the one
+that changes the call, so it goes before the verb.
+
+## Usage
+
+```ts {9,12-15,18}
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
+
+declare const USDC: Address.Address;
+declare const VAULT: Address.Address;
+declare const me: Address.Address;
+
+const calls = [Erc20(USDC).approve(VAULT, 100n), Erc4626(VAULT).deposit(100n, me)] as const;
+
+// every option, as the second argument,
+const asKeys = Tx.send(calls, { batch: "atomic", from: me, confirmations: 2 });
+
+// or piped: the same words
+const piped = Tx.send(calls).pipe(
+  Tx.batch("atomic"),
+  Tx.from(me),
+  Tx.confirmations(2),
+);
+
+// one call, piped all the way
+const one = Erc20(USDC).transfer(me, 1n).pipe(Tx.send, Tx.confirmations("finalized"));
+```
+
+### A whole program
+
+```ts {9}
+import { Effect } from "effect";
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
+
+const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Effect.gen(function* () {
+    yield* Erc20(usdc).approve(vault, amount).pipe(Tx.send);
+    return yield* Erc4626(vault).deposit(amount, me).pipe(Tx.send);
+    // both sends: safe, from `me`
+  }).pipe(Tx.confirmations("safe"), Tx.from(me));
+```
+
+### The key wins
+
+```ts {5}
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+// two confirmations: the argument is closer to the send
+const twice = (usdc: Address.Address, to: Address.Address) =>
+  Tx.send(Erc20(usdc).transfer(to, 1n), { confirmations: 2 }).pipe(Tx.confirmations("finalized"));
+```
+
+### Before the verb, after it
+
+What changes the call goes before the verb: `Tx.value`. How it is sent goes in the argument, or
+after the verb. A call is no effect, so an option of a send piped before the verb does not
+compile.
+
+```ts {4,6}
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+declare const USDC: Address.Address;
+declare const to: Address.Address;
+// @ts-expect-error: an option of a send goes after the verb
+const early = Erc20(USDC).transfer(to, 1n).pipe(Tx.batch("atomic"), Tx.send);
+```
+
+## confirmations
+
+`Tx.confirmations(depth)`, the key `confirmations`. How deep each transaction must be before its
+receipt is given: a number, `"safe"` or `"finalized"`. Default `1`: in a block. Also a key of
+[`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional).
+
+## batch
+
+`Tx.batch(mode)`, the key `batch`. How the calls are grouped into signatures: `"auto"`,
+`"atomic"` or `"never"`. Default `"auto"`. Also a key of [`Tx.plan`](/reference/tx/plan/#the-table).
+
+## from
+
+`Tx.from(account)`, the key `from`. The account that sends. Default the signer's first. Also a
+key of `Tx.plan` and `Tx.submit`.
+
+## capabilities
+
+`Tx.capabilities(asked)`, the key `capabilities`. EIP-5792 capabilities asked of the wallet, by
+name. Also a key of [`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional).
+
+```ts {5}
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
+  Erc20(usdc).transfer(to, 1n).pipe(
+    Tx.send,
+    Tx.capabilities({ paymasterService: { url, optional: true } }),
+  );
+```
+
+## fields
+
+`Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
+nonce, gas, fees. What is set is not estimated. One set for every transaction, or a list with one
+set per call. Also a key of `Tx.submit`, and of
+[`Signer.signTransaction`](/reference/signer/sign-transaction/).
+
+```ts {5}
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+const urgent = (usdc: Address.Address, to: Address.Address) =>
+  Erc20(usdc).transfer(to, 1n).pipe(
+    Tx.send,
+    Tx.fields({ maxFeePerGas: 30_000_000_000n, maxPriorityFeePerGas: 2_000_000_000n }),
+  );
+```
+
+## value
+
+`Tx.value(wei)` gives ether to the call of a payable function. It is no option of a send: it
+changes the call, a call in and a call out, so it is piped before the verb. On a function that is
+not payable it does not compile.
+
+```ts {7,9}
+import { Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
+
+const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
+
+const wrap = (weth: Address.Address) =>
+  // ether goes with the call, before it is sent
+  Weth(weth).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
+// @ts-expect-error: transfer is not payable, it takes no ether
+const paid = (usdc: Address.Address, to: Address.Address) => Erc20(usdc).transfer(to, 1n).pipe(Tx.value(1n));
+```
+
+Ether alone has no function: its call is written out, `Tx.send({ to, value })`.
+
+## Keys only
+
+Four keys have no piped form: they change what comes back, or name one request. `mode` of
+[`Call.all`](/reference/call/all/), `errors` of [`Tx.wait`](/reference/tx/wait/), `id` of
+[`Tx.submit`](/reference/tx/submit/), `method` of [`Tx.simulate`](/reference/tx/simulate/).
+
+## Returns
+
+`<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`
+
+Each option is a function that takes an effect and gives it back, with its sends made that way.
+`Tx.value(wei)` takes the call of a payable function and gives it back with its value:
+`Call.Write<A, E, "payable">`.
+
+## Behavior
+
+- **Only sends follow them.** Reads have [their own options](/reference/call/options/).
+- **The nearest one counts.** An option piped closer to the send wins over one further out,
+  and the key of the verb wins over both.
+- **They hold for the steps too.** `Tx.plan`, `Tx.submit` and `Tx.wait` read the options around
+  them, each the keys of its step.
+
+## Under the hood
+
+<Trace />
+
+Nothing is sent by a piped option. It sets a value in the context of the effect, which the verb
+merges with its argument:
+
+<Requests>
+  <Request to="program">the options of the send are its second argument, over what is piped nearest, over what is piped further out. No request</Request>
+  <Request to="program">`Tx.value` gives a new call, with `value` set. No request</Request>
+</Requests>

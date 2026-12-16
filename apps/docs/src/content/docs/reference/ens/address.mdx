@@ -170,5 +170,6 @@ This is the `eth_call` viem's `getEnsAddress` sends for the same name, once norm
 
 Lookups made together are merged, as any reads are: ten names are one `eth_call` to Multicall3
 on the transport of the names. An offchain name among them is still followed: its lookup comes
-back as the failure of its call alone. [`Call.batching(false)`](/reference/call/batching/),
-provided to the layer, sends each lookup on its own.
+back as the failure of its call alone. The layer built on
+`Layer.merge(Transport.bare(mainnet), Call.direct)` sends each lookup on its own.
+

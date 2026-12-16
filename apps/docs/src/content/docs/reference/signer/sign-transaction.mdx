@@ -58,7 +58,7 @@ const signThenSend = (call: Call.Call<unknown>) =>
 
 ### Every field set
 
-What `transaction` sets is used as it is, and nothing is asked for it. With the nonce, the gas
+What `fields` sets is used as it is, and nothing is asked for it. With the nonce, the gas
 and the fees set, the node is asked nothing but its chain.
 
 ```ts {6-11}
@@ -67,7 +67,7 @@ import { type Call, Signer } from "@ethect/core";
 
 const offline = (call: Call.Call<unknown>, nonce: number) =>
   Signer.signTransaction(call, {
-    transaction: {
+    fields: {
       nonce,
       gas: 80_000n,
       maxFeePerGas: 30n * 10n ** 9n,
@@ -88,8 +88,8 @@ import { type Call, Signer } from "@ethect/core";
 const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>) =>
   Effect.gen(function* () {
     const one = yield* Signer.signTransaction(first);
-    const transaction = { nonce: one.nonce + 1 };
-    const two = yield* Signer.signTransaction(second, { transaction });
+    const fields = { nonce: one.nonce + 1 };
+    const two = yield* Signer.signTransaction(second, { fields });
     return [one.raw, two.raw];
   });
 ```
@@ -114,7 +114,7 @@ const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>) =>
 
 ### call
 
-- **Type:** [`Call.Call`](/reference/call/#what-a-call-holds)
+- **Type:** [`Call.Call`](/reference/call/#what-a-call-is)
 
 The call to sign: of a function, a raw one, or a deployment.
 
@@ -125,7 +125,7 @@ The call to sign: of a function, a raw one, or a deployment.
 
 The account that signs.
 
-### options.transaction (optional)
+### options.fields (optional)
 
 - **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields)
 
@@ -165,7 +165,8 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 
 <Trace />
 
-For a signer that signs here. Each line is skipped when `transaction` sets what it is for.
+For a signer that signs here. Each line is skipped when `fields` sets what it is for.
+
 
 <Requests>
   <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>

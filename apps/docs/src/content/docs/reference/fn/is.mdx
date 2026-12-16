@@ -11,7 +11,7 @@ from an ABI that is not `as const`.
 
 ```ts {11,13}
 import { Effect } from "effect";
-import { Abi, Call, Fn, type Address } from "@ethect/core";
+import { Abi, type Call, Fn, type Address } from "@ethect/core";
 
 declare const loadAbi: Effect.Effect<ReadonlyArray<unknown>>;
 
@@ -22,7 +22,7 @@ const totalSupply = (token: Address.Address) =>
     // no function of that name: nothing to read
     if (!Fn.is(definition)) return undefined;
     // the types cannot say that it only reads: `as Call.Read` says so
-    return yield* Call.read({ to: token, data: definition() } as Call.Read); // unknown
+    return yield* (definition().at(token) as Call.Read); // unknown
   });
 ```
 

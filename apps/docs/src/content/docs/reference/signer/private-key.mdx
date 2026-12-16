@@ -126,7 +126,7 @@ once.
   or its layer shows no key. What is not a key fails with a message that quotes nothing.
 - **It is checked when the layer is built.** A value that is no key fails the layer, before
   anything is asked of the signer.
-- **What `transaction` sets is used as it is.** The rest is asked of the node: the fees once
+- **What `fields` sets is used as it is.** The rest is asked of the node: the fees once
   for all the calls, then the gas. See [Under the hood](#under-the-hood).
 - **Nothing is signed for a call that would revert.** The estimate finds it, and `submit`
   fails with `Signer.Estimate.Reverted`, which holds the revert data.
@@ -162,7 +162,7 @@ once.
 Signing happens in the process. Everything else is asked of the `Transport` in context.
 
 <Requests>
-  <Phase when="`submit({ calls, from, chainId, transaction })`">
+  <Phase when="`submit({ calls, from, chainId, fields })`">
     <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
     <Case when="the fees, unless set: one estimate for all the calls">
       <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction</Request>

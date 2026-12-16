@@ -17,8 +17,9 @@ import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   Effect.gen(function* () {
     const calls = [
-      { to: usdc, data: Erc20.approve(vault, amount) },
-      { to: vault, data: Erc4626.deposit(amount, me) },
+      Erc20(usdc).approve(vault, amount),
+      Erc4626(vault).deposit(amount, me),
+
     ];
     const steps = yield* Tx.plan(calls);
     // One step on a wallet that batches or with a local key, two on a wallet that does not.

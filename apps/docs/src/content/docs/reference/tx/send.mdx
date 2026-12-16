@@ -1,12 +1,13 @@
 ---
 title: Tx.send
-description: Sends calls and waits for them to be in a block. One call gives its receipt, several give their receipts in order.
+description: Sends calls and waits for them to be in a block. One call gives its receipt, several give their receipts in order. Its options are a key of its second argument, or piped after it.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Sends calls and waits for them to be in a block. One call gives its receipt, several give
-their receipts in order.
+their receipts in order. A call that writes is no effect: a program signs nothing unless it
+says `Tx.send`.
 
 ## Usage
 
@@ -35,8 +36,8 @@ const program = Effect.gen(function* () {
 
   // Signed, sent, and waited for. With a key: one receipt per call.
   const receipts = yield* Tx.send([
-    { to: USDC, data: Erc20.approve(VAULT, amount) },
-    { to: VAULT, data: Vault.deposit(amount, me) },
+    Erc20(USDC).approve(VAULT, amount),
+    Vault(VAULT).deposit(amount, me),
   ]);
   return receipts.map((receipt) => receipt.blockNumber);
 });
@@ -63,14 +64,16 @@ in a script and with a wallet in a browser. The examples below leave both out.
 
 ### One call
 
-One call gives one receipt.
+One call gives one receipt. It is piped into the verb, or given to it.
 
-```ts {4}
+```ts {4,7}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
-  Tx.send({ to: usdc, data: Erc20.transfer(to, 1_000_000n) });
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.send);
 // Effect<Receipt, Tx.Failure<never>, Sender | Transport>
+const same = (usdc: Address.Address, to: Address.Address) =>
+  Tx.send(Erc20(usdc).transfer(to, 1_000_000n));
 ```
 
 ### Several calls
@@ -85,10 +88,12 @@ import { Vault } from "./vault";
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   // one signature or two: the same code
   Tx.send([
-    { to: usdc, data: Erc20.approve(vault, amount) },
-    { to: vault, data: Vault.deposit(amount, me) },
+    Erc20(usdc).approve(vault, amount),
+    Vault(vault).deposit(amount, me),
   ]);
 ```
+
+A call is a value: it is kept, put in a list and sent later.
 
 | The signer | The calls go | You get |
 | --- | --- | --- |
@@ -100,7 +105,8 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
 
 ### How calls go together
 
-`batch` says how several calls may share a signature.
+`batch` says how several calls may share a signature. Piped, it is
+[`Tx.batch`](/reference/tx/options/#batch).
 
 ```ts {5,7,9}
 import { type Call, Tx } from "@ethect/core";
@@ -117,29 +123,48 @@ const three = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => [
 
 ### Ether
 
-`value` goes beside the data of a payable function. Ether alone is a call with no data.
-Beside a function that is not payable, `value` does not compile.
+[`Tx.value`](/reference/tx/options/#value) gives ether to the call of a payable function. It
+changes the call, so it is piped before the verb. Ether alone has no function: its call is
+written out, `{ to, value }`. On a function that is not payable, `Tx.value` does not compile.
 
 ```ts {5,7}
 import { type Address, Tx } from "@ethect/core";
 import { Weth } from "./vault";
 
 const wrap = (weth: Address.Address) =>
-  Tx.send({ to: weth, data: Weth.deposit(), value: 10n ** 18n });
+  Weth(weth).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
 const tip = (to: Address.Address) =>
   Tx.send({ to, value: 10n ** 17n });
 ```
 
 ### Another account, deeper
 
-```ts {6}
+Each option is a key of the second argument, and a function piped after the verb by the same
+word: see [send options](/reference/tx/options/). Said in both places, the key wins.
+
+```ts {4,8}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Tx.send(
-    { to: usdc, data: Erc20.transfer(to, 1n) },
-    { from: treasury, confirmations: "finalized" },
-  );
+  Tx.send(Erc20(usdc).transfer(to, 1n), { from: treasury, confirmations: "finalized" });
+
+// the same, piped
+const same = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
+  Erc20(usdc).transfer(to, 1n).pipe(Tx.send, Tx.from(treasury), Tx.confirmations("finalized"));
+```
+
+Piped on a whole program, an option holds for every send inside it.
+
+```ts {9}
+import { Effect } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+import { Vault } from "./vault";
+
+const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Effect.gen(function* () {
+    yield* Erc20(usdc).approve(vault, amount).pipe(Tx.send);
+    return yield* Vault(vault).deposit(amount, me).pipe(Tx.send);
+  }).pipe(Tx.confirmations("safe"), Tx.from(me));
 ```
 
 ### Many at once
@@ -152,7 +177,7 @@ import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Tx.send({ to: usdc, data: Erc20.transfer(to, 1n) }), {
+  Effect.forEach(recipients, (to) => Erc20(usdc).transfer(to, 1n).pipe(Tx.send), {
     concurrency: 20,
   });
 ```
@@ -166,7 +191,7 @@ signer that does not have it. Without `optional`, such a signer refuses.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.send({ to: usdc, data: Erc20.transfer(to, 1n) }, {
+  Tx.send(Erc20(usdc).transfer(to, 1n), {
     capabilities: { paymasterService: { url, optional: true } },
   });
 ```
@@ -177,13 +202,14 @@ Every failure is a value with a `message`. A revert carries the error of the con
 by what the calls declare. `Effect.catchReason` handles one reason of a `TxReverted`, and
 leaves the other reverts in the type.
 
-```ts {7,9-11}
+```ts {7-8,10-12}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
-  Tx.send({ to: vault, data: Vault.deposit(amount, me) }).pipe(
+  Vault(vault).deposit(amount, me).pipe(
+    Tx.send,
     Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the transaction" as const)),
     // the vault's own error: its fields are typed
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
@@ -208,10 +234,11 @@ nothing.
 
 - **Type:** `Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
 
-One [call](/reference/call/), or several: `{ to, data, value }`. The data of a function,
-`{ to: usdc, data: Erc20.transfer(to, n) }`, [raw bytes](/reference/call/#raw-bytes), ether
-alone, `{ to, value }`, or a deployment, with no `to`. `value` goes beside the data of a
-payable function, beside raw bytes, or alone.
+One [call](/reference/call/), or several. The call of a contract at an address,
+`Erc20(usdc).transfer(to, n)`, or of a function at one, `transfer(to, n).at(usdc)`. Written
+out: [raw bytes](/reference/call/raw/#bytes-to-send), `{ to, data }`, ether alone,
+`{ to, value }`, or a deployment, with no `to`. A value goes with a payable function
+([`Tx.value`](/reference/tx/options/#value)), beside raw bytes, or alone.
 
 ### options.batch (optional)
 
@@ -219,13 +246,14 @@ payable function, beside raw bytes, or alone.
 - **Default:** `"auto"`
 
 How several calls share a signature. The table is on [`Tx.plan`](/reference/tx/plan/#the-table).
+Piped: [`Tx.batch`](/reference/tx/options/#batch).
 
 ### options.from (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** the signer's first account
 
-The account that sends.
+The account that sends. Piped: [`Tx.from`](/reference/tx/options/#from).
 
 ### options.confirmations (optional)
 
@@ -233,21 +261,24 @@ The account that sends.
 - **Default:** `1`
 
 How deep each transaction must be before its receipt is given. See
-[`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional).
+[`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional). Piped:
+[`Tx.confirmations`](/reference/tx/options/#confirmations).
 
 ### options.capabilities (optional)
 
 - **Type:** [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/)
 
 EIP-5792 capabilities to ask of the wallet, by name. See
-[`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional).
+[`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional). Piped:
+[`Tx.capabilities`](/reference/tx/options/#capabilities).
 
-### options.transaction (optional)
+### options.fields (optional)
 
 - **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields) `| ReadonlyArray<Tx.Fields>`
 
-Transaction fields to set instead of leaving them to the wallet or to an estimate. One set
-for every transaction, or a list with one set per call, in the order of the calls.
+Transaction fields to set, nonce, gas and fees, instead of leaving them to the wallet or to an
+estimate. One set for every transaction, or a list with one set per call, in the order of the
+calls. Piped: [`Tx.fields`](/reference/tx/options/#fields).
 
 ## Behavior
 
@@ -271,6 +302,8 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   });
 ```
 
+- **What is piped joins the argument.** The options around the send and its second argument
+  are merged before `plan`. The argument wins.
 - **The one rule.** Under `batch: "auto"`, a step of several calls that fails with
   `TxUnsupported` is planned again with `batch: "never"`, and the loop goes on with one step
   per call. Nothing else is tried again.
@@ -285,7 +318,7 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
   call, whichever signature it was in. Its `receipts`, and those of a `TxDropped`, start with
   the receipts of the signatures before.
-- **A list of fields follows the calls.** With `transaction` as a list, each signature gets
+- **A list of fields follows the calls.** With `fields` as a list, each signature gets
   the sets of its own calls.
 - **`TxPartial` is passed on as it is.** With a local key, calls sent together can stop half
   way: `sent` holds what went out, and can be given to [`Tx.wait`](/reference/tx/wait/).

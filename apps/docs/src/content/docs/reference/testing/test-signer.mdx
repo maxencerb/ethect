@@ -182,7 +182,7 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 - **No key.** The node signs what it is sent, with the key of an account it has unlocked.
   The signer signs nothing that is not sent: `signMessage`, `signTypedData` and
   `signTransaction` fail.
-- **Gas is the node's estimate, unless set.** The other fields of `transaction` are passed on
+- **Gas is the node's estimate, unless set.** The other `fields` are passed on
   as they are. With one set of fields and several calls sent as one, the set is for that
   transaction. With a list, each call has its own.
 - **Several calls as one really are one transaction.** The signer puts a small contract at the

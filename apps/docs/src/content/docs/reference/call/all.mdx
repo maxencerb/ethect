@@ -22,9 +22,9 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
   return yield* Call.all({
-    symbol: { to: USDC, data: Erc20.symbol() },
-    decimals: { to: USDC, data: Erc20.decimals() },
-    balance: { to: USDC, data: Erc20.balanceOf(USER) },
+    symbol: Erc20(USDC).symbol(),
+    decimals: Erc20(USDC).decimals(),
+    balance: Erc20(USDC).balanceOf(USER),
   });
 });
 
@@ -89,8 +89,8 @@ import { Call, Erc20, type Address } from "@ethect/core";
 
 const read = (token: Address.Address, user: Address.Address) =>
   Call.all([
-    { to: token, data: Erc20.symbol() },
-    { to: token, data: Erc20.balanceOf(user) },
+    Erc20(token).symbol(),
+    Erc20(token).balanceOf(user),
   ]);
 // Effect<readonly [string, bigint], …>
 
@@ -106,7 +106,7 @@ Any number of calls built at run time: a portfolio, the positions of a list of m
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
-  Call.all(tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })));
+  Call.all(tokens.map((token) => Erc20(token).balanceOf(user)));
 // Effect<ReadonlyArray<bigint>, …>
 ```
 
@@ -121,7 +121,7 @@ import { Call, Erc721, type Address } from "@ethect/core";
 
 const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
   Call.all(
-    ids.map((id) => ({ to: nft, data: Erc721.ownerOf(id) })),
+    ids.map((id) => Erc721(nft).ownerOf(id)),
     { mode: "result" },
   ).pipe(
     // a token that does not exist has no owner: its call reverted, the others did not
@@ -142,13 +142,13 @@ const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
     block: Call.blockNumber,
     ether: Call.balance(user),
-    tokens: { to: token, data: Erc20.balanceOf(user) },
+    tokens: Erc20(token).balanceOf(user),
   });
 ```
 
 ### Raw bytes
 
-[Raw bytes](/reference/call/#raw-bytes) are read beside the others, and give the bytes that
+[Raw bytes](/reference/call/raw/) are read beside the others, and give the bytes that
 came back.
 
 ```ts {6}
@@ -156,29 +156,31 @@ import { Call, Erc20, type Address } from "@ethect/core";
 
 const supply = (token: Address.Address) =>
   Call.all({
-    decimals: { to: token, data: Erc20.decimals() },
-    raw: { to: token, data: "0x18160ddd" }, // `totalSupply()`, by its selector
+    decimals: Erc20(token).decimals(),
+    raw: Call.raw({ to: token, data: "0x18160ddd" }), // `totalSupply()`, by its selector
   });
 // Effect<{ readonly decimals: number; readonly raw: Hex }, …>
 ```
 
 ### At a block
 
-The options are those of [`Call.read`](/reference/call/read/), applied to every call.
+The options are the [read options](/reference/call/options/), applied to every call: a key
+of the second argument, or piped by the same word. The key wins.
 
-```ts {6}
+```ts {4,8}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const settled = (token: Address.Address, user: Address.Address) =>
-  Call.all(
-    [{ to: token, data: Erc20.symbol() }, { to: token, data: Erc20.balanceOf(user) }],
-    { block: "finalized" },
-  );
+  Call.all([Erc20(token).symbol(), Erc20(token).balanceOf(user)], { block: "finalized" });
+
+// the same, piped
+const same = (token: Address.Address, user: Address.Address) =>
+  Call.all([Erc20(token).symbol(), Erc20(token).balanceOf(user)]).pipe(Call.block("finalized"));
 ```
 
 ## Returns
 
-`Effect<Results, Errors | Call.Error, Transport>`
+`Effect<Results, Errors | Call.Error, Call.Reader | Transport>`
 
 | `calls` | Gives |
 | --- | --- |
@@ -190,7 +192,7 @@ Raw bytes give a `Hex.Hex`: the bytes that came back. It fails with the errors e
 declares, with what their [types of your own](/reference/abi/#abimaporfail) fail with, and with
 [`Call.Error`](/reference/call/#what-a-read-fails-with).
 
-With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each value is a
+With `mode: "result"`: `Effect<Results, Transport.Error, Call.Reader | Transport>`, where each value is a
 `Result<A, E | F | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
 `F` is what the types of your own of its function fail with.
 
@@ -198,9 +200,9 @@ With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each
 
 ### calls
 
-- **Type:** a tuple, an array or a record of `Call.Read<A, E>` or `Call.Raw`
+- **Type:** a tuple, an array or a record of `Call.View<A, E>` or `Call.Raw`
 
-Calls that read, `{ to, data: Erc20.balanceOf(owner) }`, [raw bytes](/reference/call/#raw-bytes),
+Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/raw/),
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not
 read: it does not compile.
 
@@ -214,13 +216,13 @@ or an array of calls.
 ### options.block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
-- **Default:** the block of [`Call.withBlock`](/reference/call/with-block/), else `"latest"`
+- **Default:** the block of [`Call.block`](/reference/call/options/#block) around it, else `"latest"`
 
 The block every call is read at.
 
 ### options.from, options.gas, options.stateOverride, options.blockOverride (optional)
 
-As for [`Call.read`](/reference/call/read/#optionsfrom-optional). Each of them makes every
+As the [read options](/reference/call/options/#from) say. Each of them makes every
 call a request of its own: a multicall is one call, from one sender, over one state.
 
 ```ts {7}
@@ -229,7 +231,7 @@ import { Call, Erc20, type Address } from "@ethect/core";
 // two eth_calls, each from `user`
 const asUser = (token: Address.Address, user: Address.Address) =>
   Call.all(
-    [{ to: token, data: Erc20.symbol() }, { to: token, data: Erc20.balanceOf(user) }],
+    [Erc20(token).symbol(), Erc20(token).balanceOf(user)],
     { from: user },
   );
 ```
@@ -239,11 +241,12 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **Type:** `boolean`
 - **Default:** `true`
 
-`false` sends every call as a request of its own.
+`false` sends every call as a request of its own. Piped, it is
+[`Call.unbatched`](/reference/call/options/#unbatched).
 
 ## Behavior
 
-- **It does not wait.** Reads issued separately wait a microtask for the others issued with
+- **It does not wait.** Reads run separately wait a microtask for the others issued with
   them, or for the window `Call.batching` sets. `Call.all` is complete when it is called, so
   its request leaves at once.
 - **One block.** Every call is answered from the same block, also when the calls take several
@@ -256,7 +259,7 @@ const asUser = (token: Address.Address, user: Address.Address) =>
 - **A failure of the node is not an outcome of a call.** It fails the whole in both modes.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
 - **A reader that does not batch gets the calls concurrently.** With
-  [`Call.batching(false)`](/reference/call/batching/#turning-it-off), or a
+  [`Call.direct`](/reference/call/reader/#direct), or a
   [reader](/reference/call/reader/) of your own that has no `callMany`, there is one request
   per call, and no common block unless you give one.
 

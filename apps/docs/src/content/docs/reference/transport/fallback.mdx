@@ -34,7 +34,7 @@ const Base = Transport.layer(
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const block = await Call.read(Call.blockNumber).pipe(
+const block = await Call.blockNumber.pipe(
   Effect.provide(Base),
   Effect.runPromise,
 );

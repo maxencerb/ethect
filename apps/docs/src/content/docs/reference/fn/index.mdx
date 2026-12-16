@@ -1,19 +1,19 @@
 ---
 title: Functions (Fn)
-description: A function of a contract as a definition. Its name, the types it takes and returns, and the errors it reverts with. Called with its arguments, it gives its data, and the address is the call's.
+description: A function of a contract as a definition. Its name, the types it takes and returns, and the errors it reverts with. Called with its arguments, it gives its data, which at puts at an address.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A function of a contract as a definition: its name, the types it takes and returns, and the
 errors it reverts with. A function is a JS function. Called with its arguments, it gives its
-data, `{ fn, args }`: nothing is encoded and nothing is sent. The address is the
-[call](/reference/call/)'s, `{ to, data }`, read with [`Call.read`](/reference/call/read/) or
-sent with [`Tx.send`](/reference/tx/send/). There is one definer per mutability.
+data, `{ fn, args }`: nothing is encoded and nothing is sent. [`at`](/reference/fn/at/) puts
+the data at an address and gives its [call](/reference/call/): a read, run with `yield*`, or a
+write, sent with [`Tx.send`](/reference/tx/send/). There is one definer per mutability.
 
 ```ts {5-8,14,15}
 import { Effect } from "effect";
-import { Abi, Address, Call, Fn, type _ } from "@ethect/core";
+import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 // function balanceOf(address owner) view returns (uint256)
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
@@ -26,7 +26,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
   const data = balanceOf(USER); // its data: plain, nothing is sent
-  return yield* Call.read({ to: USDC, data }); // read at an address: one `eth_call`
+  return yield* data.at(USDC); // read at an address: one `eth_call`
 });
 ```
 
@@ -41,7 +41,7 @@ const program = Effect.gen(function* () {
 | [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
 | [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
 | [`Fn.Fn<Name, Args, A, E, M>`](#what-a-function-holds) | type | A function: called with its arguments, it gives its data. `name`, `length`, `signature`, `selector`, `mutability`. |
-| [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`. |
+| [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`, and [`at`](/reference/fn/at/), which puts them at an address. |
 | `Fn.Any` | type | Any function, whatever it takes and returns. |
 | [`Fn.Mutability`](#mutability) | type | `"pure" \| "view" \| "nonpayable" \| "payable"`. |
 | [`_`](#names) | type | Stands for the type of an input whose name alone is said, as in `Fn.view<[owner: _]>()`. Exported by `@ethect/core` itself. |
@@ -81,7 +81,8 @@ library reads. You do not build a function by hand: a definer does.
 ## Its data
 
 Called with its arguments, a function gives its data, a `Fn.Data<A, E, M>`: the function, and
-the arguments as you gave them. It is plain data. A call puts it at an address.
+the arguments as you gave them, and [`at`](/reference/fn/at/), which gives its call at an
+address.
 
 ```ts {6-9}
 import { Address, Erc20 } from "@ethect/core";
@@ -92,7 +93,7 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const data = Erc20.transfer(TO, 1_000_000n); // Fn.Data<boolean, never, "nonpayable">
 data.fn; // Erc20.transfer
 data.args; // [TO, 1000000n]
-const call = { to: USDC, data }; // a call: the data, at an address
+const call = data.at(USDC); // a call: the data, at an address
 ```
 
 The `to` of a call is an [`Address.Address`](/reference/primitives/address/): a plain string
@@ -103,6 +104,7 @@ or with `Address.make` when it comes from outside.
 | --- | --- | --- |
 | `fn` | `Fn.Fn<string, any, A, E, M>` | the function |
 | `args` | `ReadonlyArray<unknown>` | the arguments, as they were given |
+| `at(to)` | `(to: Address.Address) => Call.Read<A, E> \| Call.Write<A, E, M>` | the call at an address: a read for a `view` or `pure` function, a write otherwise |
 
 | Type parameter | Is |
 | --- | --- |
@@ -112,9 +114,9 @@ or with `Address.make` when it comes from outside.
 
 | The data | Goes in |
 | --- | --- |
-| of any function | a call to send, `Tx.send({ to, data })`, or to simulate, [`Tx.simulate`](/reference/tx/simulate/) |
-| of a `view` or a `pure` function | a read too: [`Call.read({ to, data })`](/reference/call/read/), or an entry of [`Call.all`](/reference/call/all/) |
-| of a `payable` function | a call with ether: `{ to, data, value }` |
+| of a `view` or a `pure` function | a read: `data.at(to)`, [`Call.Read`](/reference/call/read/), run with `yield*` or given to [`Call.all`](/reference/call/all/) |
+| of any other function | a write: `data.at(to)`, [`Call.Write`](/reference/call/#what-a-call-is), sent with `Tx.send` or simulated with [`Tx.simulate`](/reference/tx/simulate/) |
+| of a `payable` function | a write with ether: `data.at(to).pipe(Tx.value(wei))` |
 | of any function | [`Fn.encode(data)`](/reference/fn/encode/): its calldata, with no network |
 
 ### Arguments
@@ -138,7 +140,7 @@ const short = transfer(TO);
 ```
 
 A payable function takes no `{ value }` argument: the value is the call's,
-[beside its data](/reference/fn/view/#payable).
+[`Tx.value`](/reference/tx/options/#value).
 
 ## Mutability
 
@@ -146,10 +148,10 @@ The definer says what the data of the function is for.
 
 | Definer | Solidity | Its data is | Takes ether |
 | --- | --- | --- | --- |
-| `Fn.view` | `view` | read with [`Call.read`](/reference/call/read/). It can also be sent | no |
+| `Fn.view` | `view` | at an address, a [read](/reference/call/read/): an effect | no |
 | `Fn.pure` | `pure` | read, as a view's | no |
-| `Fn.nonpayable` | neither | sent with [`Tx.send`](/reference/tx/send/). `Call.read` refuses it | no |
-| `Fn.payable` | `payable` | sent, with ether: `{ to, data, value }` | yes |
+| `Fn.nonpayable` | neither | at an address, a write: sent with [`Tx.send`](/reference/tx/send/). It is no effect | no |
+| `Fn.payable` | `payable` | a write that takes ether: [`Tx.value`](/reference/tx/options/#value) | yes |
 
 ## Names
 
@@ -174,28 +176,28 @@ be one for each input: any other number does not compile.
 ## Behavior
 
 - **Calling a function never fails and never encodes.** The arguments are kept as you gave
-  them. A value its type refuses is found when the data is encoded: when a call of it is read
+  them. A value its type refuses is found when the data is encoded: when a call of it is run
   or sent, or by `Fn.encode`, as an [`AbiError`](/reference/errors/abi-error/).
 - **Data is a value.** Build it where you like, keep it, put it in a list. Nothing reaches a
-  node until a call of it is read or sent.
-- **Data is not an effect.** `yield*` on it does not compile, the data of a view included. It
-  is read with `Call.read({ to, data })`, and sent with `Tx.send`.
-- **Data has no address.** The same data goes to any contract: `{ to: USDC, data }` and
-  `{ to: DAI, data }` read two balances.
+  node until a call of it is run or sent.
+- **Data is not an effect.** `yield*` on it does not compile, the data of a view included. Its
+  call at an address is: `yield* data.at(USDC)`.
+- **Data has no address.** The same data goes to any contract: `data.at(USDC)` and
+  `data.at(DAI)` read two balances.
 
 ## Under the hood
 
 <Trace />
 
-Calling a function sends nothing. A read of its data is one `eth_call`:
+Calling a function sends nothing. A read of its call at an address is one `eth_call`:
 
 <Requests>
   <Phase when="`balanceOf(USER)`">
     <Request to="program">no request: the data is `{ fn: balanceOf, args: [USER] }`</Request>
   </Phase>
-  <Phase when="`Call.read({ to: USDC, data })`">
+  <Phase when="`yield* data.at(USDC)`">
     <Request to="node" label="Call.Reader" method='eth_call({ to: USDC, data: 0x70a08231 + USER }, "latest")' />
   </Phase>
 </Requests>
 
-[`Call.read`](/reference/call/read/#under-the-hood) says what is sent with each option.
+[`Call.Read`](/reference/call/read/#under-the-hood) says what is sent with each option.

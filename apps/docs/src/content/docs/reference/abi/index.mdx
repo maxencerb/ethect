@@ -172,7 +172,7 @@ and so does everything that encodes or decodes one: a read fails with it among i
 
 ```ts {16,18,22}
 import { Data, Effect, Result } from "effect";
-import { Abi, Call, Fn, type Address, type _ } from "@ethect/core";
+import { Abi, Fn, type Address, type _ } from "@ethect/core";
 
 class OverHundred extends Data.TaggedError("OverHundred")<{ readonly percent: number }> {}
 
@@ -191,7 +191,7 @@ const quote = Fn.view<[fee: _]>()("quote", { inputs: [Percent], output: Abi.uint
 const data = Fn.encode(quote(120)); // Effect<Hex, AbiError | OverHundred>
 
 const read = (pool: Address.Address) =>
-  Call.read({ to: pool, data: quote(120) }).pipe(
+  quote(120).at(pool).pipe(
     Effect.catchTag("OverHundred", (error) => Effect.succeed(BigInt(error.percent))),
   );
 ```

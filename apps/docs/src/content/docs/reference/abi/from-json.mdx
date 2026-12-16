@@ -11,7 +11,7 @@ the contract. Otherwise each item is read when the program runs.
 ```ts {6-24,26,31}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Transport } from "@ethect/core";
+import { Abi, Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const erc721Abi = [
@@ -39,7 +39,7 @@ const Erc721 = Abi.fromJson(erc721Abi);
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 
 // ownerOf(args_0: bigint): one `eth_call`, that can fail with ERC721NonexistentToken
-const program = Call.read({ to: NFT, data: Erc721.ownerOf(1n) });
+const program = Erc721(NFT).ownerOf(1n);
 
 const owner = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
@@ -88,7 +88,7 @@ functions take any arguments and return `unknown`.
 
 ```ts {8,10-12}
 import { Effect } from "effect";
-import { Abi, type Address, Call, Fn } from "@ethect/core";
+import { Abi, type Address, type Call, Fn } from "@ethect/core";
 
 declare const loadAbi: Effect.Effect<ReadonlyArray<unknown>>;
 
@@ -98,14 +98,14 @@ const totalSupply = (token: Address.Address) =>
     // `undefined` when the ABI has no function of that name
     const fn = Token["totalSupply"];
     if (!Fn.is(fn) || (fn.mutability !== "view" && fn.mutability !== "pure")) return undefined;
-    return yield* Call.read({ to: token, data: fn() } as Call.Read); // unknown
+    return yield* (fn().at(token) as Call.Read); // unknown
   });
 ```
 
 [`Fn.is`](/reference/fn/is/) says that a key holds a function, and
 [`Ev.is`](/reference/ev/is/) and [`Err.is`](/reference/err/is/) an event or an error. The types
 cannot say which functions only read: ask the function its `mutability`, and say so with
-`as Call.Read`.
+`as Call.Read`, the type of a [read](/reference/call/read/).
 
 ### Overloads
 
@@ -133,10 +133,10 @@ const Erc721 = Abi.fromJson([
 
 const transfers = (nft: Address.Address, owner: Address.Address, buyer: Address.Address) => [
   // (args_0: Address, args_1: Address, args_2: bigint), or the same and (args_3: Hex)
-  { to: nft, data: Erc721.safeTransferFrom(owner, buyer, 1n) },
-  { to: nft, data: Erc721.safeTransferFrom(owner, buyer, 1n, "0x") },
+  Erc721(nft).safeTransferFrom(owner, buyer, 1n),
+  Erc721(nft).safeTransferFrom(owner, buyer, 1n, "0x"),
   // one of the two, by its signature
-  { to: nft, data: Erc721["safeTransferFrom(address,address,uint256)"](owner, buyer, 1n) },
+  Erc721(nft)["safeTransferFrom(address,address,uint256)"](owner, buyer, 1n),
 ];
 ```
 
@@ -200,8 +200,9 @@ its kind and its signature instead, `function then(uint256)`, and nothing is und
 
 ## Returns
 
-A [contract](/reference/contract/): one record of the definitions, as
-[`Contract.make`](/reference/contract/#make) gives.
+A [contract](/reference/contract/), as [`Contract.make`](/reference/contract/#make) gives: a
+function with its definitions on it. Called with an address, `Erc721(NFT)`, it gives its
+functions bound there.
 
 | Under | Is |
 | --- | --- |
@@ -211,7 +212,8 @@ A [contract](/reference/contract/): one record of the definitions, as
 | the name of an error | the class [`Err.make`](/reference/err/make/) gives |
 | `function`, `event` or `error`, then a signature | a definition whose name another kind shares, or that is named `then` |
 
-An ABI that is not `as const` gives `Readonly<Record<string, …>>`: any key, holding any
+An ABI that is not `as const` gives a contract whose definitions are
+`Readonly<Record<string, …>>`: any key, holding any
 [`Contract.Definition`](/reference/contract/#types).
 
 The type of that record is `Abi.FromJson<Json>`, with `Json` the type of the ABI. A function

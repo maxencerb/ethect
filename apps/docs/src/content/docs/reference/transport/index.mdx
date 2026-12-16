@@ -60,8 +60,10 @@ layers come from.
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain. The node is asked `eth_chainId` when the layer is built, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). A chain given without a transport is asked over HTTP at its public URL. |
+| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` when the layer is built, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). A chain given without a transport is asked over HTTP at its public URL. |
 | [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app on several, as a list. See [Several chains](#several-chains). |
+| [`Transport.bare(chain)`](/reference/transport/layer/#bare) | layer | The transport alone, without the reader. For a program that reads no contract, or picks its reader. |
+| [`Transport.bareChains(chains)`](/reference/transport/chains/#barechains) | layer | The chains alone, without the reader. |
 
 ## Transport
 

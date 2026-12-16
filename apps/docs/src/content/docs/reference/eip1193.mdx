@@ -1,9 +1,9 @@
 ---
 title: Wallet providers (Eip1193)
-description: The EIP-1193 provider type, the layer that sends calls through a provider, and the provider's events as streams. Account changes, chain changes, connect and disconnect.
+description: The EIP-1193 provider type, the layers that send calls through a provider, and the provider's events as streams. Account changes, chain changes, connect and disconnect.
 ---
 
-The EIP-1193 provider type, the layer that sends calls through a provider, and the provider's
+The EIP-1193 provider type, the layers that send calls through a provider, and the provider's
 events as streams: account changes, chain changes, connect and disconnect.
 
 ```ts {7-9}
@@ -21,7 +21,8 @@ const watchChain = Eip1193.chainChanged(provider).pipe(
 | Export | Returns | Description |
 | --- | --- | --- |
 | [`Provider`](#provider) | a type | An EIP-1193 provider. |
-| [`layer(provider)`](#layer) | `Layer<Transport \| Subscriptions>` | The transport over a provider, whatever chain the wallet is on. |
+| [`layer(provider)`](#layer) | `Layer<Transport \| Subscriptions \| Call.Reader>` | The transport over a provider, whatever chain the wallet is on, and the reader that batches. |
+| [`bare(provider)`](#bare) | `Layer<Transport \| Subscriptions>` | The transport over a provider alone, without the reader. |
 | [`accountsChanged(provider)`](#accountschanged) | `Stream<ReadonlyArray<Address>, Eip1193.Error>` | The accounts the wallet exposes, each time they change. |
 | [`chainChanged(provider)`](#chainchanged) | `Stream<number, Eip1193.Error>` | The id of the chain the wallet is on, each time it changes. |
 | [`connect(provider)`](#connect) | `Stream<number, Eip1193.Error>` | The chain id, each time the provider becomes able to reach a chain. |
@@ -56,21 +57,24 @@ TypeScript's DOM types do not declare `window.ethereum`. The
 
 ## layer
 
-- **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions>`
+- **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions | Call.Reader>`
 
-The transport over a provider, as a layer. Calls go to its `request` function, and
-subscription items come from its `message` events.
+The transport over a provider, as a layer, and the [reader](/reference/call/reader/) that
+batches: a dapp reads contracts through the wallet with this layer alone. Calls go to its
+`request` function, and subscription items come from its `message` events.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
-import { Eip1193 } from "@ethect/core";
+import { Eip1193, Erc20, type Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 declare const provider: Eip1193.Provider;
+declare const USDC: Address.Address;
 
 const Injected = Eip1193.layer(provider);
 
 const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
+const supply = Erc20(USDC).totalSupply().pipe(Effect.provide(Injected));
 ```
 
 It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
@@ -80,6 +84,25 @@ asks the wallet once, and keeps the answer.
 To read one chain through the wallet's node, and have the wallet checked against it, pipe
 the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
 What the transport does with each request is on that page.
+
+## bare
+
+- **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions>`
+
+The wallet as the transport alone, without the reader. For a program that only talks to the
+wallet, connects, signs, sends, adds a token, and reads no contract: it ships none of the code
+that reads.
+
+```ts {6}
+import { Effect } from "effect";
+import { Eip1193 } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+declare const provider: Eip1193.Provider;
+const Wallet_ = Eip1193.bare(provider);
+
+const accounts = Wallet.requestAccounts().pipe(Effect.provide(Wallet_));
+```
 
 ## accountsChanged
 

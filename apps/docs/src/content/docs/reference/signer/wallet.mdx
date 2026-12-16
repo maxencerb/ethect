@@ -54,7 +54,7 @@ import { type Address, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
   Tx.send({ to, value }, {
-    transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
+    fields: { gas: 21_000n }, // optional: what you set is not left to the wallet
   }).pipe(
     // the user said no: nothing was sent
     Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),

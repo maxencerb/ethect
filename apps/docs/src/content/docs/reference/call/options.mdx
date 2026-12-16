@@ -1,0 +1,181 @@
+---
+title: Read options
+description: Call.block, Call.from, Call.gas, Call.stateOverride, Call.blockOverride and Call.unbatched, piped around a read or a whole program. Each is also a key of Call.all.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+An option of a read has one word. It is a function to pipe, and a key of the second argument of
+[`Call.all`](/reference/call/all/). Piped, it holds for every read inside what it is piped on:
+one read, or a whole program.
+
+## Usage
+
+```ts {9,13-14,17}
+import { Effect } from "effect";
+import { Call, Erc20, Erc4626, type Address } from "@ethect/core";
+
+declare const USDC: Address.Address;
+declare const VAULT: Address.Address;
+declare const USER: Address.Address;
+
+// one read, at a past block
+const before = Erc20(USDC).balanceOf(USER).pipe(Call.block(19_000_000n));
+
+// several options on one read
+const shares = Erc4626(VAULT).previewDeposit(1_000_000n).pipe(
+  Call.from(USER),
+  Call.gas(500_000n),
+);
+
+// out of the multicall: an eth_call of its own
+const supply = Erc20(USDC).totalSupply().pipe(Call.unbatched);
+```
+
+### A whole program
+
+Piped on a program, an option holds for every read inside it, however deep: a read in a
+function you call, the reads of a `Call.all`, a state read such as `Call.blockNumber`.
+
+```ts {11}
+import { Effect } from "effect";
+import { Call, Erc4626, type Address } from "@ethect/core";
+
+const position = (vault: Address.Address, user: Address.Address) =>
+  Effect.gen(function* () {
+    const shares = yield* Erc4626(vault).balanceOf(user);
+    const assets = yield* Erc4626(vault).convertToAssets(shares);
+    return { shares, assets };
+  }).pipe(
+    // both reads at one block
+    Call.block("finalized"),
+  );
+```
+
+Without it, two reads in a row may land on two blocks: a block can be mined between them. A
+tag names whatever block is the last when each read is sent: for one state across several reads,
+give a number or a hash.
+
+### The key wins
+
+A key of `Call.all` says the same as the piped function, and wins: it is closer to the call.
+Inside an effect with an option, a part piped with another holds its own.
+
+```ts {7-9}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const change = (token: Address.Address, user: Address.Address) =>
+  Effect.all([
+    Erc20(token).balanceOf(user), // at 19_000_000
+    Erc20(token).balanceOf(user).pipe(Call.block(18_000_000n)), // at 18_000_000
+    Call.all([Erc20(token).totalSupply()], { block: 17_000_000n }), // at 17_000_000
+  ]).pipe(Call.block(19_000_000n));
+```
+
+## block
+
+`Call.block(at)`, the key `block`. The block every read inside is made at: a number, a tag
+(`"latest"`, `"safe"`, `"finalized"`, `"pending"`, `"earliest"`), or an object that names the
+block by its hash. Default `"latest"`.
+
+```ts {5-6}
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const settled = (token: Address.Address, user: Address.Address) => [
+  Erc20(token).balanceOf(user).pipe(Call.block("finalized")),
+  Erc20(token).balanceOf(user).pipe(Call.block({ blockHash: `0x${"ab".repeat(32)}` })),
+];
+```
+
+## from
+
+`Call.from(sender)`, the key `from`. The `msg.sender` the contract sees. A view that depends on
+who asks needs it. With it, each read is sent alone, as that account.
+
+Without it, the sender depends on how the read left:
+
+| The read | `msg.sender` |
+| --- | --- |
+| [merged with others](/reference/call/batching/#what-joins-a-group), which is the default | Multicall3, `0xcA11bde05977b3631167028862bE2a173976CA11` |
+| sent alone: `Call.unbatched`, a `gas` or an override, nothing to merge with, `Call.direct` | the one the node picks, most often the zero address |
+
+## gas
+
+`Call.gas(limit)`, the key `gas`. The gas each read may use. Without it the node applies its
+own cap. Each read is then sent alone.
+
+## stateOverride
+
+`Call.stateOverride(state)`, the key `stateOverride`. State to pretend is on chain, per account:
+`balance`, `nonce`, `code`, and `state` or `stateDiff`. Nothing is written to the chain. Not
+every node takes one. Each read is then sent alone.
+
+```ts {6-8}
+import { Call, Erc20, type Address, type Hex } from "@ethect/core";
+
+// What would the balance be if this slot of the token held one million?
+const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
+  Erc20(token).balanceOf(user).pipe(
+    Call.stateOverride({
+      [token]: { stateDiff: { [slot]: "0xf4240" } },
+    }),
+  );
+```
+
+The type is [`StateOverride.StateOverride`](/rpc/types/state-override/).
+
+## blockOverride
+
+`Call.blockOverride(fields)`, the key `blockOverride`. Fields of the block to pretend: `number`,
+`time`, `baseFeePerGas`, and others. Fewer nodes take one than take a state override. Each read
+is then sent alone. The type is [`BlockOverride.BlockOverride`](/rpc/types/block-override/).
+
+```ts {5}
+import { Call, Erc4626, type Address } from "@ethect/core";
+
+const later = (vault: Address.Address) =>
+  Erc4626(vault).totalAssets().pipe(
+    Call.blockOverride({ time: 1_800_000_000n }),
+  );
+```
+
+## unbatched
+
+`Call.unbatched`, the key `batch: false`. A switch, so it is piped as one word, with no call.
+Every read inside is its own `eth_call`, out of the multicall. [`Call.direct`](/reference/call/reader/#direct)
+does the same for a whole program, and ships no multicall.
+
+## ReadOptions
+
+`Call.ReadOptions` is the type of the keys: `block`, `from`, `gas`, `stateOverride`,
+`blockOverride` and `batch`, each optional.
+
+## Returns
+
+`<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`
+
+Each piped option is a function that takes an effect and gives it back, with its reads made
+that way. What the effect succeeds with, fails with and requires does not change.
+
+## Behavior
+
+- **Only reads follow them.** The JSON-RPC methods you call yourself take their own block, and
+  a send has [its own options](/reference/tx/options/).
+- **The nearest one counts.** An option piped closer to the read wins over one further out,
+  and a key of `Call.all` wins over both.
+- **Options add up.** `Call.from` and `Call.block` piped together hold together.
+- **A read with `from`, `gas` or an override is sent alone.** A batch is one call from one
+  sender, over one state.
+
+## Under the hood
+
+<Trace />
+
+Nothing is sent by a piped option itself. It sets a value in the context of the effect, which
+a read looks up when it builds its request:
+
+<Requests>
+  <Request to="program">the block of the request is the key of `Call.all`, else the nearest `Call.block`, else `"latest"`. The same for each option</Request>
+  <Request to="node" method="eth_call({ to, data, from?, gas? }, block, stateOverride?, blockOverride?)">alone with `from`, `gas`, an override or `Call.unbatched`. In the multicall otherwise</Request>
+</Requests>

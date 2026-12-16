@@ -1,17 +1,18 @@
 ---
 title: ERC-20 token (Erc20)
-description: The ERC-20 token, built in. A module of its functions and its events, with no ABI to write, for a token at any address, and what a token adds to them.
+description: The ERC-20 token, built in. A contract of its functions and its events, with no ABI to write, for a token at any address, and what a token adds to them.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The ERC-20 token, built in: the functions and the events of
-[EIP-20](https://eips.ethereum.org/EIPS/eip-20), with no ABI to write. `Erc20` is a module of
-definitions, as a [contract](/reference/contract/) is: `Erc20.transfer` is a function, and
-`Erc20.Transfer` an event. A function gives data, and the address is the
-[call](/reference/call/)'s: `{ to: USDC, data: Erc20.balanceOf(owner) }`.
+[EIP-20](https://eips.ethereum.org/EIPS/eip-20), with no ABI to write. `Erc20` is a
+[contract](/reference/contract/): a function with its definitions on it. `Erc20(USDC)` gives its
+functions bound to the address of a token: `Erc20(USDC).balanceOf(owner)` is a read, and
+`Erc20(USDC).transfer(to, value)` a call to send. `Erc20.transfer` is the function itself, and
+`Erc20.Transfer` an event.
 
-```ts {12-16,18,19}
+```ts {13-17,19,20}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
@@ -22,14 +23,15 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
+  const usdc = Erc20(USDC);
   // three reads, one `eth_call`
   const { symbol, decimals, balance } = yield* Call.all({
-    symbol: { to: USDC, data: Erc20.symbol() },
-    decimals: { to: USDC, data: Erc20.decimals() },
-    balance: { to: USDC, data: Erc20.balanceOf(me) },
+    symbol: usdc.symbol(),
+    decimals: usdc.decimals(),
+    balance: usdc.balanceOf(me),
   });
   // a write: `Tx.send` signs it, sends it and waits for its block
-  const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) });
+  const receipt = yield* usdc.transfer(TO, balance / 2n).pipe(Tx.send);
   const [transfer] = Ev.decode(Erc20.Transfer, receipt.logs);
   return { symbol, decimals, sent: transfer?.value };
 });
@@ -46,20 +48,23 @@ const Script = Layer.unwrap(
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-Import it from the root, `import { Erc20 } from "@ethect/core"`, or as a module of its own:
+Import it from the root, `import { Erc20 } from "@ethect/core"`. Each definition is also
+exported alone from `@ethect/core/Erc20`, for a program that ships one function: its data is
+put at an address with `.at`.
 
-```ts {1}
-import * as Erc20 from "@ethect/core/Erc20";
+```ts {1,5}
+import { totalSupply } from "@ethect/core/Erc20";
 import { Address } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const supply = { to: USDC, data: Erc20.totalSupply() };
+const supply = totalSupply().at(USDC);
 ```
 
-Both are the same definitions.
+`totalSupply` is `Erc20.totalSupply`: the same definition.
 
 | Export | Kind | Gives |
 | --- | --- | --- |
+| [`Erc20(token)`](#at-an-address) | contract | the functions, bound to the token |
 | [`Erc20.name()`](#functions) | `view` | `string`: the name of the token |
 | `Erc20.symbol()` | `view` | `string` |
 | `Erc20.decimals()` | `view` | `number` |
@@ -99,28 +104,47 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 - **It declares no error.** The EIP has none: each token reverts with its own, and
   [`Contract.extend`](#extend) adds them.
 
-## Functions
+## At an address
 
-Each function takes the arguments of the EIP, by the names it gives them,
-`transferFrom(from, to, value)`, and gives its [data](/reference/fn/#its-data). A call puts
-the data at the address of a token: read it with [`Call.read`](/reference/call/read/), send it
-with [`Tx.send`](/reference/tx/send/).
+`Erc20(token)` gives the functions of the EIP bound to the address of a token. Nothing is asked:
+a call of a `view` is a [read](/reference/call/read/), an effect that `yield*` runs, and a call
+of a `nonpayable` function is a call to give to [`Tx.send`](/reference/tx/send/).
 
-```ts {10,13}
+```ts {9,11,14}
 import { Effect } from "effect";
-import { Address, Call, Erc20, Tx } from "@ethect/core";
+import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const SPENDER = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const approveOnce = (owner: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    // a view: its data is read at the token
-    const allowance = yield* Call.read({ to: USDC, data: Erc20.allowance(owner, SPENDER) });
+    const usdc = Erc20(USDC);
+    // a view: a read at the token
+    const allowance = yield* usdc.allowance(owner, SPENDER);
     if (allowance >= amount) return undefined;
-    // a write: its data is sent
-    return yield* Tx.send({ to: USDC, data: Erc20.approve(SPENDER, amount) });
+    // a write: a call to send
+    return yield* usdc.approve(SPENDER, amount).pipe(Tx.send);
   });
+```
+
+A function taken off the bound contract is bound too: `const { balanceOf } = Erc20(USDC)`.
+
+## Functions
+
+Each function takes the arguments of the EIP, by the names it gives them,
+`transferFrom(from, to, value)`, and gives its [data](/reference/fn/#its-data).
+`.at(token)` puts the data at an address: `Erc20.balanceOf(owner).at(USDC)` is the read that
+`Erc20(USDC).balanceOf(owner)` is.
+
+```ts {7}
+import { Erc20, Fn } from "@ethect/core";
+import type { Address } from "@ethect/core";
+
+declare const owner: Address.Address;
+
+// the data alone: the bytes of the call, with no address
+const data = Fn.encode(Erc20.balanceOf(owner));
 ```
 
 Each is a [function](/reference/fn/#what-a-function-holds), with its `signature` and its
@@ -149,7 +173,7 @@ adds to it, in one contract: the standard is a contract as any other.
 
 ```ts {5-12,18,20-22}
 import { Effect } from "effect";
-import { Abi, Address, Call, Contract, Erc20 } from "@ethect/core";
+import { Abi, Address, Contract, Erc20 } from "@ethect/core";
 
 // What USDC adds to the standard, and an error it reverts with.
 const Usdc = Contract.extend(
@@ -165,9 +189,9 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const read = (owner: Address.Address) =>
   Effect.gen(function* () {
-    const nonce = yield* Call.read({ to: USDC, data: Usdc.nonces(owner) });
+    const nonce = yield* Usdc(USDC).nonces(owner);
     // the error is a failure of every function, those of the standard too
-    const balance = yield* Call.read({ to: USDC, data: Usdc.balanceOf(owner) }).pipe(
+    const balance = yield* Usdc(USDC).balanceOf(owner).pipe(
       Effect.catchTag("ERC20InsufficientBalance", (failure) => Effect.succeed(failure.balance)),
     );
     return { nonce, balance };
@@ -234,18 +258,18 @@ Erc20.transfer.selector === FromViem.transfer.selector; // true
 
 ## Behavior
 
-- **Nothing is encoded or sent.** `Erc20` is definitions. A function gives data when you call
-  it, and a call of it reaches a node when it is read or sent.
-- **Nothing is bound to an address.** The same `Erc20.balanceOf(owner)` reads any token: the
-  address is the call's.
+- **Nothing is encoded or sent.** `Erc20(USDC)` asks no node. A read reaches a node when it is
+  run, a call to send when it is given to `Tx.send`.
+- **One contract reads any token.** `Erc20(USDC)` and `Erc20(DAI)` are the same functions, bound
+  to two addresses.
 - **The arguments have names.** A contract parsed from signatures or from a JSON ABI takes
   them by position. This one is defined by hand: an editor shows `balanceOf(owner)`.
 - **The data is typed as the one of a parsed contract.**
   `Abi.parse(["function balanceOf(address owner) view returns (uint256)"])` gives the same
   `Fn.Data<bigint, never, "view">`.
 - **`Contract.extend` changes nothing of `Erc20`.** It gives a new contract.
-- **A program ships what it uses.** Each export is one definition: a program that sends
-  `Erc20.transfer` ships that function. One that extends `Erc20` with a contract made by hand
+- **A program ships what it uses.** `Erc20` holds every definition of the EIP. A program that
+  imports `transfer` from `@ethect/core/Erc20` ships that function alone. One that extends `Erc20` with a contract made by hand
   holds no reader of signatures: that comes with `Abi.parse`, in the program that calls it.
 
 ## Errors
@@ -270,10 +294,10 @@ declare. Give the errors of the token to [`Contract.extend`](#extend) to have th
 is read or sent.
 
 <Requests>
-  <Phase when="`Erc20.balanceOf(owner)`">
-    <Request to="program">no request: the data is plain, `{ fn: balanceOf, args: [owner] }`</Request>
+  <Phase when="`Erc20(USDC).balanceOf(owner)`">
+    <Request to="program">no request: a read of the data `{ fn: balanceOf, args: [owner] }` at USDC</Request>
   </Phase>
-  <Phase when="`Call.read({ to: USDC, data })`">
+  <Phase when="`yield*` of the read">
     <Request to="node" method="eth_call({ to: USDC, data: 0x70a08231 + owner })">the read, merged with the reads issued beside it</Request>
   </Phase>
   <Phase when="`Contract.extend(Erc20, more)`">

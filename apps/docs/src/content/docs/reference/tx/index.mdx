@@ -9,7 +9,9 @@ Sending [calls](/reference/call/) as transactions, in four functions. `plan` say
 signatures the calls take, `submit` asks for one, `wait` follows what was submitted into a
 block, and `send` is the three together. `receipt` says where one transaction stands now, and
 waits for nothing. A [`Signer`](/reference/signer/) signs, the transport follows what was sent,
-and every failure is a value with a `message`.
+and every failure is a value with a `message`. A call that writes, `Erc20(USDC).transfer(to, n)`,
+is no effect: it is sent with one of these. Their options are a key of their second argument, or
+[piped by the same word](/reference/tx/options/).
 
 ```ts
 import { Effect } from "effect";
@@ -36,6 +38,8 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
 | [`Tx.fromJson(text)`](/reference/tx/wait/#txfromjson) | function | The pending a text holds, or none. It never throws. |
 | [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) | schema | The schema of a pending, for data of your own: a field of a command or a message. It encodes the data `Tx.toJson` writes. |
+| [`Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`](/reference/tx/options/) | function | The options of a send, piped around what they hold for: one send, or a whole program. |
+| [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
@@ -53,7 +57,7 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | type | Transaction hashes, one per call, with their sender and chain. With a local key, what each went out with: its nonce, its gas and its fees. |
 | [`Tx.Handle`](/reference/tx/wait/#txhandle) | type | An id only the signer can resolve, such as a wallet batch. `Tx.Handle.Status` is where it stands. |
 | [`Tx.PlanOptions`](/reference/tx/plan/#parameters) | type | `batch` and `from`. |
-| [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `transaction`. |
+| [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `fields`. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, and the `errors` a revert may be. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |

@@ -35,8 +35,8 @@ declare const me: Address.Address;
 
 const reasonOf = (data: Hex.Hex) => {
   const calls = [
-    { to: usdc, data: approve(vault, 100n) },
-    { to: vault, data: deposit(100n, me) },
+    approve(vault, 100n).at(usdc),
+    deposit(100n, me).at(vault),
   ];
   // [InsufficientAllowance, ExceededMaxDeposit]
   const errors = Err.of(calls);
@@ -76,7 +76,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 
 declare const vault: Address.Address;
 declare const me: Address.Address;
-const errors = Err.of([{ to: vault, data: deposit(100n, me) }]);
+const errors = Err.of([deposit(100n, me).at(vault)]);
 // Tx.RevertedSchema<ExceededMaxDeposit>: its reason reads back as an ExceededMaxDeposit
 const DepositReverted = Tx.Reverted.schema(errors.map(Err.schema));
 ```
@@ -87,7 +87,8 @@ const DepositReverted = Tx.Reverted.schema(errors.map(Err.schema));
 
 - **Type:** `ReadonlyArray<Call.Call<any, any, any>>`
 
-The calls, each `{ to, data }`. They may be of different functions, with different errors.
+The calls, each the data of a function at an address: `deposit(100n, me).at(vault)`, or
+`Vault(VAULT).deposit(100n, me)`. They may be of different functions, with different errors.
 
 ## Behavior
 

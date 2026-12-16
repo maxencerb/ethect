@@ -9,7 +9,7 @@ read and in a send.
 
 ```ts {5-7,13,19}
 import { Effect, Option } from "effect";
-import { Abi, Call, Err, Fn, type Address, type _ } from "@ethect/core";
+import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
 // error ERC721NonexistentToken(uint256 tokenId)
 class NonexistentToken extends Err.make("ERC721NonexistentToken", {
@@ -24,7 +24,7 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Call.read({ to: nft, data: ownerOf(tokenId) }).pipe(
+  ownerOf(tokenId).at(nft).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );

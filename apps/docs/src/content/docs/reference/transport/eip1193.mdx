@@ -10,11 +10,12 @@ It has two forms, over the same provider:
 
 | | Is | Use it |
 | --- | --- | --- |
-| [`Eip1193.layer(provider)`](/reference/eip1193/#layer) | a `Layer`: the wallet, whatever chain it is on | to talk to the wallet: connect, sign, add a token |
+| [`Eip1193.layer(provider)`](/reference/eip1193/#layer) | a `Layer`: the wallet, whatever chain it is on, and the reader that batches | to talk to the wallet, connect, sign, add a token, and read contracts through it |
+| [`Eip1193.bare(provider)`](/reference/eip1193/#bare) | the same `Layer`, without the reader | to talk to the wallet, in a program that reads no contract |
 | [`Transport.eip1193(provider)`](#as-the-transport-of-a-chain) | the wallet as the transport of the chain it is piped into | to read a chain through the wallet's node |
 
 A wallet changes chain when its user says so, so most programs want the first. This page
-documents both: they send the same requests.
+documents them: they send the same requests.
 
 ## Usage
 
@@ -43,7 +44,7 @@ Pipe a chain into `Transport.eip1193(provider)`, as into any transport. The wall
 
 ```ts {9}
 import { Effect } from "effect";
-import { Address, Call, type Eip1193, Erc20, Transport } from "@ethect/core";
+import { Address, type Eip1193, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 declare const provider: Eip1193.Provider;
@@ -52,7 +53,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 // Mainnet, read through the wallet's node
 const ThroughWallet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
 
-const supply = Call.read({ to: USDC, data: Erc20.totalSupply() }).pipe(
+const supply = Erc20(USDC).totalSupply().pipe(
   Effect.provide(ThroughWallet),
   // the wallet is on another chain
   Effect.catchTag("TransportUnknownChain", () => Effect.succeed(undefined)),
@@ -141,8 +142,9 @@ A function from a chain to that chain with its transport:
 [`Transport`](/reference/transport/#transport) and
 [`Subscriptions`](/reference/transport/#subscriptions), with no requirement.
 
-`Eip1193.layer(provider)` returns `Layer<Transport | Subscriptions>`: the same transport,
-for no chain in particular.
+`Eip1193.layer(provider)` returns `Layer<Transport | Subscriptions | Call.Reader>`: the same
+transport, for no chain in particular, with the reader that batches. `Eip1193.bare(provider)`
+returns it without the reader. `Transport.layer` gives the reader to the transport of a chain.
 
 ## Parameters
 
