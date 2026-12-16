@@ -89,6 +89,8 @@ export type Source =
       readonly struct: Type<any, any>;
       readonly make: (value: any) => unknown;
     }
+  /** `Abi.oneOf`: its Schema is the first type's, which it encodes with. */
+  | { readonly kind: "oneOf"; readonly types: ReadonlyArray<Type<any, any>> }
   /** A Schema a program made of a type's Schema: `Abi.fromSchema`. */
   | { readonly kind: "schema"; readonly schema: unknown }
   | { readonly kind: "invalid" };
@@ -150,6 +152,24 @@ interface Laid {
   /** The bytes a value takes among the heads: all of it when the type is static, its offset otherwise. */
   readonly headSize: number;
   readonly components?: ReadonlyArray<Component>;
+  /**
+   * `Abi.oneOf`: how its value is read, given how a value is read in its place with a layout.
+   * Its layout is otherwise the first type's, which a value is written with.
+   */
+  readonly pick?: <R extends Reading>(
+    reading: R,
+    start: number,
+    head: number,
+    readAt: (reading: R, start: number, head: number, layout: Layout) => Value,
+  ) => Value;
+}
+
+/** What a decoding has left to read, and why it stopped: `Abi.oneOf` tries again from it. */
+export interface Reading {
+  /** The bytes that may still be read. */
+  budget: number;
+  /** Why the bytes are not an encoding, once they are found not to be. */
+  failure: string | undefined;
 }
 
 /**

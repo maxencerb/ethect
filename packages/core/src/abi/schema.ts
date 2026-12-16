@@ -214,6 +214,9 @@ const build = (type: Type<any, any>): Schema.Top => {
     case "class":
       // an instance holds its fields: the struct's Schema reads them off it
       return transformed(schema(source.struct), codec, source.make, (value) => value, false);
+    case "oneOf":
+      // what it encodes with: the first type
+      return schema(source.types[0]!);
     case "schema":
       return source.schema as Schema.Top;
     case "invalid":
