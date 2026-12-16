@@ -223,9 +223,9 @@ const make = (
   }
   const sent = rule.alone ? undefined : chainId;
   const memory: Memory = { cache: exit.value, fn, blockless, chainId: sent, unasked: undefined };
-  // what `Call.dehydrate` walks: a memory that is sent, with a rule of its own. At each
-  // power of two, the refs whose memory is gone leave
-  if (sent !== undefined && said !== undefined) {
+  // what `Call.dehydrate` walks and `Call.hydrate` looks in: a memory that is sent, where
+  // there is a `WeakRef`. At each power of two, the refs whose memory is gone leave
+  if (sent !== undefined && typeof WeakRef === "function") {
     const { kept } = configuration.registry;
     kept.add(new WeakRef(memory));
     if (!(kept.size & (kept.size - 1))) for (const ref of kept) if (!ref.deref()) kept.delete(ref);

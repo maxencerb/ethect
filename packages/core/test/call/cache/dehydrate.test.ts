@@ -191,6 +191,32 @@ describe("Call.dehydrate leaves out", () => {
   );
 });
 
+describe("where there is no WeakRef", () => {
+  it.effect("a ruled read succeeds, Call.dehydrate gives nothing, Call.recorded is whole", () =>
+    Effect.gen(function* () {
+      const global = globalThis as { WeakRef?: unknown };
+      const saved = global.WeakRef;
+      delete global.WeakRef;
+      const outcome = yield* Effect.exit(
+        Effect.gen(function* () {
+          const server = machine({ contract: () => FakeNode.word(6) });
+          const decimals = yield* server.run(Erc20.decimals().at(AT));
+          const sent = yield* server.run(Call.dehydrate);
+          const [recorded] = yield* server.run(plain(6n).at(AT).pipe(Call.recorded));
+          return { decimals, sent, recorded };
+        }),
+      );
+      global.WeakRef = saved;
+      const { decimals, sent, recorded } = yield* outcome;
+      assert.strictEqual(decimals, 6);
+      assert.deepStrictEqual(sent, {});
+      assert.deepStrictEqual(Object.values(recorded), [{ answer: FakeNode.word(6) }]);
+    }),
+  );
+
+  const plain = echo(forever);
+});
+
 describe("Call.dehydrate keeps", () => {
   it.effect(
     "a function under Call.rule(fn, { store: false }): dehydrated and hydrated as any other, the store never asked for it",
@@ -326,7 +352,7 @@ describe("Call.recorded", () => {
 
 describe("what Call.dehydrate walks", () => {
   it.effect(
-    "a memory by a WeakRef: not one made for an unshared read, or only for a read at a block hash; one whose rule keeps nothing sends nothing",
+    "every memory shared by chain, by a WeakRef, none made for an unshared read: one whose rule keeps nothing, or with no rule read at a block hash, sends nothing",
     () =>
       Effect.gen(function* () {
         const caching = Call.caching({ functions: [] });
@@ -335,11 +361,12 @@ describe("what Call.dehydrate walks", () => {
         const blockHash = server.node.chain.at(3).hash;
         const shared = echo(forever);
         const nothing = echo({ timeToLive: 0 });
+        const ruleless = echo();
         yield* server.run(
           Effect.all([
             shared(1n).at(AT),
             nothing(2n).at(AT),
-            echo()(1n).at(AT).pipe(Call.block({ blockHash })),
+            ruleless(1n).at(AT).pipe(Call.block({ blockHash })),
           ]),
         );
         const apart = machine({
@@ -350,7 +377,7 @@ describe("what Call.dehydrate walks", () => {
         assert.isTrue(refs.every((ref) => ref instanceof WeakRef));
         assert.deepStrictEqual(
           refs.map((ref) => (ref.deref() as Memory).fn),
-          [shared, nothing],
+          [shared, nothing, ruleless],
         );
         assert.strictEqual(Object.keys(yield* server.run(Call.dehydrate)).length, 1);
       }),

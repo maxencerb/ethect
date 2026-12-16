@@ -177,10 +177,10 @@ export interface Registry {
   /** The memory each transport reads with, by the rules object: shared or its own. */
   readonly byTransport: WeakMap<Transport.Transport["Service"], WeakMap<object, Memory>>;
   /**
-   * The memories `Call.dehydrate` walks: shared by chain, with a rule of its own (a rule of `0` keeps nothing to walk).
-   * Held weakly: a memory is freed with its function. A ref whose memory is gone is removed by
-   * the walk, and by an adding that brings the set to a power of two: it never holds more than
-   * twice the memories alive at its last sweep.
+   * The memories shared by chain, which `Call.dehydrate` walks and `Call.hydrate` looks in. Held
+   * weakly: a memory is freed with its function. A ref whose memory is gone is removed by the
+   * walk, and by an adding that brings the set to a power of two. Empty where there is no
+   * `WeakRef`.
    */
   readonly kept: Set<{ deref(): Memory | undefined }>;
   /** Set by `Call.hydrate`. */
