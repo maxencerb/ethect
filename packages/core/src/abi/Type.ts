@@ -156,18 +156,27 @@ interface Laid {
    * `Abi.oneOf`: how its value is read, given how a value is read in its place with a layout.
    * Its layout is otherwise the first type's, which a value is written with.
    */
-  readonly pick?: <R extends Reading>(
-    reading: R,
-    start: number,
-    head: number,
-    readAt: (reading: R, start: number, head: number, layout: Layout) => Value,
-  ) => Value;
+  /** `Abi.oneOf`: the layouts of its types, in the order they are tried. */
+  readonly among?: ReadonlyArray<Layout>;
+  readonly pick?: Pick | undefined;
+  /**
+   * `Abi.oneOf` whose types do not agree on being dynamic: how a struct, a tuple or an array of
+   * fixed length that holds it is read, which says why its second shape fails there.
+   */
+  readonly held?: Pick;
 }
 
-/** What a decoding has left to read, and why it stopped: `Abi.oneOf` tries again from it. */
+/** How a value is read in its place, given how a value is read with a layout. */
+export type Pick = <R extends Reading>(
+  reading: R,
+  start: number,
+  head: number,
+  readAt: (reading: R, start: number, head: number, layout: Layout) => Value,
+  layout: Layout,
+) => Value;
+
+/** Why a decoding stopped: `Abi.oneOf` tries its next type from there. */
 export interface Reading {
-  /** The bytes that may still be read. */
-  budget: number;
   /** Why the bytes are not an encoding, once they are found not to be. */
   failure: string | undefined;
 }

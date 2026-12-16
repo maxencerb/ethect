@@ -34,11 +34,13 @@ describe("Abi.oneOf", () => {
 
   it.effect("tries its types in order: the first that fits wins", () =>
     Effect.gen(function* () {
-      // both fit a word: the first decodes it
+      // both fit a small word: the first decodes it
       const word = encodeAbiParameters([{ type: "uint256" }], [7n]);
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.uint256, Abi.bytes32), word), 7n);
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.bytes32, Abi.uint256), word), word);
-      // a bool is refused for a word that is not 0 or 1, and the next is tried
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.uint8, Abi.uint256), word), 7);
+      // a word above 8 bits is refused by the first, and the next is tried
+      const wide = encodeAbiParameters([{ type: "uint256" }], [1000n]);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.uint8, Abi.uint256), wide), 1000n);
+      // a bool is refused for a word that is not 0 or 1
       assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.bool, Abi.uint256), word), 7n);
     }),
   );
@@ -61,8 +63,8 @@ describe("Abi.oneOf", () => {
       const symbol = Fn.view()("symbol", { inputs: [text], output: text });
       assert.strictEqual(symbol.signature, "symbol(string)");
       // the first refuses what it cannot write: the next is not tried
-      const word = Abi.oneOf(Abi.bytes32, text);
-      const refused = yield* Effect.flip(Abi.encode(word, "MKR" as never));
+      const word = Abi.oneOf(Abi.bytes4, Abi.bytes32);
+      const refused = yield* Effect.flip(Abi.encode(word, MKR));
       assert.instanceOf(refused, AbiError.AbiError);
     }),
   );
@@ -91,30 +93,87 @@ describe("Abi.oneOf", () => {
     }),
   );
 
-  it.effect("gives each type the reads the type before it spent", () =>
+  it.effect("is refused when a type hides the types after it", () =>
     Effect.gen(function* () {
-      // 100 items point at one array of 100 bools whose last word is 2: each item
-      // reads it whole as bool[] and fails, then reads its word as a uint256.
-      // Spent, those reads would pass the 32 reads over the data that decoding allows.
+      const string = encodeAbiParameters([{ type: "string" }], ["MKR"]);
+      // each of these read the offset of a string as their value: 0x…20, 32n, 0x…0020
+      for (const hiding of [
+        Abi.oneOf(Abi.bytes32, Abi.string),
+        Abi.oneOf(Abi.uint256, Abi.string),
+        Abi.oneOf(Abi.address, Abi.string),
+        Abi.oneOf(Abi.int8, Abi.string),
+        // a type that fits every word hides what comes after, dynamic or not
+        Abi.oneOf(Abi.string, Abi.bytes32, Abi.uint256),
+        Abi.oneOf(Abi.tuple([Abi.uint256]), Abi.bool),
+      ]) {
+        assert.strictEqual(layoutOf(hiding as Abi.Type<unknown>).kind, "invalid");
+        const failed = yield* Effect.flip(Abi.decode(hiding as Abi.Type<unknown>, string));
+        assert.include(failed.message, "Put first the type that can refuse");
+      }
+      // the type that can refuse first: what viem reads
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.bytes32), string), "MKR");
+      // a bool and bytes shorter than 32 refuse the word 32: they may come before a string
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.bool, Abi.string), string), "MKR");
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.bytes4, Abi.string), string), "MKR");
+      // a type that fits every word is the last, and two that both can refuse in any order
+      assert.notStrictEqual(layoutOf(Abi.oneOf(Abi.bool, Abi.uint8, Abi.uint256)).kind, "invalid");
+    }),
+  );
+
+  it.effect("reads an answer within the decoder's bound: a failed try stays spent", () =>
+    Effect.gen(function* () {
+      // 100 items point at one array of 100 uint8 whose last is 256: each item reads it whole as
+      // uint8[] and fails, then reads its own word as bytes32. That is 100 times the array:
+      // more than the 32 reads over the data the decoder allows, so it is refused, not slow
       const word = (value: number) => value.toString(16).padStart(64, "0");
       const items = 100;
-      const bools = 100;
+      const length = 100;
       const data = `0x${[
         word(32),
         word(items),
         ...Array.from({ length: items }, () => word(items * 32)),
-        word(bools),
-        ...Array.from({ length: bools - 1 }, () => word(0)),
-        word(2),
+        word(length),
+        ...Array.from({ length: length - 1 }, () => word(1)),
+        word(256),
       ].join("")}` as Hex.Hex;
-      const decoded = yield* Abi.decode(
-        Abi.array(Abi.oneOf(Abi.array(Abi.bool), Abi.uint256)),
-        data,
-      );
+      const hostile = Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes32));
+      const failed = yield* Effect.flip(Abi.decode(hostile, data));
+      assert.include(failed.message, "read again and again");
+      // 1,000 texts in 32 bytes, each tried as a string first, still decode
+      const texts = encodeAbiParameters([{ type: "bytes32[]" }], [Array(1000).fill(MKR)]);
+      const read = yield* Abi.decode(Abi.array(text), texts);
+      assert.strictEqual(read.length, 1000);
+      assert.isTrue(read.every((one) => one === "MKR"));
+    }),
+  );
+
+  it.effect("beside other values, can read a later word as the offset of its first type", () =>
+    Effect.gen(function* () {
+      // the doc's example: 64 points at "hello", so it reads as a string
+      const data = encodeAbiParameters([{ type: "uint256" }, { type: "string" }], [64n, "hello"]);
       assert.deepStrictEqual(
-        decoded,
-        Array.from({ length: items }, () => BigInt(items * 32)),
+        yield* Abi.decode([Abi.oneOf(Abi.string, Abi.uint256), Abi.string], data),
+        ["hello", "hello"],
       );
+      // alone, the word is no offset that fits: it reads as the second
+      const alone = encodeAbiParameters([{ type: "uint256" }], [64n]);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.uint256), alone), 64n);
+    }),
+  );
+
+  it.effect("does not move on when a type of its own refuses after reading", () =>
+    Effect.gen(function* () {
+      class Over extends Error {}
+      const small = Abi.uint8.pipe(
+        Abi.mapOrFail({
+          decode: (value: number) => (value > 1 ? Result.fail(new Over()) : Result.succeed(value)),
+          encode: (value: number) => Result.succeed(value),
+        }),
+      );
+      const word = encodeAbiParameters([{ type: "uint256" }], [5n]);
+      // uint8 reads 5, its own refusal follows: the uint256 is not tried
+      const failed = yield* Effect.flip(Abi.decode(Abi.oneOf(small, Abi.uint256), word));
+      assert.instanceOf(failed, Over);
     }),
   );
 
@@ -134,7 +193,12 @@ describe("Abi.oneOf", () => {
         [{ type: "tuple", components: [{ type: "bytes32" }, { type: "uint256" }] }],
         [[MKR, 9n]],
       );
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(Abi.decode(Ticker, inPlace))));
+      const failed = yield* Effect.flip(Abi.decode(Ticker, inPlace));
+      assert.include(failed.message, "is laid out as string: bytes32 is not read there");
+      // the same in an array of fixed length
+      const pair32 = encodeAbiParameters([{ type: "bytes32[2]" }], [[MKR, MKR]]);
+      const fixed = yield* Effect.flip(Abi.decode(Abi.array(text, 2), pair32));
+      assert.include(fixed.message, "bytes32 is not read there");
       const byOffset = encodeAbiParameters(
         [{ type: "tuple", components: [{ type: "string" }, { type: "uint256" }] }],
         [["USDC", 9n]],
@@ -159,11 +223,16 @@ describe("Abi.oneOf", () => {
     const schema = Abi.schema(text);
     assert.isTrue(Schema.is(schema)("MKR"));
     assert.isFalse(Schema.is(schema)(1));
+    // two types whose Schemas differ: the first's is the one
+    const either = Abi.schema(Abi.oneOf(Abi.string, Abi.uint256));
+    assert.isTrue(Schema.is(either)("text"));
+    assert.isFalse(Schema.is(either)(1n));
+    assert.isTrue(Schema.is(Abi.schema(Abi.uint256))(1n));
   });
 
   it("is typed by the union of its types", () => {
     expectTypeOf(text).toEqualTypeOf<Abi.Type<string, never>>();
-    const either = Abi.oneOf(Abi.uint256, Abi.address);
+    const either = Abi.oneOf(Abi.address, Abi.uint256);
     expectTypeOf(either).toEqualTypeOf<Abi.Type<bigint | Address.Address, never>>();
     class Over extends Error {}
     const failing = Abi.uint8.pipe(
@@ -172,6 +241,6 @@ describe("Abi.oneOf", () => {
         encode: (value: number) => Result.succeed(value),
       }),
     );
-    expectTypeOf(Abi.oneOf(failing, Abi.uint8)).toEqualTypeOf<Abi.Type<number, Over>>();
+    expectTypeOf(Abi.oneOf(failing, Abi.uint16)).toEqualTypeOf<Abi.Type<number, Over>>();
   });
 });

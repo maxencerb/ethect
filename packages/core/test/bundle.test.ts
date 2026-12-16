@@ -372,6 +372,35 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.match(stored, /\bkeeping = /);
   });
 
+  it("a program ships Abi.oneOf when it names it or Erc20, and only then", async () => {
+    // what it is made of: its refusals and its trying
+    const oneOf = /Put first the type that can refuse/;
+    const program = (imports: string, made: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { ${imports} } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+         Effect.runFork(
+           Call.all([asset().at("0x0000000000000000000000000000000000000002"), ${made}]).pipe(
+             Effect.provide(Transport.layer(mainnet)),
+           ),
+         );`,
+      );
+    const neither = await program("Abi, Call, Fn, Transport", "Call.blockNumber");
+    assert.notMatch(neither, oneOf);
+    const named = await program(
+      "Abi, Call, Fn, Transport",
+      `Fn.view()("symbol", { inputs: [], output: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
+    );
+    assert.match(named, oneOf);
+    const erc20 = await program(
+      "Abi, Call, Erc20, Fn, Transport",
+      `Erc20("0x0000000000000000000000000000000000000001").symbol()`,
+    );
+    assert.match(erc20, oneOf);
+  });
+
   it("a program ships Fn.optional and Fn.firstOf when it names them, and only then", async () => {
     // what each is made of: the read path calls what a definition holds (decision 32)
     const optional = /\bisEmpty = /;

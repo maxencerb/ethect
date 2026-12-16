@@ -24,6 +24,8 @@ const READS = 32;
 interface Input extends Reading {
   readonly bytes: Uint8Array;
   readonly view: DataView;
+  /** The bytes that may still be read. */
+  budget: number;
 }
 
 const refuse = (input: Input, reason: string) => {
@@ -120,7 +122,7 @@ const locate = (input: Input, start: number, head: number, layout: Layout): numb
  */
 const readAt = (input: Input, start: number, head: number, layout: Layout): Value =>
   layout.pick
-    ? layout.pick(input, start, head, readAt)
+    ? layout.pick(input, start, head, readAt, layout)
     : read(input, locate(input, start, head, layout), layout);
 
 /** The components of a tuple from `start`: an array, or for a struct an object built by position. */

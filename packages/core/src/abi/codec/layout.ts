@@ -41,12 +41,15 @@ export const tupleLayout = (
       : reasonAmong(components);
   if (reason !== undefined) return invalid(reason);
   const dynamic = components.some((component) => component.layout.dynamic);
+  // what `Abi.oneOf` says of being held, passed on to what holds this
+  const held = components.find((component) => component.layout.held)?.layout.held;
   return {
     kind: "tuple",
     signature: `(${components.map((component) => component.layout.signature).join(",")})`,
     dynamic,
     headSize: dynamic ? 32 : components.reduce((size, { layout }) => size + layout.headSize, 0),
     components,
+    ...(held && { pick: held, held }),
   };
 };
 
@@ -64,6 +67,7 @@ export const arrayLayout = (item: Layout, length: number | undefined): Layout =>
     headSize: dynamic ? 32 : item.headSize * length,
     item,
     length,
+    ...(item.held && { held: item.held, ...(length !== undefined && { pick: item.held }) }),
   };
 };
 
