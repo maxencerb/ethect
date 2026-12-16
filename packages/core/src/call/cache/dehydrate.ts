@@ -4,7 +4,7 @@
  * bytes the contract answered, here alone: a browser that only hydrates ships none of it.
  *
  * ```text
- * the walk       the memories sent and whose rule can keep, Cache entries kept and unexpired
+ * the walk       the memories sent and with a rule of their own, entries kept and unexpired
  * left out       a read on its way, a kept revert, at a block hash (Call.dehydrate only), a
  *                memory not shared by chain, Fn.firstOf, a value that does not encode
  * an entry       <chain id>:<key>: { answer: the bytes as hex, until: expiresAt, if any }
