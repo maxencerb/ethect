@@ -1,10 +1,10 @@
 /**
- * Calls: a message to a contract as a plain object, the shape of an `eth_call`
- * or of a transaction: `{ to, data, value }`. The data is a function's
- * (`Erc20.balanceOf(owner)`) or raw bytes. Building one does nothing:
- * `Call.read` reads one, and `Tx.send` sends one.
+ * Calls: a message to a contract, the shape of an `eth_call` or of a transaction:
+ * `{ to, data, value }`. A contract at an address gives them, `Erc20(USDC).balanceOf(owner)`,
+ * as the data of a function does, `Erc20.balanceOf(owner).at(USDC)`. A call of a function that
+ * only reads is an effect: run, it is read. Any other is data: `Tx.send` sends it.
  */
-import { type Context, type Duration, Effect, type Result, Schema } from "effect";
+import { type Context, type Duration, Effect, type Pipeable, type Result, Schema } from "effect";
 import type * as Fn from "../contract/Fn.ts";
 import * as Internal from "../contract/internal/call.ts";
 import * as Known from "../contract/internal/known.ts";
@@ -19,26 +19,68 @@ import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as Transport from "../transport/service.ts";
-import { Block } from "./read.ts";
+import { Read as Bound } from "../contract/internal/bound.ts";
+import { Options } from "./read.ts";
 import { Reader as reader } from "./Reader.ts";
+
+export type { How } from "./complete.ts";
 
 export { all } from "./all.ts";
 export { batching } from "./batching/batching.ts";
-export { direct } from "./direct.ts";
-export { read } from "./read.ts";
+export { reader } from "./complete.ts";
+export { direct } from "./directly.ts";
 export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp } from "./state.ts";
 
 /**
- * A call that reads: the data of a function that only reads (`view` or `pure`), at an
- * address. `A` is what it gives, `E` the errors it reverts with, `F` what its types of your
- * own fail with (`Abi.mapOrFail`).
+ * A read, as data: the data of a function that only reads (`view` or `pure`), at an address.
+ * What `Call.all` takes. `A` is what it gives, `E` the errors it reverts with, `F` what its
+ * types of your own fail with (`Abi.mapOrFail`).
  */
-export interface Read<out A = unknown, out E = never, out F = never> {
+export interface View<out A = unknown, out E = never, out F = never> {
   readonly to: Address.Address;
   readonly data: Fn.Data<A, E, "view" | "pure", F>;
   /** A read sends no ether. */
   readonly value?: undefined;
 }
+
+/**
+ * A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function
+ * returns, or fails with the error it reverts with. It is still the data it was made of, so
+ * `Call.all` takes it. Its options are piped: `Call.block(n)`.
+ *
+ * ```text
+ * service   Call.Reader (a transport's layer gives it), Transport
+ * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
+ *           With from, gas or an override, or on Call.direct: an eth_call of its own
+ * ```
+ */
+export interface Read<out A = unknown, out E = never, out F = never>
+  extends View<A, E, F>, Effect.Effect<A, E | F | Error, Reader | Transport.Transport> {}
+
+/**
+ * A call that writes, `Erc20(USDC).transfer(to, amount)`: data, sent with `Tx.send`. It is no
+ * effect: nothing is signed by running it.
+ */
+export interface Write<
+  out A = unknown,
+  out E = never,
+  out M extends Fn.Mutability = "nonpayable",
+  out F = never,
+>
+  extends Pipeable.Pipeable {
+  readonly to: Address.Address;
+  readonly data: Fn.Data<A, E, M, F>;
+  /** Wei sent with the call: only a payable function takes some (`Tx.value`). */
+  readonly value?: M extends "payable" ? bigint | undefined : undefined;
+}
+
+/** The call that the data of a function makes at an address: read when it only reads, sent otherwise. */
+export type Of<D> =
+  D extends Fn.Data<infer A, infer E, infer M, infer F>
+    ? M extends "view" | "pure"
+      ? Read<A, E, F>
+      : Write<A, E, M, F>
+    : never;
 
 /** Raw bytes at an address, read as bytes. Without `to`, the bytes run as the code of a deployment. */
 export interface Raw {
@@ -157,8 +199,23 @@ export interface Request {
     | { readonly _tag: "blockHash"; readonly block: bigint };
 }
 
-/** Runs `eth_call`s. Replace it to change how reads reach the node. */
+/**
+ * What reads calls: how a request reaches the node, and the read of a call. A layer gives it:
+ * `Transport.layer`, `Call.batching`, `Call.direct`, or `Call.reader` for one of your own.
+ */
 export interface Reader {
+  /**
+   * Reads a call: what its function returns, or the error it reverts with. Raw bytes give the
+   * bytes returned. What a call run as an effect asks. The same for every reader: the layers
+   * that give a reader put it there.
+   */
+  readonly read: {
+    <A, E, F>(
+      call: View<A, E, F>,
+      options?: ReadOptions,
+    ): Effect.Effect<A, E | F | Error, Transport.Transport>;
+    (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
+  };
   /** The returned bytes, or the revert data as a failure. */
   readonly call: (
     request: Request,
@@ -174,8 +231,12 @@ export interface Reader {
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
-/** The reader reads go through: a reference, whose default is the one that batches them. */
-export const Reader: Context.Reference<Reader> = reader;
+/**
+ * The reader every read asks for: a service with no default. A program without one does not
+ * compile. `Transport.layer` and `Transport.chains` give the one that batches;
+ * `Transport.bare` gives none.
+ */
+export const Reader: Context.Service<Reader, Reader> = reader;
 
 /**
  * A stable name for a call: a cache key. The address, the signature of the
@@ -196,8 +257,57 @@ export const key = (call: Call<any, any, any>): string =>
 export const encode = <F = never>(call: Call<any, any, F>): Effect.Effect<Encoded, AbiError | F> =>
   effectOf(() => Internal.encode(call)) as Effect.Effect<Encoded, AbiError | F>;
 
-/** Every read inside `effect` is made at `block`. */
-export const withBlock =
-  (block: BlockId.BlockId) =>
+const said =
+  (more: ReadOptions) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.provideService(effect, Block, block);
+    Effect.updateService(effect, Options, (options) => ({ ...options, ...more }));
+
+/**
+ * Raw bytes at an address, as a call that reads: run, it gives the bytes returned. Without
+ * `to`, the bytes run as the code of a deployment. It is still `{ to, data }`, so `Call.all`
+ * takes it.
+ *
+ * ```text
+ * service   Call.Reader, Transport
+ * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window
+ * ```
+ */
+export const raw = (call: Raw): RawRead => new Bound(call.to, call.data) as never;
+
+/** Raw bytes at an address, as a call that reads (`Call.raw`): an effect that gives the bytes returned. */
+export interface RawRead extends Raw, Effect.Effect<Hex.Hex, Error, Reader | Transport.Transport> {}
+
+/**
+ * Every read inside is made at `block`: a number, a tag or a hash. The key `block` of
+ * `Call.all` says the same, and wins.
+ */
+export const block = (
+  at: BlockId.BlockId,
+): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => said({ block: at });
+
+/** Every read inside is made as `from`: `msg.sender`. Each is then a call of its own. */
+export const from = (
+  sender: Address.Address,
+): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => said({ from: sender });
+
+/** Every read inside is given this much gas. Each is then a call of its own. */
+export const gas = (
+  limit: bigint,
+): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => said({ gas: limit });
+
+/** Every read inside sees this state in place of the chain's. Each is then a call of its own. */
+export const stateOverride = (
+  state: StateOverride.StateOverride,
+): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) =>
+  said({ stateOverride: state });
+
+/** Every read inside sees this block in place of the one it is made at. Each is then a call of its own. */
+export const blockOverride = (
+  fields: BlockOverride.BlockOverride,
+): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) =>
+  said({ blockOverride: fields });
+
+/** Every read inside is its own `eth_call`, out of the multicall: the key `batch: false`. */
+export const unbatched: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
+  batch: false,
+});

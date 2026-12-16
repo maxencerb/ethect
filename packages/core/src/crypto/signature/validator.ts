@@ -8,8 +8,8 @@
  * for the length of the call when the signature says how (ERC-6492).
  */
 import { Effect } from "effect";
-import { Reader } from "../../call/Reader.ts";
-import { Block } from "../../call/read.ts";
+import { execute } from "../../call/direct.ts";
+import { Options } from "../../call/read.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { creation } from "../../internal/bytecode/ValidateSigOffchain.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -39,8 +39,8 @@ export const deployment = (
 };
 
 /**
- * Whether the account says the signature is its own, at the block of
- * `Call.withBlock` or the latest.
+ * Whether the account says the signature is its own, at the block piped with
+ * `Call.block` or the latest. Asked of the node itself: no reader is needed.
  *
  * A call that reverts is a no: the account refused, could not be deployed, or
  * has no code and the bytes are no signature of a key. Anything else the node
@@ -52,10 +52,10 @@ export const ask: (
   signature: Hex.Hex,
 ) => Effect.Effect<boolean, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (address, digest, signature) {
-    const reader = yield* Reader;
-    const block = (yield* Block) ?? "latest";
+    const block = (yield* Options).block ?? "latest";
     const data = deployment(address, digest, signature);
-    const answer = yield* reader.call({ to: undefined, data, block, batch: false });
+    // One eth_call of its own, asked of the node: a signature needs no reader.
+    const answer = yield* execute({ to: undefined, data, block, batch: false });
     if (answer === "0x01") return true;
     if (answer === "0x00") return false;
     return yield* Effect.fail(

@@ -76,7 +76,7 @@ export const layer = (
     /** Where `ipfs://` and `ar://` avatars are loaded from. */
     readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
   } = {},
-): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient> =>
+): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader> =>
   Layer.effect(Ens)(
     Effect.gen(function* () {
       // The names have a transport of their own: every read of a lookup is made on it.

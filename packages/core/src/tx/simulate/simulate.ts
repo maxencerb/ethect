@@ -17,7 +17,7 @@
 import { Effect, Result } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { type Call, encode } from "../../call/Call.ts";
-import { Block, resultOf } from "../../call/read.ts";
+import { Options, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
@@ -217,7 +217,7 @@ export const simulate: {
   const answer = yield* answerOf(options?.method, {
     from: options?.from ?? Address.zero,
     calls: yield* Effect.forEach(list, encode),
-    block: options?.block ?? (yield* Block) ?? "latest",
+    block: options?.block ?? (yield* Options).block ?? "latest",
     stateOverride: options?.stateOverride,
   });
   return { results: yield* settle(list, answer.outcomes), gas: answer.gas };

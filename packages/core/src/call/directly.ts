@@ -1,0 +1,17 @@
+import { Layer } from "effect";
+import type * as Call from "./Call.ts";
+import { complete } from "./complete.ts";
+import { direct as how } from "./direct.ts";
+import { Reader } from "./Reader.ts";
+
+/**
+ * The reader that does not batch: each read is one request. No multicall is shipped with it.
+ * Beside `Transport.bare`, a program that reads contracts ships no batching.
+ *
+ * ```text
+ * service   gives Call.Reader
+ * RPC       eth_call, one per read. The state of the chain alone: its plain method,
+ *           eth_blockNumber, eth_getBalance, eth_getBlockByNumber
+ * ```
+ */
+export const direct: Layer.Layer<Call.Reader> = Layer.succeed(Reader)(complete(how));

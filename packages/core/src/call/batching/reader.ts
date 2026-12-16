@@ -160,7 +160,7 @@ const answered = (group: Group, reads: ReadonlyArray<Read>) => {
 };
 
 /** A reader that batches as `options` say. Each has its own memory of the nodes it asked. */
-export const make = (options: Batching = {}): Reader => {
+export const make = (options: Batching = {}): Omit<Reader, "read"> => {
   const settings = settingsOf(options);
   const nodes = new WeakMap<Transport["Service"], Node>();
 
@@ -190,4 +190,4 @@ export const make = (options: Batching = {}): Reader => {
 };
 
 /** The reader a program gets when it provides none: reads merged into multicalls, as `Call.batching({})` does. */
-export const reader: Reader = make();
+export const reader: Omit<Reader, "read"> = make();

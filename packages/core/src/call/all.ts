@@ -7,7 +7,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import { settled } from "./batching/outcome.ts";
-import type { Error, Raw, Read, ReadOptions } from "./Call.ts";
+import type { Error, Raw, View, ReadOptions } from "./Call.ts";
 import { failureOf, requestOf, resultOf } from "./read.ts";
 import { Reader } from "./Reader.ts";
 
@@ -56,40 +56,40 @@ const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptio
  */
 export const all: {
   /** `mode: "result"`: each call has its own outcome, and one that reverts fails nothing. */
-  <const C extends ReadonlyArray<Read<any, any, any> | Raw>>(
+  <const C extends ReadonlyArray<View<any, any, any> | Raw>>(
     calls: C,
     options: ReadOptions & { readonly mode: "result" },
   ): Effect.Effect<
     {
-      readonly [I in keyof C]: C[I] extends Read<infer A, infer E, infer F>
+      readonly [I in keyof C]: C[I] extends View<infer A, infer E, infer F>
         ? Result.Result<A, E | F | Revert.Revert | AbiError>
         : Result.Result<Hex.Hex, Revert.Revert | AbiError>;
     },
     Transport.Error,
-    Transport.Transport
+    Transport.Transport | Reader
   >;
-  <const C extends ReadonlyArray<Read<any, any, any> | Raw>>(
+  <const C extends ReadonlyArray<View<any, any, any> | Raw>>(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [I in keyof C]: C[I] extends Read<infer A, any, any> ? A : Hex.Hex },
-    | { readonly [I in keyof C]: C[I] extends Read<any, infer E, infer F> ? E | F : never }[number]
+    { readonly [I in keyof C]: C[I] extends View<infer A, any, any> ? A : Hex.Hex },
+    | { readonly [I in keyof C]: C[I] extends View<any, infer E, infer F> ? E | F : never }[number]
     | Error,
-    Transport.Transport
+    Transport.Transport | Reader
   >;
-  <const C extends Readonly<Record<string, Read<any, any, any> | Raw>>>(
+  <const C extends Readonly<Record<string, View<any, any, any> | Raw>>>(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [K in keyof C]: C[K] extends Read<infer A, any, any> ? A : Hex.Hex },
-    | { readonly [K in keyof C]: C[K] extends Read<any, infer E, infer F> ? E | F : never }[keyof C]
+    { readonly [K in keyof C]: C[K] extends View<infer A, any, any> ? A : Hex.Hex },
+    | { readonly [K in keyof C]: C[K] extends View<any, infer E, infer F> ? E | F : never }[keyof C]
     | Error,
-    Transport.Transport
+    Transport.Transport | Reader
   >;
 } = Effect.fnUntraced(function* (
   calls: Reads | Readonly<Record<string, Internal.Any>>,
   options?: ReadOptions & { readonly mode?: "result" },
-): Effect.fn.Return<any, any, Transport.Transport> {
+): Effect.fn.Return<any, any, Transport.Transport | Reader> {
   const { mode, ...read } = options ?? {};
   const outcomes = yield* outcomesOf(Object.values(calls), read);
   if (mode === "result") return outcomes;

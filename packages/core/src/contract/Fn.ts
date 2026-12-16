@@ -6,10 +6,12 @@
  */
 import { type Effect, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
+import type * as Call from "../call/Call.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, TypeOf, Values } from "../internal/abi.ts";
 import type { Matching, Named, Unnamed } from "../internal/names.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
 import { define } from "./internal/define.ts";
@@ -62,6 +64,11 @@ export interface Fn<
 export interface Data<out A, out E = never, out M extends Mutability = Mutability, out F = never> {
   readonly fn: Fn<string, any, A, E, M, F>;
   readonly args: ReadonlyArray<unknown>;
+  /**
+   * The call of it at an address, `balanceOf(owner).at(USDC)`: an effect when the function only
+   * reads, data to send otherwise.
+   */
+  at(to: Address.Address): M extends "view" | "pure" ? Call.Read<A, E, F> : Call.Write<A, E, M, F>;
 }
 
 /** Any function, whatever it takes and returns. */
@@ -140,10 +147,10 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
 export const pure: Definer<"pure"> = definer("pure");
 
-/** Defines a function that reads the chain. Its data is read: `Call.read({ to, data })`. */
+/** Defines a function that reads the chain. Its data at an address is a read: `balanceOf(owner).at(USDC)`. */
 export const view: Definer<"view"> = definer("view");
 
-/** Defines a function that writes. Its data is sent: `Tx.send({ to, data })`. */
+/** Defines a function that writes. Its data at an address is sent: `transfer(to, amount).at(USDC).pipe(Tx.send)`. */
 export const nonpayable: Definer<"nonpayable"> = definer("nonpayable");
 
 /** Defines a function that writes and takes ether: a call of it carries `value`. */

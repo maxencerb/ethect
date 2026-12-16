@@ -15,6 +15,7 @@ import { bytes4 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
+import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import { overload } from "../contract/internal/overload.ts";
@@ -109,3 +110,31 @@ export {
   safeTransferFromWithoutData as "safeTransferFrom(address,address,uint256)",
   safeTransferFromWithData as "safeTransferFrom(address,address,uint256,bytes)",
 };
+
+/**
+ * The token, as one contract: `Erc721(NFT).ownerOf(tokenId)` reads, `Erc721(NFT).transferFrom(…)`
+ * is a call to send. Its definitions are under their names on it, `Erc721.ownerOf`, as they are
+ * exported one by one from `@ethect/core/Erc721`, each `safeTransferFrom` under its signature.
+ */
+export const Erc721 = Contract.make({
+  balanceOf,
+  ownerOf,
+  safeTransferFrom,
+  "safeTransferFrom(address,address,uint256)": safeTransferFromWithoutData,
+  "safeTransferFrom(address,address,uint256,bytes)": safeTransferFromWithData,
+  transferFrom,
+  approve,
+  setApprovalForAll,
+  getApproved,
+  isApprovedForAll,
+  supportsInterface,
+  name,
+  symbol,
+  tokenURI,
+  totalSupply,
+  tokenByIndex,
+  tokenOfOwnerByIndex,
+  Transfer,
+  Approval,
+  ApprovalForAll,
+});

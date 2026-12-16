@@ -1,6 +1,7 @@
 /** A function from what it is made of: what every definer builds, by hand or from a signature. */
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
+import { Data } from "./bound.ts";
 import { type Definition, TypeId } from "./function.ts";
 import { selectorOf, signatureOf } from "./signature.ts";
 
@@ -15,10 +16,8 @@ export const define = <M extends Fn.Mutability>(
 ): Fn.Fn<string, any, any, any, M, any> => {
   const signature = signatureOf(name, definition.inputs);
   const self = Object.assign(
-    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M, unknown> => ({
-      fn: self,
-      args,
-    }),
+    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M, unknown> =>
+      new Data(self, args),
     { signature, selector: selectorOf(signature), mutability, [TypeId]: definition },
   ) as unknown as Fn.Fn<string, any, any, any, M, any>;
   // `name` and `length` are a function's own, and not writable: they are defined, not assigned

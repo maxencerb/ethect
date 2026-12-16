@@ -4,8 +4,14 @@
  * `eth_` method.
  *
  * Each is a call of a getter of Multicall3, which says in `state` what it
- * reads: a reader that sends it alone asks the node directly. They are data,
- * as any call: `Call.read(Call.blockNumber)`, or an entry of `Call.all`.
+ * reads: a reader that sends it alone asks the node directly. Each is a read as
+ * any call is, an effect: `yield* Call.blockNumber`, or an entry of `Call.all`.
+ *
+ * ```text
+ * service   Call.Reader, Transport
+ * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
+ *           Alone (Call.unbatched, Call.direct): eth_blockNumber, eth_getBalance, eth_getBlockByNumber
+ * ```
  */
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address } from "../abi/types/hex.ts";
@@ -16,15 +22,12 @@ import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { address as multicall3 } from "./batching/multicall3.ts";
-import type { Read } from "./Call.ts";
+import type { Read, View } from "./Call.ts";
 import type { OfState } from "./read.ts";
 
 /** The call of a getter of Multicall3, with the state it reads. */
-const reading = <A>(data: Read<A>["data"], state: OfState["state"]): Read<A> & OfState => ({
-  to: multicall3,
-  data,
-  state,
-});
+const reading = <A>(data: View<A>["data"], state: OfState["state"]): Read<A> & OfState =>
+  Object.assign(data.at(multicall3) as Read<A>, { state });
 
 /** A chain id as a transport gives it: a `number`. */
 const id = uint256.pipe(map({ decode: Number, encode: BigInt }));

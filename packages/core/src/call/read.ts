@@ -1,21 +1,28 @@
-/** One read: a call encoded, asked of the reader, and its answer decoded. */
+/**
+ * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
+ * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
+ */
 import { Context, Effect } from "effect";
 import { fromCodec } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { decode as revertOf } from "../contract/internal/error.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
-import type { Error, Raw, Read, ReadOptions } from "./Call.ts";
-import { Reader, type Request } from "./Reader.ts";
+import type { Reader, ReadOptions, Request } from "./Call.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
-/** The block every read of a program is made at, when `Call.withBlock` said one. */
-export const Block: Context.Reference<BlockId.BlockId | undefined> = Context.Reference<
-  BlockId.BlockId | undefined
->("@ethect/core/Call/Block", { defaultValue: () => undefined });
+const none: ReadOptions = {};
+
+/**
+ * How the reads inside an effect are made, as the piped options said it around them:
+ * `Call.block`, `Call.from`, `Call.unbatched`. What a verb is given as its argument wins.
+ */
+export const Options: Context.Reference<ReadOptions> = Context.Reference<ReadOptions>(
+  "@ethect/core/Call/Options",
+  { defaultValue: () => none },
+);
 
 /**
  * A call that reads the state of the chain itself, as `Call.blockNumber`
@@ -36,21 +43,24 @@ const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
   ) as Pick<Request, "from" | "gas" | "stateOverride" | "blockOverride">;
 
 /**
- * The request of a read: the call encoded, at the block the options say, else
- * the one of `Call.withBlock`, else the latest. A sender, a gas limit or an
- * override keeps it out of a batch, since a batch is one call from one sender.
+ * The request of a read: the call encoded, at the block the options say, else the latest.
+ * What was piped around the read is merged with what its verb was given, which wins. A
+ * sender, a gas limit or an override keeps it out of a batch, since a batch is one call from
+ * one sender.
  */
 export const requestOf: (
   call: Internal.Any,
   options?: ReadOptions,
-) => Effect.Effect<Request, unknown> = Effect.fnUntraced(function* (call, options = {}) {
+) => Effect.Effect<Request, unknown> = Effect.fnUntraced(function* (call, given) {
   // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
   const { to, data } = yield* fromCodec(Internal.encode(call));
+  const said = yield* Options;
+  const options = given === undefined ? said : said === none ? given : { ...said, ...given };
   const set = alone(options);
   return {
     to,
     data,
-    block: options.block ?? (yield* Block) ?? "latest",
+    block: options.block ?? "latest",
     ...set,
     batch: (options.batch ?? true) && Object.keys(set).length === 0,
     ...(isOfState(call) ? { state: call.state } : {}),
@@ -62,36 +72,23 @@ export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Reve
   revertOf(Internal.errorsOf(call), data) as E | Revert.Revert;
 
 /**
- * Reads a call, `{ to, data: Erc20.balanceOf(owner) }`: what its function returns, or the error
- * it reverts with. Raw bytes give the bytes returned. A state read, `Call.blockNumber`, is a
- * call too.
+ * The read of a call by a reader: its request asked with `call`, and the answer decoded. What
+ * the function returns, or the error it reverts with. Raw bytes give the bytes returned.
  *
  * ```text
- * service   Call.Reader (a reference: its default batches)
- * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
- *           With `batch: false`, `from`, `gas` or an override: its own eth_call
+ * service   Transport
+ * RPC       what the reader's `call` sends: with the reader that batches, eth_call to
+ *           Multicall3 aggregate3 with the other reads of the same window
  * ```
  */
-export const read: {
-  // what a call gives is read off its type, so that the data of a name several functions share,
-  // a union, gives each of theirs
-  <C extends Read<any, any, any>>(
-    call: C,
-    options?: ReadOptions,
-  ): Effect.Effect<
-    C extends Read<infer A, any, any> ? A : never,
-    (C extends Read<any, infer E, infer F> ? E | F : never) | Error,
-    Transport.Transport
-  >;
-  (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
-} = Effect.fnUntraced(function* (
-  call: Internal.Any,
-  options?: ReadOptions,
-): Effect.fn.Return<any, any, Transport.Transport> {
-  const request = yield* requestOf(call, options);
-  const reader = yield* Reader;
-  const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
-    Effect.fail(failureOf(call, revert.data)),
-  );
-  return yield* fromCodec(Internal.resultOf(call, data));
-});
+export const readBy =
+  (reader: Pick<Reader, "call">): Reader["read"] =>
+  (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
+    Effect.flatMap(requestOf(call, options), (request) =>
+      Effect.flatMap(
+        Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
+          Effect.fail(failureOf(call, revert.data)),
+        ),
+        (data) => fromCodec(Internal.resultOf(call, data)),
+      ),
+    );

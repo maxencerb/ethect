@@ -197,7 +197,7 @@ export const execute = (request: Request, fee: Fee = {}) =>
  * that gives it, unless the read has an override: only a contract sees one, so
  * that read is the `eth_call` to its getter.
  */
-export const direct: Reader = {
+export const direct: Omit<Reader, "read"> = {
   call: (request) =>
     request.state === undefined ||
     request.stateOverride !== undefined ||

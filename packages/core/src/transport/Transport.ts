@@ -37,7 +37,15 @@ import type { Chains, TransportUnknownChain } from "./chains.ts";
 import type { Transport } from "./service.ts";
 
 export { chainId } from "../internal/chainId.ts";
-export { Chains, chains, layer, on, TransportUnknownChain as UnknownChain } from "./chains.ts";
+export {
+  bare,
+  bareChains,
+  Chains,
+  chains,
+  layer,
+  on,
+  TransportUnknownChain as UnknownChain,
+} from "./chains.ts";
 export { fromLayer } from "./connector.ts";
 export { custom } from "./custom.ts";
 export { fallback } from "./fallback.ts";

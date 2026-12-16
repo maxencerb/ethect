@@ -1,3 +1,4 @@
+import type * as Contract from "../../contract/Contract.ts";
 import { contractOf } from "./contract.ts";
 import { declared } from "./item.ts";
 import type { FromJson } from "./types.ts";
@@ -10,6 +11,8 @@ import type { FromJson } from "./types.ts";
  * read when the program runs: the functions take any arguments and return
  * `unknown`, and an item that is not one of an ABI fails where it is used.
  */
-export const fromJson = <const Json extends ReadonlyArray<unknown>>(abi: Json): FromJson<Json> =>
+export const fromJson = <const Json extends ReadonlyArray<unknown>>(
+  abi: Json,
+): Contract.At<FromJson<Json>> =>
   // what is no list holds no item: the types refuse it
   contractOf((Array.isArray(abi) ? abi : []).flatMap((item) => declared(item) ?? [])) as never;

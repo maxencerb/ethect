@@ -7,6 +7,8 @@
 import type * as Err from "../Err.ts";
 import type * as Ev from "../Ev.ts";
 import type * as Fn from "../Fn.ts";
+import type * as Address from "../../primitives/Address.ts";
+import { at, Read, reads, Write } from "./bound.ts";
 import { withErrors } from "./define.ts";
 import { definitionOf as errorOf } from "./error.ts";
 import { definitionOf as eventOf } from "./event.ts";
@@ -88,6 +90,66 @@ const failing = (
   return record;
 };
 
+/** Where a contract put at an address holds that address: no name of a function can be it. */
+const At = Symbol.for("@ethect/core/Contract/at");
+
+/** A contract put at an address. */
+interface Placed {
+  readonly [At]: Address.Address;
+}
+
+/**
+ * A function of a contract, as a member of the contract at an address: read, it gives the
+ * function bound to that address, so that `usdc.balanceOf` is a function of its own, passed
+ * to `Effect.forEach` as it is.
+ */
+const member = (definition: Fn.Any | ((...args: ReadonlyArray<any>) => unknown)) => {
+  // a name that several functions share picks by its arguments: the data says which
+  if (!isFunction(definition)) {
+    return function (this: Placed) {
+      const to = this[At];
+      return (...args: ReadonlyArray<unknown>) =>
+        at(to, definition(...args) as Fn.Data<any, any, any, any>);
+    };
+  }
+  const Bound = (reads(definition) ? Read : Write) as typeof Write;
+  return function (this: Placed) {
+    const to = this[At];
+    return (...args: ReadonlyArray<unknown>) => new Bound(to, definition(...args), undefined);
+  };
+};
+
+/**
+ * The record, as something to apply to an address: `Erc20(USDC)` holds each function of the
+ * record, bound to that address. The definitions stay under their names on it, whatever the
+ * name: a function called `name`, `length`, `call` or `toString` takes the place of the JS
+ * function's own, and the contract at an address inherits nothing but its functions.
+ */
+export const callable = (record: Definitions): Definitions => {
+  // no inherited member: a function called `constructor` or `toString` is the contract's
+  const functions = Object.create(null) as Record<string, unknown>;
+  const Placed = function (this: { [At]: Address.Address }, to: Address.Address) {
+    this[At] = to;
+  } as unknown as new (to: Address.Address) => Placed;
+  Placed.prototype = functions;
+  const contract = (to: Address.Address): Placed => new Placed(to);
+  // a function's own, which a definition of that name takes the place of, in the order given
+  delete (contract as { name?: unknown }).name;
+  delete (contract as { length?: unknown }).length;
+  for (const [key, value] of Object.entries(record)) {
+    Object.defineProperty(contract, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    if (isFunction(value) || isOverloaded(value)) {
+      Object.defineProperty(functions, key, { get: member(value), enumerable: true });
+    }
+  }
+  return contract as unknown as Definitions;
+};
+
 /** The errors among definitions. */
 const errorsIn = (definitions: Definitions): ReadonlyArray<Err.Any> =>
   Object.values(definitions).filter(isError);
@@ -97,14 +159,17 @@ const errorsIn = (definitions: Definitions): ReadonlyArray<Err.Any> =>
  * error is left out. What is no record holds none: the types refuse it, and nothing throws.
  */
 const definitionsOf = (value: unknown): Definitions =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
+  (typeof value === "object" || typeof value === "function") &&
+  value !== null &&
+  !Array.isArray(value) &&
+  !isDefinition(value)
     ? Object.fromEntries(Object.entries(value).filter(([, one]) => isDefinition(one)))
     : {};
 
 /** The record of these definitions, the errors among them failures of every function. */
 export const make = (value: Definitions): Definitions => {
   const definitions = definitionsOf(value);
-  return failing(definitions, errorsIn(definitions), []);
+  return callable(failing(definitions, errorsIn(definitions), []));
 };
 
 /**
@@ -121,5 +186,5 @@ export const extend = (contract: Definitions, extension: Definitions): Definitio
   const merged = { ...Object.fromEntries(kept), ...more };
   const errors = errorsIn(merged);
   const gone = errorsIn(base).filter((error) => !errors.includes(error));
-  return failing(merged, errors, gone);
+  return callable(failing(merged, errors, gone));
 };

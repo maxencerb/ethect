@@ -21,6 +21,7 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
+import { Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
@@ -78,9 +79,9 @@ const sign = Effect.fnUntraced(
     step: Step<unknown, unknown>,
     first: number,
   ) {
-    const { confirmations, transaction } = options;
-    const fields = fieldsOf(transaction, first, step);
-    const pending = yield* submit(step, { ...options, ...(fields && { transaction: fields }) });
+    const { confirmations, fields: set } = options;
+    const fields = fieldsOf(set, first, step);
+    const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
     const errors = Err.of(step.calls);
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
@@ -124,41 +125,47 @@ const run = Effect.fnUntraced(function* (
 });
 
 /**
- * All of it: `plan`, then `submit` and `wait` for each signature. A call is `{ to, data, value }`:
- * `{ to: USDC, data: Erc20.transfer(to, amount) }`, raw bytes, or ether alone. `value` goes only
- * with a payable function, raw bytes or no data.
+ * All of it: `plan`, then `submit` and `wait` for each signature. A call is what a contract
+ * gives, `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw
+ * bytes, or ether alone, `{ to, value }`. `value` goes only with a payable function
+ * (`Tx.value`), raw bytes or no data. Its options are its second argument, or piped after it:
+ * `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`. The argument wins.
+ *
+ * ```text
+ * service   Sender (a signer), Transport
+ * RPC       what the signer sends (eth_sendRawTransaction, or wallet_sendCalls), then
+ *           eth_getTransactionReceipt until each is in a block
+ * ```
  */
-export const send: {
-  // a raw call infers nothing: it declares no error
-  <A = unknown, E = never, F = never>(
-    call: Call.Call<A, E, F>,
-    options?: SendOptions,
-  ): Effect.Effect<Receipt.Receipt, Failure<E, F>, Sender | Transport.Transport>;
-  <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
-    calls: C,
-    options?: SendOptions,
-  ): Effect.Effect<
-    ReadonlyArray<Receipt.Receipt>,
-    Failure<
-      C[number] extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never,
-      C[number] extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
+export const send: <
+  // One signature, so that the function is read whole where it is given as a value:
+  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list.
+  const I extends Call.Call<any, any, any> | ReadonlyArray<Call.Call<any, any, any>>,
+>(
+  calls: I,
+  options?: SendOptions,
+) => Effect.Effect<
+  I extends ReadonlyArray<unknown> ? ReadonlyArray<Receipt.Receipt> : Receipt.Receipt,
+  Failure<
+    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+      ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+        ? E
         : never
-    >,
-    Sender | Transport.Transport
-  >;
-  // what it fails with is said by the signatures: what a type of your own fails with is unknown here
-} = Effect.fnUntraced(function* (
+      : never,
+    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+        ? F
+        : never
+      : never
+  >,
+  Sender | Transport.Transport
+> = Effect.fnUntraced(function* (
   input: Input,
-  options: SendOptions = {},
+  given?: SendOptions,
 ): Effect.fn.Return<any, unknown, Needs> {
+  const options = { ...(yield* Options), ...given };
   const receipts: Array<Receipt.Receipt> = [];
   yield* run(options, receipts, yield* plan(input, options), 0);
   return isCalls(input) ? receipts : receipts[0];
-});
+  // what it gives and fails with is said by the signature
+}) as never;

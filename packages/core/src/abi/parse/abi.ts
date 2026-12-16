@@ -2,6 +2,7 @@ import { Result } from "effect";
 import { contractOf } from "../json/contract.ts";
 import { type Declared, declared, failing } from "../json/item.ts";
 import { read, type Structs, structsOf, texts } from "./signature.ts";
+import type * as Contract from "../../contract/Contract.ts";
 import type { Checked, ParseAll } from "./types.ts";
 
 /**
@@ -25,7 +26,7 @@ const declarationOf = (signature: string, structs: Structs): Declared | undefine
  */
 export const parse = <const Signatures extends ReadonlyArray<string>>(
   signatures: Checked<Signatures> extends Signatures ? Signatures : Checked<Signatures>,
-): ParseAll<Signatures> => {
+): Contract.At<ParseAll<Signatures>> => {
   const list = texts(signatures);
   const structs = structsOf(list);
   return contractOf(list.flatMap((signature) => declarationOf(signature, structs) ?? [])) as never;

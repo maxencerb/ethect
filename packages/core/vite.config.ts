@@ -198,7 +198,7 @@ export const effectByModule = {
 const gathering = ["index", "chains", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
 
 /** What such a module is made of: comments, and re-exports of modules or of types. */
-const GATHERS = /^(export \* (as \w+ )?from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
+const GATHERS = /^(export (\* (as \w+ )?|\{ \w+ \} )from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
 const TYPES = /^export type \{.*\} from ".*";$/;
 
 /**

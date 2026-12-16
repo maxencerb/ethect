@@ -4,6 +4,8 @@
  * errors are failures of every function reached through it. Nothing in it is
  * bound to an address: the address is the call's, `{ to, data: Vault.deposit(…) }`.
  */
+import type * as Call from "../call/Call.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Err from "./Err.ts";
 import type * as Ev from "./Ev.ts";
 import type * as Fn from "./Fn.ts";
@@ -28,8 +30,24 @@ export type Overloaded<Name extends string, Variants extends Fn.Any> = {
 /** What a contract holds under a name: a function, a name that several functions share, an event, an error. */
 export type Definition = Fn.Any | Overloaded<string, Fn.Any> | Ev.Any | Err.Any;
 
-/** Any contract: definitions under their names. A standard's module is one. */
-export type Any = { readonly [key: string]: Definition };
+/**
+ * Any contract: definitions under their names, as they are written for `Contract.make`, or as
+ * a contract holds them, which is also what an address is given to.
+ */
+export type Any = { readonly [key: string]: Definition } | ((to: Address.Address) => unknown);
+
+/**
+ * A contract at an address, `Erc20(USDC)`: each of its functions, bound to that address.
+ * Called, one gives its call there: an effect when it only reads, data to send otherwise.
+ */
+export type Bound<C> = {
+  readonly [
+    K in keyof C as C[K] extends Fn.Any | Overloaded<string, Fn.Any> ? K : never
+  ]: C[K] extends (...args: infer Args) => infer D ? (...args: Args) => Call.Of<D> : never;
+} & {};
+
+/** Its definitions, and what puts them at an address: `Erc20.balanceOf`, and `Erc20(USDC)`. */
+export type At<C> = C & ((to: Address.Address) => Bound<C>);
 
 /** The functions of a contract, a name that several share included. */
 export type Functions<C> = {
@@ -116,20 +134,20 @@ type Keys<Own, More> =
   | keyof More;
 
 /** What is under a key of both: what the other declares, or what the contract had. */
-type At<Own, More, K> = K extends keyof More ? More[K] : K extends keyof Own ? Own[K] : never;
+type Under<Own, More, K> = K extends keyof More ? More[K] : K extends keyof Own ? Own[K] : never;
 
 /**
  * The contract that `Contract.extend(base, more)` gives: the definitions of both, and the errors
  * of both as failures of every function. What `more` declares under a name takes the place of
  * what `base` had under it, whatever each is.
  */
-export type Extended<Base, More> = Made<{ readonly [K in Keys<Base, More>]: At<Base, More, K> }>;
+export type Extended<Base, More> = Made<{ readonly [K in Keys<Base, More>]: Under<Base, More, K> }>;
 
 /**
  * Functions, events and errors, in one record, each under the key it is given. The errors of
  * the record are failures of every function reached through it.
  */
-export const make = <const D extends Any>(definitions: D): Made<D> =>
+export const make = <const D extends Any>(definitions: D): At<Made<D>> =>
   Internal.make(definitions as Internal.Definitions) as never;
 
 /**
@@ -141,5 +159,5 @@ export const make = <const D extends Any>(definitions: D): Made<D> =>
 export const extend = <const Base extends Any, const More extends Any>(
   base: Base,
   more: More,
-): Extended<Base, More> =>
+): At<Extended<Base, More>> =>
   Internal.extend(base as Internal.Definitions, more as Internal.Definitions) as never;
