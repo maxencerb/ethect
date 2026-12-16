@@ -201,7 +201,9 @@ like one. Its memory stands alone:
 - **Its answers stay out of the store**, whatever `Call.caching` and `Call.rule` say. Its key is
   the key of its first function's read, and what it keeps under it can be the answer of another:
   written to a store, `asset()` read plainly at cUSDC would be given the bytes `underlying()`
-  answered. So no store is asked or written for it.
+  answered. So no store is asked or written for it. For the same reason, its memory is never
+  [sent to a browser](/reference/call/dehydrate/#what-is-left-out), nor does it take what was
+  sent.
 - **Its answers are kept apart from its first function's.** The same key, in another memory.
 - **The functions it asks are asked past their caches**: their rules keep nothing of these reads.
 

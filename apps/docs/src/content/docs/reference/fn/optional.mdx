@@ -105,7 +105,8 @@ A `None` there is no answer the contract gave: a revert with no data is also wha
 gas gives. So it follows the rule, as at a block number.
 
 In a [store](/reference/call/caching/#the-store), a `None` is kept as `0x`, and read back as a
-`None`. A duration writes none there, as it keeps none in memory.
+`None`. A duration writes none there, as it keeps none in memory. Sent to a browser by
+[`Call.dehydrate`](/reference/call/dehydrate/), a `None` travels as `0x` too.
 
 ## Behavior
 

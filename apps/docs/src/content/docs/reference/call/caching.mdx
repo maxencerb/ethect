@@ -163,7 +163,8 @@ when the layer is built: the layer needs what it needs. It is asked only for a f
 rule can keep an answer: a `balanceOf` with no rule costs no round trip to it. A
 [`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) never asks it nor writes it, whatever the
 rules say. A `None` of [`Fn.optional`](/reference/fn/optional/#what-is-kept) is kept there as
-`0x`.
+`0x`. An answer a browser took from what a server sent is never written there: see
+[`Call.hydrate`](/reference/call/dehydrate/#hydrate).
 
 ```ts {20-22,31-33,39,41}
 import { Duration, Effect, Layer } from "effect";
@@ -402,6 +403,9 @@ interface Store {
 - **The reads ENS makes for itself** go past the cache.
 - **Two layers of `Call.caching` never see each other's memory.** Each call of `Call.caching`
   makes its own.
+- **What a memory shared by chain keeps can be sent to a browser** with
+  [`Call.dehydrate`](/reference/call/dehydrate/). Under `shared: false` nothing is sent, and
+  nothing hydrated is read.
 - **A revert is kept as the node gave it.** Each read decodes it with its own function: a read
   joined to another, or answered from memory, fails with the errors its own contract declares.
   A rule `(exit) => …` given by `Call.rule` is given the revert decoded with the errors of the

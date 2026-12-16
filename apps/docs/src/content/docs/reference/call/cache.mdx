@@ -124,6 +124,8 @@ memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …
 - **Under a rule of a duration, a value set holds for that duration.** Under `"Infinity"`, for
   good. Under a function, for what the function gives that value.
 - **A value set is not written to the store.** Only what the node answers is.
+- **A value set is sent by [`Call.dehydrate`](/reference/call/dehydrate/)** as an answer would be,
+  under a rule that keeps it.
 - **It never fails.** It needs the transport to know the chain, and asks it nothing.
 
 ## keyOf
