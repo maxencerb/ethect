@@ -13,7 +13,7 @@ import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
 import { Caching, type Configuration } from "./cache/configuration.ts";
-import { hasRule, keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
+import { cached, keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -146,8 +146,10 @@ export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
  * `Call.fresh`; `"atBlock"` does for a key that has a block.
  *
  * ```text
- * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, and a
- *                  function with no rule, unless at a block hash (decision 24)
+ * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, a
+ *                  function the program keeps nothing for (`Call.caching(false)`,
+ *                  `Call.rule(fn, false)`: decision 29), and a function with no rule, unless
+ *                  at a block hash (decision 24)
  * the memory       Cache.get, or Cache.refresh when fresh, on the memory of the function
  * ```
  */
@@ -168,8 +170,8 @@ export const plan = (
     isOfState(call) ||
     options.cache === false ||
     changed(options) ||
-    // the one condition of decision 24: no rule, and not at a block hash
-    !(hasRule(around.caching, data.fn) || (typeof block === "object" && "blockHash" in block))
+    // the one condition of decisions 24 and 29: off, or no rule and not at a block hash
+    !cached(around.caching, data.fn, typeof block === "object" && "blockHash" in block)
   )
     return past(call, request.success, sink);
   const memory = memoryOf(around.caching, around.transport, data.fn);

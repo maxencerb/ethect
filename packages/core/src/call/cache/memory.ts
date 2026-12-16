@@ -11,24 +11,20 @@
  *                 answer is kept for good, in memory only
  * ```
  */
-import { Cache, Context, Duration, Effect, Exit } from "effect";
+import { Cache, Cause, Context, Duration, Effect, Exit } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
+import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
+import type * as Revert from "../../contract/Revert.ts";
 import { chainOf } from "../../internal/chain.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type { Transport as Node } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import { Caching } from "./configuration.ts";
-import type {
-  Configuration,
-  FunctionCaching,
-  Memory,
-  Pending as Asked,
-  TimeToLive,
-} from "./configuration.ts";
+import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
 
 export type { Sink } from "./configuration.ts";
 /** The read a lookup serves. */
@@ -95,71 +91,70 @@ export const keyOf = (blockless: boolean, request: Request): string => {
 };
 
 /**
- * Whether a function has a rule: on its definition, or by `Call.rule`. One that has none is
- * read past the cache, except at a block hash (decision 24).
+ * Whether a read of a function goes through its memory: the program keeps something for it
+ * (not `Call.caching(false)`, not `Call.rule(fn, false)`: decision 29), and it has a rule, on
+ * its definition or by `Call.rule`, or reads at a block hash (decision 24).
  */
-export const hasRule = (configuration: Configuration, fn: Fn.Any): boolean => {
+export const cached = (configuration: Configuration, fn: Fn.Any, atHash: boolean): boolean => {
   const rules: Rules = fn[TypeId].rules;
-  return rules.cache !== undefined || configuration.functions.has(rules);
+  const own = configuration.functions.get(rules);
+  return (
+    !configuration.off &&
+    own !== false &&
+    (atHash || own !== undefined || rules.cache !== undefined)
+  );
 };
 
 /** The rule a function has in a program, from the program's rule, its definition, then the defaults. */
 export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
-  const own: FunctionCaching<never, never> | false | undefined = configuration.functions.get(
-    fn[TypeId].rules,
-  );
-  const defined = (fn[TypeId].rules as Rules).cache;
+  const rules: Rules = fn[TypeId].rules;
+  const own = configuration.functions.get(rules);
+  const defined = rules.cache;
   const said = own === false ? undefined : own;
+  const mine = said?.timeToLive !== undefined;
   return {
-    timeToLive: (said?.timeToLive ?? defined?.timeToLive) as TimeToLive | undefined,
+    timeToLive: (mine ? said.timeToLive : defined?.timeToLive) as TimeToLive | undefined,
+    // the errors of the function the rule was written on: a revert it is given is theirs
+    errors: (mine ? said.errors : rules.errors) ?? [],
     capacity: said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000,
-    // nothing kept, in memory or in the store: still shared on its way
-    off: configuration.off || own === false,
     shared: said?.shared ?? configuration.shared ?? true,
     store: said?.store !== false,
   };
 };
 
-/** The rule's time for an answer the store is written with. */
-const timeOf = (rule: TimeToLive | undefined) => (value: unknown) =>
-  Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
+/** The exit a function rule is given: a revert decoded with the errors of its function. */
+const decodedWith = (
+  errors: ReadonlyArray<Err.Any>,
+  exit: Exit.Exit<unknown, unknown>,
+): Exit.Exit<unknown, unknown> => {
+  if (Exit.isSuccess(exit)) return exit;
+  const failed = exit.cause.reasons.find(Cause.isFailReason)?.error as Revert.Unknown | undefined;
+  return failed?._tag === "RevertUnknown" ? Exit.fail(revertOf(errors, failed.data)) : exit;
+};
 
 /**
- * Makes the memory of a function. Its cache is made in a fiber of its own, with no context, so
- * that the context of the read that made it reaches no later lookup.
+ * Makes the memory of a function. Its cache is made by `Effect.runSync`, with no context, so
+ * that the context of the read that made it reaches no later lookup. Making it never waits; a
+ * version of Effect where it did would make the read die with Effect's own `AsyncFiberError`.
  */
 const make = (configuration: Configuration, fn: Fn.Any, chainId: number | undefined): Memory => {
   const rule = ruleOf(configuration, fn);
   const { timeToLive } = rule;
   const blockless = isForever(timeToLive);
-  const never = rule.off || rule.capacity <= 0;
-  // a store for a shared memory whose rule can keep an answer (decisions 12 and 21)
-  const stores =
-    chainId !== undefined &&
-    !rule.off &&
-    rule.store &&
-    timeToLive !== undefined &&
-    (typeof timeToLive === "function" || !Duration.isZero(Duration.fromInputUnsafe(timeToLive)));
-  // a revert as the function of the reader that ran the lookup decodes it, for a rule that
-  // looks at it: read by `timeToLive`, which Effect calls as the lookup ends
-  const decoded = new Map<string, unknown>();
+  const never = rule.capacity <= 0;
 
   const serve = (pending: Pending, keep: Configuration["keep"]) => {
     const { key, fn: read, request, sink } = pending;
-    const answered = sink(request);
-    const node =
-      typeof timeToLive === "function"
-        ? Effect.tapError(answered, (error) =>
-            Effect.sync(() => {
-              if (error._tag === "RevertUnknown")
-                decoded.set(key, revertOf(read[TypeId].errors, error.data));
-            }),
-          )
-        : answered;
+    const node = sink(request);
     const decode = (bytes: Hex.Hex) => decodeOutput(read, bytes, request.to);
-    return stores && keep !== undefined
-      ? keep(`${chainId}:${key}`, !pending.fresh, node, decode, timeOf(timeToLive))
-      : Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)));
+    // a store for a shared memory, unless the program's rule says none (decision 12); `keep`
+    // asks whether the rule can keep an answer (decision 21)
+    return (
+      (chainId !== undefined &&
+        rule.store &&
+        keep?.(`${chainId}:${key}`, !pending.fresh, node, decode, timeToLive)) ||
+      Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)))
+    );
   };
 
   const lookup = (key: string): Effect.Effect<unknown, unknown, Node | Reader> =>
@@ -178,27 +173,18 @@ const make = (configuration: Configuration, fn: Fn.Any, chainId: number | undefi
     // what is on its way counts against the capacity: with none kept, room for it
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
-    timeToLive: (exit, key) => {
-      let seen = exit;
-      if (decoded.has(key)) {
-        seen = Exit.fail(decoded.get(key));
-        decoded.delete(key);
-      }
-      return never || ofNode(exit)
+    timeToLive: (exit, key) =>
+      never || ofNode(exit)
         ? zero
         : // at a block hash, an answer the contract gave holds for good
           Exit.isSuccess(exit) && !blockless && key.startsWith("0x")
           ? Duration.infinity
-          : ruled(timeToLive, seen);
-    },
+          : ruled(
+              timeToLive,
+              typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
+            ),
   });
-  // making a cache is a step that never waits: the fiber has ended when it is returned
-  const exit = Effect.runForkWith(Context.empty())(made).pollUnsafe();
-  if (exit === undefined || exit._tag !== "Success")
-    throw new Error(
-      "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
-    );
-  const memory: Memory = { cache: exit.value, fn, blockless, unasked: undefined };
+  const memory: Memory = { cache: Effect.runSync(made), fn, blockless, unasked: undefined };
   return memory;
 };
 

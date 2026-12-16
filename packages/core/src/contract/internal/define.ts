@@ -3,6 +3,7 @@ import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
 import { Data } from "./bound.ts";
 import { type Definition, type Rules, TypeId } from "./function.ts";
+import { merge } from "../../internal/merge.ts";
 import { selectorOf, signatureOf } from "./signature.ts";
 
 /**
@@ -59,12 +60,16 @@ export const withErrors = <F extends Fn.Any>(
  */
 export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
   const before = fn[TypeId].rules;
+  // a key given as `undefined` is not set: what `fn` said holds (decision 22)
+  const merged: Rules = merge(before, rules);
+  const cache = before.cache === undefined ? rules.cache : merge(before.cache, rules.cache);
   return define(fn.mutability, fn.name, {
     ...fn[TypeId],
     rules: Object.freeze({
-      ...before,
-      ...rules,
-      ...(rules.cache !== undefined && { cache: { ...before.cache, ...rules.cache } }),
+      ...merged,
+      ...(cache !== undefined && { cache }),
+      // the errors of the function the rule is written on (decision 25)
+      errors: fn[TypeId].errors,
     }),
   }) as F;
 };

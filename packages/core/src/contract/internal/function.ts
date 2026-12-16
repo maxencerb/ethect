@@ -37,6 +37,8 @@ export interface Rules {
     readonly capacity?: number | undefined;
     readonly timeToLive?: unknown;
   };
+  /** The errors of the function `cache` was written on: a revert its rule is given is theirs. */
+  readonly errors?: ReadonlyArray<Err.Any>;
 }
 
 /**

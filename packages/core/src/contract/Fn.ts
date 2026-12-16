@@ -216,7 +216,10 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
       inputs: written.inputs,
       outputs: outputsOf(written),
       errors: written.errors ?? [],
-      rules: written.cache === undefined ? undefined : Object.freeze({ cache: written.cache }),
+      rules:
+        written.cache === undefined
+          ? undefined
+          : Object.freeze({ cache: written.cache, errors: written.errors ?? [] }),
     })) as Definer<M>;
 
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */

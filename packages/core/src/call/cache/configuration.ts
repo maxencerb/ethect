@@ -5,7 +5,7 @@
  *
  * ```text
  * registry    where the memories are: one per function and per chain, or per transport
- * off         Call.caching(false): nothing is kept, reads on their way are still shared
+ * off         Call.caching(false): every read past the cache, nothing kept or shared
  * capacity    answers per memory, unless a function says otherwise
  * shared      one memory per chain (the default), or one per transport
  * store       where answers also go, behind the memory
@@ -14,6 +14,7 @@
  */
 import { Context, type Cache, type Duration, type Effect, type Exit, type Result } from "effect";
 import type { Failed } from "../../abi/codec/parameters.ts";
+import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -100,18 +101,18 @@ export interface Memory {
 }
 
 /**
- * What a store does in a lookup: asked before the node unless the read is fresh (`stored`),
- * and what the node answers written to it for the time `timeToLive` gives the decoded answer.
- * Made by `Call.caching` from the program's store, so that a program without one ships none
- * of it.
+ * What a store does in a lookup: nothing, `undefined`, when the rule `timeToLive` can keep no
+ * answer (decision 21); else asked before the node unless the read is fresh (`stored`), and
+ * what the node answers written to it for the time the rule gives the decoded answer. Made by
+ * `Call.caching` from the program's store, so that a program without one ships none of it.
  */
 export type Keep = (
   where: string,
   stored: boolean,
   node: Effect.Effect<Hex.Hex, unknown, Transport.Transport>,
   decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
-  timeToLive: (value: unknown) => Duration.Duration,
-) => Effect.Effect<unknown, unknown, Transport.Transport>;
+  timeToLive: TimeToLive | undefined,
+) => Effect.Effect<unknown, unknown, Transport.Transport> | undefined;
 
 /** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {
@@ -129,7 +130,11 @@ export interface Configuration {
   readonly shared: boolean | undefined;
   /** The store, as the lookup that runs under this configuration uses it. */
   readonly keep: Keep | undefined;
-  readonly functions: ReadonlyMap<object, FunctionCaching<never, never> | false>;
+  /** With the errors of the function each rule was written on (decision 25). */
+  readonly functions: ReadonlyMap<
+    object,
+    (FunctionCaching<never, never> & { readonly errors?: ReadonlyArray<Err.Any> }) | false
+  >;
 }
 
 /** A registry with no memory yet. */
