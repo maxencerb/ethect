@@ -47,7 +47,7 @@ const program = Effect.gen(function* () {
 | [`Call.cacheOf(fn)`](/reference/call/cache/) | function | The memory of a function on the program's chain, as Effect's `Cache`: seed it, drop from it, count it. |
 | [`Call.keyOf(call, options?)`](/reference/call/cache/#keyof) | function | The key of a call in the memory of its function. |
 | [`Call.dehydrate`](/reference/call/dehydrate/) | effect | What every request of the program read and kept by a rule, as plain JSON a browser takes: for what every visitor may see. |
-| [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) | function | Runs an effect, and gives what its reads got with its result: one render's answers. |
+| [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) | function | Runs an effect, and gives with its result what its reads asked for and is still kept: one render's answers. |
 | [`Call.hydrate(dehydrated)`](/reference/call/dehydrate/#hydrate) | function | Takes what a server sent into the program's memories, before the first read. |
 | [`Call.encode(call)`](/reference/call/encode/) | function | The call as a transaction carries it. The only place a call is encoded. |
 | [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call, for a cache of your own. It cannot fail. |
@@ -67,7 +67,7 @@ const program = Effect.gen(function* () {
 | [`Call.Rule`](/reference/call/caching/#types) | type | The program's rule for one function, as `Call.rule` gives it. |
 | [`Call.FunctionCaching<A, E>`](/reference/call/caching/#types) | type | What `Call.rule` takes: `timeToLive`, `capacity`, `shared`, `store`. |
 | [`Call.Store`](/reference/call/caching/#the-store) | type | A store behind the memory: `get` and `set`, each an effect. |
-| [`Call.Dehydrated`](/reference/call/dehydrate/#what-is-sent) | type | What a server sends: by key, the bytes each contract answered and when they end. |
+| [`Call.Dehydrated`](/reference/call/dehydrate/#what-is-sent) | type | What a server sends: by key, each answer encoded back and when it ends. |
 
 ## What a call is
 
