@@ -7,7 +7,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import { settled } from "./batching/outcome.ts";
-import type { Error, Raw, View, ReadOptions } from "./Call.ts";
+import type { Error as ReadError, Raw, View, ReadOptions } from "./Call.ts";
 import { failureOf, requestOf, resultOf } from "./read.ts";
 import { Reader } from "./Reader.ts";
 
@@ -43,9 +43,7 @@ const outcomesOf = Effect.fnUntraced(function* (calls: Reads, options: ReadOptio
   if (answers.length !== encoded.length) {
     // a reader of the program's own (`Call.reader`) broke its word: one answer per request
     return yield* Effect.die(
-      new globalThis.Error(
-        `The reader's callMany was asked ${encoded.length} requests and answered ${answers.length}`,
-      ),
+      new Error(`callMany answered ${answers.length} of ${encoded.length} requests`),
     );
   }
   let answered = 0;
@@ -96,7 +94,7 @@ export const all: {
   ): Effect.Effect<
     { readonly [I in keyof C]: C[I] extends View<infer A, any, any> ? A : Hex.Hex },
     | { readonly [I in keyof C]: C[I] extends View<any, infer E, infer F> ? E | F : never }[number]
-    | Error,
+    | ReadError,
     Transport.Transport | Reader
   >;
   <const C extends Readonly<Record<string, View<any, any, any> | Raw>>>(
@@ -105,7 +103,7 @@ export const all: {
   ): Effect.Effect<
     { readonly [K in keyof C]: C[K] extends View<infer A, any, any> ? A : Hex.Hex },
     | { readonly [K in keyof C]: C[K] extends View<any, infer E, infer F> ? E | F : never }[keyof C]
-    | Error,
+    | ReadError,
     Transport.Transport | Reader
   >;
 } = Effect.fnUntraced(function* (
