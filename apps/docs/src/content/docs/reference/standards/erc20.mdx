@@ -300,8 +300,8 @@ adds to it, in one contract: the standard is a contract as any other.
 import { Effect } from "effect";
 import { Abi, Address, Contract, Erc20, Tx } from "@ethect/core";
 
-// What USDC adds to the standard, and an error it reverts with.
-const Usdc = Contract.extend(
+// A token built on OpenZeppelin 5: what it adds to the standard, and an error it reverts with.
+const Token = Contract.extend(
   Erc20,
   Abi.parse([
     "function nonces(address owner) view returns (uint256)",
@@ -310,14 +310,14 @@ const Usdc = Contract.extend(
   ]),
 );
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const TOKEN = Address.makeUnsafe("0x58D97B57BB95320F9a05dC918Aef65434969c2B2");
 
-// a function USDC adds: a read like any other
-const nonceOf = (owner: Address.Address) => Usdc(USDC).nonces(owner);
+// a function the token adds: a read like any other
+const nonceOf = (owner: Address.Address) => Token(TOKEN).nonces(owner);
 
 // the error is a failure of every function, those of the standard too
 const pay = (to: Address.Address, amount: bigint) =>
-  Usdc(USDC).transfer(to, amount).pipe(
+  Token(TOKEN).transfer(to, amount).pipe(
     Tx.send,
     Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
       Effect.succeed(`Short by ${reason.needed - reason.balance}`),

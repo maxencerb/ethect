@@ -200,15 +200,18 @@ the name the contract gives them.
 An error given to a contract is a failure of every function reached through it, beside the
 errors each function declares itself.
 
-```ts {7,8}
+```ts {7,9-10}
 import { Effect } from "effect";
-import { type Address } from "@ethect/core";
+import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
-// `maxDeposit` declares no error. Through the contract, it fails with the contract's.
-const room = (vault: Address.Address, user: Address.Address) =>
-  Vault(vault).maxDeposit(user).pipe(
-    Effect.catchTag("ERC4626ExceededMaxDeposit", (error) => Effect.succeed(error.max)),
+// `deposit` declares no error. Through the contract, it fails with the contract's.
+const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
+  Vault(vault).deposit(assets, me).pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(`The vault takes ${reason.max} more`),
+    ),
   );
 ```
 
