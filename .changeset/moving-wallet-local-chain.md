@@ -53,4 +53,4 @@ What changes in a program, with no compile error:
 
 New: the field `local` of `Chain.Fields`. No new export.
 
-Size, rolldown, minified, beside the version before: a program that reads grows 22 to 36 bytes, 14 with `Call.direct` (`erc20-read`, 212,607 bytes from 212,574; `get-balance`, 204.8 kB from 204.7). A send without a reader grows 37 to 52 bytes (`send-tx` on `Transport.bare`, 276.7 kB): `Transport.chainId` asks whether its transport is a wallet given for no chain. `abi`, a program that signs and a program without a reader that sends nothing are unchanged.
+Size, rolldown, minified, beside the version before: a program that reads grows 56 to 70 bytes, 14 with `Call.direct` (`erc20-read`, 212,641 bytes from 212,574; `get-balance`, 204.8 kB from 204.7). A program that reads through `Eip1193.layer` grows about 0.3 kB: its reader keeps what it learns of a chain by chain id. A send without a reader grows 37 to 52 bytes (`send-tx` on `Transport.bare`, 276.7 kB): `Transport.chainId` asks whether its transport is a wallet given for no chain. `abi`, a program that signs and a program without a reader that sends nothing are unchanged.
