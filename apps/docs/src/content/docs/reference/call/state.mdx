@@ -132,8 +132,10 @@ const snapshot = (user: Address.Address) =>
   number of its own.
 - **Whether a chain is ArbOS is asked once per node**, with an `eth_getCode` that leaves
   beside the first group, not before it. On ArbOS, that first group is asked a second time.
-  Through a wallet given for no chain it is asked at each group that needs it: its user can
-  move the wallet from an ArbOS chain to another.
+- **Through a wallet given for no chain**, which its user can move from an ArbOS chain to
+  another, a group that needs the answer asks `eth_chainId` first. The reader of
+  [`Eip1193.layer`](/reference/eip1193/#layer) keeps the answer by chain id, so each chain is
+  asked once. Another reader, as `Call.batching`'s, asks at each such group.
 - **Only an answer of the node counts.** While the node does not say whether there is code
   where ArbSys is, the read fails with why, and the node is asked again the next time: a
   number that could be the one of another chain is not given.
@@ -182,7 +184,9 @@ Everywhere else it is read inside the call:
   the balance that was set: a group that reads `Call.balance` of the zero address beside
   `Call.baseFee` gets that balance.
 - **Whether a node can be asked this way is asked once**, with one small `eth_call`, before
-  the first group that reads the base fee.
+  the first group that reads the base fee. Through a wallet given for no chain, as for
+  [ArbOS](#blocknumber): `eth_chainId` first, then once per chain with `Eip1193.layer`, at each
+  such group with another reader.
 
 ## gasLimit
 
@@ -318,7 +322,9 @@ Where the base fee is the node's:
   </Phase>
 </Requests>
 
-What a group has to know of its node is asked once, and kept with the transport:
+What a group has to know of its node is asked once, and kept with the transport. Through a
+wallet given for no chain, kept by the chain id it answers with `Eip1193.layer`, and for one
+group with another reader:
 
 <Requests>
   <Phase when="is the chain ArbOS? Asked beside the first group that reads a block number or a hash">

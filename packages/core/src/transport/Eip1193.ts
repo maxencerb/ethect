@@ -6,7 +6,8 @@
  * are the events it emits.
  */
 import { Effect, Layer, Queue, Schema, Stream } from "effect";
-import { reader as batched } from "../call/batching/reader.ts";
+import { byChain } from "../call/batching/byChain.ts";
+import { make as batching } from "../call/batching/reader.ts";
 import { complete } from "../call/complete.ts";
 import { Reader } from "../call/Reader.ts";
 import * as Address from "../primitives/Address.ts";
@@ -86,8 +87,11 @@ export const disconnect = (provider: Provider): Stream.Stream<RpcError.RpcError,
  */
 export const bare: (provider: Provider) => Layer.Layer<Transport | Subscriptions> = transport;
 
-/** How calls are read: asked of the reader, which merges them into multicalls by default. */
-const reads = Layer.succeed(Reader)(complete(batched));
+/**
+ * How calls are read: asked of the reader, which merges them into multicalls by default. What
+ * it learns of a chain, whether it is ArbOS and how its base fee is read, is kept by chain id.
+ */
+const reads = Layer.succeed(Reader)(complete(batching({}, byChain)));
 
 /**
  * The wallet, as `Eip1193.bare` gives it, and the reader that batches: a call run as an
@@ -97,8 +101,10 @@ const reads = Layer.succeed(Reader)(complete(batched));
  *
  * Its user can move the wallet to another chain, and not every wallet says so: given for no
  * chain, `Transport.chainId` asks it each time, it keeps no answer by a read rule, and a read
- * rule only shares a read on its way. An answer at a block hash is kept. To keep answers, give
- * it its chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`.
+ * rule only shares a read on its way. An answer at a block hash is kept. A group of reads that
+ * holds `Call.blockNumber`, `Call.blockHash` or `Call.baseFee` asks `eth_chainId` first, and
+ * what the reader learnt of that chain is used. To keep answers, give it its chain:
+ * `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`.
  */
 export const layer = (provider: Provider): Layer.Layer<Transport | Subscriptions | Reader> =>
   Layer.merge(transport(provider), reads);
