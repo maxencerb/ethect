@@ -120,13 +120,8 @@ export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
     errors: (mine ? said.errors : rules.errors) ?? [],
     capacity: said?.capacity ?? defined?.capacity ?? configuration.capacity ?? 1000,
     shared: said?.shared ?? configuration.shared ?? true,
-    // a memory that stands alone, as `Fn.firstOf`'s, whatever the program says: its key is its
-    // first function's, and its answer can be another's. It is never sent either, where the
-    // program's `store: false` is about the store alone
+    // a memory that stands alone, as `Fn.firstOf`'s, is in no store whatever the program says
     store: said?.store !== false && rules.store !== false,
-    alone: rules.store === false,
-    // how the function keeps its answers: `Fn.optional` keeps no `None` by a duration
-    kept: rules.kept,
   };
 };
 
@@ -149,17 +144,22 @@ const decodedWith = (
 const make = (
   configuration: Configuration,
   fn: Fn.Any,
+  rule: ReturnType<typeof ruleOf>,
   chainId: number | undefined,
   wallet: boolean,
 ): Memory => {
-  const rule = ruleOf(configuration, fn);
+  // a memory that stands alone, as `Fn.firstOf`'s: its key is its first function's, and its
+  // answer can be another's. It is never sent either, where the program's `store: false` is
+  // about the store alone. `kept`: how the function keeps its answers, as `Fn.optional` keeps
+  // no `None` by a duration
+  const { store, kept } = fn[TypeId].rules;
   // a wallet given for no chain keeps nothing by a rule: its next answer can be of another
   // chain, at the same key
   const said = wallet ? undefined : rule.timeToLive;
   const blockless = isForever(said);
-  const timeToLive = rule.kept?.(said) ?? said;
+  const timeToLive = kept?.(said) ?? said;
   // at a block hash, an answer the contract gave holds for good, as the function keeps it
-  const atHash = rule.kept?.("Infinity") ?? "Infinity";
+  const atHash = kept?.("Infinity") ?? "Infinity";
   const never = rule.capacity <= 0;
 
   const serve = (
@@ -222,7 +222,7 @@ const make = (
       "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
     );
   }
-  const sent = rule.alone ? undefined : chainId;
+  const sent = store === false ? undefined : chainId;
   const memory: Memory = { cache: exit.value, fn, blockless, chainId: sent, unasked: undefined };
   // what `Call.dehydrate` walks and `Call.hydrate` looks in: a memory that is sent, where
   // there is a `WeakRef`. At each power of two, the refs whose memory is gone leave
@@ -264,9 +264,10 @@ export const memoryOf = (
   if (memory === undefined) {
     const chain = chainOf(transport);
     // a local chain, as anvil, names every node started under its id: the transport's own
-    const chainId = ruleOf(configuration, fn).shared && !chain?.local ? chain?.id : undefined;
+    const rule = ruleOf(configuration, fn);
+    const chainId = rule.shared && !chain?.local ? chain?.id : undefined;
     const onChain = chainId === undefined ? undefined : within(byChain, chainId);
-    memory = onChain?.get(rules) ?? make(configuration, fn, chainId, moving(transport));
+    memory = onChain?.get(rules) ?? make(configuration, fn, rule, chainId, moving(transport));
     onChain?.set(rules, memory);
     mine.set(rules, memory);
   }
