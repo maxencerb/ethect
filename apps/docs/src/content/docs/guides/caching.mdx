@@ -69,7 +69,8 @@ await show(); // the balance and the price
   `balanceOf` has no rule.
 - **Nothing to set up.** The memory belongs to the process: one per function and per chain, for
   every transport of that chain, on any reader. Any later read of `decimals` at that token gets
-  what the first run kept.
+  what the first run kept. On a local chain, as `anvil`, each transport keeps its own: see
+  [On a local chain](/guides/cache-rules/#on-a-local-chain).
 - **Each run sends one request.** `runtime.context()` builds the transport before the first run,
   and the transport asks the node its chain then, once, with `eth_chainId`.
 - **The last stage of the scene is `quote`**, in [Read fresh](#read-fresh): the price asked again
@@ -79,7 +80,7 @@ await show(); // the balance and the price
 
 | A function | Kept |
 | --- | --- |
-| `decimals`, `symbol` and `name` of `Erc20`, `asset` of `Erc4626` | for good: asked once per token and chain |
+| `decimals`, `symbol` and `name` of `Erc20`, `asset` of `Erc4626` | for good: asked once per token and chain, or per transport on a local chain |
 | every other function of a standard: `balanceOf`, `allowance`, `totalSupply` | nothing: asked at each read |
 | a function you define without `cache` | nothing: asked at each read |
 
@@ -182,8 +183,10 @@ export const approve = (token: Address.Address, me: Address.Address, spender: Ad
 
 Each covers its own reads: every read of the program, every read of that function, or the reads
 it is piped on. Those go to the node as if there were no cache, and nothing is kept for them.
-Under `Call.caching(false)`, `decimals` is asked at each read. A test that deploys again at one
-address needs a memory of its own: see [Testing](/guides/testing/#what-a-test-keeps).
+Under `Call.caching(false)`, `decimals` is asked at each read. A test that starts its own anvil
+needs none of these: each anvil keeps its own answers. A test over a fork keeps the id of the
+chain it forks, and needs `Call.caching({ shared: false })`: see
+[What a test keeps](/guides/testing/#what-a-test-keeps).
 
 ## Send the cache to the browser
 
@@ -209,6 +212,8 @@ over. See [Send the cache to the browser](/guides/hydrate/).
 - [answers seeded and dropped](/guides/cache-rules/#seed-and-drop) with `Call.cacheOf`;
 - [who decides](/guides/cache-rules/#who-decides) between a read, the program and a definition;
 - [a store](/guides/cache-rules/#a-store) behind the memory, to keep answers across restarts;
+- [a local chain](/guides/cache-rules/#on-a-local-chain), as `anvil`, whose answers stay with
+  each transport;
 - [reads through a wallet](/guides/cache-rules/#through-a-wallet);
 - [what changes for a program written
   before](/guides/cache-rules/#what-changes-for-a-program-written-before);
