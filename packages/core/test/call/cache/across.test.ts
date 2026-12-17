@@ -10,11 +10,15 @@ describe("the card of the page, counted on the browser's node", () => {
   it.effect("nothing sent: 4 calls in 1 request, then at the next block 1 call in 1 request", () =>
     Effect.gen(function* () {
       const browser = machine({ contract: token });
-      yield* browser.run(card(USDC, MORPHO));
+      // 1.5 held and 2.5 approved, at 6 decimals
+      assert.strictEqual(
+        yield* browser.run(card(USDC, MORPHO, me)),
+        "<p>1.5 USDC, 2.5 approved</p>",
+      );
       assert.deepStrictEqual(browser.since(), { calls: 4, requests: 1 });
       browser.node.chain.mine();
       yield* TestClock.adjust("12 seconds");
-      yield* browser.run(card(USDC, MORPHO));
+      yield* browser.run(card(USDC, MORPHO, me));
       assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
     }),
   );
@@ -26,7 +30,7 @@ describe("the card of the page, counted on the browser's node", () => {
         const server = machine({ contract: token });
         const sent = yield* server.run(
           Effect.gen(function* () {
-            const html = yield* card(USDC, MORPHO);
+            const html = yield* card(USDC, MORPHO, me);
             return { html, cache: yield* Call.dehydrate };
           }),
         );
@@ -34,13 +38,13 @@ describe("the card of the page, counted on the browser's node", () => {
 
         const browser = machine({ contract: token });
         const shown = yield* browser.run(
-          Effect.andThen(Call.hydrate(wire(sent.cache)), card(USDC, MORPHO)),
+          Effect.andThen(Call.hydrate(wire(sent.cache)), card(USDC, MORPHO, me)),
         );
         assert.strictEqual(shown, sent.html);
         assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
         browser.node.chain.mine();
         yield* TestClock.adjust("12 seconds");
-        yield* browser.run(card(USDC, MORPHO));
+        yield* browser.run(card(USDC, MORPHO, me));
         assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
       }),
   );
@@ -50,7 +54,7 @@ describe("the card of the page, counted on the browser's node", () => {
     () =>
       Effect.gen(function* () {
         const server = machine({ contract: token });
-        const [cache, html] = yield* server.run(card(USDC, MORPHO).pipe(Call.recorded));
+        const [cache, html] = yield* server.run(card(USDC, MORPHO, me).pipe(Call.recorded));
         const keys = yield* Effect.all([
           Call.keyOf(Token(USDC).symbol()),
           Call.keyOf(Token(USDC).decimals()),
@@ -63,13 +67,13 @@ describe("the card of the page, counted on the browser's node", () => {
 
         const browser = machine({ contract: token });
         const shown = yield* browser.run(
-          Effect.andThen(Call.hydrate(wire(cache)), card(USDC, MORPHO)),
+          Effect.andThen(Call.hydrate(wire(cache)), card(USDC, MORPHO, me)),
         );
         assert.strictEqual(shown, html);
         assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
         browser.node.chain.mine();
         yield* TestClock.adjust("12 seconds");
-        yield* browser.run(card(USDC, MORPHO));
+        yield* browser.run(card(USDC, MORPHO, me));
         assert.deepStrictEqual(browser.since(), { calls: 1, requests: 1 });
       }),
   );
@@ -81,7 +85,7 @@ describe("the card of the page, counted on the browser's node", () => {
         const server = machine({ contract: token });
         const blockHash = server.node.chain.at(9).hash;
         const [cache, html] = yield* server.run(
-          card(USDC, MORPHO).pipe(Call.block({ blockHash }), Call.recorded),
+          card(USDC, MORPHO, me).pipe(Call.block({ blockHash }), Call.recorded),
         );
         // the four answers, the balance too: an answer at a block hash never changes
         assert.strictEqual(Object.keys(cache).length, 4);
@@ -90,12 +94,12 @@ describe("the card of the page, counted on the browser's node", () => {
         const resumed = yield* browser.run(
           Effect.andThen(
             Call.hydrate(wire(cache)),
-            card(USDC, MORPHO).pipe(Call.block({ blockHash })),
+            card(USDC, MORPHO, me).pipe(Call.block({ blockHash })),
           ),
         );
         assert.strictEqual(resumed, html);
         assert.strictEqual(browser.node.requests.length, 0);
-        yield* browser.run(card(USDC, MORPHO));
+        yield* browser.run(card(USDC, MORPHO, me));
         assert.deepStrictEqual(browser.since(), { calls: 2, requests: 1 });
       }),
   );

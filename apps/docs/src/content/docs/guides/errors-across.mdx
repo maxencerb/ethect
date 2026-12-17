@@ -28,7 +28,7 @@ export const Vault = Contract.extend(Erc4626, Contract.make({ ExceededMaxDeposit
 export const VaultErrors = [ExceededMaxDeposit, EnforcedPause].map(Err.schema);
 
 // What a read of the vault fails with: one of its errors, a plain revert, an `AbiError`, or a
-// failure of the node.
+// failure of the node. `previewDeposit` reverts where a deposit would.
 export const ReadFailure = Schema.Union([...VaultErrors, Call.Error]);
 
 // What a deposit fails with, `Tx.Failure`. The reason of a revert is read with the errors listed.
@@ -51,10 +51,10 @@ import { ReadFailure, Vault } from "./vault";
 // The JSON form: each `bigint` is a decimal string, each address is in EIP-55.
 const Failure = Schema.toCodecJson(ReadFailure);
 
-// The body of a response: the amount, or the failure as JSON data.
-export const maxDeposit = (vault: Address.Address, receiver: Address.Address) =>
-  Vault(vault).maxDeposit(receiver).pipe(
-    Effect.map((max) => ({ ok: true as const, max: max.toString() })),
+// The body of a response: the shares a deposit gives, or the failure as JSON data.
+export const previewDeposit = (vault: Address.Address, assets: bigint) =>
+  Vault(vault).previewDeposit(assets).pipe(
+    Effect.map((shares) => ({ ok: true as const, shares: shares.toString() })),
     Effect.catch((failure) =>
       Effect.map(Schema.encodeEffect(Failure)(failure), (error) => ({ ok: false as const, error })),
     ),
@@ -105,14 +105,14 @@ import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { Receipt } from "@ethect/core/rpc";
 import { DepositFailure, ReadFailure, Vault } from "./vault";
 
-class MaxDeposit extends Query.Service<MaxDeposit>()("vault/MaxDeposit", {
-  args: { vault: Address.schema, receiver: Address.schema },
+class PreviewDeposit extends Query.Service<PreviewDeposit>()("vault/PreviewDeposit", {
+  args: { vault: Address.schema, assets: Schema.BigInt },
   success: Schema.BigInt,
   error: ReadFailure, // rendered on the server, read in the browser
   staleTime: "12 seconds",
 }) {
-  static readonly layer = this.toLayer(({ vault, receiver }) =>
-    Vault(vault).maxDeposit(receiver),
+  static readonly layer = this.toLayer(({ vault, assets }) =>
+    Vault(vault).previewDeposit(assets),
   );
 }
 
@@ -280,7 +280,7 @@ The Schema writes the tag and the fields. The other side reads the tag first: it
 class reads the rest.
 
 <Requests>
-  <Phase when="on the server: `Vault(vault).maxDeposit(receiver)`">
+  <Phase when="on the server: `Vault(vault).previewDeposit(assets)`">
     <Request to="node" method="eth_call">the call reverts with the data of `EnforcedPause()`</Request>
     <Request to="program" label="server">the read fails with an `EnforcedPause`, the class of `vault.ts`</Request>
     <Request to="program" label="server">`Schema.toCodecJson(ReadFailure)` writes it: `{ "_tag": "EnforcedPause" }`</Request>

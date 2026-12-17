@@ -33,7 +33,7 @@ const payment = (USDC: Address.Address, TO: Address.Address) => {
 /** "A program is a description". */
 const richer = (token: Address.Address, a: Address.Address, b: Address.Address) =>
   Effect.gen(function* () {
-    // Each is a bigint, not an Effect. The two reads run in order.
+    // Each is a bigint: `yield*` ran the read. The two reads run in order.
     const balanceA = yield* Erc20(token).balanceOf(a);
     const balanceB = yield* Erc20(token).balanceOf(b);
     return balanceA > balanceB ? a : b;

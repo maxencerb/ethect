@@ -3,7 +3,7 @@
  * chain and a `Call.caching` of its own, as two processes have two registries. One `TestClock`
  * for both: the test moves it.
  */
-import { Effect, Layer } from "effect";
+import { BigDecimal, Effect, Layer } from "effect";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import {
   type Address,
@@ -89,14 +89,14 @@ export const token = ({ data }: FakeNode.Asked): FakeNode.Answer =>
   tokenAnswers[data.slice(0, 10)] ?? { revert: "0x" };
 
 /** The page's card: one program for the page, which the server runs and the browser after it. */
-export const card = (address: Address.Address, spender: Address.Address) =>
+export const card = (token: Address.Address, spender: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
-    const erc20 = Token(address);
-    const [ticker, units, spendable, balance] = yield* Call.all([
-      erc20.symbol(),
-      erc20.decimals(),
-      erc20.allowance(me, spender),
-      erc20.balanceOf(me),
+    const [symbol, decimals, allowance, balance] = yield* Call.all([
+      Token(token).symbol(), // kept for good
+      Token(token).decimals(), // kept for good
+      Token(token).allowance(me, spender), // kept a minute
+      Token(token).balanceOf(me), // not kept
     ]);
-    return `${balance} ${ticker} at ${units}, ${spendable} to spend`;
+    const show = (units: bigint) => BigDecimal.format(BigDecimal.make(units, decimals));
+    return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
   });
