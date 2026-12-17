@@ -22,6 +22,7 @@ import { Transport, type Error } from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
+import type { Keyed } from "./byChain.ts";
 import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
@@ -107,11 +108,16 @@ interface Node {
 const nodeOf = (
   { window, multicall, ...limits }: ReturnType<typeof settingsOf>,
   transport: Transport["Service"],
+  keyed: Keyed | undefined,
 ): Node => {
   const { address, since } = placeOf(multicall, chainOf(transport));
-  const memory = Memory.make(since);
-  const known = knownOf(address, memory, moving(transport));
-  const group = groupOf(address, limits, pieceOf(address, memory), known);
+  const groupFor = (memory: Memory.Memory) =>
+    groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory));
+  // a wallet given for no chain: what is learnt is kept by chain id where the reader says so,
+  // else for no longer than a group
+  const group = !moving(transport)
+    ? groupFor(Memory.make(since))
+    : (keyed ?? ((fresh) => (requests) => fresh(Memory.make(undefined))(requests)))(groupFor);
   // Without a window, a read waits for those issued with it, till the code that issued them
   // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock too.
   return {
@@ -166,8 +172,12 @@ const answered = (group: Group, reads: ReadonlyArray<Read>) => {
   );
 };
 
-/** A reader that batches as `options` say. Each has its own memory of the nodes it asked. */
-export const make = (options: Batching = {}): Omit<Reader, "read"> => {
+/**
+ * A reader that batches as `options` say. Each has its own memory of the nodes it asked.
+ * `keyed`: how it keeps what it learns through a wallet given for no chain, by chain id for the
+ * reader of `Eip1193.layer`. Without it, for no longer than a group.
+ */
+export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"> => {
   const settings = settingsOf(options);
   const nodes = new WeakMap<Transport["Service"], Node>();
 
@@ -175,7 +185,7 @@ export const make = (options: Batching = {}): Omit<Reader, "read"> => {
   const nodeFor = (transport: Transport["Service"]) => {
     const known = nodes.get(transport);
     if (known !== undefined) return known;
-    const made = nodeOf(settings, transport);
+    const made = nodeOf(settings, transport, keyed);
     nodes.set(transport, made);
     return made;
   };

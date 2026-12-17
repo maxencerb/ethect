@@ -26,15 +26,20 @@ const HASH = `0x${"7e".repeat(32)}` as Hex.Hex;
  */
 const walletOver = (current: { node: Node }): MockProvider.MockProvider =>
   MockProvider.make([
-    ...["eth_chainId", "eth_call", "eth_getCode", "eth_blockNumber"].map(
-      (method): MockProvider.Handler => ({
-        method,
-        respond: (params) =>
-          Effect.suspend(() =>
-            current.node.transport.request(method, params as ReadonlyArray<unknown>),
-          ),
-      }),
-    ),
+    ...[
+      "eth_chainId",
+      "eth_call",
+      "eth_getCode",
+      "eth_blockNumber",
+      "eth_getBlockByNumber",
+      "eth_getBlockByHash",
+    ].map((method): MockProvider.Handler => ({
+      method,
+      respond: (params) =>
+        Effect.suspend(() =>
+          current.node.transport.request(method, params as ReadonlyArray<unknown>),
+        ),
+    })),
     { method: "eth_accounts", respond: () => Effect.succeed([account]) },
     { method: "eth_sendTransaction", respond: () => Effect.succeed(HASH) },
   ]);
@@ -80,9 +85,8 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
       }).pipe(Effect.scoped),
   );
 
-  it.effect("the batching reader asks again whether the chain is ArbOS", () =>
+  it.effect("another reader over the wallet keeps what it learns for one group", () =>
     Effect.gen(function* () {
-      // ArbOS, where Multicall3 says the number of an L1 block, then a chain that is not
       const arbitrum = FakeNode.make({ chainId: 42161, arbos: true, length: 10 });
       const ten = FakeNode.make({ chainId: 10, length: 20 });
       const current = { node: arbitrum };
@@ -90,15 +94,12 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
       const read = Call.all([Call.blockNumber, Erc20(TOKEN).balanceOf(account)]);
 
       yield* Effect.gen(function* () {
-        const [onArbitrum] = yield* read;
-        assert.strictEqual(onArbitrum, 9n);
+        assert.strictEqual((yield* read)[0], 9n);
         current.node = ten;
-        const [onTen] = yield* read;
-        assert.strictEqual(onTen, 19n);
-      }).pipe(Effect.provide(Eip1193.layer(provider)));
+        assert.strictEqual((yield* read)[0], 19n);
+      }).pipe(Effect.provide(Layer.merge(Eip1193.bare(provider), Call.batching())));
     }).pipe(Effect.scoped),
   );
-
   it.effect("two who ask its chain at once share one eth_chainId, and the next asks again", () =>
     Effect.gen(function* () {
       const current = { node: FakeNode.make({ chainId: 1 }) };
@@ -124,6 +125,89 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
       );
       assert.deepStrictEqual(ids, [10, 10, 10]);
       assert.deepStrictEqual(methodsOf(provider), ["eth_chainId"]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("what the reader of Eip1193.layer learns of a chain, through a wallet given for no chain", () => {
+  /** The methods since the `from`th request. */
+  const since = (provider: MockProvider.MockProvider, from: number) =>
+    methodsOf(provider).slice(from);
+
+  it.effect("whether it is ArbOS: asked once for a chain, then one eth_chainId a group", () =>
+    Effect.gen(function* () {
+      const arbitrum = FakeNode.make({ chainId: 42161, arbos: true, length: 10 });
+      const ten = FakeNode.make({ chainId: 10, length: 20 });
+      const current = { node: arbitrum };
+      const provider = walletOver(current);
+      const read = Call.all([Call.blockNumber, Erc20(TOKEN).balanceOf(account)]);
+
+      yield* Effect.gen(function* () {
+        assert.strictEqual((yield* read)[0], 9n);
+        // known: read as ArbOS at once
+        const before = provider.requests.length;
+        assert.strictEqual((yield* read)[0], 9n);
+        assert.deepStrictEqual(since(provider, before), ["eth_chainId", "eth_call"]);
+
+        current.node = ten;
+        assert.strictEqual((yield* read)[0], 19n);
+        // back on Arbitrum: what was learnt of it is used again
+        current.node = arbitrum;
+        const back = provider.requests.length;
+        assert.strictEqual((yield* read)[0], 9n);
+        assert.deepStrictEqual(since(provider, back), ["eth_chainId", "eth_call"]);
+
+        // a read of the block number alone is the plain method: nothing more
+        const alone = provider.requests.length;
+        assert.strictEqual(yield* Call.blockNumber, 9n);
+        assert.deepStrictEqual(since(provider, alone), ["eth_blockNumber"]);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("how the base fee is read: asked once for a chain, and never given to another", () =>
+    Effect.gen(function* () {
+      // a node that pays the fee a call offers, then one that answers the fee it was offered
+      const paying = FakeNode.make({ chainId: 1, baseFee: 7n });
+      const echoing = FakeNode.make({ chainId: 324, baseFee: 9n, fee: "echoed" });
+      const current = { node: paying };
+      const provider = walletOver(current);
+      const read = Call.all([Call.baseFee, Erc20(TOKEN).balanceOf(account)]);
+
+      yield* Effect.gen(function* () {
+        assert.strictEqual((yield* read)[0], 7n);
+        const before = provider.requests.length;
+        assert.strictEqual((yield* read)[0], 7n);
+        assert.deepStrictEqual(since(provider, before), ["eth_chainId", "eth_call"]);
+
+        current.node = echoing;
+        // the true base fee: the header of the block, then the group at its hash
+        assert.strictEqual((yield* read)[0], 9n);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a chain without Multicall3 leaves nothing to the next one", () =>
+    Effect.gen(function* () {
+      const bare = FakeNode.make({ chainId: 1, deployed: false });
+      const ten = FakeNode.make({ chainId: 10 });
+      const current = { node: bare };
+      const provider = walletOver(current);
+      const read = Call.all([Erc20(TOKEN).balanceOf(account), Erc20(TOKEN).balanceOf(TOKEN)]);
+
+      yield* Effect.gen(function* () {
+        yield* read;
+        current.node = ten;
+        const before = provider.requests.length;
+        yield* read;
+        // asked where Multicall3 is, with no code placed by an override
+        const asked = provider.requests.slice(before);
+        assert.deepStrictEqual(
+          asked.map(({ method }) => method),
+          ["eth_call"],
+        );
+        assert.lengthOf(asked[0]!.params as ReadonlyArray<unknown>, 2);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
     }).pipe(Effect.scoped),
   );
 });
