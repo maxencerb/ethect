@@ -4,7 +4,10 @@ import { inline } from '../docs/inline';
 import { timestamp } from './playback';
 
 interface Props {
+  /** Plays once in view, and its captions speak only after the reader uses the player. */
   autoplay?: boolean;
+  /** The label of the text version below the player. */
+  transcriptLabel?: string;
   host: 'ethect-cache' | 'ethect-portfolio' | 'execution-trace';
   scene: string;
   label: string;
@@ -19,11 +22,20 @@ interface Props {
   }[];
 }
 
-const { host: Host, scene, label, choiceLabel, cases, initial = 0 } = Astro.props;
+const {
+  host: Host,
+  scene,
+  label,
+  choiceLabel,
+  cases,
+  initial = 0,
+  autoplay = false,
+  transcriptLabel = 'Read the full trace',
+} = Astro.props;
 const { duration } = cases[initial];
 ---
 
-<Host class="playback" data-autoplay={Astro.props.autoplay} data-hood-scene={scene}>
+<Host class="playback" data-autoplay={autoplay || undefined} data-hood-scene={scene}>
   <slot name="intro" />
   <div class="not-content" data-pagefind-ignore>
     <div class="inline-player">
@@ -99,7 +111,7 @@ const { duration } = cases[initial];
             </div>
           ))}
         </div>
-        <div class="caption" aria-live="polite" aria-atomic="true">
+        <div class="caption" aria-live={autoplay ? 'off' : 'polite'} aria-atomic="true">
           {cases.map(({ stages }, path) => stages.map((stage, index) => (
             <div data-path={path} aria-hidden={path !== initial || index !== 0}>
               <strong>{stage.title}</strong>
@@ -114,7 +126,7 @@ const { duration } = cases[initial];
   </div>
 
   <details>
-    <summary>Read the full trace</summary>
+    <summary>{transcriptLabel}</summary>
     <slot name="transcript" />
   </details>
 </Host>

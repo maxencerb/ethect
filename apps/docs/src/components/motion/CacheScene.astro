@@ -8,7 +8,8 @@ const label = 'Four reads with the batching reader at latest';
 const duration = stages.length * seconds;
 ---
 
-<Playback host="ethect-cache" scene="cache" autoplay {label} choiceLabel="Run" cases={[{ label, duration, stages }]}>
+<Playback host="ethect-cache" scene="cache" autoplay {label} choiceLabel="Run"
+  transcriptLabel="Read the stages as text" cases={[{ label, duration, stages }]}>
   <div class="cache" aria-hidden="true">
     <div class="program">
       <div class="batch">Call.all([</div>

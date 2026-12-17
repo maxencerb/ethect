@@ -21,7 +21,7 @@ export const runs = [
     name: "A minute later",
     sent: [0, 3],
     caption:
-      "The price expires. Multicall3 asks for the balance and the price together. Decimals and symbol still come from memory.",
+      "The price expires. The batching reader sends the balance and the price to Multicall3 in one `aggregate3` call. Decimals and symbol still come from memory.",
   },
   {
     name: "Read fresh",

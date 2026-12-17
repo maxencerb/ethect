@@ -33,7 +33,8 @@ export function cacheScene(host: HTMLElement) {
       ["42191050n", "39191050n", "40000000n", ""][index],
       "6",
       '"USDC"',
-      ["100n", "100n", "102n", "103n"][index],
+      // USDC/USD has 8 decimals: one dollar is 100000000n.
+      ["99985000n", "99985000n", "100002000n", "99998000n"][index],
     ];
     scene.toggleAttribute("data-fresh", fresh);
 
@@ -77,7 +78,7 @@ export function cacheScene(host: HTMLElement) {
     slots.forEach(({ slot, value }, i) => {
       const price = i === 2;
       const kept = (index > 0 || back) && (!price || remaining > 0);
-      const previous = fresh ? "102n" : "100n";
+      const previous = fresh ? "100002000n" : "99985000n";
       slot.toggleAttribute("data-kept", kept);
       const landing = back && sent.includes(i + 1) ? Math.min(1, (elapsed - arrive) / 0.4) : 1;
       slot.style.transform =

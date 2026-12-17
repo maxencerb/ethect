@@ -93,7 +93,27 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
   }
 
   let clock = createTimeline(player, track.duration, render);
-  if (host.hasAttribute("data-autoplay")) clock.play();
+  if (host.hasAttribute("data-autoplay")) {
+    // It starts once it reaches the top half of the screen. Its captions stay silent until the
+    // reader uses the player: a screen reader still reading the text above hears nothing.
+    const caption = player.querySelector<HTMLElement>(":scope > .caption")!;
+    const start = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        start.disconnect();
+        clock.play();
+      },
+      { rootMargin: "0px 0px -50% 0px" },
+    );
+    start.observe(player);
+    const engage = () => {
+      start.disconnect();
+      caption.setAttribute("aria-live", "polite");
+    };
+    player.addEventListener("pointerdown", engage, { ...options, once: true });
+    player.addEventListener("keydown", engage, { ...options, once: true });
+    life.signal.addEventListener("abort", () => start.disconnect());
+  }
   function jump(time: number) {
     replayEnd = undefined;
     clock.seek(time);
