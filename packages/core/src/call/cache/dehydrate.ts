@@ -94,18 +94,18 @@ const put = (
  * definitions. Each entry holds when the answer ends, in the clock's milliseconds, absent for
  * never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
  *
- * Left out: an answer at a block hash, as a store leaves it (`Call.recorded` gives those), a
- * kept revert, a read on its way, an answer under `Call.caching({ shared: false })` or of a
- * transport given for no chain, the answers of `Fn.firstOf`, an entry hydrated that no read took
- * yet, and a value that does not come back the same: one whose encoding throws, as a one-way
- * `Abi.map`'s, or one an `Abi.oneOf` holds that its first type does not encode, as a number in
- * `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a
- * function made at each decode, or compared by reference (`Equal.byReference`), is never sent.
- * A function the program keeps out of the store, `Call.rule(fn, { store: false })`, is in it.
- * What is sent is what the memories hold, and a memory holds 1,000 answers of its function by
- * default: a build reading the symbols of 2,000 tokens sends 1,000 of them, unless `capacity`
- * is raised, by `Call.caching`, `Call.rule` or the definition's `cache`. Where there is no
- * `WeakRef`, no memory is walked: it gives nothing. It never fails, and never dies for a value.
+ * Left out: an answer at a block hash, as a store leaves it (`Call.recorded` gives those), a kept
+ * revert, a read on its way, an answer under `Call.caching({ shared: false })` or of a transport
+ * given for no chain or for a `local` chain as anvil, the answers of `Fn.firstOf`, an entry
+ * hydrated that no read took yet, and a value that does not come back the same: one whose encoding
+ * throws, as a one-way `Abi.map`'s, or one an `Abi.oneOf` holds that its first type does not
+ * encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a
+ * value holding a function made at each decode, or compared by reference (`Equal.byReference`), is
+ * never sent. A function the program keeps out of the store, `Call.rule(fn, { store: false })`, is
+ * in it. What is sent is what the memories hold, and a memory holds 1,000 answers of its function
+ * by default: a build reading the symbols of 2,000 tokens sends 1,000 of them, unless `capacity` is
+ * raised, by `Call.caching`, `Call.rule` or the definition's `cache`. Where there is no `WeakRef`,
+ * no memory is walked: it gives nothing. It never fails, and never dies for a value.
  *
  * ```ts
  * const metadata = yield* Effect.forEach(tokens, (token) => Erc20(token).symbol())

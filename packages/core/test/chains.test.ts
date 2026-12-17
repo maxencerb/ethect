@@ -48,10 +48,15 @@ const ported = (chain: viem.Chain) => {
   };
 };
 
-/** Where this package says what viem does not: each is measured by `vp run verify:chains`. */
+/**
+ * Where this package says what viem does not: each is measured by `vp run verify:chains`, but
+ * `local`, which says what the library does with the answers read on the chain.
+ */
 const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
   // viem gives Sepolia no block time. Its slots are those of Ethereum.
   sepolia: { blockTime: Duration.seconds(12) },
+  // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
+  anvil: { local: true },
 };
 
 describe("the chains of @ethect/core/chains", () => {

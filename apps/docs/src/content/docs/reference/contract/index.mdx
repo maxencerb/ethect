@@ -386,8 +386,8 @@ const assets = onlyOn(1).pipe(
 ```
 
 Reading [`Call.chainId`](/reference/call/state/) asks nothing of a transport given for a
-chain. Any other, as the one of a wallet, is asked once, `eth_chainId`, and the answer is
-kept. [Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
+chain. Any other is asked once, `eth_chainId`, and the answer is kept. A wallet given for no
+chain is asked each time: its user can move it. [Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
 chains.
 
 ## Behavior

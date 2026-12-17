@@ -111,7 +111,9 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
   [`Transport.chains`](/reference/transport/chains/) and `Transport.on(chain)`. The answers of
   `decimals` read on mainnet are not those of Base.
 - **`shared: false` gives each transport its own.** A fork that says it is chain 1 then keeps its
-  answers apart from those of the real chain. A transport given for no chain always has its own.
+  answers apart from those of the real chain. A transport given for no chain always has its own,
+  and so does one given for a [local chain](/reference/chain/#a-local-chain), as `anvil`: every
+  anvil is chain 31337, and starts again from nothing.
 - **A wallet given for no chain keeps no answer by a rule.** Through `Eip1193.layer(provider)`
   or `Eip1193.bare(provider)`, a read on its way is still shared, and an answer at a block hash
   still kept: its user can move the wallet to another chain. Give it its chain to keep: see
@@ -124,16 +126,19 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
 - **The inner `Call.caching` wins, whole.** Provided around a part of a program, it takes the place
   of the outer one there. Nothing of the two is merged.
 
-```ts {6,9}
+```ts {6,10}
 import { Layer } from "effect";
 import { Call, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { mainnet } from "@ethect/core/chains";
 
-// a fork given as anvil: its answers apart from those of any other transport
+// a fork of mainnet on a node of your own: chain 1, its answers apart from mainnet's
 const Fork = Call.caching({ shared: false });
 
 // each transport this layer builds has a memory of its own
-export const Node = Layer.merge(Transport.layer(anvil), Fork);
+export const Node = Layer.merge(
+  Transport.layer(mainnet.pipe(Transport.http("http://127.0.0.1:8545"))),
+  Fork,
+);
 ```
 
 ## At a block hash
@@ -259,8 +264,9 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
 | must not hang | a `get` that never answers holds the read, and every read that joined it. Give it a timeout, `Effect.timeout` |
 | may hold anything | bytes that do not decode as the function's answer are a miss |
 
-- **Only a memory shared by chain uses it.** With `shared: false`, or on a transport given for no
-  chain, the store is neither asked nor written.
+- **Only a memory shared by chain uses it.** With `shared: false`, on a transport given for no
+  chain, or on a [local chain](/reference/chain/#a-local-chain) as `anvil`, the store is neither
+  asked nor written.
 - **`capacity: 0` leaves the store alone** in front of the node: nothing in memory, and a read on
   its way is still shared.
 - **The store has its own size.** `capacity` is the memory's.
@@ -406,8 +412,8 @@ interface Store {
 - **Two layers of `Call.caching` never see each other's memory.** Each call of `Call.caching`
   makes its own.
 - **What a memory shared by chain keeps can be sent to a browser** with
-  [`Call.dehydrate`](/reference/call/dehydrate/). Under `shared: false` nothing is sent, and
-  nothing hydrated is read.
+  [`Call.dehydrate`](/reference/call/dehydrate/). Under `shared: false`, and on a local chain as
+  `anvil`, nothing is sent, and nothing hydrated is read.
 - **A revert is kept as the node gave it.** Each read decodes it with its own function: a read
   joined to another, or answered from memory, fails with the errors its own contract declares.
   A rule `(exit) => …` given by `Call.rule` is given the revert decoded with the errors of the

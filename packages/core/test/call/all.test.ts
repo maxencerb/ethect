@@ -164,6 +164,23 @@ describe("Call.all", () => {
     }),
   );
 
+  it.effect(
+    "dies on a Call.all among its calls, which the types refuse, before asking anyone",
+    () =>
+      Effect.gen(function* () {
+        for (const reader of [undefined, Call.direct]) {
+          const node = FakeNode.make();
+          // @ts-expect-error a Call.all is no call: it has no address and no data
+          const read = Call.all([echoed(1n), Call.all([echoed(2n)])]);
+          const exit = yield* Effect.exit(
+            (reader === undefined ? read : Effect.provide(read, reader)).pipe(node.provide),
+          );
+          assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
+          assert.lengthOf(node.requests, 0);
+        }
+      }),
+  );
+
   it.effect("answers the same call asked twice with one sub-call", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();

@@ -59,7 +59,8 @@ export interface Caching<E = never, R = never> {
   readonly capacity?: number | undefined;
   /**
    * `true`: one memory per chain, for every transport given with that chain. `false`: one per
-   * transport. A transport given without a chain always has its own. Default `true`.
+   * transport. A transport given without a chain, or for a `local` chain as anvil, always has
+   * its own. Default `true`.
    */
   readonly shared?: boolean | undefined;
   /**

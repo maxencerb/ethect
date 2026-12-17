@@ -293,6 +293,7 @@ const program = Effect.gen(function* () {
 | --- | --- | --- |
 | given for a chain, by `Transport.layer` or `Transport.chains` | the `id` of that chain | never: it was checked when the transport was built |
 | provided without a chain | what the node answers `eth_chainId` | once: the answer is kept for as long as the transport lives |
+| a wallet given for no chain, by `Eip1193.layer` or `Eip1193.bare` | what the wallet answers `eth_chainId` | each time: its user moves it, and not every wallet says so. Those who ask at once share one request |
 
 A failure is not kept: the next time it is read, the node is asked again.
 

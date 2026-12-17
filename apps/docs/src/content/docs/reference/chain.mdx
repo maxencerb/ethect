@@ -98,6 +98,7 @@ A chain with its transport is no `Chain.Chain`. That is what lets a list of both
 | `blockTime` (optional) | `Duration` | how often a block comes |
 | `contracts` (optional) | `{ multicall3?, ensUniversalResolver? }` | contracts every node of the chain has, each a [`Deployment`](#deployment) |
 | `testnet` (optional) | `boolean` | whether what is on it has no value |
+| `local` (optional) | `boolean` | whether its id names no one chain: a node for development, started again from nothing under the same id. See [A local chain](#a-local-chain) |
 | `sourceId` (optional) | `number` | for a chain that settles on another one: the id of that chain |
 
 What reads each field:
@@ -109,8 +110,45 @@ What reads each field:
 | `rpc.http`, `explorers`, `name`, `nativeCurrency` | [`Connection.switchChain`](/reference/connection/switch-chain/) | what a wallet that does not know the chain is offered |
 | `blockTime` | [`Block.watch`](/reference/block/) | how often a transport that cannot push is asked, before two blocks were seen |
 | `contracts.multicall3` | [`Call.all`](/reference/call/all/) and every merged read | where reads are merged, and from which block |
+| `local` | [the memory of a read](/reference/call/caching/#where-a-memory-lives) | answers kept per transport, never by chain |
 
 The other fields are for your application: nothing in the library reads them.
+
+### A local chain
+
+Every anvil is chain 31337, and so is every Hardhat node. Each starts again from nothing: a
+contract deployed again at an address is another contract. So a chain marked `local`, as
+[`anvil`](/reference/chains/#chains), keeps the answers read on it per transport: what one node
+answered is never given for another, and a test that starts its own node reads its own
+contracts.
+
+```ts {5,8-14}
+import { Chain } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+
+// Hardhat's node: chain 31337 too
+const hardhat = Chain.make({ ...anvil, name: "Hardhat" });
+
+// a node of your own for development
+const devnet = Chain.make({
+  id: 1_337,
+  name: "Devnet",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: ["http://127.0.0.1:8545"] },
+  local: true,
+});
+```
+
+- **Each transport keeps its own answers**, as under
+  [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives). Within one
+  transport, a rule keeps as on any chain.
+- **Its answers never leave the process.** No [store](/reference/call/caching/#the-store) is
+  asked or written, [`Call.dehydrate`](/reference/call/dehydrate/) and
+  [`Call.recorded`](/reference/call/dehydrate/#recorded) send nothing of them, and
+  [`Call.hydrate`](/reference/call/dehydrate/#hydrate) gives them nothing: a key holds the chain
+  id, and that id names every node started under it.
+- **To share by chain anyway**, as to try a page that hydrates against anvil, give a chain that
+  is not local: `Chain.make({ ...anvil, local: false })`.
 
 ## Deployment
 

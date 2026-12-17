@@ -49,6 +49,13 @@ export interface Fields {
   };
   /** Whether what is on it has no value. */
   readonly testnet?: boolean;
+  /**
+   * Whether its id names no one chain: a node for development, as anvil, which starts again
+   * from nothing under the same id, so that a contract deployed again at one address is
+   * another contract. Answers read on it are kept per transport, never by chain: they never
+   * reach a store, `Call.dehydrate`, `Call.recorded` or `Call.hydrate`.
+   */
+  readonly local?: boolean;
   /** For a chain that settles on another one: the id of that chain. */
   readonly sourceId?: number;
 }
