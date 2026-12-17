@@ -284,8 +284,9 @@ The function given to `timeToLive` gets the answer typed as the function returns
 too, which a duration never keeps. A
 [failure of the node](/reference/call/caching/#a-failure-of-the-node) is never kept. What each
 value means, and how a program says otherwise: [`Fn.rules`](/reference/fn/rules/#what-a-rule-says)
-and [How long an answer holds](/guides/cache-rules/#how-long-an-answer-holds). On `Fn.nonpayable` and `Fn.payable`, `cache` does not
-compile: a function that writes is never read, so a rule would do nothing.
+and [How long an answer holds](/guides/cache-rules/#how-long-an-answer-holds). On
+`Fn.nonpayable` and `Fn.payable`, `cache` does not compile: a function that writes is never read,
+so a rule would do nothing.
 
 A function with no `cache` has no rule: each read asks the node, and two reads of one call at
 once are not joined, except in one wave of the reader that batches. `cache: { timeToLive: 0 }`

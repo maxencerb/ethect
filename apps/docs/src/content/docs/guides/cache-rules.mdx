@@ -514,10 +514,9 @@ gives it its chain to keep: see [What a wallet keeps](/reference/eip1193/#what-i
 
 ## Turn it off
 
-The three ways, for the program, one function and one read, are in
-[Turn it off](/guides/caching/#turn-it-off).
-
-Each sends its reads past the cache, as before rules existed: nothing is kept, no read joins the
+`Call.caching(false)` turns off every read of the program, `Call.rule(fn, false)` in
+`Call.caching` the reads of one function, and `.pipe(Call.uncached)` the reads it is piped on.
+Each sends those reads past the cache, as before rules existed: nothing is kept, no read joins the
 same read on its way, and a read at a block hash is asked too. To keep nothing for a function
 and still ask once for two reads of one call at once, give it
 `Call.rule(fn, { capacity: 0 })`: see [`Call.caching`](/reference/call/caching/#turned-off). A
