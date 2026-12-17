@@ -85,8 +85,7 @@ export const start = (sent: string, me: Address.Address) =>
 
 On the reader that batches, a wave is one request whatever its size. At `latest`, hydrating saves
 three calls. It saves no request: the balance still needs one. A render at one block hash saves
-the request too. Counted on the library's fake node: the first and the last row by its tests,
-the hydrated row with the value `Call.recorded` gives at `latest`, by a probe.
+the request too. Counted on the library's fake node, all three rows by its tests.
 
 ## What is sent
 
@@ -180,6 +179,10 @@ the one: a token's metadata is the same for every visitor. The app ships the fil
 it, on the server and in the browser. An imported `.json` file types as what `Call.hydrate`
 takes.
 
+A memory holds 1,000 answers of a function by default, so `Call.dehydrate` sends at most that
+many. For a longer list, raise it while building: `Call.caching({ capacity: 10_000 })`, or
+[`Call.rule`](/reference/call/caching/#rule) for one function.
+
 On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
 every visitor may see.
 
@@ -217,7 +220,9 @@ Neither sends:
 - the memory of [`Fn.firstOf`](/reference/fn/first-of/);
 - an entry hydrated that no read took yet;
 - a value that does not come back the same: one whose encoding throws, as a one-way `Abi.map`'s,
-  or a number held by `Abi.oneOf(Abi.string, Abi.uint256)`. Neither fails the render.
+  or a number held by `Abi.oneOf(Abi.string, Abi.uint256)`. Neither fails the render. The same is
+  by `Equal.equals`, so a value that holds a function made at each decode is never sent;
+- an answer its memory no longer holds: past its capacity, the answer read the longest ago leaves.
 
 `Call.dehydrate` also leaves out an answer at a block hash. Why each is left out:
 [What is left out](/reference/call/dehydrate/#what-is-left-out).
