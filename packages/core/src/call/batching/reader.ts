@@ -14,7 +14,7 @@
 import { Context, Duration, Effect, Equal, Option, Request, RequestResolver } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
-import { chainOf } from "../../internal/chain.ts";
+import { chainOf, moving } from "../../internal/chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
@@ -106,11 +106,12 @@ interface Node {
 
 const nodeOf = (
   { window, multicall, ...limits }: ReturnType<typeof settingsOf>,
-  chain: Chain.Any | undefined,
+  transport: Transport["Service"],
 ): Node => {
-  const { address, since } = placeOf(multicall, chain);
+  const { address, since } = placeOf(multicall, chainOf(transport));
   const memory = Memory.make(since);
-  const group = groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory));
+  const known = knownOf(address, memory, moving(transport));
+  const group = groupOf(address, limits, pieceOf(address, memory), known);
   // Without a window, a read waits for those issued with it, till the code that issued them
   // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock too.
   return {
@@ -174,7 +175,7 @@ export const make = (options: Batching = {}): Omit<Reader, "read"> => {
   const nodeFor = (transport: Transport["Service"]) => {
     const known = nodes.get(transport);
     if (known !== undefined) return known;
-    const made = nodeOf(settings, chainOf(transport));
+    const made = nodeOf(settings, transport);
     nodes.set(transport, made);
     return made;
   };

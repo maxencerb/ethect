@@ -182,7 +182,7 @@ at once, and each part of the program says which chain it is on.
 | --- | --- | --- |
 | [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app, as a list, each with its node. Each transport is built the first time its chain is used, and kept. |
 | [`Transport.on(chain)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on, by the chain or by its id: the node of that chain is its `Transport`. |
-| [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. For a transport given for a chain it is the id of that chain, and the node is not asked. For a transport provided without a chain, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. |
+| [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. For a transport given for a chain it is the id of that chain, and the node is not asked. For a transport provided without a chain, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. A wallet given for no chain is asked each time. |
 | [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
 

@@ -20,6 +20,8 @@ export interface Asked {
 export type Answer = Hex.Hex | { readonly revert: Hex.Hex };
 
 export interface Options {
+  /** The id of the chain. Default 10. */
+  readonly chainId?: number;
   /** How many blocks the chain has. Default 10. */
   readonly length?: number;
   /** Whether Multicall3 is deployed on the chain. Default `true`. */
@@ -89,7 +91,7 @@ type Override = {
 };
 
 /**
- * A node a test writes, on chain 10. Its Multicall3 is run by viem, which
+ * A node a test writes, on chain 10 unless it says another. Its Multicall3 is run by viem, which
  * reads the calldata of `aggregate3` and writes what it returns: the reader's
  * own encoding is checked against it on every request.
  */
@@ -102,7 +104,8 @@ export const make = (options: Options = {}) => {
     contract,
   } = options;
   const arbos = options.arbos === true;
-  const chain = MockChain.make({ length: options.length ?? 10, chainId: 10 });
+  const id = options.chainId ?? 10;
+  const chain = MockChain.make({ length: options.length ?? 10, chainId: id });
   const requests: Array<{ readonly method: string; readonly params: ReadonlyArray<unknown> }> = [];
 
   /** The number of the block a request names: by its number, by its hash, or the head. */
@@ -124,7 +127,7 @@ export const make = (options: Options = {}) => {
 
   /** What the aggregator says of the chain itself, in a call that sees `seen` as the base fee. */
   const state = (data: Hex.Hex, block: number, seen: bigint): Answer => {
-    if (data === selectors.getChainId) return word(10);
+    if (data === selectors.getChainId) return word(id);
     if (data === selectors.getBlockNumber) return word(arbos ? block + L1 : block);
     if (data === selectors.getCurrentBlockTimestamp) return word(chain.at(block).timestamp);
     if (data === selectors.getBasefee) return options.baseFee === undefined ? reverted : word(seen);
@@ -139,7 +142,7 @@ export const make = (options: Options = {}) => {
   const arbSys = (data: Hex.Hex, block: number): Answer => {
     if (options.arbos === "other") return reverted;
     if (!options.arbos) return nothing;
-    if (data === selectors.arbChainID) return word(10);
+    if (data === selectors.arbChainID) return word(id);
     if (data === selectors.arbBlockNumber) return word(block);
     if (data.startsWith(selectors.arbBlockHash)) {
       return hashOf(BigInt(`0x${data.slice(10)}`), block, 256) ?? reverted;

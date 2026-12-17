@@ -7,7 +7,6 @@ import {
   Abi,
   type Address,
   Block,
-  Call,
   Contract,
   Eip1193,
   Erc20,
@@ -18,6 +17,7 @@ import {
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode, MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
+import * as NftCode from "../fixtures/contracts/Nft.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 
 // The test file of `guides/testing`, as the page has it: the layers are the page's own, not
@@ -36,10 +36,7 @@ const pay = (to: Address.Address) =>
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
-    Layer.merge(
-      Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-      Call.caching({ shared: false }),
-    ),
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
 );
 const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
@@ -190,6 +187,34 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         );
         assert.isNull(after);
         assert.strictEqual(yield* Eth.getBalance(bob!, "latest"), 10n ** 22n);
+      }),
+    );
+  },
+);
+
+// --- What a test keeps ----------------------------------------------------------
+
+/** Deploys a contract from the first account of a fresh node: at the address a test before got. */
+const first = (creation: Hex.Hex) =>
+  deploy(creation).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
+
+// In order: the second test deploys another contract at the address the first one used.
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "guides/testing: what a test keeps",
+  (it) => {
+    let address: Address.Address | undefined;
+    it.effect("a token is read, and its symbol is kept for good", () =>
+      Effect.gen(function* () {
+        address = yield* first(TokenCode.creation);
+        assert.strictEqual(yield* Erc20(address).symbol(), "TEST");
+      }),
+    );
+    it.effect("another contract at that address, on the next anvil, reads its own", () =>
+      Effect.gen(function* () {
+        const nft = yield* first(NftCode.creation);
+        // on the same address only when the test before ran: its anvil is gone
+        if (address !== undefined) assert.strictEqual(nft, address);
+        assert.strictEqual(yield* Erc20(nft).symbol(), "TNFT");
       }),
     );
   },

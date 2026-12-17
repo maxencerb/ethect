@@ -79,7 +79,8 @@ const supply = Erc20(USDC).totalSupply().pipe(Effect.provide(Injected));
 
 It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
 is asked when the layer is built. [`Transport.chainId`](/reference/transport/chains/#chainid)
-asks the wallet once, and keeps the answer.
+asks the wallet each time, since not every wallet says it moved: a plan, a send and ENS are for
+the chain the wallet is on now. Those who ask at once share one `eth_chainId`.
 
 To read one chain through the wallet's node, and have the wallet checked against it, pipe
 the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
@@ -115,6 +116,8 @@ const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(O
 
 | Through the wallet | `Eip1193.layer`, `Eip1193.bare` | given to a chain |
 | --- | --- | --- |
+| its chain id, [`Transport.chainId`](/reference/transport/chains/#chainid) | asked each time | the chain's `id`: never asked |
+| whether the chain is ArbOS, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) beside other reads | asked at each group that needs it | asked once |
 | an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
 | a read on its way, for a function with a rule | shared | shared |
 | an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |

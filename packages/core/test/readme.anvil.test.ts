@@ -37,7 +37,6 @@ const local = (httpUrl: string) =>
   Layer.mergeAll(
     Signer.privateKey(keyOf(alice)),
     Transport.layer(anvil.pipe(Transport.http(httpUrl))),
-    Call.caching({ shared: false }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */

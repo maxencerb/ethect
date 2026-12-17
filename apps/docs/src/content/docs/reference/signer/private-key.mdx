@@ -163,7 +163,7 @@ Signing happens in the process. Everything else is asked of the `Transport` in c
 
 <Requests>
   <Phase when="`submit({ calls, from, chainId, fields })`">
-    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
     <Case when="the fees, unless set: one estimate for all the calls">
       <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>

@@ -75,7 +75,7 @@ Left out of both, with the reason:
 
 - A read on its way: it has no answer yet.
 - A kept revert: what travels is an answer a contract gave, and a revert is decoded by each read with its own errors.
-- A memory not shared by chain: `Call.caching({ shared: false })`, a transport given for no chain, a wallet given for no chain. Its keys hold no chain, so a browser could not tell which chain an answer is of. These memories never take an entry either.
+- A memory not shared by chain: `Call.caching({ shared: false })`, a transport given for no chain, a wallet given for no chain, a transport of a local chain as `anvil`. Its keys hold no chain, so a browser could not tell which chain an answer is of. These memories never take an entry either.
 - `Fn.firstOf`: its key is its first function's, and its answer can be another's. It never takes an entry either.
 - A value that does not come back the same: each answer is encoded back, and sent only when those bytes decode back to it with its function. Left out: one whose encoding throws, as a one-way `Abi.map`'s, and one an `Abi.oneOf` holds that its first type does not encode, as a number under `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a function made at each decode, or compared by reference (`Equal.byReference`), is never sent. None of these makes `Call.dehydrate` or `Call.recorded` fail: the other entries, and the result of the render, are given.
 - An entry hydrated that no read took yet.

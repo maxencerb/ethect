@@ -374,7 +374,7 @@ above while it is in no block:
 
 <Requests>
   <Request to="wallet" method="eth_accounts">the sender, unless `from` is given</Request>
-  <Request to="node" method="eth_chainId">once per transport</Request>
+  <Request to="node" method="eth_chainId">once per transport, each time on a wallet given for no chain</Request>
   <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
   <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>
