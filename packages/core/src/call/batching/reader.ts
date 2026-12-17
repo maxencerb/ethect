@@ -22,7 +22,7 @@ import { Transport, type Error } from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
-import type { Keyed } from "./byChain.ts";
+import type { GroupFor, Keyed } from "./byChain.ts";
 import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
@@ -111,8 +111,8 @@ const nodeOf = (
   keyed: Keyed | undefined,
 ): Node => {
   const { address, since } = placeOf(multicall, chainOf(transport));
-  const groupFor = (memory: Memory.Memory) =>
-    groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory));
+  const groupFor: GroupFor = (memory, id) =>
+    groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory, id));
   // a wallet given for no chain: what is learnt is kept by chain id where the reader says so,
   // else for no longer than a group
   const group = !moving(transport)

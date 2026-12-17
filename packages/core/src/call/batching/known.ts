@@ -1,8 +1,9 @@
 /**
  * What a group has to know of its node before it asks it. Each is asked once, with small
  * requests, and kept in the memory it is given: the memory of a transport. Through a wallet
- * given for no chain, the memory of the chain id it is on, with `Eip1193.layer`'s reader
- * (`byChain.ts`), else one for a single group (`reader.ts`).
+ * given for no chain, one for a single group, which `Eip1193.layer`'s reader keeps by the chain
+ * id the wallet is on when that id is sure (`byChain.ts`), and another reader drops
+ * (`reader.ts`).
  *
  * ```text
  * is the chain ArbOS?            eth_getCode(ArbSys, "latest")
@@ -43,24 +44,35 @@ export interface Known {
 /** The gas of the call to ArbSys: at that address, another chain could have code that uses all it is given. */
 const PROBE_GAS = 100_000n;
 
+/** The id of the chain a node is on. */
+export type Id = Effect.Effect<number, Transport.Error, Transport.Transport>;
+
 /**
  * Whether the chain is ArbOS. No code where ArbSys is: it is not. Code there:
- * it is when that code answers the id of the chain to `arbChainID()`.
+ * it is when that code answers `id`, the id of the chain, to `arbChainID()`.
  */
-const arbos: Asked<Transport.Error> = Effect.gen(function* () {
-  if ((yield* ask(getCode(ARBSYS, "latest"))) === "0x") return false;
-  const [id, answer] = yield* Effect.all(
-    [chainId, ask(call({ to: ARBSYS, data: ARB_CHAIN_ID, gas: PROBE_GAS }, "latest"))],
-    { concurrency: "unbounded" },
+const arbosOf = (id: Id): Asked<Transport.Error> =>
+  Effect.gen(function* () {
+    if ((yield* ask(getCode(ARBSYS, "latest"))) === "0x") return false;
+    const [chain, answer] = yield* Effect.all(
+      [id, ask(call({ to: ARBSYS, data: ARB_CHAIN_ID, gas: PROBE_GAS }, "latest"))],
+      { concurrency: "unbounded" },
+    );
+    return answer.length === 66 && BigInt(answer) === BigInt(chain);
+  }).pipe(
+    // code that is not ArbSys does not know the question
+    Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),
   );
-  return answer.length === 66 && BigInt(answer) === BigInt(id);
-}).pipe(
-  // code that is not ArbSys does not know the question
-  Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),
-);
 
-/** What is known of the node whose Multicall3 is at `address`, kept in `memory`. */
-export const knownOf = (address: Address.Address, memory: Memory.Memory): Known => {
+/**
+ * What is known of the node whose Multicall3 is at `address`, kept in `memory`. `id` is the id
+ * of its chain, as the transport gives it unless the caller asked it already.
+ */
+export const knownOf = (
+  address: Address.Address,
+  memory: Memory.Memory,
+  id: Id = chainId,
+): Known => {
   const aggregate = aggregateOf(address);
 
   /** An answer is kept. A failure is none: the node is asked again. */
@@ -73,7 +85,7 @@ export const knownOf = (address: Address.Address, memory: Memory.Memory): Known 
 
   return {
     isArbos: () => memory.arbos,
-    arbos: learnt("arbos", arbos),
+    arbos: learnt("arbos", arbosOf(id)),
     paid: (fee) =>
       learnt(
         "paid",

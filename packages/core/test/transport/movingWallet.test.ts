@@ -1,11 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Result } from "effect";
 import {
   type Address,
   Call,
   Eip1193,
   Erc20,
   type Hex,
+  RpcError,
   Signer,
   Transport,
   Tx,
@@ -144,6 +145,11 @@ describe("what the reader of Eip1193.layer learns of a chain, through a wallet g
 
       yield* Effect.gen(function* () {
         assert.strictEqual((yield* read)[0], 9n);
+        // ArbSys answered the id the wallet gave: that proves the chain, and it is not asked again
+        assert.strictEqual(
+          methodsOf(provider).filter((method) => method === "eth_chainId").length,
+          1,
+        );
         // known: read as ArbOS at once
         const before = provider.requests.length;
         assert.strictEqual((yield* read)[0], 9n);
@@ -160,7 +166,8 @@ describe("what the reader of Eip1193.layer learns of a chain, through a wallet g
         // a read of the block number alone is the plain method: nothing more
         const alone = provider.requests.length;
         assert.strictEqual(yield* Call.blockNumber, 9n);
-        assert.deepStrictEqual(since(provider, alone), ["eth_blockNumber"]);
+        assert.deepStrictEqual(yield* Call.all([Call.blockNumber, Call.blockNumber]), [9n, 9n]);
+        assert.deepStrictEqual(since(provider, alone), ["eth_blockNumber", "eth_blockNumber"]);
       }).pipe(Effect.provide(Eip1193.layer(provider)));
     }).pipe(Effect.scoped),
   );
@@ -176,6 +183,13 @@ describe("what the reader of Eip1193.layer learns of a chain, through a wallet g
 
       yield* Effect.gen(function* () {
         assert.strictEqual((yield* read)[0], 7n);
+        // learnt on the chain the wallet said, kept once it says that chain again
+        assert.deepStrictEqual(methodsOf(provider), [
+          "eth_chainId",
+          "eth_call",
+          "eth_call",
+          "eth_chainId",
+        ]);
         const before = provider.requests.length;
         assert.strictEqual((yield* read)[0], 7n);
         assert.deepStrictEqual(since(provider, before), ["eth_chainId", "eth_call"]);
@@ -209,5 +223,141 @@ describe("what the reader of Eip1193.layer learns of a chain, through a wallet g
         assert.lengthOf(asked[0]!.params as ReadonlyArray<unknown>, 2);
       }).pipe(Effect.provide(Eip1193.layer(provider)));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("a lone read under an override asks the chain, and what it learnt is used again", () =>
+    Effect.gen(function* () {
+      const current = { node: FakeNode.make({ chainId: 42161, arbos: true, length: 10 }) };
+      const provider = walletOver(current);
+      const read = Call.blockNumber.pipe(Call.stateOverride({ [account]: { balance: 1n } }));
+
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* read, 9n);
+        const before = provider.requests.length;
+        assert.strictEqual(yield* read, 9n);
+        assert.deepStrictEqual(since(provider, before), ["eth_chainId", "eth_call"]);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a wallet that cannot say its chain fails only the reads that need it", () =>
+    Effect.gen(function* () {
+      const busy = RpcError.fromWire({ code: -32005, message: "rate limited" });
+      const current = {
+        node: FakeNode.make({
+          chainId: 42161,
+          arbos: true,
+          length: 10,
+          before: (method) => (method === "eth_chainId" ? Effect.fail(busy) : Effect.void),
+        }),
+      };
+      const provider = walletOver(current);
+      const balance = Erc20(TOKEN).balanceOf(account);
+      // two reads issued together: one group
+      const reads = Effect.all([Effect.result(Call.blockNumber), Effect.result(balance)], {
+        concurrency: "unbounded",
+      });
+
+      const [number, held] = yield* reads.pipe(Effect.provide(Eip1193.layer(provider)));
+      // whether ArbSys answers the id of the chain cannot be known: the number is not given
+      assert.deepStrictEqual(number, Result.fail(busy));
+      assert.isTrue(Result.isSuccess(held));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a wallet moved right after it said its chain: what was learnt there is kept for neither", () => {
+  /**
+   * A wallet on the node of `said`, moved to the node of `to` right after its first
+   * `eth_chainId`: what the group asks next is asked of the chain it moved to.
+   */
+  const movedAfterItSaid = (said: FakeNode.Options, to: FakeNode.Options) => {
+    const there = FakeNode.make(to);
+    let moved = false;
+    const here = FakeNode.make({
+      ...said,
+      before: (method) =>
+        Effect.sync(() => {
+          if (method !== "eth_chainId" || moved) return;
+          moved = true;
+          current.node = there;
+        }),
+    });
+    const current = { node: here };
+    return { here, there, current, provider: walletOver(current) };
+  };
+  const read = Call.all([Call.blockNumber, Erc20(TOKEN).balanceOf(account)]);
+
+  it.effect("it said Arbitrum and read on chain 10: Arbitrum is still read as ArbOS", () =>
+    Effect.gen(function* () {
+      const { here, current, provider } = movedAfterItSaid(
+        { chainId: 42161, arbos: true, length: 10 },
+        { chainId: 10, length: 20 },
+      );
+      yield* Effect.gen(function* () {
+        yield* read;
+        current.node = here;
+        assert.strictEqual((yield* read)[0], 9n);
+        assert.strictEqual((yield* read)[0], 9n);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("it said chain 10 and read on Arbitrum: chain 10 is not taken for ArbOS", () =>
+    Effect.gen(function* () {
+      const { here, current, provider } = movedAfterItSaid(
+        { chainId: 10, length: 20 },
+        { chainId: 42161, arbos: true, length: 10 },
+      );
+      yield* Effect.gen(function* () {
+        yield* Effect.result(read);
+        current.node = here;
+        assert.strictEqual((yield* read)[0], 19n);
+        assert.strictEqual((yield* read)[0], 19n);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("it said zkSync and read on a chain that pays the fee: zkSync's is still true", () =>
+    Effect.gen(function* () {
+      const { here, current, provider } = movedAfterItSaid(
+        { chainId: 324, baseFee: 9n, fee: "echoed" },
+        { chainId: 1, baseFee: 7n },
+      );
+      const fee = Call.all([Call.baseFee, Erc20(TOKEN).balanceOf(account)]);
+      yield* Effect.gen(function* () {
+        yield* fee;
+        current.node = here;
+        assert.strictEqual((yield* fee)[0], 9n);
+        assert.strictEqual((yield* fee)[0], 9n);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "it said chain 10 and read on a chain without Multicall3 that refuses overrides: chain 10 still batches",
+    () =>
+      Effect.gen(function* () {
+        const { here, current, provider } = movedAfterItSaid(
+          { chainId: 10 },
+          { chainId: 1, deployed: false, overrides: "refused" },
+        );
+        yield* Effect.gen(function* () {
+          yield* read;
+          current.node = here;
+          const before = provider.requests.length;
+          yield* read;
+          // one eth_call to Multicall3 where it is, with no code placed by an override: not each
+          // read alone, as on a node that refuses overrides
+          const asked = provider.requests.slice(before);
+          const calls = asked.filter(({ method }) => method === "eth_call");
+          assert.lengthOf(calls, 1);
+          assert.lengthOf(calls[0]!.params as ReadonlyArray<unknown>, 2);
+          assert.notInclude(
+            asked.map(({ method }) => method),
+            "eth_blockNumber",
+          );
+        }).pipe(Effect.provide(Eip1193.layer(provider)));
+      }).pipe(Effect.scoped),
   );
 });
