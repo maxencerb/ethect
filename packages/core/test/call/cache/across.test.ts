@@ -255,20 +255,17 @@ describe("two visitors rendered in one process", () => {
       }),
   );
 
-  it.effect(
-    "under none, the memories of the process (here a registry of the test's own): the same",
-    () =>
-      Effect.gen(function* () {
-        const server = machine({ contract: token });
-        // no `Call.caching` around the renders: the registry they find is the one in context,
-        // which stands for the process's
-        const process: Layer.Layer<never> = Call.caching({});
-        yield* Effect.provide(
-          Effect.gen(function* () {
-            yield* holds(yield* afterTwo((effect) => server.node.provide(effect)));
-          }),
-          process,
-        );
-      }),
+  it.effect("one Call.caching around both renders, outside the transport: the same", () =>
+    Effect.gen(function* () {
+      const server = machine({ contract: token });
+      // one `Call.caching` around everything, the renders run with the transport alone
+      const around: Layer.Layer<never> = Call.caching({});
+      yield* Effect.provide(
+        Effect.gen(function* () {
+          yield* holds(yield* afterTwo((effect) => server.node.provide(effect)));
+        }),
+        around,
+      );
+    }),
   );
 });

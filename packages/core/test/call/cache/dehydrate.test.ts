@@ -225,6 +225,45 @@ describe("a value that does not come back the same", () => {
       assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
     }),
   );
+
+  /** A type whose encoding gives bytes its decoding throws on: above 10, and it adds 100. */
+  const throwsBack = Abi.uint256.pipe(
+    Abi.map({
+      decode: (value: bigint) => {
+        if (value > 10n) throw new Error(`no more than 10: ${value}`);
+        return value;
+      },
+      encode: (value: bigint) => value + 100n,
+    }),
+  );
+  const shifted = Fn.view()("shifted", { inputs: [], output: throwsBack, cache: forever });
+
+  it.effect(
+    "whose bytes throw when decoded back is left out: Call.dehydrate gives the other entries, and does not die",
+    () =>
+      Effect.gen(function* () {
+        const server = machine({ contract: () => FakeNode.word(5) });
+        const sent = yield* server.run(
+          Effect.andThen(Effect.all([shifted().at(AT), plain(5n).at(AT)]), Call.dehydrate),
+        );
+        const key = yield* Call.keyOf(plain(5n).at(AT));
+        assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+      }),
+  );
+
+  it.effect(
+    "whose bytes throw when decoded back is left out: Call.recorded gives the result of its effect and the other entries",
+    () =>
+      Effect.gen(function* () {
+        const server = machine({ contract: () => FakeNode.word(5) });
+        const [sent, result] = yield* server.run(
+          Effect.all([shifted().at(AT), plain(5n).at(AT)]).pipe(Call.recorded),
+        );
+        assert.deepStrictEqual(result, [5n, 5n]);
+        const key = yield* Call.keyOf(plain(5n).at(AT));
+        assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+      }),
+  );
 });
 
 describe("one key in two memories: a function and its twin by Fn.rules", () => {
