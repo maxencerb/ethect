@@ -1,5 +1,6 @@
 /** Each transport provides what it can do and asks for its platform piece; errors are values. */
 import {
+  type Call,
   type Chain,
   Eip1193,
   type Hex,
@@ -29,11 +30,14 @@ expectType<Same<typeof batched, typeof http>>();
 expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
-// a wallet is on the chain its user chose: its provider alone is a layer
-expectType<Same<ReturnType<typeof Eip1193.layer>, Layer.Layer<Pushing>>>();
+// a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or
+// bare without it
+expectType<Same<ReturnType<typeof Eip1193.layer>, Layer.Layer<Pushing | Call.Reader>>>();
+expectType<Same<ReturnType<typeof Eip1193.bare>, Layer.Layer<Pushing>>>();
 
-// with its chain, each gives a layer of what it can do, which asks for its platform piece
-type Of<Provided, R = never> = Layer.Layer<Provided, Transport.UnknownChain, R>;
+// with its chain, each gives a layer of what it can do and the reader, which asks for its
+// platform piece
+type Of<Provided, R = never> = Layer.Layer<Provided | Call.Reader, Transport.UnknownChain, R>;
 const over = {
   http: Transport.layer(mainnet.pipe(http)),
   webSocket: Transport.layer(mainnet.pipe(webSocket)),
@@ -44,6 +48,11 @@ expectType<Same<typeof over.http, Of<Transport.Transport, HttpClient.HttpClient>
 expectType<Same<typeof over.webSocket, Of<Pushing, Socket.WebSocketConstructor>>>();
 expectType<Same<typeof over.ipc, Of<Pushing, Socket.Socket>>>();
 expectType<Same<typeof over.wallet, Of<Pushing>>>();
+// what it can do alone, without the reader
+const bare = Transport.bare(mainnet.pipe(webSocket));
+expectType<
+  Same<typeof bare, Layer.Layer<Pushing, Transport.UnknownChain, Socket.WebSocketConstructor>>
+>();
 
 // a transport of your own, for a chain
 declare const mine: Layer.Layer<Transport.Transport, never, "Mine">;
@@ -245,7 +254,7 @@ expectType<
   Same<
     typeof around.chains,
     Layer.Layer<
-      Transport.Chains,
+      Transport.Chains | Call.Reader,
       never,
       HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget
     >

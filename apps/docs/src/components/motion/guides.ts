@@ -64,9 +64,86 @@ export const guides = {
       },
     ],
   },
+  "guides/cache-rules": {
+    question: "What does a later run of the 20 holders ask?",
+    paths: [
+      {
+        label: "First run",
+        summary: "Twenty rows read a balance, `decimals` and `symbol`. Nothing is kept yet.",
+        demo: {
+          api: "holders: 20 × Call.all",
+          moves: [
+            ["store", "40 reads", "Memory", "empty"],
+            ["Node", "22 calls", "Reply", "1 request"],
+            ["store", ["decimals", "symbol"], "Memory", "2 kept"],
+          ],
+        },
+        names: ["Look up", "Ask", "Keep"],
+        steps: [
+          [
+            "Program",
+            "20 `Call.all`: the 40 reads of `decimals` and `symbol` look in memory, empty yet. `balanceOf` has no rule: past it.",
+            "40 looked up",
+          ],
+          [
+            "Node",
+            "The 20 balances, one `decimals` and one `symbol`, in one `aggregate3`.",
+            "22 calls, 1 request",
+          ],
+          [
+            "Program",
+            "`decimals` and `symbol` are kept for good. The balances have no rule: never kept.",
+            "Kept for good",
+          ],
+        ],
+      },
+      {
+        label: "Later run",
+        summary: "The same twenty rows: only what is not kept leaves the program.",
+        demo: {
+          api: "holders: 20 × Call.all",
+          moves: [
+            ["store", ["decimals", "symbol"], "Memory", "2 kept"],
+            ["Node", "20 calls", "Reply", "1 request"],
+          ],
+        },
+        names: ["Look up", "Ask"],
+        steps: [
+          [
+            "Program",
+            "`decimals` and `symbol` are answered from memory, in each row.",
+            "From memory",
+          ],
+          ["Node", "The 20 balances, in one `aggregate3`.", "20 calls, 1 request"],
+        ],
+      },
+      {
+        label: "Fresh",
+        summary: "After an `approve`, the allowance kept a minute is read again.",
+        demo: {
+          api: "allowance(me, spender).pipe(Call.fresh)",
+          moves: [
+            ["store", "latest:0xa0b8…", "Memory", "5"],
+            ["Node", "0xdd62ed3e", "Reply", "0x00…09"],
+            ["store", "0x00…09", "Memory", "9"],
+          ],
+        },
+        names: ["Kept", "Ask", "Replace"],
+        steps: [
+          ["Program", "The allowance from before the write is kept for a minute.", "Kept: 5"],
+          ["Node", "`Call.fresh` asks the node anyway.", "eth_call"],
+          [
+            "Program",
+            "The new answer takes the place of the old one, for every reader.",
+            "Kept in place: 9",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/contracts": {
     family: "exchange",
-    question: "How does `Call.read` turn a USDC balance into a bigint?",
+    question: "How does a read turn a USDC balance into a bigint?",
     paths: [
       {
         label: "Read",
@@ -93,12 +170,12 @@ export const guides = {
         steps: [
           [
             "Program",
-            "`Erc20.balanceOf(me)` describes a function and its argument locally.",
+            "`Erc20(USDC).balanceOf(me)` describes the call. Nothing is sent until it runs.",
             "balanceOf(me)",
           ],
           [
             "Program",
-            "`Call.read` encodes the selector `0x70a08231` and the padded address `me` for `TOKEN`.",
+            "Running it encodes the selector `0x70a08231` and the padded address `me` for `USDC`.",
             "Encode calldata",
           ],
           [
@@ -108,7 +185,7 @@ export const guides = {
           ],
           [
             "Program",
-            "The last byte is `0x2a` and the others are zero. `Call.read` returns `42n` in raw token units.",
+            "The last byte is `0x2a` and the others are zero. The read gives `42n` in raw token units.",
             "balance: bigint",
           ],
         ],
@@ -150,12 +227,12 @@ export const guides = {
         steps: [
           [
             "Node",
-            "`Call.read` looks up the signer’s USDC balance. Here it returns `42n` in raw units.",
+            "`usdc.balanceOf(me)` reads the signer’s USDC balance. Here it gives `42n` in raw units.",
             "balanceOf(me)",
           ],
           [
             "Program",
-            "`Tx.send` encodes `Erc20.transfer(TO, balance / 2n)` locally. The first four bytes are `0xa9059cbb`.",
+            "`Tx.send` encodes `usdc.transfer(TO, balance / 2n)` locally. The first four bytes are `0xa9059cbb`.",
             "transfer(…)",
           ],
           ["Node", "Supply fees, estimate gas and return the pending nonce.", "Fees · gas · nonce"],
@@ -261,7 +338,7 @@ export const guides = {
         label: "Read",
         summary: "Look up a missing NFT and return `undefined` for that specific error.",
         demo: {
-          api: "Call.read → Effect.catchTag",
+          api: "ownerOf(42n) → catchTag",
           moves: [
             ["Node", "ownerOf(42)", "Revert", "0x7e27…2a", true],
             ["decode", "0x7e27…2a", "Token", "42n"],

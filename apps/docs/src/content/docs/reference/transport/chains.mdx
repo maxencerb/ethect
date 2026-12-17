@@ -1,13 +1,14 @@
 ---
 title: Transport.chains
-description: Every chain of an app, as a list, each with its node. Transport.on says which chain a part of a program is on.
+description: Every chain of an app, as a list, each with its node, and the reader that batches. Transport.on says which chain a part of a program is on. Transport.bareChains gives the chains alone.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Every chain of an app, each with its node. [`Transport.on`](#on) says which chain a part of a
-program is on, and [`Transport.chainId`](#chainid) gives the chain of the transport in
-context.
+Every chain of an app, each with its node, and the [reader](/reference/call/reader/) that
+batches. [`Transport.on`](#on) says which chain a part of a program is on, and
+[`Transport.chainId`](#chainid) gives the chain of the transport in context.
+[`Transport.bareChains`](#barechains) gives the chains alone.
 
 ## Usage
 
@@ -164,9 +165,10 @@ with them what each transport needs. See [`Chain.Any`](/reference/chain/#any).
 
 ## Returns
 
-`Layer<Transport.Chains, never, R>`
+`Layer<Transport.Chains | Call.Reader, never, R>`
 
-A layer that provides `Transport.Chains`, and needs what its transports need: an `HttpClient`
+A layer that provides `Transport.Chains` and the reader that batches, which serves every chain,
+and needs what its transports need: an `HttpClient`
 for a chain alone and for [`Transport.http`](/reference/transport/http/), a
 `WebSocketConstructor` for [`Transport.webSocket`](/reference/transport/web-socket/).
 
@@ -202,6 +204,29 @@ const Chains = Transport.chains([
 ```
 
 Of two entries with the same id, the last one is the chain.
+
+## bareChains
+
+`Transport.bareChains(chains)` is the same layer without the reader: the chains alone. For an app
+on several chains that reads no contract, or that picks its reader.
+
+```ts {6-9,12}
+import { Layer } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+
+// the chains alone: sends and plain requests on each
+export const Leans = Transport.bareChains([
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+  base,
+]);
+
+// the chains, and one eth_call per read on each of them
+export const Direct = Layer.merge(Leans, Call.direct);
+```
+
+The reader keeps no transport of its own: one reader serves every chain, each read on the
+transport of its `Transport.on`.
 
 ## on
 
@@ -268,6 +293,7 @@ const program = Effect.gen(function* () {
 | --- | --- | --- |
 | given for a chain, by `Transport.layer` or `Transport.chains` | the `id` of that chain | never: it was checked when the transport was built |
 | provided without a chain | what the node answers `eth_chainId` | once: the answer is kept for as long as the transport lives |
+| a wallet given for no chain, by `Eip1193.layer` or `Eip1193.bare` | what the wallet answers `eth_chainId` | each time: its user moves it, and not every wallet says so. Those who ask at once share one request |
 
 A failure is not kept: the next time it is read, the node is asked again.
 

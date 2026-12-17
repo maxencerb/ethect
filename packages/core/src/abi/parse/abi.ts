@@ -2,6 +2,7 @@ import { Result } from "effect";
 import { contractOf } from "../json/contract.ts";
 import { type Declared, declared, failing } from "../json/item.ts";
 import { read, type Structs, structsOf, texts } from "./signature.ts";
+import type * as Contract from "../../contract/Contract.ts";
 import type { Checked, ParseAll } from "./types.ts";
 
 /**
@@ -22,10 +23,13 @@ const declarationOf = (signature: string, structs: Structs): Declared | undefine
  * A struct declared in the list is used by name in the other signatures. A
  * signature that does not parse does not compile, and the message says why.
  * When the program runs, it gives a definition whose every use fails.
+ *
+ * The contract takes an address, as `Contract.make`'s does: `Pair(PAIR).getReserves()` is a
+ * read at `PAIR`, and `Pair.getReserves` the definition.
  */
 export const parse = <const Signatures extends ReadonlyArray<string>>(
   signatures: Checked<Signatures> extends Signatures ? Signatures : Checked<Signatures>,
-): ParseAll<Signatures> => {
+): Contract.At<ParseAll<Signatures>> => {
   const list = texts(signatures);
   const structs = structsOf(list);
   return contractOf(list.flatMap((signature) => declarationOf(signature, structs) ?? [])) as never;

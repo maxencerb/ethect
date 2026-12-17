@@ -30,7 +30,7 @@ const pay = (to: Address.Address, value: bigint) =>
       atomic: false,
       from: yield* Signer.address,
       chainId: yield* Transport.chainId, // the chain of your node
-      transaction: { gas: 21_000n }, // optional: what you set is not left to the wallet
+      fields: { gas: 21_000n }, // optional: what you set is not left to the wallet
     });
     // { _tag: "Transactions", hashes: [hash], from, chainId }
     return pending;
@@ -73,10 +73,10 @@ const proof = (typedData: Signer.TypedData) =>
     const signer = yield* Signer.Signer;
     const me = yield* Signer.address;
     // the bytes of the message: the wallet shows them as text when they are text
-    const hello = yield* signer.signMessage(me, Hex.fromUtf8("hello"));
+    const signIn = yield* signer.signMessage(me, Hex.fromUtf8("Sign in to Example"));
     // typed data goes to the wallet as JSON, every bigint in decimal
     const signature = yield* signer.signTypedData(me, typedData);
-    return { hello, signature };
+    return { signIn, signature };
   });
 
 anvil("reference: Signer.wallet", (it) => {
@@ -142,8 +142,8 @@ anvil("reference: Signer.wallet", (it) => {
       const [alice] = yield* Eth.accounts();
       // a permit for the chain of the node: one for another chain would move the wallet first
       const permit = { ...fixtures.permit, domain: { ...fixtures.permit.domain, chainId: 31337 } };
-      const { hello, signature } = yield* proof(permit).pipe(Effect.provide(Dapp));
-      assert.strictEqual(Hex.size(hello), 65);
+      const { signIn, signature } = yield* proof(permit).pipe(Effect.provide(Dapp));
+      assert.strictEqual(Hex.size(signIn), 65);
       assert.strictEqual(Hex.size(signature), 65);
       assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
     }),

@@ -32,8 +32,8 @@ export function DepositButton({ usdc, vault, amount }: Props) {
   const calls = useMemo(() => {
     if (!account) return [];
     return [
-      { to: usdc, data: Erc20.approve(vault, amount) },
-      { to: vault, data: Vault.deposit(amount, account) },
+      Erc20(usdc).approve(vault, amount),
+      Vault(vault).deposit(amount, account),
     ];
   }, [usdc, vault, amount, account]);
   const flow = useFlow(calls, account);
@@ -142,7 +142,7 @@ export const settled = (pending: Tx.Pending, calls: Calls = []) => {
     }),
     Effect.tap(forget),
     // over: forgotten. An unknown one is kept
-  Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
+    Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
   );
 };
 
@@ -219,8 +219,8 @@ const Deposit = Schema.Struct({
 type Deposit = typeof Deposit.Type;
 
 const calls = ({ usdc, vault, amount, from }: Deposit) => [
-  { to: usdc, data: Erc20.approve(vault, amount) },
-  { to: vault, data: Erc4626.deposit(amount, from) },
+  Erc20(usdc).approve(vault, amount),
+  Erc4626(vault).deposit(amount, from),
 ];
 
 // Where the rows are shown: one per signature.

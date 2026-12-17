@@ -5,7 +5,7 @@
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, transaction })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields })
  *   a call would revert            → TxReverted, read with the errors of that call first, then
  *                                    with those of the other calls. Nothing was sent
  * ```
@@ -22,6 +22,8 @@ import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { merge } from "../internal/merge.ts";
+import { Options } from "./options.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 
@@ -103,10 +105,8 @@ export const submit: <
   | SignerError
   | Transport.Error,
   Sender | Transport.Transport
-> = Effect.fnUntraced(function* (
-  input: Input | Step<unknown, unknown>,
-  options: SubmitOptions = {},
-) {
+> = Effect.fnUntraced(function* (input: Input | Step<unknown, unknown>, given?: SubmitOptions) {
+  const options: SubmitOptions = merge(yield* Options, given);
   const step = isStep(input) ? input : yield* together(input, options.from);
   const { calls, atomic, from, chainId } = step;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
@@ -114,7 +114,7 @@ export const submit: <
   const capabilities = yield* offered(options.capabilities, () =>
     signer.capabilities(from, chainId),
   );
-  const { id, transaction } = options;
+  const { id, fields } = options;
   return yield* signer
     .submit({
       calls: yield* Effect.forEach(calls, Call.encode),
@@ -123,7 +123,7 @@ export const submit: <
       chainId,
       ...(id !== undefined && { id }),
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
-      ...(transaction !== undefined && { transaction }),
+      ...(fields !== undefined && { fields }),
     })
     .pipe(
       Effect.catchTag("EstimateReverted", ({ call, data }) => {

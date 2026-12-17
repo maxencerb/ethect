@@ -1,0 +1,213 @@
+---
+title: Call.cacheOf
+description: The memory of a function as Effect's Cache, on the chain of the program, and the key of a call in it. Seed it with what a token list says, drop an answer, count what is kept.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The memory of a function, as Effect's own `Cache`: the one its reads use, on the chain of the
+program. [`Call.keyOf`](#keyof) gives the key of a call in it. With both, a program puts
+answers in, drops them and counts them with the functions of Effect's `Cache` module.
+[Seed and drop](/guides/cache-rules/#seed-and-drop) puts both in a program, and
+[Cache reads](/guides/caching/) says what a memory keeps.
+
+## Usage
+
+```ts {13-14,18-19}
+import { Cache, Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+interface Listed {
+  readonly address: Address.Address;
+  readonly decimals: number;
+  readonly symbol: string;
+}
+
+// What a token list says is put in memory, and never asked.
+const seed = (list: ReadonlyArray<Listed>) =>
+  Effect.gen(function* () {
+    const decimals = yield* Call.cacheOf(Erc20.decimals);
+    const symbols = yield* Call.cacheOf(Erc20.symbol);
+    yield* Effect.forEach(list, (listed) =>
+      Effect.gen(function* () {
+        const token = Erc20(listed.address);
+        yield* Cache.set(decimals, yield* Call.keyOf(token.decimals()), listed.decimals);
+        yield* Cache.set(symbols, yield* Call.keyOf(token.symbol()), listed.symbol);
+      }),
+    );
+  });
+```
+
+Run on the transport of the program, before its reads: `Erc20(token).decimals()` is then
+answered from memory for every token of the list. `decimals` is a
+`Cache<string, number, …>`: a value of another type does not compile.
+
+- **Service:** `Transport`
+- **RPC:** none. `Cache.get` of a key not kept, and `Cache.refresh` of any key: what a read of
+  it sends
+
+### Dropped, or counted
+
+```ts {9-10,14}
+import { Cache, Effect } from "effect";
+import { Call, Contract, Erc20, type Address } from "@ethect/core";
+
+const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+
+// Dropped: the next read of this allowance asks the node.
+const forget = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
+  Effect.gen(function* () {
+    const allowances = yield* Call.cacheOf(Token.allowance);
+    yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(token).allowance(owner, spender)));
+  });
+
+// Counted, for a metric: how many allowances are kept.
+const keptAllowances = Effect.flatMap(Call.cacheOf(Token.allowance), Cache.size);
+```
+
+`Cache.set`, `invalidate`, `invalidateWhen`, `invalidateAll`, `refresh`, `has`, `size` and
+`keys` work on it as on any `Cache`.
+
+### A get reads
+
+`Cache.get` of a key that is not kept reads it, as a read of the call would: through the reader
+in context, at the block of the key, `"latest"` for a key without one. Its type says so: it needs
+the transport and the reader, and fails as what it holds. A revert comes out of it as the node
+gave it, a [`Revert.Unknown`](/reference/revert/#what-is-unknown): a read of the function
+decodes it with the errors of its own contract, `Cache.get` does not. A `catchTag` of an error
+the contract declares does not compile on it.
+
+```ts {6}
+import { Cache, Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const decimalsOf = (token: Address.Address) =>
+  Effect.gen(function* () {
+    const memory = yield* Call.cacheOf(Erc20.decimals);
+    // Effect<number, Revert.Unknown | AbiError | Transport.Error, Transport | Call.Reader>
+    return yield* Cache.get(memory, yield* Call.keyOf(Erc20(token).decimals()));
+  });
+```
+
+## Returns
+
+`Effect<Cache.Cache<string, A, Revert.Unknown | AbiError | F | Transport.Error, Transport | Call.Reader>, never, Transport>`
+
+The memory of the function, made if it is not yet. `A` is what the function returns. It fails
+with what it holds: a revert undecoded, `Revert.Unknown`, an `AbiError`, what the function's
+types of your own fail with, `F`, and a failure of the node. The errors the function declares,
+`E`, are not among them: a read decodes them, the cache does not. The memory is the
+one of the chain of the transport in context, or of that transport alone when the program says
+`shared: false`, or the transport was given for no chain or for a
+[local chain](/reference/chain/#a-local-chain) as `anvil`. Through a wallet given for no chain,
+it keeps nothing a rule says: see [What a wallet keeps](/reference/eip1193/#what-it-keeps).
+
+## Parameters
+
+### fn
+
+- **Type:** `Fn.Fn<string, any, A, E, "view" | "pure", F>`
+
+A function that reads, with a rule: `Erc20.decimals`, a function of a contract whose definition
+says `cache`, one [`Fn.rules`](/reference/fn/rules/) made, or one a
+[`Call.rule`](/reference/call/caching/#rule) of the program names. A function with no rule is
+read past its memory, except at a block hash. A copy a contract makes of a function shares its
+memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …)` reads too.
+
+## Behavior
+
+- **It is the memory the reads use**, under the [`Call.caching`](/reference/call/caching/) in
+  context. Run it inside the layers the program reads with.
+- **Under a rule that keeps nothing, `Cache.set` keeps nothing either.** `timeToLive: 0` and
+  `capacity: 0` keep no value set by hand.
+- **A function with no rule is read past its memory, except at a
+  [block hash](/reference/call/caching/#at-a-block-hash).** Only its reads
+  at a hash fill it. A value set there is not kept, except under a key at a block hash: a read
+  at that hash finds it.
+- **A function that is off is read past its memory at every block**: under
+  `Call.caching(false)` or `Call.rule(fn, false)`, no read fills it, and no read finds what is
+  set there.
+- **Under a rule of a duration, a value set holds for that duration.** Under `"Infinity"`, for
+  good. Under a function, for what the function gives that value.
+- **A value set is not written to the store.** Only what the node answers is.
+- **A value set is sent by [`Call.dehydrate`](/reference/call/dehydrate/)** as an answer would be,
+  under a rule that keeps it.
+- **It never fails.** It needs the transport to know the chain, and asks it nothing.
+
+## keyOf
+
+`Call.keyOf(call, options?)` is the key of a call in the memory of its function.
+
+```ts {6,8,10}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const keys = (token: Address.Address, owner: Address.Address) =>
+  Effect.gen(function* () {
+    const balance = yield* Call.keyOf(Erc20(token).balanceOf(owner));
+    // "latest:0xa0b8…eb48:0x70a08231000…2266"
+    const past = yield* Call.keyOf(Erc20(token).balanceOf(owner), { block: 19_000_000n });
+    // "19000000:0xa0b8…eb48:0x70a08231000…2266"
+    const decimals = yield* Call.keyOf(Erc20(token).decimals());
+    // "0xa0b8…eb48:0x313ce567": kept for "Infinity", it has no block
+    return { balance, past, decimals };
+  });
+```
+
+| Part | Is |
+| --- | --- |
+| the block | a tag as its word (`latest`, `safe`), a number in decimal, a hash as the hash. A hash with `requireCanonical: true` ends with `!` |
+| the address | in lowercase |
+| the calldata | the selector and the arguments, in lowercase |
+| `:<from>` | at the end, when the read has a sender, in lowercase |
+
+- **Service:** none
+- **RPC:** none
+
+### options
+
+- **Type:** [`Call.ReadOptions`](/reference/call/options/)
+
+The block is the one given, else the one [piped](/reference/call/options/#block) around, else
+`"latest"`. `from` is taken the same way.
+
+### Returns
+
+`Effect<string, AbiError | F>`
+
+It fails when the arguments do not encode, as the read would: with an
+[`AbiError`](/reference/errors/abi-error/), or what a type of your own fails with.
+
+### Behavior
+
+- **A function kept for the constant `"Infinity"` has no block in its key.** Its answer holds at
+  every block. A rule given as a function keeps the block, even when it gives `"Infinity"`.
+- **The key depends on the `Call.caching` in context.** Under
+  `Call.rule(Erc20.decimals, { timeToLive: "1 day" })` the key of `decimals` has a block: run
+  `Call.keyOf` under the same `Call.caching` as the reads.
+- **The chain is not in it.** The memory is the chain's already. A store gets the key with the
+  chain id in front: `1:0xa0b8…eb48:0x313ce567`.
+- **It is not [`Call.key`](/reference/call/key/).** `Call.key` names any call for a cache of your
+  own, with no block, and cannot fail. `Call.keyOf` is the key ethect keeps an answer under.
+
+## Under the hood
+
+<Trace />
+
+`Call.cacheOf` looks up the memory of the function in the registry of the program, and makes it
+when it is not there. `Call.keyOf` encodes the call. Neither asks the node.
+
+<Requests>
+  <Phase when="`yield* Call.cacheOf(Erc20.decimals)`">
+    <Request to="program">the `Call.caching` of the fiber, then the memory of `decimals` for the chain of the `Transport`. No request</Request>
+  </Phase>
+  <Phase when="`yield* Call.keyOf(Erc20(USDC).decimals())`">
+    <Request to="program">the call encoded, the block decided, the rule of the program read. No request</Request>
+  </Phase>
+  <Phase when="`Cache.set`, `invalidate`, `size`">
+    <Request to="program">Effect's `Cache`, as it is. No request</Request>
+  </Phase>
+  <Phase when="`Cache.get` of a key not kept">
+    <Request to="node" label="Call.Reader" method="eth_call({ to, data }, block)">the read the key stands for, through the reader in context</Request>
+  </Phase>
+</Requests>

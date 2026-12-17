@@ -58,7 +58,7 @@ becomes of that nonce.
   asked for it by its hash (`eth_getTransactionByHash`). When it has it, the send succeeded.
 - **The counter never moves back on its own.** A transaction the mempool drops later leaves a
   hole below the counter. Fill it by sending at that nonce:
-  `transaction: { nonce }`.
+  `fields: { nonce }`.
 
 ### In words, not in codes
 
@@ -200,7 +200,7 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   same transport, hand out one sequence of nonces.
 - **The node is asked once.** `eth_getTransactionCount(account, "pending")` on the first use,
   and again only after a doubt: no answer, "nonce too low", or a send that was interrupted.
-- **A nonce that is set does not go through the strategy.** `transaction: { nonce }` is used
+- **A nonce that is set does not go through the strategy.** `fields: { nonce }` is used
   as it is. Once the node accepted it, the counter is at least that nonce plus one.
 - **A stuck transaction is replaced by sending at its nonce.** The same nonce, the same gas
   and twice both fees replace it. Nothing, sent to yourself, cancels it.
@@ -217,7 +217,7 @@ const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
  */
 const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
   Tx.submit(call, {
-    transaction: {
+    fields: {
       // its nonce, and its gas too: a node may measure the call on top of the transaction it
       // replaces
       ...sent,

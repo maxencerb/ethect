@@ -46,6 +46,9 @@ type Order = {
 type VaultError = InstanceType<typeof Vault.InsufficientBalance> | InstanceType<typeof Vault.Bare>;
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
 
+/** A read as the effect it is: what it gives, fails with and needs. */
+type Run<T> = Effect.Effect<Effect.Success<T>, Effect.Error<T>, Effect.Services<T>>;
+
 /** A function of a contract that is only known when the program runs. */
 type LooseFn = Fn.Fn<
   string,
@@ -81,14 +84,17 @@ describe("the types of Abi.parse", () => {
       Fn.Data<boolean, VaultError, "nonpayable">
     >();
     // the data of a view is read at an address, and that of any function is sent
-    expectTypeOf(Call.read({ to: TOKEN, data: Vault.balanceOf(user) })).toEqualTypeOf<
-      Effect.Effect<bigint, VaultError | ReadError, Transport.Transport>
+    const read = Vault(TOKEN).balanceOf(user);
+    expectTypeOf(read).toEqualTypeOf<Call.Read<bigint, VaultError>>();
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<
+      Effect.Effect<bigint, VaultError | ReadError, Transport.Transport | Call.Reader>
     >();
     expectTypeOf({ to: TOKEN, data: Vault.transfer(user, 1n) }).toExtend<
       Call.Call<boolean, VaultError>
     >();
     // @ts-expect-error a write is not read
-    void (() => Call.read({ to: TOKEN, data: Vault.transfer(user, 1n) }));
+    const sent: Effect.Effect<unknown, unknown, unknown> = Vault(TOKEN).transfer(user, 1n);
+    void sent;
     // the value is the call's: no function takes it among its arguments
     expectTypeOf(Vault.deposit).parameters.toEqualTypeOf<[]>();
     expectTypeOf({ to: TOKEN, data: Vault.deposit(), value: 1n }).toExtend<
@@ -102,7 +108,7 @@ describe("the types of Abi.parse", () => {
   });
 
   it("returns one value, several with names as an object, and a tuple when one has none", () => {
-    const reserves = Call.read({ to: TOKEN, data: Vault.reserves() });
+    const reserves = Vault(TOKEN).reserves();
     expectTypeOf<Effect.Success<typeof reserves>>().toEqualTypeOf<{
       readonly reserve0: bigint;
       readonly reserve1: bigint;
@@ -215,7 +221,7 @@ describe("the types of Abi.parse", () => {
     type Bare = InstanceType<typeof Vault.Bare>;
     expectTypeOf<Bare["arg0"]>().toEqualTypeOf<Address.Address>();
     expectTypeOf<Bare["arg1"]>().toEqualTypeOf<number>();
-    const read = Call.read({ to: TOKEN, data: Vault.balanceOf(user) });
+    const read = Vault(TOKEN).balanceOf(user);
     expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<VaultError | ReadError>();
     expectTypeOf<keyof Contract.Errors<typeof Vault>>().toEqualTypeOf<
       "InsufficientBalance" | "Bare"
@@ -310,7 +316,7 @@ describe("the types of Abi.parse", () => {
     const signatures: Array<string> = ["function anything()"];
     const loose = Abi.parse(signatures);
     type Loose = LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any;
-    expectTypeOf(loose).toEqualTypeOf<Readonly<Record<string, Loose>>>();
+    expectTypeOf(loose).toEqualTypeOf<Contract.At<Readonly<Record<string, Loose>>>>();
     const one = loose["anything"];
     if (Fn.is(one)) {
       expectTypeOf(one).toEqualTypeOf<LooseFn>();
@@ -399,8 +405,10 @@ describe("the types of Fn.parse", () => {
       Fn.Fn<"balanceOf", [Address.Address], bigint, never, "view">
     >();
     expectTypeOf(balanceOf(user)).toEqualTypeOf<Fn.Data<bigint, never, "view">>();
-    expectTypeOf(Call.read({ to: TOKEN, data: balanceOf(user) })).toEqualTypeOf<
-      Effect.Effect<bigint, ReadError, Transport.Transport>
+    const read = balanceOf(user).at(TOKEN);
+    expectTypeOf(read).toEqualTypeOf<Call.Read<bigint>>();
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<
+      Effect.Effect<bigint, ReadError, Transport.Transport | Call.Reader>
     >();
     expectTypeOf(Fn.encode(balanceOf(user))).toEqualTypeOf<
       Effect.Effect<Hex.Hex, AbiError.AbiError>

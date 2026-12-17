@@ -81,6 +81,9 @@ export const Keyed = Transport.layer(mainnet.pipe(Transport.http(keyedUrl)));
 // Read-only: a program that sends does not compile against it.
 export const ReadOnly = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")));
 
+// The transport alone, for a program that reads no contract: no reader is shipped.
+export const Lean = Transport.bare(mainnet.pipe(Transport.http("https://rpc.example")));
+
 // === 2. Definitions =========================================================
 
 // From signatures.
@@ -203,74 +206,72 @@ export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 // === 3. Reads ===============================================================
 
 export const reads = Effect.gen(function* () {
-  // One read: a function gives its data, and the address is the call's.
-  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(user) });
+  // One read: the contract at an address, and a call of its function is an effect.
+  const usdc = Erc20(USDC);
+  const balance = yield* usdc.balanceOf(user);
 
-  // Without a contract: a function is enough.
+  // Without a contract: a function is enough, its data put at an address.
   const balanceOf = Fn.parse("function balanceOf(address owner) view returns (uint256)");
-  const sameBalance = yield* Call.read({ to: USDC, data: balanceOf(user) });
+  const sameBalance = yield* balanceOf(user).at(USDC);
 
   // Several reads, one multicall, one block.
   const token = yield* Call.all({
-    symbol: { to: USDC, data: Erc20.symbol() },
-    decimals: { to: USDC, data: Erc20.decimals() },
-    balance: { to: USDC, data: Erc20.balanceOf(user) },
+    symbol: usdc.symbol(),
+    decimals: usdc.decimals(),
+    balance: usdc.balanceOf(user),
   });
 
   // A portfolio: one multicall for every token, and a token that reverts does not fail the rest.
   const balances = yield* Effect.forEach(
     tokens,
-    (token) => Effect.result(Call.read({ to: token, data: Erc20.balanceOf(user) })),
+    (token) => Effect.result(Erc20(token).balanceOf(user)),
     { concurrency: "unbounded" },
   );
 
-  // A past block.
-  const before = yield* Call.read(
-    { to: USDC, data: Erc20.balanceOf(user) },
-    { block: 19_000_000n },
-  );
+  // A past block: options are piped, each by its word.
+  const before = yield* usdc.balanceOf(user).pipe(Call.block(19_000_000n));
 
   // A consistent snapshot: every read at the same block.
-  const [assets, withdrawable] = yield* Call.all(
-    [
-      { to: VAULT, data: Vault.totalAssets() },
-      { to: VAULT, data: Vault.maxWithdraw(user) },
-    ],
-    { block: "finalized" },
-  );
+  const vault = Vault(VAULT);
+  const [assets, withdrawable] = yield* Call.all([vault.totalAssets(), vault.maxWithdraw(user)], {
+    block: "finalized",
+  });
 
   // A read that depends on who asks: sent alone, out of the multicall.
-  const mine = yield* Call.read({ to: VAULT, data: Vault.maxWithdraw(user) }, { from: user });
+  const mine = yield* vault.maxWithdraw(user).pipe(Call.from(user));
 
   // What if: the same read over a state that does not exist yet.
-  const whatIf = yield* Call.read(
-    { to: USDC, data: Erc20.balanceOf(user) },
-    { stateOverride: { [USDC]: { stateDiff: { "0x01": "0x02" } } } },
-  );
+  const whatIf = yield* usdc
+    .balanceOf(user)
+    .pipe(Call.stateOverride({ [USDC]: { stateDiff: { "0x01": "0x02" } } }));
 
   // The state of the chain in the same multicall, so at the same block as the reads beside it.
   const [block, ether, tokens_] = yield* Call.all([
     Call.blockNumber,
     Call.balance(user),
-    { to: USDC, data: Erc20.balanceOf(user) },
+    usdc.balanceOf(user),
   ]);
-  const now = yield* Call.read(Call.timestamp); // alone: a plain `eth_getBlockByNumber`
+  const now = yield* Call.timestamp; // alone: a plain `eth_getBlockByNumber`
 
   // A struct comes back as its class.
-  const mineInMarket = yield* Call.read({ to: MORPHO, data: position(marketId, user) });
+  const mineInMarket = yield* position(marketId, user).at(MORPHO);
   const empty = mineInMarket.isEmpty;
 
   // Several returned values come back by name.
-  const { reserve0, reserve1 } = yield* Call.read({ to: PAIR, data: getReserves() });
+  const { reserve0, reserve1 } = yield* getReserves().at(PAIR);
 
   // A declared error is a typed failure.
-  const owner = yield* Call.read({ to: NFT, data: ownerOf(42n) }).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none<Address.Address>())),
-  );
+  const owner = yield* ownerOf(42n)
+    .at(NFT)
+    .pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(Option.none<Address.Address>()),
+      ),
+    );
 
   // Raw bytes are read as bytes.
-  const raw = yield* Call.read({ to: USDC, data: "0x18160ddd" });
+  const raw = yield* Call.raw({ to: USDC, data: "0x18160ddd" });
 
   return {
     balance,
@@ -295,54 +296,53 @@ export const reads = Effect.gen(function* () {
 });
 
 // Every read of a program at one block.
-export const pinned = reads.pipe(Call.withBlock(19_000_000n));
+export const pinned = reads.pipe(Call.block(19_000_000n));
 
 // The same read on another chain of `Chains`.
-export const onBase = Call.read({ to: USDC, data: Erc20.balanceOf(user) }).pipe(Transport.on(8453));
+export const onBase = Erc20(USDC).balanceOf(user).pipe(Transport.on(8453));
 
-// Batching: tuned, or off.
+// Batching: tuned, or off. The layer gives the reader.
 export const tuned = reads.pipe(
   Effect.provide(Call.batching({ window: "20 millis", maxCalls: 200 })),
 );
-export const unbatched = reads.pipe(Effect.provide(Call.batching(false)));
+export const unbatched = reads.pipe(Effect.provide(Call.direct));
 
 // === 4. Sending: a script ===================================================
 
 export const script = Effect.gen(function* () {
   const me = yield* Signer.address;
 
-  // One transaction: its receipt. The call is the same shape as a read's.
-  const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(treasury, 100n) });
+  // One transaction: its receipt. The call is made as a read is, and sent.
+  const usdc = Erc20(USDC);
+  const receipt = yield* usdc.transfer(treasury, 100n).pipe(Tx.send);
 
   // Several. A local key sends them together, with nonces n and n + 1: one receipt each.
-  const approveAndDeposit = [
-    { to: USDC, data: Erc20.approve(VAULT, 100n) },
-    { to: VAULT, data: Vault.deposit(100n, me) },
-  ] as const;
+  const approveAndDeposit = [usdc.approve(VAULT, 100n), Vault(VAULT).deposit(100n, me)] as const;
   const receipts = yield* Tx.send(approveAndDeposit);
 
   // One after the other: each one mined before the next is signed.
   yield* Tx.send(approveAndDeposit, { batch: "never" });
 
   // Many at once: the signer hands out the nonces.
-  const paid = yield* Effect.forEach(
-    recipients,
-    (to) => Tx.send({ to: USDC, data: Erc20.transfer(to, 1n) }),
-    { concurrency: 20 },
-  );
+  const paid = yield* Effect.forEach(recipients, (to) => usdc.transfer(to, 1n).pipe(Tx.send), {
+    concurrency: 20,
+  });
 
   // Another account of the signer.
-  yield* Tx.send({ to: USDC, data: Erc20.transfer(me, 1n) }, { from: treasury });
+  yield* Tx.send(usdc.transfer(me, 1n), { from: treasury });
 
-  // Deeper than one block.
-  yield* Tx.send({ to: USDC, data: Erc20.transfer(treasury, 1n) }, { confirmations: "finalized" });
+  // Deeper than one block: the option as the argument, or piped.
+  yield* Tx.send(usdc.transfer(treasury, 1n), { confirmations: "finalized" });
+  yield* usdc.transfer(treasury, 1n).pipe(Tx.send, Tx.confirmations("finalized"));
 
-  // Ether: a payable function, and a plain transfer. The value is the call's.
-  yield* Tx.send({ to: WETH, data: Weth.deposit(), value: 10n ** 18n });
+  // Ether: a payable function, and a plain transfer. The value is the call's: it goes before the verb.
+  yield* Weth(WETH)
+    .deposit()
+    .pipe(Tx.value(10n ** 18n), Tx.send);
   yield* Tx.send({ to: treasury, value: 10n ** 17n });
 
   // Sign now, wait later. What `submit` gives is plain data: it can be stored.
-  const pending = yield* Tx.submit({ to: USDC, data: Erc20.transfer(treasury, 1n) });
+  const pending = yield* usdc.transfer(treasury, 1n).pipe(Tx.submit);
   const [later] = yield* Tx.wait(pending, { confirmations: 5 });
 
   // A hash from anywhere.
@@ -367,10 +367,9 @@ export const deposit = (amount: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
 
-    const allowance = yield* Call.read({ to: USDC, data: Erc20.allowance(me, VAULT) });
-    const supply = { to: VAULT, data: Vault.deposit(amount, me) };
-    const calls =
-      allowance >= amount ? [supply] : [{ to: USDC, data: Erc20.approve(VAULT, amount) }, supply];
+    const allowance = yield* Erc20(USDC).allowance(me, VAULT);
+    const supply = Vault(VAULT).deposit(amount, me);
+    const calls = allowance >= amount ? [supply] : [Erc20(USDC).approve(VAULT, amount), supply];
 
     const receipts = yield* Tx.send(calls);
 
@@ -451,10 +450,7 @@ export const resume = Effect.gen(function* () {
 
 export const control = Effect.gen(function* () {
   const me = yield* Signer.address;
-  const calls = [
-    { to: USDC, data: Erc20.approve(VAULT, 100n) },
-    { to: VAULT, data: Vault.deposit(100n, me) },
-  ] as const;
+  const calls = [Erc20(USDC).approve(VAULT, 100n), Vault(VAULT).deposit(100n, me)] as const;
 
   // What the signer can do.
   const { atomic, unattended } = yield* Signer.capabilities();
@@ -480,7 +476,7 @@ export const control = Effect.gen(function* () {
   const { gas } = yield* Tx.simulate(calls, { from: me, method: "simulateV1" });
   const each = yield* Tx.plan(calls, { batch: "never" });
   const pendings = yield* Effect.forEach(each, (step, index) =>
-    Tx.submit(step, { transaction: { gas: gas?.[index] } }),
+    Tx.submit(step, { fields: { gas: gas?.[index] } }),
   );
   const receipts = yield* Effect.forEach(pendings, (pending) => Tx.wait(pending), {
     concurrency: "unbounded",
@@ -497,17 +493,17 @@ export const underTest = deposit(100n).pipe(
 // === 6b. Bots and backends ==================================================
 
 export const bot = Effect.gen(function* () {
-  const pay = { to: USDC, data: Erc20.transfer(treasury, 1n) };
+  const pay = Erc20(USDC).transfer(treasury, 1n);
 
   // Every field set: nothing is estimated, so nothing is asked before the send.
   yield* Tx.submit(pay, {
-    transaction: { gas: 80_000n, maxFeePerGas: 30n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n },
+    fields: { gas: 80_000n, maxFeePerGas: 30n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n },
   });
 
   // A stuck transaction: the same nonce, more fees. To cancel: nothing, to yourself.
   const stuck = yield* Tx.submit(pay);
   const nonce = stuck._tag === "Transactions" ? stuck.nonces?.[0] : undefined;
-  yield* Tx.submit(pay, { transaction: { nonce, maxFeePerGas: 60n * 10n ** 9n } });
+  yield* Tx.submit(pay, { fields: { nonce, maxFeePerGas: 60n * 10n ** 9n } });
 
   // Sign and do not send: a relayer, a bundle, a machine that is offline.
   const signed = yield* Signer.signTransaction(pay); // { raw, hash, nonce }
@@ -518,7 +514,7 @@ export const bot = Effect.gen(function* () {
 
   // 500 reads, one multicall, sent at once, each with its own outcome.
   const outcomes = yield* Call.all(
-    positions.map((id) => ({ to: MORPHO, data: position(id, user) })),
+    positions.map((id) => position(id, user).at(MORPHO)),
     { mode: "result" },
   );
 
@@ -533,9 +529,7 @@ export const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ i
 
 // Every new block: pushed over a WebSocket, polled over HTTP. A bot's trigger, a UI's refresh.
 export const perBlock = Block.watch.pipe(
-  Stream.mapEffect((head) =>
-    Call.read({ to: USDC, data: Erc20.balanceOf(user) }, { block: head.number }),
-  ),
+  Stream.mapEffect((head) => Erc20(USDC).balanceOf(user).pipe(Call.block(head.number))),
   Stream.changes, // only when the balance moved
 );
 
@@ -547,7 +541,7 @@ export const indexed = Ev.pages(Deposit, { address: VAULT, fromBlock: 0n, confir
 );
 
 // A cache key for a read, for any query library. It cannot fail.
-export const queryKey = Call.key({ to: USDC, data: Erc20.balanceOf(user) });
+export const queryKey = Call.key(Erc20(USDC).balanceOf(user));
 
 // === 7. Events ==============================================================
 
@@ -558,7 +552,7 @@ export class Transfer extends Ev.make("Transfer", {
 }) {}
 
 export const events = Effect.gen(function* () {
-  const receipt = yield* Tx.send({ to: VAULT, data: Vault.deposit(100n, user) });
+  const receipt = yield* Vault(VAULT).deposit(100n, user).pipe(Tx.send);
 
   // One event.
   const deposits = Ev.decode(Deposit, receipt.logs);
@@ -637,9 +631,7 @@ export const depositOnBase = deposit(100n).pipe(Transport.on(8453));
 export const onWalletChain = Effect.gen(function* () {
   const state = yield* Connection.get;
   if (state.status !== "connected") return Option.none<bigint>();
-  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(user) }).pipe(
-    Transport.on(state.chainId),
-  );
+  const balance = yield* Erc20(USDC).balanceOf(user).pipe(Transport.on(state.chainId));
   return Option.some(balance);
 });
 
@@ -685,7 +677,7 @@ export const header = Effect.gen(function* () {
   if (state.status === "disconnected" || state.status === "connecting") return "Connect";
   const [account] = state.accounts;
   if (account === undefined) return "Connect";
-  const balance = yield* Call.read({ to: USDC, data: Erc20.balanceOf(account) });
+  const balance = yield* Erc20(USDC).balanceOf(account);
   return `${account}: ${balance}`;
 });
 
@@ -694,7 +686,7 @@ export const onDisconnect = Connection.disconnect;
 
 // === 9. Names ===============================================================
 
-// ENS lives on mainnet, whatever chain the app reads: it takes its own transport.
+// ENS lives on mainnet, whatever chain the app reads: it takes its own transport and reader.
 export const Names = Ens.layer().pipe(
   Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
   Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
@@ -711,10 +703,16 @@ export const names = Effect.gen(function* () {
 // === What must not compile ==================================================
 
 const withdrawable = { to: VAULT, data: Vault.maxWithdraw(user) };
-// @ts-expect-error a call is a value: it is read or sent, and is no effect itself
+// @ts-expect-error a call written by hand is a value: a contract at an address gives the effect
 export const notAnEffect: Effect.Effect<unknown, unknown, unknown> = withdrawable;
 // @ts-expect-error a write is sent, not read
-Call.read({ to: VAULT, data: Vault.deposit(1n, user) });
+Call.all([{ to: VAULT, data: Vault.deposit(1n, user) }]);
+// @ts-expect-error nor run: it is no effect, it is sent with Tx.send
+export const notRun: Effect.Effect<unknown, unknown, unknown> = Vault(VAULT).deposit(1n, user);
+// @ts-expect-error the transport alone gives no reader: a read does not run on it
+export const onLean: Effect.Effect<bigint, unknown> = Erc20(USDC)
+  .balanceOf(user)
+  .pipe(Effect.provide(Layer.provide(Lean, FetchHttpClient.layer)));
 // @ts-expect-error only a payable function takes a value
 Tx.send({ to: USDC, data: Erc20.approve(VAULT, 1n), value: 1n });
 // @ts-expect-error data has no address: the call gives it
@@ -730,7 +728,8 @@ Erc20.balanceOf(1n);
 // @ts-expect-error `assets` is not indexed: it cannot be filtered on
 Ev.logs(Deposit, { args: { assets: 1n } });
 // @ts-expect-error reading needs no signer, sending does: this program has none
-export const noSigner: Effect.Effect<unknown, unknown, Transport.Transport> = deposit(1n);
+export const noSigner: Effect.Effect<unknown, unknown, Transport.Transport | Call.Reader> =
+  deposit(1n);
 
 // A hash is waited for on the node alone: no signer.
 export const hashNeedsNoSigner: Effect.Effect<Receipt.Receipt, unknown, Transport.Transport> =

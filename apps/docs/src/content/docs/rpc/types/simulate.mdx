@@ -95,7 +95,7 @@ plus `calls`. An entry of `Simulate.Full` has every field of a `Block.Full`, plu
   says `"failure"`.
 - **`error` is the node's error object.** It is not an
   [`RpcError`](/reference/errors/rpc-error/) and has no `reason`. Pass it to
-  [`RpcError.fromWire`](/reference/errors/rpc-error/#fromwire) to classify it: a revert gives
+  [`RpcError.fromWire`](/reference/errors/rpc-error/#rpcerrorfromwire) to classify it: a revert gives
   `ExecutionReverted` with its data.
 - **Simulated transactions are not signed.** In a `Simulate.Full`, anvil fills the signature
   fields of a transaction with placeholders.

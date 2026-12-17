@@ -1,27 +1,30 @@
 ---
 title: Transport.layer
-description: The transport of an application on one chain. It takes a chain, with or without the way to reach it, checks the node against it, and lets the chain set the defaults of its transport.
+description: The transport of an application on one chain, and the reader that batches. It takes a chain, with or without the way to reach it, and checks the node against it. Transport.bare gives the transport alone.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-The transport of an application on one chain. It takes a [chain](/reference/chain/), with or
-without the way to reach it, and gives the `Layer` a program is provided with.
+The transport of an application on one chain, and the [reader](/reference/call/reader/) that
+batches. It takes a [chain](/reference/chain/), with or without the way to reach it, and gives
+the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the transport alone.
 
 ## Usage
 
-```ts {7-9}
+```ts {8-10}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Call, Transport } from "@ethect/core";
+import { Address, Erc20, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-// Base, at this URL
+const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+
+// Base, at this URL: the transport, and the reader that batches
 const Base = Transport.layer(base.pipe(Transport.http("https://base.example"))).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-const block = await Call.read(Call.blockNumber).pipe(
+const supply = await Erc20(USDC).totalSupply().pipe(
   Effect.provide(Base),
   Effect.runPromise,
 );
@@ -35,7 +38,7 @@ Forgetting the chain does not compile.
 import { Effect } from "effect";
 import { Call, Transport } from "@ethect/core";
 
-const block = Call.read(Call.blockNumber).pipe(
+const block = Call.blockNumber.pipe(
   // nothing says which chain the node is on
   // @ts-expect-error
   Effect.provide(Transport.http("https://base.example")),
@@ -46,7 +49,7 @@ const block = Call.read(Call.blockNumber).pipe(
 
 A chain given without a transport is asked over HTTP, at its first public URL.
 
-```ts {5-6}
+```ts {6-7}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -73,7 +76,7 @@ import { base } from "@ethect/core/chains";
 const Live = Transport.layer(base.pipe(Transport.webSocket("wss://base.example"))).pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
-// Layer<Transport | Subscriptions, Transport.UnknownChain>
+// Layer<Transport | Subscriptions | Call.Reader, Transport.UnknownChain>
 ```
 
 ### Several nodes for the chain
@@ -97,12 +100,44 @@ const Base = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
+## bare
+
+`Transport.bare(chain)` is the same layer without the reader: the transport alone. For a program
+that reads no contract, a send, a plain request such as [`Eth.getBalance`](/rpc/eth/get-balance/),
+a signature checked with [`Signature.verify`](/reference/signature/verify/), it ships none of
+the code that reads. For a program that picks its reader, it is what the reader is merged with.
+
+```ts {7,10,13}
+import { Layer } from "effect";
+import { Call, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import type { Redacted } from "effect";
+
+declare const key: Redacted.Redacted<string>;
+const node = mainnet.pipe(Transport.http("https://rpc.example"));
+
+// sends and plain requests: no reader is shipped
+export const Lean = Layer.merge(Signer.privateKey(key), Transport.bare(node));
+
+// reads one eth_call each: no multicall is shipped
+export const Direct = Layer.merge(Transport.bare(node), Call.direct);
+```
+
+A read on `Transport.bare` alone does not compile: its type asks for
+[`Call.Reader`](/reference/call/reader/).
+
+| Layer | Provides | Ships |
+| --- | --- | --- |
+| `Transport.layer(chain)` | `Transport`, `Call.Reader`, `Subscriptions` when it can push | the transport, and the reader that batches |
+| `Transport.bare(chain)` | `Transport`, `Subscriptions` when it can push | the transport |
+
 ## Returns
 
-`Layer<Transport, Transport.UnknownChain, R>`
+`Layer<Transport | Call.Reader, Transport.UnknownChain, R>`
 
-A layer that provides `Transport`, and `Subscriptions` when the transport of the chain can
-push. It needs what that transport needs: an `HttpClient` for a chain alone and for
+A layer that provides `Transport` and [`Call.Reader`](/reference/call/reader/), the reader that
+batches, and `Subscriptions` when the transport of the chain can push. `Transport.bare` gives
+the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for a chain alone and for
 [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
 [`Transport.webSocket`](/reference/transport/web-socket/).
 
@@ -133,7 +168,7 @@ A transport given for a chain reads what the chain says of itself.
 | The chain says | What reads it | What changes |
 | --- | --- | --- |
 | `id` | [`Transport.chainId`](/reference/transport/chains/#chainid), and every signature | the chain id is known: the node is not asked `eth_chainId` again |
-| `contracts.multicall3` | [`Call.all`](/reference/call/all/), and every read merged with others | Multicall3 is asked at its address from the block it was deployed in. At an earlier block its code is placed for the length of the call, and the address is not asked first: the read starts at [tier 2](/reference/call/batching/#the-three-tiers) |
+| `contracts.multicall3` | [`Call.all`](/reference/call/all/), and every read merged with others, on the reader that batches | Multicall3 is asked at its address from the block it was deployed in. At an earlier block its code is placed for the length of the call, and the address is not asked first: the read starts at [tier 2](/reference/call/batching/#the-three-tiers) |
 | no `contracts.multicall3` | the same | the chain has none: the code is placed at every block, and the address is never asked |
 | `blockTime` | [`Block.watch`](/reference/block/) over HTTP | the node is asked at half that time from the first pause, and the parent of the first block is not read |
 
@@ -157,6 +192,8 @@ time, as the [diagram](#under-the-hood) shows.
   `Transport` service is another transport: it knows nothing of the chain, and asks as a
   transport provided alone does. Wrap the node before the chain, with
   [`Transport.fromLayer`](/reference/transport/from-layer/).
+- **The reader comes with the layer.** `Transport.layer` ships the code that reads contracts.
+  `Transport.bare` ships none of it: a program that reads no contract is smaller on it.
 - **Built where it is provided.** As every layer: provide it once, around the whole program.
   See [Transports](/guides/transports/#provide-it-once).
 

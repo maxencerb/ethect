@@ -136,5 +136,5 @@ kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapab
 <Requests apart>
   <Request to="program" label="a local signer">nothing is asked: it knows its account, and what it can do</Request>
   <Request to="wallet" label="a wallet" method="eth_accounts, wallet_getCapabilities" />
-  <Request to="node" label="capabilities()" method="eth_chainId">`Transport.chainId` first: once for a transport provided without a chain, nothing for the transport of a chain</Request>
+  <Request to="node" label="capabilities()" method="eth_chainId">`Transport.chainId` first: once for a transport provided without a chain, each time for a wallet given for no chain, nothing for the transport of a chain</Request>
 </Requests>

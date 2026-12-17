@@ -1,4 +1,4 @@
-// Ten ERC-20 balances read in one request: `Call.all` merges them into one Multicall3 call.
+// Ten ERC-20 balances read in one request, each call made of the contract at an address.
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -7,9 +7,7 @@ import { ACCOUNT, TOKENS, URL } from "../constants.ts";
 
 const user = Address.makeUnsafe(ACCOUNT);
 
-void Call.all(
-  TOKENS.map((token) => ({ to: Address.makeUnsafe(token), data: Erc20.balanceOf(user) })),
-)
+void Call.all(TOKENS.map((token) => Erc20(Address.makeUnsafe(token)).balanceOf(user)))
   .pipe(
     Effect.provide(Transport.layer(mainnet.pipe(Transport.http(URL)))),
     Effect.provide(FetchHttpClient.layer),

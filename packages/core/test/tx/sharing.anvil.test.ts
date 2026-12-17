@@ -31,7 +31,10 @@ const waitingFor = (hashes: ReadonlyArray<Hash.Hash>) =>
   Effect.forkChild(Effect.forEach(hashes, (hash) => Tx.wait(hash), { concurrency: "unbounded" }));
 
 anvil("Tx.wait: many at once", (it) => {
-  /** Waits until this many receipts were asked for by their hash, and this many blocks' receipts. */
+  /**
+   * Waits until this many receipts were asked for by their hash, and this many blocks' receipts,
+   * then says there were no more, a look later: a slower machine can only pass that.
+   */
   const asked = (
     requests: ReturnType<typeof Counting.make>,
     counts: { readonly byHash: number; readonly byBlock?: number },
@@ -48,13 +51,26 @@ anvil("Tx.wait: many at once", (it) => {
       assert.strictEqual(requests.count("eth_getBlockReceipts"), counts.byBlock ?? 0);
     });
 
+  /**
+   * Waits until every wait has taken its first head, the one before any block the test mines.
+   * Each asks there who sent its transaction, once: until all have, a block mined could be the
+   * first head of one, and at its first head a wait asks for no receipt, since it read it a
+   * moment before. The first look of each, its receipt by hash, came before.
+   */
+  const watching = (requests: ReturnType<typeof Counting.make>, waits: number) =>
+    Effect.gen(function* () {
+      yield* eventually(() => requests.count("eth_getTransactionByHash") >= waits);
+      assert.strictEqual(requests.count("eth_getTransactionByHash"), waits);
+      yield* asked(requests, { byHash: waits });
+    });
+
   it.effect("fifty waits ask for receipts once per block, not once each", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const { hashes, release } = yield* queued(50);
       const waiting = yield* waitingFor(hashes).pipe(requests.provide);
       // The first look is each wait's own: its transaction may be in any block.
-      yield* asked(requests, { byHash: 50 });
+      yield* watching(requests, 50);
 
       // Three blocks that hold none of them, then the one that holds them all.
       for (let block = 1; block <= 3; block++) {
@@ -83,7 +99,7 @@ anvil("Tx.wait: many at once", (it) => {
       const requests = Counting.make();
       const { hashes, release } = yield* queued(8);
       const waiting = yield* waitingFor(hashes).pipe(requests.provide);
-      yield* asked(requests, { byHash: 8 });
+      yield* watching(requests, 8);
       yield* Chain.mine();
       yield* asked(requests, { byHash: 16 });
       yield* release;
@@ -102,7 +118,7 @@ anvil("Tx.wait: many at once", (it) => {
         requests.provide,
         Refusing.over({ methods: ["eth_getBlockReceipts"] }),
       );
-      yield* asked(requests, { byHash: 12 });
+      yield* watching(requests, 12);
       yield* Chain.mine();
       yield* asked(requests, { byHash: 24, byBlock: 1 });
       yield* Chain.mine();
@@ -125,7 +141,7 @@ anvil("Tx.wait: many at once", (it) => {
       const [waiting, leaving] = yield* Effect.all([waitingFor([kept!]), waitingFor(others)]).pipe(
         requests.provide,
       );
-      yield* asked(requests, { byHash: 10 });
+      yield* watching(requests, 10);
       yield* Chain.mine();
       // ten are waited for: the block's receipts were asked for, once
       yield* asked(requests, { byHash: 10, byBlock: 1 });

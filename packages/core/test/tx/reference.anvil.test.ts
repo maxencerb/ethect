@@ -57,8 +57,8 @@ const addresses = Effect.map(setup, ({ alice, bob, token, vault }) => ({
   to: bob,
   usdc: token,
   vault,
-  shares: (owner: Address.Address) => Call.read({ to: vault, data: Erc20.balanceOf(owner) }),
-  balance: (owner: Address.Address) => Call.read({ to: token, data: Erc20.balanceOf(owner) }),
+  shares: (owner: Address.Address) => Erc20(vault).balanceOf(owner),
+  balance: (owner: Address.Address) => Erc20(token).balanceOf(owner),
 }));
 
 /** Mines a block every 30 ms beside the test, on a node that mines none by itself. */
@@ -169,11 +169,10 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
         me: Address.Address,
       ) =>
         Effect.gen(function* () {
-          const calls = [
+          const steps = yield* Tx.plan([
             { to: usdc, data: Token.approve(vault, amount) },
             { to: vault, data: Vault.deposit(amount, me) },
-          ];
-          const steps = yield* Tx.plan(calls);
+          ]);
           for (const step of steps) {
             const pending = yield* Tx.submit(step); // one signature
             yield* Tx.wait(pending);
@@ -215,14 +214,14 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
 
   /** The same call at the same nonce and gas, with more fees: it takes the place of the first. */
   const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-    Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+    Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
 
   /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
   const cancel = (me: Address.Address, sent: Tx.Fields) =>
     Tx.submit(
       { to: me },
       {
-        transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+        fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
       },
     );
 
@@ -238,7 +237,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
       const kit = yield* addresses;
       yield* Chain.automine(false);
       const call = { to: kit.usdc, data: Token.transfer(kit.to, 1n) };
-      const pending = yield* Tx.submit(call, { transaction: fields });
+      const pending = yield* Tx.submit(call, { fields: fields });
       // nothing was kept aside: what it went out with is in what `Tx.submit` gave
       return { ...kit, call, pending, sent: sentOf(pending)! };
     });

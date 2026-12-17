@@ -49,7 +49,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { transferCode } from "../src/components/landing/content.ts";
+import { transfers } from "../src/components/landing/content.ts";
 import { runs } from "../src/components/landing/examples.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -170,11 +170,16 @@ for (const page of pages) {
   const dir = rel.replace(/\.mdx?$/, "").replaceAll("/", "__");
   const fences = extractSnippets(page, source);
   if (rel === "index.mdx") {
-    const hero = `import { Effect } from "effect";
+    const hero = transfers.map(({ file, code, result }) => ({
+      file,
+      code: `import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
+type Receipt = import("@ethect/core/rpc").Receipt.Receipt;
 declare const USDC: Address.Address, to: Address.Address, amount: bigint;
-${transferCode}`;
-    for (const { file, code } of [{ file: "transfer-excerpt.ts", code: hero }, ...runs]) {
+${code}
+transfer satisfies Effect.Effect<${result}, unknown, unknown>;`,
+    }));
+    for (const { file, code } of [...hero, ...runs]) {
       fences.push({ page, line: 1, code, meta: `title="${file}"`, checked: true, extension: "ts" });
     }
   }

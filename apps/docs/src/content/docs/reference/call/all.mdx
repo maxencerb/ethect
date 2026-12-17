@@ -1,17 +1,19 @@
 ---
 title: Call.all
-description: Reads several calls together, in one eth_call and at one block. A tuple of calls gives a tuple, a record a record, an array an array.
+description: Reads several calls together, in one eth_call and at one block on the reader that batches. A tuple of calls gives a tuple, a record a record, an array an array.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Read several calls together and keep the shape of the input: a tuple gives a tuple, a
-record a record, an array an array. Compatible reads that fit in a Multicall3 batch share
-one `eth_call` and one block.
+record a record, an array an array. What is kept is taken from memory. The other calls leave
+together, a call of a function with no rule among them, with the other reads of the wave: compatible
+reads that fit in a Multicall3 batch share one `eth_call` and one block. On
+[`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own.
 
 ## Usage
 
-```ts {10-14}
+```ts {9-13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -20,15 +22,11 @@ import { mainnet } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Effect.gen(function* () {
-  return yield* Call.all({
-    symbol: { to: USDC, data: Erc20.symbol() },
-    decimals: { to: USDC, data: Erc20.decimals() },
-    balance: { to: USDC, data: Erc20.balanceOf(USER) },
-  });
-});
-
-const token = await program.pipe(
+const token = await Call.all({
+  symbol: Erc20(USDC).symbol(),
+  decimals: Erc20(USDC).decimals(),
+  balance: Erc20(USDC).balanceOf(USER),
+}).pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -37,6 +35,9 @@ const token = await program.pipe(
 
 `token.symbol` is `"USDC"`, `token.decimals` is `6`, and `token.balance` is a `bigint` in
 raw token units at the block the node read.
+
+Run again, it asks the balance alone: `symbol` and `decimals` are
+[kept for good](/reference/standards/erc20/#what-is-kept) once read.
 
 ## Under the hood
 
@@ -54,21 +55,34 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 <Requests>
   <Phase when="`Call.all([a, b, c])`">
     <Request to="program" label="encode">each call: selector + arguments. No request</Request>
-    <Request to="program" label="Call.Reader" method="callMany([a, b, c])">all of them, at once</Request>
-    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)" />
+    <Request to="program" label="memory">each call of a function with a rule, or at a block hash, in the memory of its function: what is kept is taken, what is on its way is waited for. Any other call goes past it. No request</Request>
+    <Request to="program" label="Call.Reader" method="call(request)">each call left, together: they join the reads of the wave</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, c]) }, block)">the calls left, with the other reads of the wave</Request>
     <Request to="program" label="decode">each answer as what its function returns, each revert with the errors of its function. No request</Request>
   </Phase>
 </Requests>
 
 | Calls | Requests |
 | --- | --- |
-| two or more, same options | one `eth_call` of `aggregate3` |
+| all kept | none |
+| some kept, or on their way | the others: a call kept is not asked, a call on its way is waited for. Only a function with a rule, or a read at a block hash, is kept or waited for |
+| two or more, same options | one `eth_call` of `aggregate3`, shared with the reads of the wave |
 | one | the `eth_call` of that call |
 | with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
-| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3` |
+| with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3`. At a tag that moves, every call whose key has a block is asked in it, kept or not |
 | with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
 | with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
+
+On each reader, for a `Call.all` of N calls, k of them kept and m on their way. Only a call of a
+function with a rule, or at a block hash, is among k and m:
+
+| Reader | Requests | Calls asked |
+| --- | --- | --- |
+| the reader that batches | none, or one shared with the wave: more when cut by [the limits](/reference/call/batching/#the-limits), by block, or for a read with `from` | N − k − m |
+| [`Call.direct`](/reference/call/reader/#direct) | N − k − m, concurrent | N − k − m |
+| [your own](/reference/call/reader/#reader), with `callMany` | one call of `callMany`, none when all are kept | N − k − m |
+| your own, without | N − k − m calls of `call`, concurrent | N − k − m |
 
 [`Call.batching`](/reference/call/batching/#under-the-hood) has the requests of a chain
 without Multicall3, and of a node that refuses state overrides.
@@ -89,8 +103,8 @@ import { Call, Erc20, type Address } from "@ethect/core";
 
 const read = (token: Address.Address, user: Address.Address) =>
   Call.all([
-    { to: token, data: Erc20.symbol() },
-    { to: token, data: Erc20.balanceOf(user) },
+    Erc20(token).symbol(),
+    Erc20(token).balanceOf(user),
   ]);
 // Effect<readonly [string, bigint], …>
 
@@ -106,7 +120,7 @@ Any number of calls built at run time: a portfolio, the positions of a list of m
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
-  Call.all(tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })));
+  Call.all(tokens.map((token) => Erc20(token).balanceOf(user)));
 // Effect<ReadonlyArray<bigint>, …>
 ```
 
@@ -121,7 +135,7 @@ import { Call, Erc721, type Address } from "@ethect/core";
 
 const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
   Call.all(
-    ids.map((id) => ({ to: nft, data: Erc721.ownerOf(id) })),
+    ids.map(Erc721(nft).ownerOf),
     { mode: "result" },
   ).pipe(
     // a token that does not exist has no owner: its call reverted, the others did not
@@ -133,7 +147,10 @@ const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
 
 The [state of the chain](/reference/call/state/) is a call like any other. Read here, the
 block number comes from the `eth_call` that reads the balances: it is the number of their
-block, and there is no request before it.
+block, and there is no request before it. A read of the state is never kept, and at a tag that
+moves it makes every other call whose key has a block leave in that `eth_call`, kept or not, so
+that each value is of the block the number names. A call kept for `"Infinity"`, as `decimals`, is
+still taken from memory.
 
 ```ts {5}
 import { Call, Erc20, type Address } from "@ethect/core";
@@ -142,13 +159,13 @@ const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
     block: Call.blockNumber,
     ether: Call.balance(user),
-    tokens: { to: token, data: Erc20.balanceOf(user) },
+    tokens: Erc20(token).balanceOf(user),
   });
 ```
 
 ### Raw bytes
 
-[Raw bytes](/reference/call/#raw-bytes) are read beside the others, and give the bytes that
+[Raw bytes](/reference/call/raw/) are read beside the others, and give the bytes that
 came back.
 
 ```ts {6}
@@ -156,29 +173,31 @@ import { Call, Erc20, type Address } from "@ethect/core";
 
 const supply = (token: Address.Address) =>
   Call.all({
-    decimals: { to: token, data: Erc20.decimals() },
-    raw: { to: token, data: "0x18160ddd" }, // `totalSupply()`, by its selector
+    decimals: Erc20(token).decimals(),
+    raw: Call.raw({ to: token, data: "0x18160ddd" }), // `totalSupply()`, by its selector
   });
 // Effect<{ readonly decimals: number; readonly raw: Hex }, …>
 ```
 
 ### At a block
 
-The options are those of [`Call.read`](/reference/call/read/), applied to every call.
+The options are the [read options](/reference/call/options/), applied to every call: a key
+of the second argument, or piped by the same word. The key wins.
 
-```ts {6}
+```ts {4,8}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const settled = (token: Address.Address, user: Address.Address) =>
-  Call.all(
-    [{ to: token, data: Erc20.symbol() }, { to: token, data: Erc20.balanceOf(user) }],
-    { block: "finalized" },
-  );
+  Call.all([Erc20(token).symbol(), Erc20(token).balanceOf(user)], { block: "finalized" });
+
+// the same, piped
+const same = (token: Address.Address, user: Address.Address) =>
+  Call.all([Erc20(token).symbol(), Erc20(token).balanceOf(user)]).pipe(Call.block("finalized"));
 ```
 
 ## Returns
 
-`Effect<Results, Errors | Call.Error, Transport>`
+`Effect<Results, Errors | Call.Error, Call.Reader | Transport>`
 
 | `calls` | Gives |
 | --- | --- |
@@ -190,7 +209,7 @@ Raw bytes give a `Hex.Hex`: the bytes that came back. It fails with the errors e
 declares, with what their [types of your own](/reference/abi/#abimaporfail) fail with, and with
 [`Call.Error`](/reference/call/#what-a-read-fails-with).
 
-With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each value is a
+With `mode: "result"`: `Effect<Results, Transport.Error, Call.Reader | Transport>`, where each value is a
 `Result<A, E | F | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
 `F` is what the types of your own of its function fail with.
 
@@ -198,9 +217,9 @@ With `mode: "result"`: `Effect<Results, Transport.Error, Transport>`, where each
 
 ### calls
 
-- **Type:** a tuple, an array or a record of `Call.Read<A, E>` or `Call.Raw`
+- **Type:** a tuple, an array or a record of `Call.View<A, E>` or `Call.Raw`
 
-Calls that read, `{ to, data: Erc20.balanceOf(owner) }`, [raw bytes](/reference/call/#raw-bytes),
+Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/raw/),
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not
 read: it does not compile.
 
@@ -214,13 +233,13 @@ or an array of calls.
 ### options.block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
-- **Default:** the block of [`Call.withBlock`](/reference/call/with-block/), else `"latest"`
+- **Default:** the block of [`Call.block`](/reference/call/options/#block) around it, else `"latest"`
 
 The block every call is read at.
 
 ### options.from, options.gas, options.stateOverride, options.blockOverride (optional)
 
-As for [`Call.read`](/reference/call/read/#optionsfrom-optional). Each of them makes every
+As the [read options](/reference/call/options/#from) say. Each of them makes every
 call a request of its own: a multicall is one call, from one sender, over one state.
 
 ```ts {7}
@@ -229,36 +248,58 @@ import { Call, Erc20, type Address } from "@ethect/core";
 // two eth_calls, each from `user`
 const asUser = (token: Address.Address, user: Address.Address) =>
   Call.all(
-    [{ to: token, data: Erc20.symbol() }, { to: token, data: Erc20.balanceOf(user) }],
+    [Erc20(token).symbol(), Erc20(token).balanceOf(user)],
     { from: user },
   );
 ```
+
+### options.fresh, options.cache (optional)
+
+- **Type:** `boolean`
+
+`fresh: true` asks the node for every call, kept or not, and keeps the new answers:
+[`Call.fresh`](/reference/call/options/#fresh). Two fresh reads of one call at once ask twice on
+`Call.direct`, and once in a wave of the reader that batches. `cache: false` asks for every call and
+keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 
 ### options.batch (optional)
 
 - **Type:** `boolean`
 - **Default:** `true`
 
-`false` sends every call as a request of its own.
+`false` sends every call as a request of its own. Piped, it is
+[`Call.unbatched`](/reference/call/options/#unbatched).
 
 ## Behavior
 
-- **It does not wait.** Reads issued separately wait a microtask for the others issued with
-  them, or for the window `Call.batching` sets. `Call.all` is complete when it is called, so
-  its request leaves at once.
-- **One block.** Every call is answered from the same block, also when the calls take several
-  requests: see [the limits](/reference/call/batching/#the-limits).
-- **The same call twice is asked once.** Both places get the answer.
+- **What is kept is not asked.** Each call of a function with a rule goes through the memory of
+  its function, as a read alone does. A call kept is answered from memory, and a call on its way
+  is waited for. A call of a function with no rule goes past the cache, except at a block hash,
+  and a call of a function that is off goes past it at every block.
+- **It leaves with the wave.** On the reader that batches, the calls not kept join the reads
+  issued with them, in one `eth_call`, and wait for the window `Call.batching` sets, as any
+  read does.
+- **One block for its misses.** The calls it sends are answered from the same block, also
+  when they take several requests: see [the limits](/reference/call/batching/#the-limits). An
+  answer taken from memory, or from a read already on its way, can be of an earlier block when
+  the block is a tag that moves, as `"latest"`. At a number or a hash everything is exact.
+- **The same call twice is asked once** for a function with a rule, and on the reader that
+  batches for any function: both places get the answer. A function with no rule on
+  `Call.direct` is asked twice.
 - **The first failure fails the whole**, in the order of the calls. A revert is decoded with
-  the errors of the call that reverted.
+  the errors of the call that reverted, its own function's even when it shares the answer of
+  another call or of a kept revert.
 - **In `mode: "result"`, a call that cannot be encoded fails alone too**, with an `AbiError`,
   and the others are read.
 - **A failure of the node is not an outcome of a call.** It fails the whole in both modes.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
 - **A reader that does not batch gets the calls concurrently.** With
-  [`Call.batching(false)`](/reference/call/batching/#turning-it-off), or a
-  [reader](/reference/call/reader/) of your own that has no `callMany`, there is one request
-  per call, and no common block unless you give one.
+  [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,
+  each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
+  blocks. A [reader](/reference/call/reader/#reader) of your own gets the calls not kept in
+  one `callMany`, else one `call` each.
+- **A block named gives one block with any reader.** `Call.block(n)`, or the key `block`, with
+  a number or a hash.
 
 ## Errors
 

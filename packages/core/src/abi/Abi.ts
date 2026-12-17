@@ -28,6 +28,7 @@ export { address, bytes } from "./types/hex.ts";
 export { indexed } from "./types/indexed.ts";
 export * from "./types/integers.ts";
 export { map, mapOrFail } from "./types/map.ts";
+export { oneOf } from "./types/oneOf.ts";
 export { struct } from "./types/struct.ts";
 export { tuple } from "./types/tuple.ts";
 export { fromSchema, schema } from "./schema.ts";

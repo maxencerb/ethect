@@ -812,7 +812,7 @@ describe("what the chain sets, through a wrap", () => {
       // deployed in block 6: at an earlier block there is no code at its address
       const fake = FakeNode.make();
       const seen: Array<string> = [];
-      const at = (block: bigint) => Call.all(reads(2)).pipe(Call.withBlock(block));
+      const at = (block: bigint) => Call.all(reads(2)).pipe(Call.block(block));
       yield* Effect.all([at(5n), at(6n), Call.all(reads(2))], { concurrency: 1 }).pipe(
         over(
           chain(10, { contracts: multicall3(6n) }).pipe(

@@ -404,6 +404,81 @@ describe("Tx.simulate: what a node answers", () => {
     }),
   );
 
+  it.effect(
+    "takes what is piped: the sender of Tx.from, the block and the state of Call.block and Call.stateOverride; its argument wins",
+    () =>
+      Effect.gen(function* () {
+        const sent: Array<ReadonlyArray<unknown>> = [];
+        const transport = Transport.Transport.of({
+          request: (method, params) =>
+            Effect.sync(() => {
+              sent.push([method, ...(params as ReadonlyArray<unknown>)]);
+              return block(
+                simulated({ returnData: `0x${word(0n)}` }),
+                simulated({ returnData: `0x${word(7n)}` }),
+              );
+            }),
+        });
+        /** The sender, the block and the state of the one `eth_simulateV1` a simulation sent. */
+        const asked = <E>(simulation: Effect.Effect<unknown, E, Transport.Transport>) =>
+          Effect.gen(function* () {
+            sent.length = 0;
+            yield* simulation.pipe(Effect.provideService(Transport.Transport, transport));
+            assert.lengthOf(sent, 1);
+            const [method, request, at] = sent[0]! as readonly [
+              string,
+              {
+                readonly blockStateCalls: ReadonlyArray<{
+                  readonly stateOverrides?: unknown;
+                  readonly calls: ReadonlyArray<{ readonly from: string }>;
+                }>;
+              },
+              unknown,
+            ];
+            assert.strictEqual(method, "eth_simulateV1");
+            const [{ stateOverrides, calls: sentCalls }] = request.blockStateCalls as [
+              (typeof request.blockStateCalls)[number],
+            ];
+            return { from: sentCalls[0]!.from, block: at, state: stateOverrides };
+          });
+        const v1 = { method: "simulateV1" } as const;
+        const zero = Address.checksum(Address.zero);
+        // piped: the sender of Tx.from, the block of Call.block, the state of Call.stateOverride
+        const piped = yield* asked(
+          Tx.simulate(calls, v1).pipe(
+            Tx.from(alice),
+            Call.block(5n),
+            Call.stateOverride({ [alice]: { balance: 5n } }),
+          ),
+        );
+        assert.deepStrictEqual(piped, {
+          from: Address.checksum(alice),
+          block: "0x5",
+          state: { [Address.checksum(alice)]: { balance: "0x5" } },
+        });
+        // given as its argument, each wins over what is piped
+        const given = yield* asked(
+          Tx.simulate(calls, {
+            ...v1,
+            from: bob,
+            block: 6n,
+            stateOverride: { [bob]: { balance: 6n } },
+          }).pipe(Tx.from(alice), Call.block(5n), Call.stateOverride({ [alice]: { balance: 5n } })),
+        );
+        assert.deepStrictEqual(given, {
+          from: Address.checksum(bob),
+          block: "0x6",
+          state: { [Address.checksum(bob)]: { balance: "0x6" } },
+        });
+        // Call.from and Call.gas speak of reads: a simulation is from the zero address still
+        const reads = yield* asked(
+          Tx.simulate(calls, v1).pipe(Call.from(alice), Call.gas(1n), Call.unbatched),
+        );
+        assert.deepStrictEqual(reads, { from: zero, block: "latest", state: undefined });
+        assert.notInclude(JSON.stringify(sent), '"gas"');
+      }),
+  );
+
   it.effect("sends each way its request: the calls, their sender, the block and the state", () =>
     Effect.gen(function* () {
       const sent: Array<ReadonlyArray<unknown>> = [];

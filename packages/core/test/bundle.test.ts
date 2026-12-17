@@ -164,12 +164,19 @@ describe("bundle", { timeout: 60_000 }, () => {
        console.log(Contract.extend(Contract.make({ balanceOf }), Abi.parse(["error Paused()"])));`,
     );
     assert.deepStrictEqual(holds(none), []);
-    // a standard is a module of definitions: a program ships the one it names, not its siblings
+    // a standard's module is of definitions: a program that imports one of them ships it, not
+    // its siblings
     const one = await bundled(
-      `import { Erc20 } from ${entry("index")}; console.log({ to: "0x", data: Erc20.transfer("0x", 1n) });`,
+      `import { transfer } from ${entry("standards/Erc20")}; console.log(transfer("0x", 1n).at("0x"));`,
     );
     assert.include(one, `"transfer"`);
     assert.deepStrictEqual(holds(one), []);
+    // the contract is one value: a program that names it ships its functions, whichever it calls
+    const named = await bundled(
+      `import { Erc20 } from ${entry("index")}; console.log(Erc20("0x").transfer("0x", 1n));`,
+    );
+    assert.include(named, `"transfer"`);
+    assert.deepStrictEqual(holds(named), ["Erc20"]);
     assert.deepStrictEqual(holds(await using("Erc20")), ["Erc20"]);
     assert.deepStrictEqual(holds(await using("Erc721")), ["Erc721"]);
     assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
@@ -330,6 +337,139 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(verifying, "eth_call");
   });
 
+  it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {
+    // Effect bundled too: the cache is found by its own TypeId, whichever module of Effect brings it
+    const cache = `"~effect/Cache"`;
+    const definitions = await bundled(
+      `import { Effect } from "effect";
+       import { Erc20, Fn } from ${entry("index")};
+       console.log(
+         Erc20("0x0000000000000000000000000000000000000001").decimals(),
+         Effect.runSync(Fn.decode(Erc20.decimals, "0x06")),
+       );`,
+      { external: false },
+    );
+    assert.notInclude(definitions, cache);
+    const reads = (layer: string) =>
+      bundled(
+        `import { Effect, Layer } from "effect";
+         import { Call, Erc20, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         Effect.runFork(
+           Call.all([token.decimals(), token.symbol()]).pipe(Effect.provide(${layer})),
+         );`,
+        { external: false },
+      );
+    const plain = await reads("Transport.layer(mainnet)");
+    assert.include(plain, cache);
+    // the store's code, and the reading of a key by `Call.cacheOf`, come with what names them
+    assert.notMatch(plain, /\bkeeping = /);
+    assert.notInclude(plain, "unasked ??=");
+    const stored = await reads(
+      "Layer.merge(Transport.layer(mainnet), Call.caching({ store: Effect.succeed({ get: () => Effect.succeed(undefined), set: () => Effect.void }) }))",
+    );
+    assert.match(stored, /\bkeeping = /);
+  });
+
+  it("a program ships Abi.oneOf when it names it or Erc20, and only then", async () => {
+    // what it is made of: its refusals and its trying
+    const oneOf = /Put the dynamic types first/;
+    const program = (imports: string, made: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { ${imports} } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+         Effect.runFork(
+           Call.all([asset().at("0x0000000000000000000000000000000000000002"), ${made}]).pipe(
+             Effect.provide(Transport.layer(mainnet)),
+           ),
+         );`,
+      );
+    const neither = await program("Abi, Call, Fn, Transport", "Call.blockNumber");
+    assert.notMatch(neither, oneOf);
+    const named = await program(
+      "Abi, Call, Fn, Transport",
+      `Fn.view()("symbol", { inputs: [], output: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
+    );
+    assert.match(named, oneOf);
+    const erc20 = await program(
+      "Abi, Call, Erc20, Fn, Transport",
+      `Erc20("0x0000000000000000000000000000000000000001").symbol()`,
+    );
+    assert.match(erc20, oneOf);
+  });
+
+  it("a program ships Fn.optional and Fn.firstOf when it names them, and only then", async () => {
+    // what each is made of: the read path calls what a definition holds, and ships neither
+    const optional = /\bisEmpty = /;
+    const firstOf = /\bremembered = /;
+    const program = (made: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { Abi, Call, Erc20, Fn, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+         const token2 = Fn.view()("token", { inputs: [], output: Abi.address });
+         Effect.runFork(
+           Call.all([token.decimals(), ${made}]).pipe(Effect.provide(Transport.layer(mainnet))),
+         );`,
+      );
+    const neither = await program(`asset().at("0x0000000000000000000000000000000000000002")`);
+    assert.notMatch(neither, optional);
+    assert.notMatch(neither, firstOf);
+    const optionalOnly = await program(
+      `Fn.optional(Erc20.symbol)().at("0x0000000000000000000000000000000000000002")`,
+    );
+    assert.match(optionalOnly, optional);
+    assert.notMatch(optionalOnly, firstOf);
+    const firstOfOnly = await program(
+      `Fn.firstOf([asset, token2])().at("0x0000000000000000000000000000000000000002")`,
+    );
+    assert.match(firstOfOnly, firstOf);
+    assert.notMatch(firstOfOnly, optional);
+  });
+
+  it("a program ships the taking with Call.hydrate, the walk and the encoding back with Call.dehydrate or Call.recorded, and only then", async () => {
+    // what each is made of: the read path calls what Call.hydrate puts on the registry, and
+    // notes what Call.recorded gives it, knowing neither
+    const taking = /\btaking = /;
+    const walk = /\bencodedBack = /;
+    const dehydrate = /\bdehydrate = /;
+    const recorded = /\brecorded = /;
+    const program = (imports: string, before: string, after: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { ${imports} } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         const read = Call.all([token.decimals(), Fn.optional(Erc20.name)().at("0x0000000000000000000000000000000000000001")]);
+         Effect.runFork(
+           Effect.andThen(${before}, ${after}).pipe(Effect.provide(Transport.layer(mainnet))),
+         );`,
+      );
+    const none = await program("Call, Erc20, Fn, Transport", "Effect.void", "read");
+    for (const made of [taking, walk, dehydrate, recorded]) assert.notMatch(none, made);
+    // a browser that only hydrates: no walk, no encoding back, Fn.optional and all
+    const hydrates = await program("Call, Erc20, Fn, Transport", "Call.hydrate({})", "read");
+    assert.match(hydrates, taking);
+    for (const made of [walk, dehydrate, recorded]) assert.notMatch(hydrates, made);
+    const dehydrates = await program("Call, Erc20, Fn, Transport", "read", "Call.dehydrate");
+    assert.match(dehydrates, walk);
+    assert.match(dehydrates, dehydrate);
+    for (const made of [taking, recorded]) assert.notMatch(dehydrates, made);
+    const records = await program(
+      "Call, Erc20, Fn, Transport",
+      "Effect.void",
+      "Call.recorded(read)",
+    );
+    assert.match(records, walk);
+    assert.match(records, recorded);
+    for (const made of [taking, dehydrate]) assert.notMatch(records, made);
+  });
+
   it("a program that encodes and decodes ships none of the reads", async () => {
     // a function gives data, and the data is encoded in the open: nothing of a node, of the
     // reader or of Multicall3 comes with it
@@ -344,13 +484,69 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(abi, `"transfer"`);
     assert.notInclude(abi, "eth_call");
     assert.notInclude(abi, "aggregate3");
-    assert.notInclude(abi, "Transport");
-    // a program that reads ships them
+    // no service of ours is made: not the transport's, nor the reader's, which a read of a
+    // definition looks up by its key alone
+    assert.notInclude(abi, `"@ethect/core/Transport"`);
+    assert.notInclude(abi, "eth_chainId");
+    assert.notInclude(abi, "Context.Service(");
+    // nor does a read that is made and not run: the definition imports nothing that reads
+    const made = await bundled(
+      `import { Erc20 } from ${entry("index")};
+       console.log(Erc20("0x0000000000000000000000000000000000000001").decimals());`,
+    );
+    assert.notInclude(made, "eth_call");
+    assert.notInclude(made, "aggregate3");
+    // nor Effect's cache, which only a read brings: a definition says its rule as data
+    assert.notInclude(abi, "effect/Cache");
+    assert.notInclude(made, "effect/Cache");
+    // a program that reads ships them, with the layer that gives its reader
     const read = await bundled(
-      `import { Call, Erc20 } from ${entry("index")};
-       console.log(Call.read({ to: "0x0000000000000000000000000000000000000001", data: Erc20.decimals() }));`,
+      `import { Effect } from "effect";
+       import { Erc20, Transport } from ${entry("index")};
+       import { mainnet } from ${entry("chains")};
+       Effect.runFork(
+         Erc20("0x0000000000000000000000000000000000000001")
+           .decimals()
+           .pipe(Effect.provide(Transport.layer(mainnet))),
+       );`,
     );
     assert.include(read, "eth_call");
-    assert.include(read, "aggregate3");
+    assert.include(read, `"aggregate3"`);
+    assert.include(read, "effect/Cache");
+    assert.include(read, `"@ethect/core/Transport"`);
+    assert.include(read, "Context.Service(");
+  });
+
+  it("a program on the reader that does not batch ships no multicall", async () => {
+    const program = (layer: string) =>
+      bundled(
+        `import { Effect, Layer } from "effect";
+         import { Call, Erc20, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         Effect.runFork(
+           Call.all([token.decimals(), token.symbol()]).pipe(Effect.provide(${layer})),
+         );`,
+      );
+    const direct = await program("Layer.merge(Transport.bare(mainnet), Call.direct)");
+    assert.include(direct, "eth_call");
+    assert.notInclude(direct, `"aggregate3"`);
+    // on the transport's layer, the reader that batches comes with it
+    assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
+  });
+
+  it("a program on the transport alone ships no reader", async () => {
+    const program = (layer: string) =>
+      bundled(
+        `import { Effect } from "effect";
+         import { Eth } from ${entry("rpc")};
+         import { Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         Effect.runFork(
+           Eth.getBalance("0x0000000000000000000000000000000000000001").pipe(Effect.provide(${layer})),
+         );`,
+      );
+    assert.notInclude(await program("Transport.bare(mainnet)"), `"aggregate3"`);
+    assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
   });
 });

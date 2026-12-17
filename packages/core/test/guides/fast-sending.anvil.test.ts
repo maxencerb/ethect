@@ -50,10 +50,10 @@ const bot = (oracle: Address.Address) =>
   Block.watch.pipe(
     // One request per block: eth_sendRawTransaction.
     Stream.mapEffect((head) =>
-      Effect.map(
-        Tx.submit({ to: oracle, data: set(head.number) }, { transaction: fields }),
-        (pending) => ({ head, pending }),
-      ),
+      Effect.map(Tx.submit(set(head.number).at(oracle), { fields }), (pending) => ({
+        head,
+        pending,
+      })),
     ),
   );
 
@@ -66,15 +66,15 @@ const measure = (calls: Calls, me: Address.Address) =>
 
 /** When it matters: all are signed and sent, with nonces in a row. One request per call. */
 const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
-  Tx.submit(calls, { transaction: gas.map((limit) => ({ ...fees, gas: limit })) });
+  Tx.submit(calls, { fields: gas.map((limit) => ({ ...fees, gas: limit })) });
 
 /** Two transactions, signed and not sent: what `eth_sendBundle` takes. */
 const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>, fields: Tx.Fields) =>
   Effect.gen(function* () {
-    const one = yield* Signer.signTransaction(first, { transaction: fields });
+    const one = yield* Signer.signTransaction(first, { fields: fields });
     // Signing takes no nonce: without this, both would carry the same one.
     const two = yield* Signer.signTransaction(second, {
-      transaction: { ...fields, nonce: one.nonce + 1 },
+      fields: { ...fields, nonce: one.nonce + 1 },
     });
     return [one, two] as const; // the page gives their `raw`
   });
@@ -165,7 +165,7 @@ anvil("guides/fast-sending", (it) => {
         const estimated = asked(requests.requests, from);
         from = requests.requests.length;
         // Every field set: the send, and nothing else.
-        yield* Tx.submit(transfer, { transaction: { ...fields, gas: 21_000n } });
+        yield* Tx.submit(transfer, { fields: { ...fields, gas: 21_000n } });
         const set = asked(requests.requests, from);
         from = requests.requests.length;
         // Two calls with nothing set: the fees, one simulation for the gas of both, two sends.
@@ -203,10 +203,7 @@ anvil("guides/fast-sending", (it) => {
   it.effect("every signature first: two calls that depend on each other, sent in a row", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
-      const calls = [
-        { to: token, data: Token.approve(vault, 40n) },
-        { to: vault, data: Vault.deposit(40n, alice) },
-      ];
+      const calls = [Token(token).approve(vault, 40n), Vault(vault).deposit(40n, alice)];
       const requests = Counting.make();
       const program = Effect.gen(function* () {
         const gas = yield* measure(calls, alice);
@@ -232,7 +229,7 @@ anvil("guides/fast-sending", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success", "success"],
       );
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

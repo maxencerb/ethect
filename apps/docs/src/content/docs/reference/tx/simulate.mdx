@@ -28,8 +28,8 @@ const program = Effect.gen(function* () {
     results: [approved, shares],
   } = yield* Tx.simulate(
     [
-      { to: USDC, data: Erc20.approve(VAULT, amount) },
-      { to: VAULT, data: Vault.deposit(amount, USER) },
+      Erc20(USDC).approve(VAULT, amount),
+      Vault(VAULT).deposit(amount, USER),
     ],
     { from: USER },
   );
@@ -76,8 +76,8 @@ import { Vault } from "./vault";
 const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate(
     [
-      { to: usdc, data: Erc20.approve(vault, 100n) },
-      { to: vault, data: Vault.deposit(100n, user) },
+      Erc20(usdc).approve(vault, 100_000_000n),
+      Vault(vault).deposit(100_000_000n, user),
     ],
     { from: user },
   ).pipe(
@@ -104,8 +104,8 @@ import { Vault } from "./vault";
 const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate(
     [
-      { to: usdc, data: Erc20.approve(vault, 100n) },
-      { to: vault, data: Vault.deposit(100n, user) },
+      Erc20(usdc).approve(vault, 100_000_000n),
+      Vault(vault).deposit(100_000_000n, user),
     ],
     { from: user, method: "simulateV1" },
   ).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
@@ -121,7 +121,7 @@ import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
 const preview = (vault: Address.Address, user: Address.Address) =>
-  Tx.simulate({ to: vault, data: Vault.deposit(100n, user) }, { from: user }).pipe(
+  Tx.simulate(Vault(vault).deposit(100_000_000n, user), { from: user }).pipe(
     Effect.map(({ results: [shares] }) => shares),
   );
 ```
@@ -136,12 +136,37 @@ import { Tx, type Address } from "@ethect/core";
 import { wrap } from "./vault";
 
 const wrapped = (weth: Address.Address, user: Address.Address) =>
-  Tx.simulate([{ to: weth, data: wrap(), value: 10n ** 18n }], {
+  Tx.simulate([wrap().at(weth).pipe(Tx.value(10n ** 18n))], {
     from: user,
     stateOverride: { [user]: { balance: 10n ** 18n } },
     block: "finalized",
   });
 ```
+
+### Options piped around it
+
+What is piped around a simulation holds, and its argument wins. [`Tx.from`](/reference/tx/options/#from)
+gives the sender, [`Call.block`](/reference/call/options/#block) the block and
+[`Call.stateOverride`](/reference/call/options/#stateoverride) the state.
+
+```ts {7-8}
+import { Call, Tx, type Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const preview = (vault: Address.Address, user: Address.Address) =>
+  Tx.simulate(Vault(vault).deposit(100_000_000n, user)).pipe(
+    // the sender, and the block whose state the call starts from
+    Tx.from(user),
+    Call.block("finalized"),
+  );
+```
+
+| Piped | Reaches a simulation |
+| --- | --- |
+| `Tx.from` | yes: its sender. `options.from` wins |
+| `Call.block`, `Call.stateOverride` | yes: `options.block` and `options.stateOverride` win |
+| `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | no: they speak of reads |
+| `method` | never piped: a key only |
 
 ## Returns
 
@@ -151,7 +176,7 @@ A `Tx.Simulation`:
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `results` | a tuple, one entry per call | what each call returned, typed by its function. [Raw bytes](/reference/call/#raw-bytes) give the bytes returned, as a `Hex.Hex` |
+| `results` | a tuple, one entry per call | what each call returned, typed by its function. [Raw bytes](/reference/call/raw/) give the bytes returned, as a `Hex.Hex` |
 | `gas` | `ReadonlyArray<bigint> \| undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
 
 `E` is the errors the calls declare, all of them. It comes from the type of `calls`: a list
@@ -171,14 +196,16 @@ calls keeps it with a `const` type parameter: see [Calls passed to a function](/
 
 - **Type:** `Call.Call<A, E>`, or an array of them
 
-One [call](/reference/call/) or several, `{ to, data, value }`: the data of a function, or raw
-bytes. They run in order, from one sender. A call of a `view` function is taken too. `value`
-goes beside the data of a payable function, beside raw bytes, or alone.
+One [call](/reference/call/) or several: a function bound at an address,
+`Erc20(usdc).approve(vault, amount)`, or `{ to, data, value }` with raw bytes. They run in
+order, from one sender. A call of a `view` function is taken too. `value` goes with a payable
+function, piped as [`Tx.value`](/reference/tx/options/), beside raw bytes, or alone.
 
 ### options.from (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
-- **Default:** the zero address
+- **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
+  the zero address
 
 The sender of every call: what each contract sees as `msg.sender` and as `tx.origin`. Value is
 paid from its balance.
@@ -186,13 +213,15 @@ paid from its balance.
 ### options.block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
-- **Default:** the block of [`Call.withBlock`](/reference/call/with-block/), else `"latest"`
+- **Default:** the block of [`Call.block`](/reference/call/options/#block), else `"latest"`
 
 The block whose state the calls start from.
 
 ### options.stateOverride (optional)
 
 - **Type:** [`StateOverride.StateOverride`](/rpc/types/state-override/)
+- **Default:** the overrides of [`Call.stateOverride`](/reference/call/options/#stateoverride)
+  piped around it, else none
 
 State to pretend is on chain, per account: `balance`, `nonce`, `code`, and `state` or
 `stateDiff`. With `"override"`, the `code` given for the sender is replaced, and everything
@@ -221,8 +250,8 @@ import { Vault } from "./vault";
 const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate(
     [
-      { to: usdc, data: Erc20.approve(vault, 100n) },
-      { to: vault, data: Vault.deposit(100n, user) },
+      Erc20(usdc).approve(vault, 100_000_000n),
+      Vault(vault).deposit(100_000_000n, user),
     ],
     { method: "simulateV1", from: user },
   );

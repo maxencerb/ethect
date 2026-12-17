@@ -22,8 +22,8 @@ const position = (token: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
     yield* AnvilNode.placeMulticall3();
     return yield* Call.all({
-      symbol: { to: token, data: Erc20.symbol() },
-      balance: { to: token, data: Erc20.balanceOf(user) },
+      symbol: Erc20(token).symbol(),
+      balance: Erc20(token).balanceOf(user),
     }).pipe(Effect.provide(Call.batching({ multicall })));
     // one eth_call, to 0xcA11bde05977b3631167028862bE2a173976CA11
   });

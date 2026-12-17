@@ -16,9 +16,9 @@ const holding = (
   me: Address.Address,
 ) =>
   Call.all({
-    symbol: { to: token, data: Erc20.symbol() },
-    decimals: { to: token, data: Erc20.decimals() },
-    balance: { to: token, data: Erc20.balanceOf(me) },
+    symbol: Erc20(token).symbol(),
+    decimals: Erc20(token).decimals(),
+    balance: Erc20(token).balanceOf(me),
   });`,
     duration: 14,
     cues: [
@@ -50,10 +50,9 @@ const transfer = (
   to: Address.Address,
   amount: bigint,
 ) =>
-  Tx.send({
-    to: token,
-    data: Erc20.transfer(to, amount),
-  });`,
+  Erc20(token)
+    .transfer(to, amount)
+    .pipe(Tx.send);`,
     duration: 11,
     cues: [
       [0, "Prepare the transfer", 10],
@@ -86,8 +85,8 @@ const deposit = (
   me: Address.Address,
   amount: bigint,
 ) => {
-  const data = Erc4626.deposit(amount, me);
-  return Tx.send({ to: vault, data }).pipe(
+  const call = Erc4626(vault).deposit(amount, me);
+  return Tx.send(call).pipe(
     Effect.catchTag("SignerRejected", () =>
       Effect.succeed("You declined to sign")),
   );
@@ -118,7 +117,7 @@ const deposit = (
 import { Effect, Schedule } from "effect";
 
 const balance = (me: Address.Address) =>
-  Call.read(Call.balance(me)).pipe(
+  Call.balance(me).pipe(
     Effect.retry({
       while: (error) => error._tag === "TransportError",
       schedule: Schedule.exponential("250 millis"),

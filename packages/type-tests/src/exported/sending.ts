@@ -38,7 +38,14 @@ export const read = Tx.fromJson(written);
 
 // all of it: one call gives a receipt, several give the receipts
 export const sent = Tx.send(write);
-export const sentAll = Tx.send([write, paid], { batch: "atomic", transaction: { gas: 1n } });
+export const sentAll = Tx.send([write, paid], { batch: "atomic", fields: { gas: 1n } });
+export const sentPiped = Tx.send([write, paid]).pipe(
+  Tx.batch("atomic"),
+  Tx.from(user),
+  Tx.confirmations("finalized"),
+  Tx.capabilities({ paymasterService: { url: "https://paymaster.example" } }),
+  Tx.fields({ gas: 1n }),
+);
 
 // a function of one's own over any calls: its type is said with the calls it is given
 export const planAll = <const C extends Calls>(calls: C) => Tx.plan(calls);

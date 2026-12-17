@@ -40,7 +40,7 @@ const overTheCap = Effect.gen(function* () {
   yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
   const pending = yield* Tx.submit(
     { to: vault, data: Vault.deposit(CAP + 1n, alice) },
-    { transaction: { gas: 200_000n } },
+    { fields: { gas: 200_000n } },
   );
   const hash = (pending as Tx.Transactions).hashes[0]!;
   // anvil answers `eth_sendTransaction` before it mines: a wait that is counted has to find

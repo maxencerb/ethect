@@ -108,10 +108,11 @@ describe("a signature that does not parse", () => {
       assert.strictEqual(fn.mutability, "view");
       // called, it gives its data all the same: nothing throws
       const data = fn(TOKEN);
-      assert.deepStrictEqual(data, { fn, args: [TOKEN] });
+      assert.strictEqual(data.fn, fn);
+      assert.deepStrictEqual(data.args, [TOKEN]);
       const silent = Reader.make(() => "0x");
-      const call = { to: TOKEN, data } as Call.Read;
-      const failure = yield* silent.provide(Effect.flip(Call.read(call)));
+      const call = data.at(TOKEN) as Call.Read;
+      const failure = yield* silent.provide(Effect.flip(call));
       assert.instanceOf(failure, AbiError.AbiError);
       assert.include(failure.message, 'balanceOf: Cannot parse "function balanceOf(adress owner)');
       assert.lengthOf(silent.requests, 0);
@@ -259,9 +260,9 @@ describe("a signature that does not parse", () => {
       "",
       "   ",
     ] as Array<string>);
-    assert.deepStrictEqual(contract, {});
+    assert.deepStrictEqual(Object.keys(contract), []);
     for (const notAList of [undefined, null, "function f()", 7, [7, null, {}]]) {
-      assert.deepStrictEqual(Abi.parse(notAList as never), {});
+      assert.deepStrictEqual(Object.keys(Abi.parse(notAList as never)), []);
     }
   });
 });

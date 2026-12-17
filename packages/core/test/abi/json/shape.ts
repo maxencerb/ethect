@@ -43,12 +43,15 @@ export const shapeOfError = (error: Err.Any) => {
   return { ...definition, fields: { names, layouts: layouts(types), refused } };
 };
 
-/** A contract that is only known when the program runs: definitions of any kind, under any key. */
-type Definitions = Readonly<Record<string, unknown>>;
+/**
+ * A contract that is only known when the program runs: definitions of any kind, under any key.
+ * A contract is a function that holds them: what an address is given to.
+ */
+type Definitions = object;
 
 /** The function under `key`. A key that holds none, or holds a name several functions share, fails the test. */
 export const functionAt = (contract: Definitions, key: string): Fn.Any => {
-  const one = contract[key];
+  const one = (contract as Readonly<Record<string, unknown>>)[key];
   if (!Fn.is(one)) throw new Error(`${key} is not one function`);
   return one;
 };

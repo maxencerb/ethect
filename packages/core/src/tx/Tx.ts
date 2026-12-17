@@ -34,6 +34,7 @@ export {
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { fromJson, toJson } from "./json.ts";
+export { batch, capabilities, confirmations, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
 export { receipt } from "./receipt.ts";
 export { send } from "./send.ts";
@@ -80,7 +81,7 @@ export interface SubmitOptions {
   /** EIP-5792 capabilities to ask of the wallet. */
   readonly capabilities?: WalletCapabilities.Request;
   /** Fields for every transaction, or one set per call. What is set is not estimated. */
-  readonly transaction?: Fields | ReadonlyArray<Fields>;
+  readonly fields?: Fields | ReadonlyArray<Fields>;
 }
 
 /** How long to wait, and what a revert may be. */
@@ -135,7 +136,7 @@ export interface Transactions {
   readonly nonces?: ReadonlyArray<number>;
   /**
    * What each transaction went out with, one per hash, in order: its nonce, its
-   * gas, its fees, and what else was set. Given back as the `transaction` of a
+   * gas, its fees, and what else was set. Given back as the `fields` of a
    * submit, with more fees, it sends another one in its place.
    *
    * Only a signer that signs in the program knows them. A wallet says the hash

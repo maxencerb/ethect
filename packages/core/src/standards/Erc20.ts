@@ -1,25 +1,51 @@
 /**
  * ERC-20, the fungible token: the nine functions and the two events of
- * EIP-20, its optional `name`, `symbol` and `decimals` included. Each export is
- * a definition, and nothing else: `Erc20.transfer(to, amount)` is data, and a
- * program that uses one function ships that function.
+ * EIP-20, its optional `name`, `symbol` and `decimals` included. `Erc20` is the
+ * contract: `Erc20(USDC).balanceOf(owner)`. Each definition is also exported
+ * alone: a program that imports `balanceOf` from `@ethect/core/Erc20` ships that
+ * function, `balanceOf(owner).at(USDC)`.
  *
  * It declares no error. The standard has none: a token reverts with its own,
  * and `Contract.extend(Erc20, …)` adds them.
+ *
+ * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
+ * bytes, as MKR and SAI answer. A program reads any token one way.
  */
 import { bool, string } from "../abi/types/elementary.ts";
 import { address } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint8, uint256 } from "../abi/types/integers.ts";
+import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
+import { oneOf } from "../abi/types/oneOf.ts";
+import { text32 } from "./internal/text32.ts";
 
-export const name = Fn.view()("name", { inputs: [], output: string });
+// A string, else text in 32 bytes, as DSToken (MKR, SAI) answers: a program reads any token one
+// way. A string is tried first: it is two words at least, so 32 bytes never decode as one.
+const text = oneOf(string, text32);
 
-export const symbol = Fn.view()("symbol", { inputs: [], output: string });
+// What never changes says so: each is asked once per token and chain, and kept for good.
+/** The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string. */
+export const name = Fn.view()("name", {
+  inputs: [],
+  output: text,
+  cache: { timeToLive: "Infinity" },
+});
 
-export const decimals = Fn.view()("decimals", { inputs: [], output: uint8 });
+/** The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string. */
+export const symbol = Fn.view()("symbol", {
+  inputs: [],
+  output: text,
+  cache: { timeToLive: "Infinity" },
+});
+
+export const decimals = Fn.view()("decimals", {
+  inputs: [],
+  output: uint8,
+  cache: { timeToLive: "Infinity" },
+});
 
 export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });
 
@@ -58,4 +84,23 @@ export const Approval = Ev.make("Approval", {
   owner: indexed(address),
   spender: indexed(address),
   value: uint256,
+});
+
+/**
+ * The token, as one contract: `Erc20(USDC).balanceOf(owner)` reads, `Erc20(USDC).transfer(to,
+ * amount)` is a call to send. Its definitions are under their names on it, `Erc20.transfer`,
+ * as they are exported one by one from `@ethect/core/Erc20`.
+ */
+export const Erc20 = Contract.make({
+  name,
+  symbol,
+  decimals,
+  totalSupply,
+  balanceOf,
+  allowance,
+  transfer,
+  approve,
+  transferFrom,
+  Transfer,
+  Approval,
 });

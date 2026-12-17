@@ -1013,7 +1013,7 @@ export const network = {
           ],
           [
             "Program",
-            "Run `Call.read` to encode `0x70a08231` followed by the padded address.",
+            "Run the read: it encodes `0x70a08231` followed by the padded address.",
             "0x70a08231 + USER",
           ],
           ["Node", "Execute `eth_call` against `USDC` at `latest`.", "eth_call: USDC"],
@@ -1024,7 +1024,7 @@ export const network = {
         label: "Empty reply",
         summary: "Call an address with no contract and see why empty bytes fail to decode.",
         demo: {
-          api: "Call.read → AbiError",
+          api: "yield* read → AbiError",
           moves: [
             ["pack", ["balanceOf", "USER"], "Data", "0x70a0…2266"],
             ["Node", "0x70a0…2266", "Bytes", "0x"],
@@ -1128,7 +1128,7 @@ export const network = {
         label: "Read USDC",
         summary: "Read the token’s symbol, decimals and raw balance together.",
         demo: {
-          api: "Call.all → Erc20.balanceOf(me)",
+          api: "Call.all → usdc.balanceOf(me)",
           moves: [
             ["queue", ["sym", "dec", "bal"], "Reads", "3"],
             ["pack", ["symbol", "decimals", "balanceOf"], "Payload", "aggregate3"],
@@ -1164,7 +1164,7 @@ export const network = {
         label: "Send half",
         summary: "Sign a transfer for half the balance and decode the transfer log.",
         demo: {
-          api: "Erc20.transfer(TO, balance / 2n)",
+          api: "usdc.transfer(TO, balance / 2n)",
           moves: [
             ["pack", ["1000000n", "÷ 2"], "Amount", "500000n"],
             ["sign", "500000n", "Signed", "0x02…ab"],
@@ -1174,7 +1174,7 @@ export const network = {
         },
         names: ["Amount", "Sign", "Hash", "Event"],
         steps: [
-          ["Program", "Encode `Erc20.transfer(TO, balance / 2n)` for `USDC`.", "balance / 2n"],
+          ["Program", "Encode `usdc.transfer(TO, balance / 2n)`.", "balance / 2n"],
           [
             "Signer",
             "Prepare and sign the transfer locally with the configured key.",
@@ -2008,11 +2008,7 @@ export const network = {
             "Answer the layer’s `eth_chainId` check from the table with `0x2105`.",
             "eth_chainId: 0x2105",
           ],
-          [
-            "Program",
-            "Run `Call.read(Call.blockNumber)` on the checked transport.",
-            "Call.blockNumber",
-          ],
+          ["Program", "Run `Call.blockNumber` on the checked transport.", "Call.blockNumber"],
           [
             "Service",
             "Return `0x10` for `eth_blockNumber` from the same table.",

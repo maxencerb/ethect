@@ -4,14 +4,19 @@ import { vi } from "vite-plus/test";
 import { Block, Call, Ev, Tx } from "../src/index.ts";
 
 describe("references", () => {
-  it.effect("have a default, so a program provides one only to replace it", () =>
-    Effect.gen(function* () {
-      assert.strictEqual(yield* Block.Interval, "auto");
-      // the reader that merges reads into multicalls: it can take several at once
-      assert.isFunction((yield* Call.Reader).callMany);
-      assert.isFunction((yield* Tx.Broadcast).send);
-      assert.isFunction((yield* Ev.Source).logs);
-    }),
+  it.effect(
+    "Block.Interval, Tx.Broadcast and Ev.Source have a default; the reader is the one a layer gives",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* Block.Interval, "auto");
+        // the reader has none: a layer gives it. The one that merges reads into multicalls
+        // takes each through `call`, the calls of a `Call.all` too: they join the wave
+        const reader = yield* Effect.provide(Effect.service(Call.Reader), Call.batching());
+        assert.isFunction(reader.call);
+        assert.isUndefined(reader.callMany);
+        assert.isFunction((yield* Tx.Broadcast).send);
+        assert.isFunction((yield* Ev.Source).logs);
+      }),
   );
 
   // The type of a reference is declared in the file of its module, and so is its name: the

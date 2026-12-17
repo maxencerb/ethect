@@ -13,7 +13,7 @@
  */
 import { Result } from "effect";
 import * as Hex from "../../primitives/Hex.ts";
-import type { Component, Layout, Value } from "../Type.ts";
+import type { Component, Layout, Reading, Value } from "../Type.ts";
 
 // A text keeps the byte order mark it starts with: it is part of what was written.
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -21,13 +21,11 @@ const WORD = 32;
 /** How many times over the data may be read: more than any sharing an encoder does. */
 const READS = 32;
 
-interface Input {
+interface Input extends Reading {
   readonly bytes: Uint8Array;
   readonly view: DataView;
   /** The bytes that may still be read. */
   budget: number;
-  /** Why the bytes are not an encoding, once they are found not to be. */
-  failure: string | undefined;
 }
 
 const refuse = (input: Input, reason: string) => {
@@ -118,6 +116,15 @@ const readWord = (input: Input, position: number, layout: Layout): Value => {
 const locate = (input: Input, start: number, head: number, layout: Layout): number =>
   layout.dynamic ? start + readNumber(input, head, "offset") : head;
 
+/**
+ * The value whose head is at `head`, in a sequence that starts at `start`. A layout of
+ * `Abi.oneOf` picks how: the trying of its types is in `oneOf.ts`, shipped with it.
+ */
+const readAt = (input: Input, start: number, head: number, layout: Layout): Value =>
+  layout.pick
+    ? layout.pick(input, start, head, readAt)
+    : read(input, locate(input, start, head, layout), layout);
+
 /** The components of a tuple from `start`: an array, or for a struct an object built by position. */
 const readTuple = (input: Input, start: number, components: ReadonlyArray<Component>): Value => {
   const struct = components[0]?.name !== undefined;
@@ -125,7 +132,7 @@ const readTuple = (input: Input, start: number, components: ReadonlyArray<Compon
   let head = start;
   for (let index = 0; index < components.length && input.failure === undefined; index++) {
     const { name, layout } = components[index]!;
-    values[name ?? index] = read(input, locate(input, start, head, layout), layout);
+    values[name ?? index] = readAt(input, start, head, layout);
     head += layout.headSize;
   }
   return values;
@@ -145,7 +152,7 @@ const readItems = (input: Input, start: number, layout: Layout, count: number): 
   const items: Array<Value> = [];
   for (let index = 0; index < count && input.failure === undefined; index++) {
     const head = start + index * layout.headSize;
-    items.push(read(input, locate(input, start, head, layout), layout));
+    items.push(readAt(input, start, head, layout));
   }
   return items;
 };

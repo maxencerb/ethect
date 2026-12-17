@@ -10,7 +10,7 @@ written anywhere.
 
 ## Usage
 
-```ts title="script.ts" {10-11,18-19}
+```ts title="script.ts" {10-11,18}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -27,12 +27,11 @@ const Script = Layer.unwrap(
 
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const program = Effect.gen(function* () {
-  // Signed with the key, sent, and waited for: the receipt of the transfer.
-  return yield* Tx.send({ to: TO, value: 10n ** 15n });
-});
-
-const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
+// Signed with the key, sent, and waited for: the receipt of the transfer.
+const receipt = await Tx.send({ to: TO, value: 10n ** 15n }).pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
 ```
 
 The signer is what [`Tx`](/reference/tx/) sends through. It needs no node of its own: it uses
@@ -126,7 +125,7 @@ once.
   or its layer shows no key. What is not a key fails with a message that quotes nothing.
 - **It is checked when the layer is built.** A value that is no key fails the layer, before
   anything is asked of the signer.
-- **What `transaction` sets is used as it is.** The rest is asked of the node: the fees once
+- **What `fields` sets is used as it is.** The rest is asked of the node: the fees once
   for all the calls, then the gas. See [Under the hood](#under-the-hood).
 - **Nothing is signed for a call that would revert.** The estimate finds it, and `submit`
   fails with `Signer.Estimate.Reverted`, which holds the revert data.
@@ -162,8 +161,8 @@ once.
 Signing happens in the process. Everything else is asked of the `Transport` in context.
 
 <Requests>
-  <Phase when="`submit({ calls, from, chainId, transaction })`">
-    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
+  <Phase when="`submit({ calls, from, chainId, fields })`">
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
     <Case when="the fees, unless set: one estimate for all the calls">
       <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>

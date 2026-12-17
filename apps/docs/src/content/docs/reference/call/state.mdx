@@ -1,12 +1,12 @@
 ---
 title: Call.blockNumber
-description: The state of the chain, as calls. Call.blockNumber, Call.timestamp, Call.chainId, Call.baseFee, Call.gasLimit, Call.balance and Call.blockHash are read like any call. Beside others, they are read inside the same eth_call, so they are of the same block.
+description: The state of the chain, as reads. Call.blockNumber, Call.timestamp, Call.chainId, Call.baseFee, Call.gasLimit, Call.balance and Call.blockHash are read like any call. Beside others, they are read inside the same eth_call, so they are of the same block.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-The state of the chain, as calls. `Call.blockNumber`, `Call.timestamp`, `Call.chainId`,
-`Call.baseFee`, `Call.gasLimit`, `Call.balance` and `Call.blockHash` are read like any call.
+The state of the chain, as reads. `Call.blockNumber`, `Call.timestamp`, `Call.chainId`,
+`Call.baseFee`, `Call.gasLimit`, `Call.balance` and `Call.blockHash` are run like any read.
 Beside others, they are read inside the same `eth_call`, so they are of the same block.
 
 ## Usage
@@ -22,13 +22,13 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
   // alone: the plain method, here eth_blockNumber
-  const head = yield* Call.read(Call.blockNumber);
-  // beside others: one eth_call. The ether, the tokens, the time and `block` are of one block
+  const head = yield* Call.blockNumber;
+  // beside others: one eth_call. The ether, the balance, the time and `block` are of one block
   const position = yield* Call.all({
     block: Call.blockNumber,
     time: Call.timestamp,
     ether: Call.balance(USER),
-    tokens: { to: USDC, data: Erc20.balanceOf(USER) },
+    balance: Erc20(USDC).balanceOf(USER),
   });
   return { head, ...position };
 });
@@ -40,19 +40,19 @@ const state = await program.pipe(
 );
 ```
 
-Each is a [`Call.Read`](/reference/call/#what-a-call-holds): data, as any call, and nothing is
-asked until it is read. [`Call.read`](/reference/call/read/) reads it, with options, and
+Each is a [`Call.Read`](/reference/call/read/): an effect, and nothing is asked until it runs.
+`yield*` runs it, its [options](/reference/call/options/) are piped, and
 [`Call.all`](/reference/call/all/) reads it beside others.
 
-```ts {5,7}
+```ts {5,8}
 import { Call, type Address } from "@ethect/core";
 
-const then = (user: Address.Address) => [
-  // what an account held at a past block
-  Call.read(Call.balance(user), { block: 19_000_000n }),
-  // the time of the last finalized block
-  Call.read(Call.timestamp, { block: "finalized" }),
-];
+// what an account held at a past block
+const heldAt = (user: Address.Address, block: bigint) =>
+  Call.balance(user).pipe(Call.block(block));
+
+// the time of the last finalized block
+const finalizedAt = Call.timestamp.pipe(Call.block("finalized"));
 ```
 
 ## The seven calls
@@ -61,13 +61,13 @@ const then = (user: Address.Address) => [
 | --- | --- | --- | --- |
 | [`Call.blockNumber`](#blocknumber) | `bigint` | `eth_blockNumber` | Multicall3's `getBlockNumber()`. On ArbOS, `ArbSys.arbBlockNumber()` |
 | [`Call.timestamp`](#timestamp) | `bigint`, in seconds | the header of the block | Multicall3's `getCurrentBlockTimestamp()` |
-| [`Call.chainId`](#chainid) | `number` | `eth_chainId`, once per transport | Multicall3's `getChainId()` |
+| [`Call.chainId`](#chainid) | `number` | `eth_chainId`, once per transport, each time through a wallet given for no chain | Multicall3's `getChainId()` |
 | [`Call.baseFee`](#basefee) | `bigint`, in wei per gas | the header of the block | Multicall3's `getBasefee()`, in a call that offers a fee |
 | [`Call.gasLimit`](#gaslimit) | `bigint` | the header of the block | Multicall3's `getCurrentBlockGasLimit()` |
 | [`Call.balance(account)`](#balance) | `bigint`, in wei | `eth_getBalance` | Multicall3's `getEthBalance(account)` |
 | [`Call.blockHash(block)`](#blockhash) | `Hash.Hash` | the header of that block | the contract of EIP-2935, then Multicall3's `getBlockHash(block)` |
 
-"Beside others" is a [`Call.all`](/reference/call/all/), or reads issued separately that
+"Beside others" is a [`Call.all`](/reference/call/all/), or reads run separately that
 [merged](/reference/call/batching/#what-joins-a-group).
 
 - **Beside others, a value comes from the execution that reads the rest.** It is of their
@@ -88,9 +88,9 @@ import { Call, type Address } from "@ethect/core";
 
 // what the account would hold, were it given one ether
 const funded = (user: Address.Address) =>
-  Call.read(Call.balance(user), {
-    stateOverride: { [user]: { balance: 10n ** 18n } },
-  });
+  Call.balance(user).pipe(
+    Call.stateOverride({ [user]: { balance: 10n ** 18n } }),
+  );
 ```
 
 | Call | Under an override, asked of |
@@ -132,6 +132,13 @@ const snapshot = (user: Address.Address) =>
   number of its own.
 - **Whether a chain is ArbOS is asked once per node**, with an `eth_getCode` that leaves
   beside the first group, not before it. On ArbOS, that first group is asked a second time.
+- **Through a wallet given for no chain**, which its user can move from an ArbOS chain to
+  another, the reader of [`Eip1193.layer`](/reference/eip1193/#layer) asks `eth_chainId` first
+  in a group that needs the answer, and keeps the answer for that chain id: each chain is asked
+  once. It keeps it once the wallet is sure to be on that chain: ArbSys gave its id beside an
+  `eth_chainId` that gave it too, or an `eth_chainId` asked after the group gives it again.
+  Another reader, as `Call.batching`'s
+  over `Eip1193.bare`, asks the node at each such group.
 - **Only an answer of the node counts.** While the node does not say whether there is code
   where ArbSys is, the read fails with why, and the node is asked again the next time: a
   number that could be the one of another chain is not given.
@@ -151,7 +158,8 @@ The time of the block, in seconds since 1970.
 
 The id of the chain. Alone it is [`Transport.chainId`](/reference/transport/chains/#chainid): not
 asked of a transport given for a chain, by [`Transport.layer`](/reference/transport/layer/) or
-under [`Transport.on`](/reference/transport/chains/), and asked once of any other.
+under [`Transport.on`](/reference/transport/chains/), asked once of any other, and each time of
+a wallet given for no chain.
 
 ## baseFee
 
@@ -179,7 +187,9 @@ Everywhere else it is read inside the call:
   the balance that was set: a group that reads `Call.balance` of the zero address beside
   `Call.baseFee` gets that balance.
 - **Whether a node can be asked this way is asked once**, with one small `eth_call`, before
-  the first group that reads the base fee.
+  the first group that reads the base fee. Through a wallet given for no chain, the reader of
+  `Eip1193.layer` asks it once per chain id, as for [ArbOS](#blocknumber), and another reader
+  at each such group.
 
 ## gasLimit
 
@@ -230,6 +240,10 @@ The block of the call itself has no hash yet inside the call: asked for, it is t
 - **They take the options of a read.** With `from`, `gas` or an override, a read does not
   join a group. With an override it is asked of the getter, so that the override
   [applies](#under-an-override).
+- **They are never kept.** The state rides in the call: a read of it is never shared with a read
+  on its way and never answered from memory, whatever [`Call.caching`](/reference/call/caching/)
+  says. In a [`Call.all`](/reference/call/all/#with-the-state-of-the-chain) at a tag that moves,
+  it makes the other calls that have a block leave with it, so that they are of its block.
 
 ## Errors
 
@@ -252,7 +266,7 @@ Alone, each is one request to the `Transport`, made by
 <Requests apart>
   <Request to="node" label="Call.blockNumber" method="eth_blockNumber">nothing at a block named by its number</Request>
   <Request to="node" label="Call.timestamp" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
-  <Request to="node" label="Call.chainId" method="eth_chainId">asked once per transport</Request>
+  <Request to="node" label="Call.chainId" method="eth_chainId">asked once per transport, each time through a wallet given for no chain</Request>
   <Request to="node" label="Call.baseFee" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
   <Request to="node" label="Call.gasLimit" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
   <Request to="node" label="Call.balance(a)" method="eth_getBalance(a, block)" />
@@ -263,19 +277,19 @@ With a `stateOverride` or a `blockOverride`, each is asked of the contract a gro
 requests of its own:
 
 <Requests>
-  <Phase when="`Call.read(Call.balance(a), { stateOverride })`">
+  <Phase when="`Call.balance(a).pipe(Call.stateOverride(state))`">
     <Request to="node" method="eth_call({ to: Multicall3, data: getEthBalance(a) }, block, stateOverride)" />
   </Phase>
-  <Phase when="`Call.read(Call.blockNumber, { stateOverride })`">
+  <Phase when="`Call.blockNumber.pipe(Call.stateOverride(state))`">
     <Request to="node" method="eth_call({ to: Multicall3, data: getBlockNumber() }, block, stateOverride)" />
     <Case when="on ArbOS">
       <Request to="node" method="eth_call({ to: ArbSys, data: arbBlockNumber() }, block, stateOverride)" />
     </Case>
   </Phase>
-  <Phase when="`Call.read(Call.baseFee, { stateOverride })`">
+  <Phase when="`Call.baseFee.pipe(Call.stateOverride(state))`">
     <Request to="node" method="eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, block, { …stateOverride, [the sender]: { balance: 2^200 } })" />
   </Phase>
-  <Phase when="`Call.read(Call.blockHash(n), { stateOverride })`">
+  <Phase when="`Call.blockHash(n).pipe(Call.stateOverride(state))`">
     <Request to="node" method="eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)" />
     <Request to="node" method="eth_call({ to: Multicall3, data: getBlockHash(n) }, block, stateOverride)" />
     <Case when="neither holds it">
@@ -287,14 +301,14 @@ requests of its own:
 In a group, each is one more call of the `aggregate3` that carries the reads:
 
 <Requests>
-  <Phase when="`Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), { to: token, data: Erc20.balanceOf(a) }])`">
+  <Phase when="`Call.all([Call.blockNumber, Call.timestamp, Call.balance(a), Erc20(token).balanceOf(a)])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBlockNumber(), getCurrentBlockTimestamp(), getEthBalance(a), balanceOf(a) ]) }, "latest")' />
     <Case when="on ArbOS">the first call is `{ target: ArbSys, callData: arbBlockNumber() }`</Case>
   </Phase>
-  <Phase when="`Call.all([Call.baseFee, { to: token, data: Erc20.balanceOf(a) }])`">
+  <Phase when="`Call.all([Call.baseFee, Erc20(token).balanceOf(a)])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^200 } })' />
   </Phase>
-  <Phase when="`Call.all([Call.blockHash(n), { to: token, data: Erc20.balanceOf(a) }])`">
+  <Phase when="`Call.all([Call.blockHash(n), Erc20(token).balanceOf(a)])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ { target: 0x0000F908…2935, callData: n }, getBlockHash(n), balanceOf(a) ]) }, "latest")'>the first call is to the contract of EIP-2935. On ArbOS the second is `ArbSys.arbBlockHash(n)`</Request>
     <Case when="neither holds it">
       <Request to="node" method="eth_getBlockByNumber(n, false)" />
@@ -305,13 +319,15 @@ In a group, each is one more call of the `aggregate3` that carries the reads:
 Where the base fee is the node's:
 
 <Requests>
-  <Phase when="`Call.all([Call.baseFee, { to: token, data: Erc20.balanceOf(a) }])`">
+  <Phase when="`Call.all([Call.baseFee, Erc20(token).balanceOf(a)])`">
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>its base fee, and its hash H</Request>
     <Request to="node" method="eth_call({ to: token, data: balanceOf(a) }, { blockHash: H })" />
   </Phase>
 </Requests>
 
-What a group has to know of its node is asked once, and kept with the transport:
+Whether the chain is ArbOS, and how its base fee is read, is asked once and kept with the
+transport. Through a wallet given for no chain, the reader of `Eip1193.layer` keeps both for
+the chain id the wallet gives, and another reader for one group:
 
 <Requests>
   <Phase when="is the chain ArbOS? Asked beside the first group that reads a block number or a hash">

@@ -9,14 +9,47 @@
 import { address } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
+import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 
-// the shares are an ERC-20 token: the same functions and the same events
-export * from "./Erc20.ts";
+// The shares are an ERC-20 token: the same functions and the same events, exported here too.
+// Not its contract: `Erc20` is `@ethect/core/Erc20`'s.
+import {
+  allowance,
+  Approval,
+  approve,
+  balanceOf,
+  decimals,
+  name,
+  symbol,
+  totalSupply,
+  Transfer,
+  transfer,
+  transferFrom,
+} from "./Erc20.ts";
 
-export const asset = Fn.view()("asset", { inputs: [], output: address });
+export {
+  allowance,
+  Approval,
+  approve,
+  balanceOf,
+  decimals,
+  name,
+  symbol,
+  totalSupply,
+  Transfer,
+  transfer,
+  transferFrom,
+};
+
+// The token of a vault never changes: asked once per vault and chain, and kept for good.
+export const asset = Fn.view()("asset", {
+  inputs: [],
+  output: address,
+  cache: { timeToLive: "Infinity" },
+});
 
 export const totalAssets = Fn.view()("totalAssets", { inputs: [], output: uint256 });
 
@@ -97,4 +130,41 @@ export const Withdraw = Ev.make("Withdraw", {
   owner: indexed(address),
   assets: uint256,
   shares: uint256,
+});
+
+/**
+ * The vault, as one contract: `Erc4626(VAULT).maxDeposit(owner)`. Its definitions are under
+ * their names on it, `Erc4626.deposit`, the token's included, as they are exported one by one
+ * from `@ethect/core/Erc4626`.
+ */
+export const Erc4626 = Contract.make({
+  name,
+  symbol,
+  decimals,
+  totalSupply,
+  balanceOf,
+  allowance,
+  transfer,
+  approve,
+  transferFrom,
+  Transfer,
+  Approval,
+  asset,
+  totalAssets,
+  convertToShares,
+  convertToAssets,
+  maxDeposit,
+  previewDeposit,
+  deposit,
+  maxMint,
+  previewMint,
+  mint,
+  maxWithdraw,
+  previewWithdraw,
+  withdraw,
+  maxRedeem,
+  previewRedeem,
+  redeem,
+  Deposit,
+  Withdraw,
 });

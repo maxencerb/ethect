@@ -97,10 +97,16 @@ describe("a function", () => {
     assert.deepStrictEqual(wrong.args, ["all of it"]);
   });
 
-  it("gives plain data, whatever it does to the chain: no effect, no address, no value", () => {
+  it("gives data, whatever it does to the chain: no effect, no address, no value, and `at` to put it at one", () => {
     const data = Erc20.balanceOf(alice);
-    assert.deepStrictEqual(data, { fn: Erc20.balanceOf, args: [alice] });
-    assert.strictEqual(Object.getPrototypeOf(data), Object.prototype);
+    assert.strictEqual(data.fn, Erc20.balanceOf);
+    assert.deepStrictEqual(data.args, [alice]);
+    // `at` is not its own: every data has it from the one prototype they share
+    assert.isFalse(Object.hasOwn(data, "at"));
+    assert.strictEqual(Object.getPrototypeOf(data), Object.getPrototypeOf(Vault.totalAssets()));
+    const call = data.at(VAULT);
+    assert.strictEqual(call.to, VAULT);
+    assert.strictEqual(call.data, data);
     assert.isFalse(Symbol.iterator in data);
     assert.isFalse(Effect.isEffect(data));
     for (const one of [

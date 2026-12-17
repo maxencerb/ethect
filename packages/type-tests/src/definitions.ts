@@ -85,24 +85,26 @@ expectType<Same<typeof deposit.mutability, "nonpayable">>();
 expectType<Same<Parameters<typeof deposit>, [assets: bigint, receiver: Address.Address]>>();
 expectType<Same<Parameters<typeof getReserves>, []>>();
 
-// a function gives its data, and the address is the call's
+// a function gives its data, and the address is the call's: a read is an effect
 const withdrawData = maxWithdraw(user);
 expectType<Same<typeof withdrawData, Fn.Data<bigint, never, "view">>>();
-const read = { to: VAULT, data: withdrawData };
-export const asEffect: Effect.Effect<bigint, ReadError, Transport.Transport> = Call.read(read);
-// @ts-expect-error a call is data: it is no effect
-export const notAnEffect: Effect.Effect<unknown, unknown, unknown> = read;
-const write = { to: VAULT, data: deposit(100n, user) };
+const read = withdrawData.at(VAULT);
+expectType<Same<typeof read, Call.Read<bigint>>>();
+export const asEffect: Effect.Effect<bigint, ReadError, Transport.Transport | Call.Reader> = read;
+const byHand = { to: VAULT, data: withdrawData };
+// @ts-expect-error the data at an address written by hand is data: it is no effect
+export const notAnEffect: Effect.Effect<unknown, unknown, unknown> = byHand;
+const write = deposit(100n, user).at(VAULT);
+expectType<Same<typeof write, Call.Write<bigint, ExceededMaxDeposit>>>();
 expectType<Same<typeof write.data, Fn.Data<bigint, ExceededMaxDeposit, "nonpayable">>>();
-// @ts-expect-error a write is sent, not read: `Call.read` does not take it
-export const notRead = () => Call.read(write);
+// @ts-expect-error a write is sent, not run: it is no effect
+export const notRead: Effect.Effect<unknown, unknown, unknown> = write;
 
 // a read fails with the errors of its function, and with what any read fails with
-const owner = { to: VAULT, data: ownerOf(42n) };
-const ownerRead = Call.read(owner);
-expectType<Same<Effect.Error<typeof ownerRead>, NonexistentToken | ReadError>>();
-expectType<Same<Effect.Success<typeof ownerRead>, Address.Address>>();
-const caught = ownerRead.pipe(
+const owner = ownerOf(42n).at(VAULT);
+expectType<Same<Effect.Error<typeof owner>, NonexistentToken | ReadError>>();
+expectType<Same<Effect.Success<typeof owner>, Address.Address>>();
+const caught = owner.pipe(
   Effect.catchTag("ERC721NonexistentToken", (error) => Effect.succeed(error.tokenId)),
 );
 expectType<Same<Effect.Success<typeof caught>, Address.Address | bigint>>();
@@ -121,7 +123,7 @@ export const notAnAmount = () => deposit(100, user);
 export const misnamed = Fn.view<[owner: _, spender: _]>()("balanceOf", { inputs: [Abi.address] });
 
 // several returned values are an object of them, and a struct is its class
-const reserves = Call.read({ to: VAULT, data: getReserves() });
+const reserves = getReserves().at(VAULT);
 expectType<
   Same<
     Effect.Success<typeof reserves>,
@@ -183,7 +185,8 @@ const withdrawable = Vault.maxWithdraw(user);
 expectType<Same<typeof withdrawable, Fn.Data<bigint, VaultError, "view">>>();
 const deposited = { to: VAULT, data: Vault.deposit(100n, user) };
 expectType<Same<typeof deposited.data, Fn.Data<bigint, VaultError, "nonpayable">>>();
-const withdrawn = Call.read({ to: VAULT, data: withdrawable });
+// and of the contract at an address
+const withdrawn = Vault(VAULT).maxWithdraw(user);
 expectType<Same<Effect.Error<typeof withdrawn>, VaultError | ReadError>>();
 expectType<Same<Parameters<typeof Vault.deposit>, [assets: bigint, receiver: Address.Address]>>();
 expectType<Same<Parameters<typeof Vault.wrap>, []>>();
@@ -218,11 +221,11 @@ expectType<Same<Returned<typeof minted>, void>>();
 expectType<Same<typeof minted, Fn.Data<void, ExceededMaxDeposit, "nonpayable">>>();
 const wrapped = Token.wrap();
 expectType<Same<Returned<typeof wrapped>, void>>();
-const synced = Call.read({ to: VAULT, data: Token.sync() });
+const synced = Token(VAULT).sync();
 expectType<Same<Effect.Success<typeof synced>, void>>();
 const payment = Token.pay(user);
 expectType<Same<Returned<typeof payment>, boolean>>();
-const pooled = Call.read({ to: VAULT, data: Token.getReserves() });
+const pooled = Token(VAULT).getReserves();
 expectType<
   Same<Effect.Success<typeof pooled>, { readonly reserve0: bigint; readonly reserve1: bigint }>
 >();
@@ -415,26 +418,25 @@ expectType<Same<typeof ExceededMaxDeposit.selector, Hex.Hex>>();
 
 // --- calls --------------------------------------------------------------------
 const raw = { to: VAULT, data, value: 1n };
-const rawRead = Call.read({ to: VAULT, data });
-expectType<Same<typeof rawRead, Effect.Effect<Hex.Hex, ReadError, Transport.Transport>>>();
+const rawRead = Call.raw({ to: VAULT, data });
+expectType<Same<typeof rawRead, Call.RawRead>>();
+expectType<Same<Effect.Success<typeof rawRead>, Hex.Hex>>();
+expectType<Same<Effect.Error<typeof rawRead>, ReadError>>();
+expectType<Same<Effect.Services<typeof rawRead>, Transport.Transport | Call.Reader>>();
 const encoded = Call.encode(deposited);
 expectType<Same<typeof encoded, Effect.Effect<Call.Encoded, AbiError.AbiError>>>();
 const encodedRaw = Call.encode(raw);
 expectType<Same<typeof encodedRaw, Effect.Effect<Call.Encoded, AbiError.AbiError>>>();
 expectType<Same<ReturnType<typeof Call.key>, string>>();
-const past = Call.read(owner, { block: 19_000_000n, from: user });
+// the options of a read are piped, each by its word
+const past = owner.pipe(Call.block(19_000_000n), Call.from(user));
 expectType<
   Same<
     typeof past,
-    Effect.Effect<Address.Address, NonexistentToken | ReadError, Transport.Transport>
+    Effect.Effect<Address.Address, NonexistentToken | ReadError, Transport.Transport | Call.Reader>
   >
 >();
-const pinned = Call.read(owner).pipe(Call.withBlock("finalized"));
-expectType<
-  Same<
-    typeof pinned,
-    Effect.Effect<Address.Address, NonexistentToken | ReadError, Transport.Transport>
-  >
->();
+const pinned = owner.pipe(Call.block("finalized"));
+expectType<Same<typeof pinned, typeof past>>();
 // @ts-expect-error gas is a bigint
-export const notGas = () => Call.read(owner, { gas: 1 });
+export const notGas = () => owner.pipe(Call.gas(1));

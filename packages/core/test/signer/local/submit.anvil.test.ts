@@ -73,7 +73,7 @@ anvil("a local signer sends", (it) => {
     Effect.gen(function* () {
       const counter = Counting.make();
       const transaction = { gas: 30_000n, maxFeePerGas: 3n * 10n ** 9n, maxPriorityFeePerGas: 7n };
-      const pending = yield* sent(alice.address, [pay(bob.address)], { transaction }).pipe(
+      const pending = yield* sent(alice.address, [pay(bob.address)], { fields: transaction }).pipe(
         counter.provide,
       );
       assert.deepStrictEqual(
@@ -91,14 +91,14 @@ anvil("a local signer sends", (it) => {
     Effect.gen(function* () {
       const suggested = yield* Eth.gasPrice();
       const legacy = yield* sent(alice.address, [pay(bob.address)], {
-        transaction: { type: "legacy" },
+        fields: { type: "legacy" },
       });
       const [first] = yield* transactions(legacy);
       assert.strictEqual(first!.type, "legacy");
       assert.strictEqual(first!.gasPrice, suggested);
 
       const listed = yield* sent(alice.address, [pay(bob.address)], {
-        transaction: { gasPrice: 4n * 10n ** 9n, accessList: [] },
+        fields: { gasPrice: 4n * 10n ** 9n, accessList: [] },
       });
       const [second] = yield* transactions(listed);
       assert.strictEqual(second!.type, "eip2930");
@@ -118,7 +118,7 @@ anvil("a local signer sends", (it) => {
     Effect.gen(function* () {
       const tip = yield* Eth.maxPriorityFeePerGas();
       const roomy = yield* sent(alice.address, [pay(bob.address)], {
-        transaction: { maxFeePerGas: 50n * 10n ** 9n },
+        fields: { maxFeePerGas: 50n * 10n ** 9n },
       });
       const [first] = yield* transactions(roomy);
       assert.strictEqual(first!.maxFeePerGas, 50n * 10n ** 9n);
@@ -128,7 +128,7 @@ anvil("a local signer sends", (it) => {
       const cap = tip - 1n;
       yield* Anvil.setNextBlockBaseFeePerGas(1n);
       const tight = yield* sent(alice.address, [pay(bob.address)], {
-        transaction: { maxFeePerGas: cap },
+        fields: { maxFeePerGas: cap },
       });
       const [second] = yield* transactions(tight);
       assert.strictEqual(second!.maxFeePerGas, cap);
@@ -296,7 +296,7 @@ anvil("a local signer sends nothing", (it) => {
       assert.strictEqual(yield* mined(alice.address), 1);
 
       const transaction = [{ gas: 60_000n }, { gas: 60_000n }];
-      const pending = yield* sent(alice.address, calls, { transaction }).pipe(old);
+      const pending = yield* sent(alice.address, calls, { fields: transaction }).pipe(old);
       assert.deepStrictEqual(
         (yield* receipts(pending)).map((receipt) => receipt.status),
         ["success", "success"],
@@ -321,10 +321,10 @@ anvil("a local signer sends nothing", (it) => {
           }),
         ),
         reason(submit(alice.address, [pay(bob.address)], { chainId: 1 })),
-        reason(submit(alice.address, [pay(bob.address)], { transaction: { type: "eip4844" } })),
+        reason(submit(alice.address, [pay(bob.address)], { fields: { type: "eip4844" } })),
         reason(
           submit(alice.address, [pay(bob.address)], {
-            transaction: { maxFeePerGas: 1n, maxPriorityFeePerGas: 2n },
+            fields: { maxFeePerGas: 1n, maxPriorityFeePerGas: 2n },
           }),
         ),
       ]).pipe(counter.provide);

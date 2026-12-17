@@ -1,0 +1,221 @@
+---
+title: Cache reads
+description: An answer that never changes is asked once. What is kept by default, how to give a function a rule, how to read fresh or turn the cache off, and how to send the cache to the browser.
+---
+
+import { CacheScene, Files } from '~/components/docs';
+
+The decimals of a token never change, so ethect asks them once and keeps them in memory. Each
+function says how long its answer holds, and every read of it follows that rule. A function with
+no rule is asked at each read.
+
+<Files>
+```ts title="page.ts" {9-12}
+import { Call, Erc20, type Address } from "@ethect/core";
+import { Feed } from "./contracts";
+
+type Account = Address.Address;
+
+// Four reads in one Call.all. A later run asks only what is not kept.
+export const page = (token: Account, feed: Account, me: Account) =>
+  Call.all([
+    Erc20(token).balanceOf(me), // no rule: asked at each run
+    Erc20(token).decimals(), // kept for good
+    Erc20(token).symbol(), // kept for good
+    Feed(feed).latestAnswer(), // kept a minute
+  ]);
+```
+```ts title="contracts.ts" {8}
+import { Abi, Contract, Fn } from "@ethect/core";
+
+// A Chainlink price feed. A price a minute old is fine for this page.
+export const Feed = Contract.make({
+  latestAnswer: Fn.view()("latestAnswer", {
+    inputs: [],
+    output: Abi.int256,
+    cache: { timeToLive: "1 minute" },
+  }),
+});
+```
+```ts title="main.ts" {14,17-18,21}
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { page } from "./page";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USDC_USD = Address.makeUnsafe("0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6");
+const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const runtime = ManagedRuntime.make(
+  Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer)),
+);
+await runtime.context(); // the transport is built: eth_chainId, once
+const show = () => runtime.runPromise(page(USDC, USDC_USD, ME));
+
+await show(); // the four, in one request
+await show(); // the balance alone
+
+await new Promise((resolve) => setTimeout(resolve, 60_000));
+await show(); // the balance and the price
+```
+</Files>
+
+<CacheScene />
+
+- **`page.ts` says nothing of the cache.** Each function brings its rule: `Erc20` keeps
+  `decimals` and `symbol` for good, and the `cache` of `Feed` keeps the price a minute.
+  `balanceOf` has no rule.
+- **Nothing to set up.** The memory belongs to the process: one per function and per chain, for
+  every transport of that chain, on any reader. Any later read of `decimals` at that token gets
+  what the first run kept. On a local chain, as `anvil`, each transport keeps its own: see
+  [On a local chain](/guides/cache-rules/#on-a-local-chain).
+- **Each run sends one request.** `runtime.context()` builds the transport before the first run,
+  and the transport asks the node its chain then, once, with `eth_chainId`.
+- **The last stage of the scene is `quote`**, in [Read fresh](#read-fresh): the price asked again
+  inside its minute.
+
+## What is kept by default
+
+| A function | Kept |
+| --- | --- |
+| `decimals`, `symbol` and `name` of `Erc20`, `asset` of `Erc4626` | for good: asked once per token and chain, or per transport on a local chain |
+| every other function of a standard: `balanceOf`, `allowance`, `totalSupply` | nothing: asked at each read |
+| a function you define without `cache` | nothing: asked at each read |
+
+A read with no rule goes to the node as if there were no cache. A read at a block hash is the
+exception: that block never changes, so its answer is kept. See
+[At one block](/guides/cache-rules/#at-one-block).
+
+Through a wallet given for no chain, such as `Eip1193.layer(provider)`, no rule keeps anything:
+`decimals` is asked at each read. Give the wallet a chain to keep answers:
+[Through a wallet](/guides/cache-rules/#through-a-wallet).
+
+## Give a function a rule
+
+A rule says how long the answers of a function hold. Where you write it depends on who wrote the
+function.
+
+| The function | Its rule goes |
+| --- | --- |
+| one you define | in its definition, [`cache: { timeToLive }`](/reference/fn/view/#definitioncache-optional), as `Feed` above |
+| of a contract you did not write | in [`Contract.rules`](/reference/contract/rules/): the same contract, the functions it names with rules of their own |
+| one function alone | in [`Fn.rules`](/reference/fn/rules/) |
+| any function, for the whole program | in [`Call.rule`](/reference/call/caching/#rule), given to [`Call.caching`](/reference/call/caching/) |
+
+<Files>
+```ts title="token.ts" {4-6,9}
+import { Contract, Erc20, Fn } from "@ethect/core";
+
+// The same ERC-20, with `allowance` kept a minute.
+export const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
+
+// One function alone, kept ten seconds: `totalSupply().at(token)`.
+export const totalSupply = Fn.rules(Erc20.totalSupply, { cache: { timeToLive: "10 seconds" } });
+```
+```ts title="app.ts" {9-11}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// The program's own rule: every balance is kept 12 seconds, about a block on mainnet.
+export const App = Layer.mergeAll(
+  Transport.layer(mainnet),
+  Call.caching({
+    functions: [Call.rule(Erc20.balanceOf, { timeToLive: "12 seconds" })],
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+</Files>
+
+- **`timeToLive` takes a duration**, such as `"1 minute"`, or `"Infinity"` for an answer that
+  never changes. A duration keeps an answer the contract gave, never a revert. A function of the
+  answer can decide for each one: see
+  [How long an answer holds](/guides/cache-rules/#how-long-an-answer-holds).
+- **`Token` is `Erc20` in all but `allowance`.** `Token(token).decimals()` is kept for good, in
+  the same memory as `Erc20(token).decimals()`.
+- **The program's rule wins, field by field.** `Call.rule(Feed.latestAnswer, { capacity: 50 })`
+  changes the capacity alone, and the price is still kept a minute. The order of every level:
+  [Who decides](/guides/cache-rules/#who-decides).
+
+## Read fresh
+
+```ts {7,10,17}
+import { Effect } from "effect";
+import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
+import { Feed } from "./contracts";
+import { Token } from "./token";
+
+// Before a trade: the price now, kept a minute from now for every reader.
+export const quote = (feed: Address.Address) => Feed(feed).latestAnswer().pipe(Call.fresh);
+
+// A token behind a proxy may change its symbol: asked at each read, and kept nowhere.
+export const ticker = (token: Address.Address) => Erc20(token).symbol().pipe(Call.uncached);
+
+// After a write of its own: the allowance kept from before is replaced.
+export const approve = (token: Address.Address, spender: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    yield* Token(token).approve(spender, amount).pipe(Tx.send);
+    return yield* Token(token).allowance(me, spender).pipe(Call.fresh);
+  });
+```
+
+- **[`Call.fresh`](/reference/call/options/#fresh) asks the node even when an answer is
+  kept**, and keeps the new answer in its place, for every reader. Use it after a write: the
+  answer kept is from before it.
+- **[`Call.uncached`](/reference/call/options/#uncached) asks and keeps nothing.** What was kept
+  stays as it was.
+- **Both go on one read or on a whole program**, and both are options of `Call.all`:
+  `fresh: true` and `cache: false`. Every difference between the two:
+  [Read fresh, or past the memory](/guides/cache-rules/#read-fresh-or-past-the-memory).
+
+## Turn it off
+
+| For | Write |
+| --- | --- |
+| the program | `Call.caching(false)` |
+| one function | `Call.rule(fn, false)` in `Call.caching` |
+| one read, or the reads of an effect | `.pipe(Call.uncached)` |
+
+Each covers its own reads: every read of the program, every read of that function, or the reads
+it is piped on. Those go to the node as if there were no cache, and nothing is kept for them.
+Under `Call.caching(false)`, `decimals` is asked at each read. A test that starts its own anvil
+needs none of these: each anvil keeps its own answers. A test over a fork keeps the id of the
+chain it forks, and needs `Call.caching({ shared: false })`: see
+[What a test keeps](/guides/testing/#what-a-test-keeps).
+
+## Send the cache to the browser
+
+A server that renders the page has read the decimals, the symbol and the price already. It sends
+what the render kept with the HTML: [`Call.recorded`](/reference/call/dehydrate/#recorded) on the
+server, [`Call.hydrate`](/reference/call/dehydrate/#hydrate) in the browser before its first
+read. The browser runs the same `page`, and asks the balance alone until the price's minute is
+over. See [Send the cache to the browser](/guides/hydrate/).
+
+## Go further
+
+[Cache rules in depth](/guides/cache-rules/) has the rest:
+
+- [every value of `timeToLive`](/guides/cache-rules/#how-long-an-answer-holds), and
+  [what the block of a read changes](/guides/cache-rules/#at-one-block);
+- [what a later run asks](/guides/cache-rules/#what-a-later-run-asks), counted on four programs;
+- [a function a token may not have](/guides/cache-rules/#an-answer-that-may-be-missing), with
+  `Fn.optional`;
+- [one piece of information under several
+  names](/guides/cache-rules/#one-piece-of-information-from-several-functions),
+  with `Fn.firstOf`;
+- [reads at each new block](/guides/cache-rules/#follow-the-head);
+- [answers seeded and dropped](/guides/cache-rules/#seed-and-drop) with `Call.cacheOf`;
+- [who decides](/guides/cache-rules/#who-decides) between a read, the program and a definition;
+- [a store](/guides/cache-rules/#a-store) behind the memory, to keep answers across restarts;
+- [a local chain](/guides/cache-rules/#on-a-local-chain), as `anvil`, whose answers stay with
+  each transport;
+- [reads through a wallet](/guides/cache-rules/#through-a-wallet);
+- [what changes for a program written
+  before](/guides/cache-rules/#what-changes-for-a-program-written-before);
+- [what happens under the hood](/guides/cache-rules/#under-the-hood).

@@ -91,3 +91,9 @@ const traces = (hash: Hash.Hash) => ({
 
 The five tracing methods take the same options and are typed the same way. The methods that
 trace a block return one entry per transaction, each holding the trace of the tracer.
+
+## Types
+
+| Type | Is |
+| --- | --- |
+| `Debug.Traces<Name, Params, Names, Of>` | the definitions of a tracing method, one per tracer of [`Trace.tracers`](/rpc/types/trace/#tracers), in their order: what `Debug.traceCall.variants` holds. Each takes the params of the method, then the options of its tracer, and gives the trace of that tracer |

@@ -1,16 +1,16 @@
 ---
 title: Calls and reads (Call)
-description: A call is a message to a contract, as a plain object, { to, data, value }. Call.read reads one, Call.all reads several in one eth_call, and Tx sends them.
+description: A contract at an address gives calls. A call that reads is an effect, run with yield*. A call that writes is data, sent with Tx. Call.all reads several together, in one eth_call on the reader that batches.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Phase, ReaderLookup, Request, Requests, Trace } from '~/components/docs';
 
-A call is a message to a contract, as a plain object: `{ to, data, value }`. The data is a
-function's, `Erc20.balanceOf(owner)`, or raw bytes. Building a call does nothing.
-[`Call.read`](/reference/call/read/) reads one, [`Call.all`](/reference/call/all/) reads several
-in one `eth_call`, and [`Tx`](/reference/tx/) sends them.
+A contract at an address gives calls: `Erc20(USDC).balanceOf(owner)`. A call of a function that
+only reads is an effect: `yield*` runs it. A call of any other function is data:
+[`Tx.send`](/reference/tx/send/) sends it. [`Call.all`](/reference/call/all/) reads several
+together, in one `eth_call` on the reader that batches, and an option of a read is piped by its word: [`Call.block`](/reference/call/options/).
 
-```ts {9,11,13}
+```ts {8,10,12,14}
 import { Effect } from "effect";
 import { Address, Call, Erc20 } from "@ethect/core";
 
@@ -18,70 +18,85 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
-  // a call: the address, and the data of a function. Nothing is encoded or sent
-  const call = { to: USDC, data: Erc20.balanceOf(USER) };
-  // `Call.read` is the effect: it reads the call
-  const balance = yield* Call.read(call);
-  // the same, with options
-  const before = yield* Call.read(call, { block: 19_000_000n });
-  return balance - before;
+  const usdc = Erc20(USDC); // the contract at an address. Nothing is asked
+  // a read is an effect: yield* runs it
+  const balance = yield* usdc.balanceOf(USER);
+  // the same read, at a past block
+  const before = yield* usdc.balanceOf(USER).pipe(Call.block(19_000_000n));
+  // several reads, one eth_call, one block
+  const [decimals, head] = yield* Call.all([usdc.decimals(), Call.blockNumber]);
+  return { change: balance - before, decimals, head };
 });
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Call.read(call, options?)`](/reference/call/read/) | function | Reads a call: what its function returns, or the error it reverts with. Raw bytes give the bytes returned. |
-| [`Call.all(calls, options?)`](/reference/call/all/) | function | Reads several calls together, at one block, in one `eth_call`: a tuple or a record of them. |
-| [`Call.encode(call)`](/reference/call/encode/) | function | The call as a transaction carries it. The only place a call is encoded. |
-| [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call: a cache key. It cannot fail. |
-| [`Call.withBlock(block)`](/reference/call/with-block/) | function | Makes every read inside an effect at one block. |
-| [`Call.batching(options)`](/reference/call/batching/) | function | A layer that tunes how reads are merged into multicalls, or turns it off with `false`. |
-| [`Call.blockNumber`, `Call.timestamp`, `Call.chainId`, `Call.baseFee`, `Call.gasLimit`](/reference/call/state/) | call | The state of the chain, as calls: read alone, or beside others in their `eth_call`. |
+| [`Call.Read<A, E>`](/reference/call/read/) | type | A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function returns. |
+| [`Call.all(calls, options?)`](/reference/call/all/) | function | Reads several calls together: a tuple or a record of them. On the reader that batches, in one `eth_call`, at one block. |
+| [`Call.raw(call)`](/reference/call/raw/) | function | Raw bytes at an address, as a read: `Call.RawRead`, which gives the bytes returned. |
+| [`Call.block`, `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`, `Call.unbatched`](/reference/call/options/) | function | The options of a read, piped around what they hold for: one read, or a whole program. |
+| [`Call.fresh`, `Call.uncached`](/reference/call/options/#fresh) | function | Ask the node even when an answer is kept, and keep the new one. Or ask it and keep nothing. |
+| [`Call.blockNumber`, `Call.timestamp`, `Call.chainId`, `Call.baseFee`, `Call.gasLimit`](/reference/call/state/) | read | The state of the chain, as reads: run alone, or beside others in their `eth_call`. |
 | [`Call.balance(account)`, `Call.blockHash(block)`](/reference/call/state/#balance) | function | The same, for an account and for a block. |
-| [`Call.Reader`](/reference/call/reader/) | reference | What runs `eth_call`s. By default, it merges reads into multicalls. |
-| [`Call.direct`](/reference/call/reader/#direct) | reader | One `eth_call` per read. |
-| [`Call.Read<A, E>`](#what-a-call-holds) | type | A call that reads: the data of a `view` or `pure` function, at an address. |
-| [`Call.Raw`](#raw-bytes) | type | Raw bytes at an address, read as bytes. Without `to`, the code of a deployment. |
-| [`Call.Call<A, E>`](#what-a-call-holds) | type | A call to send or simulate: a function's data at an address, raw bytes, or ether alone. |
+| [`Call.Reader`](/reference/call/reader/) | service | What every read asks for: how a request reaches the node. A layer gives it. |
+| [`Call.batching(options)`](/reference/call/batching/) | layer | The reader that merges reads into multicalls, tuned. `Transport.layer` gives it untuned. |
+| [`Call.direct`](/reference/call/reader/#direct) | layer | The reader that sends one `eth_call` per read. No multicall is shipped. |
+| [`Call.reader(how)`](/reference/call/reader/#reader) | function | The layer of a reader of your own, from `Call.How`. |
+| [`Call.caching(options)`](/reference/call/caching/) | layer | How the program keeps answers, on any reader: capacity, shared by chain, a store, rules for some functions, or `false`. |
+| [`Call.rule(fn, caching)`](/reference/call/caching/#rule) | function | The program's rule for one function, field by field in place of its definition's. A function it names goes through the cache, or past it with `false`. |
+| [`Call.cacheOf(fn)`](/reference/call/cache/) | function | The memory of a function on the program's chain, as Effect's `Cache`: seed it, drop from it, count it. |
+| [`Call.keyOf(call, options?)`](/reference/call/cache/#keyof) | function | The key of a call in the memory of its function. |
+| [`Call.dehydrate`](/reference/call/dehydrate/) | effect | What every request of the program read and kept by a rule, as plain JSON a browser takes: for what every visitor may see. |
+| [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) | function | Runs an effect, and gives with its result what its reads asked for and is still kept: one render's answers. |
+| [`Call.hydrate(dehydrated)`](/reference/call/dehydrate/#hydrate) | function | Takes what a server sent into the program's memories, before the first read. |
+| [`Call.encode(call)`](/reference/call/encode/) | function | The call as a transaction carries it. The only place a call is encoded. |
+| [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call, for a cache of your own. It cannot fail. |
+| [`Call.Write<A, E>`](#what-a-call-is) | type | A call that writes, `Erc20(USDC).transfer(to, n)`: data with a `pipe`, sent with `Tx`. |
+| [`Call.View<A, E>`](#what-a-call-is) | type | The shape of a read, `{ to, data }`: what `Call.all` takes. |
+| [`Call.Of<D>`](#what-a-call-is) | type | The call the data of a function makes at an address: a `Call.Read` or a `Call.Write`. |
+| [`Call.Raw`](/reference/call/raw/#parameters) | type | Raw bytes at an address, `{ to, data }`. Without `to`, the code of a deployment. |
+| [`Call.RawRead`](/reference/call/raw/#returns) | type | Raw bytes at an address, as a read: an effect of the bytes returned. |
+| [`Call.Call<A, E>`](#what-a-call-is) | type | A call to send or simulate: a function's data at an address, raw bytes, or ether alone. |
 | [`Call.Encoded`](/reference/call/encode/#returns) | type | A call as a transaction carries it: `to`, `data`, `value`. |
-| [`Call.ReadOptions`](/reference/call/read/#parameters) | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`. |
+| [`Call.ReadOptions`](/reference/call/options/) | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`, `fresh`, `cache`. |
 | [`Call.Error`](#what-a-read-fails-with) | type, Schema | What any read can fail with, beyond the errors its function declares. |
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
+| [`Call.How`](/reference/call/reader/#reader) | type | How a reader's requests reach the node: what `Call.reader` is given. |
 | [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
+| [`Call.Caching<E, R>`](/reference/call/caching/#types) | type | The options of `Call.caching`: `capacity`, `shared`, `store`, `functions`. |
+| [`Call.Rule`](/reference/call/caching/#types) | type | The program's rule for one function, as `Call.rule` gives it. |
+| [`Call.FunctionCaching<A, E>`](/reference/call/caching/#types) | type | What `Call.rule` takes: `timeToLive`, `capacity`, `shared`, `store`. |
+| [`Call.Store`](/reference/call/caching/#the-store) | type | A store behind the memory: `get` and `set`, each an effect. |
+| [`Call.Dehydrated`](/reference/call/dehydrate/#what-is-sent) | type | What a server sends: by key, each answer encoded back and when it ends. |
 
-## What a call holds
+## What a call is
 
-A call is a plain object, written where it is used. Nothing in it is encoded.
+A contract called with an address gives its functions bound there,
+[`Contract.Bound`](/reference/contract/#at-an-address). Each gives a call. The data of a function
+gives the same call with [`at`](/reference/fn/at/): `Erc20(USDC).balanceOf(owner)` is
+`Erc20.balanceOf(owner).at(USDC)`.
 
-| Field | Type | Is |
+| You write | It is | You do with it |
 | --- | --- | --- |
-| `to` | [`Address.Address`](/reference/primitives/address/), optional | the address called. Absent for a deployment |
-| `data` | [`Fn.Data`](/reference/fn/), or [`Hex.Hex`](/reference/primitives/hex/) | the data of a function, or raw bytes. Absent for ether alone |
-| `value` | `bigint`, optional | the ether the call carries, in wei |
-
-The data of a function is what calling it gives: `Erc20.balanceOf(owner)` is the function and
-its arguments, `{ fn, args }`. It holds no address, so the same data goes to any token. `value`
-goes beside the data of a payable function, beside raw bytes, or alone.
-
-| The call | Its type | You can |
-| --- | --- | --- |
-| `{ to, data: Erc20.balanceOf(owner) }`, a `view` or `pure` function | `Call.Read<A, E>`, also a `Call.Call<A, E>` | read it with `Call.read` or `Call.all` |
-| `{ to, data: Erc20.transfer(to, n) }`, any other function | `Call.Call<A, E>` | send it with `Tx`, and simulate it |
-| `{ to, data: Weth.deposit(), value }`, a `payable` function | `Call.Call<A, E>` | send it with ether |
-| `{ to, data: "0x…" }`, [raw bytes](#raw-bytes) | `Call.Raw`, also a `Call.Call` | read it as bytes, send it |
-| `{ to, data: "0x…", value }` | `Call.Call` | send it with ether |
-| `{ to, value }`, ether alone | `Call.Call` | send it |
-| `{ data: bytecode }`, no `to` | `Call.Call`: a deployment | send it |
+| `Erc20(USDC)` | the contract at an address, `Contract.Bound`. Nothing is asked | keep it in a `const`, call its functions |
+| `usdc.balanceOf(owner)`, a `view` or `pure` function | `Call.Read<bigint>`: an effect. It is still `{ to, data }` | `yield*`, `.pipe(…)`, `Call.all([…])` |
+| `usdc.transfer(to, n)`, any other function | `Call.Write<boolean>`: `{ to, data }` with a `pipe`. No effect | `Tx.send`, `Tx.submit`, `Tx.plan`, `Tx.simulate` |
+| `balanceOf(owner).at(USDC)` | the same `Call.Read`, from a function that is in no contract | the same |
+| `Call.raw({ to, data })` | `Call.RawRead`: the bytes at an address, read | the same as a read |
+| `Call.blockNumber` | `Call.Read<bigint>`: a value of the chain's state | the same as a read |
+| `Erc20.balanceOf(owner)` | the data of a call, `Fn.Data`, without an address | `.at(USDC)`, `Fn.encode` |
+| `{ to, value }` | ether alone: a `Call.Call` written out | `Tx.send` |
 
 `A` is what the function returns, and `E` the errors it reverts with: its own, and those of the
 contract it is reached through. Any call can be [encoded](/reference/call/encode/) and
 [named](/reference/call/key/).
 
-The types say where each call goes. A call of a function that writes is not read, and `value`
-beside a function that is not payable does not compile.
+The types say where each call goes. A write is no effect, so running one does not compile, and
+only the call of a payable function takes [`Tx.value`](/reference/tx/options/#value).
 
-```ts {13,15}
-import { Address, type Call, Contract, Erc20, Fn } from "@ethect/core";
+```ts {14,16,18}
+import { Effect } from "effect";
+import { Address, type Call, Contract, Erc20, Fn, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
@@ -90,58 +105,94 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 // Not a standard: WETH takes ether with `deposit()`.
 const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
 
-const balance: Call.Read<bigint> = { to: USDC, data: Erc20.balanceOf(USER) };
-const wrap: Call.Call = { to: WETH, data: Weth.deposit(), value: 10n ** 18n };
-// @ts-expect-error: a transfer is sent, not read
-const read: Call.Read = { to: USDC, data: Erc20.transfer(USER, 1n) };
-// @ts-expect-error: `value` only where the function is payable
-const paid: Call.Call = { to: USDC, data: Erc20.transfer(USER, 1n), value: 1n };
+const balance: Call.Read<bigint> = Erc20(USDC).balanceOf(USER);
+const wrap: Call.Write<void, never, "payable"> = Weth(WETH).deposit().pipe(Tx.value(10n ** 18n));
+// @ts-expect-error: a write is no effect, it is sent with Tx.send
+const run = Effect.runPromise(Erc20(USDC).transfer(USER, 1n));
+// @ts-expect-error: transfer is not payable, it takes no ether
+const paid = Erc20(USDC).transfer(USER, 1n).pipe(Tx.value(1n));
+// a read is still its data: the shape Call.all takes
+const shape: Call.View<bigint> = balance;
 ```
 
-## Raw bytes
+A call made in one place is kept, passed and run later: nothing happens until it is run or
+sent. Ether alone has no function, so its call is written out: `{ to, value }`. The bytes of a
+call you have already are a [raw call](/reference/call/raw/).
 
-A raw call has no function and no ABI: the bytes as they are. Calldata you have already, from
-another library or from a relayer, ether alone, or the creation code of a contract.
+## How a read finds its reader
 
-```ts {5,7,9}
-import { type Address, type Call, type Hex } from "@ethect/core";
+A read needs two services: [`Call.Reader`](/reference/call/reader/) and the `Transport`. The
+layer of a transport gives both: [`Transport.layer`](/reference/transport/layer/) gives the
+reader that batches. Run, a read looks its reader up in the context of its fiber, and asks it.
 
-const calls = (treasury: Address.Address, bytecode: Hex.Hex): ReadonlyArray<Call.Call> => [
-  // a transfer of ether: no data
-  { to: treasury, value: 10n ** 17n },
-  // calldata you have already: from another library, from a relayer
-  { to: treasury, data: "0xd0e30db0", value: 1n },
-  // a deployment: no address, the creation code as data
-  { data: bytecode },
-];
+<ReaderLookup />
+
+| Layer | Gives |
+| --- | --- |
+| [`Transport.layer(chain)`](/reference/transport/layer/), [`Transport.chains([…])`](/reference/transport/chains/) | the transport and the reader that batches. What most programs want |
+| [`Transport.bare(chain)`](/reference/transport/layer/#bare), [`Transport.bareChains([…])`](/reference/transport/chains/#barechains) | the transport alone. For a program that reads no contract, or picks its reader |
+| [`Call.batching({ window, maxCalls })`](/reference/call/batching/) | the reader that batches, tuned |
+| [`Call.direct`](/reference/call/reader/#direct) | a reader that sends one `eth_call` per read. No multicall is shipped |
+| [`Call.reader({ call, callMany })`](/reference/call/reader/#reader) | a reader of your own: another aggregator, a test |
+
+A definition imports no reader. The code that reads, the request, the multicall and the
+decoding of a revert, comes with the layer that gives the reader. A program that reads no
+contract ships none of it on [`Transport.bare`](/reference/transport/layer/#bare).
+
+## What is kept
+
+A definition says how long its answer holds, and every reader follows it. `Erc20.decimals`,
+`symbol` and `name` are kept for good, once per token and chain. A function that says nothing
+has no rule: it is read past the cache, as before rules existed. Each read asks the node, and
+a `balanceOf` costs what it always cost. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
+still makes a read that starts while the same one is on its way wait for its answer.
+
+```ts {6,11-12,16}
+import { Effect } from "effect";
+import { Call, Erc20, Tx, type Address } from "@ethect/core";
+
+// the program keeps an allowance a minute
+export const Rules = Call.caching({
+  functions: [Call.rule(Erc20.allowance, { timeToLive: "1 minute" })],
+});
+
+const twice = (token: Address.Address, user: Address.Address, spender: Address.Address) =>
+  Effect.gen(function* () {
+    const units = yield* Erc20(token).decimals(); // asked
+    const again = yield* Erc20(token).decimals(); // from memory: no request
+    const balance = yield* Erc20(token).balanceOf(user); // asked: it has no rule
+    yield* Erc20(token).approve(spender, 10n ** 6n).pipe(Tx.send);
+    // the minute kept is stale after the write: asked, and kept in place
+    const allowed = yield* Erc20(token).allowance(user, spender).pipe(Call.fresh);
+    return { units, again, balance, allowed };
+  });
 ```
 
-A raw call is sent like any other, alone or beside calls of functions, with
-[`Tx`](/reference/tx/). Read, it gives the bytes that came back, not decoded:
+[Cache reads](/guides/caching/) starts with the common case, and
+[Cache rules in depth](/guides/cache-rules/) says what each rule keeps.
+[`Call.caching`](/reference/call/caching/) is how the program says otherwise.
 
-```ts {5}
-import { Call, type Address } from "@ethect/core";
+## What to write
 
-// `totalSupply()`, written by hand: its selector
-const supply = (token: Address.Address) =>
-  Call.read({ to: token, data: "0x18160ddd" });
-// Effect<Hex, Call.Error, Transport>
-```
-
-- **Nothing is checked, and nothing is sent.** The bytes are kept as you gave them.
-- **Encoded, the missing parts are filled.** No `data` is `"0x"`, and no `value` is `0n`.
-- **A raw read gives bytes.** [`Call.read`](/reference/call/read/) and
-  [`Call.all`](/reference/call/all/) give what came back as a `Hex.Hex`, and
-  [`Tx.simulate`](/reference/tx/simulate/) gives it as the result of that call.
-- **A raw read carries no value.** `Call.Raw` has no `value`. To run bytes with ether, simulate
-  them with [`Tx.simulate`](/reference/tx/simulate/).
-- **A revert of raw bytes is a plain [`Revert`](/reference/revert/).** They declare no error to
-  decode it with.
+| To | Write |
+| --- | --- |
+| read one call | `yield* Erc20(USDC).balanceOf(owner)` |
+| read the data of a function alone | `yield* balanceOf(owner).at(USDC)` |
+| read at a block, as a sender, over a state | `.pipe(Call.block(n))`, `Call.from(account)`, `Call.stateOverride(state)` |
+| read several at one block | `Call.all([a, b, c])` |
+| read raw bytes | `Call.raw({ to, data })` |
+| read the block number | `yield* Call.blockNumber` |
+| read with no multicall | `Layer.merge(Transport.bare(chain), Call.direct)` |
+| give a function of the program a rule | [`Call.rule(fn, …)`](/reference/call/caching/#rule) in `Call.caching` |
+| keep an answer that never changes | [`cache: { timeToLive: "Infinity" }`](/reference/fn/view/#definitioncache-optional) on its definition |
+| read again what is kept | `.pipe(Call.fresh)` |
+| read past the cache | `.pipe(Call.uncached)`, `Call.rule(fn, false)` for one function, or `Call.caching(false)` for the program |
+| send a write | `call.pipe(Tx.send)`, or `Tx.send([a, b])` |
 
 ## The state of the chain
 
-[`Call.blockNumber`](/reference/call/state/) and its kind are calls too: data, read with
-`Call.read` or beside other calls in `Call.all`.
+[`Call.blockNumber`](/reference/call/state/) and its kind are reads too: run alone, or beside
+other calls in `Call.all`.
 
 ```ts {7,9-12}
 import { Effect } from "effect";
@@ -150,11 +201,11 @@ import { Call, Erc20, type Address } from "@ethect/core";
 const position = (token: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
     // alone: the plain method, eth_blockNumber
-    const head = yield* Call.read(Call.blockNumber);
+    const head = yield* Call.blockNumber;
     // beside others: one eth_call, and both values are of its block
     const [block, balance] = yield* Call.all([
       Call.blockNumber,
-      { to: token, data: Erc20.balanceOf(user) },
+      Erc20(token).balanceOf(user),
     ]);
     return { head, block, balance };
   });
@@ -185,21 +236,23 @@ const failure = Schema.decodeUnknownSync(Call.Error)({ _tag: "RevertPanic", code
 
 <Trace />
 
-Only the node is asked. Each function has its requests on its page.
+Only the node is asked, by the reader of the program. Each function has its requests on its
+page.
 
 <Requests>
-  <Phase when="`Call.read(call)`">
+  <Phase when="`yield* Erc20(USDC).balanceOf(owner)`">
+    <Request to="program">`Call.Reader` is found in the context of the fiber. No request</Request>
     <Request to="program">the selector and the arguments are encoded. No request</Request>
     <Request to="node" method="eth_call({ to, data }, block)" />
     <Request to="program">what the function returns is decoded, or its revert with the errors it declares. No request</Request>
   </Phase>
-  <Phase when="`Call.read(Call.blockNumber)`, alone">
+  <Phase when="`yield* Call.blockNumber`, alone">
     <Request to="node" method="eth_blockNumber">the plain method</Request>
   </Phase>
-  <Phase when="`Call.all([a, b, Call.blockNumber])`, and reads issued together">
+  <Phase when="`Call.all([a, b, Call.blockNumber])`, and reads run together">
     <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([a, b, getBlockNumber()]) }, block)">all of them, in one request</Request>
   </Phase>
 </Requests>
 
-See [`Call.read`](/reference/call/read/#under-the-hood), [`Call.all`](/reference/call/all/#under-the-hood)
+See [`Call.Read`](/reference/call/read/#under-the-hood), [`Call.all`](/reference/call/all/#under-the-hood)
 and [`Call.batching`](/reference/call/batching/).

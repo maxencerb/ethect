@@ -21,7 +21,7 @@ const names = Ens.layer().pipe(
   Layer.provide(alone(Transport.http(url))),
   Layer.provide(FetchHttpClient.layer),
   // one `eth_call` per lookup, as viem sends them
-  Layer.provide(Call.batching(false)),
+  Layer.provide(Call.direct),
 );
 
 const client = createPublicClient({ chain: mainnet, transport: http(url) });

@@ -62,7 +62,7 @@ export const make = (options: {
   readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
 }) => {
   const requests: Array<Call.Request> = [];
-  const reader: Call.Reader = {
+  const reader: Call.How = {
     call: (request) =>
       Effect.suspend(() => {
         requests.push(request);
@@ -90,7 +90,7 @@ export const make = (options: {
     layer: Ens.layer({ resolver: UNIVERSAL, ...(gateways && { gateways }) }).pipe(
       Layer.provide(node),
       Layer.provide((options.http ?? FakeHttp.none).layer),
-      Layer.provide(Layer.succeed(Call.Reader)(reader)),
+      Layer.provide(Call.reader(reader)),
     ),
   };
 };

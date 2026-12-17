@@ -9,7 +9,7 @@ Show what a transaction would do before anyone signs it. Here: the shares a depo
 give, with the approval it needs run first.
 
 <Files>
-```ts title="preview.ts" {11-13}
+```ts title="preview.ts" {11-12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport, Tx } from "@ethect/core";
@@ -20,8 +20,7 @@ import { depositCalls } from "./vault";
 export const preview = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     // The deposit sees the approval, which no block holds.
-    const calls = depositCalls(usdc, vault, user, amount);
-    const { results } = yield* Tx.simulate(calls, { from: user });
+    const { results } = yield* Tx.simulate(depositCalls(usdc, vault, user, amount), { from: user });
     const [approved, shares] = results; // a boolean and a bigint: what each function returns
     return { approved, shares };
   });
@@ -49,14 +48,14 @@ export const Vault = Contract.extend(
 /** The two calls of a deposit: the approval, then the deposit that needs it. */
 export const depositCalls = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
   [
-    { to: usdc, data: Erc20.approve(vault, amount) },
-    { to: vault, data: Vault.deposit(amount, user) },
+    Erc20(usdc).approve(vault, amount),
+    Vault(vault).deposit(amount, user),
   ] as const;
 ```
 </Files>
 
-- **`{ to: usdc, data: Erc20.approve(vault, amount) }` is a call**: a plain value, not sent. The
-  same calls go to [`Tx.send`](/reference/tx/send/) when the user agrees.
+- **`Erc20(usdc).approve(vault, amount)` is a call**: a plain value, not sent. The same
+  calls go to [`Tx.send`](/reference/tx/send/) when the user agrees.
 - **`Tx.simulate` needs a node and no signer.** `Effect.provide` gives it the node, and
   `yield*` is `await`.
 - **Give `from`.** Every contract sees it as `msg.sender`. Without it the sender is the zero
@@ -167,12 +166,12 @@ export const send = (usdc: Address.Address, vault: Address.Address, user: Addres
   Effect.gen(function* () {
     const gas = yield* limits(usdc, vault, user, amount);
     return yield* Tx.send(depositCalls(usdc, vault, user, amount), {
-      transaction: gas.map((limit) => ({ gas: limit })), // one set of fields per call
+      fields: gas.map((limit) => ({ gas: limit })), // one set of fields per call
     });
   });
 ```
 
-- **The gas is optional.** Without `transaction`, `Tx.send` estimates it.
+- **The gas is optional.** Without `fields`, `Tx.send` estimates it.
 - **The chain moves between the two.** A simulation is about the block it ran on. In a vault
   that accrues interest, the same deposit gives a little less one block later.
 

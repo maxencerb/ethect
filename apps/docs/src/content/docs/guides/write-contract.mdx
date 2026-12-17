@@ -6,29 +6,27 @@ description: Use Tx.send to transfer USDC, wait for a receipt, decode its Transf
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send half of the signing account’s USDC to another address. The script [reads the balance](/guides/contracts/),
-builds a transfer with `Erc20.transfer` and waits for [`Tx.send`](/reference/tx/send/) to
+builds a transfer with `transfer` of `Erc20` at the token and waits for [`Tx.send`](/reference/tx/send/) to
 return a receipt.
 
 **Running this script sends real USDC on Ethereum mainnet.** Set `RPC_URL`, `PRIVATE_KEY`
 and `RECIPIENT` in the environment. Check the recipient and amount before running it.
 For a local transaction with test funds, start with [Quick start](/getting-started/quick-start/).
 
-```ts title="transfer.ts" {9-14,16,24}
+```ts title="transfer.ts" {9-14,22}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const TOKEN = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"); // USDC
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const program = Effect.gen(function* () {
-  const TO = yield* Address.make(yield* Config.String("RECIPIENT"));
+  const to = yield* Address.make(yield* Config.String("RECIPIENT"));
   const me = yield* Signer.address;
-  const balance = yield* Call.read({ to: TOKEN, data: Erc20.balanceOf(me) });
-  const receipt = yield* Tx.send({
-    to: TOKEN,
-    data: Erc20.transfer(TO, balance / 2n),
-  });
+  const usdc = Erc20(USDC);
+  const balance = yield* usdc.balanceOf(me);
+  const receipt = yield* usdc.transfer(to, balance / 2n).pipe(Tx.send);
   const [transfer] = Ev.decode(Erc20.Transfer, receipt.logs);
   return { balance, sent: transfer?.value, block: receipt.blockNumber };
 });
@@ -45,8 +43,9 @@ const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
 console.log(result);
 ```
 
-The two addresses play different roles. `TOKEN` receives the transaction. `TO` receives the
-tokens and appears inside the encoded arguments. Dividing by `2n` rounds down to the
+The two addresses play different roles. `USDC` receives the transaction. `to` receives the
+tokens and appears inside the encoded arguments. `usdc.balanceOf(me)` is a read, run with
+`yield*`. `usdc.transfer(…)` is data: [`Tx.send`](/reference/tx/send/) signs and sends it. Dividing by `2n` rounds down to the
 nearest integer in raw units. For example, half of `43n` is `21n`.
 
 Each `yield*` waits for the previous step. The `Script` layer supplies a node and a
@@ -94,7 +93,7 @@ A token can reject the transfer even after you read the balance. For example, an
 payment may have spent some of it. If the token declares `ERC20InsufficientBalance`, add
 that error to the standard so the handler can read its fields.
 
-```ts {5-8,11,14-16}
+```ts {5-8,11,15-17}
 import { Effect } from "effect";
 import { Abi, Contract, Erc20, Tx, type Address } from "@ethect/core";
 
@@ -105,7 +104,8 @@ const Token = Contract.extend(
 );
 
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Tx.send({ to: token, data: Token.transfer(to, amount) }).pipe(
+  Token(token).transfer(to, amount).pipe(
+    Tx.send,
     Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
     // The token reverted with its own error: the reason, with typed fields.
     Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
@@ -130,25 +130,23 @@ Use the definitions from [`oracle.ts`](/guides/contracts/#a-contract-that-is-not
 to set the value, decode who changed it and read the value back. For example, calling
 `update(oracle, 7n)` sends `set(7)` to the oracle.
 
-```ts uses="guides/contracts/oracle.ts" {7,9,11}
+```ts uses="guides/contracts/oracle.ts" {7-9}
 import { Effect } from "effect";
-import { Call, Ev, Tx, type Address } from "@ethect/core";
+import { Ev, Tx, type Address } from "@ethect/core";
 import { Oracle } from "./oracle";
 
 const update = (oracle: Address.Address, next: bigint) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send({ to: oracle, data: Oracle.set(next) });
-    // the event, under its name in the same record
+    const receipt = yield* Oracle(oracle).set(next).pipe(Tx.send);
     const [set] = Ev.decode(Oracle.Set, receipt.logs);
-    // the value it holds now
-    const value = yield* Call.read({ to: oracle, data: Oracle.value() });
+    const value = yield* Oracle(oracle).value();
     return { sender: set?.sender, value };
   });
 ```
 
 - **An event is a class.** `Ev.decode(Oracle.Set, logs)` gives instances of it, with their
   fields by name. See [Decode and watch events](/guides/events/).
-- **The errors of a record are failures of each of its functions.** A read that reverts with
+- **The errors of a contract are failures of each of its functions.** A read that reverts with
   `Failed` fails with it, and a send with a `TxReverted` whose `reason` it is.
 - **A name that several functions share** picks the function by its arguments, and each is
   also under its signature. See [`Contract`](/reference/contract/).

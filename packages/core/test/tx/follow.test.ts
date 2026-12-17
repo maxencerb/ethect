@@ -154,6 +154,20 @@ describe("Tx.wait: what is asked before any head", () => {
     }),
   );
 
+  it.effect("Tx.confirmations piped: the same as the key, and the key wins over it", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt(0)));
+      // piped, three deep: one more request, for where the chain is
+      yield* Tx.wait(A).pipe(Tx.confirmations(3), node.provide);
+      assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt", "eth_blockNumber"]);
+      // the key says one: the receipt is enough
+      node.asked.length = 0;
+      yield* Tx.wait(A, { confirmations: 1 }).pipe(Tx.confirmations(3), node.provide);
+      assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt"]);
+    }),
+  );
+
   for (const tag of ["safe", "finalized"] as const) {
     it.effect(`confirmations: "${tag}", and that block reached it: one more request, for it`, () =>
       Effect.gen(function* () {

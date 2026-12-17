@@ -44,7 +44,7 @@ describe("the state of the chain, as calls", () => {
           data: encodeFunctionData({ abi: getters, functionName, args } as never),
           value: 0n,
         });
-        yield* Call.read(call).pipe(reader.provide);
+        yield* call.pipe(reader.provide);
         assert.deepStrictEqual(reader.requests.at(-1)?.state, state, functionName);
       }
       assert.lengthOf(reader.requests, 7);
@@ -58,13 +58,13 @@ describe("the state of the chain, as calls", () => {
         state?._tag === "blockHash" ? hash : word(31337n),
       );
       const read = Effect.all([
-        Call.read(Call.blockNumber),
-        Call.read(Call.timestamp),
-        Call.read(Call.chainId),
-        Call.read(Call.baseFee),
-        Call.read(Call.gasLimit),
-        Call.read(Call.balance(alice)),
-        Call.read(Call.blockHash(7n)),
+        Call.blockNumber,
+        Call.timestamp,
+        Call.chainId,
+        Call.baseFee,
+        Call.gasLimit,
+        Call.balance(alice),
+        Call.blockHash(7n),
       ]);
       assert.deepStrictEqual(yield* read.pipe(reader.provide), [
         31337n,
@@ -78,8 +78,8 @@ describe("the state of the chain, as calls", () => {
     }),
   );
 
-  it("is data, as any call: the getter's, at the address of Multicall3", () => {
-    assert.isFalse(Effect.isEffect(Call.blockNumber));
+  it("is a read, as any call: the getter's, at the address of Multicall3", () => {
+    assert.isTrue(Effect.isEffect(Call.blockNumber));
     assert.strictEqual(Call.blockNumber.to, MULTICALL3);
     assert.strictEqual(Call.blockNumber.data.fn.signature, "getBlockNumber()");
     assert.deepStrictEqual(Call.blockNumber.data.args, []);
@@ -111,11 +111,14 @@ describe("the state of the chain, as calls", () => {
     assert.strictEqual(Call.key(Call.blockHash(7n)), Call.key(Call.blockHash(7n)));
   });
 
-  it.effect("is read at the block of the options, and of Call.withBlock", () =>
+  it.effect("is read at the block piped on it, and on a program that reads it", () =>
     Effect.gen(function* () {
       const reader = FakeReader.make(() => word(1n));
-      yield* Call.read(Call.balance(alice), { block: 5n }).pipe(reader.provide);
-      yield* Call.read(Call.timestamp).pipe(Call.withBlock("finalized"), reader.provide);
+      yield* Call.balance(alice).pipe(Call.block(5n), reader.provide);
+      const program = Effect.gen(function* () {
+        return yield* Call.timestamp;
+      });
+      yield* program.pipe(Call.block("finalized"), reader.provide);
       assert.deepStrictEqual(
         reader.requests.map(({ block, batch }) => [block, batch]),
         [

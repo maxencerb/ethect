@@ -173,7 +173,7 @@ export const sender = (
       from,
       chainId,
       capabilities: asked,
-      transaction,
+      fields: set,
     }) {
       yield* held(from);
       if (atomic && calls.length > 1) {
@@ -191,9 +191,7 @@ export const sender = (
         });
       }
       yield* onChain(chainId);
-      const fields = calls.map(
-        (_, index) => (Array.isArray(transaction) ? transaction[index] : transaction) ?? {},
-      );
+      const fields = calls.map((_, index) => (Array.isArray(set) ? set[index] : set) ?? {});
       const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
 
       const hashes: Array<Hash.Hash> = [];

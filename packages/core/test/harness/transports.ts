@@ -7,6 +7,9 @@ import { Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as WalletProvider from "./walletProvider.ts";
 
+// Every transport of the harness is given for `anvil`, a local chain: each keeps its own answers,
+// so that a test that deploys at an address another test used reads its own contract. The cache
+// is still exercised by every test.
 const overNode = <A, E, R>(make: (node: AnvilNode.AnvilNode["Service"]) => Layer.Layer<A, E, R>) =>
   Layer.unwrap(Effect.map(AnvilNode.AnvilNode, make));
 

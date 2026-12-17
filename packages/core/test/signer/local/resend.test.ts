@@ -59,7 +59,7 @@ const node = (script: {
   };
 };
 
-const send = sent(alice.address, [pay(bob.address)], { transaction });
+const send = sent(alice.address, [pay(bob.address)], { fields: transaction });
 
 describe("a node that does not answer", () => {
   it.effect(
@@ -238,7 +238,7 @@ describe("a node that answers", () => {
       });
       yield* Effect.gen(function* () {
         const error = yield* Effect.flip(
-          submit(alice.address, [pay(bob.address)], { transaction }),
+          submit(alice.address, [pay(bob.address)], { fields: transaction }),
         );
         assert.strictEqual(error.message, "transaction underpriced");
         assert.strictEqual(picky.sends.length, 1);

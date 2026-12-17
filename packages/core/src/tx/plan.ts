@@ -3,7 +3,8 @@
  *
  * ```text
  * from          the option, else the sender's first account      Sender.accounts
- * chainId       the chain of the transport                       eth_chainId, once per transport
+ * chainId       the chain of the transport                       eth_chainId, once per transport:
+ *                                                                each time on a wallet given for no chain
  * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
  *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
@@ -27,6 +28,8 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "./errors.ts";
+import { merge } from "../internal/merge.ts";
+import { Options } from "./options.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
 
 /** Whether several calls were given, and not one. */
@@ -77,7 +80,8 @@ export const plan: <
   >,
   TxUnsupported | SignerError | Transport.Error,
   Sender | Transport.Transport
-> = Effect.fnUntraced(function* (input: Input, { batch = "auto", from: asked }: PlanOptions = {}) {
+> = Effect.fnUntraced(function* (input: Input, given?: PlanOptions) {
+  const { batch = "auto", from: asked } = merge(yield* Options, given);
   const calls = isCalls(input) ? input : [input];
   const { from, chainId } = yield* origin(asked);
   const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({

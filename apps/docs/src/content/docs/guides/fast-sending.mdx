@@ -40,7 +40,7 @@ const fields = {
 const bot = Block.watch.pipe(
   // One request per block: eth_sendRawTransaction.
   Stream.runForEach((head) =>
-    Tx.submit({ to: ORACLE, data: set(head.number) }, { transaction: fields }),
+    Tx.submit(set(head.number).at(ORACLE), { fields }),
   ),
 );
 
@@ -93,8 +93,9 @@ is not hidden. Each block says what it follows, in `parentHash`:
 | an earlier block that was given | starts a reorg: the blocks given after that one are replaced | acts again: what it sent in the replaced blocks may be gone |
 | no block that was given | starts the stream over: more than 256 blocks were missed, or a very deep reorg | reads its state again before it acts |
 
-- **Read at the block that triggered you.** `Call.read(call, { block: { blockHash: head.hash } })`
-  is the state your transaction is decided on, whatever a reorg does next.
+- **Read at the block that triggered you.** A read piped into
+  [`Call.block({ blockHash: head.hash })`](/reference/call/options/#block) is the state your
+  transaction is decided on, whatever a reorg does next.
 - **Do not wait inside the loop.** Blocks are buffered while the loop is busy: a bot slower
   than the chain acts on old blocks.
 
@@ -117,7 +118,7 @@ export const measure = (calls: Calls, me: Address.Address) =>
 
 /** When it matters: all are signed and sent, with nonces in a row. One request per call. */
 export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
-  Tx.submit(calls, { transaction: gas.map((limit) => ({ ...fees, gas: limit })) });
+  Tx.submit(calls, { fields: gas.map((limit) => ({ ...fees, gas: limit })) });
 ```
 
 `fire` is one request per call, and gives one hash per call.
@@ -163,10 +164,10 @@ import { type Call, Signer, type Tx } from "@ethect/core";
 /** Two transactions, signed and not sent: what `eth_sendBundle` takes. */
 export const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>, fields: Tx.Fields) =>
   Effect.gen(function* () {
-    const one = yield* Signer.signTransaction(first, { transaction: fields });
+    const one = yield* Signer.signTransaction(first, { fields });
     // Signing takes no nonce: without this, both would carry the same one.
     const two = yield* Signer.signTransaction(second, {
-      transaction: { ...fields, nonce: one.nonce + 1 },
+      fields: { ...fields, nonce: one.nonce + 1 },
     });
     return [one.raw, two.raw];
   });
@@ -190,7 +191,7 @@ and takes the bytes unless `Tx.Broadcast` says otherwise.
     <Request to="node" method='eth_subscribe("newHeads")'>once: then each block is pushed</Request>
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>
   </Phase>
-  <Phase when="`Tx.submit(call, { transaction: { gas, maxFeePerGas, maxPriorityFeePerGas } })`">
+  <Phase when="`Tx.submit(call, { fields: { gas, maxFeePerGas, maxPriorityFeePerGas } })`">
     <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only</Request>
     <Request to="program">the transaction is signed, in your program</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)">through `Tx.Broadcast`</Request>

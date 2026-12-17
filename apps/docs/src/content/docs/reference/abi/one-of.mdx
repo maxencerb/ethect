@@ -1,0 +1,164 @@
+---
+title: Abi.oneOf
+description: One value, several encodings. A type that decodes with the first of its types the bytes fit, and encodes with the first. For what a contract answers in more than one shape.
+---
+
+One value, several encodings: a type that decodes with the first of its types the bytes fit,
+and encodes with the first. It is for what contracts answer in more than one shape, as DSToken
+(MKR, SAI) answers `symbol()` with 32 bytes where most tokens answer a `string`.
+
+## Usage
+
+```ts {4,7,12}
+import { Abi, Fn } from "@ethect/core";
+
+// a string, else 32 bytes: "USDC", or 0x4d4b5200…
+const text = Abi.oneOf(Abi.string, Abi.bytes32);
+
+// function symbol() view returns (string), in either shape
+export const symbol = Fn.view()("symbol", { inputs: [], output: text });
+
+const MKR = "0x4d4b520000000000000000000000000000000000000000000000000000000000";
+
+// a lone word reads as the last type: the hex of the word
+export const decoded = Abi.decode(text, MKR);
+```
+
+Its answer is the union of its types, `string | Hex.Hex` here.
+
+Its place is a lone value: a function's only output. Put the dynamic types first, and at most one
+static type, last. A `string` starts with an offset that leads past its own word, as an
+encoding's always does. A dynamic type is read only there. So a lone word reads as the last type.
+A word of zeros is `0n` of `Abi.oneOf(Abi.string, Abi.uint256)`, and never `""`.
+
+[`Erc20.symbol` and `Erc20.name`](/reference/standards/erc20/#name-and-symbol-in-two-shapes) read
+both shapes with it, and give the 32 bytes as text.
+
+### Text in 32 bytes
+
+A type of your own reads the word as text. It is static, so it goes last.
+
+```ts {5-14,17}
+import { Result } from "effect";
+import { Abi, Hex } from "@ethect/core";
+
+// the bytes before the first zero, as UTF-8
+const text32 = Abi.bytes32.pipe(
+  Abi.map({
+    decode: (word: Hex.Hex) => {
+      const bytes = Result.getOrElse(Hex.toBytesResult(word), () => new Uint8Array());
+      const end = bytes.indexOf(0);
+      return new TextDecoder().decode(end === -1 ? bytes : bytes.subarray(0, end));
+    },
+    encode: (text: string) => Hex.fromUtf8(text).padEnd(66, "0") as Hex.Hex,
+  }),
+);
+
+// a string, else text in 32 bytes: both are a string to the program
+export const ticker = Abi.oneOf(Abi.string, text32); // Abi.Type<string>
+```
+
+## Returns
+
+`Abi.Type<T, E>`
+
+A type whose value is the union of the values of its types, `T`, and that fails with what any of
+them fails with, `E`. Its Solidity type is the first's: a function that takes or returns it has
+the first's signature, `symbol()` returns `string`. Its [`Schema`](/reference/abi/#abischema-and-abifromschema)
+is the first's.
+
+## Parameters
+
+### first, ...more
+
+- **Type:** `Abi.Type<any, any>`, one or more
+
+The types, in the order they are tried. One type alone reads as that type. With no type, the call
+does not compile.
+
+## What is refused
+
+These do not throw: the type is made, and every encoding or decoding with it fails with an
+[`AbiError`](/reference/errors/abi-error/) that says why.
+
+### A static type anywhere but last
+
+Every type but the last is dynamic: a `string`, `bytes`, an array with no length, or a struct,
+a tuple or an array of fixed length that holds one of them. A static type reads a word whatever
+it holds: `bytes32` and `uint256` fit every word, an address and a small integer fit the offset a
+dynamic answer starts with. Before another type, it hides it.
+
+```ts {5-6,9}
+import { Effect } from "effect";
+import { Abi } from "@ethect/core";
+
+// refused: it would read the offset of every string, 0x…20, as its value
+const hiding = Abi.oneOf(Abi.bytes32, Abi.string);
+export const refused = Effect.flip(Abi.decode(hiding, "0x")); // "Put the dynamic types first"
+
+// taken: the string first, the word last
+export const taken = Abi.oneOf(Abi.string, Abi.bytes32);
+```
+
+Two static types are refused too, as `Abi.oneOf(Abi.bool, Abi.uint256)`. An `Abi.oneOf` among
+the types counts as static when one of its own types is: `Abi.oneOf(Abi.oneOf(Abi.string,
+Abi.bytes32), Abi.bytes)` is refused, and `Abi.oneOf(Abi.oneOf(Abi.string, Abi.bytes),
+Abi.bytes32)` is taken.
+
+### Types that take different room
+
+Among other values, each type takes room in the head of the encoding: one word for a dynamic type
+and for most static ones, more for a static tuple. The types of one `Abi.oneOf` take the same:
+`Abi.oneOf(Abi.uint256, Abi.tuple([Abi.uint256, Abi.uint256]))` is refused.
+
+## What a program can still meet
+
+- **Two dynamic types of one layout are told apart by their own checks alone.** A `string` and
+  `bytes` are both a length, then what it counts. So are `Abi.array(Abi.uint8)` and `bytes`. The
+  first that fits reads. `Abi.oneOf(Abi.string, Abi.bytes, Abi.bytes32)` reads every answer of
+  `bytes` as a `string`, and a byte that is no UTF-8 becomes U+FFFD. Put first the type the bytes
+  fit least.
+- **Beside other values, a later type's word can be read as the first type's offset**, when it is
+  a small number that points at a value of the first type:
+
+  ```ts {6}
+  import { Effect } from "effect";
+  import { Abi, type Hex } from "@ethect/core";
+
+  // the answer (64, "hello"): 64 is where "hello" starts
+  declare const answer: Hex.Hex;
+  export const read = Abi.decode([Abi.oneOf(Abi.string, Abi.uint256), Abi.string], answer); // ["hello", "hello"]
+  ```
+
+- **An item of an array or a field of a struct is no safe place.** The layout around it changes
+  with the type the contract answered.
+  - In an array, a type can fit by reading the next items' words.
+    `Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes))` reads a `bytes[]` of 32-byte items as
+    arrays of 32 numbers.
+  - A struct, a tuple or an array of fixed length is laid out as with the first type, which is
+    dynamic. The static shape fails there with the decoder's own failure: an offset that leads
+    outside the data. And a word of zeros reads as the static type, where the holder's offset of
+    0 points at it.
+- **As an input, a value is encoded as the first type, or refused.** The next type is not tried:
+  32 bytes given to `Abi.oneOf(Abi.string, Abi.bytes32)` are written as a string.
+- **A type of your own that refuses after reading, [`Abi.mapOrFail`](/reference/abi/#abimaporfail),
+  does not move on.** Its failure is the decoding's: the next type is not tried.
+- **A try that fails is spent.** The decoder bounds what it reads over the data. An answer that
+  makes it read the same bytes again and again is refused within that bound, as with any type.
+
+## Behavior
+
+- **Nothing is asked of a node.** It is a type: plain functions and a layout.
+- **When no type fits, it fails as the last one does**, with an `AbiError` that says why.
+- **A program that does not name it ships none of it**, unless it imports `Erc20`, whose `symbol`
+  and `name` use it.
+- **It never throws.** A choice that is refused fails where the type is used.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AbiError`](/reference/errors/abi-error/) | decoding bytes that none of its types fits: what the last type says |
+| `AbiError` | using it with a static type before another, or with types that take different room: "only the last may be static… Put the dynamic types first", "its types must take the same room" |
+| `AbiError` | encoding a value its first type refuses |
+| what a type of your own fails with | a type made with `Abi.mapOrFail` refuses what it read |

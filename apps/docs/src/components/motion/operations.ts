@@ -8,7 +8,7 @@ export const operations = {
         label: "Contract read",
         summary: "Follow one contract read from its arguments to its decoded result.",
         demo: {
-          api: "Call.read(call)",
+          api: "yield* usdc.balanceOf(me)",
           moves: [
             ["pack", ["USDC", "balanceOf"], "Target", "USDC"],
             ["pack", ["0x70a08231", "USER"], "Data", "0x70a0…2266"],
@@ -18,8 +18,16 @@ export const operations = {
         },
         names: ["Describe", "Encode", "Call", "Decode"],
         steps: [
-          ["Program", "Build `{ to, data }`. Nothing leaves the program.", "{ to, data }"],
-          ["Program", "Run `Call.read` to encode the selector and arguments.", "Encode calldata"],
+          [
+            "Program",
+            "`Erc20(USDC).balanceOf(me)` is `{ to, data }`. Nothing leaves the program.",
+            "{ to, data }",
+          ],
+          [
+            "Program",
+            "Run it: the reader of the fiber encodes the selector and arguments.",
+            "Encode calldata",
+          ],
           ["Node", "Execute this single read with `eth_call`.", "eth_call"],
           ["Program", "Decode the return value or the function’s revert data.", "Decode result"],
         ],
@@ -79,8 +87,9 @@ export const operations = {
         ],
       },
       {
-        label: "batch: false",
-        summary: "Run the same three reads separately and compare the number of requests.",
+        label: "Call.direct",
+        summary:
+          "Run the same three reads on the reader that does not batch and compare the number of requests.",
         names: ["Encode", "Direct", "Decode"],
         steps: [
           ["Program", "Encode the same three reads. Skip aggregation.", "Encode 3 reads"],
@@ -231,7 +240,7 @@ export const operations = {
         label: "Success",
         summary: "Decode the return bytes of a successful contract read.",
         demo: {
-          api: "Call.read(balance)",
+          api: "yield* usdc.balanceOf(me)",
           moves: [
             ["pack", ["balanceOf", "USER"], "Data", "0x70a0…2266"],
             ["Node", "0x70a0…2266", "Reply", "0x00…2a"],
@@ -242,7 +251,7 @@ export const operations = {
         steps: [
           [
             "Program",
-            "Encode the selector and arguments. This read has no neighbours.",
+            "Find `Call.Reader` in the fiber, then encode the selector and arguments. This read has no neighbours.",
             "Encode calldata",
           ],
           ["Node", 'Execute `eth_call({ to, data }, "latest")`. Return the bytes.', "eth_call"],
@@ -253,7 +262,7 @@ export const operations = {
         label: "Revert",
         summary: "Match the contract’s revert bytes to a declared error.",
         demo: {
-          api: "Call.read → Nft.ownerOf(42n)",
+          api: "yield* Nft(NFT).ownerOf(42n)",
           moves: [
             ["pack", ["ownerOf", "42n"], "Data", "0x6352…2a"],
             ["Node", "0x6352…2a", "Revert", "0x7e27…2a", true],
@@ -275,6 +284,30 @@ export const operations = {
           ],
         ],
       },
+      {
+        label: "Kept",
+        summary: "Read `decimals` again: its definition keeps it for good, so nothing is sent.",
+        demo: {
+          api: "yield* usdc.decimals()",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "6"],
+            ["select", ["memory", "node"], "Source", "memory"],
+          ],
+        },
+        names: ["Look up", "Answer"],
+        steps: [
+          [
+            "Program",
+            "Find `Call.Reader`, encode the call, and look its key up in the memory of `decimals`.",
+            "Cache.get: kept",
+          ],
+          [
+            "Program",
+            "`decimals` is kept for good: `6` is given, and nothing is sent.",
+            "No request",
+          ],
+        ],
+      },
     ],
   },
   "reference/call/reader": {
@@ -284,7 +317,7 @@ export const operations = {
         label: "Contract",
         summary: "Send a contract’s calldata to the node and return the bytes.",
         demo: {
-          api: "Call.read({ to: USDC, data })",
+          api: "yield* usdc.balanceOf(me)",
           moves: [
             ["pack", ["USDC", "balanceOf"], "Data", "0x70a0…2266"],
             ["Node", "0x70a0…2266", "Reply", "0x00…2a"],
@@ -297,7 +330,7 @@ export const operations = {
           ["Transport", "Pass the block and any overrides to a single `eth_call`.", "eth_call"],
           [
             "Node",
-            "The reader returns the bytes ending in `2a`. `Call.read` decodes the balance as `42n`.",
+            "The reader returns the bytes ending in `2a`. Its `read` decodes the balance as `42n`.",
             "Return bytes",
           ],
         ],
@@ -306,7 +339,7 @@ export const operations = {
         label: "Balance",
         summary: "Choose the native balance method for a balance lookup.",
         demo: {
-          api: "Call.read(Call.balance(user))",
+          api: "yield* Call.balance(user)",
           moves: [
             ["store", "0xf39f…2266", "Account", "0xf39f…2266"],
             ["select", ["eth_call", "getBalance"], "RPC", "getBalance"],
@@ -333,7 +366,7 @@ export const operations = {
         label: "Alone",
         summary: "Read the current height with one direct request.",
         demo: {
-          api: "Call.read(Call.blockNumber)",
+          api: "yield* Call.blockNumber",
           moves: [
             ["store", "latest", "Read", "latest"],
             ["Node", "blockNumber", "Hex", "0x69"],
@@ -379,14 +412,14 @@ export const operations = {
       },
     ],
   },
-  "reference/call/with-block": {
+  "reference/call/options": {
     question: "Which block wins when a read has its own option?",
     paths: [
       {
         label: "Inherited block",
         summary: "Give reads a shared block number through the surrounding Effect.",
         demo: {
-          api: "Call.withBlock(19_000_000n)",
+          api: "Call.block(19_000_000n)",
           moves: [
             ["store", "19000000n", "Block", "19000000"],
             ["pack", ["totalAssets", "balanceOf"], "Reads", "2"],
@@ -395,7 +428,7 @@ export const operations = {
         },
         names: ["Set", "Inherit", "Read"],
         steps: [
-          ["Program", "Set `19_000_000n` with `Call.withBlock`. No RPC.", "19_000_000n"],
+          ["Program", "Pipe `Call.block(19_000_000n)` around the program. No RPC.", "19_000_000n"],
           [
             "Program",
             "Use that number for both `totalAssets()` and `balanceOf(user)`.",
@@ -408,7 +441,7 @@ export const operations = {
         label: "Explicit option",
         summary: "Set a different block on one read and see which number wins.",
         demo: {
-          api: "Call.read → block: 18_000_000n",
+          api: "read.pipe(Call.block(18_000_000n))",
           moves: [
             ["store", "19000000n", "Default", "19000000"],
             ["select", ["19000000", "18000000"], "Override", "18000000"],
@@ -420,10 +453,415 @@ export const operations = {
           ["Program", "Set the same default for two balance reads.", "19_000_000n"],
           [
             "Program",
-            "The second read specifies `block: 18_000_000n`. Its option wins.",
+            "The second read is piped with its own `Call.block(18_000_000n)`. The nearest wins.",
             "Override block",
           ],
           ["Node", "Read at 19,000,000 first, then at 18,000,000.", "19M → 18M"],
+        ],
+      },
+    ],
+  },
+  "reference/call/raw": {
+    question: "What comes back from bytes read at an address?",
+    paths: [
+      {
+        label: "Bytes",
+        summary: "Read the selector of `totalSupply()` at USDC and keep the bytes as they come.",
+        demo: {
+          api: 'Call.raw({ to: USDC, data: "0x18160ddd" })',
+          moves: [
+            ["store", "0x18160ddd", "Data", "0x18160ddd"],
+            ["Node", "0x18160ddd", "Reply", "0x00…2a"],
+            ["store", "0x00…2a", "Bytes", "0x00…2a"],
+          ],
+        },
+        names: ["Describe", "Call", "Bytes"],
+        steps: [
+          ["Program", "Keep `{ to, data }` as given. Nothing is encoded.", "{ to, data }"],
+          ["Node", "Execute `eth_call`, alone or in the reader's multicall.", "eth_call"],
+          ["Program", "Give the bytes back as a `Hex`. Nothing is decoded.", "Hex"],
+        ],
+      },
+    ],
+  },
+  "reference/call/caching": {
+    question: "Where does an answer come from?",
+    paths: [
+      {
+        label: "First read",
+        summary: "Read `decimals` once: nothing is kept, so the node is asked and the answer kept.",
+        demo: {
+          api: "yield* usdc.decimals()",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "miss"],
+            ["Node", "0x313ce567", "Reply", "0x00…06"],
+            ["store", "0x00…06", "Memory", "6 · for good"],
+          ],
+        },
+        names: ["Look up", "Ask", "Keep"],
+        steps: [
+          [
+            "Program",
+            "Look the key up in the memory of `decimals` on chain 1. Nothing is kept.",
+            "Cache.get: miss",
+          ],
+          ["Node", "Answer `decimals()` in the `eth_call` of its wave.", "eth_call"],
+          ["Program", 'Keep `6` under the key: the rule says `"Infinity"`.', "Kept for good"],
+        ],
+      },
+      {
+        label: "Later read",
+        summary: "Read `decimals` again, anywhere in the process: the answer is in memory.",
+        demo: {
+          api: "yield* usdc.decimals()",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "6"],
+            ["select", ["memory", "node"], "Source", "memory"],
+          ],
+        },
+        names: ["Look up", "Answer"],
+        steps: [
+          ["Program", "Look the key up: the answer is kept.", "Cache.get: kept"],
+          ["Program", "Give `6`. No request leaves the program.", "No request"],
+        ],
+      },
+      {
+        label: "No rule",
+        summary: "Read `balanceOf`: it has no rule, so the read goes past the cache.",
+        demo: {
+          api: "yield* usdc.balanceOf(me)",
+          moves: [
+            ["Node", "0x70a08231…", "Reply", "0x…"],
+            ["select", ["memory", "node"], "Source", "node"],
+          ],
+        },
+        names: ["Ask", "Answer"],
+        steps: [
+          ["Node", "Answer `balanceOf(me)`. No memory is looked at, and no store.", "eth_call"],
+          ["Program", "Give the balance. Nothing is kept: the next read asks again.", "Not kept"],
+        ],
+      },
+      {
+        label: "With a store",
+        summary: "After a restart the memory is empty: the store answers before the node.",
+        demo: {
+          api: "Call.caching({ store })",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "miss"],
+            ["Store", "1:0xa0b8…", "Bytes", "0x00…06"],
+            ["store", "0x00…06", "Memory", "6"],
+          ],
+        },
+        names: ["Look up", "Store", "Keep"],
+        steps: [
+          ["Program", "A new process: the memory of `decimals` is empty.", "Cache.get: miss"],
+          [
+            "Service",
+            "`store.get` gives the bytes kept under the chain id and the key.",
+            "store.get",
+          ],
+          [
+            "Program",
+            "Decode them and keep `6` for the rule's whole time. The node is not asked.",
+            "Kept again",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/call/cache": {
+    question: "What does a program send when it seeds the memory?",
+    paths: [
+      {
+        label: "Seed",
+        summary: "Put the decimals a token list gives in memory, then read them.",
+        demo: {
+          api: "Cache.set(units, key, 6)",
+          moves: [
+            ["pack", ["USDC", "decimals"], "Key", "0xa0b8…:0x313c…"],
+            ["store", "6", "Memory", "6"],
+            ["select", ["memory", "node"], "Source", "memory"],
+          ],
+        },
+        names: ["Key", "Set", "Read"],
+        steps: [
+          [
+            "Program",
+            '`Call.keyOf` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
+            "Call.keyOf",
+          ],
+          ["Program", "`Cache.set` puts the list's `6` under that key.", "Cache.set"],
+          [
+            "Program",
+            "`Erc20(USDC).decimals()` is answered from memory. No request.",
+            "No request",
+          ],
+        ],
+      },
+      {
+        label: "Get a key",
+        summary: "`Cache.get` of a key that is not kept reads it, as a read of the call would.",
+        demo: {
+          api: "Cache.get(units, key)",
+          moves: [
+            ["store", "0xa0b8…:0x313c…", "Memory", "miss"],
+            ["Node", "0x313ce567", "Reply", "0x00…06"],
+            ["store", "0x00…06", "Memory", "6"],
+          ],
+        },
+        names: ["Look up", "Ask", "Keep"],
+        steps: [
+          ["Program", "The key is not kept.", "Cache.get: miss"],
+          [
+            "Node",
+            "The read the key stands for leaves through the reader in context, at `latest`.",
+            "eth_call",
+          ],
+          ["Program", "Decode and keep `6`, as a read would.", "Kept for good"],
+        ],
+      },
+    ],
+  },
+  "reference/call/dehydrate": {
+    question: "What does the server send, and what does the browser ask?",
+    paths: [
+      {
+        label: "Server",
+        summary: "Read the card, then send what the memories keep.",
+        demo: {
+          api: "yield* Call.dehydrate",
+          moves: [
+            ["Node", "3 calls", "Replies", "3 answers"],
+            ["pack", ["symbol", "decimals"], "Sent", "2 entries"],
+          ],
+        },
+        names: ["Read", "Send"],
+        steps: [
+          ["Node", "The card asks its three reads in one `eth_call`.", "1 request"],
+          [
+            "Program",
+            "Each answer kept by a rule, encoded back to its bytes. `balanceOf` has no rule.",
+            "Call.dehydrate",
+          ],
+        ],
+      },
+      {
+        label: "Browser",
+        summary: "Take what was sent, then read the same card.",
+        demo: {
+          api: "yield* Call.hydrate(sent.cache)",
+          moves: [
+            ["store", "entries", "Hydrated", "by key"],
+            ["select", ["entry", "node"], "Source", "entry"],
+            ["Node", "balanceOf", "Replies", "1500000"],
+          ],
+        },
+        names: ["Take", "Serve", "Ask"],
+        steps: [
+          ["Program", "The entries are held by key. None is decoded.", "Call.hydrate"],
+          [
+            "Program",
+            "`decimals` misses the memory and takes its entry: decoded, kept by its rule, never past its `until`.",
+            "No request",
+          ],
+          ["Node", "`balanceOf` has no entry: the node is asked.", "1 call"],
+        ],
+      },
+    ],
+  },
+  "reference/fn/at": {
+    question: "What does `at` give for a read and for a write?",
+    paths: [
+      {
+        label: "A read",
+        summary: "Put `getReserves()` at a pair and run it.",
+        demo: {
+          api: "yield* getReserves().at(PAIR)",
+          moves: [
+            ["pack", ["getReserves", "PAIR"], "Call", "Read"],
+            ["Node", "0x0902f1ac", "Reply", "0x00…"],
+            ["decode", "0x00…", "Reserves", "r0 · r1 · t"],
+          ],
+        },
+        names: ["At", "Call", "Decode"],
+        steps: [
+          ["Program", "`at` makes the call of a view: an effect. No RPC.", "Call.Read"],
+          ["Node", "Running it sends `eth_call` through the reader.", "eth_call"],
+          ["Program", "Decode the three reserves by name.", "Decode result"],
+        ],
+      },
+      {
+        label: "A write",
+        summary: "Put `skim(me)` at a pair: data, sent with `Tx.send`.",
+        demo: {
+          api: "skim(me).at(PAIR).pipe(Tx.send)",
+          moves: [
+            ["pack", ["skim", "PAIR"], "Call", "Write"],
+            ["select", ["run", "Tx.send"], "Verb", "Tx.send"],
+            ["Node", "raw tx", "Receipt", "success"],
+          ],
+        },
+        names: ["At", "Verb", "Send"],
+        steps: [
+          [
+            "Program",
+            "`at` makes the call of a nonpayable function: data, no effect.",
+            "Call.Write",
+          ],
+          ["Program", "Only a verb sends it: `Tx.send`.", "Tx.send"],
+          ["Node", "The signer sends it and the node gives the receipt.", "Receipt"],
+        ],
+      },
+    ],
+  },
+  "reference/fn/optional": {
+    question: "What does `Fn.optional(Erc20.symbol)` give a token without `symbol`?",
+    paths: [
+      {
+        label: "No symbol",
+        summary: "Read the symbol of a token that has none: the contract reverts with no data.",
+        demo: {
+          api: "yield* symbolOf().at(token)",
+          moves: [
+            ["Node", "0x95d89b41", "Reply", "revert 0x"],
+            ["test", ["revert", "no data"], "Answer", "0x"],
+            ["decode", "0x", "Symbol", "None"],
+          ],
+        },
+        names: ["Ask", "Absent", "Decode"],
+        steps: [
+          [
+            "Node",
+            "Run `symbol()` in the `eth_call` of its wave: it reverts with no data.",
+            "eth_call",
+          ],
+          [
+            "Program",
+            "A revert with no data is an answer of no bytes. With data, it would fail.",
+            "Revert 0x: answer 0x",
+          ],
+          ["Program", "No bytes decode as `None`. A duration does not keep it.", "None"],
+        ],
+      },
+      {
+        label: "A symbol",
+        summary:
+          "Read the symbol of USDC: the answer is decoded, and kept by the rule of `symbol`.",
+        demo: {
+          api: "yield* symbolOf().at(USDC)",
+          moves: [
+            ["Node", "0x95d89b41", "Reply", "0x00…20…USDC"],
+            ["decode", "0x00…20…USDC", "Symbol", "Some(USDC)"],
+            ["store", "Some(USDC)", "Memory", "for good"],
+          ],
+        },
+        names: ["Ask", "Decode", "Keep"],
+        steps: [
+          ["Node", "Run `symbol()`: it answers a string.", "eth_call"],
+          ["Program", "Decode it as `symbol` does, then wrap it: `Some`.", "Some(USDC)"],
+          [
+            "Program",
+            'The rule of `symbol`, `"Infinity"`, keeps a `Some`: the next read asks nothing.',
+            "Kept for good",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/fn/first-of": {
+    question: "What does `underlyingOf().at(cUSDC)` ask, and what does it remember?",
+    paths: [
+      {
+        label: "First read",
+        summary:
+          "Read the asset under cUSDC: the four functions together, the first that answers wins.",
+        demo: {
+          api: "yield* underlyingOf().at(cUSDC)",
+          moves: [
+            ["Node", "4 calls", "Replies", "3 reverts · USDC"],
+            ["select", ["3 reverts", "underlying"], "Answered", "underlying"],
+            ["store", "underlying", "Remember", "cUSDC → underlying"],
+          ],
+        },
+        names: ["Ask", "Pick", "Remember"],
+        steps: [
+          [
+            "Node",
+            "`asset()`, `underlying()`, `UNDERLYING_ASSET_ADDRESS()` and `token()` in one `aggregate3`.",
+            "4 calls, 1 request",
+          ],
+          [
+            "Program",
+            "Three revert with no data: they move on. `underlying()` answers an address.",
+            "underlying() answers",
+          ],
+          [
+            "Program",
+            "Remember `underlying()` for cUSDC, on this chain. Its answer is kept by the rule.",
+            "Remembered",
+          ],
+        ],
+      },
+      {
+        label: "Next read",
+        summary:
+          "A read the memory misses, with no `cache` or past its capacity: the one that answered is asked alone.",
+        demo: {
+          api: "yield* underlyingOf().at(cUSDC)",
+          moves: [
+            ["store", "cUSDC", "Remember", "underlying"],
+            ["Node", "underlying()", "Replies", "USDC"],
+          ],
+        },
+        names: ["Recall", "Ask"],
+        steps: [
+          ["Program", "cUSDC answered `underlying()` before.", "Remembered"],
+          [
+            "Node",
+            "`underlying()` alone. Had it given no answer, the four would be asked again.",
+            "1 call, 1 request",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/tx/options": {
+    question: "Which confirmations does a send wait for?",
+    paths: [
+      {
+        label: "Piped",
+        summary: 'Pipe `Tx.confirmations("safe")` around a program of two sends.',
+        demo: {
+          api: 'program.pipe(Tx.confirmations("safe"))',
+          moves: [
+            ["store", "safe", "Depth", "safe"],
+            ["pack", ["approve", "deposit"], "Sends", "2"],
+            ["Node", "receipts", "Waited", "safe · safe"],
+          ],
+        },
+        names: ["Set", "Inherit", "Wait"],
+        steps: [
+          ["Program", 'Pipe `Tx.confirmations("safe")`. No RPC.', "safe"],
+          ["Program", "Both sends inside read it when they merge their options.", "Inherit depth"],
+          ["Node", "Each receipt is given once its block is safe.", "eth_getBlockByNumber"],
+        ],
+      },
+      {
+        label: "The key",
+        summary: "Give one send `{ confirmations: 2 }` inside the same program.",
+        demo: {
+          api: "Tx.send(call, { confirmations: 2 })",
+          moves: [
+            ["store", "safe", "Piped", "safe"],
+            ["select", ["safe", "2"], "Key", "2"],
+            ["Node", "receipt", "Waited", "2 blocks"],
+          ],
+        },
+        names: ["Set", "Key", "Wait"],
+        steps: [
+          ["Program", 'The program is piped with `"safe"`.', "safe"],
+          ["Program", "The key of the verb is closer to the send. It wins.", "Key wins"],
+          ["Node", "The receipt is given two blocks deep.", "2 confirmations"],
         ],
       },
     ],

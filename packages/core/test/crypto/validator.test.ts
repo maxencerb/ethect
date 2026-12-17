@@ -8,7 +8,6 @@ import {
   Call,
   type Hash,
   Hex,
-  Revert,
   RpcError,
   Transport,
   TransportError,
@@ -19,30 +18,28 @@ const account = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" as Address.Address;
 const digest: Hash.Hash = `0x${"5c".repeat(32)}`;
 const signature: Hex.Hex = `0x${"ab".repeat(65)}`;
 
-type Answer = Effect.Effect<Hex.Hex, Revert.Unknown | Transport.Error>;
+type Answer = Effect.Effect<Hex.Hex, Transport.Error>;
 
-/** Asks a reader that answers `answer`, with no node behind it. */
+/** Asks a node that answers each request with `answer`: the validator asks it alone, with no reader. */
 const asked = (answer: Answer) => {
-  const requests: Array<Call.Request> = [];
-  const reader: Call.Reader = {
-    call: (request) => {
-      requests.push(request);
-      return answer;
-    },
-  };
-  const nowhere = Transport.Transport.of({ request: () => Effect.die("no node is asked here") });
+  const requests: Array<{ readonly method: string; readonly params: unknown }> = [];
+  const node = Transport.Transport.of({
+    request: (method, params) =>
+      Effect.suspend(() => {
+        requests.push({ method, params });
+        return answer;
+      }),
+  });
   return {
     requests,
     provide: <A, E>(effect: Effect.Effect<A, E, Transport.Transport>) =>
-      effect.pipe(
-        Effect.provideService(Call.Reader, reader),
-        Effect.provideService(Transport.Transport, nowhere),
-      ),
+      Effect.provideService(effect, Transport.Transport, node),
   };
 };
 
+/** A revert as a node answers it: an RPC error of code 3, with the revert data. */
 const reverted = (data: Hex.Hex) =>
-  Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data }));
+  Effect.fail(RpcError.fromWire({ code: 3, message: "execution reverted", data }));
 
 describe("the signature validator", () => {
   it.prop(
@@ -67,22 +64,20 @@ describe("the signature validator", () => {
       assert.isTrue(yield* Validator.ask(account, digest, signature).pipe(node.provide));
       assert.deepStrictEqual(node.requests, [
         {
-          to: undefined,
-          data: Validator.deployment(account, digest, signature),
-          block: "latest",
-          batch: false,
+          method: "eth_call",
+          params: [{ data: Validator.deployment(account, digest, signature) }, "latest"],
         },
       ]);
     }),
   );
 
-  it.effect("is asked at the block of Call.withBlock", () =>
+  it.effect("is asked at the block piped with Call.block", () =>
     Effect.gen(function* () {
       const node = asked(Effect.succeed("0x00"));
-      yield* Validator.ask(account, digest, signature).pipe(Call.withBlock(7n), node.provide);
+      yield* Validator.ask(account, digest, signature).pipe(Call.block(7n), node.provide);
       assert.deepStrictEqual(
-        node.requests.map(({ block }) => block),
-        [7n],
+        node.requests.map(({ params }) => (params as ReadonlyArray<unknown>)[1]),
+        ["0x7"],
       );
     }),
   );

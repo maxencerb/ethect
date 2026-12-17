@@ -74,7 +74,7 @@ const signing = Effect.gen(function* () {
   const text = yield* Signer.signMessage("hello");
   const bytes = yield* Signer.signMessage({ raw: "0xdeadbeef" }, { from: treasury });
   const typed = yield* Signer.signTypedData(permit);
-  const signed = yield* Signer.signTransaction(call, { transaction: { gas: 80_000n } });
+  const signed = yield* Signer.signTransaction(call, { fields: { gas: 80_000n } });
   // what was signed is sent by whoever likes
   const hash = yield* Eth.sendRawTransaction(signed.raw);
   const { atomic, unattended } = yield* Signer.capabilities({ chainId: 1 });

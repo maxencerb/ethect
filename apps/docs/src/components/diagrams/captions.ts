@@ -14,6 +14,10 @@ export const captions = {
     "The past comes as pages of several blocks, then the head as one page per block, each page ending at its cursor. When a block is replaced, the next page starts earlier than the cursor: everything from that block on is replaced.",
   NonceLock:
     "Three sends started at once. Each holds the lock only while it takes its nonce, signs and sends, so they leave in order with nonces 7, 8 and 9. All three then wait for their receipts at the same time.",
+  ReaderLookup:
+    "A read is run with yield*. It looks Call.Reader up by its key in the context of its fiber, where the layer of the transport put it, and the reader asks the node through the Transport. The definition the read was made from imports its types and no reader: a program ships the code that reads only with the layer that gives it.",
+  HydratedCard:
+    "What the browser asks for a card of four reads, symbol, decimals, allowance and balanceOf, when it starts and at its next read. With nothing sent, it asks the four in one request, then the balance: 5 calls in 2 requests. Hydrated with what Call.recorded gave at latest, it asks the balance alone each time: 2 calls in 2 requests. Rendered at one block hash with Call.recorded and read at that hash, it asks nothing, then at latest the allowance and the balance in one request: 2 calls in 1 request.",
 } as const;
 
 export type DiagramName = keyof typeof captions;

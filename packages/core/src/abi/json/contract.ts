@@ -2,7 +2,7 @@
 import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
-import type { Definitions } from "../../contract/internal/contract.ts";
+import { callable, type Definitions } from "../../contract/internal/contract.ts";
 import { definitionOf as errorOf } from "../../contract/internal/error.ts";
 import { definitionOf as eventOf } from "../../contract/internal/event.ts";
 import { overload } from "../../contract/internal/overload.ts";
@@ -87,9 +87,11 @@ export const contractOf = (declarations: ReadonlyArray<Declared>): Definitions =
   const evs = grouped(events, eventOf);
   const errs = grouped(errors, errorOf);
   const clashing = clashingOf(fns, evs, errs);
-  return Object.fromEntries([
-    ...sorted("function", fns, clashing, overload),
-    ...sorted("event", evs, clashing),
-    ...sorted("error", errs, clashing),
-  ]) as Definitions;
+  return callable(
+    Object.fromEntries([
+      ...sorted("function", fns, clashing, overload),
+      ...sorted("event", evs, clashing),
+      ...sorted("error", errs, clashing),
+    ]) as Definitions,
+  );
 };

@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Logger, Option, References, Stream } from "effect";
-import { Eip1193, Transport } from "../../src/index.ts";
+import { type Address, Eip1193, Erc20, type Hex, Transport } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
+import { encodeFunctionResult, multicall3Abi } from "viem";
 import { MockProvider } from "../../src/testing.ts";
 import { chain } from "../harness/chains.ts";
 
@@ -106,6 +107,62 @@ describe("Eip1193 events", () => {
 });
 
 describe("Eip1193.layer", () => {
+  it.effect(
+    "gives the reader too: a contract is read through the wallet, with no other layer",
+    () =>
+      Effect.gen(function* () {
+        const token = `0x${"11".repeat(20)}` as Address.Address;
+        const provider = MockProvider.make([
+          MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
+          MockProvider.handler(Eth.call, () => Effect.succeed(`0x${"0".repeat(63)}7` as Hex.Hex)),
+        ]);
+        const read = Erc20(token).balanceOf(`0x${"22".repeat(20)}` as Address.Address);
+        assert.strictEqual(yield* read.pipe(Effect.provide(Eip1193.layer(provider))), 7n);
+        // one read alone is an eth_call to the token itself
+        const calls = provider.requests
+          .filter(({ method }) => method === "eth_call")
+          .map(({ params }) => (params as ReadonlyArray<{ readonly to: string }>)[0]?.to);
+        assert.deepStrictEqual(calls, [token]);
+      }),
+  );
+
+  it.effect(
+    "gives the reader that batches: two reads run together are one call to Multicall3",
+    () =>
+      Effect.gen(function* () {
+        const token = `0x${"11".repeat(20)}` as Address.Address;
+        const provider = MockProvider.make([
+          MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
+          // the answer of `aggregate3` for two calls, each giving 7
+          MockProvider.handler(Eth.call, () =>
+            Effect.succeed(
+              encodeFunctionResult({
+                abi: multicall3Abi,
+                functionName: "aggregate3",
+                result: [1, 2].map(() => ({
+                  success: true,
+                  returnData: `0x${"0".repeat(63)}7` as Hex.Hex,
+                })),
+              }) as Hex.Hex,
+            ),
+          ),
+        ]);
+        const read = (holder: string) =>
+          Erc20(token).balanceOf(`0x${holder.repeat(20)}` as Address.Address);
+        const balances = yield* Effect.all([read("22"), read("33")], {
+          concurrency: "unbounded",
+        }).pipe(Effect.provide(Eip1193.layer(provider)));
+        assert.deepStrictEqual(balances, [7n, 7n]);
+        const calls = provider.requests
+          .filter(({ method }) => method === "eth_call")
+          .map(({ params }) => (params as ReadonlyArray<{ readonly to: string }>)[0]?.to);
+        assert.deepStrictEqual(
+          calls.map((to) => to?.toLowerCase()),
+          ["0xca11bde05977b3631167028862be2a173976ca11"],
+        );
+      }),
+  );
+
   it.effect("passes the method and params to the provider as they are on the wire", () =>
     Effect.gen(function* () {
       const provider = MockProvider.make([

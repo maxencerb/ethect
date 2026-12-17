@@ -1,10 +1,15 @@
 /**
  * EIP-1193 providers: the object a wallet injects (`window.ethereum`) or a
  * wallet SDK hands out. `layer` is one as a transport, on whichever chain the
- * wallet is on, and `Transport.eip1193` gives it to a chain. The streams here
+ * wallet is on, with the reader that batches; `bare` is the transport alone, and
+ * `Transport.eip1193` gives it to a chain. The streams here
  * are the events it emits.
  */
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Layer, Queue, Schema, Stream } from "effect";
+import { byChain } from "../call/batching/byChain.ts";
+import { make as batching } from "../call/batching/reader.ts";
+import { complete } from "../call/complete.ts";
+import { Reader } from "../call/Reader.ts";
 import * as Address from "../primitives/Address.ts";
 import { CodecError } from "../errors/CodecError.ts";
 import type { Codec } from "../internal/codec.ts";
@@ -13,7 +18,8 @@ import * as Quantity from "../primitives/Quantity.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 
-export { layer } from "./provider.ts";
+import { layer as transport } from "./provider.ts";
+import type { Subscriptions, Transport } from "./service.ts";
 
 /** An EIP-1193 provider. */
 export interface Provider {
@@ -68,3 +74,39 @@ export const connect = (provider: Provider): Stream.Stream<number, Error> =>
 /** The reason, each time the provider loses every chain. */
 export const disconnect = (provider: Provider): Stream.Stream<RpcError.RpcError, Error> =>
   decoded(provider, "disconnect", RpcError.Wire).pipe(Stream.map(RpcError.fromWire));
+
+/**
+ * The wallet as the `Transport` of a program, on whichever chain its user has it on, with
+ * `Subscriptions` where the provider emits them, and no reader. Its requests are the
+ * provider's `request`. For a program that reads no contract, or one that picks its reader:
+ * `Layer.merge(Eip1193.bare(provider), Call.direct)`.
+ *
+ * Each request is logged at the Debug level once it is answered, with its method, how long it
+ * took, its params, and the answer or the error as the provider gave them. A provider has no
+ * URL, and its requests carry no key: nothing secret is written.
+ */
+export const bare: (provider: Provider) => Layer.Layer<Transport | Subscriptions> = transport;
+
+/**
+ * How calls are read: asked of the reader, which merges them into multicalls by default. What
+ * it learns of a chain, whether it is ArbOS and how its base fee is read, is kept by chain id.
+ */
+const reads = Layer.succeed(Reader)(complete(batching({}, byChain)));
+
+/**
+ * The wallet, as `Eip1193.bare` gives it, and the reader that batches: a call run as an
+ * effect, `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives, and its reads go
+ * through the wallet to its node, merged into `eth_call`s to Multicall3. What a dapp that reads
+ * through the wallet wants.
+ *
+ * Its user can move the wallet to another chain, and not every wallet says so: given for no
+ * chain, `Transport.chainId` asks it each time, it keeps no answer by a read rule, and a read
+ * rule only shares a read on its way. An answer at a block hash is kept. A group of reads that
+ * holds `Call.blockNumber`, `Call.blockHash` or `Call.baseFee` beside other reads, or one of
+ * them alone under an override, asks `eth_chainId` first, and what the reader learnt of that
+ * chain is used. What it learns is kept for that chain once the wallet is sure to be on it.
+ * To keep answers, give it its chain:
+ * `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`.
+ */
+export const layer = (provider: Provider): Layer.Layer<Transport | Subscriptions | Reader> =>
+  Layer.merge(transport(provider), reads);

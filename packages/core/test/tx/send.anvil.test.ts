@@ -57,7 +57,7 @@ anvil("Tx.send: one call", (it) => {
       const receipt = yield* Tx.send({ to: token, data: Token.transfer(bob, 10n) });
       assert.isFalse(Array.isArray(receipt));
       assert.deepStrictEqual([receipt.status, receipt.from], ["success", alice]);
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 10n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 10n);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 
@@ -168,7 +168,7 @@ anvil("Tx.send: one call", (it) => {
 
 anvil("Tx.send: each shape of call", (it) => {
   /** The ether an account holds now. */
-  const etherOf = (account: Address.Address) => Call.read(Call.balance(account));
+  const etherOf = (account: Address.Address) => Call.balance(account);
 
   it.effect("a payable function: the value goes with the call", () =>
     Effect.gen(function* () {
@@ -201,7 +201,7 @@ anvil("Tx.send: each shape of call", (it) => {
       assert.strictEqual(yield* Eth.getCode(token, "latest"), TokenCode.runtime);
       const me = receipt.from;
       yield* Tx.send({ to: token, data: Token.mint(me, 7n) });
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(me) }), 7n);
+      assert.strictEqual(yield* Token(token).balanceOf(me), 7n);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 
@@ -222,9 +222,9 @@ anvil("Tx.send: each shape of call", (it) => {
         ["success", "success", "success", "success", "success"],
       );
       assert.isDefined(receipts[4]?.contractAddress);
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 10n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 10n);
       assert.strictEqual(yield* etherOf(probe), 5n);
-      assert.strictEqual(yield* Call.read({ to: probe, data: Probe.value() }), 9n);
+      assert.strictEqual(yield* Probe(probe).value(), 9n);
       assert.strictEqual(yield* etherOf(bob), before + 1n);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
@@ -259,7 +259,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
         receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(quickly),
   );
 
@@ -277,7 +277,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
         ["success", "success"],
       );
       assert.isBelow(Number(receipts[0]!.blockNumber), Number(receipts[1]!.blockNumber));
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(quickly),
   );
 
@@ -289,7 +289,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const receipts = yield* Tx.send(calls).pipe(sign);
       assert.deepStrictEqual(prompts, ["eth_sendTransaction", "eth_sendTransaction"]);
       assert.strictEqual(receipts.length, 2);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
       assert.notInclude(
         (yield* made.requests).map((request) => request.method),
         "wallet_sendCalls",
@@ -305,7 +305,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const receipts = yield* Tx.send(calls).pipe(sign);
       assert.deepStrictEqual(prompts, ["upgrade", "eth_sendTransaction", "eth_sendTransaction"]);
       assert.strictEqual(receipts.length, 2);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
     }).pipe(quickly),
   );
 
@@ -349,7 +349,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const { calls } = yield* depositing();
       const { prompts, approve } = user();
       const { sign } = yield* wallet({ atomic: "supported", approve });
-      const receipts = yield* Tx.send(calls, { transaction: { gas: 300_000n } }).pipe(sign);
+      const receipts = yield* Tx.send(calls, { fields: { gas: 300_000n } }).pipe(sign);
       assert.deepStrictEqual(prompts, ["eth_sendTransaction", "eth_sendTransaction"]);
       const sent = yield* Effect.forEach(receipts, (receipt) =>
         Eth.getTransactionByHash(receipt.transactionHash),
@@ -368,8 +368,8 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const { sign } = yield* wallet({ atomic: "unsupported", approve: () => ++asked < 2 });
       const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
       assert.instanceOf(error, Signer.Rejected);
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.allowance(alice, vault) }), 40n);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 0n);
+      assert.strictEqual(yield* Token(token).allowance(alice, vault), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 0n);
     }).pipe(quickly),
   );
 });
@@ -403,7 +403,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
         [nonce, nonce + 1],
       );
       assert.strictEqual(receipts[0]!.blockNumber, receipts[1]!.blockNumber);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
       // their gas was measured in one request, since the second depends on the first
       assert.strictEqual(requests.count("eth_simulateV1"), 1);
       assert.strictEqual(requests.count("eth_estimateGas"), 0);
@@ -421,7 +421,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       );
       assert.strictEqual(receipts.length, 2);
       assert.isBelow(Number(receipts[0]!.blockNumber), Number(receipts[1]!.blockNumber));
-      assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
       assert.strictEqual(requests.count("eth_simulateV1"), 1);
       assert.strictEqual(requests.count("eth_estimateGas"), 2);
     }).pipe(Effect.provide(Alice), quickly),
@@ -463,7 +463,7 @@ anvil("Tx.send: one signature per call", (it) => {
     Effect.gen(function* () {
       const { alice, calls } = yield* depositing();
       const receipts = yield* Tx.send(calls, {
-        transaction: [{ gas: 250_000n }, { gas: 350_000n }],
+        fields: [{ gas: 250_000n }, { gas: 350_000n }],
       }).pipe(Effect.provide(each(alice)));
       const sent = yield* Effect.forEach(receipts, (receipt) =>
         Eth.getTransactionByHash(receipt.transactionHash),
@@ -491,10 +491,7 @@ anvil("Tx.send: one signature per call", (it) => {
         error.receipts.map((receipt) => receipt.status),
         ["success"],
       );
-      assert.strictEqual(
-        yield* Call.read({ to: token, data: Token.allowance(alice, vault) }),
-        1000n,
-      );
+      assert.strictEqual(yield* Token(token).allowance(alice, vault), 1000n);
       assert.include(error.message, "The call at index 1 reverted");
     }).pipe(quickly),
   );
@@ -506,12 +503,12 @@ anvil("Tx.send: one signature per call", (it) => {
         { to: token, data: Token.approve(vault, 1000n) },
         { to: vault, data: Vault.deposit(CAP + 1n, alice) },
       ] as const;
-      const transaction = { gas: 300_000n };
+      const fields = { gas: 300_000n };
       const stepByStep = Effect.gen(function* () {
         const [approval, deposit] = yield* Tx.plan(calls, { batch: "never" });
-        yield* Tx.wait(yield* Tx.submit(approval!, { transaction }));
+        yield* Tx.wait(yield* Tx.submit(approval!, { fields }));
         // the wait is given the transactions of this step alone: the deposit is its first call
-        const pending = yield* Tx.submit(deposit!, { transaction });
+        const pending = yield* Tx.submit(deposit!, { fields });
         return yield* Effect.flip(Tx.wait(pending, { errors: Err.of(deposit!.calls) }));
       });
       const error = yield* stepByStep.pipe(Effect.provide(each(alice)));
@@ -557,7 +554,7 @@ anvil("Tx.send: one signature per call", (it) => {
         { to: token, data: Token.approve(vault, 1000n) },
         { to: vault, data: Vault.deposit(CAP + 1n, alice) },
       ] as const;
-      const error = yield* Tx.send(calls, { transaction: { gas: 300_000n } }).pipe(
+      const error = yield* Tx.send(calls, { fields: { gas: 300_000n } }).pipe(
         Effect.flip,
         Effect.provide(each(alice)),
       );

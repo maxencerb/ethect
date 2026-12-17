@@ -1,7 +1,13 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Layer, type Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { Address, type RpcError, type Transport, type TransportError } from "../../src/index.ts";
+import {
+  Address,
+  type Call,
+  type RpcError,
+  type Transport,
+  type TransportError,
+} from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 
 type Failure = Ens.Error | RpcError.RpcError | TransportError.TransportError;
@@ -35,9 +41,9 @@ describe("the types of Ens", () => {
     void Ens.text("vitalik.eth");
   });
 
-  it("the layer needs a transport of its own and an HTTP client, and cannot fail to be built", () => {
+  it("the layer needs a transport of its own, a reader and an HTTP client, and cannot fail to be built", () => {
     expectTypeOf(Ens.layer()).toEqualTypeOf<
-      Layer.Layer<Ens.Ens, never, Transport.Transport | HttpClient.HttpClient>
+      Layer.Layer<Ens.Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader>
     >();
     expectTypeOf(Ens.layer).toBeCallableWith({
       resolver: user,

@@ -26,7 +26,10 @@ const insufficient =
   "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)";
 
 /** What a read gives: its value, or its errors and those of any read. */
-type Read<A, E = never> = Effect.Effect<A, E | Call.Error, Transport.Transport>;
+type Read<A, E = never> = Effect.Effect<A, E | Call.Error, Transport.Transport | Call.Reader>;
+
+/** A read as the effect it is: what it gives, fails with and needs. */
+type Run<T> = Effect.Effect<Effect.Success<T>, Effect.Error<T>, Effect.Services<T>>;
 
 /** What a bound contract held, and a standard's module does not. */
 type Bound = "at" | "fn" | "ev" | "err" | "extend";
@@ -35,10 +38,10 @@ type Bound = "at" | "fn" | "ev" | "err" | "extend";
 type Exports<M> = { readonly [K in keyof M]: M[K] };
 
 describe("a standard", () => {
-  it("is a module of definitions: no `at`, `fn`, `ev`, `err` or `extend`", () => {
-    // @ts-expect-error the address is the call's: `{ to, data: Erc20.balanceOf(owner) }`
+  it("is a contract, its definitions under their names: no `at`, `fn`, `ev`, `err` or `extend`", () => {
+    // @ts-expect-error the address is given by a call of the contract: `Erc20(USDC)`
     void Erc20.at;
-    // @ts-expect-error each function is an export of the module
+    // @ts-expect-error each function is under its name on it
     void Erc20.fn;
     // @ts-expect-error and each event
     void Erc20.ev;
@@ -62,7 +65,7 @@ describe("a standard", () => {
     expectTypeOf<Extract<keyof typeof Erc721, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc1155, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc4626, Bound>>().toEqualTypeOf<never>();
-    // what each exports is a definition: the module is a contract
+    // each is a contract, as any other is
     expectTypeOf(Erc20).toExtend<Contract.Any>();
     expectTypeOf(Erc721).toExtend<Contract.Any>();
     expectTypeOf(Erc1155).toExtend<Contract.Any>();
@@ -75,8 +78,10 @@ describe("a standard", () => {
     expectTypeOf(data).toEqualTypeOf(Parsed.balanceOf(me));
     expectTypeOf(data).toEqualTypeOf<Fn.Data<bigint, never, "view">>();
     expectTypeOf(Erc20.balanceOf).toEqualTypeOf(Parsed.balanceOf);
-    // the data is no effect: the address is the call's, and `Call.read` reads it
-    expectTypeOf(Call.read({ to: USDC, data })).toEqualTypeOf<Read<bigint>>();
+    // the data is no effect: put at an address, it is a read, the same as the contract's there
+    const read = data.at(USDC);
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<Read<bigint>>();
+    expectTypeOf(read).toEqualTypeOf(Erc20(USDC).balanceOf(me));
   });
 
   it("is what the signatures of its EIP are when they are parsed", () => {
@@ -128,7 +133,8 @@ describe("a standard", () => {
     expectTypeOf(Erc20.transferFrom.name).toEqualTypeOf<"transferFrom">();
     void Tx.send({ to: USDC, data: Erc20.transfer(me, 1n) });
     // @ts-expect-error a write is not read: it is sent
-    void Call.read({ to: USDC, data: Erc20.transfer(me, 1n) });
+    const sent: Effect.Effect<unknown, unknown, unknown> = Erc20(USDC).transfer(me, 1n);
+    void sent;
     expectTypeOf(Erc4626.deposit(1n, me)).toEqualTypeOf<Fn.Data<bigint, never, "nonpayable">>();
     expectTypeOf(Erc4626.asset()).toEqualTypeOf<Fn.Data<Address.Address, never, "view">>();
     expectTypeOf(Erc1155.balanceOfBatch([me], [1n])).toEqualTypeOf<
@@ -242,12 +248,12 @@ describe("Contract.extend, of a standard", () => {
       Fn.Data<void, Insufficient, "nonpayable">
     >();
     // a read of it fails with them
-    expectTypeOf(Call.read({ to: USDC, data: Token.balanceOf(me) })).toEqualTypeOf<
-      Read<bigint, Insufficient>
-    >();
+    const read = Token(USDC).balanceOf(me);
+    expectTypeOf<Run<typeof read>>().toEqualTypeOf<Read<bigint, Insufficient>>();
     // and the standard alone fails with none
     expectTypeOf(Erc20.balanceOf(me)).toEqualTypeOf<Fn.Data<bigint, never, "view">>();
-    expectTypeOf(Call.read({ to: USDC, data: Erc20.balanceOf(me) })).toEqualTypeOf<Read<bigint>>();
+    const standard = Erc20(USDC).balanceOf(me);
+    expectTypeOf<Run<typeof standard>>().toEqualTypeOf<Read<bigint>>();
   });
 
   it("takes a contract, and a contract is extended with a contract", () => {
@@ -273,7 +279,7 @@ describe("Contract.extend, of a standard", () => {
     const WithShares = Contract.extend(Pool, Erc4626);
     expectTypeOf(WithShares.deposit(1n, me)).toEqualTypeOf<Fn.Data<bigint, never, "nonpayable">>();
     expectTypeOf(WithShares.swap(1n)).toEqualTypeOf<Fn.Data<bigint, never, "nonpayable">>();
-    expectTypeOf<Contract.Extended<typeof Pool, typeof Erc4626>>().toEqualTypeOf<
+    expectTypeOf<Contract.At<Contract.Extended<typeof Pool, typeof Erc4626>>>().toEqualTypeOf<
       typeof WithShares
     >();
     expectTypeOf<Contract.Extended<typeof Erc4626, typeof Pool>["swap"]>().toEqualTypeOf<
@@ -402,7 +408,9 @@ describe("Contract.extend, of a standard", () => {
   it("is one merge, typed as `Contract.Extended` says", () => {
     const Parsed = Abi.parse([permit, insufficient]);
     expectTypeOf(Contract.extend(Erc20, Parsed)).toEqualTypeOf(Token);
-    expectTypeOf<Contract.Extended<typeof Erc20, typeof Parsed>>().toEqualTypeOf<typeof Token>();
+    expectTypeOf<Contract.At<Contract.Extended<typeof Erc20, typeof Parsed>>>().toEqualTypeOf<
+      typeof Token
+    >();
     // a struct declared in the list is used by name, as in any `Abi.parse`
     const Market = Contract.extend(
       Erc4626,

@@ -7,7 +7,8 @@ import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A server has no wallet, and a page still has to show the account in its first HTML. The state
 of the connection is plain data: store it in a cookie, render from it on the server, and let
-the wallet confirm it in the browser.
+the wallet confirm it in the browser. To send what the render's reads kept as well, so the
+browser does not ask them again: [Send the cache to the browser](/guides/hydrate/).
 
 <Files>
 ```tsx title="page.tsx"
@@ -171,7 +172,7 @@ const Server = (cookies: string | null) =>
 const header = Effect.gen(function* () {
   const state = yield* Connection.get;
   const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-  return account && { account, balance: yield* Call.read(Call.balance(account)) };
+  return account && { account, balance: yield* Call.balance(account) };
 });
 
 export const load = (request: Request) =>

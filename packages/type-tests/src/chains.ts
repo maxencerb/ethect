@@ -1,5 +1,12 @@
 /** Blocks and several chains, as an application writes them against the built package. */
-import { Block, Chain, type RpcError, Transport, type TransportError } from "@ethect/core";
+import {
+  Block,
+  type Call,
+  Chain,
+  type RpcError,
+  Transport,
+  type TransportError,
+} from "@ethect/core";
 import { anvil, base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { Config, Duration, Effect, Layer, type Redacted, Stream } from "effect";
@@ -28,13 +35,23 @@ const Chains = Transport.chains([
   // a chain alone is asked over HTTP at its first public URL
   base,
 ]).pipe(Layer.provide(FetchHttpClient.layer));
-expectType<Same<typeof Chains, Layer.Layer<Transport.Chains>>>();
+// the chains, and the reader that batches
+expectType<Same<typeof Chains, Layer.Layer<Transport.Chains | Call.Reader>>>();
+// the chains alone, for a program that reads no contract
+const BareChains = Transport.bareChains([mainnet.pipe(Transport.http(keyed)), base]).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+expectType<Same<typeof BareChains, Layer.Layer<Transport.Chains>>>();
 // what the transports of the list need is what the layer needs
 const Pushed = Transport.chains([mainnet.pipe(Transport.webSocket("wss://mainnet.example")), base]);
 expectType<
   Same<
     typeof Pushed,
-    Layer.Layer<Transport.Chains, never, Socket.WebSocketConstructor | HttpClient.HttpClient>
+    Layer.Layer<
+      Transport.Chains | Call.Reader,
+      never,
+      Socket.WebSocketConstructor | HttpClient.HttpClient
+    >
   >
 >();
 // @ts-expect-error a transport alone is on no chain: it is piped into one
@@ -95,9 +112,18 @@ expectType<Same<keyof Transport.Subscriptions["Service"], "subscribe" | "opened"
 // --- an application on one chain --------------------------------------------------------------
 const One = Transport.layer(base.pipe(Transport.http("https://base.example")));
 expectType<
-  Same<typeof One, Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>>
+  Same<
+    typeof One,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
 >();
 expectType<Same<ReturnType<typeof Transport.layer<Chain.Chain>>, typeof One>>();
+// the transport alone, without the reader
+const Lean = Transport.bare(base.pipe(Transport.http("https://base.example")));
+expectType<
+  Same<typeof Lean, Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>>
+>();
+expectType<Same<ReturnType<typeof Transport.bare<Chain.Chain>>, typeof Lean>>();
 // it is a transport: the program says no chain
 void Effect.runPromise(
   read.pipe(Effect.provide(Transport.layer(anvil)), Effect.provide(FetchHttpClient.layer)),
@@ -108,7 +134,7 @@ expectType<
   Same<
     typeof Live,
     Layer.Layer<
-      Transport.Transport | Transport.Subscriptions,
+      Transport.Transport | Transport.Subscriptions | Call.Reader,
       Transport.UnknownChain,
       Socket.WebSocketConstructor
     >
@@ -147,14 +173,20 @@ const Listed = Transport.chains(list);
 expectType<
   Same<
     typeof Listed,
-    Layer.Layer<Transport.Chains, never, HttpClient.HttpClient | Socket.WebSocketConstructor>
+    Layer.Layer<
+      Transport.Chains | Call.Reader,
+      never,
+      HttpClient.HttpClient | Socket.WebSocketConstructor
+    >
   >
 >();
 const Measured = Transport.chains(list.map(Transport.measured));
 expectType<Same<typeof Measured, typeof Listed>>();
 // the wrong service is a compile error: an HTTP client alone leaves the WebSocket wanted
 const Half = Layer.provide(Listed, FetchHttpClient.layer);
-expectType<Same<typeof Half, Layer.Layer<Transport.Chains, never, Socket.WebSocketConstructor>>>();
+expectType<
+  Same<typeof Half, Layer.Layer<Transport.Chains | Call.Reader, never, Socket.WebSocketConstructor>>
+>();
 // @ts-expect-error nothing gives the WebSocket of the list
 void Effect.runPromise(read.pipe(Transport.on(base), Effect.provide(Half)));
 // @ts-expect-error a list said to hold chains alone holds no chain with a transport

@@ -72,7 +72,7 @@ anvil("Tx.simulate", (it) => {
         assert.deepStrictEqual(results, [{ sender: bob, origin: bob }, 0n, 7n, 9n, 5n], way.method);
       }
       // nothing was written to the chain
-      assert.strictEqual(yield* Call.read({ to: address, data: Probe.value() }), 0n);
+      assert.strictEqual(yield* Probe(address).value(), 0n);
       assert.strictEqual(yield* Eth.getBalance(address, "latest"), 0n);
       assert.strictEqual(yield* Eth.blockNumber(), block);
     }),
@@ -328,7 +328,7 @@ anvil("Tx.simulate", (it) => {
       ]);
       // its own code and storage are as they were
       assert.strictEqual(yield* Eth.getCode(sender, "latest"), CompiledProbe.runtime);
-      assert.strictEqual(yield* Call.read({ to: sender, data: Probe.value() }), 7n);
+      assert.strictEqual(yield* Probe(sender).value(), 7n);
     }),
   );
 
@@ -355,7 +355,7 @@ anvil("Tx.simulate", (it) => {
       assert.instanceOf(failure.reason, Revert.Unknown);
       assert.strictEqual(failure.reason.data, "0x");
       // nothing was written to the chain
-      assert.strictEqual(yield* Call.read({ to: sender, data: Pool.supplied() }), 0n);
+      assert.strictEqual(yield* Pool(sender).supplied(), 0n);
     }),
   );
 
@@ -562,7 +562,7 @@ anvil("Tx.simulate", (it) => {
         });
         assert.strictEqual(receipt.status, "success", `call ${index}`);
       }
-      assert.strictEqual(yield* Call.read({ to: token, data: Token.balanceOf(bob) }), 4n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }),
   );
 
@@ -737,7 +737,7 @@ anvil("Tx.simulate", (it) => {
         const before = yield* Tx.simulate(calls, { from: bob, block: blockNumber, ...way });
         assert.deepStrictEqual(before.results, [7n, 1n], way.method);
         // the block of the program, when the options give none
-        const inside = Tx.simulate(calls, { from: bob, ...way }).pipe(Call.withBlock(blockNumber));
+        const inside = Tx.simulate(calls, { from: bob, ...way }).pipe(Call.block(blockNumber));
         assert.deepStrictEqual((yield* inside).results, [7n, 1n], way.method);
         // `value` is the first slot of the contract
         const pretended = yield* Tx.simulate(calls, {

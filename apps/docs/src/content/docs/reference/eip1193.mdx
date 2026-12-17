@@ -1,9 +1,9 @@
 ---
 title: Wallet providers (Eip1193)
-description: The EIP-1193 provider type, the layer that sends calls through a provider, and the provider's events as streams. Account changes, chain changes, connect and disconnect.
+description: The EIP-1193 provider type, the layers that send calls through a provider, and the provider's events as streams. Account changes, chain changes, connect and disconnect.
 ---
 
-The EIP-1193 provider type, the layer that sends calls through a provider, and the provider's
+The EIP-1193 provider type, the layers that send calls through a provider, and the provider's
 events as streams: account changes, chain changes, connect and disconnect.
 
 ```ts {7-9}
@@ -21,7 +21,8 @@ const watchChain = Eip1193.chainChanged(provider).pipe(
 | Export | Returns | Description |
 | --- | --- | --- |
 | [`Provider`](#provider) | a type | An EIP-1193 provider. |
-| [`layer(provider)`](#layer) | `Layer<Transport \| Subscriptions>` | The transport over a provider, whatever chain the wallet is on. |
+| [`layer(provider)`](#layer) | `Layer<Transport \| Subscriptions \| Call.Reader>` | The transport over a provider, whatever chain the wallet is on, and the reader that batches. |
+| [`bare(provider)`](#bare) | `Layer<Transport \| Subscriptions>` | The transport over a provider alone, without the reader. |
 | [`accountsChanged(provider)`](#accountschanged) | `Stream<ReadonlyArray<Address>, Eip1193.Error>` | The accounts the wallet exposes, each time they change. |
 | [`chainChanged(provider)`](#chainchanged) | `Stream<number, Eip1193.Error>` | The id of the chain the wallet is on, each time it changes. |
 | [`connect(provider)`](#connect) | `Stream<number, Eip1193.Error>` | The chain id, each time the provider becomes able to reach a chain. |
@@ -56,30 +57,107 @@ TypeScript's DOM types do not declare `window.ethereum`. The
 
 ## layer
 
+- **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions | Call.Reader>`
+
+The transport over a provider, as a layer, and the [reader](/reference/call/reader/) that
+batches: a dapp reads contracts through the wallet with this layer alone. Calls go to its
+`request` function, and subscription items come from its `message` events.
+
+```ts {8}
+import { Effect } from "effect";
+import { Eip1193, Erc20, type Address } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+declare const provider: Eip1193.Provider;
+declare const USDC: Address.Address;
+
+const Injected = Eip1193.layer(provider);
+
+const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
+const supply = Erc20(USDC).totalSupply().pipe(Effect.provide(Injected));
+```
+
+It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
+is asked when the layer is built. [`Transport.chainId`](/reference/transport/chains/#chainid)
+asks the wallet each time, since not every wallet says it moved: a plan, a send and ENS are for
+the chain the wallet is on now. Those who ask at once share one `eth_chainId`. So a plan made
+while its user moves the wallet can be for the chain it left: `Signer.wallet` then asks to
+switch back, and the plan and the send stay on one chain.
+
+To read one chain through the wallet's node, and have the wallet checked against it, pipe
+the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+What the transport does with each request is on that page.
+
+### What it keeps
+
+Given for no chain, the wallet keeps no answer by a [rule](/reference/call/caching/): neither
+the rule of a definition nor one of [`Call.rule`](/reference/call/caching/#rule).
+`Erc20.decimals`, kept for good on any chain, is asked at each read through
+`Eip1193.layer(provider)`. Its user can move the wallet to another chain, not every wallet says
+so, and the key of an answer holds no chain: an answer kept on one chain would be given on the
+next, at the same address. Give the wallet its chain to keep answers:
+
+```ts {9,13-14}
+import { Effect } from "effect";
+import { Address, Eip1193, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+declare const provider: Eip1193.Provider;
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const Anywhere = Eip1193.layer(provider);
+const OnMainnet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
+
+// Read at each render: through Anywhere it is asked each time, through OnMainnet once and kept.
+const decimals = Erc20(USDC).decimals();
+const fromAnywhere = decimals.pipe(Effect.provide(Anywhere));
+const fromMainnet = decimals.pipe(Effect.provide(OnMainnet));
+```
+
+| Through the wallet | `Eip1193.layer`, `Eip1193.bare` | given to a chain |
+| --- | --- | --- |
+| its chain id, [`Transport.chainId`](/reference/transport/chains/#chainid) | asked each time | the chain's `id`: never asked |
+| whether the chain is ArbOS, and how its base fee is read, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) or a [`Call.baseFee`](/reference/call/state/#basefee) beside other reads, or alone under an override | `eth_chainId` at each such group, and asked once per chain id. With `Eip1193.bare` and `Call.batching`, asked at each such group | asked once |
+| where Multicall3 is, and whether the node takes an override | for the groups of the row above, as that row. Asked at each other group that needs it | asked once |
+| an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
+| a read on its way, for a function with a rule | shared | shared |
+| an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
+| `Cache.set` on [`Call.cacheOf`](/reference/call/cache/) | keeps nothing | keeps |
+| the [store](/reference/call/caching/#the-store) | never asked | asked as the rule says |
+| [`Call.dehydrate`](/reference/call/dehydrate/) and `Call.hydrate` | nothing sent, nothing hydrated read | sent and read as on any transport of that chain |
+| the function that answered at an address, for a [`Fn.firstOf`](/reference/fn/first-of/#what-it-remembers) | not remembered: all its functions are asked at each read | remembered |
+
+What the reader of `Eip1193.layer` learns of a chain is kept once the wallet is sure to be on
+it: ArbSys gave its id beside an `eth_chainId` that gave it too, or an `eth_chainId` asked
+after the group gives it again. The reads of that group wait for that last `eth_chainId`: one
+round trip, mostly on the first group of each chain. Two moves it cannot see. A group read with
+what was kept, while its user moves the wallet, can answer for the chain the wallet left, as
+any read through a moving wallet can. And a wallet moved away and back within the few requests
+of one group is not noticed.
+
+Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
+the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and
+`custom` are of the chain. Its chain is checked once, when the layer is built: a user who moves
+the wallet afterwards is [not noticed](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+
+## bare
+
 - **Type:** `(provider: Eip1193.Provider) => Layer<Transport | Subscriptions>`
 
-The transport over a provider, as a layer. Calls go to its `request` function, and
-subscription items come from its `message` events.
+The wallet as the transport alone, without the reader. For a program that only talks to the
+wallet, connects, signs, sends, adds a token, and reads no contract: it ships none of the code
+that reads.
 
-```ts {7}
+```ts {6}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 declare const provider: Eip1193.Provider;
-
-const Injected = Eip1193.layer(provider);
+const Injected = Eip1193.bare(provider);
 
 const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
 ```
-
-It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
-is asked when the layer is built. [`Transport.chainId`](/reference/transport/chains/#chainid)
-asks the wallet once, and keeps the answer.
-
-To read one chain through the wallet's node, and have the wallet checked against it, pipe
-the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
-What the transport does with each request is on that page.
 
 ## accountsChanged
 

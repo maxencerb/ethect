@@ -220,21 +220,20 @@ anvil("guide: let the user pick a wallet", (it) => {
       const render = (state: Connection.State) => states.push(state.status);
 
       // The list, again each time a wallet announces itself.
-      const list = Wallets.changes.pipe(
+      const watchWallets = Wallets.changes.pipe(
         Stream.runForEach((wallets) => Effect.sync(() => show(wallets))),
       );
       // The state, again each time the user changes account, chain or wallet.
-      const state = Connection.changes.pipe(
+      const watchConnection = Connection.changes.pipe(
         Stream.runForEach((next) => Effect.sync(() => render(next))),
       );
-      // A click on a wallet.
-      const click = (wallet: Wallets.Wallet) => Connection.connect(wallet);
 
       yield* Effect.gen(function* () {
-        yield* Effect.forkScoped(list);
-        yield* Effect.forkScoped(state);
+        yield* Effect.forkScoped(watchWallets);
+        yield* Effect.forkScoped(watchConnection);
         yield* eventually(() => lists.length === 1 && states.length === 1);
-        yield* click(wallet.wallet);
+        // A click on a wallet.
+        yield* Connection.connect(wallet.wallet);
         yield* eventually(() => states.length === 3);
         assert.deepStrictEqual(lists, [["test.wallet"]]);
         assert.deepStrictEqual(states, ["disconnected", "connecting", "connected"]);

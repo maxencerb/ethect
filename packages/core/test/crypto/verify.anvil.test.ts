@@ -295,15 +295,15 @@ anvil("Signature.verify on a node", (it) => {
     }),
   );
 
-  it.effect("asks at the block of Call.withBlock", () =>
+  it.effect("asks at the block piped with Call.block", () =>
     Effect.gen(function* () {
       const { ofAlice } = yield* world;
       const before = yield* Eth.blockNumber();
       const late = yield* deploy(Account, alice.address);
       const claim = { address: late, message, signature: ofAlice };
       assert.isTrue(yield* Signature.verifyMessage(claim));
-      assert.isFalse(yield* Signature.verifyMessage(claim).pipe(Call.withBlock(before)));
-      assert.isTrue(yield* Signature.verifyMessage(claim).pipe(Call.withBlock("latest")));
+      assert.isFalse(yield* Signature.verifyMessage(claim).pipe(Call.block(before)));
+      assert.isTrue(yield* Signature.verifyMessage(claim).pipe(Call.block("latest")));
     }),
   );
 

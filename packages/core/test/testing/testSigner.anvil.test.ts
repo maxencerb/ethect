@@ -147,7 +147,7 @@ anvil("TestSigner: one transaction per call", (it) => {
       const probe = yield* deploy(Probe);
       const counter = Counting.make();
       const transaction = { gas: 100_000n, nonce: undefined };
-      const pending = yield* submit(alice, [call(probe, fail)], { transaction }).pipe(
+      const pending = yield* submit(alice, [call(probe, fail)], { fields: transaction }).pipe(
         counter.provide,
       );
       assert.strictEqual(counter.count("eth_estimateGas"), 0);
@@ -164,7 +164,7 @@ anvil("TestSigner: one transaction per call", (it) => {
       const probe = yield* deploy(Probe);
       const calls = [call(probe, set(1n)), call(probe, set(2n))];
       const transaction = [{ gas: 90_000n }, { gas: 80_000n }];
-      const pending = yield* submit(alice, calls, { atomic: false, transaction });
+      const pending = yield* submit(alice, calls, { atomic: false, fields: transaction });
       const { hashes } = pending as Tx.Transactions;
       assert.strictEqual(hashes.length, 2);
       const [first, second] = yield* Effect.forEach(hashes, Chain.mined);
@@ -281,7 +281,7 @@ anvil("TestSigner: several calls as one", (it) => {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
       const calls = [call(probe, set(7n)), call(probe, fail)];
-      const handle = yield* submit(alice, calls, { transaction: { gas: 300_000n } });
+      const handle = yield* submit(alice, calls, { fields: { gas: 300_000n } });
       const hash = (handle as Tx.Handle).id as Hex.Hex;
       yield* Chain.mined(hash);
       assert.deepStrictEqual(yield* status(handle), { _tag: "reverted", hashes: [hash] });

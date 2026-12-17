@@ -147,6 +147,16 @@ const signedBy = (
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
  * is the answer. Only a node that does not answer is a failure.
+ *
+ * It needs the transport alone, and asks the node itself: its `eth_call` goes
+ * out on its own, and no reader is used, so `Transport.bare` is enough. It is
+ * asked at the block piped with `Call.block`, or the latest.
+ *
+ * ```text
+ * service   Transport
+ * RPC       none when the signature recovers to the address, else one eth_call
+ *           with no `to`, at the block piped with Call.block or "latest"
+ * ```
  */
 export const verify = (claim: {
   readonly address: Address.Address;
@@ -155,7 +165,11 @@ export const verify = (claim: {
 }): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
   signedBy(claim.address, Result.succeed(claim.digest), claim.signature);
 
-/** Whether an account signed a message, as `Signer.signMessage` signs it. See {@link verify}. */
+/**
+ * Whether an account signed a message, as `Signer.signMessage` signs it. As
+ * {@link verify}, it needs the transport alone and asks the node itself (one
+ * `eth_call`, no reader), at the block piped with `Call.block`.
+ */
 export const verifyMessage = (claim: {
   readonly address: Address.Address;
   readonly message: string | { readonly raw: Hex.Hex };
@@ -163,7 +177,11 @@ export const verifyMessage = (claim: {
 }): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
   signedBy(claim.address, Message.digest(claim.message), claim.signature);
 
-/** Whether an account signed typed data, as `Signer.signTypedData` signs it. See {@link verify}. */
+/**
+ * Whether an account signed typed data, as `Signer.signTypedData` signs it. As
+ * {@link verify}, it needs the transport alone and asks the node itself (one
+ * `eth_call`, no reader), at the block piped with `Call.block`.
+ */
 export const verifyTypedData = (claim: {
   readonly address: Address.Address;
   readonly data: Signer.TypedData;

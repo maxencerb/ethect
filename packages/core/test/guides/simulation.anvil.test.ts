@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, type Address, Call, Contract, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
+import { Abi, type Address, Contract, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -23,11 +23,7 @@ const depositCalls = (
   vault: Address.Address,
   user: Address.Address,
   amount: bigint,
-) =>
-  [
-    { to: usdc, data: Erc20.approve(vault, amount) },
-    { to: vault, data: Vault.deposit(amount, user) },
-  ] as const;
+) => [Erc20(usdc).approve(vault, amount), Vault(vault).deposit(amount, user)] as const;
 
 /** The shares a deposit would give, approval included. Nothing is signed, nothing is sent. */
 const preview = (
@@ -38,8 +34,7 @@ const preview = (
 ) =>
   Effect.gen(function* () {
     // The deposit sees the approval, which no block holds.
-    const calls = depositCalls(usdc, vault, user, amount);
-    const { results } = yield* Tx.simulate(calls, { from: user });
+    const { results } = yield* Tx.simulate(depositCalls(usdc, vault, user, amount), { from: user });
     const [approved, shares] = results; // a boolean and a bigint: what each function returns
     return { approved, shares };
   });
@@ -84,7 +79,7 @@ const send = (
   Effect.gen(function* () {
     const gas = yield* limits(usdc, vault, user, amount);
     return yield* Tx.send(depositCalls(usdc, vault, user, amount), {
-      transaction: gas.map((limit) => ({ gas: limit })), // one set of fields per call
+      fields: gas.map((limit) => ({ gas: limit })), // one set of fields per call
     });
   });
 
@@ -103,7 +98,7 @@ anvil("guides/simulation", (it) => {
         ["eth_getCode", "eth_call"],
       );
       // the chain is as it was: the approval was never there
-      assert.strictEqual(yield* Call.read({ to: usdc, data: Erc20.allowance(alice, vault) }), 0n);
+      assert.strictEqual(yield* Erc20(usdc).allowance(alice, vault), 0n);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 3);
     }),
   );

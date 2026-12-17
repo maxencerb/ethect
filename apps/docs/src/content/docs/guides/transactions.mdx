@@ -26,8 +26,8 @@ export const deposit = (usdc: Address.Address, vault: Address.Address, amount: b
     const me = yield* Signer.address;
     // Two calls. Each is signed, sent, and waited for until it is in a block.
     const receipts = yield* Tx.send([
-      { to: usdc, data: Erc20.approve(vault, amount) },
-      { to: vault, data: Vault.deposit(amount, me) },
+      Erc20(usdc).approve(vault, amount),
+      Vault(vault).deposit(amount, me),
     ]);
     return receipts.map((receipt) => receipt.transactionHash);
   });
@@ -56,8 +56,8 @@ const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 </Files>
 
-`{ to: usdc, data: Erc20.approve(vault, amount) }` is a call: the address, and the data of a
-function, as plain data. [`Tx.send`](/reference/tx/send/) is what sends. It needs two things,
+`Erc20(usdc).approve(vault, amount)` is a call: a function and its arguments at an address,
+as plain data. [`Tx.send`](/reference/tx/send/) is what sends. It needs two things,
 both given by `Script`: a [`Signer`](/reference/signer/) that signs, and a
 [`Transport`](/reference/transport/) that reaches a node. The key and the URL are read as
 `Redacted` values, so neither can end up in a log or in an error. `Effect.gen` and `yield*` are
@@ -193,4 +193,4 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | to sign, and return before the block: a queue, an HTTP handler | [`Tx.submit`](/reference/tx/submit/). What it gives is plain JSON: store it |
 | to wait for something sent earlier, or by another process | [`Tx.wait`](/reference/tx/wait/), with what `submit` gave |
 | the receipt of a hash you got from anywhere | `Tx.wait(hash)`. It needs no signer |
-| to set the nonce, the gas or the fees yourself | the `transaction` option of `submit` and `send` |
+| to set the nonce, the gas or the fees yourself | the `fields` option of `submit` and `send` |

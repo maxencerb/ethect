@@ -78,21 +78,26 @@ describe("a function of a type of one's own", () => {
   it.effect("a read fails with it, encoding the call or decoding what it returns", () =>
     Effect.gen(function* () {
       const reader = FakeReader.make(() => word("96"));
-      expectTypeOf(Call.read({ to: POOL, data: quote(0.5) })).toEqualTypeOf<
-        Effect.Effect<number, OverHundred | Call.Error, Transport.Transport>
+      const read = quote(0.5).at(POOL);
+      expectTypeOf<
+        Effect.Effect<
+          Effect.Success<typeof read>,
+          Effect.Error<typeof read>,
+          Effect.Services<typeof read>
+        >
+      >().toEqualTypeOf<
+        Effect.Effect<number, OverHundred | Call.Error, Transport.Transport | Call.Reader>
       >();
-      const decoding = yield* Effect.flip(
-        reader.provide(Call.read({ to: POOL, data: quote(0.5) })),
-      );
+      const decoding = yield* Effect.flip(reader.provide(read));
       assert.deepStrictEqual(decoding, new OverHundred({ value: 150 }));
-      const encoding = yield* Effect.flip(reader.provide(Call.read({ to: POOL, data: quote(3) })));
+      const encoding = yield* Effect.flip(reader.provide(quote(3).at(POOL)));
       assert.deepStrictEqual(encoding, new OverHundred({ value: 300 }));
       // the call that does not encode is never asked
       assert.lengthOf(reader.requests, 1);
       const caught = yield* reader.provide(
-        Call.read({ to: POOL, data: quote(0.5) }).pipe(
-          Effect.catchTag("OverHundred", () => Effect.succeed(-1)),
-        ),
+        quote(0.5)
+          .at(POOL)
+          .pipe(Effect.catchTag("OverHundred", () => Effect.succeed(-1))),
       );
       assert.strictEqual(caught, -1);
     }),
@@ -121,9 +126,7 @@ describe("a function of a type of one's own", () => {
   it("sending and simulating say it among what they fail with", () => {
     const call = { to: POOL, data: setFee(0.5) };
     type Failing<T> = T extends Effect.Effect<any, infer E, any> ? E : never;
-    expectTypeOf<OverHundred>().toExtend<
-      Failing<ReturnType<typeof Tx.send<unknown, never, OverHundred>>>
-    >();
+    expectTypeOf<OverHundred>().toExtend<Failing<ReturnType<typeof Tx.send<typeof call>>>>();
     expectTypeOf<OverHundred>().toExtend<
       Failing<ReturnType<typeof Tx.simulate<readonly [typeof call]>>>
     >();

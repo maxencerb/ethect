@@ -49,8 +49,8 @@ const anvilAccounts = [
 const KIND = "batch";
 
 const isList = (
-  transaction: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
-): transaction is ReadonlyArray<Tx.Fields> => Array.isArray(transaction);
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+): fields is ReadonlyArray<Tx.Fields> => Array.isArray(fields);
 
 /**
  * The gas to send a transaction with: what was set, or the node's estimate. A
@@ -165,14 +165,13 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      submit: ({ calls, atomic: together, from, chainId, capabilities, transaction }) =>
+      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set }) =>
         Effect.gen(function* () {
           const lacking = Batch.required(capabilities);
           if (lacking !== undefined) {
             return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
           }
-          const fields = (index: number) =>
-            isList(transaction) ? transaction[index] : transaction;
+          const fields = (index: number) => (isList(set) ? set[index] : set);
           return calls.length > 1 && together
             ? yield* asOne(from, chainId, calls, fields(0))
             : yield* each(from, chainId, calls, fields);

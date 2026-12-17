@@ -34,7 +34,7 @@ const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
 
 /** The layer of the README: anvil's first key in place of the one of the environment. */
 const local = (httpUrl: string) =>
-  Layer.merge(
+  Layer.mergeAll(
     Signer.privateKey(keyOf(alice)),
     Transport.layer(anvil.pipe(Transport.http(httpUrl))),
   ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -52,19 +52,18 @@ it.live("the program of the README: a balance is read, and half of it is sent", 
       const TO = bob;
 
       const program = Effect.gen(function* () {
-        // A read: the call is plain data, a function's data at an address. `Call.read` reads it.
-        const balance = yield* Call.read({
-          to: USDC,
-          data: Erc20.balanceOf(yield* Signer.address),
-        });
-        // A write: the same shape. `Tx.send` signs it, sends it and waits for its block.
-        const receipt = yield* Tx.send({ to: USDC, data: Erc20.transfer(TO, balance / 2n) });
+        // A read: the contract at an address gives the call, an effect. `yield*` reads it.
+        const balance = yield* Erc20(USDC).balanceOf(yield* Signer.address);
+        // A write: the call is data. `Tx.send` signs it, sends it and waits for its block.
+        const receipt = yield* Erc20(USDC)
+          .transfer(TO, balance / 2n)
+          .pipe(Tx.send);
         return { balance, block: receipt.blockNumber };
       });
 
       const result = yield* program;
       assert.deepStrictEqual(result, { balance: 1000n, block: yield* Eth.blockNumber() });
-      assert.strictEqual(yield* Call.read({ to: token, data: Erc20.balanceOf(bob) }), 500n);
+      assert.strictEqual(yield* Erc20(token).balanceOf(bob), 500n);
     }).pipe(Effect.provide(local(httpUrl)), quickly),
   ),
 );
@@ -84,7 +83,7 @@ it.live("quick start: three values in one read, then one ether sent", () =>
       });
       // One ether: signed with the key, sent, and waited for until it is in a block.
       const receipt = yield* Tx.send({ to: TO, value: 10n ** 18n });
-      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.read(Call.balance(TO)) };
+      return { ...before, minedIn: receipt.blockNumber, after: yield* Call.balance(TO) };
     });
 
     return program.pipe(

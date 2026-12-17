@@ -11,15 +11,15 @@ library asks one of them or both, and its type says which.
 
 <TwoServices />
 
-```ts {5,7}
-import { Call, Erc20, Tx, type Address } from "@ethect/core";
+```ts {6,8}
+import { Erc20, Tx, type Address } from "@ethect/core";
 
-const both = (token: Address.Address, user: Address.Address) => ({
-  // Effect<bigint, …, Transport>: a read asks the node
-  balance: Call.read({ to: token, data: Erc20.balanceOf(user) }),
-  // Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
-  sent: Tx.send({ to: token, data: Erc20.transfer(user, 1n) }),
-});
+declare const USDC: Address.Address, me: Address.Address, to: Address.Address;
+
+// Effect<bigint, …, Call.Reader | Transport>: a read asks the node, through the reader
+const balance = Erc20(USDC).balanceOf(me);
+// Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
+const sent = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send);
 ```
 
 The third type of an `Effect` is what it needs. A program runs once everything it needs is
@@ -31,7 +31,7 @@ Each service is provided by a `Layer`, once, where the program runs.
 
 | Service | Is | Provided by |
 | --- | --- | --- |
-| [`Transport`](/reference/transport/) | a node | `Transport.http`, `Transport.webSocket`, `Transport.ipc`, `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/) |
+| [`Transport`](/reference/transport/) | a node | `Transport.layer` with `Transport.http`, `Transport.webSocket`, `Transport.ipc` or `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/). The same layer gives the [`Call.Reader`](/reference/call/reader/) that sends reads |
 | [`Signer`](/reference/signer/) | what signs | `Signer.privateKey` and `Signer.fromSign` for a key, `Signer.wallet` and `Signer.connected` for a wallet |
 
 ```ts {7,10,19}
@@ -83,7 +83,7 @@ No function chooses between the node and the wallet. Each need has one home.
 | Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |
 | Where a transaction hash stands | `Transport` | `eth_getTransactionReceipt`: once, then at each new block while it is in no block |
 | Where a wallet batch stands | `Signer` | `wallet_getCallsStatus` |
-| The same chain on both | both | `eth_chainId`, asked once each and compared before a signature |
+| The same chain on both | both | `eth_chainId`, compared before a signature: the wallet each time, a transport given for a chain never, any other transport once |
 
 What [`Tx.submit`](/reference/tx/submit/) returns decides where [`Tx.wait`](/reference/tx/wait/)
 asks. Transaction hashes are known to any node, so your node is asked. The id of a wallet
@@ -99,14 +99,14 @@ Three layers sit on top of each other, and each is usable alone.
 
 | Layer | You write | It is |
 | --- | --- | --- |
-| The main APIs | `Call.read(call)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
+| The main APIs | `Erc20(token).balanceOf(user)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
 | The [JSON-RPC layer](/rpc/) | `Eth.call({ to, data }, "latest")` | one typed function per method. From `@ethect/core/rpc` |
 | The transport | `transport.request("eth_call", […])` | one function that sends, and returns what the node answered |
 
 A read goes down through all three:
 
 <Requests>
-  <Phase when="`Call.read({ to: token, data: Erc20.balanceOf(user) })`">
+  <Phase when="`yield* Erc20(token).balanceOf(user)`">
     <Request to="program" label="encode">the selector of `balanceOf`, then the address. No request</Request>
     <Request to="program" label="Call.Reader">merges the reads issued together into one multicall</Request>
     <Request to="program" label="Eth.call">params through a schema: a block number becomes hex. No request</Request>
@@ -115,6 +115,34 @@ A read goes down through all three:
     <Request to="program" label="decode">the bytes as a `uint256`, or the revert as a typed error. No request</Request>
   </Phase>
 </Requests>
+
+### Where an answer comes from
+
+Before a read goes down, a read of a function with a rule looks for its answer in the memory of
+its function. A definition says how long its answer holds: `Erc20.decimals` says for good.
+`Erc20.balanceOf` says nothing: it has no rule, and its read goes down at once, as if there were
+no memory. The memory is in the read every reader shares, in front of how a request leaves.
+
+<Requests>
+  <Phase when="`yield* Erc20(token).decimals()`">
+    <Request to="program" label="the call">run, or given to `Call.all`: it asks the reader of its fiber</Request>
+    <Request to="program" label="the key">`<block>:<address>:<calldata>`, and `:<from>` with a sender. A function kept for `"Infinity"` has no block in its key</Request>
+    <Request to="program" label="the memory">`Cache.get` on the memory of the function for the chain, made at its first read. Kept: answered here. On its way: waits for it</Request>
+    <Request to="program" label="the store">only if the program gave one, and the rule can keep: asked on a miss, before the node</Request>
+    <Request to="node" label="the node">how the reader sends it: batched with its wave into one `aggregate3`, or alone on `Call.direct`</Request>
+    <Request to="program" label="how long">the rule, given the answer. A failure of the node: not kept. A read at a block hash: for good, in memory only</Request>
+  </Phase>
+  <Phase when="`yield* Erc20(token).balanceOf(me)`">
+    <Request to="node" label="the node">no rule: past the memory and the store, straight to the reader. At a block hash it takes the path above</Request>
+  </Phase>
+</Requests>
+
+A definition holds its rule as plain data: a program that only encodes ships no `Cache`. These
+go past the memory: a function with no rule, a function that is off, a read with
+`Call.uncached`, reads with `gas`, a state override or a block override, raw bytes and the reads
+of the state. `Call.all` takes what is kept, and its other calls leave with the other reads of
+the wave.
+See [Cache reads](/guides/caching/), and every rule in [Cache rules in depth](/guides/cache-rules/).
 
 What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a
 value: a wire name and two schemas.
@@ -134,12 +162,13 @@ bundler drops the ones a program does not call: see
 
 ## The parts you can replace
 
-Five decisions have a default and one place to change it. Each is a service with a default
-value: a program provides one only to replace it.
+Six decisions have a default and one place to change it. The reader comes with the layer of
+the transport. The other five have a default value: a program provides one only to replace it.
 
 | Part | Decides | Default |
 | --- | --- | --- |
-| [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls |
+| [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls, by the reader `Transport.layer` gives. `Transport.bare` gives none |
+| [`Call.caching`](/reference/call/caching/) | how long answers are kept, and where | what each definition says, one memory per chain for the process, no store |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
 | [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
 | [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |

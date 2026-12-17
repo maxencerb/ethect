@@ -162,14 +162,19 @@ expectType<
     | "OrderAlreadyFilled"
   >
 >();
-const counter = Call.read({ to: SEAPORT, data: Seaport.getCounter(user) });
+const counter = Seaport(SEAPORT).getCounter(user);
 expectType<Same<Effect.Error<typeof counter>, SeaportError | ReadError>>();
 export const caught = counter.pipe(
   Effect.catchTag("InvalidTime", (error) => Effect.succeed(error.endTime)),
 );
 expectType<Same<InstanceType<typeof Seaport.ConsiderationNotMet>["shortfallAmount"], bigint>>();
 // @ts-expect-error a write is sent, not read
-export const notRead = () => Call.read(matched);
+export const notRead = () => Call.all([matched]);
+// @ts-expect-error nor run: it is no effect
+export const notRun: Effect.Effect<unknown, unknown, unknown> = Seaport(SEAPORT).matchOrders(
+  [],
+  [],
+);
 // @ts-expect-error an order is an object of its fields
 export const notAnOrder = () => Seaport.fulfillOrder([], data);
 
@@ -391,4 +396,4 @@ expectType<
 // @ts-expect-error until it is known to be a function, it may be an event or an error
 export const unknownKind = () => anything?.(1n);
 // @ts-expect-error nor is it known to only read
-export const notKnownToRead = () => called && Call.read({ to: NFT, data: called });
+export const notKnownToRead = () => called && Call.all([{ to: NFT, data: called }]);

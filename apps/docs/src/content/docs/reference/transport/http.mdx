@@ -86,17 +86,18 @@ A failure then names the URL `<redacted>`. See [`url`](#url) for all that change
 
 Change the requests on the client, then give that client to the transport.
 
-```ts {6-11}
-import { Effect, Layer } from "effect";
+```ts {6-12}
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Authenticated = Layer.effect(HttpClient.HttpClient)(
-  Effect.map(
-    HttpClient.HttpClient,
-    HttpClient.mapRequest(HttpClientRequest.bearerToken("my-api-key")),
-  ),
+  Effect.gen(function* () {
+    const token = yield* Config.Redacted("RPC_API_KEY");
+    const client = yield* HttpClient.HttpClient;
+    return client.pipe(HttpClient.mapRequest(HttpClientRequest.bearerToken(token)));
+  }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(

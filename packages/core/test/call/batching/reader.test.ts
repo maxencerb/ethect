@@ -19,7 +19,7 @@ import { echo, height, reads, TOKEN, upTo } from "../reads.ts";
 
 /** The reads issued separately, as a program does that does not know of the others. */
 const separately = <A, E>(calls: ReadonlyArray<Call.Read<A, E>>) =>
-  Effect.forEach(calls, (call) => Call.read(call), { concurrency: "unbounded" });
+  Effect.forEach(calls, (call) => call, { concurrency: "unbounded" });
 
 /** An address as a request has it: in EIP-55. */
 const wire = Address.checksum;
@@ -45,7 +45,7 @@ describe("the window", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const fibers = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(Call.read(read).pipe(node.provide)),
+        Effect.forkChild(read.pipe(node.provide)),
       );
       assert.deepStrictEqual(yield* Effect.forEach(fibers, Fiber.join), upTo(3));
       assert.deepStrictEqual(
@@ -60,7 +60,7 @@ describe("the window", () => {
       const node = FakeNode.make();
       // each its own root fiber, as the handlers of a page run them, with nothing in common
       const answers = yield* Effect.promise(() =>
-        Promise.all(reads(3).map((read) => Effect.runPromise(Call.read(read).pipe(node.provide)))),
+        Promise.all(reads(3).map((read) => Effect.runPromise(read.pipe(node.provide)))),
       );
       assert.deepStrictEqual(answers, upTo(3));
       assert.deepStrictEqual(
@@ -74,8 +74,8 @@ describe("the window", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const [first, second] = reads(2);
-      assert.strictEqual(yield* Call.read(first!).pipe(node.provide), 0n);
-      assert.strictEqual(yield* Call.read(second!).pipe(node.provide), 1n);
+      assert.strictEqual(yield* first!.pipe(node.provide), 0n);
+      assert.strictEqual(yield* second!.pipe(node.provide), 1n);
       assert.deepStrictEqual(
         callsOf(node).map(({ to, calls }) => [to, calls]),
         [
@@ -86,17 +86,22 @@ describe("the window", () => {
     }),
   );
 
-  it.effect("does not hold Call.all, which is complete when it is called", () =>
+  it.effect("holds Call.all for the window too, with the reads issued separately", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      assert.deepStrictEqual(
-        yield* Call.all(reads(50)).pipe(
+      const windowed = Effect.provide(Call.batching({ window: "20 millis" }));
+      const both = yield* Effect.forkChild(
+        Effect.all([Call.all(reads(50)), separately(reads(3))], { concurrency: "unbounded" }).pipe(
+          windowed,
           node.provide,
-          // the clock never moves: a read that waited for the window would never end
-          Effect.provide(Call.batching({ window: "20 millis" })),
         ),
-        upTo(50),
       );
+      yield* settle;
+      // the calls of a Call.all wait for the window, as any read does, and leave with the others
+      assert.lengthOf(node.requests, 0);
+      yield* TestClock.adjust("20 millis");
+      assert.deepStrictEqual(yield* Fiber.join(both), [upTo(50), upTo(3)]);
+      // the three read separately are three of the Call.all's: they wait for those on their way
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),
         [50],
@@ -107,8 +112,8 @@ describe("the window", () => {
   it.effect("sends a read that nothing joined as the plain eth_call it is", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const read = { to: TOKEN, data: echo(7n) };
-      assert.strictEqual(yield* Call.read(read).pipe(node.provide), 7n);
+      const read = echo(7n).at(TOKEN);
+      assert.strictEqual(yield* read.pipe(node.provide), 7n);
       const { data } = yield* Call.encode(read);
       assert.deepStrictEqual(node.requests, [
         { method: "eth_call", params: [{ to: wire(TOKEN), data }, "latest"] },
@@ -122,8 +127,8 @@ describe("the window", () => {
       Effect.gen(function* () {
         const node = FakeNode.make();
         const reading = yield* separately(reads(3)).pipe(
-          node.provide,
           Effect.provide(Call.batching({ window: "20 millis" })),
+          node.provide,
           Effect.forkChild,
         );
         yield* settle;
@@ -139,13 +144,13 @@ describe("the window", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
-      const read = { to: TOKEN, data: echo(7n) };
+      const read = echo(7n).at(TOKEN);
       const answers = yield* Effect.all([
-        Call.read(read, { batch: false }),
-        Call.read(read, { from: alice }),
-        Call.read(read, { gas: 100_000n }),
-        Call.read(read, { stateOverride: { [TOKEN]: { balance: 1n } } }),
-        Call.read(read, { blockOverride: { number: 5n } }),
+        read.pipe(Call.unbatched),
+        read.pipe(Call.from(alice)),
+        read.pipe(Call.gas(100_000n)),
+        read.pipe(Call.stateOverride({ [TOKEN]: { balance: 1n } })),
+        read.pipe(Call.blockOverride({ number: 5n })),
       ]).pipe(node.provide);
       assert.deepStrictEqual(answers, [7n, 7n, 7n, 7n, 7n]);
       assert.deepStrictEqual(
@@ -164,7 +169,7 @@ describe("a window of no length", () => {
         let turned = false;
         // a read that waited for a turn of the scheduler would be answered after this
         setImmediate(() => void (turned = true));
-        return Effect.runPromise(Call.read({ to: TOKEN, data: echo(7n) }).pipe(node.provide)).then(
+        return Effect.runPromise(echo(7n).at(TOKEN).pipe(node.provide)).then(
           (answer) => [answer, turned] as const,
         );
       });
@@ -177,9 +182,7 @@ describe("a window of no length", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       assert.deepStrictEqual(
-        yield* Effect.forEach(reads(4), (read) => Call.read(read), { concurrency: 2 }).pipe(
-          node.provide,
-        ),
+        yield* Effect.forEach(reads(4), (read) => read, { concurrency: 2 }).pipe(node.provide),
         upTo(4),
       );
       assert.deepStrictEqual(
@@ -194,8 +197,8 @@ describe("a window of no length", () => {
       const node = FakeNode.make();
       const [first, second] = reads(2);
       // a forked fiber starts at the next turn of the scheduler: the read of its parent has left
-      const fiber = yield* Effect.forkChild(Call.read(first!).pipe(node.provide));
-      assert.strictEqual(yield* Call.read(second!).pipe(node.provide), 1n);
+      const fiber = yield* Effect.forkChild(first!.pipe(node.provide));
+      assert.strictEqual(yield* second!.pipe(node.provide), 1n);
       assert.strictEqual(yield* Fiber.join(fiber), 0n);
       assert.deepStrictEqual(
         callsOf(node).map(({ to, calls }) => [to, calls]),
@@ -212,7 +215,7 @@ describe("a window of no length", () => {
       const node = FakeNode.make();
       const fibers = yield* Effect.sync(() => {
         // started at once, and given up in the same run: before the batch leaves
-        const fibers = reads(3).map((read) => Effect.runFork(Call.read(read).pipe(node.provide)));
+        const fibers = reads(3).map((read) => Effect.runFork(read.pipe(node.provide)));
         fibers[0]!.interruptUnsafe();
         return fibers;
       });
@@ -223,7 +226,7 @@ describe("a window of no length", () => {
         [2],
       );
       const alone = yield* Effect.sync(() => {
-        const fiber = Effect.runFork(Call.read({ to: TOKEN, data: echo(9n) }).pipe(node.provide));
+        const fiber = Effect.runFork(echo(9n).at(TOKEN).pipe(node.provide));
         fiber.interruptUnsafe();
         return fiber;
       });
@@ -236,7 +239,7 @@ describe("a window of no length", () => {
   it.effect("fails every read of a group that dies with its defect", () =>
     Effect.gen(function* () {
       const node = FakeNode.make({ before: () => Effect.die("the node broke") });
-      const exits = yield* Effect.forEach(reads(2), (read) => Effect.exit(Call.read(read)), {
+      const exits = yield* Effect.forEach(reads(2), (read) => Effect.exit(read), {
         concurrency: "unbounded",
       }).pipe(node.provide);
       assert.deepStrictEqual(
@@ -251,11 +254,11 @@ describe("a group", () => {
   it.effect("is the reads of one block: another block is another eth_call", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
-      const at = (block: bigint) => separately(reads(3)).pipe(Call.withBlock(block));
+      const at = (block: bigint) => separately(reads(3)).pipe(Call.block(block));
       const [latest, five, six] = yield* Effect.all(
         [separately([...reads(3), height]), at(5n), at(6n)],
         { concurrency: "unbounded" },
-      ).pipe(node.provide, Effect.provide(Call.batching({ window: 0 })));
+      ).pipe(Effect.provide(Call.batching({ window: 0 })), node.provide);
       assert.deepStrictEqual([latest, five, six], [[...upTo(3), 9n], upTo(3), upTo(3)]);
       assert.sameDeepMembers(
         callsOf(node).map(({ block, calls }) => [block, calls?.length]),
@@ -271,8 +274,11 @@ describe("a group", () => {
   it.effect("is the reads of one node: each transport has its own", () =>
     Effect.gen(function* () {
       const [one, two] = [FakeNode.make(), FakeNode.make()];
+      // one reader for both: the transport alone is each node's
+      const over = (node: ReturnType<typeof FakeNode.make>) =>
+        Effect.provideService(Transport.Transport, node.transport);
       yield* Effect.all(
-        [separately(reads(3)).pipe(one.provide), separately(reads(2)).pipe(two.provide)],
+        [separately(reads(3)).pipe(over(one)), separately(reads(2)).pipe(over(two))],
         {
           concurrency: "unbounded",
         },
@@ -336,9 +342,9 @@ describe("a group too large, or that fails", () => {
     Effect.gen(function* () {
       const byCalls = FakeNode.make();
       yield* Call.all(reads(25)).pipe(
-        byCalls.provide,
         Effect.provide(Call.batching({ maxCalls: 10 })),
-        Call.withBlock(5n),
+        byCalls.provide,
+        Call.block(5n),
       );
       assert.deepStrictEqual(
         callsOf(byCalls).map(({ block, calls }) => [block, calls?.length]),
@@ -351,9 +357,9 @@ describe("a group too large, or that fails", () => {
       // a call of 36 bytes takes 224 in the calldata of aggregate3: four fit in a thousand
       const byBytes = FakeNode.make();
       yield* Call.all(reads(10)).pipe(
-        byBytes.provide,
         Effect.provide(Call.batching({ maxBytes: 1000 })),
-        Call.withBlock(5n),
+        byBytes.provide,
+        Call.block(5n),
       );
       assert.deepStrictEqual(
         callsOf(byBytes).map(({ calls }) => calls?.length),
@@ -366,8 +372,8 @@ describe("a group too large, or that fails", () => {
     Effect.gen(function* () {
       const node = FakeNode.make({ moving: true });
       const heights = yield* Call.all([height, ...reads(4), { to: TOKEN, data: echo(9n) }]).pipe(
-        node.provide,
         Effect.provide(Call.batching({ maxCalls: 2 })),
+        node.provide,
       );
       // a block is mined after every request: at "latest", each piece would see another
       assert.deepStrictEqual(heights, [9n, ...upTo(4), 9n]);
@@ -390,8 +396,8 @@ describe("a group too large, or that fails", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       yield* Call.all(reads(4), { block: "pending" }).pipe(
-        node.provide,
         Effect.provide(Call.batching({ maxCalls: 2 })),
+        node.provide,
       );
       assert.deepStrictEqual(
         node.requests.map(({ method, params }) => [method, params[1]]),
@@ -459,9 +465,9 @@ describe("a group too large, or that fails", () => {
         message: "The node cannot be reached",
       });
       const node = FakeNode.make({ before: () => Effect.fail(down) });
-      const outcomes = yield* Effect.forEach(reads(50), (read) => Effect.flip(Call.read(read)), {
+      const outcomes = yield* Effect.forEach(reads(50), (read) => Effect.flip(read), {
         concurrency: "unbounded",
-      }).pipe(node.provide, Effect.provide(Call.batching({ window: 0 })));
+      }).pipe(Effect.provide(Call.batching({ window: 0 })), node.provide);
       assert.isTrue(outcomes.every((failure) => failure === down));
       // one request, not the hundred that halving it would make
       assert.lengthOf(node.requests, 1);
@@ -520,7 +526,7 @@ describe("what the chain of the transport says of Multicall3", () => {
     Effect.gen(function* () {
       // deployed in block 6: at an earlier block there is no code at its address
       const node = FakeNode.make();
-      const at = (block: bigint) => Call.all(reads(2)).pipe(Call.withBlock(block));
+      const at = (block: bigint) => Call.all(reads(2)).pipe(Call.block(block));
       yield* Effect.all([at(5n), at(6n), at(7n), Call.all(reads(2))], { concurrency: 1 }).pipe(
         given(node, { contracts: multicall3(6n) }),
       );
@@ -541,7 +547,7 @@ describe("what the chain of the transport says of Multicall3", () => {
     Effect.gen(function* () {
       // the same read, of a node that has no Multicall3: the answer 0x is how it is found out
       const node = FakeNode.make({ deployed: false });
-      yield* Call.all(reads(2)).pipe(Call.withBlock(5n), node.provide);
+      yield* Call.all(reads(2)).pipe(Call.block(5n), node.provide);
       assert.deepStrictEqual(
         callsOf(node).map(({ block, placed }) => [block, placed]),
         [
@@ -613,7 +619,7 @@ describe("what the chain of the transport says of Multicall3", () => {
       const [with3, without] = [FakeNode.make(), FakeNode.make({ deployed: false })];
       const over = (node: ReturnType<typeof FakeNode.make>) =>
         Transport.fromLayer(Layer.succeed(Transport.Transport)(node.transport));
-      const read = Call.all(reads(2)).pipe(Call.withBlock(3n));
+      const read = Call.all(reads(2)).pipe(Call.block(3n));
       // the scripted node says it is on chain 10: one chain of the two is its own
       yield* read.pipe(
         Transport.on(10),
@@ -693,10 +699,7 @@ describe("the tiers, remembered", () => {
     Effect.gen(function* () {
       const node = FakeNode.make({ deployed: false, maxCalls: 2 });
       const twice = Effect.all([Call.all(reads(4)), Call.all(reads(2))]);
-      assert.deepStrictEqual(yield* twice.pipe(node.provide, Call.withBlock(5n)), [
-        upTo(4),
-        upTo(2),
-      ]);
+      assert.deepStrictEqual(yield* twice.pipe(node.provide, Call.block(5n)), [upTo(4), upTo(2)]);
       assert.deepStrictEqual(
         callsOf(node).map(({ placed, calls }) => [placed, calls?.length]),
         [
@@ -715,9 +718,13 @@ describe("the tiers, remembered", () => {
   it.effect("keeps what it found of a node with its transport, not with another", () =>
     Effect.gen(function* () {
       const [without, with3] = [FakeNode.make({ deployed: false }), FakeNode.make()];
-      yield* Call.all(reads(2)).pipe(without.provide);
-      yield* Call.all(reads(2)).pipe(with3.provide);
-      yield* Call.all(reads(2)).pipe(without.provide);
+      // one reader for both nodes: what it found is kept by transport
+      const reader = Effect.provide(Call.batching());
+      const over = (node: ReturnType<typeof FakeNode.make>) =>
+        Effect.provideService(Transport.Transport, node.transport);
+      yield* Call.all(reads(2)).pipe(over(without), reader);
+      yield* Call.all(reads(2)).pipe(over(with3), reader);
+      yield* Call.all(reads(2)).pipe(over(without), reader);
       assert.deepStrictEqual(
         [without, with3].map((node) => callsOf(node).map(({ placed }) => placed)),
         [[false, true, true], [false]],
@@ -727,10 +734,8 @@ describe("the tiers, remembered", () => {
 });
 
 /** A getter of Multicall3 as any contract function: what it says in a call of its own. */
-const seenByMulticall3 = (getter: string) => ({
-  to: MULTICALL3,
-  data: Fn.view()(getter, { inputs: [], output: Abi.uint256 })(),
-});
+const seenByMulticall3 = (getter: string) =>
+  Fn.view()(getter, { inputs: [], output: Abi.uint256 })().at(MULTICALL3);
 
 /** The methods a node was asked, from the `from`-th request on. */
 const methodsOf = (node: ReturnType<typeof FakeNode.make>, from = 0) =>
@@ -807,10 +812,9 @@ describe("the state of the chain, in a group", () => {
         before: (method) => (failing && method === "eth_getCode" ? Effect.fail(busy) : Effect.void),
       });
       // each read on its own: a failure of the node is the outcome of the reads it concerns
-      const reads = Effect.all(
-        [Effect.result(Call.read(Call.blockNumber)), Effect.result(Call.read(height))],
-        { concurrency: "unbounded" },
-      ).pipe(Effect.provide(Call.batching({ window: 0 })));
+      const reads = Effect.all([Effect.result(Call.blockNumber), Effect.result(height)], {
+        concurrency: "unbounded",
+      }).pipe(Effect.provide(Call.batching({ window: 0 })));
       // the number could be that of another chain: it is not given. The read beside it is
       assert.deepStrictEqual(yield* reads.pipe(node.provide), [
         Result.fail(busy),
@@ -837,13 +841,11 @@ describe("the state of the chain, in a group", () => {
       assert.deepStrictEqual(yield* read.pipe(node.provide), [head, head]);
       assert.deepStrictEqual(callsOf(node).at(-1)?.calls, [ARBSYS, FakeNode.HEIGHT]);
       // what Multicall3 would have said is the number of another chain
-      const l1 = yield* Call.read(seenByMulticall3("getBlockNumber"), { batch: false }).pipe(
-        node.provide,
-      );
+      const l1 = yield* seenByMulticall3("getBlockNumber").pipe(Call.unbatched, node.provide);
       assert.strictEqual(l1, node.chain.at().number - 1n + BigInt(FakeNode.L1));
       // and alone, the plain method says the same number as inside a group
       const before = node.requests.length;
-      const alone = Call.read(Call.blockNumber).pipe(Effect.provide(Call.batching({ window: 0 })));
+      const alone = Call.blockNumber.pipe(Effect.provide(Call.batching({ window: 0 })));
       const now = node.chain.at().number;
       assert.strictEqual(yield* alone.pipe(node.provide), now);
       assert.deepStrictEqual(methodsOf(node, before), ["eth_blockNumber"]);
@@ -889,9 +891,7 @@ describe("the base fee, in a group", () => {
         ],
       );
       // a call that offers no fee is run with a base fee of zero
-      const unpaid = yield* Call.read(seenByMulticall3("getBasefee"), { batch: false }).pipe(
-        node.provide,
-      );
+      const unpaid = yield* seenByMulticall3("getBasefee").pipe(Call.unbatched, node.provide);
       assert.strictEqual(unpaid, 0n);
       assert.strictEqual(callsOf(node).at(-1)?.fee, undefined);
     }),
@@ -953,7 +953,7 @@ describe("the base fee, in a group", () => {
       );
       assert.deepStrictEqual(seen, Result.succeed(9n));
       assert.instanceOf(Result.isFailure(fee) && fee.failure, Revert.Unknown);
-      const alone = Call.read(Call.baseFee).pipe(Effect.provide(Call.batching({ window: 0 })));
+      const alone = Call.baseFee.pipe(Effect.provide(Call.batching({ window: 0 })));
       assert.instanceOf(yield* Effect.flip(alone.pipe(node.provide)), Revert.Unknown);
     }),
   );
@@ -962,10 +962,7 @@ describe("the base fee, in a group", () => {
     Effect.gen(function* () {
       const node = FakeNode.make({ baseFee: 7n });
       assert.strictEqual(
-        yield* Call.read(Call.baseFee).pipe(
-          node.provide,
-          Effect.provide(Call.batching({ window: 0 })),
-        ),
+        yield* Call.baseFee.pipe(Effect.provide(Call.batching({ window: 0 })), node.provide),
         7n,
       );
       assert.deepStrictEqual(methodsOf(node), ["eth_getBlockByNumber"]);
@@ -1040,7 +1037,7 @@ describe("the hash of a block, in a group", () => {
       const node = FakeNode.make();
       const alone = Effect.provide(Call.batching({ window: 0 }));
       assert.strictEqual(
-        yield* Call.read(Call.blockHash(4n)).pipe(node.provide, alone),
+        yield* Call.blockHash(4n).pipe(alone, node.provide),
         node.chain.at(4).hash,
       );
       assert.deepStrictEqual(methodsOf(node), ["eth_getBlockByNumber"]);
@@ -1057,11 +1054,15 @@ describe("a state call read with an override", () => {
       const node = FakeNode.make({ contract: () => FakeNode.word(10) });
       const stateOverride = { [TOKEN]: { balance: 1n } };
       // the clock never moves: the read waits for no window
-      assert.strictEqual(yield* Call.read(Call.chainId, { stateOverride }).pipe(node.provide), 10);
+      assert.strictEqual(
+        yield* Call.chainId.pipe(Call.stateOverride(stateOverride), node.provide),
+        10,
+      );
       const elsewhere = "0x00000000000000000000000000000000000000cc" as Address.Address;
-      const there = yield* Call.read(Call.chainId, { blockOverride: { number: 5n } }).pipe(
-        node.provide,
+      const there = yield* Call.chainId.pipe(
+        Call.blockOverride({ number: 5n }),
         Effect.provide(Call.batching({ multicall: elsewhere })),
+        node.provide,
       );
       assert.strictEqual(there, 10);
       const { data } = yield* Call.encode(Call.chainId);
@@ -1083,7 +1084,7 @@ describe("a state call read with an override", () => {
     Effect.gen(function* () {
       const node = FakeNode.make({ deployed: false });
       const failure = yield* Effect.flip(
-        Call.read(Call.chainId, { stateOverride: { [TOKEN]: { balance: 1n } } }).pipe(node.provide),
+        Call.chainId.pipe(Call.stateOverride({ [TOKEN]: { balance: 1n } }), node.provide),
       );
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
@@ -1097,7 +1098,7 @@ describe("a state call read with an override", () => {
     Effect.gen(function* () {
       const node = FakeNode.make({ arbos: true });
       const stateOverride = { [TOKEN]: { balance: 1n } };
-      const read = Call.read(Call.blockNumber, { stateOverride });
+      const read = Call.blockNumber.pipe(Call.stateOverride(stateOverride));
       // not the number of an L1 block, which is what Multicall3 would say
       assert.strictEqual(yield* read.pipe(node.provide), 9n);
       // the question was never asked of this node: it is, before the read
@@ -1131,7 +1132,7 @@ describe("a state call read with an override", () => {
     () =>
       Effect.gen(function* () {
         const node = FakeNode.make();
-        const read = Call.read(Call.blockNumber, { block: 5n, blockOverride: { number: 7n } });
+        const read = Call.blockNumber.pipe(Call.block(5n), Call.blockOverride({ number: 7n }));
         // the scripted node does nothing of a block override: a real one would say 7
         assert.strictEqual(yield* read.pipe(node.provide), 5n);
         // the number is asked, of the contract that says it as the node does: under a block
@@ -1149,7 +1150,7 @@ describe("a state call read with an override", () => {
     Effect.gen(function* () {
       const node = FakeNode.make({ arbos: true, history: false });
       const stateOverride = { [TOKEN]: { balance: 1n } };
-      const read = Call.read(Call.blockHash(4n), { stateOverride });
+      const read = Call.blockHash(4n).pipe(Call.stateOverride(stateOverride));
       assert.strictEqual(yield* read.pipe(node.provide), node.chain.at(4).hash);
       // each call that carries it is a request of its own, with the override
       assert.sameDeepMembers(
@@ -1169,14 +1170,14 @@ describe("a state call read with an override", () => {
       // no contract of EIP-2935, and a block further back than blockhash reaches
       const node = FakeNode.make({ length: 400, history: false });
       const stateOverride = { [TOKEN]: { balance: 1n } };
-      const read = Call.read(Call.blockHash(5n), { stateOverride });
+      const read = Call.blockHash(5n).pipe(Call.stateOverride(stateOverride));
       assert.strictEqual(yield* read.pipe(node.provide), node.chain.at(5).hash);
       assert.deepStrictEqual(node.requests.at(-1), {
         method: "eth_getBlockByNumber",
         params: ["0x5", false],
       });
       // and the one a contract does hold comes from it
-      const recent = Call.read(Call.blockHash(390n), { stateOverride });
+      const recent = Call.blockHash(390n).pipe(Call.stateOverride(stateOverride));
       assert.strictEqual(yield* recent.pipe(node.provide), node.chain.at(390).hash);
       assert.strictEqual(node.count("eth_getBlockByNumber"), 1);
     }),
@@ -1190,11 +1191,15 @@ describe("a state call read with an override", () => {
         const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
         const stateOverride = { [TOKEN]: { balance: 1n } };
         assert.strictEqual(
-          yield* Call.read(Call.baseFee, { stateOverride }).pipe(node.provide),
+          yield* Call.baseFee.pipe(Call.stateOverride(stateOverride), node.provide),
           7n,
         );
         assert.strictEqual(
-          yield* Call.read(Call.baseFee, { stateOverride, from: alice }).pipe(node.provide),
+          yield* Call.baseFee.pipe(
+            Call.stateOverride(stateOverride),
+            Call.from(alice),
+            node.provide,
+          ),
           7n,
         );
         // not the zero a call that offers nothing is run with
@@ -1214,20 +1219,20 @@ describe("a state call read with an override", () => {
         // a node that answers the fee it is offered is asked without one
         const echoing = FakeNode.make({ baseFee: 7n, fee: "echoed" });
         assert.strictEqual(
-          yield* Call.read(Call.baseFee, { stateOverride }).pipe(echoing.provide),
+          yield* Call.baseFee.pipe(Call.stateOverride(stateOverride), echoing.provide),
           7n,
         );
         assert.strictEqual(callsOf(echoing).at(-1)?.fee, undefined);
       }),
   );
 
-  it.effect("keeps the plain method with a sender, a gas limit, or batch: false", () =>
+  it.effect("keeps the plain method with a sender, a gas limit, or Call.unbatched", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
       const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
-      assert.strictEqual(yield* Call.read(Call.chainId, { from: alice }).pipe(node.provide), 10);
-      assert.strictEqual(yield* Call.read(Call.blockNumber, { gas: 1n }).pipe(node.provide), 9n);
-      const hash = yield* Call.read(Call.blockHash(4n), { batch: false }).pipe(node.provide);
+      assert.strictEqual(yield* Call.chainId.pipe(Call.from(alice), node.provide), 10);
+      assert.strictEqual(yield* Call.blockNumber.pipe(Call.gas(1n), node.provide), 9n);
+      const hash = yield* Call.blockHash(4n).pipe(Call.unbatched, node.provide);
       assert.strictEqual(hash, node.chain.at(4).hash);
       assert.deepStrictEqual(
         node.requests.map(({ method }) => method),
@@ -1263,12 +1268,12 @@ describe("the requests of a group", () => {
   /** Three reads, each in a span of its own. */
   const apart = Effect.forEach(
     reads(3),
-    (read, index) => Effect.withSpan(Call.read(read), `reader ${index}`),
+    (read, index) => Effect.withSpan(read, `reader ${index}`),
     { concurrency: "unbounded" },
   );
 
   /** Three reads forked by one caller, in its span. */
-  const together = Effect.forEach(reads(3), (read) => Call.read(read), {
+  const together = Effect.forEach(reads(3), (read) => read, {
     concurrency: "unbounded",
   }).pipe(Effect.withSpan("a page"));
 
@@ -1283,8 +1288,8 @@ describe("the requests of a group", () => {
           yield* together;
           yield* Call.all(reads(3)).pipe(Effect.withSpan("a page"));
         }).pipe(
-          node.provide,
           Effect.provide(Call.batching({ window: 0 })),
+          node.provide,
           Effect.provideService(Tracer.Tracer, tracer),
         );
         assert.deepStrictEqual(calls(), [
@@ -1302,8 +1307,8 @@ describe("the requests of a group", () => {
       const run = (program: typeof apart) =>
         Effect.gen(function* () {
           const reading = yield* program.pipe(
-            node.provide,
             Effect.provide(Call.batching({ window: "5 millis" })),
+            node.provide,
             Effect.provideService(Tracer.Tracer, tracer),
             Effect.forkChild,
           );
@@ -1324,11 +1329,11 @@ describe("the requests of a group", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const { tracer, calls } = yield* recorder;
-      const alone = Effect.withSpan(Call.read({ to: TOKEN, data: echo(1n) }), "a reader");
+      const alone = Effect.withSpan(echo(1n).at(TOKEN), "a reader");
       yield* alone.pipe(node.provide, Effect.provideService(Tracer.Tracer, tracer));
       const reading = yield* alone.pipe(
-        node.provide,
         Effect.provide(Call.batching({ window: "5 millis" })),
+        node.provide,
         Effect.provideService(Tracer.Tracer, tracer),
         Effect.forkChild,
       );
@@ -1357,7 +1362,7 @@ describe("a caller that gives up", () => {
     Effect.gen(function* () {
       const { gate, node } = yield* held;
       const fibers = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(Call.read(read).pipe(node.provide, windowed)),
+        Effect.forkChild(read.pipe(windowed, node.provide)),
       );
       yield* TestClock.adjust("5 millis");
       // the request left, and waits for the node
@@ -1374,7 +1379,7 @@ describe("a caller that gives up", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const fibers = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(Call.read(read).pipe(node.provide, windowed)),
+        Effect.forkChild(read.pipe(windowed, node.provide)),
       );
       yield* settle;
       yield* Fiber.interrupt(fibers[0]!);
@@ -1391,16 +1396,14 @@ describe("a caller that gives up", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const [first, ...others] = yield* Effect.forEach(reads(3), (read) =>
-        Effect.forkChild(Call.read(read).pipe(node.provide, windowed)),
+        Effect.forkChild(read.pipe(windowed, node.provide)),
       );
       yield* settle;
       // the group was opened by the first read: it does not close with it
       yield* Fiber.interrupt(first!);
       yield* TestClock.adjust("5 millis");
       assert.deepStrictEqual(yield* Effect.forEach(others, Fiber.join), [1n, 2n]);
-      const alone = yield* Effect.forkChild(
-        Call.read({ to: TOKEN, data: echo(9n) }).pipe(node.provide, windowed),
-      );
+      const alone = yield* Effect.forkChild(echo(9n).at(TOKEN).pipe(windowed, node.provide));
       yield* settle;
       yield* Fiber.interrupt(alone);
       yield* TestClock.adjust("5 millis");
@@ -1410,49 +1413,52 @@ describe("a caller that gives up", () => {
 });
 
 describe("the reader", () => {
-  it.effect("answers callMany at each block, and sends alone what cannot join", () =>
-    Effect.gen(function* () {
-      const node = FakeNode.make();
-      const reader = yield* Call.Reader;
-      const { data } = yield* Call.encode({ to: TOKEN, data: echo(1n) });
-      const request = (block: bigint, batch = true): Call.Request => ({
-        to: TOKEN,
-        data,
-        block,
-        batch,
-      });
-      const other = { ...request(5n), data: `${data.slice(0, -1)}2` as Hex.Hex };
-      const answers = yield* reader.callMany!([
-        request(5n),
-        request(6n),
-        other,
-        request(5n, false),
-        { ...other, block: 6n },
-      ]).pipe(node.provide);
-      assert.deepStrictEqual(
-        answers.map((answer) => Result.getOrThrow(answer)),
-        [1n, 1n, 2n, 1n, 2n].map(FakeNode.word),
-      );
-      assert.sameDeepMembers(
-        callsOf(node).map(({ block, calls }) => [block, calls?.length]),
-        [
-          ["0x5", 2],
-          ["0x6", 2],
-          ["0x5", undefined],
-        ],
-      );
-    }),
+  it.effect(
+    "answers the requests issued together at each block, and sends alone what cannot join",
+    () =>
+      Effect.gen(function* () {
+        const node = FakeNode.make();
+        const reader = yield* Effect.gen(function* () {
+          return yield* Call.Reader;
+        }).pipe(Effect.provide(Call.batching()));
+        const { data } = yield* Call.encode({ to: TOKEN, data: echo(1n) });
+        const request = (block: bigint, batch = true): Call.Request => ({
+          to: TOKEN,
+          data,
+          block,
+          batch,
+        });
+        const other = { ...request(5n), data: `${data.slice(0, -1)}2` as Hex.Hex };
+        // the batching reader has no callMany: what is issued together leaves together
+        const answers = yield* Effect.forEach(
+          [request(5n), request(6n), other, request(5n, false), { ...other, block: 6n }],
+          reader.call,
+          { concurrency: "unbounded" },
+        ).pipe(node.provide);
+        assert.deepStrictEqual(answers, [1n, 1n, 2n, 1n, 2n].map(FakeNode.word));
+        assert.sameDeepMembers(
+          callsOf(node).map(({ block, calls }) => [block, calls?.length]),
+          [
+            ["0x5", 2],
+            ["0x6", 2],
+            ["0x5", undefined],
+          ],
+        );
+      }),
   );
 
-  it.effect("is the default of Call.Reader, and Call.direct with batching off", () =>
+  it.effect("is the service a layer gives: Call.batching, or Call.direct that does not batch", () =>
     Effect.gen(function* () {
       const current = Effect.gen(function* () {
         return yield* Call.Reader;
       });
-      const reader = yield* current;
-      assert.notStrictEqual(reader, Call.direct);
-      assert.isFunction(reader.callMany);
-      assert.strictEqual(yield* current.pipe(Effect.provide(Call.batching(false))), Call.direct);
+      const reader = yield* current.pipe(Effect.provide(Call.batching()));
+      const direct = yield* current.pipe(Effect.provide(Call.direct));
+      assert.notStrictEqual(reader, direct);
+      // neither has callMany: the calls of a Call.all go through `call`
+      assert.isUndefined(reader.callMany);
+      assert.isUndefined(direct.callMany);
+      assert.strictEqual(yield* current.pipe(Effect.provide(Call.direct)), direct);
       // each layer makes a reader of its own, with its own memory of the nodes it asked
       assert.notStrictEqual(yield* current.pipe(Effect.provide(Call.batching({}))), reader);
     }),

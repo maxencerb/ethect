@@ -12,6 +12,8 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "verbatimModuleSyntax": true,
+    // an imported `.json` file types as what it holds: what `Call.hydrate` takes
+    "resolveJsonModule": true,
     "skipLibCheck": false,
     "noEmit": true,
     "types": []

@@ -21,8 +21,9 @@
 // own, and methods that are small variations of each other share a family page with one
 // heading per method. Module groups are collapsed until the reader is inside one. Every slug
 // here must exist under `src/content/docs/` or the build fails, and
-// `scripts/check-coverage.ts` fails when a public module or method of the library has no page
-// reachable from this tree.
+// `scripts/check-coverage.ts` fails when a public module, method or export of the library has
+// no place of its own reachable from this tree: a page titled with it, a heading of a page of
+// its module, or a row of a table there.
 
 /** @typedef {NonNullable<import('@astrojs/starlight/types').StarlightUserConfig['sidebar']>} Sidebar */
 
@@ -61,6 +62,16 @@ export const parts = [
               { label: "Decode and watch events", slug: "guides/events" },
               { label: "Errors", slug: "guides/errors" },
               { label: "Amounts and decimals", slug: "guides/amounts" },
+            ],
+          },
+          // What a read keeps, under the word a reader looks for: the common case first, then
+          // every rule, then the cache a server sends to the browser.
+          {
+            label: "Caching",
+            items: [
+              { label: "Cache reads", slug: "guides/caching" },
+              { label: "Cache rules in depth", slug: "guides/cache-rules" },
+              { label: "Send the cache to the browser", slug: "guides/hydrate" },
             ],
           },
           // What every guide stands on: how a program is written and run, and what it runs on.
@@ -123,6 +134,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/contract" },
               { label: "extend", slug: "reference/contract/extend" },
+              { label: "rules", slug: "reference/contract/rules" },
             ],
           },
           { label: "ERC-20 token", badge: "Erc20", slug: "reference/standards/erc20" },
@@ -136,7 +148,11 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/fn" },
               { label: "view, pure, nonpayable, payable", slug: "reference/fn/view" },
+              { label: "at", slug: "reference/fn/at" },
               { label: "parse", slug: "reference/fn/parse" },
+              { label: "rules", slug: "reference/fn/rules" },
+              { label: "optional", slug: "reference/fn/optional" },
+              { label: "firstOf", slug: "reference/fn/first-of" },
               { label: "encode", slug: "reference/fn/encode" },
               { label: "decode", slug: "reference/fn/decode" },
               { label: "is", slug: "reference/fn/is" },
@@ -182,6 +198,7 @@ export const parts = [
               { label: "tuple", slug: "reference/abi/tuple" },
               { label: "struct", slug: "reference/abi/struct" },
               { label: "Class", slug: "reference/abi/class" },
+              { label: "oneOf", slug: "reference/abi/one-of" },
               { label: "indexed", slug: "reference/abi/indexed" },
               { label: "encode", slug: "reference/abi/encode" },
               { label: "decode", slug: "reference/abi/decode" },
@@ -200,14 +217,18 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/call" },
-              { label: "read", slug: "reference/call/read" },
+              { label: "Read", slug: "reference/call/read" },
+              { label: "block, from, gas, …", slug: "reference/call/options" },
               { label: "all", slug: "reference/call/all" },
-              { label: "batching", slug: "reference/call/batching" },
+              { label: "raw", slug: "reference/call/raw" },
               { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
+              { label: "Reader: direct, your own", slug: "reference/call/reader" },
+              { label: "batching", slug: "reference/call/batching" },
+              { label: "caching, rule, Store", slug: "reference/call/caching" },
+              { label: "cacheOf, keyOf", slug: "reference/call/cache" },
+              { label: "dehydrate, recorded, hydrate", slug: "reference/call/dehydrate" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },
-              { label: "withBlock", slug: "reference/call/with-block" },
-              { label: "Reader", slug: "reference/call/reader" },
             ],
           },
           {
@@ -217,6 +238,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/tx" },
               { label: "send", slug: "reference/tx/send" },
+              { label: "confirmations, value, …", slug: "reference/tx/options" },
               { label: "plan", slug: "reference/tx/plan" },
               { label: "submit", slug: "reference/tx/submit" },
               { label: "wait", slug: "reference/tx/wait" },
@@ -305,8 +327,8 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/transport" },
-              { label: "layer", slug: "reference/transport/layer" },
-              { label: "chains", slug: "reference/transport/chains" },
+              { label: "layer, bare", slug: "reference/transport/layer" },
+              { label: "chains, bareChains", slug: "reference/transport/chains" },
               { label: "http", slug: "reference/transport/http" },
               { label: "webSocket", slug: "reference/transport/web-socket" },
               { label: "ipc", slug: "reference/transport/ipc" },

@@ -313,7 +313,7 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {7-33}
+```ts {7-31}
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";
@@ -377,6 +377,11 @@ cannot push by itself.
   is a chain with one transport.
 - **One instance per build.** State you keep in the layer, such as a counter or a cache, lives
   as long as the layer: see [Provide it once](/guides/transports/#provide-it-once).
+- **Given for no chain, a transport of your own keeps answers by their rules**, in a
+  [memory of its own](/reference/call/caching/#where-a-memory-lives). Built around a wallet's
+  transport, it keeps them when the user moves the wallet to another chain: wrap the wallet given
+  to a chain with [`Transport.wrap`](/reference/transport/wrap/) instead. See
+  [What a wallet keeps](/reference/eip1193/#what-it-keeps).
 - **`params` is an array or an object.** A method defined with `Method.makeByName` passes an
   object: forward `params` as you received it.
 
@@ -392,7 +397,7 @@ cannot push by itself.
   `Transport.custom` for a rule of your own.
 - [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/): the fields of a
   push connection and what the streams do when it drops.
-- [`RpcError`](/reference/errors/rpc-error/#fromwire) and
+- [`RpcError`](/reference/errors/rpc-error/#rpcerrorfromwire) and
   [`TransportError`](/reference/errors/transport-error/): what a transport fails with.
 - [Custom methods](/rpc/guides/custom-methods/), in the JSON-RPC layer: the other half, what
   is sent.

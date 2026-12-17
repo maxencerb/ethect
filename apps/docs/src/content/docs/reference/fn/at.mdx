@@ -1,0 +1,122 @@
+---
+title: at
+description: Puts the data of a function at an address. It gives the same call a contract at that address gives, a read or a write, with the same options and verbs.
+---
+
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Puts the data of a function at an address: `getReserves().at(PAIR)`. It gives the same call a
+contract at that address gives, with the same options and the same verbs. A function that is in
+no contract is read and sent this way.
+
+## Usage
+
+<Files>
+```ts title="definitions.ts"
+import { Abi, Fn, type _ } from "@ethect/core";
+
+export const getReserves = Fn.view()("getReserves", {
+  inputs: [],
+  outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
+});
+
+export const skim = Fn.nonpayable<[to: _]>()("skim", { inputs: [Abi.address] });
+```
+
+```ts title="program.ts" {9-12,16,21}
+import { Effect } from "effect";
+import { Call, Erc20, Tx, type Address } from "@ethect/core";
+import { getReserves, skim } from "./definitions";
+
+// Sends to `me` the USDC a USDC/WETH pair holds beyond its reserves.
+const skimUsdc = (pair: Address.Address, usdc: Address.Address, me: Address.Address) =>
+  Effect.gen(function* () {
+    // a read: the data of a function at an address, in a list with a contract's call
+    const [reserves, held] = yield* Call.all([
+      getReserves().at(pair),
+      Erc20(usdc).balanceOf(pair),
+    ]);
+    // USDC is the pair's token0
+    if (held <= reserves.reserve0) return undefined;
+    // a write, sent with Tx.send
+    return yield* skim(me).at(pair).pipe(Tx.send);
+  });
+
+// options are piped the same way
+const reservesAt = (pair: Address.Address, block: bigint) =>
+  getReserves().at(pair).pipe(Call.block(block));
+```
+</Files>
+
+`Erc20(USDC).balanceOf(me)` is `Erc20.balanceOf(me).at(USDC)`: a contract at an address calls
+`at` for each of its functions.
+
+### One function of a standard
+
+Each definition of a standard is also exported alone, by the path of the standard. A program
+that imports one ships that definition and no other.
+
+```ts {5,7}
+import { Tx, type Address } from "@ethect/core";
+import { balanceOf, transfer } from "@ethect/core/Erc20";
+
+const balance = (usdc: Address.Address, me: Address.Address) =>
+  balanceOf(me).at(usdc);
+const pay = (usdc: Address.Address, to: Address.Address, amount: bigint) =>
+  transfer(to, amount).at(usdc).pipe(Tx.send);
+```
+
+### Without an address
+
+Without `at`, the data stays what it is: the function and its arguments. That is what
+[`Fn.encode`](/reference/fn/encode/) takes.
+
+```ts {4}
+import { Fn } from "@ethect/core";
+import { balanceOf } from "@ethect/core/Erc20";
+
+const calldata = (owner: Parameters<typeof balanceOf>[0]) => Fn.encode(balanceOf(owner));
+```
+
+## Returns
+
+`Call.Read<A, E, F>` when the function is `view` or `pure`: an effect, run with `yield*`.
+
+`Call.Write<A, E, M, F>` otherwise: data with a `pipe`, sent with [`Tx.send`](/reference/tx/send/).
+
+The type is `Call.Of<Fn.Data<A, E, M, F>>`: the call the data makes at an address.
+
+## Parameters
+
+### to
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+The address of the contract to call.
+
+## Behavior
+
+- **Nothing is asked.** `at` builds the call: an object of two fields, `to` and `data`.
+- **The call is the one a contract gives.** It takes the same options, goes in the same lists,
+  and is sent by the same verbs.
+- **The function says what it gives.** A `view` or `pure` function gives a read, any other a
+  write. A function whose mutability is not known, one of a JSON ABI read at run time, gives one
+  or the other, typed as both.
+
+## Under the hood
+
+<Trace />
+
+`at` sends nothing. What runs the call asks the node:
+
+<Requests>
+  <Phase when="`getReserves().at(PAIR)`">
+    <Request to="program">no request: `{ to: PAIR, data: { fn: getReserves, args: [] } }`</Request>
+  </Phase>
+  <Phase when="`yield* getReserves().at(PAIR)`">
+    <Request to="node" label="Call.Reader" method='eth_call({ to: PAIR, data: 0x0902f1ac }, "latest")' />
+  </Phase>
+  <Phase when="`skim(me).at(PAIR).pipe(Tx.send)`">
+    <Request to="node" label="Tx.send">the requests of [`Tx.send`](/reference/tx/send/#under-the-hood)</Request>
+  </Phase>
+</Requests>

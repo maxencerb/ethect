@@ -3,7 +3,7 @@ import {
   Abi,
   type AbiError,
   type Address,
-  Call,
+  type Call,
   Contract,
   Erc1155,
   Erc20,
@@ -39,23 +39,22 @@ expectType<Same<ReturnType<typeof Erc4626.deposit>, Fn.Data<bigint, never, "nonp
 expectType<Same<typeof Erc4626.balanceOf, typeof Erc20.balanceOf>>();
 expectType<Same<typeof Erc4626.Transfer, typeof Erc20.Transfer>>();
 
+// a standard is a contract: given an address, its functions are bound there
 export const position = Effect.gen(function* () {
-  const decimals = yield* Call.read({ to: USDC, data: Erc20.decimals() });
-  const shares = yield* Call.read({ to: VAULT, data: Erc4626.balanceOf(me) });
-  const assets = yield* Call.read({ to: VAULT, data: Erc4626.convertToAssets(shares) });
+  const vault = Erc4626(VAULT);
+  const decimals = yield* Erc20(USDC).decimals();
+  const shares = yield* vault.balanceOf(me);
+  const assets = yield* vault.convertToAssets(shares);
   expectType<Same<typeof decimals, number>>();
   expectType<Same<typeof assets, bigint>>();
   return {
     decimals,
     assets,
-    calls: [
-      { to: USDC, data: Erc20.approve(VAULT, assets) },
-      { to: VAULT, data: Erc4626.deposit(assets, me) },
-    ],
+    calls: [Erc20(USDC).approve(VAULT, assets), vault.deposit(assets, me)],
   };
 });
 expectType<Same<Effect.Error<typeof position>, ReadError>>();
-expectType<Same<Effect.Services<typeof position>, Transport.Transport>>();
+expectType<Same<Effect.Services<typeof position>, Transport.Transport | Call.Reader>>();
 // what was read is sent: the calls are plain data
 export const deposited = position.pipe(Effect.flatMap(({ calls }) => Tx.send(calls)));
 expectType<Same<Effect.Error<typeof deposited>, ReadError | Tx.Failure<never>>>();
@@ -111,10 +110,12 @@ expectType<
 >();
 expectType<Same<Contract.Events<typeof Token>, Contract.Events<typeof Erc20>>>();
 
-export const read = Call.read({ to: USDC, data: Token.balanceOf(me) }).pipe(
-  Effect.catchTag("ERC20InsufficientBalance", (failure) => Effect.succeed(failure.needed)),
-);
-expectType<Same<typeof read, Effect.Effect<bigint, ReadError, Transport.Transport>>>();
+export const read = Token(USDC)
+  .balanceOf(me)
+  .pipe(Effect.catchTag("ERC20InsufficientBalance", (failure) => Effect.succeed(failure.needed)));
+expectType<
+  Same<typeof read, Effect.Effect<bigint, ReadError, Transport.Transport | Call.Reader>>
+>();
 
 // with a JSON ABI, and a contract with a contract
 export const MyVault = Contract.extend(

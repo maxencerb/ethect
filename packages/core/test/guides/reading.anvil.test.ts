@@ -22,7 +22,7 @@ const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address
     // One list: the number of the block, then one read per token.
     const [block, ...balances] = yield* Call.all([
       Call.blockNumber,
-      ...tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })),
+      ...tokens.map((token) => Erc20(token).balanceOf(user)),
     ]);
     return { block, balances };
   });
@@ -30,8 +30,8 @@ const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address
 // "One request, one block"
 const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
-    symbol: { to: token, data: Erc20.symbol() }, // string
-    tokens: { to: token, data: Erc20.balanceOf(user) }, // bigint
+    symbol: Erc20(token).symbol(), // string
+    balance: Erc20(token).balanceOf(user), // bigint
     ether: Call.balance(user), // bigint, in wei
     time: Call.timestamp, // bigint, in seconds
   });
@@ -39,15 +39,15 @@ const position = (token: Address.Address, user: Address.Address) =>
 // "Reads you did not group"
 // One request: the twenty reads are issued together.
 const together = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
-  Effect.forEach(tokens, (token) => Call.read({ to: token, data: Erc20.balanceOf(user) }), {
+  Effect.forEach(tokens, (token) => Erc20(token).balanceOf(user), {
     concurrency: "unbounded",
   });
 
 // Two requests: the second read is issued when the first has answered.
 const inARow = (a: Address.Address, b: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
-    const first = yield* Call.read({ to: a, data: Erc20.balanceOf(user) });
-    const second = yield* Call.read({ to: b, data: Erc20.balanceOf(user) });
+    const first = yield* Erc20(a).balanceOf(user);
+    const second = yield* Erc20(b).balanceOf(user);
     return [first, second];
   });
 
@@ -55,7 +55,7 @@ const inARow = (a: Address.Address, b: Address.Address, user: Address.Address) =
 // A list anyone can add to: one address may be no token at all.
 const listed = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
   Call.all(
-    tokens.map((token) => ({ to: token, data: Erc20.balanceOf(user) })),
+    tokens.map((token) => Erc20(token).balanceOf(user)),
     { mode: "result" },
   ).pipe(
     // `undefined` for the reads that failed, a balance for the others
@@ -72,7 +72,7 @@ const twenty = Effect.gen(function* () {
   const tokens: Array<Address.Address> = [];
   for (let index = 0; index < 20; index++) {
     const token = yield* deploy(CompiledToken);
-    yield* send({ to: token, data: Token.mint(user, BigInt(index + 1)) });
+    yield* send(Token(token).mint(user, BigInt(index + 1)));
     tokens.push(token);
   }
   return tokens;
@@ -110,13 +110,13 @@ anvil("guides/reading", (it) => {
       const read = yield* position(token!, user).pipe(counting.provide);
       assert.deepStrictEqual(read, {
         symbol: "TEST",
-        tokens: 1n,
+        balance: 1n,
         ether: 0n,
         time: head.timestamp,
       });
       assert.deepStrictEqual(methods(counting), ["eth_call"]);
       // a value of the chain is a call: read alone too
-      assert.strictEqual(yield* Call.read(Call.blockNumber), yield* Eth.blockNumber());
+      assert.strictEqual(yield* Call.blockNumber, yield* Eth.blockNumber());
     }),
   );
 
@@ -139,8 +139,8 @@ anvil("guides/reading", (it) => {
     Effect.gen(function* () {
       const [token] = yield* twenty;
       const probe = yield* deploy(CompiledProbe);
-      const who = { to: probe, data: Probe.who() };
-      const balance = { to: token!, data: Erc20.balanceOf(user) };
+      const who = Probe(probe).who();
+      const balance = Erc20(token!).balanceOf(user);
       const merged = Counting.make();
       const [seen] = yield* Call.all([who, balance]).pipe(merged.provide);
       assert.strictEqual(seen.sender, "0xca11bde05977b3631167028862be2a173976ca11");
@@ -148,11 +148,7 @@ anvil("guides/reading", (it) => {
       // A view that depends on who asks takes `from`: it leaves alone, the others still merge.
       const alone = Counting.make();
       const [asUser] = yield* Effect.all(
-        [
-          Call.read(who, { from: user }),
-          Call.read(balance),
-          Call.read({ to: token!, data: Erc20.balanceOf(holders[1]!) }),
-        ],
+        [who.pipe(Call.from(user)), balance, Erc20(token!).balanceOf(holders[1]!)],
         { concurrency: "unbounded" },
       ).pipe(alone.provide);
       assert.strictEqual(asUser.sender, user);
@@ -170,13 +166,13 @@ anvil("guides/reading", (it) => {
       assert.deepStrictEqual(methods(counting), ["eth_call"]);
       // Without it, the first failure fails the whole.
       const failure = yield* Effect.flip(
-        Call.all(list.map((token) => ({ to: token, data: Erc20.balanceOf(user) }))),
+        Call.all(list.map((token) => Erc20(token).balanceOf(user))),
       );
       assert.strictEqual(failure._tag, "AbiError");
       // Reads that merged on their own each fail alone.
       const each = yield* Effect.forEach(
         list,
-        (token) => Effect.result(Call.read({ to: token, data: Erc20.balanceOf(user) })),
+        (token) => Effect.result(Erc20(token).balanceOf(user)),
         { concurrency: "unbounded" },
       );
       assert.deepStrictEqual(

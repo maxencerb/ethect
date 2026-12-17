@@ -43,18 +43,18 @@ const program = (usdc: Tokens, TO: Address.Address) => {
   return Effect.gen(function* () {
     const me = yield* Signer.address;
     // A balance on each chain: each read says which chain it is on.
-    const [held, heldOnBase] = yield* Effect.all(
-      [
-        Call.read({ to: USDC_MAINNET, data: Erc20.balanceOf(me) }).pipe(Transport.on(mainnet)),
-        Call.read({ to: USDC_BASE, data: Erc20.balanceOf(me) }).pipe(Transport.on(base)),
-      ],
+    const balances = yield* Effect.all(
+      {
+        mainnet: Erc20(USDC_MAINNET).balanceOf(me).pipe(Transport.on(mainnet)),
+        base: Erc20(USDC_BASE).balanceOf(me).pipe(Transport.on(base)),
+      },
       { concurrency: "unbounded" },
     );
     // A send on one: a transaction for Base, whatever chain the wallet is on.
-    const receipt = yield* Tx.send({ to: USDC_BASE, data: Erc20.transfer(TO, 1_000_000n) }).pipe(
-      Transport.on(base),
-    );
-    return { mainnet: held, base: heldOnBase, receipt };
+    const receipt = yield* Erc20(USDC_BASE)
+      .transfer(TO, 1_000_000n)
+      .pipe(Tx.send, Transport.on(base));
+    return { ...balances, receipt };
   });
 };
 
@@ -64,7 +64,7 @@ class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actu
 
 /** Fails unless the node this runs on is on `expected`. Put it first in the program. */
 const onlyOn = (expected: number) =>
-  Effect.flatMap(Call.read(Call.chainId), (actual) =>
+  Effect.flatMap(Call.chainId, (actual) =>
     actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
   );
 
@@ -115,14 +115,19 @@ const setup = Effect.gen(function* () {
     ],
     { concurrency: "unbounded" },
   );
+  // the transport of each node, and the reader that batches, as a transport's layer gives it
   const over = (node: AnvilNode.AnvilNode["Service"]) =>
-    Layer.build(alone(Transport.http(node.httpUrl)).pipe(Layer.provide(FetchHttpClient.layer)));
+    Layer.build(
+      Layer.merge(alone(Transport.http(node.httpUrl)), Call.batching()).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    );
   const transports = { mainnet: yield* over(one), base: yield* over(two) };
   const stage = (held: bigint) =>
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();
       const token = yield* deploy(TokenCode);
-      yield* sendNow(alice!, { to: token, data: Token.mint(alice!, held) });
+      yield* sendNow(alice!, Token(token).mint(alice!, held));
       return { alice: alice!, bob: bob!, token };
     });
   const onMainnet = yield* stage(5_000_000n).pipe(Effect.provide(transports.mainnet));
@@ -155,8 +160,7 @@ live(
     assert.deepStrictEqual(held, { mainnet: 5_000_000n, base: 7_000_000n });
     assert.strictEqual(receipt.status, "success");
     // the transfer is on Base, and nothing was sent on mainnet
-    const balanceOf = (token: Address.Address) =>
-      Call.read({ to: token, data: Erc20.balanceOf(bob) });
+    const balanceOf = (token: Address.Address) => Erc20(token).balanceOf(bob);
     assert.strictEqual(
       yield* balanceOf(usdc.base).pipe(Effect.provide(transports.base)),
       1_000_000n,
@@ -206,7 +210,7 @@ live(
         Effect.provide(Strict),
       );
     assert.strictEqual(
-      yield* send({ to: usdc.base, data: Erc20.transfer(bob, 1n) }).pipe(
+      yield* send(Erc20(usdc.base).transfer(bob, 1n)).pipe(
         Effect.provide(App(urls, wallet.provider)),
       ),
       "Switch your wallet to Base",
@@ -245,7 +249,7 @@ live(
 
     // In a script: one key signs for the chain of each part of the program.
     const Script = Layer.merge(Chains, Alice);
-    const pay = (token: Address.Address) => Tx.send({ to: token, data: Erc20.transfer(bob, 1n) });
+    const pay = (token: Address.Address) => Erc20(token).transfer(bob, 1n).pipe(Tx.send);
     const [onMainnet, onBase] = yield* Effect.all(
       [pay(usdc.mainnet).pipe(Transport.on(1)), pay(usdc.base).pipe(Transport.on(8453))],
       { concurrency: "unbounded" },
@@ -268,7 +272,7 @@ live(
   "guides/multi-chain: a contract carries no chain, and a program checks the one it is on",
   Effect.gen(function* () {
     const { urls, usdc, alice } = yield* setup;
-    const balance = Call.read({ to: usdc.base, data: Erc20.balanceOf(alice) });
+    const balance = Erc20(usdc.base).balanceOf(alice);
 
     // An app on one chain: its node is asked its chain when the layer is built.
     const sent: Array<string> = [];

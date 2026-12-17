@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
-import { type Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
+import { Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -28,28 +28,39 @@ const inARow = (first: number, length: number) =>
   Array.from({ length }, (_, index) => first + index);
 
 anvil("guides/nonces", (it) => {
-  it.effect("twenty transfers at once, from one key: twenty nonces in a row", () =>
+  it.effect("the payouts at once, from one key: their nonces in a row", () =>
     Effect.gen(function* () {
-      // The page writes it as a constant: here it is an account of the node.
-      const TO = yield* recipient;
-      const to = TO;
       const requests = Counting.make();
+      // Who is paid, and how much in wei: the page's list, accounts of the node.
+      const payouts = [
+        { to: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"), value: 10n ** 16n },
+        {
+          to: Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"),
+          value: 2n * 10n ** 16n,
+        },
+        {
+          to: Address.makeUnsafe("0x90F79bf6EB2c4f870365E785982E1f101E93b906"),
+          value: 5n * 10n ** 15n,
+        },
+      ];
       const program = Effect.gen(function* () {
-        // Twenty transfers, all at once.
-        const receipts = yield* Effect.forEach(
-          Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n })),
-          (transfer) => Tx.send(transfer),
-          { concurrency: 20 },
-        );
+        // All at once, twenty at most.
+        const receipts = yield* Effect.forEach(payouts, (payout) => Tx.send(payout), {
+          concurrency: 20,
+        });
         return receipts.map((receipt) => receipt.transactionHash);
       });
-      const before = yield* Eth.getBalance(to, "latest");
+      const balances = Effect.forEach(payouts, ({ to }) => Eth.getBalance(to, "latest"));
+      const before = yield* balances;
       const hashes = yield* program.pipe(requests.provide);
-      assert.strictEqual(hashes.length, 20);
-      assert.strictEqual(yield* Eth.getBalance(to, "latest"), before + 20n * 10n ** 15n);
+      assert.strictEqual(hashes.length, payouts.length);
+      assert.deepStrictEqual(
+        yield* balances,
+        before.map((balance, index) => balance + payouts[index]!.value),
+      );
       assert.deepStrictEqual(
         yield* noncesOf(hashes.map((transactionHash) => ({ transactionHash }))),
-        inARow(0, 20),
+        inARow(0, payouts.length),
       );
       // Under the hood: the account's count is read once, and each transfer is sent once. The
       // signer reads it at "pending". A wait whose transaction is in no block yet reads it at
@@ -60,7 +71,7 @@ anvil("guides/nonces", (it) => {
           (params as ReadonlyArray<unknown>)[1] === "pending",
       );
       assert.lengthOf(counts, 1);
-      assert.strictEqual(requests.count("eth_sendRawTransaction"), 20);
+      assert.strictEqual(requests.count("eth_sendRawTransaction"), payouts.length);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -84,7 +95,7 @@ anvil("guides/nonces", (it) => {
       const to = yield* recipient;
       // More ether than the account has: the node refuses the transaction.
       const tooMuch = { to, value: 10n ** 30n };
-      const refused = yield* Effect.flip(Tx.submit(tooMuch, { transaction: { gas: 21_000n } }));
+      const refused = yield* Effect.flip(Tx.submit(tooMuch, { fields: { gas: 21_000n } }));
       assert.strictEqual(refused._tag, "RpcError");
       const receipt = yield* Tx.send({ to, value: 1n });
       assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
@@ -108,14 +119,14 @@ anvil("guides/nonces", (it) => {
       /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
       const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
         // `sent` has its gas with its nonce: see below
-        Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+        Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
 
       /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
       const cancel = (me: Address.Address, sent: Tx.Fields) =>
         Tx.submit(
           { to: me },
           {
-            transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+            fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
           },
         );
 
@@ -187,10 +198,8 @@ anvil("guides/nonces", (it) => {
       const fees = { gas: 21_000n, maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
       const outcomes = yield* Effect.all(
         [
-          Effect.result(Tx.submit({ to, value: 1n }, { transaction: fees })),
-          Effect.result(
-            Tx.submit({ to, value: 2n }, { transaction: fees }).pipe(Effect.provide(other)),
-          ),
+          Effect.result(Tx.submit({ to, value: 1n }, { fields: fees })),
+          Effect.result(Tx.submit({ to, value: 2n }, { fields: fees }).pipe(Effect.provide(other))),
         ],
         { concurrency: "unbounded" },
       ).pipe(together);

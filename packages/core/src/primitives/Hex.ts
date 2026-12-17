@@ -76,7 +76,9 @@ export type Check = "shape" | "strict";
  * what decoding it costs, and a node a program chose is trusted to send hex
  * where hex goes. One that is not is checked with `"strict"`: for one call
  * with {@link withCheck}, for a whole program with
- * `Layer.succeed(Hex.Check, "strict")`.
+ * `Layer.succeed(Hex.Check, "strict")`. A read of a function with a read rule that joins the
+ * same read on its way, or is answered from memory, gets the answer as the read that asked the
+ * node had it checked: for a strict check of every answer, give it to the whole program.
  */
 export const Check: Context.Reference<Check> = Context.Reference<Check>("@ethect/core/Hex/Check", {
   defaultValue: () => "shape",

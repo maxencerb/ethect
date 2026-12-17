@@ -16,7 +16,7 @@ import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit({ to: usdc, data: Erc20.transfer(to, 1_000_000n) });
+    const pending = yield* Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.submit);
     // Signed and sent. Whether it is in a block is another question:
     const [receipt] = yield* Tx.wait(pending, { confirmations: 5 });
     return receipt;
@@ -32,18 +32,13 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
 is. Calls are planned first, and have to fit in one signature.
 
-```ts {7,9}
-import { Effect } from "effect";
-import { type Call, Tx } from "@ethect/core";
+```ts {6}
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
-const both = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
-  Effect.gen(function* () {
-    const [step] = yield* Tx.plan(calls);
-    const fromStep = step === undefined ? undefined : yield* Tx.submit(step);
-    // The same when the plan has one step. With more, `TxUnsupported` "atomic": nothing is signed.
-    const fromCalls = yield* Tx.submit(calls);
-    return [fromStep, fromCalls];
-  });
+// Planned first, and they must fit in one signature. On a wallet that does not batch:
+// `TxUnsupported` "atomic", and nothing is signed.
+const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Tx.submit([Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)]);
 ```
 
 | Given | The signer | It signs |
@@ -64,7 +59,7 @@ import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const start = (usdc: Address.Address, to: Address.Address) =>
-  Tx.submit({ to: usdc, data: Erc20.transfer(to, 1n) }).pipe(
+  Tx.submit(Erc20(usdc).transfer(to, 1_000_000n)).pipe(
     Effect.map((pending) => localStorage.setItem("transfer", Tx.toJson(pending))),
   );
 
@@ -91,15 +86,15 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id: string)
 
 ### Every field set
 
-What `transaction` sets is not estimated. With the gas and the fees set, a local signer asks
+What `fields` sets is not estimated. With the gas and the fees set, a local signer asks
 the node nothing before it sends.
 
 ```ts {5}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigint) =>
-  Tx.submit({ to: usdc, data: Erc20.transfer(to, 1n) }, {
-    transaction: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
+  Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
+    fields: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
 ```
 
@@ -125,17 +120,17 @@ const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx
 
 /** The same call at the same nonce and gas, with more fees: it takes the place of the first. */
 const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-  Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+  Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
 
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 const cancel = (me: Address.Address, sent: Tx.Fields) =>
   Tx.submit({ to: me }, {
-    transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
   });
 
 const transfer = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const call = { to: usdc, data: Erc20.transfer(to, 1n) };
+    const call = Erc20(usdc).transfer(to, 1_000_000n);
     const pending = yield* Tx.submit(call);
     // … and it is stuck. What it went out with is in what `Tx.submit` gave.
     const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
@@ -166,7 +161,8 @@ signer can resolve. `E` is the errors the calls declare.
 
 - **Type:** [`Tx.Step`](/reference/tx/plan/#txstep) `| Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
 
-A step of a plan, or [calls](/reference/call/) to sign as one: `{ to, data, value }`.
+A step of a plan, or [calls](/reference/call/) to sign as one, such as
+`Erc20(usdc).transfer(to, amount)`.
 
 ### options.from (optional)
 
@@ -193,7 +189,7 @@ one field read here: `optional`.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.submit({ to: usdc, data: Erc20.transfer(to, 1n) }, {
+  Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
     capabilities: {
       // left out for a signer that cannot sponsor: the call is then a plain transaction
       paymasterService: { url, optional: true },
@@ -204,7 +200,7 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 Without `optional`, a signer that lacks the capability fails with `TxUnsupported`
 `"capability"`.
 
-### options.transaction (optional)
+### options.fields (optional)
 
 - **Type:** [`Tx.Fields`](#txfields) `| ReadonlyArray<Tx.Fields>`
 
@@ -253,7 +249,7 @@ optional, and one left `undefined` is not set.
   `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
   set. A wallet decides them itself and says only the hash: its pending has no `fields`.
 - **Fields on a wallet batch are refused.** EIP-5792 has no place for a nonce, a gas limit or
-  fees: several calls with `transaction` set fail with `TxUnsupported` `"atomic"` on a wallet.
+  fees: several calls with `fields` set fail with `TxUnsupported` `"atomic"` on a wallet.
 - **No call is nothing to sign.** A list of no call gives a `Tx.Transactions` with no hash,
   and the signer is not asked.
 
@@ -282,7 +278,7 @@ The `Signer` is asked. What it sends is its own: see
 [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood).
 
 <Requests>
-  <Phase when="`Tx.submit(step, { id, capabilities, transaction })`">
+  <Phase when="`Tx.submit(step, { id, capabilities, fields })`">
     <Case when="given calls">
       <Request to="program" method="Tx.plan(calls, { from })">one step, or `TxUnsupported` `"atomic"`</Request>
     </Case>
@@ -293,7 +289,8 @@ The `Signer` is asked. What it sends is its own: see
       </Case>
     </Case>
     <Request to="program" label="encode">every call: selector and arguments. No request</Request>
-    <Request to="signer" method="submit({ calls, atomic, from, chainId, id, capabilities, transaction })" />
+    <Request to="signer" method="submit({ calls, atomic, from, chainId, id, capabilities, fields })" />
+
     <Case when="a wallet, one call" gives="a hash">
       <Request to="wallet" method="eth_chainId" />
       <Request to="wallet" method="eth_sendTransaction" />

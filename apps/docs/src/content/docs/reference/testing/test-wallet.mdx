@@ -78,6 +78,10 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (i
 });
 ```
 
+When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
+address, give each test a memory of its own: see
+[What a test keeps](/guides/testing/#what-a-test-keeps).
+
 The wallet is made inside the test, over the test's node. `wallet.provider` goes wherever a
 provider goes: [`Eip1193.layer`](/reference/eip1193/#layer) here. The examples below
 leave the node out.

@@ -9,31 +9,35 @@ are failures of every function.
 
 ## Usage
 
-```ts {5-9,11,16,18,19}
+```ts {5-9,11,14,20-21}
 import { Effect } from "effect";
-import { Abi, Call, Contract, Erc4626, type Address } from "@ethect/core";
+import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 
-// what this vault adds to the standard
-const Fees = Abi.parse([
+// what this vault adds to the standard: a fee, and a list of who may deposit
+const Additions = Abi.parse([
   "function fee() view returns (uint96)",
   "event FeeSet(uint96 fee)",
-  "error NotCurator(address caller)",
+  "error NotListed(address account)",
 ]);
 
-const Vault = Contract.extend(Erc4626, Fees);
+const Vault = Contract.extend(Erc4626, Additions);
 
-const read = (vault: Address.Address, user: Address.Address) =>
-  Call.all([
-    // a function of `Fees`
-    { to: vault, data: Vault.fee() },
-    // a function of the standard, which also fails with the error of `Fees`
-    { to: vault, data: Vault.maxDeposit(user) },
-  ]).pipe(Effect.catchTag("NotCurator", (failure) => Effect.succeed(failure.caller)));
+// a function of `Additions`
+const feeOf = (vault: Address.Address) => Vault(vault).fee();
+
+// a function of the standard, which also fails with the error of `Additions`
+const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
+  Vault(vault).deposit(assets, me).pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "NotListed", () =>
+      Effect.succeed("This vault takes deposits from listed accounts alone"),
+    ),
+  );
 ```
 
 `Contract.extend` takes two contracts, and nothing else. Signatures go through
 [`Abi.parse`](/reference/abi/parse/) first, as above, and a JSON ABI through
-[`Abi.fromJson`](/reference/abi/from-json/). Either side may be a standard's module:
+[`Abi.fromJson`](/reference/abi/from-json/). Either side may be a standard:
 [`Erc20`](/reference/standards/erc20/#extend), `Erc721`, `Erc1155` or `Erc4626`.
 
 ### A standard as the second
@@ -93,12 +97,12 @@ const Both = Contract.extend(
 );
 
 const calls = (token: Address.Address, to: Address.Address) => [
-  { to: token, data: WithData.transfer(to, 1n, "0x") },
-  // @ts-expect-error the `transfer` of two arguments is not there any more
-  { to: token, data: WithData.transfer(to, 1n) },
-  { to: token, data: Both.transfer(to, 1n) },
-  { to: token, data: Both.transfer(to, 1n, "0x") },
-  { to: token, data: Both["transfer(address,uint256,bytes)"](to, 1n, "0x") },
+  WithData(token).transfer(to, 1n, "0x"),
+  // @ts-expect-error the `transfer` of two arguments is not in WithData
+  WithData(token).transfer(to, 1n),
+  Both(token).transfer(to, 1n),
+  Both(token).transfer(to, 1n, "0x"),
+  Both(token)["transfer(address,uint256,bytes)"](to, 1n, "0x"),
 ];
 ```
 
@@ -124,8 +128,9 @@ them all.
 `Contract.Extended<Base, More>`
 
 A record of the definitions of both, with their literal types: the keys of `base` that are of
-no name `more` declares, and the keys of `more`. `Contract.Extended<typeof Erc4626, typeof Fees>`
-names the contract of the usage above, and a program can write it in its declarations.
+no name `more` declares, and the keys of `more`.
+`Contract.Extended<typeof Erc4626, typeof Additions>` names the contract of the usage above, and
+a program can write it in its declarations.
 
 ```ts {6,7}
 import { Abi, Contract, Erc20 } from "@ethect/core";

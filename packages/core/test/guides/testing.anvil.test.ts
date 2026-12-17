@@ -7,7 +7,6 @@ import {
   Abi,
   type Address,
   Block,
-  Call,
   Contract,
   Eip1193,
   Erc20,
@@ -18,6 +17,7 @@ import {
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode, MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
+import * as NftCode from "../fixtures/contracts/Nft.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 
 // The test file of `guides/testing`, as the page has it: the layers are the page's own, not
@@ -31,7 +31,8 @@ const pay = (to: Address.Address) =>
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
 
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
+// A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
+// its own answers: a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
@@ -125,7 +126,7 @@ const Token = Contract.extend(Erc20, Abi.parse(["function mint(address to, uint2
 const staged = (creation: Hex.Hex, owner: Address.Address) =>
   Effect.gen(function* () {
     const token = yield* deploy(creation);
-    yield* Tx.send({ to: token, data: Token.mint(owner, 5n) });
+    yield* Token(token).mint(owner, 5n).pipe(Tx.send);
     return token; // its address: `Token.balanceOf(owner)` read there is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 
@@ -146,8 +147,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         Effect.gen(function* () {
           const [alice, bob] = yield* Eth.accounts();
           const token = yield* staged(TokenCode.creation, alice!);
-          const balanceOf = (owner: Address.Address) =>
-            Call.read({ to: token, data: Token.balanceOf(owner) });
+          const balanceOf = (owner: Address.Address) => Token(token).balanceOf(owner);
           assert.strictEqual(yield* balanceOf(alice!), 5n);
           assert.strictEqual(yield* balanceOf(bob!), 0n);
         }),
@@ -192,6 +192,34 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   },
 );
 
+// --- What a test keeps ----------------------------------------------------------
+
+/** Deploys a contract from the first account of a fresh node: at the address a test before got. */
+const first = (creation: Hex.Hex) =>
+  deploy(creation).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
+
+// In order: the second test deploys another contract at the address the first one used.
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "guides/testing: what a test keeps",
+  (it) => {
+    let address: Address.Address | undefined;
+    it.effect("a token is read, and its symbol is kept for good", () =>
+      Effect.gen(function* () {
+        address = yield* first(TokenCode.creation);
+        assert.strictEqual(yield* Erc20(address).symbol(), "TEST");
+      }),
+    );
+    it.effect("another contract at that address, on the next anvil, reads its own", () =>
+      Effect.gen(function* () {
+        const nft = yield* first(NftCode.creation);
+        // on the same address only when the test before ran: its anvil is gone
+        if (address !== undefined) assert.strictEqual(nft, address);
+        assert.strictEqual(yield* Erc20(nft).symbol(), "TNFT");
+      }),
+    );
+  },
+);
+
 layer(Chain, { buildPerTest: true, excludeTestServices: true })("guides/testing: blocks", (it) => {
   it.effect("a test that mines its own blocks asks for them often", () =>
     Effect.gen(function* () {
@@ -219,10 +247,12 @@ it.effect("guides/testing: under a test clock, a read waits for no clock", () =>
       MockProvider.handler(Eth.call, () => Effect.succeed(`0x${"0".repeat(63)}7` as Hex.Hex)),
     ]);
     const token = `0x${"11".repeat(20)}` as Address.Address;
-    const balance = yield* Call.read({
-      to: token,
-      data: Token.balanceOf(`0x${"22".repeat(20)}` as Address.Address),
-    }).pipe(Effect.provide(Eip1193.layer(provider)));
+    const balance = yield* Token(token)
+      .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
+      .pipe(
+        // the provider as the transport, and the reader that batches: the one layer gives both
+        Effect.provide(Eip1193.layer(provider)),
+      );
     assert.strictEqual(balance, 7n);
   }),
 );

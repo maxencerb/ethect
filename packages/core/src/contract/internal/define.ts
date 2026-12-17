@@ -1,25 +1,27 @@
 /** A function from what it is made of: what every definer builds, by hand or from a signature. */
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
-import { type Definition, TypeId } from "./function.ts";
+import { Data } from "./bound.ts";
+import { type Definition, type Rules, TypeId } from "./function.ts";
+import { merge } from "../../internal/merge.ts";
 import { selectorOf, signatureOf } from "./signature.ts";
 
 /**
  * The function `name`, of one mutability: called with arguments, it gives its data. Its own
- * `name` is the Solidity name, and its `length` the number of its inputs.
+ * `name` is the Solidity name, and its `length` the number of its inputs. Without `rules`, it
+ * says nothing of its reads, in an object of its own: the identity of its memory.
  */
 export const define = <M extends Fn.Mutability>(
   mutability: M,
   name: string,
-  definition: Definition,
+  { rules, ...definition }: Omit<Definition, "rules"> & { readonly rules?: Rules | undefined },
 ): Fn.Fn<string, any, any, any, M, any> => {
   const signature = signatureOf(name, definition.inputs);
+  const held: Definition = { ...definition, rules: rules ?? Object.freeze({}) };
   const self = Object.assign(
-    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M, unknown> => ({
-      fn: self,
-      args,
-    }),
-    { signature, selector: selectorOf(signature), mutability, [TypeId]: definition },
+    (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M, unknown> =>
+      new Data(self, args),
+    { signature, selector: selectorOf(signature), mutability, [TypeId]: held },
   ) as unknown as Fn.Fn<string, any, any, any, M, any>;
   // `name` and `length` are a function's own, and not writable: they are defined, not assigned
   Object.defineProperties(self, {
@@ -47,5 +49,31 @@ export const withErrors = <F extends Fn.Any>(
   const same = kept.length === definition.errors.length;
   if (same && errors.every((error) => kept.includes(error))) return fn;
   const all = [...new Set([...kept, ...errors])];
+  // the same rules object: the copy shares the memory of `fn`
   return define(fn.mutability, fn.name, { ...definition, errors: all }) as F;
+};
+
+/**
+ * The same function with other rules: a new rules object, so answers kept apart from those of
+ * `fn`. What `rules` says takes the place of what `fn` said, key by key, and `cache` field by
+ * field.
+ */
+export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
+  const before = fn[TypeId].rules;
+  // a key given as `undefined` is not set: what `fn` said holds
+  const merged: Rules = merge(before, rules);
+  const cache = before.cache === undefined ? rules.cache : merge(before.cache, rules.cache);
+  // a nonpayable function said to leave nothing behind is read: a view for whoever calls it.
+  // That the ABI says nonpayable stays in its rules, `sideEffects: false`
+  const mutability =
+    fn.mutability === "nonpayable" && merged.sideEffects === false ? "view" : fn.mutability;
+  return define(mutability, fn.name, {
+    ...fn[TypeId],
+    rules: Object.freeze({
+      ...merged,
+      ...(cache !== undefined && { cache }),
+      // the errors of the function the rule is written on
+      errors: fn[TypeId].errors,
+    }),
+  }) as F;
 };

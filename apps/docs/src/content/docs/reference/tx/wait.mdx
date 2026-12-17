@@ -10,22 +10,23 @@ if a transaction reverted or was dropped.
 
 ## Usage
 
-```ts title="pay.ts" {8,10}
+```ts title="pay.ts" {8,11}
 import { Effect } from "effect";
 import { type Address, type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit({ to: usdc, data: Token.transfer(to, 1_000_000n) });
+    const pending = yield* Token(usdc).transfer(to, 1_000_000n).pipe(Tx.submit);
     const receipts = yield* Tx.wait(pending); // one receipt per transaction, in order
+    yield* Effect.log(`Paid in block ${receipts[0]?.blockNumber}`);
     // deeper: the same transaction, once five blocks are on top of its own
-    const [receipt] = yield* Tx.wait(pending, { confirmations: 6 });
-    return [receipts.length, receipt?.blockNumber];
+    return yield* Tx.wait(pending, { confirmations: 6 });
   });
 
 // A hash from anywhere: one receipt, and no signer needed.
-const other = (hash: Hash.Hash) => Tx.wait(hash);
+declare const hash: Hash.Hash;
+const receipt = Tx.wait(hash);
 ```
 
 ```ts title="token.ts"
@@ -115,8 +116,9 @@ import { Token } from "./token";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const call = { to: usdc, data: Token.transfer(to, 1_000_000n) };
-    const pending = yield* Tx.submit(call, { transaction: { gas: 80_000n } });
+    const call = Token(usdc).transfer(to, 1_000_000n);
+    const pending = yield* Tx.submit(call, { fields: { gas: 80_000n } });
+
     return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
       Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
         Effect.succeed(reason.needed),
@@ -432,7 +434,7 @@ For transaction hashes, only the `Transport` is asked.
 
 <Requests>
   <Phase when="`Tx.wait(pending, { confirmations, errors })`: what a signer answered">
-    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
     <Case when="another chain" fails="`TransportUnknownChain`" />
   </Phase>
   <Phase when="first, before any head">

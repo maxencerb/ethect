@@ -11,7 +11,7 @@
 import { writeFileSync } from "node:fs";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
-import { Transport } from "../../src/index.ts";
+import { Call as Reads, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { answerOf, lookups } from "./lookups.ts";
 import { type Call, type Fetch, folder, write } from "./recorded.ts";
@@ -68,6 +68,8 @@ for (const [file, lookup] of Object.entries(lookups)) {
   const names = Ens.layer().pipe(
     Layer.provide(alone(Transport.http(url)).pipe(Layer.provide(node))),
     Layer.provide(servers),
+    // the reader that batches, as a transport's layer gives it
+    Layer.provide(Reads.batching()),
   );
   const answer = await Effect.runPromise(Effect.provide(answerOf(lookup), names));
   writeFileSync(new URL(`${file}.io`, folder), write({ lookup, answer, calls, fetches }));

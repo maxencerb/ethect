@@ -14,9 +14,7 @@ import { Address, Call, Erc4626 } from "@ethect/core";
 const VAULT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Call.encode({ to: VAULT, data: Erc4626.deposit(100n, USER) });
-
-const encoded = await Effect.runPromise(program);
+const encoded = await Effect.runPromise(Call.encode(Erc4626(VAULT).deposit(100n, USER)));
 // {
 //   to: "0x5fbdb2315678afecb367f032d93f642f64180aa3",
 //   data: "0x6e553f65000…064000…f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -24,7 +22,7 @@ const encoded = await Effect.runPromise(program);
 // }
 ```
 
-You rarely call it yourself: reading and sending a call encode it. It is for what the library
+You rarely call it yourself: a read and a send encode their call. It is for what the library
 does not do for you: a transaction built by hand, a call handed to another tool, a multicall
 of your own. For the calldata alone, with no address, [`Fn.encode`](/reference/fn/encode/)
 encodes the data of a function.
@@ -66,7 +64,7 @@ It needs no service: no node is asked.
 
 - **Type:** `Call.Call<any, any>`
 
-Any call: of a function that reads or writes, [raw bytes](/reference/call/#raw-bytes), ether
+Any call: of a function that reads or writes, [raw bytes](/reference/call/raw/), ether
 alone, a deployment, or a state read such as `Call.blockNumber`.
 
 ## Behavior

@@ -242,8 +242,9 @@ The call runs code planted by the state override, in a block whose timestamp is
 ## Behavior
 
 - **No ABI coding here.** `data` goes out as you wrote it and the result comes back as the
-  node sent it. [`Call.read`](/reference/call/read/) is the read that encodes the arguments,
-  decodes the result and types the revert.
+  node sent it. A [read](/reference/call/read/) of a contract, `Erc20(usdc).balanceOf(me)`,
+  encodes the arguments, decodes the result and types the revert.
+
 - **No default block.** Left out, the param is not sent and the node chooses the block:
   see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **Any `from`.** Nothing is signed, so `from` can be an account you hold no key for.

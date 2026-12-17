@@ -12,6 +12,7 @@ import { bytes4 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
+import * as Contract from "../contract/Contract.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
@@ -77,3 +78,23 @@ export const ApprovalForAll = Ev.make("ApprovalForAll", {
 });
 
 export const URI = Ev.make("URI", { value: string, id: indexed(uint256) });
+
+/**
+ * The token, as one contract: `Erc1155(TOKEN).balanceOf(owner, id)` reads,
+ * `Erc1155(TOKEN).safeTransferFrom(…)` is a call to send. Its definitions are under their names
+ * on it, `Erc1155.uri`, as they are exported one by one from `@ethect/core/Erc1155`.
+ */
+export const Erc1155 = Contract.make({
+  balanceOf,
+  balanceOfBatch,
+  setApprovalForAll,
+  isApprovedForAll,
+  safeTransferFrom,
+  safeBatchTransferFrom,
+  supportsInterface,
+  uri,
+  TransferSingle,
+  TransferBatch,
+  ApprovalForAll,
+  URI,
+});

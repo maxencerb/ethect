@@ -19,7 +19,7 @@ const { Deposit, Transfer } = Erc4626;
 export const program = (vault: Address.Address) =>
   Effect.gen(function* () {
     // From the past: the deposits of the last thousand blocks, in one array.
-    const head = yield* Call.read(Call.blockNumber);
+    const head = yield* Call.blockNumber;
     const past = yield* Ev.logs(Deposit, { address: vault, fromBlock: head - 1000n });
     yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
 
@@ -73,7 +73,7 @@ stream. The transport determines whether the program polls or the node pushes ne
 <summary>Exact requests and exceptions</summary>
 
 <Requests>
-  <Request to="node" method="eth_blockNumber">`Call.read(Call.blockNumber)`</Request>
+  <Request to="node" method="eth_blockNumber">`Call.blockNumber`</Request>
   <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
   <Request to="node" method="eth_getTransactionReceipt(hash)">`Tx.wait(hash)`: it is in a block, and no block is watched</Request>
   <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>
@@ -140,7 +140,7 @@ import { Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
 const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send({ to: vault, data: Erc4626.deposit(assets, me) });
+    const receipt = yield* Erc4626(vault).deposit(assets, me).pipe(Tx.send);
     const [deposit] = Ev.decode(Erc4626.Deposit, receipt.logs);
     return deposit?.shares; // what the vault gave for the assets
   });

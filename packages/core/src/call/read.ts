@@ -1,21 +1,46 @@
-/** One read: a call encoded, asked of the reader, and its answer decoded. */
-import { Context, Effect } from "effect";
-import { fromCodec } from "../abi/codec/parameters.ts";
+/**
+ * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
+ * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
+ */
+import { Cache, Context, Effect, type Fiber, Result } from "effect";
+import { fromCodec, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { decode as revertOf } from "../contract/internal/error.ts";
+import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import type * as BlockId from "../rpc/shapes/BlockId.ts";
-import type * as Transport from "../transport/service.ts";
-import type { Error, Raw, Read, ReadOptions } from "./Call.ts";
-import { Reader, type Request } from "./Reader.ts";
+import { asked, TypeId } from "../contract/internal/function.ts";
+import * as Transport from "../transport/service.ts";
+import type { Reader, ReadOptions, Request } from "./Call.ts";
+import { merge } from "../internal/merge.ts";
+import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
+import { cached, keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
-/** The block every read of a program is made at, when `Call.withBlock` said one. */
-export const Block: Context.Reference<BlockId.BlockId | undefined> = Context.Reference<
-  BlockId.BlockId | undefined
->("@ethect/core/Call/Block", { defaultValue: () => undefined });
+/** The options piped around reads, and what `Call.recorded` is told of them: in no public type. */
+export interface Piped extends ReadOptions {
+  readonly note?: Note | undefined;
+}
+
+const none: Piped = {};
+
+/**
+ * How the reads inside an effect are made, as the piped options said it around them:
+ * `Call.block`, `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`,
+ * `Call.unbatched`. What a verb is given as its argument wins.
+ */
+export const Options: Context.Reference<Piped> = Context.Reference<Piped>(
+  "@ethect/core/Call/Options",
+  { defaultValue: () => none },
+);
+
+/**
+ * A read the library makes for itself, as ENS does: told nothing by the options piped around
+ * it. It is at the latest block, free to join a batch, unless its own options say otherwise.
+ */
+export const unpiped = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.provideService(effect, Options, none);
 
 /**
  * A call that reads the state of the chain itself, as `Call.blockNumber`
@@ -27,71 +52,191 @@ export interface OfState {
 
 const isOfState = (call: object): call is OfState => "state" in call;
 
-/** What a read sets of the options that make it a call of its own. An option left `undefined` is not set. */
-const alone = ({ from, gas, stateOverride, blockOverride }: ReadOptions) =>
-  Object.fromEntries(
-    Object.entries({ from, gas, stateOverride, blockOverride }).filter(
-      ([, option]) => option !== undefined,
-    ),
-  ) as Pick<Request, "from" | "gas" | "stateOverride" | "blockOverride">;
-
 /**
- * The request of a read: the call encoded, at the block the options say, else
- * the one of `Call.withBlock`, else the latest. A sender, a gas limit or an
- * override keeps it out of a batch, since a batch is one call from one sender.
+ * The request of a read: the call encoded, at the block the options say, else the latest.
+ * What was piped around the read is merged with what its verb was given, which wins; a key
+ * given as `undefined` is not set, and what was piped holds. A
+ * sender, a gas limit or an override keeps it out of a batch, since a batch is one call from
+ * one sender.
  */
 export const requestOf: (
   call: Internal.Any,
   options?: ReadOptions,
-) => Effect.Effect<Request, unknown> = Effect.fnUntraced(function* (call, options = {}) {
-  // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
-  const { to, data } = yield* fromCodec(Internal.encode(call));
-  const set = alone(options);
-  return {
-    to,
-    data,
-    block: options.block ?? (yield* Block) ?? "latest",
-    ...set,
-    batch: (options.batch ?? true) && Object.keys(set).length === 0,
-    ...(isOfState(call) ? { state: call.state } : {}),
-  };
-});
+) => Effect.Effect<Request, unknown> = (call, given) =>
+  Effect.withFiber((fiber) => {
+    const said = fiber.getRef(Options);
+    // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
+    return fromCodec(requestFrom(call, given === undefined ? said : merge(said, given)));
+  });
+
+/** The request of a call, under options already merged. */
+/** Whether `gas` or an override changes a read: it is sent alone, and past the cache. */
+const changed = (options: ReadOptions) =>
+  options.gas !== undefined ||
+  options.stateOverride !== undefined ||
+  options.blockOverride !== undefined;
+
+const requestFrom = (call: Internal.Any, options: ReadOptions) =>
+  Result.map(Internal.encode(call), ({ to, data }): Request => {
+    const { from, gas, stateOverride, blockOverride } = options;
+    const alone = changed(options);
+    // what the function says one call takes: a weight the batching reader counts, never sent.
+    // Raw bytes have no function: the `fn` of a string is nothing. Every read has its data: a
+    // `Call.all` given to a `Call.all`, which the types refuse, has none and dies here, before
+    // anything is asked
+    const weight = (call.data as Fn.Data<unknown>).fn?.[TypeId].rules.gas;
+    return {
+      ...(weight !== undefined && { weight }),
+      to,
+      data,
+      block: options.block ?? "latest",
+      ...(from !== undefined && { from }),
+      ...(alone &&
+        (Object.fromEntries(
+          Object.entries({ gas, stateOverride, blockOverride }).filter(
+            ([, option]) => option !== undefined,
+          ),
+        ) as Pick<Request, "gas" | "stateOverride" | "blockOverride">)),
+      // a batch is one call from one sender
+      batch: (options.batch ?? true) && from === undefined && !alone,
+      ...(isOfState(call) ? { state: call.state } : {}),
+    };
+  });
 
 /** What a call that reverted fails with: an error its function declares, or a plain revert. */
 export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Revert =>
   revertOf(Internal.errorsOf(call), data) as E | Revert.Revert;
 
 /**
- * Reads a call, `{ to, data: Erc20.balanceOf(owner) }`: what its function returns, or the error
- * it reverts with. Raw bytes give the bytes returned. A state read, `Call.blockNumber`, is a
- * call too.
+ * The read of a call by a reader: its request asked with `call`, and the answer decoded. What
+ * the function returns, or the error it reverts with. Raw bytes give the bytes returned.
  *
  * ```text
- * service   Call.Reader (a reference: its default batches)
- * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
- *           With `batch: false`, `from`, `gas` or an override: its own eth_call
+ * service   Transport
+ * RPC       what the reader's `call` sends: with the reader that batches, eth_call to
+ *           Multicall3 aggregate3 with the other reads of the same window
  * ```
  */
-export const read: {
-  // what a call gives is read off its type, so that the data of a name several functions share,
-  // a union, gives each of theirs
-  <C extends Read<any, any, any>>(
-    call: C,
-    options?: ReadOptions,
-  ): Effect.Effect<
-    C extends Read<infer A, any, any> ? A : never,
-    (C extends Read<any, infer E, infer F> ? E | F : never) | Error,
-    Transport.Transport
-  >;
-  (call: Raw, options?: ReadOptions): Effect.Effect<Hex.Hex, Error, Transport.Transport>;
-} = Effect.fnUntraced(function* (
-  call: Internal.Any,
-  options?: ReadOptions,
-): Effect.fn.Return<any, any, Transport.Transport> {
-  const request = yield* requestOf(call, options);
-  const reader = yield* Reader;
-  const data = yield* Effect.catchTag(reader.call(request), "RevertUnknown", (revert) =>
-    Effect.fail(failureOf(call, revert.data)),
+export const readBy =
+  (reader: Pick<Reader, "call">): Reader["read"] =>
+  (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
+    Effect.flatMap(requestOf(call, options), (request) => past(call, request, reader.call));
+
+/**
+ * A request asked, and its answer decoded: what a read past the cache does. Asked as it is, or
+ * as its function says (`Fn.optional`, `Fn.firstOf`), with no memory.
+ */
+const past = (call: Internal.Any, request: Request, sink: Sink) =>
+  Effect.flatMap(
+    Effect.catchTag(
+      asked((call.data as Fn.Data<unknown> | undefined)?.fn, request, sink, undefined),
+      "RevertUnknown",
+      (revert) => Effect.fail(failureOf(call, revert.data)),
+    ),
+    (data) => fromCodec(Internal.resultOf(call, data)),
   );
-  return yield* fromCodec(Internal.resultOf(call, data));
+
+/** A tag that moves: the block it names is not the same from one read to the next. */
+export const moves = (block: ReadOptions["block"]): boolean =>
+  typeof block === "string" && block !== "earliest";
+
+/** What every read of one fiber shares: the options piped, how answers are kept, the transport. */
+export interface Around {
+  readonly options: Piped;
+  readonly caching: Configuration;
+  readonly transport: Transport.Transport["Service"];
+}
+
+/** What the fiber says of the reads it makes. */
+export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
+  options: fiber.getRef(Options),
+  caching: fiber.getRef(Caching),
+  transport: Context.getUnsafe(
+    fiber.context as Context.Context<Transport.Transport>,
+    Transport.Transport,
+  ),
 });
+
+/**
+ * How a read is made: past the cache, as an effect, or as the read of a key in the memory of
+ * its function, its request leaving by `sink`. `fresh` asks the node in any case, as
+ * `Call.fresh`; `"atBlock"` does for a key that has a block.
+ *
+ * ```text
+ * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, a
+ *                  function the program keeps nothing for (`Call.caching(false)`,
+ *                  `Call.rule(fn, false)`), and a function with no rule, unless at a
+ *                  block hash
+ * the memory       Cache.get, or Cache.refresh when fresh, on the memory of the function
+ * ```
+ */
+export const plan = (
+  around: Around,
+  call: Internal.Any,
+  given: ReadOptions | undefined,
+  sink: Sink,
+  fresh?: "atBlock",
+): Effect.Effect<any, any, Transport.Transport> | Pending => {
+  const options: Piped = given === undefined ? around.options : merge(around.options, given);
+  const request = requestFrom(call, options);
+  if (Result.isFailure(request)) return Effect.fail(unwrap(request.failure));
+  const data = call.data;
+  const { block } = options;
+  if (
+    typeof data !== "object" ||
+    isOfState(call) ||
+    options.cache === false ||
+    changed(options) ||
+    // the one condition: off, or no rule and not at a block hash
+    !cached(around.caching, data.fn, typeof block === "object" && "blockHash" in block)
+  )
+    return past(call, request.success, sink);
+  const memory = memoryOf(around.caching, around.transport, data.fn);
+  const key = keyOf(memory.blockless, request.success);
+  // inside `Call.recorded`: the memory and the key; it gives what is still kept at its end
+  options.note?.(memory, key);
+  return {
+    memory,
+    key,
+    fn: data.fn,
+    request: request.success,
+    fresh: options.fresh === true || (fresh === "atBlock" && !memory.blockless),
+    sink,
+  };
+};
+
+/**
+ * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
+ * revert is kept as the node gave it, and decoded here with the reader's own function.
+ */
+export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> =>
+  Effect.provideService(
+    Effect.mapError(
+      pending.fresh
+        ? Cache.refresh(pending.memory.cache, pending.key)
+        : Cache.get(pending.memory.cache, pending.key),
+      (error) =>
+        (error as Revert.Unknown)?._tag === "RevertUnknown"
+          ? revertOf(pending.fn[TypeId].errors, (error as Revert.Unknown).data)
+          : error,
+    ),
+    Pending,
+    pending,
+  ) as Effect.Effect<any, any, Transport.Transport>;
+
+/**
+ * The read of a call by a reader, through the memory of its function: what every reader is
+ * given (`complete.ts`). Its request leaves by the reader's `call`.
+ *
+ * ```text
+ * service   Transport
+ * RPC       none for an answer kept or on its way; else what the reader's `call` sends
+ * ```
+ */
+export const readOf =
+  (reader: Pick<Reader, "call">): Reader["read"] =>
+  (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
+    Effect.withFiber((fiber) => {
+      const planned = plan(aroundOf(fiber), call, options, reader.call);
+      return "memory" in planned ? run(planned) : planned;
+    });

@@ -57,6 +57,10 @@ layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it)
 });
 ```
 
+When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
+address, give each test a memory of its own: see
+[What a test keeps](/guides/testing/#what-a-test-keeps).
+
 The examples below leave the node out.
 
 ### What it says it can do
@@ -182,7 +186,7 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 - **No key.** The node signs what it is sent, with the key of an account it has unlocked.
   The signer signs nothing that is not sent: `signMessage`, `signTypedData` and
   `signTransaction` fail.
-- **Gas is the node's estimate, unless set.** The other fields of `transaction` are passed on
+- **Gas is the node's estimate, unless set.** The other `fields` are passed on
   as they are. With one set of fields and several calls sent as one, the set is for that
   transaction. With a list, each call has its own.
 - **Several calls as one really are one transaction.** The signer puts a small contract at the

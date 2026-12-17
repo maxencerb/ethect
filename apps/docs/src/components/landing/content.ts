@@ -17,13 +17,35 @@ export const managers = ["bun", "npm", "pnpm", "yarn", "deno"].map((id) => {
   return { id, command: [id, action, ...names].join(" ") };
 });
 
-export const transferCode = `const transfer = Effect.gen(function* () {
-  const receipt = yield* Tx.send({
-    to: USDC,
-    data: Erc20.transfer(to, amount),
-  });
-  return receipt;
-});`;
+const call = "Erc20(USDC).transfer(to, amount)";
+const prepare = { text: call, phases: "Prepare" };
+
+export const transfers = [
+  {
+    file: "transfer-steps.ts",
+    title: "Step by step",
+    result: "ReadonlyArray<Receipt>",
+    body: `  const pending = yield* ${call}.pipe(Tx.submit);
+  return yield* Tx.wait(pending);`,
+    highlights: [
+      prepare,
+      { text: "Tx.submit", phases: "Sign Send" },
+      { text: "Tx.wait(pending)", phases: "Receipt" },
+    ],
+  },
+  {
+    file: "transfer-send.ts",
+    title: "Send and wait with Tx.send",
+    result: "Receipt",
+    body: `  return yield* ${call}.pipe(Tx.send);`,
+    highlights: [prepare, { text: "Tx.send", phases: "Sign Send Receipt" }],
+  },
+].map(({ body, ...form }) => ({
+  ...form,
+  code: `const transfer = Effect.gen(function* () {
+${body}
+});`,
+}));
 
 export const transferGuide = "/guides/write-contract/";
 
@@ -32,7 +54,7 @@ export const anatomy = [
     type: "Receipt",
     term: "What comes back",
     detail:
-      "`Tx.send` waits for the transfer to land in a block. Read `receipt.blockNumber` to see which one.",
+      "The program with `Tx.send` returns one receipt. Its `blockNumber` tells you which block included the transfer.",
   },
   {
     type: "Tx.Failure<never>",
@@ -127,18 +149,22 @@ Install: ${managers[0].command}
 
 ${entries.map((entry) => `${entry.path}: ${entry.title}. ${entry.detail}`).join("\n")}
 
-Describe a contract with Abi.parse or Contract.make, or use Erc20, Erc721, Erc1155 or Erc4626. A call such as { to: token, data: Erc20.balanceOf(owner) } is plain data. Use Call.read for one read and Call.all for a group. Tx.send signs, submits and waits for a successful receipt. Use Effect.gen and yield* to sequence effects, then provide services and run at the boundary. For HTTP, provide Transport.layer and FetchHttpClient.layer. A send also needs a signer. Handle typed failures with Effect.catchTag or Effect.catchReason.
+Describe a contract with Abi.parse or Contract.make, or use Erc20, Erc721, Erc1155 or Erc4626. Put a contract at an address with Erc20(token). A view call such as Erc20(token).balanceOf(owner) is an effect: run it with yield*. Use Call.all to read a group in one request. A write call such as Erc20(token).transfer(to, amount) is data: Tx.send signs, submits and waits for a successful receipt. Pipe read options such as Call.block(n) and send options such as Tx.confirmations("safe") around a program. Use Effect.gen and yield* to sequence effects, then provide services and run at the boundary. For HTTP, provide Transport.layer and FetchHttpClient.layer: it gives the transport and the reader that batches. A send also needs a signer. Handle typed failures with Effect.catchTag or Effect.catchReason.
 
 Use Address.make for untrusted input and Address.makeUnsafe only for source constants. Amounts in raw units, gas and block numbers are bigint; chain IDs and nonces are number. Keep secrets in Config.Redacted and never put private keys in source. Use local or simulated providers for tests. Do not send live transactions.`;
 
 export const landingMarkdown: Record<string, () => string[]> = {
   Anatomy: () => [
-    `Transfer excerpt ([complete setup](${transferGuide})):`,
+    `Two ways to transfer USDC ([complete setup](${transferGuide})):`,
     "",
-    "```ts",
-    ...transferCode.split("\n"),
-    "```",
-    "",
+    ...transfers.flatMap(({ title, result, code }) => [
+      `${title}. The effect returns \`${result}\`.`,
+      "",
+      "```ts",
+      code,
+      "```",
+      "",
+    ]),
     `\`Effect<${anatomy.map((part) => part.type).join(", ")}>\``,
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),

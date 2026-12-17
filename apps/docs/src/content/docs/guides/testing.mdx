@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {11-15,30,39}
+```ts title="pay.test.ts" {11-15,22,31,40}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -25,7 +25,8 @@ const pay = (to: Address.Address) =>
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
 
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens.
+// A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
+// its own answers: a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
@@ -64,6 +65,9 @@ bun add -d vitest @effect/vitest @effect/platform-node
   `Signer.wallet(wallet.provider)` a wallet, as `window.ethereum` would be in a browser.
 - **`@effect/vitest`** makes [Vitest](https://vitest.dev) run a test that is an `Effect`.
   `layer(Chain)` gives every test of the block what `Chain` provides.
+- **`anvil` is a [local chain](/reference/chain/#a-local-chain)**: each test's transport keeps
+  answers of its own, and what one test keeps, the next does not read. See
+  [What a test keeps](#what-a-test-keeps).
 - **`AnvilNode` needs [Foundry](https://getfoundry.sh)** installed, on your machine and in CI.
 
 ## A node per test
@@ -125,7 +129,7 @@ asked. For what a wallet over a node does not cover:
 with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
 wallet answers as Ambire does, read in its source.
 
-```ts title="split.test.ts" collapse={1-12} {32,45-46,48}
+```ts title="split.test.ts" collapse={1-16} {32,45-46,48}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -182,6 +186,9 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("the split butto
 });
 ```
 
+When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
+address, give each test a memory of its own: see [What a test keeps](#what-a-test-keeps).
+
 - **The button is the same for every wallet.** `Tx.plan` asks what the wallet can do: one
   that batches gets one signature, any other one per payment.
 - **Each profile holds what that wallet does differently, and nothing else.** Ambire answers
@@ -216,8 +223,8 @@ export const Token = Contract.extend(
 export const staged = (creation: Hex.Hex, owner: Address.Address) =>
   Effect.gen(function* () {
     const token = yield* deploy(creation);
-    yield* Tx.send({ to: token, data: Token.mint(owner, 5n) });
-    return token; // its address: `Token.balanceOf(owner)` read there is 5n
+    yield* Token(token).mint(owner, 5n).pipe(Tx.send);
+    return token; // its address: `Token(token).balanceOf(owner)` is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 ```
 
@@ -228,6 +235,32 @@ export const staged = (creation: Hex.Hex, owner: Address.Address) =>
 - **Each test deploys what it needs.** With a node per test, there is nothing to clean up.
 - **A fresh anvil has no Multicall3.** To assert that merged reads are one `eth_call`, put it
   there first: [`AnvilNode.placeMulticall3`](/reference/testing/place-multicall3/).
+
+## What a test keeps
+
+A test that deploys a contract on a fresh anvil gets the address the test before it got: the same
+deployer, the same nonce. The chain id is the same too. `anvil` is a
+[local chain](/reference/chain/#a-local-chain), so answers are kept per transport, never by
+chain: the `decimals` the first token kept for good stays with the first test's transport, and
+the second test reads its own token. Nothing is added beside the transport for this.
+
+| Beside the transport | The test |
+| --- | --- |
+| nothing | keeps answers within the test, on its own transport. The cache runs as it does in the app |
+| `Call.caching(false)` | off: every read goes past the cache, as before rules existed. Nothing is kept, and no read shares another's lookup. The reader that batches still sends the same call of one wave once |
+
+- **A fork of a chain is not local.** `AnvilNode.layer({ args: ["--fork-url", url] })` given as
+  `mainnet` is chain 1, and shares the memory of mainnet: give it
+  [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives) beside its
+  transport. A chain of your own for development needs it too, unless it says `local: true`.
+- **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so
+  does a function whose definition, `Fn.rules` or `Call.rule` says `cache`. A `balanceOf` is
+  asked at each read, as before, in every test.
+- **A test that mines and reads again** at `"latest"` gets a new answer for a function with no
+  rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
+  [`Call.fresh`](/reference/call/options/#fresh) on that read.
+- **A test of the memory itself** gives its own `Call.caching({})` and counts requests on its
+  transport: see [What a later run asks](/guides/cache-rules/#what-a-later-run-asks).
 
 ## A reorg in a test
 
@@ -277,6 +310,7 @@ What a test sends goes to the anvil of the test, and nowhere else.
   <Request to="node" method="eth_estimateGas">`TestSigner`: then `eth_sendTransaction`, the node signs</Request>
   <Request to="node" method="anvil_rollback">`AnvilNode.reorg(depth)`: then `anvil_setNextBlockTimestamp`, `anvil_mine`</Request>
   <Request to="node" method="anvil_setCode">`AnvilNode.placeMulticall3()`: Multicall3, where every chain has it</Request>
+  <Request to="program">`anvil`, a local chain: a memory per transport, so per test. No request</Request>
 </Requests>
 
 Every option and every answer are on [`AnvilNode`](/reference/testing/anvil-node/),

@@ -292,12 +292,16 @@ const receipt = (hash: Hex.Hex) =>
 - **Returns:** `<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`. What the effect
   succeeds with, fails with and requires does not change.
 - **It applies to every answer inside**, however deep: the methods a function you call makes,
-  the requests of a [`Call.read`](/reference/call/read/), a transaction that is sent and
-  waited for.
+  the requests of a [read](/reference/call/read/) such as `Erc20(usdc).balanceOf(me)`, a
+  transaction that is sent and waited for.
 - **The nearest one counts.** Inside a strict program, a part given `"shape"` is checked by
   shape.
 - **Reads that share a request.** Reads made together leave in one `eth_call`. Its answer is
   checked in full as soon as one of them asks for `"strict"`.
+- **Reads that share an answer.** A read of a function with a
+  [rule](/guides/caching/#give-a-function-a-rule) that joins the same read on its way, or is
+  answered from memory, gets the answer as the read that asked the node had it checked. For a
+  strict check of every answer, give it to the whole program.
 - **A subscription.** What it pushes follows the check of the effect that runs the stream.
   To give one to the stream itself: `Stream.provideService(stream, Hex.Check, "strict")`.
 

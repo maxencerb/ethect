@@ -11,14 +11,14 @@ error of a contract, in a read and in a send.
 
 ```ts title="nft.ts" {5,10,21-23}
 import { Effect } from "effect";
-import { Abi, Call, Contract, Erc721, Signer, Tx, type Address } from "@ethect/core";
+import { Abi, Contract, Erc721, Signer, Tx, type Address } from "@ethect/core";
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
 const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
 
 // In a read, the error of the contract is the failure itself.
 export const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Call.read({ to: nft, data: Nft.ownerOf(tokenId) }).pipe(
+  Nft(nft).ownerOf(tokenId).pipe(
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
   );
 // Effect<Address | undefined, …>: the error is gone from the type
@@ -27,7 +27,7 @@ export const ownerOf = (nft: Address.Address, tokenId: bigint) =>
 export const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    const receipt = yield* Tx.send({ to: nft, data: Nft.transferFrom(me, to, tokenId) });
+    const receipt = yield* Nft(nft).transferFrom(me, to, tokenId).pipe(Tx.send);
     return `Sent in block ${receipt.blockNumber}`;
   }).pipe(
     Effect.catchReason("TxReverted", "ERC721NonexistentToken", (reason) =>
@@ -63,7 +63,7 @@ import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { give } from "./nft";
 
-const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   give(nft, to, tokenId).pipe(
     Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     // Every failure has a tag and a message: one line turns the rest into text.
@@ -102,8 +102,8 @@ const Vault = Contract.extend(
 
 export const check = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
   simulate([
-    { to: usdc, data: Erc20.approve(vault, amount) },
-    { to: vault, data: Vault.deposit(amount, user) },
+    Erc20(usdc).approve(vault, amount),
+    Vault(vault).deposit(amount, user),
   ]).pipe(
     Effect.map(() => "The deposit would go through"),
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>

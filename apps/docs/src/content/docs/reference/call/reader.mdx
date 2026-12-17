@@ -1,74 +1,185 @@
 ---
 title: Call.Reader
-description: The service that runs reads. Call.read builds a request and asks it. Call.direct is the reader that sends one request per read.
+description: The service every read asks for, with no default. Transport.layer gives the reader that batches, Call.direct one that sends one request per read, Call.reader one of your own.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-The service that runs reads. [`Call.read`](/reference/call/read/) builds a request and asks
-it. `Call.direct` is the reader that sends one request per read.
+The service every read asks for: how a request reaches the node, and the read of a call. It has
+no default, so a program without one does not compile. A layer gives it.
 
 ## Usage
 
-Replace the reader to change how reads reach the node. This one counts them.
+[`Transport.layer`](/reference/transport/layer/) gives the reader that batches, beside the
+transport. A program that picks its reader takes the transport alone,
+[`Transport.bare`](/reference/transport/layer/#bare), and merges the reader it wants.
 
-```ts {7-12,19}
+```ts {6,9,12-15}
+import { Layer } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// the transport, and the reader that batches: what most programs want
+export const App = Transport.layer(mainnet);
+
+// one eth_call per read: no multicall is shipped
+export const Direct = Layer.merge(Transport.bare(mainnet), Call.direct);
+
+// the reader that batches, tuned
+export const Tuned = Layer.merge(
+  Transport.bare(mainnet),
+  Call.batching({ window: "10 millis", maxCalls: 200 }),
+);
+```
+
+| Layer | Gives |
+| --- | --- |
+| `Transport.layer(chain)`, `Transport.chains([…])` | the transport and the reader that batches |
+| `Transport.bare(chain)`, `Transport.bareChains([…])` | the transport alone |
+| [`Call.batching(options)`](/reference/call/batching/) | the reader that batches, tuned |
+| [`Call.direct`](#direct) | a reader that sends one `eth_call` per read |
+| [`Call.reader(how)`](#reader) | a reader of your own |
+
+### Who asks for it
+
+| Needs | What |
+| --- | --- |
+| the reader and the transport | a contract's read, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [reads of the state](/reference/call/state/), [`Ens.layer()`](/reference/ens/layer/) |
+| the transport alone | [`Tx.send`](/reference/tx/send/) and the other verbs of `Tx`, plain requests such as [`Eth.getBalance`](/rpc/eth/get-balance/), [`Signature.verify`](/reference/signature/verify/) |
+
+### The rules on any reader
+
+What is kept is decided in the read every reader shares, in front of how a request leaves. A
+function kept for good is asked once on `Call.direct` and on a reader of your own too, and
+[`Call.caching`](/reference/call/caching/) is a layer beside any of them. The memory belongs to
+the chain: a program that changes its reader keeps what it kept. A function
+with no rule is read past the cache on every reader: each of its reads reaches the reader.
+
+```ts {9}
+import { Layer } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// one eth_call per read, a bigger memory
+export const Direct = Layer.mergeAll(
+  Transport.bare(mainnet),
+  Call.direct,
+  Call.caching({ capacity: 5_000 }),
+);
+```
+
+A reader of your own sees only what leaves: a read answered from memory never reaches its
+`call`, and nor does one that joined the same read on its way. To see every read, count them above
+the memory, around the effect that reads.
+
+## direct
+
+`Call.direct` is the layer of the reader that does not batch: each read is one request, an
+`eth_call` or, for the state of the chain, the plain method that gives it. It imports no
+multicall: beside `Transport.bare`, a program that reads contracts ships no batching.
+
+```ts {5}
+import { Layer } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+export const Direct = Layer.merge(Transport.bare(mainnet), Call.direct);
+```
+
+It counts no [`gas`](/reference/fn/view/#definitiongas-optional): each request is one call.
+
+- **Service:** gives `Call.Reader`
+- **RPC:** `eth_call`, one per read. The state of the chain alone, with no override:
+  `eth_blockNumber`, `eth_getBalance`, `eth_chainId`, and `eth_getBlockByNumber`, or
+  `eth_getBlockByHash` at a block named by its hash
+
+### Call.all on it
+
+[`Call.all`](/reference/call/all/) on `Call.direct` is one request per call that is not kept,
+sent concurrently, each at the block said. At a tag that moves, as `"latest"`, two calls can be read
+at two blocks. A block named, with [`Call.block(n)`](/reference/call/options/#block), gives them one
+block. On the reader that batches, the group is one `eth_call`, so one block.
+
+```ts {7}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const count = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+const both = (a: Address.Address, b: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
-    let reads = 0;
-    const counting: Call.Reader = {
-      call: (request) => {
-        reads++;
-        return Call.direct.call(request);
-      },
-    };
-    const result = yield* Effect.provideService(effect, Call.Reader, counting);
-    return [result, reads] as const;
+    const number = yield* Call.blockNumber;
+    return yield* Call.all([Erc20(a).balanceOf(user), Erc20(b).balanceOf(user)]).pipe(Call.block(number));
   });
-
-const twice = (token: Address.Address, user: Address.Address) => {
-  const balance = Call.read({ to: token, data: Erc20.balanceOf(user) });
-  return count(Effect.all([balance, balance])); // [[…, …], 2]
-};
 ```
 
-`Call.Reader` is a `Context.Reference`: it has a default, so a program that provides none
-still reads. The default merges reads into multicalls:
-[`Call.batching`](/reference/call/batching/) tunes it, or turns it off.
+## reader
 
-### In a test
+`Call.reader(how)` is the layer of a reader of your own, from how its requests reach the node:
+another aggregator, a reader a test counts the requests of. `how` is a `Call.How`: `call`, and
+`callMany` when it can take several at once. The read of a call goes with it: a reader of your
+own gets the same encoding, decoding and errors as the others.
 
-A reader that answers from memory tests a program without a node.
-
-```ts {4-6,10}
-import { Effect } from "effect";
+```ts {7-13}
+import { Effect, Layer } from "effect";
 import { Call, Erc20, Transport, type Address, type Hex } from "@ethect/core";
 
 // what the contract would return: one word, 42
 const fortyTwo: Hex.Hex = `0x${"2a".padStart(64, "0")}`;
-const fake: Call.Reader = { call: () => Effect.succeed(fortyTwo) };
+
+const Fake = Layer.merge(
+  Call.reader({ call: () => Effect.succeed(fortyTwo) }),
+  // a read is typed as needing a transport: this one is never asked
+  Layer.succeed(Transport.Transport)(
+    Transport.Transport.of({ request: () => Effect.die("no node in this test") }),
+  ),
+);
 
 const balance = (token: Address.Address, user: Address.Address) =>
-  Call.read({ to: token, data: Erc20.balanceOf(user) }).pipe(
-    Effect.provideService(Call.Reader, fake),
-    // a read is typed as needing a transport: this one is never asked
-    Effect.provideService(
-      Transport.Transport,
-      Transport.Transport.of({ request: () => Effect.die("no node in this test") }),
-    ),
-  ); // 42n
+  Erc20(token).balanceOf(user).pipe(Effect.provide(Fake)); // 42n
 ```
 
-## Reader
+A reader that wraps another takes the inner reader from its context, passes each request on to
+it, and is given the inner reader's layer. This one counts the requests handed to it. Over
+`Call.direct`, as here, each is one request to the node:
+
+```ts {8,10,13,18}
+import { Effect, Layer } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+let count = 0;
+const Counted = Layer.unwrap(
+  Effect.gen(function* () {
+    const inner = yield* Call.Reader;
+    return Call.reader({
+      call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
+      // passed on when the inner reader has it: the calls of a Call.all not kept, in one call
+      ...(inner.callMany && {
+        callMany: (requests: ReadonlyArray<Call.Request>) =>
+          Effect.andThen(Effect.sync(() => (count += requests.length)), inner.callMany!(requests)),
+      }),
+    });
+  }),
+).pipe(Layer.provide(Call.direct));
+
+export const App = Layer.merge(Transport.bare(mainnet), Counted);
+```
+
+- **The inner reader is a layer like any other.** `Layer.provide(Call.batching())` wraps the
+  reader that batches. It has no `callMany`: a `Call.all` of two calls is then two calls of
+  `call`, two requests counted, and one `eth_call` to Multicall3 with the reads of the wave.
+- **The wrapper keeps no transport.** `inner.call` uses the `Transport` of whoever reads, as
+  every reader does.
+
+- **Service:** gives `Call.Reader`
+- **RPC:** what `call` and `callMany` send
+
+### How
 
 ```ts
 import type { Effect, Result } from "effect";
 import type { Call, Hex, Revert, Transport } from "@ethect/core";
 
-interface Reader {
+interface How {
   readonly call: (
     request: Call.Request,
   ) => Effect.Effect<Hex.Hex, Revert.Unknown | Transport.Error, Transport.Transport>;
@@ -84,8 +195,14 @@ interface Reader {
 
 | Member | Gives |
 | --- | --- |
-| `call(request)` | the bytes the call returned. A revert is a failure: a [`Revert.Unknown`](/reference/revert/) with the revert data, which `Call.read` then decodes |
-| `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. [`Call.all`](/reference/call/all/) uses it to leave without waiting. Without it, `Call.all` asks `call` for each, concurrently |
+| `call(request)` | the bytes the call returned. A revert is a failure: a [`Revert.Unknown`](/reference/revert/) with the revert data, which the read then decodes |
+| `callMany(requests)` (optional) | the same for several requests at once, each with its own outcome. [`Call.all`](/reference/call/all/) gives it the calls it does not find kept, in one call, and none when all are kept. Without it, `Call.all` asks `call` for each, concurrently. The reader that batches and `Call.direct` have none. A [`Fn.firstOf`](/reference/fn/first-of/#behavior) read alone asks its functions through `call` |
+
+A `Call.Reader` is a `Call.How` with `read`, the read of a call that every reader shares: it
+encodes the call, gives it the options said around it, looks it up in the memory of its
+function, and decodes the answer. The layers put it
+there: a reader is made with one of them, never written as an object. An object written by hand
+has no `read`, and is not a `Call.Reader`.
 
 ## Request
 
@@ -98,27 +215,19 @@ interface Reader {
 | `block` | [`BlockId.BlockId`](/rpc/types/block-id/) | the block to read at: `"latest"` when nothing was said |
 | `from`, `gas` | optional | the sender and the gas limit, when the read set them |
 | `stateOverride`, `blockOverride` | optional | the overrides, when the read set them |
-| `batch` | `boolean` | whether the read may share a request with others. `false` with `from`, `gas` or an override, and when the read said `batch: false` |
+| `batch` | `boolean` | whether the read may share a request with others. `false` with `from`, `gas` or an override, and with `Call.unbatched` |
+| `weight` | optional | the most gas the call takes, as its function says with [`gas`](/reference/fn/view/#definitiongas-optional): what the reader that batches counts against `maxGas`. Never sent |
 | `state` | optional | set for a call that reads the state of the chain itself, such as its block number: a reader may answer it with a plain method |
-
-## direct
-
-`Call.direct` is the reader that does not batch: one request per read.
-[`Call.batching(false)`](/reference/call/batching/#turning-it-off) puts it in place for a
-whole program.
-
-```ts {4}
-import { Effect } from "effect";
-import { Call } from "@ethect/core";
-
-const unbatched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provideService(effect, Call.Reader, Call.direct);
-```
 
 ## Behavior
 
-- **A reader sees no ABI.** It gets bytes and gives bytes. Encoding the call and decoding its
-  answer and its revert are done by `Call.read`, around it.
+- **It has no default.** A read's type asks for `Call.Reader`: provide none and the program
+  does not compile. A program that silenced the types dies with a defect: an `Error` with
+  Effect's message for a missing service, "Service not found", and the key of `Call.Reader`. It
+  is not Effect's own error,
+  and `Context.isServiceNotFoundError` does not recognise it.
+- **A reader sees no ABI.** Its `call` gets bytes and gives bytes. Encoding the call and
+  decoding its answer and its revert are done by `read`, around it, the same for every reader.
 - **A revert is a failure of `call`**, never a success with odd bytes. `Call.direct` turns
   the node's "execution reverted" into a `Revert.Unknown` with the data the node gave, or with
   `0x` when it gave none.
@@ -127,12 +236,18 @@ const unbatched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   [`TransportError`](/reference/errors/transport-error/).
 - **A reader uses the `Transport` of whoever reads.** It keeps none of its own, so the same
   reader serves every chain of a program.
+- **`Signature.verify` does not ask it.** It sends its one `eth_call` through the transport
+  itself: a reader of your own does not see that call.
+- **An answer kept never reaches it.** For a function with a rule, the read looks the memory up
+  first. A read that waits for the same read on its way does not reach it either. A function
+  with no rule reaches it at each read.
 
 ## Under the hood
 
 <Trace />
 
-`Call.direct` asks the `Transport`, once per request.
+A read finds the reader in the context of its fiber. `Call.direct` then asks the `Transport`,
+once per request.
 
 <Requests>
   <Phase when="a request">
@@ -140,10 +255,10 @@ const unbatched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     <Case when="the node answers a revert" fails="`Revert.Unknown { selector, data }`" />
   </Phase>
   <Phase when="a request with `state`: the plain method that gives it" apart>
-    <Request to="node" label="blockNumber" method="eth_blockNumber">nothing when the read is at a block number</Request>
-    <Request to="node" label="chainId" method="eth_chainId">asked once per transport</Request>
+    <Request to="node" label="blockNumber" method="eth_blockNumber">at `"latest"`. Nothing at a block number. At another tag or a hash: the `eth_getBlockByNumber` or `eth_getBlockByHash` below, for its number</Request>
+    <Request to="node" label="chainId" method="eth_chainId">asked once per transport, each time on a wallet given for no chain, and not at all on a transport given for a chain</Request>
     <Request to="node" label="balance" method="eth_getBalance(account, block)" />
-    <Request to="node" label="timestamp, gasLimit, baseFee" method="eth_getBlockByNumber(block, false)">or `eth_getBlockByHash`</Request>
+    <Request to="node" label="timestamp, gasLimit, baseFee" method="eth_getBlockByNumber(block, false)">`eth_getBlockByHash(hash, false)` at a block named by its hash</Request>
     <Request to="node" label="blockHash" method="eth_getBlockByNumber(thatBlock, false)" />
     <Request to="node" label="any, with an override">the `eth_call` above, to its getter: only a contract sees one</Request>
   </Phase>

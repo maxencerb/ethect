@@ -8,16 +8,15 @@ cannot fail.
 
 ## Usage
 
-```ts {7-8}
+```ts {8}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 // One entry of a cache per call, whatever library holds the cache.
 const cache = new Map<string, bigint>();
 
 const remember = (token: Address.Address, user: Address.Address, balance: bigint) => {
-  const call = { to: token, data: Erc20.balanceOf(user) };
-  cache.set(Call.key(call), balance);
-  // '["0xa0b8…eb48","balanceOf(address)",["0xf39f…2266"],"0"]'
+  // under '["0xa0b8…eb48","balanceOf(address)",["0xf39f…2266"],"0"]'
+  cache.set(Call.key(Erc20(token).balanceOf(user)), balance);
 };
 ```
 
@@ -31,9 +30,9 @@ The address, the signature of the function, the arguments and the value, written
 
 | Call | Key |
 | --- | --- |
-| `{ to: token, data: Erc20.balanceOf(user) }` | `["0xa0b8…","balanceOf(address)",["0xf39f…"],"0"]` |
-| `{ to: vault, data: Erc4626.deposit(100n, user) }` | `["0x5fbd…","deposit(uint256,address)",["100","0xf39f…"],"0"]` |
-| `{ to: token, data: "0x18160ddd" }` | `["0xa0b8…","0x18160ddd",[],"0"]` |
+| `Erc20(token).balanceOf(user)` | `["0xa0b8…","balanceOf(address)",["0xf39f…"],"0"]` |
+| `Erc4626(vault).deposit(100n, user)` | `["0x5fbd…","deposit(uint256,address)",["100","0xf39f…"],"0"]` |
+| `Call.raw({ to: token, data: "0x18160ddd" })` | `["0xa0b8…","0x18160ddd",[],"0"]` |
 | `{ to: user, value: 10n ** 17n }` | `["0xf39f…","0x",[],"100000000000000000"]` |
 
 ## Parameters
@@ -42,7 +41,7 @@ The address, the signature of the function, the arguments and the value, written
 
 - **Type:** `Call.Call<any, any>`
 
-Any call: a [`Call.Read`](/reference/call/#what-a-call-holds), raw bytes, a call to send, or a
+Any call: a [`Call.Read`](/reference/call/read/), raw bytes, a call to send, or a
 state read such as `Call.blockNumber`.
 
 ## Behavior
@@ -56,3 +55,6 @@ state read such as `Call.blockNumber`.
 - **The key does not hold the options of a read.** Two reads of one call at two blocks have one
   key: add the block to your own key when it matters.
 - **Do not parse it.** It is a name. Its format may change between versions.
+- **It is not the key ethect keeps answers under.** That one has the block and the sender,
+  and is given by [`Call.keyOf`](/reference/call/cache/#keyof), for
+  [`Call.cacheOf`](/reference/call/cache/).

@@ -157,13 +157,14 @@ describe("Abi.fromJson: what each item becomes", () => {
 
   it("a function is a JS function: called, it gives its data, and its name and length are its own", () => {
     const { balanceOf, pause, fill } = contract;
-    assert.deepStrictEqual(balanceOf(alice), { fn: balanceOf, args: [alice] });
-    assert.deepStrictEqual(pause(), { fn: pause, args: [] });
+    assert.strictEqual(balanceOf(alice).fn, balanceOf);
+    assert.deepStrictEqual(balanceOf(alice).args, [alice]);
+    assert.strictEqual(pause().fn, pause);
+    assert.deepStrictEqual(pause().args, []);
     const order = { maker: alice, amounts: [1n, 2n] } as const;
-    assert.deepStrictEqual(fill(order, [[1, true]], [[1, 2]]), {
-      fn: fill,
-      args: [order, [[1, true]], [[1, 2]]],
-    });
+    const filled = fill(order, [[1, true]], [[1, 2]]);
+    assert.strictEqual(filled.fn, fill);
+    assert.deepStrictEqual(filled.args, [order, [[1, true]], [[1, 2]]]);
     assert.typeOf(balanceOf, "function");
     assert.strictEqual(balanceOf.name, "balanceOf");
     assert.strictEqual(fill.name, "fill");
@@ -311,7 +312,7 @@ describe("Abi.fromJson: what each item becomes", () => {
   it.effect("every error of the ABI is a failure of every function", () =>
     Effect.gen(function* () {
       const { TooLate, Paused } = contract;
-      const balance = { to: CONTRACT, data: contract.balanceOf(alice) };
+      const balance = contract(CONTRACT).balanceOf(alice);
       assert.sameMembers([...Err.of([balance])], [TooLate, Paused]);
       assert.sameMembers(
         [...Err.of([{ to: CONTRACT, data: contract.pause() }])],
@@ -321,12 +322,10 @@ describe("Abi.fromJson: what each item becomes", () => {
       const reverting = Reader.make(() =>
         Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data })),
       );
-      const failure = yield* reverting.provide(Effect.flip(Call.read(balance)));
+      const failure = yield* reverting.provide(Effect.flip(balance));
       assert.instanceOf(failure, TooLate);
       const caught = yield* reverting.provide(
-        Call.read(balance).pipe(
-          Effect.catchTag("TooLate", (error) => Effect.succeed(error.deadline)),
-        ),
+        balance.pipe(Effect.catchTag("TooLate", (error) => Effect.succeed(error.deadline))),
       );
       assert.strictEqual(caught, 100n);
     }),

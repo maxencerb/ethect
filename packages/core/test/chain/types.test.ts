@@ -2,7 +2,14 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Context, type Duration, Effect, Layer, type Pipeable, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
-import { type Address, Block, Chain, type CodecError, Transport } from "../../src/index.ts";
+import {
+  type Address,
+  Block,
+  type Call,
+  Chain,
+  type CodecError,
+  Transport,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 
 declare const failing: Layer.Layer<Transport.Transport, "no node">;
@@ -29,7 +36,7 @@ describe("types of blocks and chains", () => {
       mainnet.pipe(Transport.http("https://mainnet.example")),
       base.pipe(Transport.http("https://base.example")),
     ]).pipe(Layer.provide(FetchHttpClient.layer));
-    expectTypeOf(Chains).toEqualTypeOf<Layer.Layer<Transport.Chains>>();
+    expectTypeOf(Chains).toEqualTypeOf<Layer.Layer<Transport.Chains | Call.Reader>>();
 
     const read = Eth.chainId();
     // never called: a program is only run to say that it cannot be
@@ -93,6 +100,7 @@ describe("types of blocks and chains", () => {
         readonly ensUniversalResolver?: Chain.Deployment;
       };
       readonly testnet?: boolean;
+      readonly local?: boolean;
       readonly sourceId?: number;
     }>();
     expectTypeOf<Chain.Deployment>().toEqualTypeOf<{

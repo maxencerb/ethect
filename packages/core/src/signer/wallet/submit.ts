@@ -74,8 +74,8 @@ const randomId = Effect.map(
 );
 
 /** The transaction fields of each call. A list has one set per call. */
-const fieldsOf = ({ calls, transaction }: Submission): ReadonlyArray<Tx.Fields | undefined> =>
-  calls.map((_, index) => (Array.isArray(transaction) ? transaction[index] : transaction));
+const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | undefined> =>
+  calls.map((_, index) => (Array.isArray(fields) ? fields[index] : fields));
 
 /** Whether nothing is asked that only a batch can carry: no capability, and one call. */
 const isPlain = ({ calls, capabilities = {} }: Submission) =>

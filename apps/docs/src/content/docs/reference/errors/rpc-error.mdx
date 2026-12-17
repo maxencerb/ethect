@@ -184,7 +184,7 @@ const outcome = Eth.call({ to: TO }, "latest").pipe(
 
 ## Functions
 
-### fromWire
+### RpcError.fromWire
 
 Classifies a JSON-RPC error object into an `RpcError`.
 
@@ -212,7 +212,7 @@ the failure of the call.
 - **A simulated call's error works too.** `RpcError.fromWire(call.error)` classifies the
   `error` of a [`Simulate.Call`](/rpc/types/simulate/#call-fields).
 
-### Wire
+### RpcError.Wire
 
 - **Type:** an Effect `Schema`
 

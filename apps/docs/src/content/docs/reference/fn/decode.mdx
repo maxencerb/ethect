@@ -28,9 +28,10 @@ const balance = Effect.gen(function* () {
 });
 ```
 
-You rarely call it yourself: [`Call.read`](/reference/call/read/) decodes what it reads. It is
-for bytes you got another way: a trace, a simulation, a multicall of your own, or a raw read,
-`Call.read({ to, data: "0x…" })`, which gives the bytes as they came.
+You rarely call it yourself: a [read](/reference/call/read/), `balanceOf(USER).at(USDC)`,
+decodes what it reads. It is for bytes you got another way: a trace, a simulation, a multicall
+of your own, or a raw read, [`Call.raw({ to, data: "0x…" })`](/reference/call/raw/), which gives
+the bytes as they came.
 
 ### Several values
 
@@ -76,7 +77,7 @@ The bytes a node returned for a call of the function.
 - **A function that returns nothing reads nothing.** The result is `void`, whatever the data.
 - **No data where a value is expected is a failure.** A node answers `0x` for a call to an
   address that has no code, so the message says there may be no contract there.
-  [`Call.read`](/reference/call/read/) names the address.
+  A [read](/reference/call/read/) names the address.
 - **The decoder is as strict as Solidity.** Data that is too short, an offset past the end, a
   `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/errors/abi-error/). Bytes
   after the last value are ignored. See [`Abi.decode`](/reference/abi/decode/#behavior).

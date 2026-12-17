@@ -1,13 +1,12 @@
 ---
 title: Contracts (Contract)
-description: The functions, events and errors of a contract, side by side in one record. Nothing in it is bound to an address, and its errors are failures of every function.
+description: A contract is a function with its definitions on it. Given an address, it gives its functions bound there. Its errors are failures of every function.
 ---
 
-The functions, events and errors of a contract, side by side in one record: `Vault.deposit`,
-`Vault.Deposit`, `Vault.ExceededMaxDeposit`. Nothing in it is bound to an address. A function
-gives data, and the address is the [call](/reference/call/)'s:
-`{ to: VAULT, data: Vault.deposit(assets, me) }`. The errors of a contract are typed failures
-of all its functions.
+A contract is a function with its definitions on it: `Vault.deposit`, `Vault.Deposit`,
+`Vault.ExceededMaxDeposit`. Given an address, `Vault(VAULT)`, it gives its functions bound
+there, and each gives a [call](/reference/call/): `Vault(VAULT).deposit(assets, me)`. The errors
+of a contract are typed failures of all its functions.
 
 ```ts title="vault.ts"
 import { Abi, Contract, Err, Ev, Fn, type _ } from "@ethect/core";
@@ -40,35 +39,124 @@ export const Vault = Contract.make({
 });
 ```
 
-```ts {7,8}
-import { Call, type Address } from "@ethect/core";
+```ts {7,9,11}
+import { Effect } from "effect";
+import { Call, Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
-// two reads of one vault, in one `eth_call`
-const room = (vault: Address.Address, user: Address.Address) =>
-  Call.all([
-    { to: vault, data: Vault.totalAssets() },
-    { to: vault, data: Vault.maxDeposit(user) },
-  ]);
+const deposit = (vault: Address.Address, user: Address.Address, assets: bigint) =>
+  Effect.gen(function* () {
+    const at = Vault(vault); // the vault at its address. Nothing is asked
+    // two reads, in one `eth_call`
+    const [total, room] = yield* Call.all([at.totalAssets(), at.maxDeposit(user)]);
+    // a write: sent with Tx
+    const receipt = yield* at.deposit(assets, user).pipe(Tx.send);
+    return { total, room, receipt };
+  });
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Contract.make(definitions)`](#make) | function | A contract from one record of functions, events and errors. |
 | [`Contract.extend(base, more)`](/reference/contract/extend/) | function | Two contracts in one. What `more` declares under a name takes the place of what `base` had. |
-| [`Contract.Any`](#types) | type | Any contract: definitions under their keys. A standard's module is one. |
+| [`Contract.rules(contract, rules)`](/reference/contract/rules/) | function | The same contract, the functions named with rules of their own: how long their answers hold, the most gas a call takes, and `sideEffects: false` for a nonpayable function that leaves nothing behind. |
+| [`Contract.Bound<C>`](#at-an-address) | type | A contract at an address, `Erc20(USDC)`: each of its functions, bound there. |
+| [`Contract.At<C>`](#at-an-address) | type | A contract: its definitions, and the function that puts them at an address. |
+| [`Contract.Any`](#types) | type | Any contract: definitions under their keys, or a contract as `Contract.make` gives it. |
 | [`Contract.Definition`](#types) | type | What a contract holds under a key: a function, a name several functions share, an event or an error. |
 | [`Contract.Overloaded<Name, Variants>`](#several-functions-of-one-name) | type | Several functions under the name they share: one function that takes the arguments of each. |
 | [`Contract.Functions<C>`](#types) | type | The functions of a contract, a name several share included. |
 | [`Contract.Events<C>`](#types) | type | The events of a contract. |
 | [`Contract.Errors<C>`](#types) | type | The errors of a contract. |
 | [`Contract.Extended<Base, More>`](/reference/contract/extend/#returns) | type | The contract that `Contract.extend(base, more)` gives. |
+| [`Contract.Rules<C>`](/reference/contract/rules/#rules) | type | The rules `Contract.rules` takes: an optional key per function of `C`. |
+| [`Contract.Ruled<C, R>`](/reference/contract/rules/#returns) | type | The contract `Contract.rules(contract, rules)` gives: `C` with the rules `R`, a nonpayable function said to have no side effects as a view. |
 
 [`Abi.parse`](/reference/abi/parse/) and [`Abi.fromJson`](/reference/abi/from-json/) build the
-same record from signatures and from a JSON ABI. [`Erc20`](/reference/standards/erc20/),
+same contract from signatures and from a JSON ABI. [`Erc20`](/reference/standards/erc20/),
 [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
-[`Erc4626`](/reference/standards/erc4626/) are modules that hold their definitions the same
-way: `Erc20.transfer`, `Erc20.Transfer`.
+[`Erc4626`](/reference/standards/erc4626/) are contracts the same way: `Erc20(USDC).transfer`,
+and `Erc20.transfer`, `Erc20.Transfer` on the contract.
+
+## At an address
+
+A contract called with an address gives its functions bound there: `Contract.Bound`. Each,
+called, gives its call at that address. A function that only reads gives a read, an effect. Any
+other gives a write, sent with [`Tx`](/reference/tx/). Events and errors stay on the contract.
+
+```ts {6,8,10,12}
+import { Effect } from "effect";
+import { Tx, type Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const flow = (vault: Address.Address, user: Address.Address) => {
+  const at = Vault(vault); // Contract.Bound<…>: nothing is asked
+  // a read: Effect<bigint, …, Call.Reader | Transport>
+  const total = at.totalAssets();
+  // a write: data, sent with Tx.send
+  const deposit = at.deposit(100n, user);
+  // a function taken off works as it is
+  const { maxDeposit } = at;
+  return Effect.all([total, maxDeposit(user), deposit.pipe(Tx.send)]);
+};
+```
+
+| You write | It is |
+| --- | --- |
+| `Vault(VAULT)` | `Contract.Bound`: the functions, bound to `VAULT`. Nothing is asked |
+| `Vault(VAULT).totalAssets()` | the same call as `Vault.totalAssets().at(VAULT)`: see [`at`](/reference/fn/at/) |
+| `Vault.totalAssets` | the definition, as `Contract.make` was given it |
+| `Vault.totalAssets()` | its data, `Fn.Data`, without an address |
+
+### Its functions, taken off and handed over
+
+The functions of a contract at an address are read there: take them off it, or hand one over
+as it is. A function keeps the arguments its definition declares, so `Effect.forEach` and
+`map` can be given it: the index and the list they pass are dropped. A name that several
+functions share is not trimmed: it picks a function by what it is given, so it gets the index
+too. Hand it over with an arrow.
+
+```ts {5-6,8}
+import { Effect } from "effect";
+import { Erc20, type Address } from "@ethect/core";
+
+const balances = (token: Address.Address, holders: ReadonlyArray<Address.Address>) => {
+  const usdc = Erc20(token);
+  const { decimals } = usdc;
+  // one read per holder: usdc.balanceOf(holder), not usdc.balanceOf(holder, index)
+  const each = Effect.forEach(holders, usdc.balanceOf, { concurrency: "unbounded" });
+  return Effect.all([decimals(), each]);
+};
+```
+
+| You write | It is |
+| --- | --- |
+| `const { balanceOf } = Erc20(USDC)` | the function, bound to `USDC` |
+| `{ ...Erc20(USDC) }` | none of the functions: they are not copied |
+| `` `${Erc20(USDC)}` `` | `Contract(0xa0b8…eb48)`: the address it is at, in lower case |
+
+### How a call shows in a log
+
+A read or a write shows its `to`, `function` and `args`, a write that sends ether its `value`
+too, and a call of [raw bytes](/reference/call/raw/) its `to` and `data`. The arguments are kept as they are: as
+text, in node's inspection and in `Effect.log`, a `bigint` shows as `1n`.
+
+```ts
+import { Effect } from "effect";
+import { Erc20, type Address } from "@ethect/core";
+
+declare const USDC: Address.Address;
+declare const to: Address.Address;
+
+const logged = Effect.log(Erc20(USDC).transfer(to, 1n));
+// { to: '0xa0b8…eb48', function: 'transfer', args: [ '0x7099…79c8', 1n ] }
+```
+
+`JSON.stringify` of a call with a `bigint` argument throws, as it does on any `bigint`.
+
+`Contract.At<C>` is the type of a contract: its definitions `C`, and the function from an address
+to `Contract.Bound<C>`. A bound contract has no member of its own: a function named `name`,
+`length`, `call` or `bind` is under its name, on the contract and at an address.
 
 ## make
 
@@ -85,7 +173,8 @@ Vault.ExceededMaxDeposit; // the error class
 
 ### Returns
 
-The record, under the keys you gave.
+A contract: its definitions under the keys you gave, and a function that takes an address and
+gives them [bound there](#at-an-address).
 
 | You gave | The record holds |
 | --- | --- |
@@ -111,22 +200,26 @@ the name the contract gives them.
 An error given to a contract is a failure of every function reached through it, beside the
 errors each function declares itself.
 
-```ts {7,8}
+```ts {7,9-10}
 import { Effect } from "effect";
-import { Call, type Address } from "@ethect/core";
+import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
-// `maxDeposit` declares no error. Through the contract, it fails with the contract's.
-const room = (vault: Address.Address, user: Address.Address) =>
-  Call.read({ to: vault, data: Vault.maxDeposit(user) }).pipe(
-    Effect.catchTag("ERC4626ExceededMaxDeposit", (error) => Effect.succeed(error.max)),
+// `deposit` declares no error. Through the contract, it fails with the contract's.
+const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
+  Vault(vault).deposit(assets, me).pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(`The vault takes ${reason.max} more`),
+    ),
   );
 ```
 
 - A contract usually declares its errors once, and any of its functions may revert with one,
   through a modifier or an internal call. Giving them to the contract says so for all of them.
 - The functions you gave are not changed. `Vault.deposit` is a new function that knows the
-  errors of the contract. The one you defined knows only its own.
+  errors of the contract, and so is `Vault(VAULT).deposit`. The one you defined knows only its
+  own.
 
 ## The keys of a contract
 
@@ -146,25 +239,22 @@ an ABI follow the names the ABI gives.
 The name is a `Contract.Overloaded`: one function that takes the arguments of each, and picks
 the one called by them. Each function is also under its signature.
 
-```ts {7,8,12}
+```ts {7,8,10}
 import { Address, Erc721 } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 
 const calls = (from: Address.Address, to: Address.Address) => [
   // the arguments say which function it is: three, or four with `data`
-  { to: NFT, data: Erc721.safeTransferFrom(from, to, 1n) },
-  { to: NFT, data: Erc721.safeTransferFrom(from, to, 1n, "0x") },
+  Erc721(NFT).safeTransferFrom(from, to, 1n),
+  Erc721(NFT).safeTransferFrom(from, to, 1n, "0x"),
   // one of the two, by its signature
-  {
-    to: NFT,
-    data: Erc721["safeTransferFrom(address,address,uint256,bytes)"](from, to, 1n, "0x"),
-  },
+  Erc721(NFT)["safeTransferFrom(address,address,uint256,bytes)"](from, to, 1n, "0x"),
 ];
 ```
 
 The name has its own `name`, and no `signature`: that is what tells it from a function. What
-it gives is the data of the function it picked. [Overloads](/reference/abi/from-json/#overloads)
+it gives is the data of the function it picked, and at an address its call. [Overloads](/reference/abi/from-json/#overloads)
 has how it picks.
 
 ### A name two kinds share
@@ -193,8 +283,8 @@ Nothing throws: the record is read, and the name holds nothing.
 
 ### A definition named then
 
-A record with a definition under `then` would be thenable: `await` would call it, as would any
-promise that resolves to the record. A definition named `then` goes under its kind and its
+A contract with a definition under `then` would be thenable: `await` would call it, as would any
+promise that resolves to it. A definition named `then` goes under its kind and its
 signature instead, `function then(uint256)`. So does a definition you give `Contract.make`
 under the key `then`, whatever its name: `{ then: Erc20.transfer }` puts it under
 `function transfer(address,uint256)`.
@@ -218,8 +308,8 @@ it holds may be `undefined`. A contract read from an ABI knows the signature, an
 ## extend
 
 [`Contract.extend(base, more)`](/reference/contract/extend/) gives the definitions of both in
-one record. What `more` declares under a name takes the place of what `base` had under it.
-Either may be a standard's module.
+one contract. What `more` declares under a name takes the place of what `base` had under it.
+Either may be a standard.
 
 ```ts {3-6}
 import { Abi, Contract, Erc20 } from "@ethect/core";
@@ -237,13 +327,16 @@ Token.transfer; // of ERC-20, and it fails with `Unauthorized` too
 
 | Type | Is |
 | --- | --- |
-| `Contract.Any` | `{ readonly [key: string]: Contract.Definition }`: any contract. A standard's module is one, and so is what `Abi.parse` gives |
+| `Contract.Any` | `{ readonly [key: string]: Contract.Definition }`, or a function of an address: any contract. A standard is one, and so is what `Abi.parse` gives |
+| `Contract.Bound<C>` | `C` at an address: each of its functions, bound there. Called, one gives its call |
+| `Contract.At<C>` | `C & ((to: Address.Address) => Contract.Bound<C>)`: a contract |
 | `Contract.Definition` | `Fn.Any \| Contract.Overloaded<string, Fn.Any> \| Ev.Any \| Err.Any` |
 | `Contract.Overloaded<Name, Variants>` | several functions under the name they share: called with the arguments of one of them, it gives its data. It has a `name`, and no `signature` |
 | `Contract.Functions<C>` | the functions of `C`, a name several share included |
 | `Contract.Events<C>` | the events of `C` |
 | `Contract.Errors<C>` | the errors of `C`: what is neither a function nor an event |
 | `Contract.Extended<Base, More>` | what [`Contract.extend`](/reference/contract/extend/#returns) gives |
+| `Contract.Rules<C>` | what [`Contract.rules`](/reference/contract/rules/#rules) takes: by the key of each function, `Fn.RulesOf` of it |
 
 ```ts
 import { Erc20, type Contract } from "@ethect/core";
@@ -253,7 +346,7 @@ type Functions = Contract.Functions<typeof Vault>; // { totalAssets, maxDeposit,
 type Events = Contract.Events<typeof Vault>; // { Deposit }
 type Errors = Contract.Errors<typeof Vault>; // { ExceededMaxDeposit }
 
-// any contract, a standard's module included
+// any contract, a standard included
 const keys = (contract: Contract.Any) => Object.keys(contract);
 keys(Vault);
 keys(Erc20);
@@ -265,8 +358,8 @@ tell them apart.
 
 ## The chain
 
-A contract carries no chain, and neither does a call: it has an address, and nothing else. A
-call is read or sent on the node the program is given.
+A contract carries no chain, and neither does a contract at an address or a call: they have an
+address, and nothing else. A call is read or sent on the node the program is given.
 
 - **A transport given for a chain is on that chain.** With
   [`Transport.layer(chain)`](/reference/transport/layer/), or under
@@ -284,28 +377,28 @@ class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actu
 
 /** Fails unless the node this runs on is on `expected`. */
 const onlyOn = (expected: number) =>
-  Effect.flatMap(Call.read(Call.chainId), (actual) =>
+  Effect.flatMap(Call.chainId, (actual) =>
     actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
   );
 
 // A vault of mainnet: on another chain the address is another contract, or none.
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 const assets = onlyOn(1).pipe(
-  Effect.andThen(Call.read({ to: VAULT, data: Vault.totalAssets() })),
+  Effect.andThen(Vault(VAULT).totalAssets()),
 );
 ```
 
 Reading [`Call.chainId`](/reference/call/state/) asks nothing of a transport given for a
-chain. Any other, as the one of a wallet, is asked once, `eth_chainId`, and the answer is
-kept. [Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
+chain. Any other is asked once, `eth_chainId`, and the answer is kept. A wallet given for no
+chain is asked each time: its user can move it. [Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
 chains.
 
 ## Behavior
 
 - **Nothing is encoded or sent.** A contract is definitions. A function called with its
-  arguments gives data, and a call reaches a node when it is read or sent.
-- **Nothing in it is bound to an address.** The same record reads every vault:
-  `{ to: VAULT, data: Vault.totalAssets() }`.
+  arguments gives data or a call, and a call reaches a node when it is run or sent.
+- **The address is given when it is used.** The same contract reads every vault:
+  `Vault(VAULT).totalAssets()`. Calling it with an address asks nothing.
 - **What an entry is comes from what it is, not from its key.** A function, an event class
   and an error class are each told by the library's own mark, not by `typeof`: to JS, all three
   are functions.
@@ -314,5 +407,6 @@ chains.
 - **Two functions of one name need two keys** in `Contract.make`: a key holds one definition.
   [`Abi.parse`](/reference/abi/parse/) and [`Abi.fromJson`](/reference/abi/from-json/) put
   them under the name they share, and each under its signature.
-- **A record holds no key of its own.** No `fn`, no `at`, no `extend`: a function named `at`
-  or `extend` is under its name, as any other. Only `then` is placed apart.
+- **A contract holds no key of its own.** No `fn`, no `at`, no `extend`: a function named `at`,
+  `extend`, `name` or `call` is under its name, as any other, on the contract and at an
+  address. Only `then` is placed apart.

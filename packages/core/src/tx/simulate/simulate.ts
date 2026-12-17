@@ -17,7 +17,7 @@
 import { Effect, Result } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { type Call, encode } from "../../call/Call.ts";
-import { Block, resultOf } from "../../call/read.ts";
+import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
@@ -27,6 +27,7 @@ import * as Address from "../../primitives/Address.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
+import { Options as Sending } from "../options.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
 import * as Executor from "./executor.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
@@ -157,7 +158,20 @@ const settle = <E>(
 // In each, one call is simulated as the tuple of itself, and the errors are those the calls
 // declare: those of a list, or of the one call given.
 
-/** Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer. */
+/**
+ * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
+ *
+ * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
+ * the zero address; the block and the state are those of `Call.block` and `Call.stateOverride`,
+ * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
+ * and `Call.unbatched` speak of reads: they do not reach a simulation.
+ *
+ * ```text
+ * service   Transport
+ * RPC       one call: eth_call from the sender. Several: eth_getCode of the sender beside
+ *           the executor's eth_call, or eth_simulateV1
+ * ```
+ */
 export const simulate: {
   /** With `"simulateV1"` named, the node measures every call: `gas` is always there. */
   <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
@@ -214,11 +228,13 @@ export const simulate: {
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
 ): Effect.fn.Return<any, unknown, any> {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
+  // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
+  const reading = yield* Reading;
   const answer = yield* answerOf(options?.method, {
-    from: options?.from ?? Address.zero,
+    from: options?.from ?? (yield* Sending).from ?? Address.zero,
     calls: yield* Effect.forEach(list, encode),
-    block: options?.block ?? (yield* Block) ?? "latest",
-    stateOverride: options?.stateOverride,
+    block: options?.block ?? reading.block ?? "latest",
+    stateOverride: options?.stateOverride ?? reading.stateOverride,
   });
   return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
 });

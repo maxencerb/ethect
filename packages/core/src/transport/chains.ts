@@ -1,6 +1,9 @@
 import { Context, Duration, Effect, Layer, LayerMap, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
+import { reader as batched } from "../call/batching/reader.ts";
+import { complete } from "../call/complete.ts";
+import { Reader } from "../call/Reader.ts";
 import { ask } from "../internal/ask.ts";
 import { register } from "../internal/chain.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
@@ -80,13 +83,14 @@ const onChain = <R>(
 
 /**
  * One chain, as the `Transport` of an app on that chain alone, with `Subscriptions` when its
- * transport can push. A chain that was given no transport is reached over HTTP, at its first
- * public URL.
+ * transport can push, and no reader. A chain that was given no transport is reached over HTTP,
+ * at its first public URL. For a program that reads no contract, or one that picks its reader:
+ * `Layer.merge(Transport.bare(chain), Call.direct)`.
  *
  * The node is asked `eth_chainId` when the layer is built: one on another chain fails it with
  * `TransportUnknownChain`.
  */
-export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
+export const bare = <const Entry extends Chain.Chain | Connected<any, any>>(
   chain: Entry,
 ): Layer.Layer<Provides<Entry>, TransportUnknownChain, Needs<Entry>> =>
   onChain(chain, transportOf(chain)) as Layer.Layer<
@@ -95,12 +99,35 @@ export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
     Needs<Entry>
   >;
 
+/** How calls are read: asked of the reader, which merges them into multicalls by default. */
+const reads = Layer.succeed(Reader)(complete(batched));
+
 /**
- * Every chain of an app. A chain that was given no transport is reached over HTTP, at its
- * first public URL. Each transport is built the first time its chain is used, and kept: its
- * node is asked `eth_chainId` then. Of two entries with one id, the last is the chain.
+ * One chain, as `Transport.bare` gives it, and the reader that batches: a call run as an
+ * effect, `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs
+ * want.
+ *
+ * The node is asked `eth_chainId` when the layer is built: one on another chain fails it with
+ * `TransportUnknownChain`.
+ */
+export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
+  chain: Entry,
+): Layer.Layer<Provides<Entry> | Reader, TransportUnknownChain, Needs<Entry>> =>
+  Layer.merge(bare(chain), reads);
+
+/**
+ * Every chain of an app, and the reader that batches. A chain that was given no transport is
+ * reached over HTTP, at its first public URL. Each transport is built the first time its chain
+ * is used, and kept: its node is asked `eth_chainId` then. Of two entries with one id, the
+ * last is the chain. `Transport.on(chain)` picks the chain of what it is piped on.
  */
 export const chains = <const Entries extends ReadonlyArray<Chain.Chain | Connected<any, any>>>(
+  entries: Entries,
+): Layer.Layer<Chains | Reader, never, Needs<Entries[number]>> =>
+  Layer.merge(reads, bareChains(entries));
+
+/** Every chain of an app, as `Transport.chains` gives them, and no reader. */
+export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Connected<any, any>>>(
   entries: Entries,
 ): Layer.Layer<Chains, never, Needs<Entries[number]>> =>
   Layer.effect(Chains)(

@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Call, Err, Signer, Tx } from "../../src/index.ts";
+import { Address, Err, Signer, Tx } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -99,7 +99,7 @@ for (const { name, options, expected } of wallets) {
           return steps;
         }).pipe(Effect.provide(Signer.wallet(wallet.provider)));
 
-        assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 40n);
+        assert.strictEqual(yield* Vault(vault).balanceOf(alice), 40n);
         const { batches } = expected({ account: alice, as: yield* capabilitiesAsked(wallet) });
         assert.deepStrictEqual(
           steps.map((step) => step.calls.length),
@@ -122,22 +122,16 @@ for (const { name, options, expected } of wallets) {
         );
 
         assert.instanceOf(error, Tx.Reverted);
-        assert.strictEqual(yield* Call.read({ to: vault, data: Vault.balanceOf(alice) }), 0n);
+        assert.strictEqual(yield* Vault(vault).balanceOf(alice), 0n);
         const { batches } = expected({ account: alice, as: yield* capabilitiesAsked(wallet) });
         if (batches) {
           // mined and reverted, all of it: the approval with the deposit
           assert.strictEqual(error.receipts.length, 1);
-          assert.strictEqual(
-            yield* Call.read({ to: token, data: Token.allowance(alice, vault) }),
-            0n,
-          );
+          assert.strictEqual(yield* Token(token).allowance(alice, vault), 0n);
         } else {
           // the approval went through. The deposit would revert, and was not sent
           assert.strictEqual(error.reason._tag, "ERC4626ExceededMaxDeposit");
-          assert.strictEqual(
-            yield* Call.read({ to: token, data: Token.allowance(alice, vault) }),
-            CAP + 1n,
-          );
+          assert.strictEqual(yield* Token(token).allowance(alice, vault), CAP + 1n);
         }
       }).pipe(quickly),
     );

@@ -1,11 +1,12 @@
-// ERC-20 `balanceOf` read over HTTP, with the built-in contract.
+// ERC-20 `balanceOf` read over HTTP: the contract at an address, its call run as an effect.
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Erc20, Transport } from "@ethect/core";
+import { Address, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { ACCOUNT, URL, USDC } from "../constants.ts";
 
-void Call.read({ to: Address.makeUnsafe(USDC), data: Erc20.balanceOf(Address.makeUnsafe(ACCOUNT)) })
+void Erc20(Address.makeUnsafe(USDC))
+  .balanceOf(Address.makeUnsafe(ACCOUNT))
   .pipe(
     Effect.provide(Transport.layer(mainnet.pipe(Transport.http(URL)))),
     Effect.provide(FetchHttpClient.layer),

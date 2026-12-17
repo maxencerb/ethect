@@ -34,8 +34,8 @@ anvil("batched reads on a node", (it) => {
       yield* deployed();
       const address = yield* funded;
       const counting = Counting.make();
-      const read = Call.read({ to: address, data: Token.balanceOf(holders[2]!) });
-      const supply = Call.read({ to: address, data: Token.totalSupply() });
+      const read = Token(address).balanceOf(holders[2]!);
+      const supply = Token(address).totalSupply();
       const answers = yield* Effect.all([read, read, supply, read], {
         concurrency: "unbounded",
       }).pipe(counting.provide);
@@ -47,7 +47,7 @@ anvil("batched reads on a node", (it) => {
     }),
   );
 
-  it.effect("keeps a read with a sender, or with batch: false, out of the group", () =>
+  it.effect("keeps a read with a sender, or piped Call.unbatched, out of the group", () =>
     Effect.gen(function* () {
       yield* deployed();
       const address = yield* funded;
@@ -56,10 +56,10 @@ anvil("batched reads on a node", (it) => {
       const counting = Counting.make();
       const [who, , , supply] = yield* Effect.all(
         [
-          Call.read({ to: probe, data: Probe.who() }, { from: alice! }),
-          Call.read({ to: address, data: Token.balanceOf(holders[0]!) }),
-          Call.read({ to: address, data: Token.balanceOf(holders[1]!) }),
-          Call.read({ to: address, data: Token.totalSupply() }, { batch: false }),
+          Probe(probe).who().pipe(Call.from(alice!)),
+          Token(address).balanceOf(holders[0]!),
+          Token(address).balanceOf(holders[1]!),
+          Token(address).totalSupply().pipe(Call.unbatched),
         ],
         { concurrency: "unbounded" },
       ).pipe(counting.provide);
@@ -85,11 +85,11 @@ anvil("batched reads on a node", (it) => {
       const counting = Counting.make();
       const [balance, owner, failed, missing] = yield* Effect.all(
         [
-          Call.read({ to: address, data: Token.balanceOf(holders[4]!) }),
-          Effect.flip(Call.read({ to: nft, data: Nft.ownerOf(42n) })),
-          Effect.flip(Call.read({ to: probe, data: Probe.fail() })),
+          Token(address).balanceOf(holders[4]!),
+          Effect.flip(Nft(nft).ownerOf(42n)),
+          Effect.flip(Probe(probe).fail()),
           // an address with no code returns nothing: the read says so
-          Effect.flip(Call.read({ to: holders[9]!, data: Token.totalSupply() })),
+          Effect.flip(Token(holders[9]!).totalSupply()),
         ],
         { concurrency: "unbounded" },
       ).pipe(counting.provide);

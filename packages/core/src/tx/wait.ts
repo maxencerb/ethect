@@ -34,6 +34,7 @@ import { Sender } from "../signer/service.ts";
 import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
+import { Options as Said } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { follow, followed } from "./wait/follow.ts";
 import { succeeded } from "./wait/reason.ts";
@@ -222,9 +223,13 @@ export const wait: {
     | Transport.Error,
     Sender | Transport.Transport
   >;
-} = (pending: Hash.Hash | Pending, options: Options = {}): Effect.Effect<any, any, any> =>
+} = (pending: Hash.Hash | Pending, given: Options = {}): Effect.Effect<any, any, any> =>
   // A signer is needed for a handle alone, which the signatures say.
-  Effect.suspend((): Effect.Effect<any, any, any> => {
+  Effect.flatMap(Said, ({ confirmations }): Effect.Effect<any, any, any> => {
+    const options: Options =
+      confirmations === undefined || given.confirmations !== undefined
+        ? given
+        : { ...given, confirmations };
     if (typeof pending !== "string") {
       return Effect.andThen(onItsChain(pending), settled(pending, options));
     }

@@ -13,6 +13,7 @@ import {
   Stream,
 } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
+import { mark } from "../internal/chain.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import { type Connector, fromLayer, named } from "./connector.ts";
@@ -59,7 +60,8 @@ const debugging = LogLevel.isEnabled("Debug");
 
 /**
  * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
- * whichever chain its user has it on. Exported as `Eip1193.layer`.
+ * whichever chain its user has it on. Exported as `Eip1193.bare`, and with the reader that
+ * batches as `Eip1193.layer`.
  *
  * The provider correlates calls itself and rejects with the JSON-RPC error
  * object; subscription items are the `message` events it emits, where it
@@ -102,7 +104,10 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
         }),
       );
 
-      return Context.make(Transport, { request }).pipe(
+      const transport = { request };
+      // on whichever chain the wallet is: a memory of its reads keeps nothing by a rule
+      mark(transport);
+      return Context.make(Transport, transport).pipe(
         Context.add(
           Subscriptions,
           SubscriptionsOver.make({
@@ -123,7 +128,7 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
  *
  * A wallet changes chain when its user says so. As the transport of a chain it is checked
  * once, when it is first used: to talk to a wallet whatever its chain, as `Wallet` methods
- * do, provide `Eip1193.layer(provider)`.
+ * do, provide `Eip1193.layer(provider)`, or `Eip1193.bare(provider)` for the transport alone.
  */
 export const eip1193 = (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
   fromLayer(named(layer(provider), "eip1193"));

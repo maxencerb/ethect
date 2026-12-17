@@ -29,8 +29,8 @@ import { CAP, quickly, sendNow, setup } from "../tx/kit.ts";
 const transfer = (TOKEN: Address.Address, TO: Address.Address) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    // A read: the data of a function, at the address of the token.
-    const balance = yield* Call.read({ to: TOKEN, data: Erc20.balanceOf(me) });
+    // A read: the function of the standard, at the address of the token, run as an effect.
+    const balance = yield* Erc20(TOKEN).balanceOf(me);
     // A write: the same, sent. `Tx.send` signs it, sends it and waits for its block.
     const receipt = yield* Tx.send({ to: TOKEN, data: Erc20.transfer(TO, balance / 2n) });
     // The logs of the receipt, decoded with the event of the standard.
@@ -101,8 +101,8 @@ anvil("the standards, on a node", (it) => {
   it.effect("deposit.ts: an approval and a deposit, and the vault is its share token", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
-      assert.strictEqual(yield* Call.read({ to: vault, data: Erc4626.asset() }), token);
-      assert.strictEqual(yield* Call.read({ to: vault, data: Erc4626.maxDeposit(alice) }), CAP);
+      assert.strictEqual(yield* Erc4626(vault).asset(), token);
+      assert.strictEqual(yield* Erc4626(vault).maxDeposit(alice), CAP);
       const hashes = yield* deposit(token, vault, 40n);
       assert.lengthOf(hashes, 2);
       // the shares are an ERC-20: the functions of `Erc20`, at the address of the vault
@@ -113,12 +113,10 @@ anvil("the standards, on a node", (it) => {
         left: { to: vault, data: Erc4626.maxDeposit(alice) },
       });
       assert.deepStrictEqual([shares, assets, supply, left], [40n, 40n, 40n, CAP - 40n]);
-      assert.strictEqual(yield* Call.read({ to: token, data: Erc20.balanceOf(vault) }), 40n);
+      assert.strictEqual(yield* Erc20(token).balanceOf(vault), 40n);
       // The vault of the fixtures has no `convertToAssets`: a function of the standard that a
       // contract does not have is a read that fails, with a revert that says nothing.
-      const absent = yield* Effect.flip(
-        Call.read({ to: vault, data: Erc4626.convertToAssets(shares) }),
-      );
+      const absent = yield* Effect.flip(Erc4626(vault).convertToAssets(shares));
       assert.strictEqual(absent._tag, "RevertUnknown");
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -204,7 +202,7 @@ anvil("the standards, on a node", (it) => {
         "ERC20InsufficientAllowance",
       );
       // a read of the extended contract reads as the standard's
-      assert.strictEqual(yield* Call.read({ to: token, data: Usdc.balanceOf(alice) }), 1000n);
+      assert.strictEqual(yield* Usdc(token).balanceOf(alice), 1000n);
       // and the standard alone does not know the error
       const unknown = yield* Effect.flip(Tx.send({ to: token, data: Erc20.transfer(bob, 1001n) }));
       assert.strictEqual(unknown._tag === "TxReverted" && unknown.reason._tag, "RevertUnknown");
@@ -224,7 +222,7 @@ anvil("the standards, on a node", (it) => {
         ]),
       );
       for (const id of [1n, 2n, 3n]) yield* sendNow(alice, { to: at, data: Nft.mint(alice, id) });
-      assert.strictEqual(yield* Call.read({ to: at, data: Nft.ownerOf(1n) }), alice);
+      assert.strictEqual(yield* Nft(at).ownerOf(1n), alice);
 
       // three arguments, then four: one name for the two functions
       const moved = yield* Tx.send({ to: at, data: Nft.safeTransferFrom(alice, bob, 1n) });
@@ -259,10 +257,10 @@ anvil("the standards, on a node", (it) => {
         [approval?.owner, approval?.approved, approval?.tokenId],
         [alice, bob, 3n],
       );
-      assert.strictEqual(yield* Call.read({ to: at, data: Erc721.getApproved(3n) }), bob);
+      assert.strictEqual(yield* Erc721(at).getApproved(3n), bob);
 
       // the error given to `Contract.extend` is the failure of a function of the standard
-      const missing = yield* Effect.flip(Call.read({ to: at, data: Nft.ownerOf(9n) }));
+      const missing = yield* Effect.flip(Nft(at).ownerOf(9n));
       assert.instanceOf(missing, Nft.ERC721NonexistentToken);
       assert.strictEqual(missing.tokenId, 9n);
       // The EIP declares the transfer payable, and lets a token refuse to be paid: this one
@@ -271,7 +269,7 @@ anvil("the standards, on a node", (it) => {
         Tx.send({ to: at, data: Nft.transferFrom(alice, bob, 3n), value: 1n }),
       );
       assert.strictEqual(paid._tag, "TxReverted");
-      assert.strictEqual(yield* Call.read({ to: at, data: Nft.ownerOf(3n) }), alice);
+      assert.strictEqual(yield* Nft(at).ownerOf(3n), alice);
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

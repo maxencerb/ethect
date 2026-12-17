@@ -294,3 +294,9 @@ const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     ),
   );
 ```
+
+## Types
+
+| Type | Is |
+| --- | --- |
+| `Tx.Failure<E>` | what [`Tx.send`](/reference/tx/send/) fails with: every failure at the top of this page but `TransportUnknownChain`. `E` is the errors the calls declare |

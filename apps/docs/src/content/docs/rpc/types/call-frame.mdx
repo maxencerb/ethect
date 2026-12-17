@@ -30,9 +30,11 @@ const called = (hash: Hash.Hash) =>
 | `CallFrame.logSchema` | `CallFrame.Log` | a log a call emitted | each entry of `logs` |
 | `CallFrame.configSchema` | `CallFrame.Config` | the settings of the tracer | the `tracerConfig` of the same call |
 
-`CallFrame.Encoded` is the type of a frame as it is on the wire, before decoding, with its
-quantities as hex strings. `CallFrame.schema` is typed with it because a recursive schema has to
-name both of its types.
+## Types
+
+| Type | Is |
+| --- | --- |
+| `CallFrame.Encoded` | a frame as it is on the wire, before decoding, with its quantities as hex strings. `CallFrame.schema` is typed with it because a recursive schema has to name both of its types |
 
 ## Frame fields
 

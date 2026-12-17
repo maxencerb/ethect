@@ -68,7 +68,16 @@ export const avatar = (
 
 /**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
- * Offchain names and avatars are fetched with the `HttpClient` in context.
+ * Offchain names and avatars are fetched with the `HttpClient` in context. Its
+ * reads go through the `Call.Reader` it is built with (`Transport.layer` gives
+ * one), at the latest block: the read options piped around a lookup do not
+ * reach them.
+ *
+ * ```text
+ * service   needs Transport, HttpClient and Call.Reader; gives Ens
+ * RPC       eth_call to the Universal Resolver, through the reader. An NFT avatar: also
+ *           eth_chainId, and the token's URI read the same way
+ * ```
  */
 export const layer = (
   options: {
@@ -76,7 +85,7 @@ export const layer = (
     /** Where `ipfs://` and `ar://` avatars are loaded from. */
     readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
   } = {},
-): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient> =>
+): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader> =>
   Layer.effect(Ens)(
     Effect.gen(function* () {
       // The names have a transport of their own: every read of a lookup is made on it.

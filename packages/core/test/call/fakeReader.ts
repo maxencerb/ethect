@@ -10,7 +10,7 @@ type Answer = Effect.Effect<Hex.Hex, Revert.Unknown | Transport.Error>;
  */
 export const make = (answer: (request: Call.Request) => Answer | Hex.Hex) => {
   const requests: Array<Call.Request> = [];
-  const reader: Call.Reader = {
+  const reader: Call.How = {
     call: (request) =>
       Effect.suspend(() => {
         requests.push(request);
@@ -22,9 +22,11 @@ export const make = (answer: (request: Call.Request) => Answer | Hex.Hex) => {
     /** Every request the reader was given, in order. */
     requests: requests as ReadonlyArray<Call.Request>,
     /** Runs an effect whose reads go to this reader. */
-    provide: <A, E>(effect: Effect.Effect<A, E, Transport.Transport>): Effect.Effect<A, E> =>
+    provide: <A, E>(
+      effect: Effect.Effect<A, E, Transport.Transport | Call.Reader>,
+    ): Effect.Effect<A, E> =>
       effect.pipe(
-        Effect.provideService(Call.Reader, reader),
+        Effect.provide(Call.reader(reader)),
         Effect.provideService(
           Transport.Transport,
           Transport.Transport.of({

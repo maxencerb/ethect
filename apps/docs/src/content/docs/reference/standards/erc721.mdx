@@ -1,39 +1,43 @@
 ---
 title: ERC-721 token (Erc721)
-description: The ERC-721 non-fungible token, built in. A module of its functions and its events, the two safeTransferFrom under one name, for a token at any address, and what a token adds to them.
+description: The ERC-721 non-fungible token, built in. A contract of its functions and its events, the two safeTransferFrom under one name, for a token at any address, and what a token adds to them.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The ERC-721 non-fungible token, built in: the functions and the events of
-[EIP-721](https://eips.ethereum.org/EIPS/eip-721), with no ABI to write. `Erc721` is a module
-of definitions, as a [contract](/reference/contract/) is: `Erc721.ownerOf` is a function, and
-`Erc721.Transfer` an event. A function gives data, and the address is the
-[call](/reference/call/)'s: `{ to: NFT, data: Erc721.ownerOf(tokenId) }`.
+[EIP-721](https://eips.ethereum.org/EIPS/eip-721), with no ABI to write. `Erc721` is a
+[contract](/reference/contract/): a function with its definitions on it. `Erc721(NFT)` gives its
+functions bound to the address of a collection: `Erc721(NFT).ownerOf(tokenId)` is a read, and
+`Erc721(NFT).safeTransferFrom(from, to, tokenId)` a call to send. `Erc721.ownerOf` is the
+function itself, and `Erc721.Transfer` an event.
 
 ```ts {10,12,14}
 import { Effect } from "effect";
-import { Address, Call, Erc721, Signer, Tx } from "@ethect/core";
+import { Address, Erc721, Ev, Tx } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const give = (tokenId: bigint) =>
+// An operator the owner approved delivers the token to `TO`.
+const deliver = (tokenId: bigint) =>
   Effect.gen(function* () {
-    const me = yield* Signer.address;
-    const owner = yield* Call.read({ to: NFT, data: Erc721.ownerOf(tokenId) });
+    const owner = yield* Erc721(NFT).ownerOf(tokenId);
     // one name for two functions: three arguments, or four with `data`
-    const receipt = yield* Tx.send({ to: NFT, data: Erc721.safeTransferFrom(me, TO, tokenId) });
+    const receipt = yield* Erc721(NFT).safeTransferFrom(owner, TO, tokenId).pipe(Tx.send);
     // the events of the standard decode the logs
-    return { owner, block: receipt.blockNumber, topic: Erc721.Transfer.topic };
+    const [transfer] = Ev.decode(Erc721.Transfer, receipt.logs);
+    return transfer;
   });
 ```
 
-Import it from the root, `import { Erc721 } from "@ethect/core"`, or as a module of its own,
-`import * as Erc721 from "@ethect/core/Erc721"`: the same definitions.
+Import it from the root, `import { Erc721 } from "@ethect/core"`. Each definition is also
+exported alone from `@ethect/core/Erc721`, for a program that ships one function:
+`import { ownerOf } from "@ethect/core/Erc721"`, then `ownerOf(tokenId).at(NFT)`.
 
 | Export | Kind | Gives |
 | --- | --- | --- |
+| [`Erc721(collection)`](#functions) | contract | the functions, bound to the collection |
 | [`Erc721.balanceOf(owner)`](#functions) | `view` | `bigint` |
 | `Erc721.ownerOf(tokenId)` | `view` | `Address.Address` |
 | [`Erc721.safeTransferFrom(from, to, tokenId, data?)`](#functions) | `payable` | `void`. One name for two functions: the arguments say which |
@@ -89,7 +93,8 @@ event ApprovalForAll(address indexed owner, address indexed operator, bool appro
 ```
 
 - **Four functions are payable**, as the EIP declares them: the two `safeTransferFrom`,
-  `transferFrom` and `approve`. A call of each may carry a `value`, beside its data. The EIP
+  `transferFrom` and `approve`. A call of each may carry a value,
+  [`Tx.value`](/reference/tx/options/). The EIP
   lets a token implement them as non-payable: such a token reverts when it is sent a value.
 - **The two extensions are optional.** On a token without one, reading its functions fails.
 - **It declares no error.** The EIP has none: each token reverts with its own, and
@@ -98,27 +103,28 @@ event ApprovalForAll(address indexed owner, address indexed operator, bool appro
 ## Functions
 
 Each function takes the arguments of the EIP, by the names it gives them, and gives its
-[data](/reference/fn/#its-data). A call puts the data at the address of a token: read it with
-[`Call.read`](/reference/call/read/), send it with [`Tx.send`](/reference/tx/send/).
+[data](/reference/fn/#its-data). `Erc721(collection)` puts each at the address of a
+collection: a call of a `view` is a [read](/reference/call/read/), an effect that `yield*` runs,
+and a call of a `payable` or `nonpayable` function is a call to give to
+[`Tx.send`](/reference/tx/send/).
 
-```ts {7,9,11,15}
-import { Address, Erc721 } from "@ethect/core";
+```ts {8,10,12,14}
+import { Address, Erc721, Tx } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 
-const calls = (from: Address.Address, to: Address.Address) => [
+const calls = (from: Address.Address, to: Address.Address) => {
+  const nft = Erc721(NFT);
   // the arguments say which of the two functions is called
-  { to: NFT, data: Erc721.safeTransferFrom(from, to, 1n) },
+  const three = nft.safeTransferFrom(from, to, 1n);
   // with `data`
-  { to: NFT, data: Erc721.safeTransferFrom(from, to, 1n, "0x1234") },
+  const four = nft.safeTransferFrom(from, to, 1n, "0x1234");
   // payable: the call carries a value
-  { to: NFT, data: Erc721.safeTransferFrom(from, to, 1n), value: 1n },
+  const paid = nft.safeTransferFrom(from, to, 1n).pipe(Tx.value(1n));
   // one of the two, by its signature
-  {
-    to: NFT,
-    data: Erc721["safeTransferFrom(address,address,uint256,bytes)"](from, to, 1n, "0x"),
-  },
-];
+  const one = nft["safeTransferFrom(address,address,uint256,bytes)"](from, to, 1n, "0x");
+  return [three, four, paid, one];
+};
 ```
 
 The name `safeTransferFrom` is a [name that two functions share](/reference/contract/#several-functions-of-one-name):
@@ -142,11 +148,11 @@ const moved = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Erc721.Transfer, logs)
 ## Extend
 
 [`Contract.extend(Erc721, more)`](/reference/contract/extend/) gives ERC-721 and what a token
-adds to it, in one contract.
+adds to it, in one contract: a contract too, called with an address as `Erc721` is.
 
-```ts {4-11,14}
+```ts {4-11,14-15}
 import { Effect } from "effect";
-import { Abi, Call, Contract, Erc721, type Address } from "@ethect/core";
+import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 
 const Collection = Contract.extend(
   Erc721,
@@ -158,7 +164,7 @@ const Collection = Contract.extend(
 );
 
 const ownerOf = (collection: Address.Address, tokenId: bigint) =>
-  Call.read({ to: collection, data: Collection.ownerOf(tokenId) }).pipe(
+  Collection(collection).ownerOf(tokenId).pipe(
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
   );
 ```
@@ -181,15 +187,17 @@ The field is the key a decoded event holds: `approval.approved`.
 
 ## Behavior
 
-- **Nothing is encoded or sent.** `Erc721` is definitions. A function gives data when you call
-  it, and a call of it reaches a node when it is read or sent.
-- **Nothing is bound to an address.** The same `Erc721.ownerOf(1n)` reads any collection.
+- **Nothing is encoded or sent.** `Erc721(NFT)` asks no node. A read reaches a node when it is
+  run, a call to send when it is given to `Tx.send`.
+- **One contract reads any collection.** `Erc721(NFT).ownerOf(1n)` and the same call at
+  another address are the same function, bound to two addresses.
 - **`safeTransferFrom` picks its function by the arguments**: three, or four with `data`. The
-  value sent is the call's, never an argument.
+  value sent is the call's, `Tx.value`, never an argument.
 - **`Transfer` and `Approval` are not those of ERC-20.** Their third field is indexed: a log
   of one standard is no log of the other, though the two have one signature.
 - **`Contract.extend` changes nothing of `Erc721`.** It gives a new contract.
-- **A program ships what it uses.** Each export is one definition.
+- **A program ships what it uses.** `Erc721` holds every definition of the EIP. A program
+  that imports `ownerOf` from `@ethect/core/Erc721` ships that function alone.
 
 ## Errors
 
@@ -210,14 +218,14 @@ The field is the key a decoded event holds: `approval.approved`.
 is read or sent.
 
 <Requests>
-  <Phase when="`Erc721.safeTransferFrom(from, to, 1n, data)`">
+  <Phase when="`Erc721(NFT).safeTransferFrom(from, to, 1n, data)`">
     <Request to="program">no request: four arguments, so the function is `safeTransferFrom(address,address,uint256,bytes)`</Request>
   </Phase>
-  <Phase when="`Tx.send({ to: NFT, data })`">
+  <Phase when="`.pipe(Tx.send)`">
     <Request to="node" method="eth_sendRawTransaction">with a key</Request>
     <Request to="wallet" method="eth_sendTransaction">with a wallet</Request>
   </Phase>
-  <Phase when="`Call.read({ to: NFT, data: Erc721.ownerOf(1n) })`">
+  <Phase when="`yield* Erc721(NFT).ownerOf(1n)`">
     <Request to="node" method="eth_call({ to: NFT, data: 0x6352211e + tokenId })">the read</Request>
   </Phase>
 </Requests>

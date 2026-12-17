@@ -45,24 +45,22 @@ stands, a request handler, a check before something is sent again.
 
 ### What a revert may be
 
-`errors` gives the custom errors to read the reason of a revert with, as for `Tx.wait`.
-[`Err.of(calls)`](/reference/err/of/) gives those of the calls.
+`errors` gives the custom errors to read the reason of a revert with, as for `Tx.wait`: the
+classes of a contract, or what [`Err.of(calls)`](/reference/err/of/) gives for the calls.
 
-```ts {8,10-12}
+```ts {7-10}
 import { Effect, Option } from "effect";
-import { type Address, Err, type Hash, Tx } from "@ethect/core";
+import { type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
 
-const paid = (usdc: Address.Address, to: Address.Address, hash: Hash.Hash) => {
-  const call = { to: usdc, data: Token.transfer(to, 1_000_000n) };
-  // none: not in a block yet. A receipt: it is paid.
-  return Tx.receipt(hash, { errors: Err.of([call]) }).pipe(
+// none: not in a block yet. A receipt: it is paid.
+const paid = (hash: Hash.Hash) =>
+  Tx.receipt(hash, { errors: [Token.ERC20InsufficientBalance] }).pipe(
     Effect.map(Option.isSome),
     Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
       Effect.succeed(`The sender lacks ${reason.needed - reason.balance}`),
     ),
   );
-};
 ```
 
 ```ts title="token.ts"

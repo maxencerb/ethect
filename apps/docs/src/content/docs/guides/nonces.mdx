@@ -7,7 +7,7 @@ import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
-```ts title="pay.ts" {19-23}
+```ts title="pay.ts" {24-28}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -22,13 +22,18 @@ const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+// Who is paid, and how much in wei.
+const payouts = [
+  { to: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"), value: 10n ** 16n },
+  { to: Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"), value: 2n * 10n ** 16n },
+  { to: Address.makeUnsafe("0x90F79bf6EB2c4f870365E785982E1f101E93b906"), value: 5n * 10n ** 15n },
+];
 
 const program = Effect.gen(function* () {
-  // Twenty transfers, all at once.
+  // All at once, twenty at most.
   const receipts = yield* Effect.forEach(
-    Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n })),
-    (transfer) => Tx.send(transfer),
+    payouts,
+    (payout) => Tx.send(payout),
     { concurrency: 20 },
   );
   return receipts.map((receipt) => receipt.transactionHash);
@@ -37,11 +42,12 @@ const program = Effect.gen(function* () {
 const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-- **`Effect.forEach` with `concurrency: 20`** is `Promise.all` over a list. `yield*` is `await`.
+- **`Effect.forEach` with `concurrency: 20`** is `Promise.all` over a list, twenty at a time at
+  most. `yield*` is `await`.
 - **`Tx.send`** signs a transfer, sends it and waits for its receipt.
 - **`Script`** is what the program runs with: a signer over your key, and a node.
 
-The twenty transfers get the nonces `n` to `n + 19`, and are pending together. With viem,
+Twenty transfers get the nonces `n` to `n + 19`, and are pending together. With viem,
 twenty `sendTransaction` at once each read the account's pending count and get the same nonce,
 unless the account was given a `nonceManager`. Here the counter is the default.
 
@@ -142,12 +148,12 @@ const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx
 /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
 export const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
   // `sent` has its gas with its nonce: see below
-  Tx.submit(call, { transaction: { ...sent, ...raised(sent) } });
+  Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
 
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 export const cancel = (me: Address.Address, sent: Tx.Fields) =>
   Tx.submit({ to: me }, {
-    transaction: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
   });
 
 /** What the first transaction of a pending went out with. A wallet does not say: undefined. */

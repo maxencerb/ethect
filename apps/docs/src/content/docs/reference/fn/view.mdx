@@ -8,10 +8,10 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {7-10,17}
+```ts {7-10,16}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Address, Call, Fn, Transport, type _ } from "@ethect/core";
+import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // function balanceOf(address owner) view returns (uint256)
@@ -23,12 +23,8 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Effect.gen(function* () {
-  // balanceOf(owner: Address): the name comes from the type argument
-  return yield* Call.read({ to: USDC, data: balanceOf(USER) });
-});
-
-const balance = await program.pipe(
+// balanceOf(owner: Address): the name comes from the type argument
+const balance = await balanceOf(USER).at(USDC).pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -44,7 +40,7 @@ argument, then with the name and the definition. The examples below leave the tr
 
 ```ts {6-9,14}
 import { Effect } from "effect";
-import { Abi, Address, Call, Fn } from "@ethect/core";
+import { Abi, Address, Fn } from "@ethect/core";
 
 // function getReserves() view
 //   returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)
@@ -53,11 +49,11 @@ const getReserves = Fn.view()("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 
-const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc");
+const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc"); // USDC/WETH
 
-const price = Effect.gen(function* () {
-  const { reserve0, reserve1 } = yield* Call.read({ to: PAIR, data: getReserves() });
-  return reserve1 / reserve0;
+const ethPrice = Effect.gen(function* () {
+  const { reserve0, reserve1 } = yield* getReserves().at(PAIR);
+  return (reserve0 * 10n ** 18n) / reserve1; // USDC units for one ether: reserve0 is USDC
 });
 ```
 
@@ -68,7 +64,7 @@ and an [`Abi.Class`](/reference/abi/class/) comes back as an instance of the cla
 
 ```ts {4-12,15-18,25}
 import { Effect } from "effect";
-import { Abi, Address, Call, Fn, type Hex, type _ } from "@ethect/core";
+import { Abi, Address, Fn, type Hex, type _ } from "@ethect/core";
 
 class Position extends Abi.Class<Position>("Position")({
   supplyShares: Abi.uint256,
@@ -91,7 +87,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const isEmpty = (market: Hex.Hex) =>
   Effect.gen(function* () {
-    return (yield* Call.read({ to: MORPHO, data: position(market, USER) })).isEmpty;
+    return (yield* position(market, USER).at(MORPHO)).isEmpty;
   });
 ```
 
@@ -102,7 +98,7 @@ it then fails with them as typed failures, in a read and in a send.
 
 ```ts {4-6,12,18}
 import { Effect, Option } from "effect";
-import { Abi, Call, Err, Fn, type Address, type _ } from "@ethect/core";
+import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
 class NonexistentToken extends Err.make("ERC721NonexistentToken", {
   tokenId: Abi.uint256,
@@ -116,7 +112,7 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Call.read({ to: nft, data: ownerOf(tokenId) }).pipe(
+  ownerOf(tokenId).at(nft).pipe(
     Effect.map(Option.some),
     Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
   );
@@ -124,8 +120,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 ## view
 
-A function that reads the chain: `view` in Solidity. Its data is read at an address:
-[`Call.read({ to, data })`](/reference/call/read/), or an entry of
+A function that reads the chain: `view` in Solidity. Its data at an address is a
+[read](/reference/call/read/), `totalAssets().at(VAULT)`: an effect, and an entry of
 [`Call.all`](/reference/call/all/).
 
 ```ts
@@ -153,8 +149,11 @@ const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
 ## nonpayable
 
 A function that writes, and takes no ether: neither `view` nor `payable` in Solidity. Its data
-is sent as a transaction, [`Tx.send({ to, data })`](/reference/tx/send/). `Call.read` refuses
-it.
+at an address is a call to send, `approve(spender, amount).at(token).pipe(Tx.send)`
+([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it. A nonpayable function
+that runs a swap and undoes it with a revert it catches, as a quoter does, is read once
+[`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) says it has
+no side effects.
 
 ```ts
 import { Abi, Fn, type _ } from "@ethect/core";
@@ -169,29 +168,30 @@ const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
 ## payable
 
 A function that writes and takes ether: `payable` in Solidity. The ether is the call's, not
-an argument: `value`, in wei, beside the data.
+an argument: [`Tx.value`](/reference/tx/options/), in wei, piped on the call.
 
 ```ts {4,7,8}
-import { Fn, type Address } from "@ethect/core";
+import { Fn, Tx, type Address } from "@ethect/core";
 
 // function deposit() payable
 const deposit = Fn.payable()("deposit", { inputs: [] });
 
 const wrap = (weth: Address.Address) => [
-  { to: weth, data: deposit(), value: 10n ** 18n }, // one ether
-  { to: weth, data: deposit() }, // none
+  deposit().at(weth).pipe(Tx.value(10n ** 18n)), // one ether
+  deposit().at(weth), // none
 ];
 ```
 
-Of the functions, only a payable one's data goes with a `value`: a call of any other function
+Of the functions, only a payable one's call takes a value: a call of any other function
 does not compile with one.
 
-```ts {5}
+```ts {5,6}
 import { Abi, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 const approve = Fn.nonpayable<[spender: _]>()("approve", { inputs: [Abi.address] });
-// @ts-expect-error a function that is not payable takes no value
-const paid = (token: Address.Address) => Tx.send({ to: token, data: approve(token), value: 1n });
+const paid = (token: Address.Address) =>
+  // @ts-expect-error a function that is not payable takes no value
+  approve(token).at(token).pipe(Tx.value(1n));
 ```
 
 ## Returns
@@ -244,6 +244,88 @@ takes over `output` when both are given.
 - **Type:** `ReadonlyArray<Err.Any>`
 
 The [custom errors](/reference/err/make/) the function reverts with.
+
+### definition.cache (optional)
+
+- **Type:** [`Fn.Cache<A, Fn.Failure<E, F>>`](/reference/fn/rules/#cache)
+- **Default:** no rule: the function is read past the cache, as before rules existed
+
+How long an answer of the function holds, and how many are kept: `timeToLive` and `capacity`.
+It takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup, which is the
+read. A program reads the function as it would without it: the reader follows the rule. Only
+`Fn.view` and `Fn.pure` take it.
+
+```ts {8,15-17}
+import { Exit } from "effect";
+import { Abi, Address, Fn, type _ } from "@ethect/core";
+
+// what never changes says so: asked once per token and chain
+const decimals = Fn.view()("decimals", {
+  inputs: [],
+  output: Abi.uint8,
+  cache: { timeToLive: "Infinity" },
+});
+
+// decided by the answer: a pool, once made, is there for good. No pool yet: not kept
+const getPool = Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
+  inputs: [Abi.address, Abi.address, Abi.uint24],
+  output: Abi.address,
+  cache: {
+    timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
+  },
+});
+```
+
+The function given to `timeToLive` gets the answer typed as the function returns it: a revert
+too, which a duration never keeps. A
+[failure of the node](/reference/call/caching/#a-failure-of-the-node) is never kept. What each
+value means, and how a program says otherwise: [`Fn.rules`](/reference/fn/rules/#what-a-rule-says)
+and [How long an answer holds](/guides/cache-rules/#how-long-an-answer-holds). On
+`Fn.nonpayable` and `Fn.payable`, `cache` does not compile: a function that writes is never read,
+so a rule would do nothing.
+
+A function with no `cache` has no rule: each read asks the node, and two reads of one call at
+once are not joined, except in one wave of the reader that batches. `cache: { timeToLive: 0 }`
+is a rule that keeps nothing: two reads of one call at once ask once. A read at a block hash
+has [its own rule](/reference/call/caching/#at-a-block-hash).
+
+### definition.gas (optional)
+
+- **Type:** `bigint`
+- **Default:** none: the call weighs nothing
+
+The most gas one call of the function takes. The reader that batches counts it against its
+[`maxGas`](/reference/call/batching/#optionsmaxgas-optional), 50,000,000 by default: one request
+holds no more calls than that. A function whose call runs long, a quote that simulates a swap,
+says it so that a hundred of them do not pass the gas a node gives one `eth_call`.
+
+```ts {7}
+import { Abi, Fn, type _ } from "@ethect/core";
+
+// a lens that walks every market of a protocol
+const positions = Fn.view<[user: _]>()("positions", {
+  inputs: [Abi.address],
+  output: Abi.array(Abi.uint256),
+  gas: 5_000_000n,
+});
+```
+
+- **It is a weight, never the `gas` of the `eth_call`.** Nothing of it is sent.
+  [`Call.gas`](/reference/call/options/#gas) sets the gas of a read, and sends it alone.
+- **It is no rule of the cache.** A function that says only `gas` is read past the cache, as one
+  that says nothing.
+- **A call heavier than `maxGas` leaves alone**, in a request of its own. A `gas` that is no
+  positive number counts for nothing.
+- **Only the reader that batches counts it.** [`Call.direct`](/reference/call/reader/#direct)
+  sends one call a request, and a [reader of your own](/reference/call/reader/#reader) is given
+  it as the `weight` of the request.
+- **Only `Fn.view` and `Fn.pure` take it.** On `Fn.nonpayable` and `Fn.payable` it does not
+  compile: a function that writes is not read. A nonpayable function said to have
+  [no side effects](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) takes
+  it in `Fn.rules` and `Contract.rules`.
+
+The bound is the definer's guess: a quote that crosses many ticks costs more than one that
+crosses none.
 
 ## Behavior
 

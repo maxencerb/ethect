@@ -87,7 +87,7 @@ describe("types of a call", () => {
 describe("types of Tx.send", () => {
   it("one call gives a receipt, several give a list of them", () => {
     expectTypeOf<
-      Of<ReturnType<typeof Tx.send<void, OfVault>>>["a"]
+      Of<ReturnType<typeof Tx.send<typeof deposit>>>["a"]
     >().toEqualTypeOf<Receipt.Receipt>();
     expectTypeOf(Tx.send(deposit)).toEqualTypeOf<
       Effect.Effect<Receipt.Receipt, Tx.Failure<OfVault>, Env>
@@ -175,13 +175,31 @@ describe("types of Tx.send", () => {
     expectTypeOf<Extract<Of<typeof handled>["e"], { _tag: "TxReverted" }>>().toEqualTypeOf<never>();
   });
 
+  it("takes a write whose mutability is a type parameter, as a helper of one's own passes it", () => {
+    const sendWrite = <A, E, M extends "nonpayable" | "payable", F>(call: Call.Write<A, E, M, F>) =>
+      Tx.send(call);
+    const sendPiped = <A, E, M extends "nonpayable" | "payable", F>(call: Call.Write<A, E, M, F>) =>
+      call.pipe(Tx.send);
+    type Sent<E, F = never> = Effect.Effect<Receipt.Receipt, Tx.Failure<E, F>, Env>;
+    expectTypeOf(sendWrite(Token(TOKEN).transfer(me, 1n))).toEqualTypeOf<Sent<OfToken>>();
+    expectTypeOf(sendPiped(Token(TOKEN).transfer(me, 1n))).toEqualTypeOf<Sent<OfToken>>();
+    expectTypeOf(sendWrite(Probe(PROBE).pay())).toEqualTypeOf<Sent<Failed>>();
+    // a list of them, too
+    const sendAll = <A, E, M extends "nonpayable" | "payable", F>(
+      calls: ReadonlyArray<Call.Write<A, E, M, F>>,
+    ) => Tx.send(calls);
+    expectTypeOf(sendAll([Token(TOKEN).transfer(me, 1n)])).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<OfToken>, Env>
+    >();
+  });
+
   it("takes the options of the three, and no id", () => {
     expectTypeOf(Tx.send).toBeCallableWith(deposit, {
       batch: "never",
       from: me,
       confirmations: "finalized",
       capabilities: { paymasterService: { url: "https://paymaster.example", optional: true } },
-      transaction: [{ gas: 1n }],
+      fields: [{ gas: 1n }],
     });
     // @ts-expect-error an id names one signature: a send may take several
     void Tx.send(deposit, { id: "0x01" });
@@ -231,7 +249,7 @@ describe("types of Tx.plan and Tx.submit", () => {
     const step = stepOf([deposit]);
     expectTypeOf(step).toEqualTypeOf<Tx.Step<OfVault>>();
     expectTypeOf(Tx.submit(step)).toEqualTypeOf<Submitted<OfVault>>();
-    expectTypeOf(Tx.submit).toBeCallableWith(step, { id: "0x01", transaction: { nonce: 1 } });
+    expectTypeOf(Tx.submit).toBeCallableWith(step, { id: "0x01", fields: { nonce: 1 } });
     expectTypeOf<
       Extract<Of<Submitted<never>>["e"], { _tag: "TxDropped" }>
     >().toEqualTypeOf<never>();
@@ -300,7 +318,7 @@ describe("types of Tx.wait", () => {
     expectTypeOf<
       Extract<Tx.Failure<never>, { readonly _tag: "TransportUnknownChain" }>
     >().toEqualTypeOf<never>();
-    expectTypeOf<Failed<ReturnType<typeof Tx.send<void, never>>>>().toEqualTypeOf<never>();
+    expectTypeOf<Failed<ReturnType<typeof Tx.send<typeof pay>>>>().toEqualTypeOf<never>();
   });
 
   it("refuses what is no depth", () => {
@@ -351,6 +369,6 @@ describe("types of what is pending", () => {
     expectTypeOf<Tx.Transactions["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.Fields> | undefined>();
     const [sent] = transactions.fields ?? [];
     // given back as it is: no cast, nothing to rebuild
-    if (sent !== undefined) expectTypeOf(Tx.submit).toBeCallableWith(pay, { transaction: sent });
+    if (sent !== undefined) expectTypeOf(Tx.submit).toBeCallableWith(pay, { fields: sent });
   });
 });
