@@ -93,7 +93,7 @@ import { Call, Erc20, type Address } from "@ethect/core";
 const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
     symbol: Erc20(token).symbol(), // string
-    tokens: Erc20(token).balanceOf(user), // bigint
+    balance: Erc20(token).balanceOf(user), // bigint
     ether: Call.balance(user), // bigint, in wei
     time: Call.timestamp, // bigint, in seconds
   });
@@ -151,17 +151,22 @@ The merged request is one `eth_call` to Multicall3. So inside it, the contract y
 Multicall3 as `msg.sender`. A view that depends on who asks is piped with
 [`Call.from`](/reference/call/options/#from):
 
-```ts {9}
+```ts {12}
+import { Effect } from "effect";
 import { Abi, Call, Erc4626, type Address } from "@ethect/core";
 
 const Gated = Abi.parse(["function myLimit() view returns (uint256)"]);
 
-const limits = (vault: Address.Address, gated: Address.Address, user: Address.Address) => [
-  // takes the account as an argument: it merges
-  Erc4626(vault).maxWithdraw(user),
-  // reads `msg.sender`: sent alone, as `user`
-  Gated(gated).myLimit().pipe(Call.from(user)),
-];
+const limits = (vault: Address.Address, gated: Address.Address, user: Address.Address) =>
+  Effect.all(
+    {
+      // takes the account as an argument: it merges
+      withdraw: Erc4626(vault).maxWithdraw(user),
+      // reads `msg.sender`: sent alone, as `user`
+      gated: Gated(gated).myLimit().pipe(Call.from(user)),
+    },
+    { concurrency: "unbounded" },
+  );
 ```
 
 [`Call.batching`](/reference/call/batching/) has the full table and the size limits.

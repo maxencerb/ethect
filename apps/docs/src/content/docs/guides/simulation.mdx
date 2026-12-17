@@ -9,7 +9,7 @@ Show what a transaction would do before anyone signs it. Here: the shares a depo
 give, with the approval it needs run first.
 
 <Files>
-```ts title="preview.ts" {11-13}
+```ts title="preview.ts" {11-12}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport, Tx } from "@ethect/core";
@@ -20,8 +20,7 @@ import { depositCalls } from "./vault";
 export const preview = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     // The deposit sees the approval, which no block holds.
-    const calls = depositCalls(usdc, vault, user, amount);
-    const { results } = yield* Tx.simulate(calls, { from: user });
+    const { results } = yield* Tx.simulate(depositCalls(usdc, vault, user, amount), { from: user });
     const [approved, shares] = results; // a boolean and a bigint: what each function returns
     return { approved, shares };
   });

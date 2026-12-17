@@ -43,18 +43,18 @@ const program = (usdc: Tokens, TO: Address.Address) => {
   return Effect.gen(function* () {
     const me = yield* Signer.address;
     // A balance on each chain: each read says which chain it is on.
-    const [held, heldOnBase] = yield* Effect.all(
-      [
-        Erc20(USDC_MAINNET).balanceOf(me).pipe(Transport.on(mainnet)),
-        Erc20(USDC_BASE).balanceOf(me).pipe(Transport.on(base)),
-      ],
+    const balances = yield* Effect.all(
+      {
+        mainnet: Erc20(USDC_MAINNET).balanceOf(me).pipe(Transport.on(mainnet)),
+        base: Erc20(USDC_BASE).balanceOf(me).pipe(Transport.on(base)),
+      },
       { concurrency: "unbounded" },
     );
     // A send on one: a transaction for Base, whatever chain the wallet is on.
     const receipt = yield* Erc20(USDC_BASE)
       .transfer(TO, 1_000_000n)
       .pipe(Tx.send, Transport.on(base));
-    return { mainnet: held, base: heldOnBase, receipt };
+    return { ...balances, receipt };
   });
 };
 

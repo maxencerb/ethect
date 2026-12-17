@@ -313,7 +313,7 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {7-33}
+```ts {7-31}
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";

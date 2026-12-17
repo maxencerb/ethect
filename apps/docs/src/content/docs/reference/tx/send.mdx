@@ -142,15 +142,17 @@ const tip = (to: Address.Address) =>
 Each option is a key of the second argument, and a function piped after the verb by the same
 word: see [send options](/reference/tx/options/). Said in both places, the key wins.
 
-```ts {4,8}
+```ts {4,10}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Tx.send(Erc20(usdc).transfer(to, 1n), { from: treasury, confirmations: "finalized" });
+  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), { from: treasury, confirmations: "finalized" });
 
 // the same, piped
 const same = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1n).pipe(Tx.send, Tx.from(treasury), Tx.confirmations("finalized"));
+  Erc20(usdc)
+    .transfer(to, 1_000_000n)
+    .pipe(Tx.send, Tx.from(treasury), Tx.confirmations("finalized"));
 ```
 
 Piped on a whole program, an option holds for every send inside it.
@@ -177,7 +179,7 @@ import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Erc20(usdc).transfer(to, 1n).pipe(Tx.send), {
+  Effect.forEach(recipients, (to) => Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.send), {
     concurrency: 20,
   });
 ```
@@ -191,7 +193,7 @@ signer that does not have it. Without `optional`, such a signer refuses.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.send(Erc20(usdc).transfer(to, 1n), {
+  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), {
     capabilities: { paymasterService: { url, optional: true } },
   });
 ```

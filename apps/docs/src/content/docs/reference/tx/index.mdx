@@ -17,15 +17,18 @@ is no effect: it is sent with one of these. Their options are a key of their sec
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+// step by step
+const stepByStep = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls); // one step per signature. Nothing is signed
     for (const step of steps) {
       const pending = yield* Tx.submit(step); // one signature. Hashes, or an id of the wallet
       yield* Tx.wait(pending); // in a block, as deep as asked
     }
-    return yield* Tx.send(calls); // all of it, in one line
   });
+
+// all of it, in one line
+const atOnce = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => Tx.send(calls);
 ```
 
 | Export | Kind | Description |

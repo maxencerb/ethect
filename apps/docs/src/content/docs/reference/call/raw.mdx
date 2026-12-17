@@ -31,7 +31,7 @@ a batch. Options are piped as for any read.
 ```ts {6,9}
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
-const both = (token: Address.Address, user: Address.Address, calldata: Hex.Hex) =>
+const finalized = (token: Address.Address, user: Address.Address, calldata: Hex.Hex) =>
   Call.all([
     Erc20(token).balanceOf(user), // bigint
     Call.raw({ to: token, data: calldata }), // Hex
@@ -46,14 +46,18 @@ const both = (token: Address.Address, user: Address.Address, calldata: Hex.Hex) 
 A raw call is sent like any other, written out as `{ to, data, value }`, alone or beside calls
 of functions, with [`Tx`](/reference/tx/).
 
-```ts {5,7,9}
+```ts {9,11,13}
 import { type Address, type Call, type Hex } from "@ethect/core";
 
-const calls = (treasury: Address.Address, bytecode: Hex.Hex): ReadonlyArray<Call.Call> => [
+const calls = (
+  treasury: Address.Address,
+  weth: Address.Address,
+  bytecode: Hex.Hex,
+): ReadonlyArray<Call.Call> => [
   // a transfer of ether: no data
   { to: treasury, value: 10n ** 17n },
-  // calldata you have already: from another library, from a relayer
-  { to: treasury, data: "0xd0e30db0", value: 1n },
+  // calldata you have already, from another library: WETH's `deposit()`
+  { to: weth, data: "0xd0e30db0", value: 10n ** 17n },
   // a deployment: no address, the creation code as data
   { data: bytecode },
 ];

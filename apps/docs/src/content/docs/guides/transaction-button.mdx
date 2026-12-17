@@ -142,7 +142,7 @@ export const settled = (pending: Tx.Pending, calls: Calls = []) => {
     }),
     Effect.tap(forget),
     // over: forgotten. An unknown one is kept
-  Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
+    Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
   );
 };
 

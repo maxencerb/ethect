@@ -8,7 +8,7 @@ import { Phase, ReaderLookup, Request, Requests, Trace } from '~/components/docs
 How much USDC does an address hold? Put [`Erc20`](/reference/standards/erc20/) at the
 token’s address and call the function. You can look up any account with a node alone.
 
-```ts title="balance.ts" {6-9,11-15}
+```ts title="balance.ts" {6-7,9-13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport } from "@ethect/core";
@@ -17,9 +17,7 @@ import { mainnet } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const me = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const read = Erc20(USDC).balanceOf(me);
-
-const balance = await read.pipe(
+const balance = await Erc20(USDC).balanceOf(me).pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -30,8 +28,8 @@ console.log(balance);
 `Erc20(USDC)` is the token at its address. `me` is the account whose balance it looks up.
 Replace `me` with the address you want to check.
 
-`read` is an effect: it describes the read and sends nothing until it runs. The result is a
-`bigint` in the token’s smallest unit. For USDC, `1_500_000n` means **1.5 USDC**. See
+`balanceOf(me)` gives an effect: it describes the read and sends nothing until it runs. The
+result is a `bigint` in the token’s smallest unit. For USDC, `1_500_000n` means **1.5 USDC**. See
 [Amounts and decimals](/guides/amounts/) for formatting.
 
 The two `Effect.provide` lines supply a mainnet node and an HTTP client.
@@ -80,17 +78,16 @@ sends reads comes from the layer you provide when you run the program.
 function gives a read, an effect. A function that changes state gives a call, data that only
 [`Tx.send`](/reference/tx/send/) sends.
 
-```ts {7-8,10}
+```ts {7-9}
 import { Address, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const ME = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-// one read, at USDC: an effect
 const usdc = Erc20(USDC);
-const balance = usdc.balanceOf(ME);
-// a write: data, sent by a verb
-const transfer = usdc.transfer(ME, 1n);
+const balance = usdc.balanceOf(ME); // a read: an effect
+const transfer = usdc.transfer(TO, 1_500_000n); // a write: data that `Tx.send` sends
 ```
 
 Building `balance` and `transfer` sends nothing. [`Fn.encode`](/reference/fn/encode/) lets
@@ -103,34 +100,33 @@ Each function of a standard is also exported alone, from `@ethect/core/Erc20`. I
 an address with [`at`](/reference/fn/at/). A program that imports `balanceOf` alone ships that
 function and nothing of the rest of the standard.
 
-```ts {4}
+```ts {7}
 import { Address } from "@ethect/core";
 import { balanceOf } from "@ethect/core/Erc20";
 
-const read = balanceOf(ME).at(USDC); // the same read as Erc20(USDC).balanceOf(ME)
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-declare const ME: Address.Address;
-declare const USDC: Address.Address;
+const balance = balanceOf(ME).at(USDC); // the same read as Erc20(USDC).balanceOf(ME)
 ```
 
 <span id="read" />
 
 ## Compare balances across blocks
 
-To measure a change in balance, run the same read twice. The second one is piped with
-[`Call.block`](/reference/call/options/#block): it reads the balance at block 19,000,000. Your
-node needs to keep state that far back.
+To measure how a balance changed since a block, read it twice. The second read is piped with
+[`Call.block`](/reference/call/options/#block): it reads the balance at that block. Your node
+needs to keep state that far back.
 
-```ts {6-9}
+```ts {6-7}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const balances = (token: Address.Address, owner: Address.Address) =>
+const balanceChange = (token: Address.Address, owner: Address.Address, since: bigint) =>
   Effect.gen(function* () {
-    const read = Erc20(token).balanceOf(owner);
-    const now = yield* read;
-    const before = yield* read.pipe(Call.block(19_000_000n));
-    return now - before;
+    const now = yield* Erc20(token).balanceOf(owner);
+    const then = yield* Erc20(token).balanceOf(owner).pipe(Call.block(since));
+    return now - then;
   });
 ```
 
@@ -193,10 +189,16 @@ their types. See [`Fn`](/reference/fn/#names).
 Put the oracle at its address and read its current value, as with the USDC balance.
 
 ```ts
-import { type Address } from "@ethect/core";
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
 import { Oracle } from "./oracle";
 
-const readValue = (oracle: Address.Address) => Oracle(oracle).value();
+const ORACLE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const program = Effect.gen(function* () {
+  const value = yield* Oracle(ORACLE).value();
+  yield* Effect.log(`The oracle holds ${value}`);
+});
 ```
 
 `value()` is asked at each read. To keep its answer a while, give it a rule:

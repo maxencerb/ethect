@@ -14,19 +14,20 @@ function itself, and `Erc721.Transfer` an event.
 
 ```ts {10,12,14}
 import { Effect } from "effect";
-import { Address, Erc721, Signer, Tx } from "@ethect/core";
+import { Address, Erc721, Ev, Tx } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const give = (tokenId: bigint) =>
+// An operator the owner approved delivers the token to `TO`.
+const deliver = (tokenId: bigint) =>
   Effect.gen(function* () {
-    const me = yield* Signer.address;
     const owner = yield* Erc721(NFT).ownerOf(tokenId);
     // one name for two functions: three arguments, or four with `data`
-    const receipt = yield* Erc721(NFT).safeTransferFrom(me, TO, tokenId).pipe(Tx.send);
+    const receipt = yield* Erc721(NFT).safeTransferFrom(owner, TO, tokenId).pipe(Tx.send);
     // the events of the standard decode the logs
-    return { owner, block: receipt.blockNumber, topic: Erc721.Transfer.topic };
+    const [transfer] = Ev.decode(Erc721.Transfer, receipt.logs);
+    return transfer;
   });
 ```
 
@@ -149,7 +150,7 @@ const moved = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Erc721.Transfer, logs)
 [`Contract.extend(Erc721, more)`](/reference/contract/extend/) gives ERC-721 and what a token
 adds to it, in one contract: a contract too, called with an address as `Erc721` is.
 
-```ts {4-11,14}
+```ts {4-11,14-15}
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 

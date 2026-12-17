@@ -82,8 +82,7 @@ anvil("guides/contracts", (it) => {
   it.effect("balance.ts: reads the owner's token balance without a signer", () =>
     Effect.gen(function* () {
       const { token, alice } = yield* setup;
-      const call = Erc20(token).balanceOf(alice);
-      assert.strictEqual(yield* call, 1000n);
+      assert.strictEqual(yield* Erc20(token).balanceOf(alice), 1000n);
     }),
   );
 
@@ -91,18 +90,14 @@ anvil("guides/contracts", (it) => {
     Effect.gen(function* () {
       const fixture = yield* setup;
       // Use the fixture token and recipient instead of mainnet and RECIPIENT.
-      const TOKEN = fixture.token;
-      const TO = fixture.bob;
+      const USDC = fixture.token;
+      const to = fixture.bob;
 
       const program = Effect.gen(function* () {
         const me = yield* Signer.address;
-        // A read: the token at its address gives the call, an effect. `yield*` reads it.
-        const balance = yield* Erc20(TOKEN).balanceOf(me);
-        // A write: the call is data. `Tx.send` signs it, sends it and waits for its block.
-        const receipt = yield* Erc20(TOKEN)
-          .transfer(TO, balance / 2n)
-          .pipe(Tx.send);
-        // The logs of the receipt, decoded with the event of the standard.
+        const usdc = Erc20(USDC);
+        const balance = yield* usdc.balanceOf(me);
+        const receipt = yield* usdc.transfer(to, balance / 2n).pipe(Tx.send);
         const [transfer] = Ev.decode(Erc20.Transfer, receipt.logs);
         return { balance, sent: transfer?.value, block: receipt.blockNumber };
       });
@@ -110,8 +105,8 @@ anvil("guides/contracts", (it) => {
       const result = yield* program;
       assert.deepStrictEqual([result.balance, result.sent], [1000n, 500n]);
       assert.strictEqual(result.block, yield* Eth.blockNumber());
-      assert.strictEqual(yield* Erc20(TOKEN).balanceOf(fixture.bob), 500n);
-      assert.strictEqual(yield* Erc20(TOKEN).balanceOf(fixture.alice), 500n);
+      assert.strictEqual(yield* Erc20(USDC).balanceOf(fixture.bob), 500n);
+      assert.strictEqual(yield* Erc20(USDC).balanceOf(fixture.alice), 500n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -169,15 +164,13 @@ anvil("guides/contracts", (it) => {
       const { alice, bob, token } = yield* setup;
       const minted = yield* Eth.blockNumber();
       yield* sendNow(alice, Erc20(token).transfer(bob, 300n));
-      const balances = (token: Address.Address, owner: Address.Address, block: bigint) =>
+      const balanceChange = (token: Address.Address, owner: Address.Address, since: bigint) =>
         Effect.gen(function* () {
-          const call = Erc20(token).balanceOf(owner);
-          const now = yield* call;
-          // The same call, with options piped: a past block, a sender
-          const before = yield* call.pipe(Call.block(block));
-          return now - before;
+          const now = yield* Erc20(token).balanceOf(owner);
+          const then = yield* Erc20(token).balanceOf(owner).pipe(Call.block(since));
+          return now - then;
         });
-      assert.strictEqual(yield* balances(token, alice, minted), -300n);
+      assert.strictEqual(yield* balanceChange(token, alice, minted), -300n);
     }),
   );
 

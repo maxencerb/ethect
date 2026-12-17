@@ -93,10 +93,8 @@ export const holding = Call.all({
   symbol: Erc20(USDC).symbol(),
   balance: Erc20(USDC).balanceOf(OWNER),
 }).pipe(
-  // the node is down: a value, not an exception
-  Effect.catchReason("TransportError", "Unreachable", () =>
-    Effect.succeed({ symbol: "?", balance: 0n }),
-  ),
+  // the node is down: nothing to show, and nothing thrown
+  Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed(undefined)),
 );
 ```
 

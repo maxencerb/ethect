@@ -10,21 +10,24 @@ on.
 
 ## Usage
 
-```ts {5,8}
+```ts {5,16}
 import { Effect } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
 // an allowance a minute old is fine on this screen
 const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } });
 
-const spendable = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
-  allowance(owner, spender).at(token);
-
-const twice = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
+// Read at each render of the pay button: the first read asks the node, the next ones
+// within the minute come from memory.
+const needsApproval = (
+  token: Address.Address,
+  owner: Address.Address,
+  spender: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
-    const first = yield* spendable(token, owner, spender); // asked
-    const again = yield* spendable(token, owner, spender); // from memory: no request
-    return first === again;
+    const approved = yield* allowance(owner, spender).at(token);
+    return approved < amount;
   });
 ```
 

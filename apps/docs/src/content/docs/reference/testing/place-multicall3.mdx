@@ -24,7 +24,6 @@ const position = (token: Address.Address, user: Address.Address) =>
     return yield* Call.all({
       symbol: Erc20(token).symbol(),
       balance: Erc20(token).balanceOf(user),
-
     }).pipe(Effect.provide(Call.batching({ multicall })));
     // one eth_call, to 0xcA11bde05977b3631167028862bE2a173976CA11
   });

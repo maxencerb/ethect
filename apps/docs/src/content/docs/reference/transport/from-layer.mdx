@@ -11,7 +11,7 @@ reach a node, for a chain to come.
 
 ## Usage
 
-```ts {17}
+```ts {18}
 import { Effect, Layer } from "effect";
 import { Call, RpcError, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -120,7 +120,7 @@ layer of the chain needs.
 The layer. It cannot fail to be built: one that can does not compile. Say first what happens
 when it fails, with `Layer.orDie` or `Layer.catch`.
 
-```ts {7-8,11}
+```ts {7-9,11}
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 

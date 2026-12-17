@@ -142,8 +142,8 @@ const position = (address: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
     const vault = Erc4626(address);
     const [asset, shares] = yield* Call.all([vault.asset(), vault.balanceOf(user)]);
-    const [assets, units] = yield* Call.all([vault.convertToAssets(shares), Erc20(asset).decimals()]);
-    return { assets, units };
+    const [assets, decimals] = yield* Call.all([vault.convertToAssets(shares), Erc20(asset).decimals()]);
+    return { assets, decimals };
   });
 ```
 
@@ -197,9 +197,9 @@ Erc4626.Transfer === Erc20.Transfer; // true
 [`Contract.extend(Erc4626, more)`](/reference/contract/extend/) gives ERC-4626 and what a
 vault adds to it, in one contract: a contract too, called with an address as `Erc4626` is.
 
-```ts {5-11,17,21}
+```ts {5-11,17,23-24}
 import { Effect } from "effect";
-import { Abi, Contract, Erc4626, type Address } from "@ethect/core";
+import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 
 // from signatures
 const Vault = Contract.extend(
@@ -216,9 +216,13 @@ declare const vaultAbi: readonly [
 ];
 const MyVault = Contract.extend(Erc4626, Abi.fromJson(vaultAbi));
 
-const room = (vault: Address.Address, user: Address.Address) =>
-  Vault(vault).maxDeposit(user).pipe(
-    Effect.catchTag("ERC4626ExceededMaxDeposit", (failure) => Effect.succeed(failure.max)),
+const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
+  Vault(vault).deposit(assets, me).pipe(
+    Tx.send,
+    // the error is a failure of every function, those of the standard too
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(`The vault takes ${reason.max} more`),
+    ),
   );
 ```
 

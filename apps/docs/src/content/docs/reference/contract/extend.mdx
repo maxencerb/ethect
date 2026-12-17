@@ -9,26 +9,30 @@ are failures of every function.
 
 ## Usage
 
-```ts {5-9,11,16,18,19}
+```ts {5-9,11,14,20-21}
 import { Effect } from "effect";
-import { Abi, Call, Contract, Erc4626, type Address } from "@ethect/core";
+import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 
-// what this vault adds to the standard
-const Fees = Abi.parse([
+// what this vault adds to the standard: a fee, and a list of who may deposit
+const Listed = Abi.parse([
   "function fee() view returns (uint96)",
   "event FeeSet(uint96 fee)",
-  "error NotCurator(address caller)",
+  "error NotListed(address account)",
 ]);
 
-const Vault = Contract.extend(Erc4626, Fees);
+const Vault = Contract.extend(Erc4626, Listed);
 
-const read = (vault: Address.Address, user: Address.Address) =>
-  Call.all([
-    // a function of `Fees`
-    Vault(vault).fee(),
-    // a function of the standard, which also fails with the error of `Fees`
-    Vault(vault).maxDeposit(user),
-  ]).pipe(Effect.catchTag("NotCurator", (failure) => Effect.succeed(failure.caller)));
+// a function of `Listed`
+const feeOf = (vault: Address.Address) => Vault(vault).fee();
+
+// a function of the standard, which also fails with the error of `Listed`
+const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
+  Vault(vault).deposit(assets, me).pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "NotListed", () =>
+      Effect.succeed("This vault takes deposits from listed accounts alone"),
+    ),
+  );
 ```
 
 `Contract.extend` takes two contracts, and nothing else. Signatures go through
@@ -124,7 +128,7 @@ them all.
 `Contract.Extended<Base, More>`
 
 A record of the definitions of both, with their literal types: the keys of `base` that are of
-no name `more` declares, and the keys of `more`. `Contract.Extended<typeof Erc4626, typeof Fees>`
+no name `more` declares, and the keys of `more`. `Contract.Extended<typeof Erc4626, typeof Listed>`
 names the contract of the usage above, and a program can write it in its declarations.
 
 ```ts {6,7}

@@ -144,22 +144,23 @@ export const App = Layer.mergeAll(
 
 ## Read fresh
 
-```ts {7,10,16}
+```ts {7,10,17}
 import { Effect } from "effect";
-import { Call, Erc20, Tx, type Address } from "@ethect/core";
+import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 import { Feed } from "./contracts";
 import { Token } from "./token";
 
 // Before a trade: the price now, kept a minute from now for every reader.
 export const quote = (feed: Address.Address) => Feed(feed).latestAnswer().pipe(Call.fresh);
 
-// One read past the memory: asked, and kept nowhere.
+// A token behind a proxy may change its symbol: asked at each read, and kept nowhere.
 export const ticker = (token: Address.Address) => Erc20(token).symbol().pipe(Call.uncached);
 
 // After a write of its own: the allowance kept from before is replaced.
-export const approve = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
+export const approve = (token: Address.Address, spender: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    yield* Token(token).approve(spender, 10n ** 6n).pipe(Tx.send);
+    const me = yield* Signer.address;
+    yield* Token(token).approve(spender, amount).pipe(Tx.send);
     return yield* Token(token).allowance(me, spender).pipe(Call.fresh);
   });
 ```

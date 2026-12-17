@@ -26,20 +26,20 @@ interface Listed {
 // What a token list says is put in memory, and never asked.
 const seed = (list: ReadonlyArray<Listed>) =>
   Effect.gen(function* () {
-    const units = yield* Call.cacheOf(Erc20.decimals);
-    const tickers = yield* Call.cacheOf(Erc20.symbol);
+    const decimals = yield* Call.cacheOf(Erc20.decimals);
+    const symbols = yield* Call.cacheOf(Erc20.symbol);
     yield* Effect.forEach(list, (listed) =>
       Effect.gen(function* () {
         const token = Erc20(listed.address);
-        yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.decimals);
-        yield* Cache.set(tickers, yield* Call.keyOf(token.symbol()), listed.symbol);
+        yield* Cache.set(decimals, yield* Call.keyOf(token.decimals()), listed.decimals);
+        yield* Cache.set(symbols, yield* Call.keyOf(token.symbol()), listed.symbol);
       }),
     );
   });
 ```
 
 Run on the transport of the program, before its reads: `Erc20(token).decimals()` is then
-answered from memory for every token of the list. `units` is a
+answered from memory for every token of the list. `decimals` is a
 `Cache<string, number, …>`: a value of another type does not compile.
 
 - **Service:** `Transport`
@@ -48,18 +48,21 @@ answered from memory for every token of the list. `units` is a
 
 ### Dropped, or counted
 
-```ts {8,9}
+```ts {9-10,14}
 import { Cache, Effect } from "effect";
 import { Call, Contract, Erc20, type Address } from "@ethect/core";
 
 const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
 
+// Dropped: the next read of this allowance asks the node.
 const forget = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
   Effect.gen(function* () {
     const allowances = yield* Call.cacheOf(Token.allowance);
     yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(token).allowance(owner, spender)));
-    return yield* Cache.size(allowances);
   });
+
+// Counted, for a metric: how many allowances are kept.
+const keptAllowances = Effect.flatMap(Call.cacheOf(Token.allowance), Cache.size);
 ```
 
 `Cache.set`, `invalidate`, `invalidateWhen`, `invalidateAll`, `refresh`, `has`, `size` and
@@ -78,7 +81,7 @@ the contract declares does not compile on it.
 import { Cache, Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const units = (token: Address.Address) =>
+const decimalsOf = (token: Address.Address) =>
   Effect.gen(function* () {
     const memory = yield* Call.cacheOf(Erc20.decimals);
     // Effect<number, Revert.Unknown | AbiError | Transport.Error, Transport | Call.Reader>
@@ -145,9 +148,9 @@ const keys = (token: Address.Address, owner: Address.Address) =>
     // "latest:0xa0b8…eb48:0x70a08231000…2266"
     const past = yield* Call.keyOf(Erc20(token).balanceOf(owner), { block: 19_000_000n });
     // "19000000:0xa0b8…eb48:0x70a08231000…2266"
-    const units = yield* Call.keyOf(Erc20(token).decimals());
+    const decimals = yield* Call.keyOf(Erc20(token).decimals());
     // "0xa0b8…eb48:0x313ce567": kept for "Infinity", it has no block
-    return { balance, past, units };
+    return { balance, past, decimals };
   });
 ```
 

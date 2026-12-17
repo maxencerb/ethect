@@ -25,10 +25,7 @@ const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1
 
 const program = Effect.gen(function* () {
   // both travel on the same socket, at the same time
-  const watcher = yield* Eth.subscribe.newHeads().pipe(
-    Stream.runDrain,
-    Effect.forkScoped,
-  );
+  yield* Eth.subscribe.newHeads().pipe(Stream.runDrain, Effect.forkScoped);
   return yield* Eth.chainId();
 }).pipe(Effect.scoped, Effect.provide(WebSocket));
 ```

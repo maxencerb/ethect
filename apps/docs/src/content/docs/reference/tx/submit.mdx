@@ -32,18 +32,15 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
 is. Calls are planned first, and have to fit in one signature.
 
-```ts {7,9}
-import { Effect } from "effect";
+```ts {4,8}
 import { type Call, Tx } from "@ethect/core";
 
-const both = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
-  Effect.gen(function* () {
-    const [step] = yield* Tx.plan(calls);
-    const fromStep = step === undefined ? undefined : yield* Tx.submit(step);
-    // The same when the plan has one step. With more, `TxUnsupported` "atomic": nothing is signed.
-    const fromCalls = yield* Tx.submit(calls);
-    return [fromStep, fromCalls];
-  });
+// a step of the plan the page showed, as it is
+const submitStep = (step: Tx.Step) => Tx.submit(step);
+
+// calls, planned first: the same as a plan of one step. With more steps,
+// `TxUnsupported` "atomic", and nothing is signed.
+const submitCalls = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => Tx.submit(calls);
 ```
 
 | Given | The signer | It signs |
@@ -64,7 +61,7 @@ import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const start = (usdc: Address.Address, to: Address.Address) =>
-  Tx.submit(Erc20(usdc).transfer(to, 1n)).pipe(
+  Tx.submit(Erc20(usdc).transfer(to, 1_000_000n)).pipe(
     Effect.map((pending) => localStorage.setItem("transfer", Tx.toJson(pending))),
   );
 
@@ -98,7 +95,7 @@ the node nothing before it sends.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigint) =>
-  Tx.submit(Erc20(usdc).transfer(to, 1n), {
+  Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
     fields: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
 ```
@@ -135,7 +132,7 @@ const cancel = (me: Address.Address, sent: Tx.Fields) =>
 
 const transfer = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const call = Erc20(usdc).transfer(to, 1n);
+    const call = Erc20(usdc).transfer(to, 1_000_000n);
     const pending = yield* Tx.submit(call);
     // … and it is stuck. What it went out with is in what `Tx.submit` gave.
     const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;

@@ -34,7 +34,7 @@ const supply = Erc20(USDC).totalSupply().pipe(Call.unbatched);
 
 // after an approve, under Call.rule(Erc20.allowance, { timeToLive: "1 minute" }):
 // asked even when an answer is kept, and kept in its place
-const allowed = Erc20(USDC).approve(SPENDER, 10n ** 6n).pipe(
+const allowed = Erc20(USDC).approve(SPENDER, 1_000_000n).pipe(
   Tx.send,
   Effect.andThen(Erc20(USDC).allowance(USER, SPENDER).pipe(Call.fresh)),
 );
@@ -73,7 +73,7 @@ Inside an effect with an option, a part piped with another holds its own.
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const change = (token: Address.Address, user: Address.Address) =>
+const atThreeBlocks = (token: Address.Address, user: Address.Address) =>
   Effect.all([
     Erc20(token).balanceOf(user), // at 19_000_000
     Erc20(token).balanceOf(user).pipe(Call.block(18_000_000n)), // at 18_000_000
@@ -87,13 +87,16 @@ const change = (token: Address.Address, user: Address.Address) =>
 (`"latest"`, `"safe"`, `"finalized"`, `"pending"`, `"earliest"`), or an object that names the
 block by its hash. Default `"latest"`.
 
-```ts {5-6}
-import { Call, Erc20, type Address } from "@ethect/core";
+```ts {5,9}
+import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
-const settled = (token: Address.Address, user: Address.Address) => [
-  Erc20(token).balanceOf(user).pipe(Call.block("finalized")),
-  Erc20(token).balanceOf(user).pipe(Call.block({ blockHash: `0x${"ab".repeat(32)}` })),
-];
+// what the user holds for good: at the last finalized block
+const settledBalance = (token: Address.Address, user: Address.Address) =>
+  Erc20(token).balanceOf(user).pipe(Call.block("finalized"));
+
+// what the user held in the block of a log, named by its hash
+const balanceAt = (token: Address.Address, user: Address.Address, blockHash: Hex.Hex) =>
+  Erc20(token).balanceOf(user).pipe(Call.block({ blockHash }));
 ```
 
 ## from
@@ -162,18 +165,19 @@ even when an answer is kept, and keeps the new one in its place, for every reade
 program: it is Effect's `Cache.refresh`. After a write of the program's own, it reads what the
 write changed.
 
-```ts {11}
+```ts {12}
 import { Effect } from "effect";
-import { Call, Contract, Erc20, Tx, type Address } from "@ethect/core";
+import { Call, Contract, Erc20, Signer, Tx, type Address } from "@ethect/core";
 
 // `allowance` kept a minute
 const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
 
-const approve = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
+const approve = (token: Address.Address, spender: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    yield* Token(token).approve(spender, 10n ** 6n).pipe(Tx.send);
+    const me = yield* Signer.address;
+    yield* Token(token).approve(spender, amount).pipe(Tx.send);
     // asked again, and kept: the next read of it in the minute is this answer
-    return yield* Token(token).allowance(owner, spender).pipe(Call.fresh);
+    return yield* Token(token).allowance(me, spender).pipe(Call.fresh);
   });
 ```
 
@@ -198,9 +202,9 @@ import { Call, Erc20, type Address } from "@ethect/core";
 // a token behind a proxy whose upgrade may change its symbol: asked at each read
 const symbolNow = (token: Address.Address) => Erc20(token).symbol().pipe(Call.uncached);
 
-// the key of Call.all says the same for its calls
-const now = (token: Address.Address, user: Address.Address) =>
-  Call.all([Erc20(token).decimals(), Erc20(token).balanceOf(user)], { cache: false });
+// the key of Call.all says the same for its calls: the name and the symbol, both asked
+const labelNow = (token: Address.Address) =>
+  Call.all([Erc20(token).name(), Erc20(token).symbol()], { cache: false });
 ```
 
 On the reader that batches, two reads of one call issued together are still one call of the

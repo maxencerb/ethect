@@ -10,7 +10,7 @@ other.
 
 ## Usage
 
-```ts {5-7,11}
+```ts {5-7,18}
 import { Effect } from "effect";
 import { Contract, Erc20, type Address } from "@ethect/core";
 
@@ -19,11 +19,17 @@ const Token = Contract.rules(Erc20, {
   allowance: { cache: { timeToLive: "1 minute" } },
 });
 
-const spendable = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
+// Read at each render of the pay button: the first read asks the node, the next ones
+// within the minute come from memory.
+const needsApproval = (
+  token: Address.Address,
+  owner: Address.Address,
+  spender: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
-    const allowance = yield* Token(token).allowance(owner, spender); // asked
-    const again = yield* Token(token).allowance(owner, spender); // from memory: no request
-    return allowance === again;
+    const allowance = yield* Token(token).allowance(owner, spender);
+    return allowance < amount;
   });
 ```
 

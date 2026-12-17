@@ -187,16 +187,16 @@ Your node is never asked. See [`Wallets`](/reference/wallets/#under-the-hood),
 [`Connection.State`](/reference/connection/state/#under-the-hood).
 
 :::note[The same without React]
-The hooks are two streams and one effect. Any framework can run them.
+The hooks are two streams, and a click is one effect, `Connection.connect(wallet)`. Any
+framework can run them.
 
 ```ts
 import { Effect, Stream } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-const list = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =>
+const watchWallets = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =>
   Wallets.changes.pipe(Stream.runForEach((wallets) => Effect.sync(() => show(wallets))));
-const state = (render: (state: Connection.State) => void) =>
+const watchConnection = (render: (state: Connection.State) => void) =>
   Connection.changes.pipe(Stream.runForEach((next) => Effect.sync(() => render(next))));
-const click = (wallet: Wallets.Wallet) => Connection.connect(wallet);
 ```
 :::

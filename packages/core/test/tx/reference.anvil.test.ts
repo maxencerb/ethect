@@ -169,11 +169,10 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
         me: Address.Address,
       ) =>
         Effect.gen(function* () {
-          const calls = [
+          const steps = yield* Tx.plan([
             { to: usdc, data: Token.approve(vault, amount) },
             { to: vault, data: Vault.deposit(amount, me) },
-          ];
-          const steps = yield* Tx.plan(calls);
+          ]);
           for (const step of steps) {
             const pending = yield* Tx.submit(step); // one signature
             yield* Tx.wait(pending);

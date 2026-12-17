@@ -7,10 +7,10 @@ import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
-```ts title="pay.ts" {19-23}
+```ts title="pay.ts" {20-24}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // The key and the URL of the node are secrets: both are read from the environment.
@@ -22,13 +22,14 @@ const Script = Layer.unwrap(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+// Twenty payouts, from your database: a recipient and an amount in wei each.
+declare const payouts: ReadonlyArray<{ readonly to: Address.Address; readonly value: bigint }>;
 
 const program = Effect.gen(function* () {
-  // Twenty transfers, all at once.
+  // All twenty at once.
   const receipts = yield* Effect.forEach(
-    Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n })),
-    (transfer) => Tx.send(transfer),
+    payouts,
+    (payout) => Tx.send(payout),
     { concurrency: 20 },
   );
   return receipts.map((receipt) => receipt.transactionHash);

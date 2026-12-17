@@ -31,16 +31,13 @@ const payment = (USDC: Address.Address, TO: Address.Address) => {
 };
 
 /** "A program is a description". */
-const richer = (token: Address.Address, a: Address.Address, b: Address.Address) => {
-  // A description of a read: it can run once, twice, or never.
-  const read = Erc20(token).balanceOf(a);
-  return Effect.gen(function* () {
-    // `first` is a bigint, and not an Effect. The steps run in order.
-    const first = yield* read;
-    const second = yield* Erc20(token).balanceOf(b);
-    return first > second ? a : b;
+const richer = (token: Address.Address, a: Address.Address, b: Address.Address) =>
+  Effect.gen(function* () {
+    // Each is a bigint, not an Effect. The two reads run in order.
+    const balanceA = yield* Erc20(token).balanceOf(a);
+    const balanceB = yield* Erc20(token).balanceOf(b);
+    return balanceA > balanceB ? a : b;
   });
-};
 
 /** "A failure is in the type". */
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>

@@ -10,7 +10,7 @@ if a transaction reverted or was dropped.
 
 ## Usage
 
-```ts title="pay.ts" {8,10}
+```ts title="pay.ts" {8,11}
 import { Effect } from "effect";
 import { type Address, type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
@@ -19,9 +19,9 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
     const pending = yield* Token(usdc).transfer(to, 1_000_000n).pipe(Tx.submit);
     const receipts = yield* Tx.wait(pending); // one receipt per transaction, in order
+    yield* Effect.log(`Paid in block ${receipts[0]?.blockNumber}`);
     // deeper: the same transaction, once five blocks are on top of its own
-    const [receipt] = yield* Tx.wait(pending, { confirmations: 6 });
-    return [receipts.length, receipt?.blockNumber];
+    return yield* Tx.wait(pending, { confirmations: 6 });
   });
 
 // A hash from anywhere: one receipt, and no signer needed.

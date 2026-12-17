@@ -10,7 +10,7 @@ nonce they carry.
 
 ## Usage
 
-```ts {19-20}
+```ts {18-19}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
@@ -27,9 +27,8 @@ const Script = Layer.unwrap(
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
-  const transfer = { to: TO, value: 10n ** 15n };
   // { raw, hash, nonce, from, chainId }
-  const signed = yield* Signer.signTransaction(transfer);
+  const signed = yield* Signer.signTransaction({ to: TO, value: 10n ** 15n });
   return signed.raw;
 });
 
@@ -51,8 +50,9 @@ import { Eth } from "@ethect/core/rpc";
 const signThenSend = (call: Call.Call<unknown>) =>
   Effect.gen(function* () {
     const signed = yield* Signer.signTransaction(call);
-    const hash = yield* Eth.sendRawTransaction(signed.raw);
-    return hash === signed.hash; // true: the hash is known before anything is sent
+    // the hash is known before anything is sent
+    yield* Eth.sendRawTransaction(signed.raw);
+    return signed.hash;
   });
 ```
 
