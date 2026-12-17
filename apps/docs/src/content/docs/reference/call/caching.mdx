@@ -10,6 +10,8 @@ answers are kept, whether they are shared by chain, where else they go, and the 
 rule for some functions. Without it, each function keeps what its definition says, one memory
 per chain for the whole process. A function with no rule, from its definition or from
 `Call.rule`, is read past the cache: what `Call.caching` says does not reach it.
+[Cache reads](/guides/caching/) starts with the common case, and
+[Cache rules in depth](/guides/cache-rules/#who-decides) says who decides between the levels.
 
 ## Usage
 

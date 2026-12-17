@@ -298,9 +298,10 @@ const receipt = (hash: Hex.Hex) =>
   shape.
 - **Reads that share a request.** Reads made together leave in one `eth_call`. Its answer is
   checked in full as soon as one of them asks for `"strict"`.
-- **Reads that share an answer.** A read of a function with a [rule](/guides/caching/) that joins
-  the same read on its way, or is answered from memory, gets the answer as the read that asked
-  the node had it checked. For a strict check of every answer, give it to the whole program.
+- **Reads that share an answer.** A read of a function with a
+  [rule](/guides/caching/#give-a-function-a-rule) that joins the same read on its way, or is
+  answered from memory, gets the answer as the read that asked the node had it checked. For a
+  strict check of every answer, give it to the whole program.
 - **A subscription.** What it pushes follows the check of the effect that runs the stream.
   To give one to the stream itself: `Stream.provideService(stream, Hex.Check, "strict")`.
 

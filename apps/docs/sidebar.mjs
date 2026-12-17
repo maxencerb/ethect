@@ -57,12 +57,20 @@ export const parts = [
               { label: "Read from a contract", slug: "guides/contracts" },
               { label: "Write to a contract", slug: "guides/write-contract" },
               { label: "Read many things at once", slug: "guides/reading" },
-              { label: "Keep answers", slug: "guides/caching" },
-              { label: "Send answers to the browser", slug: "guides/hydrate" },
               { label: "Send transactions", slug: "guides/transactions" },
               { label: "Decode and watch events", slug: "guides/events" },
               { label: "Errors", slug: "guides/errors" },
               { label: "Amounts and decimals", slug: "guides/amounts" },
+            ],
+          },
+          // What a read keeps, under the word a reader looks for: the common case first, then
+          // every rule, then the cache a server sends to the browser.
+          {
+            label: "Caching",
+            items: [
+              { label: "Cache reads", slug: "guides/caching" },
+              { label: "Cache rules in depth", slug: "guides/cache-rules" },
+              { label: "Send the cache to the browser", slug: "guides/hydrate" },
             ],
           },
           // What every guide stands on: how a program is written and run, and what it runs on.

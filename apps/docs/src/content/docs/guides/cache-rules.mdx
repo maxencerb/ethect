@@ -1,0 +1,562 @@
+---
+title: Cache rules in depth
+description: Every rule of the cache. What each timeToLive keeps, what the block of a read changes, what a later run asks, Fn.optional and Fn.firstOf, fresh reads, seeding and dropping answers, who decides, a store, a wallet, and what changes for a program written before.
+---
+
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+[Cache reads](/guides/caching/) shows the common case: what is kept by default, how to give a
+function a rule, how to read fresh. This page has every rule behind it. Its examples use the
+`Feed` and the `Token` of that page.
+
+## How long an answer holds
+
+`cache` takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the lookup
+is the read.
+
+| `timeToLive` | Keeps |
+| --- | --- |
+| no `cache`, no `Call.rule` | nothing. The default: read past the cache, as if there were none. A read is not shared with the same read on its way. At a block hash, see [below](#at-one-block) |
+| `0` | nothing. It is a rule: a read that starts while the same one is on its way waits for its answer |
+| a duration, `"1 minute"` | an answer the contract gave, for that long, at any block. Never a revert |
+| `"Infinity"` | an answer the contract gave, at every block. Its key has no block |
+| a function, `(exit) => …` | what it says for each exit, a revert included: only a function keeps a revert |
+| anything | never a [failure of the node](/reference/call/caching/#a-failure-of-the-node) |
+
+`capacity` is how many answers a function keeps per chain, 1,000 by default. Past it, the answer
+read the longest ago leaves first. `0` keeps none in memory, and still shares a read on its way.
+
+```ts {9-11,27-30}
+import { Exit } from "effect";
+import { Abi, Address, Contract, Fn, type _ } from "@ethect/core";
+
+// Decided by the answer: a pool, once made, is there for good. No pool yet: not kept.
+export const Factory = Contract.make({
+  getPool: Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
+    inputs: [Abi.address, Abi.address, Abi.uint24],
+    output: Abi.address,
+    cache: {
+      timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
+    },
+  }),
+});
+
+// With arguments, each is its own key: one answer per market id.
+export const Morpho = Contract.make({
+  idToMarketParams: Fn.view<[id: _]>()("idToMarketParams", {
+    inputs: [Abi.bytes32],
+    outputs: {
+      loanToken: Abi.address,
+      collateralToken: Abi.address,
+      oracle: Abi.address,
+      irm: Abi.address,
+      lltv: Abi.uint256,
+    },
+    // an id with no market answers zeros: not kept
+    cache: {
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value.loanToken !== Address.zero ? "Infinity" : 0,
+    },
+  }),
+});
+```
+
+A rule given as a function keeps the block in its key, even when it gives `"Infinity"`: a pool
+kept at `"latest"` is asked once more when read at a number or a hash. Only the constant
+`"Infinity"` drops the block.
+
+### At one block
+
+At one block a call gives one answer, so nothing is declared for it. The block a read names
+decides how far it is shared.
+
+| The block | Reads of one call |
+| --- | --- |
+| `"latest"`, and the other tags | share the answer while it is on its way, for a function with a rule. A later read follows the rule. With no rule, each read asks |
+| a number | the same, as `"latest"` does |
+| a hash | share the answer for good, in memory only, with a rule or none, unless the function is off or its capacity is 0: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
+
+A read joined to another, or answered from memory, decodes a revert with the errors of its own
+contract, and gets the answer as the first read [checked its hex](/reference/primitives/hex/#check).
+
+## What a later run asks
+
+Four programs, run twice on a node that counts what it is sent. The first run asks what it needs.
+A later run asks only what is not kept. Counted by the tests of the library on its fake node, on
+the reader that batches, at `"latest"`.
+
+| Program | First run | Every later run | Kept |
+| --- | --- | --- | --- |
+| 20 holders, each row a `Call.all` | 22 calls, 1 request | 20 calls, 1 request | `decimals`, `symbol` |
+| Uniswap V3 price | 6 calls, 3 requests | 1 call, 1 request | the pool, its tokens, their decimals |
+| Morpho Blue market | 3 calls, 2 requests | 1 call, 1 request | the params of the market, the decimals of its loan token |
+| ERC-4626 position | 4 calls, 2 requests | 2 calls, 2 requests | `asset`, its decimals |
+
+<Files>
+```ts title="holders.ts"
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+// 20 holders, each row reading what it shows. The first run asks 22 calls in one request,
+// `decimals` and `symbol` once. The next asks the 20 balances.
+export const holders = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
+  Effect.forEach(
+    users,
+    (user) =>
+      Call.all([Erc20(token).balanceOf(user), Erc20(token).decimals(), Erc20(token).symbol()]),
+    { concurrency: "unbounded" },
+  );
+```
+```ts title="uniswap.ts"
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+import { Factory, Pool } from "./definitions";
+
+// The pool and its tokens once, then `slot0` alone.
+export const price = (factory: Address.Address, a: Address.Address, b: Address.Address) =>
+  Effect.gen(function* () {
+    const pool = Pool(yield* Factory(factory).getPool(a, b, 500));
+    const [token0, token1, slot0] = yield* Call.all([pool.token0(), pool.token1(), pool.slot0()]);
+    const [decimals0, decimals1] = yield* Call.all([
+      Erc20(token0).decimals(),
+      Erc20(token1).decimals(),
+    ]);
+    return { sqrtPriceX96: slot0.sqrtPriceX96, decimals0, decimals1 };
+  });
+```
+```ts title="morpho.ts"
+import { Effect } from "effect";
+import { Call, Erc20, type Address, type Hex } from "@ethect/core";
+import { Morpho } from "./definitions";
+
+// The params once per market id, the state at each read.
+export const marketOf = (morpho: Address.Address, id: Hex.Hex) =>
+  Effect.gen(function* () {
+    const blue = Morpho(morpho);
+    const [params, state] = yield* Call.all([blue.idToMarketParams(id), blue.market(id)]);
+    const units = yield* Erc20(params.loanToken).decimals();
+    return { supplied: state.totalSupplyAssets, borrowed: state.totalBorrowAssets, units };
+  });
+```
+```ts title="erc4626.ts"
+import { Effect } from "effect";
+import { Call, Erc20, Erc4626, type Address } from "@ethect/core";
+
+// `asset` and the decimals once, the shares and their worth each time:
+// the second read needs the first.
+export const position = (address: Address.Address, me: Address.Address) =>
+  Effect.gen(function* () {
+    const vault = Erc4626(address);
+    const [asset, shares] = yield* Call.all([vault.asset(), vault.balanceOf(me)]);
+    const [assets, units] = yield* Call.all([vault.convertToAssets(shares), Erc20(asset).decimals()]);
+    return { assets, units };
+  });
+```
+```ts title="definitions.ts"
+import { Exit } from "effect";
+import { Abi, Address, Contract, Fn, type _ } from "@ethect/core";
+
+export const Factory = Contract.make({
+  getPool: Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
+    inputs: [Abi.address, Abi.address, Abi.uint24],
+    output: Abi.address,
+    cache: {
+      timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
+    },
+  }),
+});
+
+// A contract read off an ABI: the rules by name, checked against it.
+export const Pool = Contract.rules(
+  Abi.parse([
+    "function token0() view returns (address)",
+    "function token1() view returns (address)",
+    "function fee() view returns (uint24)",
+    "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)",
+  ]),
+  {
+    token0: { cache: { timeToLive: "Infinity" } },
+    token1: { cache: { timeToLive: "Infinity" } },
+    fee: { cache: { timeToLive: "Infinity" } },
+  },
+);
+
+export const Morpho = Contract.make({
+  idToMarketParams: Fn.view<[id: _]>()("idToMarketParams", {
+    inputs: [Abi.bytes32],
+    outputs: {
+      loanToken: Abi.address,
+      collateralToken: Abi.address,
+      oracle: Abi.address,
+      irm: Abi.address,
+      lltv: Abi.uint256,
+    },
+    cache: {
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value.loanToken !== Address.zero ? "Infinity" : 0,
+    },
+  }),
+  // the state of a market has no rule: read past the cache, at each read
+  market: Fn.view<[id: _]>()("market", {
+    inputs: [Abi.bytes32],
+    outputs: {
+      totalSupplyAssets: Abi.uint128,
+      totalSupplyShares: Abi.uint128,
+      totalBorrowAssets: Abi.uint128,
+      totalBorrowShares: Abi.uint128,
+      lastUpdate: Abi.uint128,
+      fee: Abi.uint128,
+    },
+  }),
+});
+```
+</Files>
+
+- **A `Call.all` takes what is kept**, and its other calls leave with the reads of the wave. The
+  20 rows are 20 `Call.all` issued together: one request.
+- **The ERC-4626 position stays two requests.** The worth of the shares needs the shares: the
+  second `Call.all` starts when the first has answered.
+- **The balances have no rule.** Each run asks them, as before. On the reader that batches, the
+  same call in one wave is still sent once.
+- **Before this version**, each `Call.all` was a request of its own, and nothing was kept: the
+  20 rows sent `decimals` and `symbol` 20 times, at each run.
+
+## An answer that may be missing
+
+EIP-20 says `name`, `symbol` and `decimals` may be missing. A token without `symbol()` reverts
+with no data, and a revert is never kept by a duration: it is asked at each read, and fails each
+time. [`Fn.optional`](/reference/fn/optional/) reads that absence as a `None`, and a rule decides
+how long each is kept.
+
+```ts {6-11,15}
+import { Effect, Exit, Option } from "effect";
+import { Erc20, Fn, type Address } from "@ethect/core";
+
+// EIP-20 says `name`, `symbol` and `decimals` may be missing. `None` is kept
+// for an hour only: an address with no code yet answers nothing too.
+export const symbolOf = Fn.rules(Fn.optional(Erc20.symbol), {
+  cache: {
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && Option.isSome(exit.value) ? "Infinity" : "1 hour",
+  },
+});
+
+// A function alone, at an address: the symbol, or the address when there is none.
+export const label = (token: Address.Address) =>
+  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+```
+
+- **A duration keeps a `Some`, never a `None`.** `Fn.optional(Erc20.symbol)` alone keeps the
+  symbol for good, and asks again where there was none: an address with no code yet answers
+  nothing too.
+- **A rule `(exit) => …` is given the `Option`**, and decides for both, as here.
+- **Its memory is its own**, apart from the memory of `Erc20.symbol`. At a block hash, and in a
+  store: [what is kept](/reference/fn/optional/#what-is-kept).
+
+## One piece of information from several functions
+
+The asset under a wrapper has four names: `underlying()` under cUSDC (Compound),
+`UNDERLYING_ASSET_ADDRESS()` under aEthUSDC (Aave v3), `token()` under yvUSDC (Yearn v2),
+`asset()` under steakUSDC (a Morpho vault, ERC-4626). Each reverts with no data on the other
+three. Read three times at cUSDC, on the reader that batches:
+
+| Program | First read | Second read | Third read | In all |
+| --- | --- | --- | --- | --- |
+| in the open: a `Call.all` of the four | 4 calls | 4 calls | 4 calls | 12 calls in 3 requests |
+| `Fn.firstOf`, its answer not kept | 4 calls | `underlying()` | `underlying()` | 6 calls in 3 requests |
+| `Fn.firstOf`, kept for `"Infinity"` | 4 calls | nothing asked | nothing asked | 4 calls in 1 request |
+
+Counted by the tests of the library on its fake node. A rule does little for the reads in the
+open: it keeps `underlying()`'s answer, and a duration never keeps a revert, so the three that
+revert are asked at each read: 10 calls in 3 requests.
+[`Fn.firstOf`](/reference/fn/first-of/) remembers the one that answered at an address and asks it
+alone, and keeps the answer as its rule says.
+
+<Files>
+```ts title="underlying.ts" {11-13,16}
+import { Abi, Fn, type Address } from "@ethect/core";
+
+export const asset = Fn.view()("asset", { inputs: [], output: Abi.address }); // ERC-4626
+export const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address }); // Compound
+export const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
+  inputs: [],
+  output: Abi.address,
+}); // Aave
+export const token = Fn.view()("token", { inputs: [], output: Abi.address }); // Yearn v2
+
+export const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
+  cache: { timeToLive: "Infinity" },
+});
+
+// called like one function, and put at an address like one
+export const unwrap = (wrapper: Address.Address) => underlyingOf().at(wrapper);
+```
+```ts title="in-the-open.ts" {9-12}
+import { Effect, Option, Result } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { asset, token, underlying, UNDERLYING_ASSET_ADDRESS } from "./underlying";
+
+// Without it, in the open: every read asks the four,
+// and the reverts are never kept.
+export const unwrapInTheOpen = (wrapper: Address.Address) =>
+  Effect.gen(function* () {
+    const answers = yield* Call.all(
+      [asset, underlying, UNDERLYING_ASSET_ADDRESS, token].map((fn) => fn().at(wrapper)),
+      { mode: "result" },
+    );
+    const found = answers.find(Result.isSuccess);
+    return found === undefined ? Option.none() : Option.some(found.success);
+  });
+```
+</Files>
+
+- **Its answers stay out of the store.** Its key is its first function's, and what it keeps can
+  be another's answer: see [what it keeps](/reference/fn/first-of/#what-it-keeps).
+- **Without `cache`, it still remembers** the one that answered, and asks it alone: the 6 calls
+  of the table. What it remembers, and where it remembers nothing:
+  [what it remembers](/reference/fn/first-of/#what-it-remembers).
+- **"The first that answers, else `None`"** is `Fn.optional(Fn.firstOf([…]))`.
+
+## Read fresh, or past the memory
+
+Two words, each piped on one read or on a whole program, and each a key of `Call.all`. Both are
+used in [Read fresh](/guides/caching/#read-fresh).
+
+```ts uses="guides/caching/token.ts" {5-6}
+import { Call, Erc20, type Address } from "@ethect/core";
+import { Token } from "./token";
+
+// The same words as keys of Call.all: every read of it is fresh.
+export const both = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
+  Call.all([Token(token).allowance(me, spender), Erc20(token).symbol()], { fresh: true });
+```
+
+| | [`Call.fresh`](/reference/call/options/#fresh), `fresh: true` | [`Call.uncached`](/reference/call/options/#uncached), `cache: false` |
+| --- | --- | --- |
+| asks the node | always | always |
+| keeps the answer | yes, in place of what was kept, for every reader | no |
+| waits for the same read on its way | no: two at once ask twice on `Call.direct`, once in one wave of the reader that batches | no: the reader that batches still sends the same call of one wave once |
+| a store | not asked, written | neither asked nor written |
+| when it fails | the answer kept is dropped: the next read asks the node | nothing kept changes |
+
+A read has no time to live of its own. A screen that takes a price ten minutes old reads a
+contract of its own, with a memory of its own, and the trade screen keeps its minute:
+
+```ts uses="guides/caching/contracts.ts" {4-6}
+import { Contract } from "@ethect/core";
+import { Feed } from "./contracts";
+
+export const Chart = Contract.rules(Feed, {
+  latestAnswer: { cache: { timeToLive: "10 minutes" } },
+});
+```
+
+### Follow the head
+
+A page that shows values per block reads them at the hash of the head. At a hash, a call gives
+one answer: a read made twice at one block, in two waves, is asked once, a `balanceOf` with no
+rule too, unless the function is off or its capacity is 0. At the next head, the reads start
+over.
+
+```ts {9}
+import { Effect, Stream } from "effect";
+import { Block, Call, Erc20, type Address } from "@ethect/core";
+
+const page = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
+  Effect.forEach(users, (user) => Erc20(token).balanceOf(user), { concurrency: "unbounded" });
+
+export const live = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
+  Block.watch.pipe(
+    Stream.mapEffect((head) => page(token, users).pipe(Call.block({ blockHash: head.hash }))),
+  );
+```
+
+Answers kept only for being at a hash stay in memory, and leave by the capacity: see
+[At a block hash](/reference/call/caching/#at-a-block-hash).
+
+## Seed and drop
+
+The memory of a function is Effect's `Cache`. [`Call.cacheOf`](/reference/call/cache/) gives it,
+on the chain of the program, and [`Call.keyOf`](/reference/call/cache/#keyof) the key of a call
+in it.
+
+```ts uses="guides/caching/token.ts" {13,15-16,24-26}
+import { Cache, Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+import { Token } from "./token";
+
+interface Listed {
+  readonly address: Address.Address;
+  readonly decimals: number;
+}
+
+// What a token list says is put in memory, and never asked.
+export const seed = (list: ReadonlyArray<Listed>) =>
+  Effect.gen(function* () {
+    const units = yield* Call.cacheOf(Erc20.decimals);
+    yield* Effect.forEach(list, (listed) =>
+      Effect.flatMap(Call.keyOf(Erc20(listed.address).decimals()), (key) =>
+        Cache.set(units, key, listed.decimals),
+      ),
+    );
+  });
+
+// Or dropped, or counted.
+export const forget = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
+  Effect.gen(function* () {
+    const allowances = yield* Call.cacheOf(Token.allowance);
+    yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(token).allowance(me, spender)));
+    return yield* Cache.size(allowances);
+  });
+```
+
+Under a rule that keeps nothing, `Cache.set` keeps nothing either: seed a function that keeps its
+answers. A function with no rule is read past its memory: what is set there is never read,
+except under a key at a block hash.
+
+## Who decides
+
+Each level says only what it can. The most specific wins.
+
+| Level | Says |
+| --- | --- |
+| the read | `Call.fresh` asks now. `Call.uncached` asks and keeps nothing |
+| the program, for one function | [`Call.rule(fn, …)`](/reference/call/caching/#rule) in `Call.caching`: `timeToLive`, `capacity`, `shared`, `store`, or `false` |
+| the definition | `cache: { timeToLive, capacity }`: what the function is |
+| the program, for all | [`Call.caching({ capacity, shared, store })`](/reference/call/caching/), or `Call.caching(false)` |
+| the defaults | no rule: read past the cache. With a rule, 1,000 answers in memory, shared by chain, no store |
+
+```ts uses="guides/caching/contracts.ts" {10-18}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Feed } from "./contracts";
+
+// For every function and for some: a bigger memory, the program's own rule for two, one off.
+export const App = Layer.mergeAll(
+  Transport.layer(mainnet),
+  Call.caching({
+    capacity: 10_000,
+    functions: [
+      Call.rule(Erc20.name, { timeToLive: "1 day" }),
+      Call.rule(Feed.latestAnswer, { capacity: 50 }), // keeps its minute
+      // off: a token whose symbol changes, asked at each read
+      Call.rule(Erc20.symbol, false),
+    ],
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+- **`Call.rule(fn, { … })` gives the function a rule**, even when its definition says nothing:
+  its reads go through the cache. It takes the place of the definition's rule field by field.
+  A rule `(exit) => …` in it is given a revert decoded with the errors of the function named.
+- **`Call.rule(fn, false)` turns the function off**: its reads go past the cache, as
+  `Call.uncached` does for one read.
+- **`Call.rule` holds for every copy of the function** a contract makes:
+  `Call.rule(Erc20.symbol, …)` is the rule of `Erc20(token).symbol()` and of the same function
+  inside `Contract.extend(Erc20, …)`. A function of [`Contract.rules`](/reference/contract/rules/)
+  is another: name it.
+- **On any reader.** `Call.caching` is a layer beside the reader's: the rules hold on
+  `Transport.layer`, on [`Call.direct`](/reference/call/reader/#direct) and on a reader of your
+  own.
+- **Across transports.** One memory per chain, for every transport given with that chain.
+  `shared: false` gives each transport its own: a fork given as chain 1 then keeps its answers
+  apart from those of the real chain.
+- **Made when called.** `Call.caching(…)` kept in a constant is one memory however often it is
+  provided. One made inside a function is a new memory at each call. Inside another
+  `Call.caching`, the inner one holds, whole.
+- **As long as its function.** A memory lives as long as the function it belongs to, and as its
+  transport when it has one of its own: a contract read off an ABI in a handler frees its
+  memories with itself.
+
+## A store
+
+The store is opt-in, and sits behind the memory: the memory first, then the store, then the node.
+It keeps answers across restarts, or between the processes of a program.
+
+```ts {4,6-10}
+import { Effect, Layer } from "effect";
+import { Call, Erc20 } from "@ethect/core";
+
+declare const persistent: Call.Store; // on a key-value store of the platform
+
+export const Persisted: Layer.Layer<never> = Call.caching({
+  store: Effect.succeed(persistent),
+  // a balance a minute old is worth no round trip to the store
+  functions: [Call.rule(Erc20.balanceOf, { timeToLive: "1 minute", store: false })],
+});
+```
+
+It is asked only for a function whose rule can keep an answer: a duration above 0,
+`"Infinity"`, or a function. A `balanceOf` with no rule costs no round trip to it. Each build of
+the layer uses the store it made, and the builds share the memory.
+
+A store must let a key expire when the `timeToLive` it is given ends. An answer it gives back is
+kept in memory again for the rule's whole time. A `get` that fails, dies or throws when called is a
+miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read
+that joined it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
+what a store is given: [the store](/reference/call/caching/#the-store).
+
+A store saves the server's requests. The browser still asks. To send what a server read to the
+page it renders: [Send the cache to the browser](/guides/hydrate/).
+
+## Through a wallet
+
+| The wallet given | Keeps by a rule |
+| --- | --- |
+| for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read. A read on its way is shared, an answer at a block hash kept |
+| to a chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`, or in `Transport.chains` | as any transport of that chain |
+
+Its user can move a wallet to another chain, and not every wallet says so. A key holds no chain:
+an answer kept on one chain would be given on the next. A dapp that reads through the wallet
+gives it its chain to keep: see [What a wallet keeps](/reference/eip1193/#what-it-keeps).
+
+## Turn it off
+
+`Call.caching(false)` turns off every read of the program, `Call.rule(fn, false)` in
+`Call.caching` the reads of one function, and `.pipe(Call.uncached)` the reads it is piped on.
+Each sends those reads past the cache, as before rules existed: nothing is kept, no read joins the
+same read on its way, and a read at a block hash is asked too. To keep nothing for a function
+and still ask once for two reads of one call at once, give it
+`Call.rule(fn, { capacity: 0 })`: see [`Call.caching`](/reference/call/caching/#turned-off). A
+test that deploys again at one address needs a memory of its own: see
+[Testing](/guides/testing/#what-a-test-keeps).
+
+## What changes for a program written before
+
+| Before | Now |
+| --- | --- |
+| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, and so does every read under `Call.caching(false)`, and every read through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) |
+| a read of a function with a rule that started while the same read was on its way asked again | it waits for that answer. At `"latest"`, it is the answer of the block the first read saw |
+| a read at a block hash was asked at each read | an answer the contract gave is kept for good, in memory: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
+| each read checked the hex of its answer | a read that joins another, or is answered from memory, gets it as the read that asked checked it |
+| each `Call.all` was a request of its own, at once | what is kept is not asked, and the rest leaves with the other reads of the wave. With a `window`, it waits for the window |
+| the reader that batches had `callMany` | it has none: a reader that wraps it gets the calls of a `Call.all` through `call` |
+| every call of a `Call.all` was of one block | the calls it sends are. One taken from memory, or from a read on its way, can be of an earlier block at a tag that moves |
+
+What stays: a function with no rule, `balanceOf` and every function a program defines without
+`cache`, is read as before, at the same cost. A read of the state rides in its call.
+`Call.all([balanceOf(me), Call.blockNumber])` gives a balance and the number of the block it was
+read at: at a tag that moves, every call that has a block is asked in that request. See
+[`Call.all`](/reference/call/all/#with-the-state-of-the-chain).
+
+## Under the hood
+
+<Trace />
+
+The memory is in the read every reader shares, in front of how a request leaves. A definition
+holds its rule as plain data: a program that only encodes ships no `Cache`.
+
+<Requests>
+  <Phase when="`yield* Erc20(USDC).decimals()`">
+    <Request to="program" label="key">`<block>:<address>:<calldata>`, and `:<from>` with a sender. A function kept for `"Infinity"` has no block. No request</Request>
+    <Request to="program" label="memory">`Cache.get` on the memory of `decimals` for the chain. Kept: answered here. On its way: waits for it</Request>
+    <Request to="program" label="store">only with a store and a rule that can keep: asked on a miss, before the node</Request>
+    <Request to="node" label="Call.Reader" method="eth_call(…)">batched with its wave into one `aggregate3`, or alone on `Call.direct`</Request>
+    <Request to="program" label="memory">kept for the rule's time, given the exit. A failure of the node: not kept</Request>
+  </Phase>
+  <Phase when="past the memory, with nothing shared" apart>
+    <Request to="node" method="eth_call(…)">a function that is off, at any block. A function with no rule, not at a block hash. `Call.raw`, a read of the state, `Call.uncached`, a read with `gas` or an override. A read with `from` is kept, under its own key</Request>
+  </Phase>
+</Requests>

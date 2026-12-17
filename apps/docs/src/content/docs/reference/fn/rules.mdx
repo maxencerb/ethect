@@ -31,7 +31,8 @@ const twice = (token: Address.Address, owner: Address.Address, spender: Address.
 `Erc20(token).allowance(owner, spender)` is still asked at each read: it is another function,
 and its definition gives it no rule. To give a rule to a function inside its
 contract, so that `Token(USDC).allowance(…)` follows it, use
-[`Contract.rules`](/reference/contract/rules/).
+[`Contract.rules`](/reference/contract/rules/). Every place a rule can go:
+[Give a function a rule](/guides/caching/#give-a-function-a-rule).
 
 ### A function that writes and leaves nothing behind
 

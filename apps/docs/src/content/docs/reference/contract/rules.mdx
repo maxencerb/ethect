@@ -28,7 +28,8 @@ const spendable = (token: Address.Address, owner: Address.Address, spender: Addr
 ```
 
 `Token` is `Erc20` in all but `allowance`: `Token(token).decimals()` is kept for good, as
-`Erc20(token).decimals()` is, and in the same memory.
+`Erc20(token).decimals()` is, and in the same memory. What is kept by default, and every other
+place a rule can go: [Cache reads](/guides/caching/).
 
 ### A contract read off an ABI
 
@@ -242,6 +243,6 @@ is taken there. Give the rules where the contract is known.
 - **It never throws.** A key the contract does not have, a payable function, a nonpayable one
   without `sideEffects: false`, a view with it, or a rule of the wrong type, does not compile.
 
-See [Keep answers](/guides/caching/) for what a rule keeps, and
+See [Cache rules in depth](/guides/cache-rules/) for what a rule keeps, and
 [`Call.rule`](/reference/call/caching/#rule) for a rule the program gives a function wherever it is
 read.

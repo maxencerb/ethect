@@ -139,6 +139,8 @@ const balances = (token: Address.Address, owner: Address.Address) =>
 - **A read needs a node.** You can call `view` and `pure` functions without a signer.
 - **An option piped around a program reaches every read inside.** See
   [Read options](/reference/call/options/).
+- **Some answers are kept.** `decimals`, `symbol` and `name` are asked once per token and chain.
+  `balanceOf` has no rule, so it is asked at each read. See [Cache reads](/guides/caching/).
 
 <span id="write" />
 
@@ -196,6 +198,9 @@ import { Oracle } from "./oracle";
 
 const readValue = (oracle: Address.Address) => Oracle(oracle).value();
 ```
+
+`value()` is asked at each read. To keep its answer a while, give it a rule:
+[Give a function a rule](/guides/caching/#give-a-function-a-rule).
 
 See how to [set the value and decode the event](/guides/write-contract/#update-a-custom-contract).
 
