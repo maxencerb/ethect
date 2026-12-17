@@ -108,12 +108,10 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const Anywhere = Eip1193.layer(provider);
 const OnMainnet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
 
-const units = Effect.gen(function* () {
-  yield* Erc20(USDC).decimals(); // asked
-  return yield* Erc20(USDC).decimals(); // on Anywhere: asked again. On OnMainnet: kept
-});
-
-const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(OnMainnet))];
+// Read at each render: through Anywhere it is asked each time, through OnMainnet once and kept.
+const decimals = Erc20(USDC).decimals();
+const fromAnywhere = decimals.pipe(Effect.provide(Anywhere));
+const fromMainnet = decimals.pipe(Effect.provide(OnMainnet));
 ```
 
 | Through the wallet | `Eip1193.layer`, `Eip1193.bare` | given to a chain |

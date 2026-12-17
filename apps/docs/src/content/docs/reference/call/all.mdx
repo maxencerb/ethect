@@ -13,7 +13,7 @@ reads that fit in a Multicall3 batch share one `eth_call` and one block. On
 
 ## Usage
 
-```ts {10-14}
+```ts {9-13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -22,15 +22,11 @@ import { mainnet } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Effect.gen(function* () {
-  return yield* Call.all({
-    symbol: Erc20(USDC).symbol(),
-    decimals: Erc20(USDC).decimals(),
-    balance: Erc20(USDC).balanceOf(USER),
-  });
-});
-
-const token = await program.pipe(
+const token = await Call.all({
+  symbol: Erc20(USDC).symbol(),
+  decimals: Erc20(USDC).decimals(),
+  balance: Erc20(USDC).balanceOf(USER),
+}).pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,

@@ -160,10 +160,10 @@ const proof = (typedData: Signer.TypedData) =>
     const signer = yield* Signer.Signer;
     const me = yield* Signer.address;
     // the bytes of the message: the wallet shows them as text when they are text
-    const hello = yield* signer.signMessage(me, Hex.fromUtf8("hello"));
+    const signIn = yield* signer.signMessage(me, Hex.fromUtf8("Sign in to Example"));
     // typed data goes to the wallet as JSON, every bigint in decimal
     const signature = yield* signer.signTypedData(me, typedData);
-    return { hello, signature };
+    return { signIn, signature };
   });
 ```
 

@@ -46,8 +46,8 @@ A read is retried, timed out and mapped as any effect is.
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
-const dollars = (token: Address.Address, user: Address.Address) =>
-  Erc20(token).balanceOf(user).pipe(
+const dollars = (usdc: Address.Address, user: Address.Address) =>
+  Erc20(usdc).balanceOf(user).pipe(
     Effect.map((units) => units / 1_000_000n),
     Effect.retry({ times: 2 }),
     Effect.timeout("5 seconds"),
@@ -59,8 +59,8 @@ const dollars = (token: Address.Address, user: Address.Address) =>
 A read has no argument for its options. Each is piped by its word, and holds for every read
 inside what it is piped on: see [read options](/reference/call/options/).
 
-```ts {6-7,10}
-import { Call, Erc20, type Address, type Hex } from "@ethect/core";
+```ts {6,13}
+import { Abi, Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // What would the balance be if this slot of the token held one million?
 const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
@@ -68,9 +68,11 @@ const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
     Call.stateOverride({ [token]: { stateDiff: { [slot]: "0xf4240" } } }),
   );
 
-// as that account: msg.sender is the user
-const asUser = (token: Address.Address, user: Address.Address) =>
-  Erc20(token).balanceOf(user).pipe(Call.from(user));
+const Gated = Abi.parse(["function myLimit() view returns (uint256)"]);
+
+// as that account: `myLimit()` reads msg.sender
+const limitOf = (gated: Address.Address, user: Address.Address) =>
+  Gated(gated).myLimit().pipe(Call.from(user));
 ```
 
 ### A declared error

@@ -16,12 +16,11 @@ import { Signer } from "@ethect/core";
 
 const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
 
-const program = Effect.gen(function* () {
-  const signature = yield* Signer.signMessage("I agree to the terms");
-  return signature; // 65 bytes of hex: r, s, then v as 27 or 28
-});
-
-const signature = await program.pipe(Effect.provide(Script), Effect.runPromise);
+// 65 bytes of hex: r, s, then v as 27 or 28
+const signature = await Signer.signMessage("I agree to the terms").pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
 ```
 
 It needs a signer and no node. The examples below leave the signer out.
@@ -32,13 +31,11 @@ A text is signed as its UTF-8 bytes. To sign bytes that are no text, such as a h
 as `raw`.
 
 ```ts {5}
-import { Effect } from "effect";
 import { Hash, Signer } from "@ethect/core";
 
-const signed = Effect.gen(function* () {
-  const raw = Hash.keccak256Utf8("an order");
-  return yield* Signer.signMessage({ raw });
-});
+// the hash of an order, signed as its 32 bytes
+const signOrder = (order: string) =>
+  Signer.signMessage({ raw: Hash.keccak256Utf8(order) });
 ```
 
 `"0x1234"` as a text is six characters. `{ raw: "0x1234" }` is two bytes.

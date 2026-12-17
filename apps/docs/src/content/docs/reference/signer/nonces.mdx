@@ -218,7 +218,6 @@ const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
   Tx.submit(call, {
     fields: {
-
       // its nonce, and its gas too: a node may measure the call on top of the transaction it
       // replaces
       ...sent,

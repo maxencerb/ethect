@@ -94,7 +94,7 @@ contract it is reached through. Any call can be [encoded](/reference/call/encode
 The types say where each call goes. A write is no effect, so running one does not compile, and
 only the call of a payable function takes [`Tx.value`](/reference/tx/options/#value).
 
-```ts {13,15,17}
+```ts {14,16,18}
 import { Effect } from "effect";
 import { Address, type Call, Contract, Erc20, Fn, Tx } from "@ethect/core";
 

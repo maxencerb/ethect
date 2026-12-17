@@ -12,14 +12,18 @@ that changes the call, so it goes before the verb.
 
 ## Usage
 
-```ts {9,12-15,18}
+```ts {14,18-20,24}
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 declare const USDC: Address.Address;
 declare const VAULT: Address.Address;
 declare const me: Address.Address;
+declare const to: Address.Address;
 
-const calls = [Erc20(USDC).approve(VAULT, 100n), Erc4626(VAULT).deposit(100n, me)] as const;
+const calls = [
+  Erc20(USDC).approve(VAULT, 100_000_000n),
+  Erc4626(VAULT).deposit(100_000_000n, me),
+] as const;
 
 // every option, as the second argument,
 const asKeys = Tx.send(calls, { batch: "atomic", from: me, confirmations: 2 });
@@ -32,7 +36,7 @@ const piped = Tx.send(calls).pipe(
 );
 
 // one call, piped all the way
-const one = Erc20(USDC).transfer(me, 1n).pipe(Tx.send, Tx.confirmations("finalized"));
+const one = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send, Tx.confirmations("finalized"));
 ```
 
 ### A whole program
@@ -41,11 +45,11 @@ const one = Erc20(USDC).transfer(me, 1n).pipe(Tx.send, Tx.confirmations("finaliz
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
+// both sends: waited for until safe, and from `me`
 const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   Effect.gen(function* () {
     yield* Erc20(usdc).approve(vault, amount).pipe(Tx.send);
     return yield* Erc4626(vault).deposit(amount, me).pipe(Tx.send);
-    // both sends: safe, from `me`
   }).pipe(Tx.confirmations("safe"), Tx.from(me));
 ```
 
@@ -55,8 +59,10 @@ const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint,
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 // two confirmations: the argument is closer to the send
-const twice = (usdc: Address.Address, to: Address.Address) =>
-  Tx.send(Erc20(usdc).transfer(to, 1n), { confirmations: 2 }).pipe(Tx.confirmations("finalized"));
+const twoConfirmations = (usdc: Address.Address, to: Address.Address) =>
+  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), { confirmations: 2 }).pipe(
+    Tx.confirmations("finalized"),
+  );
 ```
 
 ### Before the verb, after it
@@ -71,7 +77,7 @@ import { type Address, Erc20, Tx } from "@ethect/core";
 declare const USDC: Address.Address;
 declare const to: Address.Address;
 // @ts-expect-error: an option of a send goes after the verb
-const early = Erc20(USDC).transfer(to, 1n).pipe(Tx.batch("atomic"), Tx.send);
+const early = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.batch("atomic"), Tx.send);
 ```
 
 ## confirmations

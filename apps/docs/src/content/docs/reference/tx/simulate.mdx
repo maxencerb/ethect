@@ -76,8 +76,8 @@ import { Vault } from "./vault";
 const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate(
     [
-      Erc20(usdc).approve(vault, 100n),
-      Vault(vault).deposit(100n, user),
+      Erc20(usdc).approve(vault, 100_000_000n),
+      Vault(vault).deposit(100_000_000n, user),
     ],
     { from: user },
   ).pipe(
@@ -104,8 +104,8 @@ import { Vault } from "./vault";
 const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate(
     [
-      Erc20(usdc).approve(vault, 100n),
-      Vault(vault).deposit(100n, user),
+      Erc20(usdc).approve(vault, 100_000_000n),
+      Vault(vault).deposit(100_000_000n, user),
     ],
     { from: user, method: "simulateV1" },
   ).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
@@ -121,7 +121,7 @@ import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
 const preview = (vault: Address.Address, user: Address.Address) =>
-  Tx.simulate(Vault(vault).deposit(100n, user), { from: user }).pipe(
+  Tx.simulate(Vault(vault).deposit(100_000_000n, user), { from: user }).pipe(
     Effect.map(({ results: [shares] }) => shares),
   );
 ```
@@ -154,7 +154,7 @@ import { Call, Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
 const preview = (vault: Address.Address, user: Address.Address) =>
-  Tx.simulate(Vault(vault).deposit(100n, user)).pipe(
+  Tx.simulate(Vault(vault).deposit(100_000_000n, user)).pipe(
     // the sender, and the block whose state the call starts from
     Tx.from(user),
     Call.block("finalized"),
@@ -250,9 +250,8 @@ import { Vault } from "./vault";
 const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
   Tx.simulate(
     [
-      Erc20(usdc).approve(vault, 100n),
-      Vault(vault).deposit(100n, user),
-
+      Erc20(usdc).approve(vault, 100_000_000n),
+      Vault(vault).deposit(100_000_000n, user),
     ],
     { method: "simulateV1", from: user },
   );

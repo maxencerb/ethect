@@ -8,7 +8,7 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {7-10,17}
+```ts {7-10,16}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
@@ -23,12 +23,8 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const program = Effect.gen(function* () {
-  // balanceOf(owner: Address): the name comes from the type argument
-  return yield* balanceOf(USER).at(USDC);
-});
-
-const balance = await program.pipe(
+// balanceOf(owner: Address): the name comes from the type argument
+const balance = await balanceOf(USER).at(USDC).pipe(
   Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -53,11 +49,11 @@ const getReserves = Fn.view()("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 
-const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc");
+const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc"); // USDC/WETH
 
-const price = Effect.gen(function* () {
+const ethPrice = Effect.gen(function* () {
   const { reserve0, reserve1 } = yield* getReserves().at(PAIR);
-  return reserve1 / reserve0;
+  return (reserve0 * 10n ** 18n) / reserve1; // USDC units for one ether: reserve0 is USDC
 });
 ```
 

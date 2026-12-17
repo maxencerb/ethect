@@ -13,8 +13,8 @@ a page.
 
 ## Usage
 
-```ts {11,17}
-import { Effect } from "effect";
+```ts {12,18}
+import { BigDecimal, Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const card = (token: Address.Address, me: Address.Address) =>
@@ -23,8 +23,9 @@ const card = (token: Address.Address, me: Address.Address) =>
 // on the server: the page, and everything its memories keep by a rule
 export const server = (token: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
-    const [ticker, units, balance] = yield* card(token, me);
-    return { html: `${balance} ${ticker} (${units})`, cache: yield* Call.dehydrate };
+    const [symbol, decimals, balance] = yield* card(token, me);
+    const html = `<p>${BigDecimal.format(BigDecimal.make(balance, decimals))} ${symbol}</p>`;
+    return { html, cache: yield* Call.dehydrate };
   });
 
 // in the browser, before its first read: symbol and decimals come from what was sent

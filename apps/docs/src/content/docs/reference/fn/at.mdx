@@ -23,26 +23,28 @@ export const getReserves = Fn.view()("getReserves", {
 export const skim = Fn.nonpayable<[to: _]>()("skim", { inputs: [Abi.address] });
 ```
 
-```ts title="program.ts" {8,10,12,14-17}
+```ts title="program.ts" {9-12,16,21}
 import { Effect } from "effect";
 import { Call, Erc20, Tx, type Address } from "@ethect/core";
 import { getReserves, skim } from "./definitions";
 
-const program = (pair: Address.Address, usdc: Address.Address, me: Address.Address) =>
+// Sends to `me` the USDC a USDC/WETH pair holds beyond its reserves.
+const skimUsdc = (pair: Address.Address, usdc: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
-    // the data of a function, at an address: a read
-    const reserves = yield* getReserves().at(pair);
-    // a write, sent with Tx.send
-    const receipt = yield* skim(me).at(pair).pipe(Tx.send);
-    // options are piped the same way
-    const before = yield* getReserves().at(pair).pipe(Call.block(21_000_000n));
-    // it goes in a list with the calls of contracts
-    const [now, held] = yield* Call.all([
+    // a read: the data of a function at an address, in a list with a contract's call
+    const [reserves, held] = yield* Call.all([
       getReserves().at(pair),
       Erc20(usdc).balanceOf(pair),
     ]);
-    return { reserves, receipt, before, now, held };
+    // USDC is the pair's token0
+    if (held <= reserves.reserve0) return undefined;
+    // a write, sent with Tx.send
+    return yield* skim(me).at(pair).pipe(Tx.send);
   });
+
+// options are piped the same way
+const reservesAt = (pair: Address.Address, block: bigint) =>
+  getReserves().at(pair).pipe(Call.block(block));
 ```
 </Files>
 

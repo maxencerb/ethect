@@ -118,9 +118,9 @@ const moved = (logs: ReadonlyArray<Log.Log>) =>
 [`Contract.extend(Erc1155, more)`](/reference/contract/extend/) gives ERC-1155 and what a token
 adds to it, in one contract: a contract too, called with an address as `Erc1155` is.
 
-```ts {4-11,14}
+```ts {4-11,17-18}
 import { Effect } from "effect";
-import { Abi, Contract, Erc1155, type Address } from "@ethect/core";
+import { Abi, Contract, Erc1155, Tx, type Address } from "@ethect/core";
 
 const Items = Contract.extend(
   Erc1155,
@@ -131,9 +131,13 @@ const Items = Contract.extend(
   ]),
 );
 
-const balance = (items: Address.Address, owner: Address.Address) =>
-  Items(items).balanceOf(owner, 1n).pipe(
-    Effect.catchTag("ERC1155MissingApprovalForAll", () => Effect.succeed(0n)),
+// an operator moves an item: without the owner's approval, the token reverts
+const move = (items: Address.Address, from: Address.Address, to: Address.Address, id: bigint) =>
+  Items(items).safeTransferFrom(from, to, id, 1n, "0x").pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "ERC1155MissingApprovalForAll", () =>
+      Effect.succeed("Ask the owner to approve the operator first"),
+    ),
   );
 ```
 
