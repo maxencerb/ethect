@@ -11,15 +11,15 @@ library asks one of them or both, and its type says which.
 
 <TwoServices />
 
-```ts {5,7}
+```ts {6,8}
 import { Erc20, Tx, type Address } from "@ethect/core";
 
-const both = (token: Address.Address, user: Address.Address) => ({
-  // Effect<bigint, …, Call.Reader | Transport>: a read asks the node, through the reader
-  balance: Erc20(token).balanceOf(user),
-  // Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
-  sent: Erc20(token).transfer(user, 1n).pipe(Tx.send),
-});
+declare const USDC: Address.Address, me: Address.Address, to: Address.Address;
+
+// Effect<bigint, …, Call.Reader | Transport>: a read asks the node, through the reader
+const balance = Erc20(USDC).balanceOf(me);
+// Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
+const sent = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send);
 ```
 
 The third type of an `Effect` is what it needs. A program runs once everything it needs is
