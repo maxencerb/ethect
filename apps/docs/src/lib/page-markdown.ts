@@ -21,6 +21,7 @@
 import { captions } from "../components/diagrams/captions.ts";
 import { ACTORS } from "../components/docs/actors.ts";
 import { landingMarkdown } from "../components/landing/content.ts";
+import { cacheMarkdown } from "../components/motion/cache.ts";
 import { portfolioMarkdown } from "../components/motion/portfolio.ts";
 import { traceMarkdown } from "../components/motion/trace.ts";
 
@@ -89,6 +90,7 @@ const isDiagram = (name: string): name is keyof typeof captions => Object.hasOwn
  */
 function expandFigures(lines: string[], slug: string): string[] {
   return lines.flatMap((line) => {
+    if (line.trim() === "<CacheScene />") return cacheMarkdown();
     if (line.trim() === "<Trace />") return traceMarkdown(slug);
     if (line.trim() === "<Portfolio />") return portfolioMarkdown();
     const tag = /^(\s*)<([A-Z]\w*)\s*\/>\s*$/.exec(line);

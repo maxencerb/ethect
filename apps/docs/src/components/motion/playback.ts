@@ -93,6 +93,7 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
   }
 
   let clock = createTimeline(player, track.duration, render);
+  if (host.hasAttribute("data-autoplay")) clock.play();
   function jump(time: number) {
     replayEnd = undefined;
     clock.seek(time);

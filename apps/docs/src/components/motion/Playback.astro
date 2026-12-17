@@ -4,7 +4,8 @@ import { inline } from '../docs/inline';
 import { timestamp } from './playback';
 
 interface Props {
-  host: 'ethect-portfolio' | 'execution-trace';
+  autoplay?: boolean;
+  host: 'ethect-cache' | 'ethect-portfolio' | 'execution-trace';
   scene: string;
   label: string;
   choiceLabel: string;
@@ -22,7 +23,7 @@ const { host: Host, scene, label, choiceLabel, cases, initial = 0 } = Astro.prop
 const { duration } = cases[initial];
 ---
 
-<Host class="playback" data-hood-scene={scene}>
+<Host class="playback" data-autoplay={Astro.props.autoplay} data-hood-scene={scene}>
   <slot name="intro" />
   <div class="not-content" data-pagefind-ignore>
     <div class="inline-player">

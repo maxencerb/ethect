@@ -3,7 +3,7 @@ title: Keep answers
 description: A definition says how long its answer holds, and every reader follows it. What a later run asks, how to read fresh or past the memory, how to seed it, who decides, and a store behind it.
 ---
 
-import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { CacheScene, Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A definition says how long its answer holds. The reader follows it, so a program reads as it
 does without one: what is kept is not asked again.
@@ -46,6 +46,8 @@ export const Token = Contract.rules(Erc20, {
 });
 ```
 </Files>
+
+<CacheScene />
 
 - **`Erc20.decimals`, `symbol` and `name` ship kept for good**, and `Erc4626.asset` too.
   Every other function of a standard has no rule: it is read past the cache, as before rules
