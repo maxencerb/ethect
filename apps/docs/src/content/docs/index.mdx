@@ -25,9 +25,12 @@ import PeakIcon from '~/components/PeakIcon.astro';
 
 <Section id="effect-type" eyebrow="The Effect type" title="What does a transfer need?" highlight="need?">
 
-A write to a contract is plain data. Here `USDC` and `to` are addresses, and `amount` is a `bigint` in
-raw token units. [`Tx.send`<PeakIcon name="arrow" size={14} />](/reference/tx/send/) describes the transfer. Nothing leaves your
-program until you run the `Effect`.
+`Erc20(USDC).transfer(to, amount)` builds a call. `USDC` and `to` are addresses. `amount` is a
+`bigint` in raw token units. `Tx.submit` asks for a signature and sends the call. `Tx.wait` takes
+the pending transaction and returns a read-only array of receipts.
+
+[`Tx.send`<PeakIcon name="arrow" size={14} />](/reference/tx/send/) does all four steps in one
+effect. For one call, it returns one receipt. Nothing leaves your program until you run the effect.
 
 <Anatomy />
 

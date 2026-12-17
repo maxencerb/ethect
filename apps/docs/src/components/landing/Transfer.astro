@@ -2,14 +2,22 @@
 import { Code } from 'astro:components';
 import Mark from '../Mark.astro';
 import PeakIcon from '../PeakIcon.astro';
-import { transferCode, transferGuide } from './content.ts';
+import { transfers, transferGuide } from './content.ts';
 
 const steps = [
-  { name: 'Prepare', status: 'Encoding transfer…', at: 0 },
+  { name: 'Prepare', status: 'Building the call…', at: 0 },
   { name: 'Sign', status: 'Signing transaction…', at: 1.15 },
   { name: 'Send', status: 'Sending signed bytes…', at: 2.2 },
   { name: 'Receipt', status: 'Waiting for a block…', at: 3.25 },
 ];
+
+for (const { file, lines } of transfers) {
+  for (const { name } of steps) {
+    if (lines.filter((line) => line.phases?.split(' ').includes(name)).length !== 1) {
+      throw new Error(`Expected one line for ${name} in ${file}`);
+    }
+  }
+}
 ---
 
 <peak-transfer>
@@ -27,19 +35,32 @@ const steps = [
         <span class="copy-label" aria-live="polite"></span>
       </button>
     </div>
-    <Code code={transferCode} lang="ts" wrap={null} tabindex="0" aria-label="USDC transfer in TypeScript"
-      theme={{
-        name: 'peak-transfer',
-        type: 'dark',
-        fg: '#eeeefe',
-        bg: '#181827',
-        settings: [
-          { scope: ['keyword', 'storage.type'], settings: { foreground: '#c3a2ff' } },
-          { scope: ['variable.other.object', 'support.class'], settings: { foreground: '#85e6ce' } },
-          { scope: 'entity.name.function', settings: { foreground: '#ffc58c' } },
-        ],
-      }}
-    />
+    <div class="examples">
+      {transfers.map(({ code, lines, title, result }, index) => (
+        <div class="example" data-current={index === transfers.length - 1 ? '' : undefined}>
+          <div class="caption">{title}</div>
+          <Code code={code} lang="ts" wrap={null} tabindex="0" aria-label={`USDC transfer in TypeScript. Returns ${result}.`}
+            transformers={[{
+              line(node, number) {
+                node.properties['data-phases'] = lines[number - 1].phases;
+                node.properties.style = `--offset: ${((lines.length + 1) / 2 - number) * 100}%`;
+              },
+            }]}
+            theme={{
+              name: 'peak-transfer',
+              type: 'dark',
+              fg: '#eeeefe',
+              bg: '#181827',
+              settings: [
+                { scope: ['keyword', 'storage.type'], settings: { foreground: '#c3a2ff' } },
+                { scope: ['variable.other.object', 'support.class'], settings: { foreground: '#85e6ce' } },
+                { scope: 'entity.name.function', settings: { foreground: '#ffc58c' } },
+              ],
+            }}
+          />
+        </div>
+      ))}
+    </div>
     <ol aria-label="Simulated transfer" data-pagefind-ignore>
       {steps.map(({ name, status, at }) => (
         <li data-status={status} data-at={at}>{name}</li>
@@ -47,6 +68,7 @@ const steps = [
     </ol>
     <div class="result" data-pagefind-ignore>
       <span data-result>✓ Receipt returned</span>
+      <button type="button" class="pause" hidden>Pause</button>
       <button type="button" class="replay" hidden>
         <PeakIcon name="retry" size={14} /> Replay
       </button>
@@ -62,7 +84,8 @@ const steps = [
     private cleanup?: () => void;
 
     connectedCallback() {
-      const code = this.querySelector('code')!;
+      const examples = [...this.querySelectorAll<HTMLElement>('.example')];
+      const pause = this.querySelector<HTMLButtonElement>('.pause')!;
       const copyButton = this.querySelector<HTMLButtonElement>('.copy')!;
       const replay = this.querySelector<HTMLButtonElement>('.replay')!;
       const result = this.querySelector<HTMLElement>('[data-result]')!;
@@ -74,8 +97,29 @@ const steps = [
       const controller = new AbortController();
       const { signal } = controller;
       const receiptAt = 4.95;
+      const hold = 0.7;
+      const fold = 0.5;
+      const secondAt = receiptAt + hold + fold;
+      const duration = secondAt + receiptAt + hold;
       let phase = -1;
-      const timeline = createTimeline(this, receiptAt + 0.7, (time) => {
+      let current: HTMLElement;
+      const timeline = createTimeline(this, duration, (elapsed, playing) => {
+        const short = elapsed >= secondAt;
+        const time = short ? elapsed - secondAt : elapsed;
+        const example = examples[short ? 1 : 0];
+        if (current !== example) {
+          current = example;
+          examples.forEach((form) => form.toggleAttribute('data-current', form === current));
+          phase = -1;
+        }
+        if (!short && (time > receiptAt + hold || time === 0)) {
+          const progress = Math.max(0, (time - receiptAt - hold) / fold);
+          current.style.setProperty('--fold', String(progress * progress));
+        }
+        const done = elapsed >= duration;
+        if (pause.hidden !== done) pause.hidden = done;
+        const label = playing ? 'Pause' : 'Resume';
+        if (pause.textContent !== label) pause.textContent = label;
         const next = time >= receiptAt ? steps.length : steps.findLastIndex((step) => time >= step.at);
         if (next < steps.length) {
           const { item, at } = steps[next];
@@ -86,9 +130,13 @@ const steps = [
         phase = next;
         this.dataset.phase = steps[phase]?.item.textContent ?? 'Done';
         this.toggleAttribute('data-landed', phase === steps.length);
-        result.textContent = steps[phase]?.status ?? finished;
+        current.querySelectorAll('[data-phases]').forEach((line) => {
+          line.toggleAttribute('data-lit', line.matches(`[data-phases~="${this.dataset.phase}"]`));
+        });
+        result.textContent = steps[phase]?.status ?? (short ? finished : '✓ Receipts returned');
         steps.forEach(({ item }, index) => {
-          item.toggleAttribute('data-active', index === phase);
+          if (index === phase) item.setAttribute('aria-current', 'step');
+          else item.removeAttribute('aria-current');
           if (index !== phase) item.style.setProperty('--fill', index < phase ? '100%' : '0%');
         });
       });
@@ -96,12 +144,16 @@ const steps = [
       const configure = () => { replay.hidden = reduced.matches; };
       configure();
       reduced.addEventListener('change', configure, { signal });
+      pause.addEventListener('click', () => {
+        if (timeline.playing) timeline.pause();
+        else timeline.play();
+      }, { signal });
       replay.addEventListener('click', () => {
         timeline.seek(steps[0].at);
         timeline.play();
       }, { signal });
       copyButton.hidden = false;
-      copyButton.addEventListener('click', () => void copy(code.textContent ?? '', copyButton), { signal });
+      copyButton.addEventListener('click', () => void copy(current.querySelector('code')!.textContent ?? '', copyButton), { signal });
       timeline.play();
       this.cleanup = () => {
         controller.abort();
@@ -225,9 +277,29 @@ const steps = [
     display: none;
   }
 
+  .examples {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .example {
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    align-items: center;
+    opacity: calc(1 - var(--fold, 0));
+  }
+
+  .example:not([data-current]) { visibility: hidden; }
+
+  .caption {
+    padding: 1.25rem 5% 0;
+    color: #c6bbfa;
+  }
+
   .editor :global(pre) {
     margin: 0;
-    padding: 1.75rem 5%;
+    padding: 1.25rem 5%;
     font: clamp(0.75rem, 1.025vw, 0.875rem)/1.85 var(--peak-mono);
     white-space: pre;
     overflow-x: auto;
@@ -267,16 +339,14 @@ const steps = [
     margin-bottom: 0.5rem;
   }
 
-  [data-active] { color: #96efd5; }
-  [data-active] ~ li { color: #aba7c7; }
+  [aria-current] { color: #96efd5; }
+  [aria-current] ~ li { color: #aba7c7; }
 
   .editor :global(.line) {
     border-radius: .2em;
     box-decoration-break: clone;
   }
-  [data-phase='Prepare'] .editor :global(.line:is(:nth-child(3), :nth-child(4))),
-  :is([data-phase='Sign'], [data-phase='Send'], [data-phase='Receipt']) .editor :global(.line:nth-child(2)),
-  [data-landed] .editor :global(.line:nth-child(6)) {
+  .editor :global(.line[data-lit]) {
     background: #a489ff20;
     box-shadow: .35em 0 #a489ff20, -.35em 0 #a489ff20, -.52em 0 #ac95ff;
   }
@@ -290,16 +360,31 @@ const steps = [
     min-height: 3.1875rem;
   }
 
-  .result .replay {
+  .result .pause {
+    margin-left: auto;
+    margin-right: 1em;
+  }
+
+  .result button {
     color: #c6bbfa;
   }
 
-  .result .replay:hover {
+  .result button:hover {
     color: white;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .editor :global(.line) { transition: background-color .24s, box-shadow .24s; }
+    .editor :global(.line) {
+      display: inline-block;
+      transform: translateY(calc(var(--offset) * var(--fold, 0)));
+      transition: background-color .24s, box-shadow .24s;
+    }
+    [data-phase='Prepare'] .example[data-current]:last-child {
+      animation: reveal .4s ease-out;
+    }
+    peak-transfer:not([data-peak-playing], [data-landed]) :is(.sprite, .spark :global(svg)) {
+      animation-play-state: paused;
+    }
     .sprite { animation: idle 5.5s ease-in-out infinite; }
     .sprite:hover { animation: bounce .65s ease-out; }
     .spark :global(svg) { animation: glitter 3.6s ease-in-out infinite; }
@@ -310,7 +395,7 @@ const steps = [
     [data-phase='Receipt'] .sprite { animation: wait 1.7s ease-in-out; }
     .replay :global(svg) { transition: transform .35s ease; }
     .replay:hover :global(svg) { transform: rotate(-90deg); }
-    [data-peak-playing] [data-active] {
+    [data-peak-playing] [aria-current] {
       animation: hop 500ms ease-out;
     }
 
@@ -321,6 +406,10 @@ const steps = [
     [data-peak-playing][data-landed] .spark {
       animation: shine 700ms ease-out;
     }
+  }
+
+  @keyframes reveal {
+    from { opacity: 0; transform: translateY(.35rem); }
   }
 
   @keyframes idle {
@@ -387,7 +476,7 @@ const steps = [
     }
 
     .editor :global(pre) {
-      font-size: clamp(0.6875rem, 3vw, 0.875rem);
+      font-size: clamp(0.6875rem, 2.9vw, 0.875rem);
       padding: 1.25rem 4%;
     }
 

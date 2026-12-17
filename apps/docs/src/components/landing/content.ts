@@ -17,11 +17,28 @@ export const managers = ["bun", "npm", "pnpm", "yarn", "deno"].map((id) => {
   return { id, command: [id, action, ...names].join(" ") };
 });
 
-export const transferCode = `const transfer = Effect.gen(function* () {
-  const usdc = Erc20(USDC);
-  const receipt = yield* Tx.send(usdc.transfer(to, amount));
-  return receipt;
-});`;
+const call = "Erc20(USDC).transfer(to, amount)";
+
+export const transfers = [
+  {
+    file: "transfer-steps.ts",
+    title: "Step by step",
+    result: "ReadonlyArray<Receipt>",
+    lines: [
+      { text: "Effect.gen(function* () {" },
+      { text: `  const tx = ${call};`, phases: "Prepare" },
+      { text: "  const pending = yield* Tx.submit(tx);", phases: "Sign Send" },
+      { text: "  return yield* Tx.wait(pending);", phases: "Receipt" },
+      { text: "});" },
+    ],
+  },
+  {
+    file: "transfer-send.ts",
+    title: "All four steps with Tx.send",
+    result: "Receipt",
+    lines: [{ text: `${call}.pipe(Tx.send);`, phases: "Prepare Sign Send Receipt" }],
+  },
+].map((form) => ({ ...form, code: form.lines.map((line) => line.text).join("\n") }));
 
 export const transferGuide = "/guides/write-contract/";
 
@@ -131,12 +148,16 @@ Use Address.make for untrusted input and Address.makeUnsafe only for source cons
 
 export const landingMarkdown: Record<string, () => string[]> = {
   Anatomy: () => [
-    `Transfer excerpt ([complete setup](${transferGuide})):`,
+    `Two ways to transfer USDC ([complete setup](${transferGuide})):`,
     "",
-    "```ts",
-    ...transferCode.split("\n"),
-    "```",
-    "",
+    ...transfers.flatMap(({ title, result, code }) => [
+      `${title}. The effect returns \`${result}\`.`,
+      "",
+      "```ts",
+      code,
+      "```",
+      "",
+    ]),
     `\`Effect<${anatomy.map((part) => part.type).join(", ")}>\``,
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
