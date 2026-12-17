@@ -115,6 +115,71 @@ const caching = (Call as unknown as { readonly caching?: (options: object) => La
   .caching;
 const node = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
 const runtime = ManagedRuntime.make(node);
+
+/** 20 well-known mainnet tokens: address, symbol, name, decimals. */
+const TOKENS: ReadonlyArray<readonly [Address.Address, string, string, number]> = (
+  [
+    ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6],
+    ["0xdac17f958d2ee523a2206206994597c13d831ec7", "USDT", "Tether USD", 6],
+    ["0x6b175474e89094c44da98b954eedeac495271d0f", "DAI", "Dai Stablecoin", 18],
+    ["0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "WETH", "Wrapped Ether", 18],
+    ["0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", "WBTC", "Wrapped BTC", 8],
+    ["0x514910771af9ca656af840dff83e8264ecf986ca", "LINK", "ChainLink Token", 18],
+    ["0x1f9840a85d5af5bf1d1762f925bdaddc4201f984", "UNI", "Uniswap", 18],
+    ["0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9", "AAVE", "Aave Token", 18],
+    ["0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2", "MKR", "Maker", 18],
+    ["0xc011a73ee8576fb46f5e1c5751ca3b9fe0af2a6f", "SNX", "Synthetix Network Token", 18],
+    ["0xd533a949740bb3306d119cc777fa900ba034cd52", "CRV", "Curve DAO Token", 18],
+    ["0x5a98fcbea516cf06857215779fd812ca3bef1b32", "LDO", "Lido DAO Token", 18],
+    ["0xae7ab96520de3a18e5e111b5eaab095312d7fe84", "stETH", "Liquid staked Ether 2.0", 18],
+    ["0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0", "wstETH", "Wrapped liquid staked Ether 2.0", 18],
+    ["0xbe9895146f7af43049ca1c1ae358b0541ea49704", "cbETH", "Coinbase Wrapped Staked ETH", 18],
+    ["0xae78736cd615f374d3085123a210448e74fc6393", "rETH", "Rocket Pool ETH", 18],
+    ["0x58d97b57bb95320f9a05dc918aef65434969c2b2", "MORPHO", "Morpho Token", 18],
+    ["0x6982508145454ce325ddbe47a25d4ec3d2311933", "PEPE", "Pepe", 18],
+    ["0x95ad61b0a150d79219dcf64e1e6cc01f0b64c4ce", "SHIB", "SHIBA INU", 18],
+    ["0x4c9edd5852cd905f086c759e8383e09bff1e68b3", "USDe", "USDe", 18],
+  ] as const
+).map(([address, symbol, name, decimals]) => [Address.makeUnsafe(address), symbol, name, decimals]);
+const answers = new Map(
+  TOKENS.map(([address, symbol, name, decimals]) => [
+    address.toLowerCase(),
+    {
+      "0x313ce567": encodeAbiParameters([{ type: "uint8" }], [decimals]),
+      "0x95d89b41": encodeAbiParameters([{ type: "string" }], [symbol]),
+      "0x06fdde03": encodeAbiParameters([{ type: "string" }], [name]),
+    } as Readonly<Record<string, Hex>>,
+  ]),
+);
+/** What one of the 20 tokens answers, by its address. */
+const named = (to: string, data: string): Hex =>
+  answers.get(to.toLowerCase())?.[data.slice(0, 10)] ?? (Node.WORD as Hex);
+const tokensNode = Transport.layer(
+  mainnet.pipe(
+    Transport.eip1193({
+      ...provider,
+      request: async ({ method, params }: { method: string; params?: ReadonlyArray<any> }) => {
+        if (method !== "eth_call") return Node.answer(method, params ?? []);
+        const { to, data } = params![0];
+        if (String(to).toLowerCase() !== Node.MULTICALL3 || !data.startsWith("0x82ad56cb"))
+          return named(to, data);
+        const { args } = decodeFunctionData({ abi: multicall3Abi, data: data as Hex });
+        const calls = args[0] as ReadonlyArray<{
+          readonly target: string;
+          readonly callData: string;
+        }>;
+        return encodeFunctionResult({
+          abi: multicall3Abi,
+          functionName: "aggregate3",
+          result: calls.map(({ target, callData }) => ({
+            success: true,
+            returnData: named(target, callData),
+          })),
+        } as never);
+      },
+    }),
+  ),
+);
 await runtime.runPromise(Effect.void);
 
 /** One row of the page's case: what it shows, read together. */
@@ -273,10 +338,11 @@ if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
   );
   if (take() !== 0) throw new Error("a hydrated read, or a kept one, was asked");
 
-  // 60 entries: symbol, name and decimals of 20 tokens, on a server with a memory of its own
-  const server = ManagedRuntime.make(Layer.merge(node, caching({})));
-  const browser = ManagedRuntime.make(Layer.merge(node, caching({})));
-  const tokens = OWNERS.slice(0, 20).map((address) => Erc20(address));
+  // 60 entries: symbol, name and decimals of 20 tokens, on a server with a memory of its own,
+  // over a node of their own that answers each token's
+  const server = ManagedRuntime.make(Layer.merge(tokensNode, caching({})));
+  const browser = ManagedRuntime.make(Layer.merge(tokensNode, caching({})));
+  const tokens = TOKENS.map(([address]) => Erc20(address));
   await server.runPromise(
     Effect.forEach(tokens, (token) => Call.all([token.symbol(), token.name(), token.decimals()]), {
       concurrency: "unbounded",
@@ -284,7 +350,6 @@ if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
   );
   const sent = await server.runPromise(dehydrate);
   if (Object.keys(sent).length !== 60) throw new Error(`${Object.keys(sent).length} entries`);
-  // what travels: these tokens all answer USDC's symbol and name, so gzip has repeats to find
   const json = JSON.stringify(sent);
   console.log(`60 entries: ${json.length} bytes of JSON, ${gzipSync(json).length} gzipped`);
   await run(
