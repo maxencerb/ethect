@@ -135,8 +135,9 @@ const snapshot = (user: Address.Address) =>
 - **Through a wallet given for no chain**, which its user can move from an ArbOS chain to
   another, the reader of [`Eip1193.layer`](/reference/eip1193/#layer) asks `eth_chainId` first
   in a group that needs the answer, and keeps the answer for that chain id: each chain is asked
-  once. It keeps it once the wallet is sure to be on that chain: ArbSys answered its id, or an
-  `eth_chainId` asked after the group gives that id again. Another reader, as `Call.batching`'s
+  once. It keeps it once the wallet is sure to be on that chain: ArbSys gave its id beside an
+  `eth_chainId` that gave it too, or an `eth_chainId` asked after the group gives it again.
+  Another reader, as `Call.batching`'s
   over `Eip1193.bare`, asks the node at each such group.
 - **Only an answer of the node counts.** While the node does not say whether there is code
   where ArbSys is, the read fails with why, and the node is asked again the next time: a
