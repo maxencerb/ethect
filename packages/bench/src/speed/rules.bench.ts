@@ -13,6 +13,7 @@
  *
  *   cd packages/bench && vpx src/speed/rules.bench.ts [group…]
  */
+import { gzipSync } from "node:zlib";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { Abi, Address, Call, Contract, Erc20, Fn, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -283,6 +284,9 @@ if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
   );
   const sent = await server.runPromise(dehydrate);
   if (Object.keys(sent).length !== 60) throw new Error(`${Object.keys(sent).length} entries`);
+  // what travels: these tokens all answer USDC's symbol and name, so gzip has repeats to find
+  const json = JSON.stringify(sent);
+  console.log(`60 entries: ${json.length} bytes of JSON, ${gzipSync(json).length} gzipped`);
   await run(
     "hydrated: Call.dehydrate and Call.hydrate of 60 entries",
     () => ({
