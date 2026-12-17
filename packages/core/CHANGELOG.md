@@ -1,5 +1,402 @@
 # @ethect/core
 
+## 0.1.0-alpha.6
+
+### Minor Changes
+
+- [#90](https://github.com/maxencerb/ethect/pull/90) [`463b2ab`](https://github.com/maxencerb/ethect/commit/463b2abebcc77c6db6613b75f46a9c7f4024a962) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking: a contract at an address reads with `yield*`, and `Call.read` is gone.** A contract is a function: given an address, its functions make calls to it. The call of a view is an effect, run with `yield*`, alone or beside others in `Call.all`. The call of a write is sent with `Tx.send`. An option is said by its word, as a key of the verb or piped around what it holds for.
+  
+  ```ts
+  import { Call, Erc20, Transport, Tx } from "@ethect/core";
+  
+  const balance = yield* Erc20(USDC).balanceOf(me);
+  const [decimals, head] = yield* Call.all([Erc20(USDC).decimals(), Call.blockNumber]);
+  const before = yield* Erc20(USDC).balanceOf(me).pipe(Call.block(19_000_000n));
+  yield* Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send);
+  yield* Weth(WETH).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
+  
+  // a whole program, at one block and sent with two confirmations
+  program.pipe(Call.block(19_000_000n), Tx.confirmations(2));
+  ```
+  
+  What changes in a program. These are compile errors:
+  
+  - `Call.read({ to: USDC, data: Erc20.balanceOf(me) })` becomes `Erc20(USDC).balanceOf(me)`, or `Erc20.balanceOf(me).at(USDC)` for a function imported alone.
+  - `Call.read(call, { block })` becomes `call.pipe(Call.block(block))`. So do `from`, `gas`, `stateOverride` and `blockOverride`: `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`. `Call.unbatched` reads alone. What is piped holds for every read inside, `Call.all` and `Call.raw` too. A key given to the verb wins over what is piped, and the option piped nearest wins over one further out; a key given as `undefined` is not set. The reads the library makes for itself, those of ENS, are told nothing of what is piped around them.
+  - `Call.read({ to, data: "0x…" })` becomes `Call.raw({ to, data: "0x…" })`, an effect of the bytes the node answers.
+  - `Call.read(Call.blockNumber)` becomes `Call.blockNumber`: a state read is an effect too, as are `Call.balance`, `Call.timestamp` and the others.
+  - `Call.withBlock(block)` becomes `Call.block(block)`.
+  - `Call.batching(false)` becomes `Call.direct`, the reader that sends each read to its contract. `Call.batching(options)` is the reader that merges reads into Multicall3, as a layer.
+  - `Call.Reader` was a reference with a default reader. It is a service without one: a layer gives it. `Call.reader({ call, callMany? })` makes the layer of a reader of your own, and `Call.How` is what it is given.
+  - `Call.direct` was a reader, `{ call }`. It is a layer that gives one: `Effect.provideService(effect, Call.Reader, Call.direct)` becomes `Effect.provide(effect, Call.direct)`.
+  - A `Call.Reader` has `read`, which runs a call with the options said around it, beside `call` and `callMany`. An object written by hand as a reader no longer is one, and a reader that delegated to `Call.direct.call(request)` takes the reader it wraps from the context instead:
+  
+  ```ts
+  // before
+  const Counted = Layer.succeed(Call.Reader)({
+    call: (request) => Effect.andThen(Effect.sync(() => count++), Call.direct.call(request)),
+  });
+  
+  // after
+  const Counted = Layer.unwrap(
+    Effect.gen(function* () {
+      const inner = yield* Call.Reader;
+      return Call.reader({
+        call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
+      });
+    }),
+  ).pipe(Layer.provide(Call.direct));
+  ```
+  - `Ens.layer()` needed the transport. It needs the reader too. Its reads are at `latest`, whatever is piped around them.
+  - `Tx.send(calls, { transaction: { … } })` becomes `Tx.send(calls, { fields: { … } })`. The key is renamed wherever it holds the fields of a transaction: `Tx.submit`, `Signer.signTransaction(call, { fields })`, and the request a `Sender` is given to `submit`, for a signer of your own. `Tx.fields`, `Tx.from`, `Tx.batch`, `Tx.capabilities` and `Tx.confirmations` say the same around a send, `Tx.value(wei)` gives ether to the call of a payable function. `Tx.simulate` takes the sender `Tx.from` says, and the block and state overrides `Call.block` and `Call.stateOverride` say; its argument wins.
+  - `Tx.send<A, E>(…)` with type arguments: it has one generic signature, so that `call.pipe(Tx.send)` keeps its errors. The type arguments are inferred.
+  - The type `Call.Read`, the shape `{ to, data }`, is `Call.View`. `Call.Read<A, E>` names the read effect.
+  - `Fn.Data` written by hand as `{ fn, args }`: data has `at`, and is made by calling the function. `deepStrictEqual(data, { fn, args })` fails.
+  
+  These change what runs, with no error to point at them:
+  
+  - `Transport.layer(chain)` gave the transport. It gives the transport and the reader that batches, and ships it. The transport alone is `Transport.bare(chain)`, and `Layer.merge(Transport.bare(chain), Call.direct)` reads without Multicall3. `Transport.chains` gives the reader too, and `Transport.bareChains` gives the chains alone.
+  - `Eip1193.layer(provider)` gave the wallet as the transport. It gives the transport and the reader that batches, and ships it, so a dapp reads contracts through the wallet with that layer alone. The wallet alone is the new `Eip1193.bare(provider)`.
+  - `Erc20` was a module of definitions. It is a contract: a function with the definitions on it, and `typeof Erc20` is `"function"`. So are `Erc721`, `Erc1155` and `Erc4626`. Each definition is still exported alone from `@ethect/core/Erc20` and the others. A contract keeps the names a function has of its own, `name`, `length`, `call` and the others, for its definitions, and so does a contract at an address.
+  - `Signature.verify` checked a contract's signature through the reader. It asks the node itself, with one `eth_call`: a reader of your own does not see that call, and a program that verifies needs the transport alone.
+  
+  A program pays for the reader only where it reads a contract. With rolldown, minified: reading `balanceOf` is 205.6 kB on `Transport.layer`, from 200.7, and 188.1 kB on `Transport.bare` with `Call.direct`. One `Eth.getBalance` is 162.5 kB on `Transport.bare`, and 199.2 kB on `Transport.layer`, which ships the reader. A transfer on `Transport.bare` is 284.1 kB, or 280.1 kB with `transfer` imported alone. A read takes the same steps as before: one lookup in the context, then the reader.
+  
+  Removed: `Call.read`, `Call.withBlock`, the `false` of `Call.batching`, the default of `Call.Reader`, and the `transaction` key of `Tx.send`, `Tx.submit`, `Signer.signTransaction` and `Sender.submit`.
+
+- [#90](https://github.com/maxencerb/ethect/pull/90) [`463b2ab`](https://github.com/maxencerb/ethect/commit/463b2abebcc77c6db6613b75f46a9c7f4024a962) Thanks [@maxencerb](https://github.com/maxencerb)! - **A definition says more than how long its answer holds: that a nonpayable function has no side effects, the gas one call takes, that its answer may be missing, that it comes in several shapes or from several functions.**
+  
+  `Erc20.symbol` and `Erc20.name` read MKR's 32 bytes. They failed to decode them; they decode both shapes now, a `string` and text in 32 bytes, and the answer stays a `string`. A program reads any token one way.
+  
+  ```ts
+  import { Abi, Address, Call, Contract, Erc20, Fn } from "@ethect/core";
+  import { Effect, Exit, Option } from "effect";
+  
+  const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const MKR = Address.makeUnsafe("0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2");
+  const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+  const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
+  
+  // several shapes, one function: "USDC" from a string, "MKR" from 32 bytes
+  export const symbols = Call.all([Erc20(USDC).symbol(), Erc20(MKR).symbol()]);
+  
+  // no side effects: QuoterV2 is nonpayable in its ABI, and read with the rule
+  export const Quoter = Contract.rules(
+    Abi.parse([
+      "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
+    ]),
+    { quoteExactInputSingle: { sideEffects: false, gas: 500_000n } },
+  );
+  export const quote = (amountIn: bigint) =>
+    Quoter(QUOTER).quoteExactInputSingle({
+      tokenIn: WETH,
+      tokenOut: USDC,
+      amountIn,
+      fee: 500,
+      sqrtPriceLimitX96: 0n,
+    });
+  
+  // a function that may be missing: `None` is kept an hour, a `Some` for good
+  export const symbolOf = Fn.rules(Fn.optional(Erc20.symbol), {
+    cache: {
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value) ? "Infinity" : "1 hour",
+    },
+  });
+  
+  // several functions, one information: the asset under a wrapper
+  const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+  const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+  export const underlyingOf = Fn.firstOf([asset, underlying], { cache: { timeToLive: "Infinity" } });
+  export const unwrap = (wrapper: Address.Address) => underlyingOf().at(wrapper);
+  ```
+  
+  - `sideEffects: false` in `Fn.rules` and `Contract.rules`, on a nonpayable function only: its call is a read from then on, an effect batched, merged and kept like a view's. Its type says `"view"`, and so does its `mutability`; that its ABI says nonpayable stays in its rules. A function not named stays a write. A view, a pure or a payable function does not take the field, in `Contract.rules` too, and a nonpayable function without it takes no read rule. Under a name several functions share, a function said to have no side effects is still sent, as the type of the name says: it reads under its signature, `Quoter(QUOTER)["quote(uint256)"](amountIn)`. A function named `then`, which a contract holds under its signature, is refused by `Contract.rules`: rule it with `Fn.rules`.
+  - `gas` in `Fn.rules`, `Contract.rules`, and on `Fn.view` and `Fn.pure`: the most gas one call takes. `Call.batching({ maxGas })` bounds what one request holds, 50,000,000 by default, Geth's `--rpc.gascap`: 100 calls at 500,000, and a 101st leaves in a second request. A call that says none counts for 0, and so does a `gas` that is no positive number. A call heavier than `maxGas` leaves alone. `gas` is never sent: it weighs the call, and `Call.gas` still sets the `gas` of an `eth_call`. `Call.direct` counts nothing.
+  - `gas` and `sideEffects: false` say nothing of the cache: a function that says only these is read past the cache, as one that says nothing.
+  - `Fn.rules` has one signature, whose rules and mutability follow the function's: passed bare to a function of the program's own, it is typed. In a function generic over a mutability that reads, its answer's mutability is written `Fn.ReadAs<M>[M]`, which is `M`.
+  - `Fn.optional(fn)`: the answer is an `Option`. `None` when the contract reverts with no data or answers no bytes, as an address without the function does, or one with no code yet; a revert with data is still the function's failure, and a failure of the node is a failure, never `None`. It is a function of its own, with the rules of `fn` in a rules object of its own: its answers are kept apart from those of `fn`. A duration keeps a `Some`, never a `None`, so an address with no code yet is asked again; a rule `(exit) => …` is given the `Option` and decides for both. At a block hash a `Some` is kept for good, and a `None` follows the rule as at a block number. Kept in a store, a `None` is `0x`.
+  - `Abi.oneOf(...types)`: a type that decodes with the first of its types the bytes fit, and encodes with the first; its Solidity type, in a signature, is the first's, and so is its Schema. Its place is a lone value, a function's only output: the dynamic types first, at most one static type, last. There a dynamic type stands only where its offset leads past its own head, as an encoding's always does, so a lone word reads as the last, static type: a word of zeros is `0n` of `Abi.oneOf(Abi.string, Abi.uint256)`, not `""`. Refused when it is used:
+    - types that take different room among the values around them: `Abi.oneOf(Abi.uint256, Abi.tuple([Abi.uint256, Abi.uint256]))`;
+    - a static type anywhere but last: every type but the last is dynamic, as a static type reads the offset a dynamic answer starts with. `Abi.oneOf(Abi.bytes32, Abi.string)` is refused, `Abi.oneOf(Abi.string, Abi.bytes32)` is not. An `Abi.oneOf` among the types counts as static when one of its own types is. Two static types are refused too: `Abi.oneOf(Abi.bool, Abi.uint256)`.
+  - What a program can still meet with `Abi.oneOf`:
+    - Two dynamic types of one layout, a length then what it counts (`Abi.string` and `Abi.bytes`, `Abi.array(Abi.uint8)` and `Abi.bytes`), are told apart by nothing but their own checks: the first that fits reads. `Abi.oneOf(Abi.string, Abi.bytes, Abi.bytes32)` reads every answer of `bytes` as a `string`, what is no UTF-8 as U+FFFD.
+    - Beside other values, a later type's word can be read as the first type's offset: `[Abi.oneOf(Abi.string, Abi.uint256), Abi.string]` decodes `(64, "hello")` as `["hello", "hello"]`.
+    - As an item of an array or a field of a struct it is no safe place: the layout around it changes with the type the contract answered. In an array, a type can fit by reading the next items' words: `Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes))` reads a `bytes[]` of 32-byte items as arrays of 32 numbers. A struct, a tuple or an array of fixed length is laid out as with the first type, which is dynamic: the static shape fails there with the decoder's own failure, as an offset that leads outside the data, and a word of zeros reads as the static type where the holder's offset of 0 points at it.
+    - As an input, a value is encoded as the first type, or refused.
+    - A type of its own that refuses after reading, `Abi.mapOrFail`, does not move on to the next type: its failure is the read's.
+    - A try that fails is spent: an answer that makes it read again and again is refused within the decoder's bound, and 1,000 texts in 32 bytes under `Abi.array(Abi.oneOf(Abi.string, Abi.bytes32))` still decode.
+  - `Erc20.symbol` and `name` read text in 32 bytes strictly, with a type that is not exported: UTF-8, then only zero bytes, else an `AbiError`: `No text in 32 bytes`, and the word. 32 zero bytes are `""`.
+  - `Fn.firstOf(functions, { ask, cache })`: several functions that give the same information, read as one, called with the arguments they all take (checked both ways by the types), its answer the union of theirs. Each function is asked as itself: its own encoding, its own `gas`, its own way of asking, so a `Fn.optional` among them gives its `None`, and a `Fn.firstOf` among them asks its own. `gas` said of the `Fn.firstOf` itself counts for nothing. `ask: "together"`, the default, asks them all in one request, and the first in order that answers wins; `"inTurn"` asks the next only after one gives no answer. A revert, or an answer that does not decode, moves on; a failure of the node on a function placed before the one that answers fails the read, and one after it is not looked at. When none answers, the read fails with the last one's failure: what the last gave is never read with another function's type, and nothing is kept. An argument that does not encode fails the read with its `AbiError`. "The first that answers, else `None`" is `Fn.optional(Fn.firstOf([...]))`; at an address with no code it gives `None`.
+    - What it remembers: the one that answered at an address, per chain or per transport as its memory is, asked alone later; when it no longer answers, all are asked again. As many addresses as the capacity its rule gives, the one read the longest ago leaving first; none under a capacity of 0. Nothing through a wallet given for no chain.
+    - A memory is always made for it, with no `cache` too: it keeps no answer then, and a read on its way is shared. Its answers stay out of the store: its key is its first function's, and its answer can be another's, so no store is asked or written for it, whatever `Call.caching` and `Call.rule` say. The functions it asks are asked past their caches.
+    - Past the cache, under `Call.caching(false)`, `Call.rule(fn, false)`, `Call.uncached`, or a read with `gas` or an override, it remembers nothing and asks all of them each time.
+    - Read alone on a reader of the program's own that has `callMany`, it asks through `call`; inside a `Call.all`, its calls join the others in `callMany`.
+    - `Fn.decode(underlyingOf, bytes)` reads bytes a node answered with the first function they fit.
+  - `Fn.optional`, `Fn.firstOf` and `Abi.oneOf` ship only in a program that names them, or `Erc20` for `Abi.oneOf`.
+  
+  What changes in a program, with no compile error. Each is what a program did before, then what it does now:
+  
+  - `Erc20(MKR).symbol()` and `name()`. Before: an `AbiError`. After: `"MKR"`, `"Maker"`.
+  - `Erc20(token).symbol()` and `name()` at a token that answers neither a string nor text in 32 bytes. Before: an `AbiError` of a string. After: an `AbiError` that says the 32 bytes are no text either: `No text in 32 bytes`, and the word.
+  
+  New exports: `Fn.optional`, `Fn.firstOf`, `Fn.FirstOf`, `Fn.FirstOfOptions`, `Fn.NoSideEffects`, `Fn.RulesBy`, `Fn.ReadAs`, `Abi.oneOf`, `Contract.Ruled`, the option `maxGas` of `Call.batching`, `sideEffects` and `gas` in `Fn.rules` and `Contract.rules`, and `gas` on `Fn.view` and `Fn.pure`.
+  
+  Size, rolldown, minified, beside the version before:
+  
+  - A program that reads grows 0.37 kB (`get-balance`, 204.5 kB): the gas the cut counts, and how the read path asks a function that says how. `abi` grows 77 bytes (45.4 kB).
+  - A program that imports `Erc20` grows 1.2 kB more: `Abi.oneOf`, and the 32-byte text of `symbol` and `name` (`erc20-read`, 212.3 kB from 210.8; a transfer on `Transport.bare`, 285.5 kB from 284.3; `abi` through `Contract`, 50.9 kB from 49.7).
+  - `Fn.optional` adds 0.29 kB to a program that reads `Erc20`, `Fn.firstOf` 1.4 kB.
+
+- [#90](https://github.com/maxencerb/ethect/pull/90) [`463b2ab`](https://github.com/maxencerb/ethect/commit/463b2abebcc77c6db6613b75f46a9c7f4024a962) Thanks [@maxencerb](https://github.com/maxencerb)! - **A server sends what its reads keep, and a browser's reads take it: the same program runs on both, and the browser asks the node only for what the server did not send.**
+  
+  ```ts
+  import { Address, Call, Contract, Erc20 } from "@ethect/core";
+  import { Effect } from "effect";
+  
+  const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+  
+  // the page's token: `allowance` kept a minute, `symbol` and `decimals` for good by the standard
+  const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+  
+  export const card = (me: Address.Address) =>
+    Effect.gen(function* () {
+      const token = Token(USDC);
+      const [ticker, units, spendable, balance] = yield* Call.all([
+        token.symbol(),
+        token.decimals(),
+        token.allowance(me, MORPHO),
+        token.balanceOf(me),
+      ]);
+      return `${balance} ${ticker} at ${units}, ${spendable} to spend`;
+    });
+  
+  // on the server, for one visitor: what their render read, and nothing another request read
+  export const render = (me: Address.Address) =>
+    Effect.gen(function* () {
+      const [cache, html] = yield* card(me).pipe(Call.recorded);
+      return JSON.stringify({ html, cache });
+    });
+  
+  // what every visitor may see, at build time or once per process: the tokens' metadata, under
+  // memories of its own, so it sends what these three reads kept, whatever the process read before
+  export const metadata = Effect.gen(function* () {
+    yield* Call.all([Erc20(USDC).symbol(), Erc20(USDC).name(), Erc20(USDC).decimals()]);
+    return yield* Call.dehydrate;
+  }).pipe(Effect.provide(Call.caching({})));
+  
+  // in the browser: taken before the first read; `balanceOf` has no rule, and is the one call asked
+  export const browser = (sent: string, me: Address.Address) =>
+    Effect.gen(function* () {
+      const { cache } = JSON.parse(sent) as { readonly cache: Call.Dehydrated };
+      yield* Call.hydrate(cache);
+      return yield* card(me);
+    });
+  ```
+  
+  `Call.recorded` is for one visitor's render: what its own reads got. `Call.dehydrate` is for what every visitor may see: it sends everything the memories hold, and on a server without a `Call.caching` of the request's own those are the process's, every visitor's allowance read in the last minute among them. In the same way, a server that hydrates serves those entries to every request that reads their keys.
+  
+  - `Call.dehydrate`, an `Effect<Call.Dehydrated>`: every answer the memories of the program keep by a rule, on every chain, the standard's (`Erc20.decimals`, `symbol`, `name`) and the program's. It needs no service and sends no request: it reads the memories of the `Call.caching` in context, else the process's. It never fails, and never dies for a value.
+  - `Call.recorded(effect)`: runs the effect, and gives `[dehydrated, result]`: what its reads asked for and is still kept at its end, kept, joined or asked, at a block hash too. A read is noted when it is planned, once by memory and key; only an answer still kept at the end is sent, so a read that failed gives nothing. Nothing another fiber read; the reads of its children and inside `Call.all` count. Nested, the outer has what the inner recorded. A failure of the effect is its failure. One signature: `effect.pipe(Call.recorded)` is typed.
+  - `Call.hydrate(dehydrated)`, an `Effect<void>`: takes it into the memories of the program. Run it before the first read, under the same `Call.caching` as the reads, or under none. It cannot fail. Run again, it merges: the later entry of a key wins.
+  - `Call.Dehydrated`: `{ readonly [key: string]: { answer: string; until?: number } }`. The key is the one a store has, `<chain id>:<key of the read>`. `answer` is the value encoded back, as hex, so a bigint never travels: the bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its first. `until` is when the answer ends, in the milliseconds of the program's clock, absent for never. `JSON.stringify` takes it as it is, a `.json` file imports as it, and two merge with a spread. On mainnet, the 60 answers of the symbol, name and decimals of 20 well-known tokens are 13.4 kB of JSON, 1.2 kB gzipped (13,401 and 1,182 bytes, printed by the bench's `rules.bench.ts`).
+  
+  What `Call.hydrate` does with what it is given:
+  
+  - An entry whose key a memory of its chain already holds, unexpired, or is reading, is removed, whether this call gave it or an earlier one: the next read of that key asks for it as it would have, and an older entry whose key became held since leaves at the next call. Where there is no `WeakRef` this is not known, and such an entry waits for the next lookup of its key.
+  - The entries it holds from an earlier call that have ended are removed.
+  - A value that is no object (`null`, a number, a string) gives nothing: `Call.hydrate(JSON.parse(text))` compiles with `any`.
+  - Nothing else is checked when it is given.
+  
+  What a read does with a hydrated entry:
+  
+  - The first read of its key whose lookup runs takes the entry out, before the store and the node. It is served when it has time left on the program's clock and its bytes decode with the function that read it. Otherwise the entry is dropped and the node is asked: one that has ended, that is not the shape of an entry, or whose bytes do not decode. The read does not fail for it.
+  - Served, it is kept as the program's rule keeps that answer from now, and never past its `until`: the earlier of the two. A shorter rule wins, so a browser whose clock is behind the server's keeps an answer no longer than its own rule says; a rule that keeps nothing for that value serves it once; at a block hash, where the rule is for good, `until` decides.
+  - A fresh read (`Call.fresh`) drops the entry and asks the node.
+  - A read whose lookup does not run leaves the entry where it is: `Call.uncached`, `Call.caching(false)`, `Call.rule(fn, false)`.
+  - An answer served from what was hydrated is never written to a store.
+  
+  Left out of both, with the reason:
+  
+  - A read on its way: it has no answer yet.
+  - A kept revert: what travels is an answer a contract gave, and a revert is decoded by each read with its own errors.
+  - A memory not shared by chain: `Call.caching({ shared: false })`, a transport given for no chain, a wallet given for no chain. Its keys hold no chain, so a browser could not tell which chain an answer is of. Nor the memory of a local chain as `anvil`: its id names every node started under it. These memories never take an entry either.
+  - `Fn.firstOf`: its key is its first function's, and its answer can be another's. It never takes an entry either.
+  - A value that does not come back the same: each answer is encoded back, and sent only when those bytes decode back to it with its function. Left out: one whose encoding throws, as a one-way `Abi.map`'s, and one an `Abi.oneOf` holds that its first type does not encode, as a number under `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a function made at each decode, or compared by reference (`Equal.byReference`), is never sent. None of these makes `Call.dehydrate` or `Call.recorded` fail: the other entries, and the result of the render, are given.
+  - An entry hydrated that no read took yet.
+  - What the memories no longer hold: a memory holds 1,000 answers of its function by default, so a build reading the symbols of 2,000 tokens sends 1,000 of them, unless `capacity` is raised (`Call.caching`, `Call.rule` or the definition's `cache`).
+  - From `Call.dehydrate` only: an answer at a block hash, kept for being at a hash, as a store leaves it. `Call.recorded` gives those: a page read at one block hash, read again at that hash in the browser, asks nothing.
+  - Where there is no `WeakRef` (an old runtime), no memory is tracked: `Call.dehydrate` gives nothing. `Call.recorded`, which notes its own reads, is whole, and every read works as before.
+  
+  Sent as any other:
+  
+  - A function the program keeps out of its store, `Call.rule(fn, { store: false })`: `store: false` is about the store alone.
+  - A `Fn.optional` over a type that itself decodes to an `Option`: `Some(None)` travels as the bytes of the inner `None`, not as `0x`.
+  - A function with no outputs: its answer is `0x`.
+  - A function and its twin by `Fn.rules` share a key: one entry is sent, with the earlier end, and an end wins over none.
+  
+  An entry is decoded by whatever definition reads its key: the server and the browser read with the same definitions.
+  
+  The trust a hydrated answer is given: the same as the node's. It is decoded with the function that reads it, and nothing else is checked: not that the contract answered it, not that it was the chain's state at the block its key names. Hydrate what your own server made, and send it the way the page itself travels.
+  
+  What changes for a program, with no compile error: nothing until it calls one of the three. A server that sent values by hand, before and after:
+  
+  - Before: the server read the card, wrote its values into the page by hand (each bigint as a string), and the browser either parsed them back into a program of its own or ran the card again and asked the node for all four calls.
+  - After: the server sends what `Call.recorded` gave for the render beside the page, the browser runs `Call.hydrate` and then the same `card`: `symbol`, `decimals` and `allowance` are served from what was sent, and `balanceOf`, which has no rule, is the one call asked.
+  
+  New exports: `Call.dehydrate`, `Call.recorded`, `Call.hydrate`, `Call.Dehydrated`.
+  
+  Size, rolldown, minified, beside the version before: a program that reads grows 0.26 to 0.28 kB (`erc20-read`, 212.6 kB from 212.3): what a read does to be taken, recorded and tracked. A program without a reader, and `abi`, are unchanged. `Call.hydrate` adds 0.86 kB more to `erc20-read`, `Call.dehydrate` 0.92 kB, `Call.recorded` 0.97 kB, and a program that names none of them ships neither the taking nor the encoding back.
+
+- [#90](https://github.com/maxencerb/ethect/pull/90) [`463b2ab`](https://github.com/maxencerb/ethect/commit/463b2abebcc77c6db6613b75f46a9c7f4024a962) Thanks [@maxencerb](https://github.com/maxencerb)! - **A wallet its user moves is read, planned and sent on the chain it is on now, and every anvil keeps its own answers: a test that starts its own node reads its own contracts with nothing beside its transport.**
+  
+  ```ts
+  import { Effect, Layer } from "effect";
+  import { Address, Chain, Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
+  import { anvil } from "@ethect/core/chains";
+  
+  declare const provider: Eip1193.Provider;
+  
+  const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  
+  // the wallet, on whatever chain its user chose: they can move it between two clicks
+  const Wallet = Layer.merge(Eip1193.layer(provider), Signer.wallet(provider));
+  
+  // each click plans and sends on the chain the wallet is on at that click
+  export const tip = Tx.send({ to: TO, value: 10n ** 15n }).pipe(Effect.provide(Wallet));
+  
+  // a test that starts its own anvil: every anvil is chain 31337, and what one answered is
+  // never given for another
+  export const symbolOn = (url: string, token: Address.Address) =>
+    Erc20(token)
+      .symbol()
+      .pipe(Effect.provide(Transport.layer(anvil.pipe(Transport.http(url)))));
+  
+  // to share by chain anyway, as to try a page that hydrates against anvil
+  export const shared = Chain.make({ ...anvil, local: false });
+  ```
+  
+  - `Transport.chainId` through a wallet given for no chain (`Eip1193.layer`, `Eip1193.bare`) asks `eth_chainId` each time: not every wallet says it moved. Those who ask at once share one request, so a plan made while its user moves the wallet can be for the chain it left: `Signer.wallet` then asks to switch back, and the plan and the send stay on one chain. A transport given for a chain never asks: its chain is its id.
+  - What the reader of `Eip1193.layer` learns of a chain through such a wallet, whether it is ArbOS and how its base fee is read, is kept by chain id. A group that holds `Call.blockNumber`, `Call.blockHash` or `Call.baseFee` beside other reads, or one of them alone under an override, asks `eth_chainId` first, then uses what is known of that chain. What it learns is kept for that chain once the wallet is sure to be on it: ArbSys gave its id beside an `eth_chainId` that gave it too, or an `eth_chainId` asked after the group gives it again. The reads of that group wait for that last `eth_chainId`: one round trip, mostly on the first group of each chain. Two moves it cannot see: a group read with what was kept while its user moves the wallet can answer for the chain the wallet left, as any read through a moving wallet can, and a wallet moved away and back within the few requests of one group is not noticed. When `eth_chainId` fails, the group learns for itself alone, and only the reads that need the chain can fail. Any other group, and a read alone with no override, asks nothing more and keeps nothing: where Multicall3 is, and whether the node takes an override, is asked again at each such group that needs it. Another reader over such a wallet, `Eip1193.bare` with `Call.batching`, keeps what it learns for one group. Through any other transport nothing changes.
+  - `Chain.Fields` has `local?: boolean`, and `Chain.make` takes it: a chain whose id names no one chain, a node for development started again from nothing under the same id. `anvil` from `@ethect/core/chains` is local. A Hardhat node is too, as `Chain.make({ ...anvil, name: "Hardhat" })`.
+  - On a local chain, each transport keeps its own answers, as under `Call.caching({ shared: false })`. No store is asked or written, `Call.dehydrate` and `Call.recorded` send nothing of it, and `Call.hydrate` gives it nothing: a key holds the chain id, and that id names every node started under it.
+  - A `Call.all` given to a `Call.all`, which the types refuse, dies before anything is asked.
+  
+  What changes in a program, with no compile error:
+  
+  - A wallet given for no chain that its user moves, and that says nothing of it. Before: the first answer of `eth_chainId` was kept, so a plan, a send and ENS were for the chain the wallet had left. After: for the chain it is on.
+  - The reader that batches, through such a wallet moved from Arbitrum: before, a `Call.blockNumber` beside other reads was still read through ArbSys on the next chain, and failed. After: the next group reads the chain it is on. Before, a chain without Multicall3 also left what was learnt there to the next chain: right answers, with more requests. After: it is not kept.
+  - The requests through `Eip1193.layer`, each shape run three times:
+    - Two `Tx.submit`: 8, from 7. Each send after the first asks `eth_chainId` once more.
+    - `Call.chainId` alone: 3, from 1. It is the wallet's chain id, asked each time.
+    - A `Call.all` of contract reads, or `Call.blockNumber` alone: 3, as before.
+    - `Call.all([Call.blockNumber, token.balanceOf(me)])`: 8, from 4, on a chain that is not ArbOS. 10, from 7, on Arbitrum. `Call.all([Call.baseFee, token.balanceOf(me)])`: 8, from 4. Each group asks `eth_chainId` once. The first group on a chain asks it once more: beside ArbSys on an ArbOS chain, else after the group, before what it learnt is kept.
+    - `Call.blockNumber` or `Call.baseFee` alone under an override asks `eth_chainId` as such a group does.
+    - A `Call.all` of contract reads on a chain without Multicall3: 6, from 4. Each group tries Multicall3 first, then places it. On such a chain whose node also refuses overrides, each group is 6 requests, from 3 after the first.
+  - A test suite that starts an anvil per test. Before: every anvil of a process shared one memory by chain 31337, so a contract deployed again at the same address read the first one's `symbol`, unless the test said `Call.caching({ shared: false })`. After: each transport keeps its own answers, and that line can go. A test over a fork still needs it: a fork keeps the id of the chain it forks, and is not local.
+  - A store, `Call.dehydrate`, `Call.recorded` and `Call.hydrate` against anvil. Before: anvil's answers were stored, sent and taken by chain 31337. After: none of them. `Chain.make({ ...anvil, local: false })` gives the old way.
+  - A `Call.all` given to a `Call.all`, silenced with a cast. Before: it sent an `eth_call` with no `to`, then died. After: it dies before any request, with a `TypeError` as its defect.
+  
+  New: the field `local` of `Chain.Fields`. No new export.
+  
+  Size, rolldown, minified, beside the version before: a program that reads grows 72 to 86 bytes, 14 with `Call.direct` (`erc20-read`, 212,657 bytes from 212,574; `get-balance`, 204.8 kB from 204.7). A program that reads through `Eip1193.layer` grows 713 bytes (`erc20-read` through the wallet, `ethect-wallet` in the bench: 201,969 bytes from 201,256): its reader asks the wallet's chain, and keeps what it learns of a chain by chain id once sure. A send without a reader grows 37 to 52 bytes (`send-tx` on `Transport.bare`, 276.7 kB): `Transport.chainId` asks whether its transport is a wallet given for no chain. `abi`, a program that signs and a program without a reader that sends nothing are unchanged.
+
+- [#90](https://github.com/maxencerb/ethect/pull/90) [`463b2ab`](https://github.com/maxencerb/ethect/commit/463b2abebcc77c6db6613b75f46a9c7f4024a962) Thanks [@maxencerb](https://github.com/maxencerb)! - **A definition says how long its answer holds, and the reader follows it.** `cache` on a definition takes what Effect's `Cache.makeWith` takes, except the lookup, which is the read: `timeToLive` and `capacity`. A program reads as it does without rules.
+  
+  ```ts
+  import { Abi, Address, Call, Contract, Erc20, Fn } from "@ethect/core";
+  import { Effect } from "effect";
+  
+  const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+  const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+  
+  // what never changes says so
+  export const decimals = Fn.view()("decimals", {
+    inputs: [],
+    output: Abi.uint8,
+    cache: { timeToLive: "Infinity" },
+  });
+  
+  // a standard under the program's rules: the same contract, `allowance` kept a minute
+  export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+  
+  export const program = (me: Address.Address) =>
+    Effect.gen(function* () {
+      const units = yield* Erc20(USDC).decimals(); // asked once, for good
+      const again = yield* Erc20(USDC).decimals(); // from memory: no request
+      const spendable = yield* Token(USDC).allowance(me, MORPHO); // at most a minute old
+      const now = yield* Token(USDC).allowance(me, MORPHO).pipe(Call.fresh); // asked, and kept in its place
+      return { units, again, spendable, now };
+    });
+  ```
+  
+  - No rule, the default: the read goes past the cache, as before. Nothing is kept, and a read is not shared with the same read on its way. At a block hash it is: see below.
+  - `timeToLive: 0`: not kept, and a read that starts while the same one is on its way waits for its answer. A duration keeps an answer the contract gave, at any block, and no revert. `"Infinity"` holds at every block: the key of such a function has no block. A function `(exit) => …` is given every answer, a revert too (decoded as said below), and says how long it holds; its key keeps the block. A failure of the node is never kept, whatever the rule.
+  - `capacity`: answers kept per function and per chain, 1,000 by default. Past it, the answer read the longest ago leaves first: Effect's order. `0` keeps nothing in memory, and reads on their way are still shared.
+  - At a block hash, an answer the contract gave is kept for good, in memory only, for a function with a rule or none, unless its capacity is 0. A function that is off is read past the cache there too. A revert there follows the rule. A hash with `requireCanonical: true` is a key of its own.
+  - `Fn.rules(fn, { cache })` is the same function with other rules and a memory of its own. `Contract.rules(contract, { name: { cache } })` gives a contract its rules by name: a name it does not have does not compile. Both merge `cache` field by field with the definition's: `{ cache: { capacity: 10 } }` keeps the definition's `timeToLive`, and `{ cache: { timeToLive: 0 } }` keeps nothing. A field given as `undefined`, and `cache: undefined`, are not set: the definition's rule holds, as in `Call.rule` and every option. On a contract whose functions the type does not know, a generic one, `Contract.rules` takes only `{}`.
+  - `cache` is refused on a function that writes: on `Fn.nonpayable` and `Fn.payable`, in `Fn.rules` and in `Contract.rules`.
+  - A revert is kept as the node gave it. Each read decodes it with its own function: a contract that declares an error and the bare function share one memory, and each gets the failure it declares. A rule `(exit) => …` is given the revert decoded with the errors of the function it was written on: the definition, the function given to `Fn.rules`, the contract's copy in `Contract.rules`, the function given to `Call.rule`. What it sees, and so what is kept, does not depend on which read asked first.
+  - `Erc20.decimals`, `symbol` and `name`, and `Erc4626.asset`, ship `"Infinity"`.
+  
+  The read options gain two keys, each with its piped word:
+  
+  - `fresh: true`, `Call.fresh`: ask the node even when an answer is kept, and keep the new one in its place for every reader (`Cache.refresh`). A fresh read that fails drops the kept answer: the next read asks the node. Two fresh reads at once ask twice on `Call.direct`; on the batching reader they leave in one wave, where the same call is sent once.
+  - `cache: false`, `Call.uncached`: ask the node and keep nothing, past the memory of the function: not even shared with the same read on its way.
+  
+  Past the cache always, with nothing shared: `Call.raw`, a read of the state (`Call.blockNumber` and the others), a read with `gas`, `stateOverride` or `blockOverride`, and a function that is off: every function under `Call.caching(false)`, one under `Call.rule(fn, false)`, as `Call.uncached` is for one read, at a block hash too. A read with `from` is kept, under a key that ends with the sender. The reads ENS makes for itself stay past the cache.
+  
+  For the program, a layer beside the reader's, on any reader:
+  
+  ```ts
+  import { Call, Erc20, Transport } from "@ethect/core";
+  import { mainnet } from "@ethect/core/chains";
+  import { Effect, Layer } from "effect";
+  
+  // a store of the program's own: a map here, a key-value store in production
+  const entries = new Map<string, string>();
+  const store = Effect.succeed<Call.Store>({
+    // a store that does not answer in time is a miss
+    get: (key) => Effect.timeout(Effect.sync(() => entries.get(key)), "50 millis"),
+    set: (key, value) => Effect.sync(() => void entries.set(key, value)),
+  });
+  
+  export const Configured = Layer.mergeAll(
+    Transport.layer(mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com"))),
+    Call.caching({
+      capacity: 10_000, // for every function that says none
+      shared: true, // one memory per chain, for every transport given with it
+      store, // behind the memory, in front of the node
+      functions: [Call.rule(Erc20.symbol, { timeToLive: "1 day" }), Call.rule(Erc20.balanceOf, false)],
+    }),
+  );
+  export const Tests = Call.caching(false); // every read past the cache
+  ```
+  
+  - `Call.caching(options)` makes its memory when it is called: a layer kept in a constant is one memory however often it is provided, and one made inside a function is a new memory at each call. Inside another `Call.caching`, the inner one holds, whole. Without one, the process has one memory. A memory is held as long as the function's rules object is, and the transport's for a memory of its own.
+  - `Call.rule(fn, caching | false)` is the program's rule for one function, for every copy a contract makes: `timeToLive`, `capacity`, `shared`, `store: false`; `false` is off. A function it names has a rule: its reads go through its memory, and one on its way is shared. It takes the place of the definition's, field by field. Capacity: the rule, the definition, `Call.caching`, 1,000.
+  - `shared: false`, a transport given for no chain, or one of a local chain as `anvil`: one memory per transport, and no store.
+  - A wallet given for no chain, `Eip1193.layer(provider)` or `Eip1193.bare(provider)`, keeps no answer by a rule, of the definition or of the program: its user can move it to another chain, not every wallet says `chainChanged`, and a key holds no chain, so a `decimals` kept for `"Infinity"` or an allowance kept a minute would be served on the next chain at the same address. Its reads on their way are still shared, as under a rule of `0`, and an answer at a block hash is still kept: a hash is of one chain. `Cache.set` on its `Call.cacheOf` keeps nothing. To keep answers through a wallet, give it its chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`, or a chain of `Transport.chains`; it then keeps as any transport of that chain, wrapped or not. A transport over HTTP or a socket given for no chain keeps, in a memory of its own.
+  - The store (`Call.Store`: `get(key)`, `set(key, value, timeToLive)`) is asked only for a function whose rule can keep an answer: a duration above 0, `"Infinity"`, or a function. It is asked before the node unless the read is fresh, and written after it for the rule's time when it is above 0. It is the store of the `Call.caching` the lookup runs in, the build of the first read that asked: each build of the layer brings its own, and they share the memory. A `get` that fails, dies or throws when called, or bytes that do not decode, are a miss. A `set` is awaited, and its failure, death or throw ignored. An interruption stays one. Give a store that can hang a timeout (`Effect.timeout`). An answer found there is kept in memory for the rule's whole time. Its keys are `<chain id>:<key>`, and it must expire them by the time it is given. An answer kept only for being at a block hash stays out of it.
+  - `Call.cacheOf(fn)` is the memory of a function on the chain of the transport in context, as Effect's `Cache`: `Cache.set`, `invalidate`, `invalidateWhen`, `refresh`, `size`, `keys`. Its type says what it holds: `Cache.Cache<string, A, Revert.Unknown | AbiError | F | Transport.Error, Transport | Call.Reader>`. `Cache.get` on it reads what is not kept, and needs the transport and the reader; a revert comes out of it as the node gave it, `Revert.Unknown`, so a `catchTag` of an error the contract declares does not compile on it. Under a rule that keeps nothing, `Cache.set` keeps nothing either. A function with no rule is read past its memory except at a block hash: only its reads at a hash fill it. A function that is off is read past it at every block.
+  - `Call.keyOf(call, options?)` is the key of a call in that memory: `<block>:<address>:<calldata>`, and `:<from>` with a sender, in lowercase, with no block for a function kept for `"Infinity"`. It needs no transport.
+  
+  What changes in a program, with no compile error. Each is what a program did before, then what it does now:
+  
+  - `Erc20.decimals`, `symbol` and `name`, and `Erc4626.asset`. Before: asked at each read. After: asked once per token and chain. `Call.uncached` asks every time, and `Call.caching(false)` keeps nothing. Through a wallet given for no chain, still asked at each read.
+  - A read of a function with a rule that starts while the same read is on its way. Before: it asked the node again; only the batching reader sent the same call of one wave once. After: it waits for that answer, on every reader. At `latest`, that answer is from the block the first read saw.
+  - A read at a block hash. Before: asked at each read. After: an answer the contract gave is kept for good, for every function.
+  - The hex check of an answer shared by two reads. Before: each read checked its own. After: the read that asked checks it, with its own setting, and the other is given the decoded answer.
+  - A `Call.all` on the batching reader. Before: its calls left by `callMany`, a request of their own. After: the batching reader has no `callMany`, and the calls that are not kept leave with the other reads of the wave, so 20 rows that each read `Call.all([balanceOf(user), decimals(), symbol()])` send one request of 22 calls, then of 20. With a `window` above 0, a `Call.all` now waits for the window. `callMany` stays a member of a reader of your own (`Call.reader`), which `Call.all` uses for the calls it does not find kept.
+  - The block of a `Call.all`. Before: every call at one block. After: its misses are asked at one block, and an answer taken from memory, or from a read already on its way, can be of an earlier block when the block is a tag that moves. At a number or a hash everything is exact.
+  - A `Call.all` that holds a read of the state at a tag that moves. Before: every call read once, together. After: the same, and every other call whose key has a block is read as fresh: `Call.all([usdc.balanceOf(me), Call.blockNumber])` gives a balance and the number of the block it was read at. Calls kept for `"Infinity"` are still taken from memory.
+  - A program that deploys again at one address, a test for instance. Before: each read asked the new contract. After: on one transport, it reads what was kept for the first contract, for a function with a rule. On `anvil`, a local chain, each transport keeps its own answers, so a test that starts its own anvil reads its own contracts. A fork given as its chain, `mainnet` for one, shares the chain's memory: give it `Call.caching(false)`, or `Call.caching({ shared: false })` with a transport per test.
+  
+  New exports: `Fn.rules`, `Fn.Cache`, `Fn.Rules`, `Fn.RulesOf`, `Fn.Failure`, `Fn.Reading`, `Contract.rules`, `Contract.Rules`, `Call.caching`, `Call.Caching`, `Call.rule`, `Call.Rule`, `Call.FunctionCaching`, `Call.Store`, `Call.cacheOf`, `Call.keyOf`, `Call.fresh`, `Call.uncached`, and the read options `fresh` and `cache`.
+  
+  Size, rolldown, minified, beside the version before: a program of definitions alone grows 130 B (`abi`, 45.3 kB), and 220 B when it makes a contract (`abi` through `Contract`, 49.7 kB; a transfer on `Transport.bare`, 284.3 kB), and holds no `Cache`. A program that reads grows 4.9 to 5.6 kB (`erc20-read`, 210.8 kB from 205.6): about 3.3 kB of it is the memory, the rest Effect's `Cache` and what it brings. A program without a reader ships none of it (`get-balance` on `Transport.bare`, 162.5 kB, unchanged).
+
 ## 0.1.0-alpha.5
 
 ### Minor Changes

@@ -54,7 +54,7 @@
     },
     "packages/core": {
       "name": "@ethect/core",
-      "version": "0.1.0-alpha.5",
+      "version": "0.1.0-alpha.6",
       "dependencies": {
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",
