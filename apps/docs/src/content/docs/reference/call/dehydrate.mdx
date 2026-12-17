@@ -50,7 +50,9 @@ service: run it where the reads ran, under the same `Call.caching`.
 
 `Call.dehydrate` gives what every request of the server read, whoever read it: the requests share
 one set of memories. Send it for what every visitor may see, or from a build. An answer about a
-visitor, such as an allowance, goes through [`Call.recorded`](#recorded).
+visitor, such as an allowance, goes through [`Call.recorded`](#recorded). Reads under a
+`Call.caching` of their own send what they kept alone: see
+[One render, or everything](/guides/hydrate/#one-render-or-everything).
 
 ## What is sent
 
@@ -195,8 +197,9 @@ What `Call.dehydrate` or `Call.recorded` gave, through JSON or not.
 
 It cannot fail. When it is given:
 
-- **An entry whose key the program already holds, or is reading, is skipped**, on its chain. The
-  next read of that key asks for it as it would have. Where there is no `WeakRef` this is not
+- **An entry whose key the program already holds, unexpired, or is reading, is removed**, on its
+  chain, whether this call gave it or an earlier one. The next read of that key asks for it as it
+  would have, and an older entry whose key became held since leaves at this call. Where there is no `WeakRef` this is not
   known, and such an entry waits for the next lookup of its key.
 - **The entries held from an earlier call that have ended are removed.**
 - **A value that is no object gives none.**
@@ -222,8 +225,8 @@ Nothing else is checked when it is given: an entry is looked at by the read that
   `Call.rule(fn, false)` pass it by. The next read whose lookup runs takes it.
 - **A memory not shared by chain never looks**, nor does `Fn.firstOf`.
 - **It is never written to a store**, and the store is not asked for it.
-- **Run again, it merges.** The later of two entries of a key not read yet wins. What the program
-  already holds stays: at a navigation, the browser keeps what it has. After a write, read with
+- **Run again, it merges.** The later of two entries of a key not read yet wins. Then every entry
+  whose key the program holds leaves, the older ones too. What the program already holds stays: at a navigation, the browser keeps what it has. After a write, read with
   `Call.fresh`, or drop the key with `Cache.invalidate` on
   [`Call.cacheOf`](/reference/call/cache/): the node answers.
 
@@ -259,9 +262,9 @@ itself travels. Never hydrate what a visitor can write.
   test.
 - **A program that names none of them ships none of them.** A browser that only hydrates ships
   neither the walk nor the encoding back. Beside a program that reads an ERC-20, 212.6 kB
-  minified with rolldown, `Call.hydrate` adds 1.0 kB, `Call.dehydrate` 0.9 kB and
+  minified with rolldown, `Call.hydrate` adds 0.9 kB, `Call.dehydrate` 0.9 kB and
   `Call.recorded` 1.0 kB. With esbuild, import `Call` from `@ethect/core/Call`: from
-  `@ethect/core` it keeps all three, about 2.3 kB.
+  `@ethect/core` it keeps all three, about 2.1 kB.
 - **Where there is no `WeakRef`**, an old runtime, no memory is tracked. `Call.dehydrate` gives
   nothing, `Call.recorded` is whole, and every read works as before.
 
