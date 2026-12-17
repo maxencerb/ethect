@@ -9,7 +9,7 @@ ethect is built on [Effect](https://effect.website). You need five ideas from it
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
 
-```ts title="pay.ts" {9-10,12-14,17-18,21,30-31}
+```ts title="pay.ts" {9-10,12-14,17-18,21-22,30-31}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -54,23 +54,21 @@ const message = await pay(1_000_000n).pipe(Effect.provide(Script), Effect.runPro
 ## A program is a description
 
 `Erc20(token)` is the token at its address. `balanceOf(a)` on it gives a value that describes
-the read: the function, its argument and the address. Nothing is asked. `Effect.gen` is the `async`
-function of Effect, and `yield*` is its `await`: it runs a step and gives its result.
+the read: the function, its argument and the address. Nothing is asked, and the description can
+run once, twice, or never. `Effect.gen` is the `async` function of Effect, and `yield*` is its
+`await`: it runs a step and gives its result.
 
-```ts {6,9-10}
+```ts {7-8}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
-const richer = (token: Address.Address, a: Address.Address, b: Address.Address) => {
-  // A description of a read: it can run once, twice, or never.
-  const read = Erc20(token).balanceOf(a);
-  return Effect.gen(function* () {
-    // `first` is a bigint, and not an Effect. The steps run in order.
-    const first = yield* read;
-    const second = yield* Erc20(token).balanceOf(b);
-    return first > second ? a : b;
+const richer = (token: Address.Address, a: Address.Address, b: Address.Address) =>
+  Effect.gen(function* () {
+    // Each is a bigint, not an Effect. The two reads run in order.
+    const balanceA = yield* Erc20(token).balanceOf(a);
+    const balanceB = yield* Erc20(token).balanceOf(b);
+    return balanceA > balanceB ? a : b;
   });
-};
 ```
 
 - **A `Promise` is work already under way.** An `Effect` is the work itself, which is why it
@@ -117,7 +115,7 @@ The third type parameter is what a program needs: a `Transport` and the `Call.Re
 runs reads over it to read, and the `Sender` of a signer as well to send. Neither is an argument. `Effect.provide` gives them once, where the
 program runs.
 
-```ts {9-10,13-15,19}
+```ts {9-10,13-15,17,19}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -127,7 +125,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const read = Erc20(USDC).balanceOf(TO); // Effect<bigint, …, Call.Reader | Transport>
-const send = Erc20(USDC).transfer(TO, 1n).pipe(Tx.send); // Effect<Receipt, …, Sender | Transport>
+const send = Erc20(USDC).transfer(TO, 1_000_000n).pipe(Tx.send); // Effect<Receipt, …, Sender | Transport>
 
 // A layer builds services. This one builds the `Transport` and its reader, given `fetch`.
 const Node = Transport.layer(mainnet).pipe(

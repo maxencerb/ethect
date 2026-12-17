@@ -11,7 +11,7 @@ tag and its fields, and read back on the other side as an instance of its class.
 `Effect.catchTag`, `Effect.catchReason` and `Match` work as they do where it failed.
 
 <Files>
-```ts title="vault.ts" {11,17,21}
+```ts title="vault.ts" {12,14,18,21}
 import { Schema } from "effect";
 import { Abi, AbiError, Call, Contract, Erc4626, Err, Signer, Transport, Tx } from "@ethect/core";
 
@@ -67,7 +67,7 @@ import { ReadFailure } from "./vault";
 const Failure = Schema.toCodecJson(ReadFailure);
 
 // What the server sent as `error`, read back as the class it was on the server.
-export const shown = (error: unknown) =>
+export const messageOf = (error: unknown) =>
   Schema.decodeUnknownEffect(Failure)(error).pipe(
     Effect.flatMap((failure) => Effect.fail(failure)),
     // by its tag

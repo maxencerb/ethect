@@ -34,13 +34,13 @@ anvil("guides/nonces", (it) => {
       const TO = yield* recipient;
       const to = TO;
       const requests = Counting.make();
+      // Twenty payouts: the page reads them from a database.
+      const payouts = Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n }));
       const program = Effect.gen(function* () {
-        // Twenty transfers, all at once.
-        const receipts = yield* Effect.forEach(
-          Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n })),
-          (transfer) => Tx.send(transfer),
-          { concurrency: 20 },
-        );
+        // All twenty at once.
+        const receipts = yield* Effect.forEach(payouts, (payout) => Tx.send(payout), {
+          concurrency: 20,
+        });
         return receipts.map((receipt) => receipt.transactionHash);
       });
       const before = yield* Eth.getBalance(to, "latest");

@@ -59,13 +59,15 @@ const followWallet = (
 
 // --- the provider of a wallet connected through `Connection` -------------------------------------
 
-const watch = (address: Address.Address) =>
+/** `addUsdc`. The page writes USDC as a constant: here it is given. */
+const addUsdc = (USDC: Address.Address) =>
   Effect.gen(function* () {
     const { provider } = yield* Connection.session;
-    return yield* Wallet.watchAsset({
+    const usdc = {
       type: "ERC20",
-      options: { address, symbol: "USDC", decimals: 6 },
-    }).pipe(Effect.provide(Eip1193.layer(provider)));
+      options: { address: USDC, symbol: "USDC", decimals: 6 },
+    } as const;
+    return yield* Wallet.watchAsset(usdc).pipe(Effect.provide(Eip1193.layer(provider)));
   });
 
 /** The events a provider is listened to for, and how many listeners each has. */
@@ -211,14 +213,14 @@ anvil("guide: talk to a wallet directly", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       yield* Effect.gen(function* () {
         // With no wallet connected there is no provider to ask.
-        assert.strictEqual(yield* reasonOf(watch(bob)), "Disconnected");
+        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "Disconnected");
         yield* Connection.connect(wallet.wallet);
         // `Connection.get` asks the wallet nothing.
         const before = yield* asked(wallet);
         assert.strictEqual((yield* Connection.get).status, "connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
         // The wallet gets the request. This one passes it to its node, which does not know it.
-        assert.strictEqual(yield* reasonOf(watch(bob)), "MethodNotFound");
+        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "MethodNotFound");
         const last = (yield* wallet.requests).at(-1);
         assert.strictEqual(last?.method, "wallet_watchAsset");
         // Its params go by name, with the address as the wire has it: checksummed.

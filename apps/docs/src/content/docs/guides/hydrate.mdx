@@ -23,21 +23,22 @@ export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EE
 // `symbol` and `decimals` are kept for good by the standard itself.
 export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
 ```
-```ts title="card.ts" {8-11}
-import { Effect } from "effect";
+```ts title="card.ts" {9-12}
+import { BigDecimal, Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 import { Token } from "./contracts";
 
 // One program for the page: the server runs it, then the browser.
 export const card = (token: Address.Address, spender: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
-    const [ticker, units, spendable, balance] = yield* Call.all([
+    const [symbol, decimals, allowance, balance] = yield* Call.all([
       Token(token).symbol(), // kept for good
       Token(token).decimals(), // kept for good
       Token(token).allowance(me, spender), // kept a minute
       Token(token).balanceOf(me), // not kept
     ]);
-    return `<p>${balance} ${ticker} at ${units} decimals, ${spendable} to spend</p>`;
+    const show = (units: bigint) => BigDecimal.format(BigDecimal.make(units, decimals));
+    return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
   });
 ```
 ```ts title="server.ts" {9}

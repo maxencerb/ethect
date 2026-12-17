@@ -37,7 +37,7 @@ const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   );
 
 // Every failure has a `_tag` and a `message`: one line turns what is left into text.
-const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   give(nft, to, tokenId).pipe(
     Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
@@ -95,7 +95,7 @@ anvil("guides/errors", (it) => {
       const { alice, nft } = yield* minted;
       // Token 2 is not the sender's: the NFT reverts with ERC721IncorrectOwner, which the
       // three signatures of the page do not declare.
-      const text = yield* said(nft, alice, 2n);
+      const text = yield* giveMessage(nft, alice, 2n);
       assert.match(
         text,
         /^TxReverted: The call at index 0 reverted: Reverted with data no declared/,
@@ -107,7 +107,9 @@ anvil("guides/errors", (it) => {
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
       const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
-      const text = yield* said(nft, bob, 1n).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+      const text = yield* giveMessage(nft, bob, 1n).pipe(
+        Effect.provide(Signer.wallet(wallet.provider)),
+      );
       assert.strictEqual(text, "You refused to sign");
     }).pipe(quickly),
   );

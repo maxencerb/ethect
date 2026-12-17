@@ -63,7 +63,7 @@ import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { give } from "./nft";
 
-const said = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
   give(nft, to, tokenId).pipe(
     Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
     // Every failure has a tag and a message: one line turns the rest into text.

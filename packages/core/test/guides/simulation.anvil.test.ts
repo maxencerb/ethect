@@ -34,8 +34,7 @@ const preview = (
 ) =>
   Effect.gen(function* () {
     // The deposit sees the approval, which no block holds.
-    const calls = depositCalls(usdc, vault, user, amount);
-    const { results } = yield* Tx.simulate(calls, { from: user });
+    const { results } = yield* Tx.simulate(depositCalls(usdc, vault, user, amount), { from: user });
     const [approved, shares] = results; // a boolean and a bigint: what each function returns
     return { approved, shares };
   });

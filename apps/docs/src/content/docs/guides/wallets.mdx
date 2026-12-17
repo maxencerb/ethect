@@ -98,17 +98,19 @@ row, and when you hold one provider and want no state.
 The two layers work on the same wallet. An app that connects with `Connection` asks for the
 provider of the connected wallet, and uses it for the last row.
 
-```ts {7,9}
+```ts {9,11}
 import { Effect } from "effect";
-import { type Address, Connection, Eip1193 } from "@ethect/core";
+import { Address, Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const watch = (address: Address.Address) =>
-  Effect.gen(function* () {
-    const { provider } = yield* Connection.session;
-    const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
-    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Eip1193.layer(provider)));
-  });
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+// Adds USDC to the token list of the connected wallet.
+const addUsdc = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  const usdc = { type: "ERC20", options: { address: USDC, symbol: "USDC", decimals: 6 } } as const;
+  return yield* Wallet.watchAsset(usdc).pipe(Effect.provide(Eip1193.layer(provider)));
+});
 ```
 
 ## Following the wallet

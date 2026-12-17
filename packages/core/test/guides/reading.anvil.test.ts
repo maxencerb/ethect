@@ -31,7 +31,7 @@ const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address
 const position = (token: Address.Address, user: Address.Address) =>
   Call.all({
     symbol: Erc20(token).symbol(), // string
-    tokens: Erc20(token).balanceOf(user), // bigint
+    balance: Erc20(token).balanceOf(user), // bigint
     ether: Call.balance(user), // bigint, in wei
     time: Call.timestamp, // bigint, in seconds
   });
@@ -110,7 +110,7 @@ anvil("guides/reading", (it) => {
       const read = yield* position(token!, user).pipe(counting.provide);
       assert.deepStrictEqual(read, {
         symbol: "TEST",
-        tokens: 1n,
+        balance: 1n,
         ether: 0n,
         time: head.timestamp,
       });

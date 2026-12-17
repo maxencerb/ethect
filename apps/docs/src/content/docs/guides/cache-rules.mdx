@@ -326,9 +326,9 @@ used in [Read fresh](/guides/caching/#read-fresh).
 import { Call, Erc20, type Address } from "@ethect/core";
 import { Token } from "./token";
 
-// The same words as keys of Call.all: every read of it is fresh.
-export const both = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
-  Call.all([Token(token).allowance(me, spender), Erc20(token).symbol()], { fresh: true });
+// After the spender took its payment: both reads ask the node, as keys of Call.all.
+export const afterPayment = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
+  Call.all([Token(token).allowance(me, spender), Erc20(token).balanceOf(me)], { fresh: true });
 ```
 
 | | [`Call.fresh`](/reference/call/options/#fresh), `fresh: true` | [`Call.uncached`](/reference/call/options/#uncached), `cache: false` |
@@ -380,7 +380,7 @@ The memory of a function is Effect's `Cache`. [`Call.cacheOf`](/reference/call/c
 on the chain of the program, or of its transport alone on a local chain, and
 [`Call.keyOf`](/reference/call/cache/#keyof) the key of a call in it.
 
-```ts uses="guides/caching/token.ts" {13,15-16,24-26}
+```ts uses="guides/caching/token.ts" {13,15-16,24-25,29}
 import { Cache, Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 import { Token } from "./token";
@@ -393,21 +393,23 @@ interface Listed {
 // What a token list says is put in memory, and never asked.
 export const seed = (list: ReadonlyArray<Listed>) =>
   Effect.gen(function* () {
-    const units = yield* Call.cacheOf(Erc20.decimals);
+    const decimals = yield* Call.cacheOf(Erc20.decimals);
     yield* Effect.forEach(list, (listed) =>
       Effect.flatMap(Call.keyOf(Erc20(listed.address).decimals()), (key) =>
-        Cache.set(units, key, listed.decimals),
+        Cache.set(decimals, key, listed.decimals),
       ),
     );
   });
 
-// Or dropped, or counted.
+// Dropped: the next read of this allowance asks the node.
 export const forget = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
   Effect.gen(function* () {
     const allowances = yield* Call.cacheOf(Token.allowance);
     yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(token).allowance(me, spender)));
-    return yield* Cache.size(allowances);
   });
+
+// Counted, for a metric: how many allowances are kept.
+export const keptAllowances = Effect.flatMap(Call.cacheOf(Token.allowance), Cache.size);
 ```
 
 Under a rule that keeps nothing, `Cache.set` keeps nothing either: seed a function that keeps its
