@@ -3,7 +3,8 @@
  *
  * ```text
  * from          the option, else the sender's first account      Sender.accounts
- * chainId       the chain of the transport                       eth_chainId, once per transport
+ * chainId       the chain of the transport                       eth_chainId, once per transport:
+ *                                                                each time on a wallet given for no chain
  * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
  *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call

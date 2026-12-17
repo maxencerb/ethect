@@ -1,6 +1,7 @@
 /**
  * What a group has to know of its node before it asks it. Each is asked once,
- * with small requests, and remembered with the transport.
+ * with small requests, and remembered with the transport. A wallet given for no chain moves
+ * to another chain with no word: what it is asked is not remembered.
  *
  * ```text
  * is the chain ArbOS?            eth_getCode(ArbSys, "latest")
@@ -57,16 +58,21 @@ const arbos: Asked<Transport.Error> = Effect.gen(function* () {
   Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),
 );
 
-/** What is known of the node whose Multicall3 is at `address`, kept in `memory`. */
-export const knownOf = (address: Address.Address, memory: Memory.Memory): Known => {
+/**
+ * What is known of the node whose Multicall3 is at `address`, kept in `memory`, unless its
+ * chain `moves`.
+ */
+export const knownOf = (address: Address.Address, memory: Memory.Memory, moves: boolean): Known => {
   const aggregate = aggregateOf(address);
 
-  /** An answer is kept. A failure is none: the node is asked again. */
+  /** An answer is kept where the chain does not move. A failure is none: it is asked again. */
   const learnt = <E>(key: "arbos" | "paid", asked: Asked<E>): Asked<E> =>
     Effect.suspend(() => {
       const known = memory[key];
       if (known !== undefined) return Effect.succeed(known);
-      return Effect.tap(asked, (answer) => Effect.sync(() => void (memory[key] = answer)));
+      return Effect.tap(asked, (answer) =>
+        Effect.sync(() => void (moves || (memory[key] = answer))),
+      );
     });
 
   return {

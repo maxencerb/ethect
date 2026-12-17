@@ -155,7 +155,8 @@ export const onlyOn = (expected: number) =>
 
 Reading `Call.chainId` asks nothing of a transport given for a chain, by `Transport.layer` or
 under `Transport.on`: the node was checked when the transport was built. A transport provided
-without a chain is asked once, and the answer is kept.
+without a chain is asked once, and the answer is kept. A wallet given for no chain is asked each
+time: its user can move it.
 
 ## The wallet is on a chain too
 
