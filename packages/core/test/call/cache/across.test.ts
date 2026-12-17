@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, type Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Call } from "../../../src/index.ts";
+import { type Address, Call, Erc20 } from "../../../src/index.ts";
 import { card, machine, me, MORPHO, Token, token, USDC, wire } from "./machines.ts";
 
 const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -267,5 +267,28 @@ describe("two visitors rendered in one process", () => {
         around,
       );
     }),
+  );
+
+  it.effect(
+    "the metadata under memories of its own, after a render: its three keys, none of the render's",
+    () =>
+      Effect.gen(function* () {
+        const server = machine({ contract: token });
+        const metadata = Effect.gen(function* () {
+          yield* Call.all([Erc20(USDC).symbol(), Erc20(USDC).name(), Erc20(USDC).decimals()]);
+          return yield* Call.dehydrate;
+        }).pipe(Effect.provide(Call.caching({})));
+        yield* server.run(render(ALICE));
+        const sent = yield* server.run(metadata);
+        const keys = yield* Effect.all([
+          Call.keyOf(Erc20(USDC).symbol()),
+          Call.keyOf(Erc20(USDC).name()),
+          Call.keyOf(Erc20(USDC).decimals()),
+        ]);
+        assert.deepStrictEqual(
+          Object.keys(sent).sort(byText),
+          keys.map((key) => `10:${key}`).sort(byText),
+        );
+      }),
   );
 });
