@@ -100,6 +100,7 @@ describe("types of blocks and chains", () => {
         readonly ensUniversalResolver?: Chain.Deployment;
       };
       readonly testnet?: boolean;
+      readonly local?: boolean;
       readonly sourceId?: number;
     }>();
     expectTypeOf<Chain.Deployment>().toEqualTypeOf<{

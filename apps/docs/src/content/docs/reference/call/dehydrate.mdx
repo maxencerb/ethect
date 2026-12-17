@@ -109,6 +109,7 @@ are not in it:
 | a kept revert | what travels is an answer a contract gave. Each read decodes a revert with its own errors |
 | an answer at a block hash | kept for being at a hash, in memory only, as a store leaves it. [`Call.recorded`](#recorded) gives it |
 | a memory not shared by chain: under `Call.caching({ shared: false })`, of a transport or a [wallet](/reference/eip1193/#what-it-keeps) given for no chain | its keys have no chain: a browser could not tell which chain an answer is of |
+| an answer read on a [local chain](/reference/chain/#a-local-chain), as `anvil` | its id names every node started under it: a browser could not tell which node an answer is of. To try a page that hydrates against anvil, give `Chain.make({ ...anvil, local: false })` |
 | [`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) | its key is its first function's, and its answer can be another's |
 | an entry hydrated that no read took yet | it was never read here |
 | a value that does not come back the same | one whose encoding throws, as a one-way [`Abi.map`](/reference/abi/#abimap)'s, or one an [`Abi.oneOf`](/reference/abi/one-of/) holds that its first type does not encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a function made at each decode, or compared by reference with `Equal.byReference`, is never sent. A class instance, a `Data.Class`, a `Date`, a `BigDecimal` and a `Uint8Array` are. The browser asks it |
@@ -223,7 +224,8 @@ Nothing else is checked when it is given: an entry is looked at by the read that
   keeps the new answer.
 - **A read whose lookup does not run leaves it.** `Call.uncached`, `Call.caching(false)` and
   `Call.rule(fn, false)` pass it by. The next read whose lookup runs takes it.
-- **A memory not shared by chain never looks**, nor does `Fn.firstOf`.
+- **A memory not shared by chain never looks**, nor does `Fn.firstOf`, nor a memory of a
+  [local chain](/reference/chain/#a-local-chain) as `anvil`.
 - **It is never written to a store**, and the store is not asked for it.
 - **Run again, it merges.** The later of two entries of a key not read yet wins. Then every entry
   whose key the program holds leaves, the older ones too. What the program already holds stays: at a navigation, the browser keeps what it has. After a write, read with

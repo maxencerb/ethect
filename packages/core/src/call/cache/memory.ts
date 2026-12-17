@@ -5,6 +5,7 @@
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
  * a wallet        given for no chain: no rule, its reads on their way shared
+ * a local chain   anvil: a memory per transport, as under shared: false
  * the lookup      the store, when the rule can keep and the read is not fresh, then the node
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
  *                 with its own function
@@ -248,8 +249,8 @@ const within = <K>(
 
 /**
  * The memory of a function for a transport: shared by chain when the program says so and the
- * transport was given for one, else the transport's own. Made at its first read, and held as
- * long as the rules object of the function.
+ * transport was given for one that is not local, else the transport's own. Made at its first
+ * read, and held as long as the rules object of the function.
  */
 export const memoryOf = (
   configuration: Configuration,
@@ -261,7 +262,9 @@ export const memoryOf = (
   const mine = within(byTransport, transport);
   let memory = mine.get(rules);
   if (memory === undefined) {
-    const chainId = ruleOf(configuration, fn).shared ? chainOf(transport)?.id : undefined;
+    const chain = chainOf(transport);
+    // a local chain, as anvil, names every node started under its id: the transport's own
+    const chainId = ruleOf(configuration, fn).shared && !chain?.local ? chain?.id : undefined;
     const onChain = chainId === undefined ? undefined : within(byChain, chainId);
     memory = onChain?.get(rules) ?? make(configuration, fn, chainId, moving(transport));
     onChain?.set(rules, memory);

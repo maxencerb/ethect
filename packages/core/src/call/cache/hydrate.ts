@@ -93,7 +93,7 @@ const taking = (): Hydrated => {
  * read that is fresh drops it and asks the node. A read that runs no lookup leaves it where it
  * is: `Call.uncached`, `Call.caching(false)`, `Call.rule(fn, false)`. A memory that is not
  * shared by chain never looks: one under `Call.caching({ shared: false })`, of a transport given
- * for no chain, of `Fn.firstOf`. An entry served is kept as the program's rule keeps that answer
+ * for no chain or for a `local` chain as anvil, of `Fn.firstOf`. An entry served is kept as the program's rule keeps that answer
  * from now, and never past its `until`, on the clock of the program: a rule that keeps nothing
  * for it serves it once. It is never written to a store.
  *

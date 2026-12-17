@@ -61,7 +61,7 @@ export interface FunctionCaching<A, E> {
    * reads on their way still shared, and a store stands alone in front of the node.
    */
   readonly capacity?: number | undefined;
-  /** `true`: one memory per chain. `false`: one per transport. */
+  /** `true`: one memory per chain. `false`: one per transport, as on a `local` chain always. */
   readonly shared?: boolean | undefined;
   /** How long an answer holds: in place of what the definition says. */
   readonly timeToLive?: Duration.Input | ((exit: Exit.Exit<A, E>) => Duration.Input) | undefined;
