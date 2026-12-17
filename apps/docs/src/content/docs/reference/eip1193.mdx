@@ -120,7 +120,7 @@ const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(O
 | --- | --- | --- |
 | its chain id, [`Transport.chainId`](/reference/transport/chains/#chainid) | asked each time | the chain's `id`: never asked |
 | whether the chain is ArbOS, and how its base fee is read, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) or a [`Call.baseFee`](/reference/call/state/#basefee) beside other reads, or alone under an override | `eth_chainId` at each such group, and asked once per chain id. With `Eip1193.bare` and `Call.batching`, asked at each such group | asked once |
-| where Multicall3 is, and whether the node takes an override | asked at each group that needs it | asked once |
+| where Multicall3 is, and whether the node takes an override | for the groups of the row above, as that row. Asked at each other group that needs it | asked once |
 | an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
 | a read on its way, for a function with a rule | shared | shared |
 | an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
@@ -128,6 +128,14 @@ const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(O
 | the [store](/reference/call/caching/#the-store) | never asked | asked as the rule says |
 | [`Call.dehydrate`](/reference/call/dehydrate/) and `Call.hydrate` | nothing sent, nothing hydrated read | sent and read as on any transport of that chain |
 | the function that answered at an address, for a [`Fn.firstOf`](/reference/fn/first-of/#what-it-remembers) | not remembered: all its functions are asked at each read | remembered |
+
+What the reader of `Eip1193.layer` learns of a chain is kept once the wallet is sure to be on
+it: ArbSys gave its id beside an `eth_chainId` that gave it too, or an `eth_chainId` asked
+after the group gives it again. The reads of that group wait for that last `eth_chainId`: one
+round trip, mostly on the first group of each chain. Two moves it cannot see. A group read with
+what was kept, while its user moves the wallet, can answer for the chain the wallet left, as
+any read through a moving wallet can. And a wallet moved away and back within the few requests
+of one group is not noticed.
 
 Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
 the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and

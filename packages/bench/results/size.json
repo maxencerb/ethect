@@ -1,5 +1,5 @@
 {
-  "measured": "2026-12-17T10:38:25.172Z",
+  "measured": "2026-12-17T10:59:23.087Z",
   "note": "bytes; min = minified, gzip = level 9, brotli = quality 11; packages: esbuild exact, rolldown a share scaled from pre-minification bytes",
   "rows": [
     {
@@ -880,13 +880,13 @@
       "program": "erc20-read",
       "library": "ethect-wallet",
       "bundler": "rolldown",
-      "min": 201893,
-      "gzip": 69186,
-      "brotli": 61144,
+      "min": 201969,
+      "gzip": 69207,
+      "brotli": 61100,
       "packages": {
-        "effect": 150015,
-        "@ethect/core": 47477,
-        "@noble/hashes": 4272,
+        "effect": 150004,
+        "@ethect/core": 47564,
+        "@noble/hashes": 4271,
         "program": 130
       }
     },
@@ -894,12 +894,12 @@
       "program": "erc20-read",
       "library": "ethect-wallet",
       "bundler": "esbuild",
-      "min": 238334,
-      "gzip": 83941,
-      "brotli": 73960,
+      "min": 238410,
+      "gzip": 83957,
+      "brotli": 73913,
       "packages": {
         "effect": 171757,
-        "@ethect/core": 60086,
+        "@ethect/core": 60162,
         "@noble/hashes": 6175,
         "program": 222
       }
