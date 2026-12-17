@@ -45,13 +45,12 @@ has no rule: it is not kept, not sent, and the browser asks it.
 
 `Effect<Call.Dehydrated>`
 
-It cannot fail. It needs no service: run it where the reads ran, under the same `Call.caching`.
+It never fails, and never dies for a value: a value it cannot send is left out. It needs no
+service: run it where the reads ran, under the same `Call.caching`.
 
 `Call.dehydrate` gives what every request of the server read, whoever read it: the requests share
 one set of memories. Send it for what every visitor may see, or from a build. An answer about a
 visitor, such as an allowance, goes through [`Call.recorded`](#recorded).
-
-It never fails, and never dies for a value: a value it cannot send is left out.
 
 ## What is sent
 
@@ -110,7 +109,8 @@ are not in it:
 | a memory not shared by chain: under `Call.caching({ shared: false })`, of a transport or a [wallet](/reference/eip1193/#what-it-keeps) given for no chain | its keys have no chain: a browser could not tell which chain an answer is of |
 | [`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) | its key is its first function's, and its answer can be another's |
 | an entry hydrated that no read took yet | it was never read here |
-| a value that does not come back the same | one whose encoding throws, as a one-way [`Abi.map`](/reference/abi/#abimap)'s, or one an [`Abi.oneOf`](/reference/abi/one-of/) holds that its first type does not encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The browser asks it |
+| a value that does not come back the same | one whose encoding throws, as a one-way [`Abi.map`](/reference/abi/#abimap)'s, or one an [`Abi.oneOf`](/reference/abi/one-of/) holds that its first type does not encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a function made at each decode, or compared by reference with `Equal.byReference`, is never sent. A class instance, a `Data.Class`, a `Date`, a `BigDecimal` and a `Uint8Array` are. The browser asks it |
+| an answer its memory no longer holds | a memory holds [`capacity`](/reference/call/caching/#optionscapacity-optional) answers of a function, 1,000 by default: past it, the one read the longest ago leaves |
 | everything, where there is no `WeakRef` | an old runtime: no memory is tracked, so none is walked. Reads work as before |
 
 A function under [`Call.rule(fn, { store: false })`](/reference/call/caching/#rule) is sent like
@@ -154,8 +154,8 @@ A failure of the effect is its failure.
 ### What it gives
 
 - **What the effect's own reads asked for through a memory**, kept, joined or asked, and still
-  kept when it ends. A read is noted when it is planned, once by memory and key, so a read that
-  failed gives nothing. The reads of its children count, those inside `Call.all` too.
+  kept when it ends. A read that failed gives nothing. Only an answer still kept at the end is
+  sent. The reads of its children count, those inside `Call.all` too.
 - **Nothing another fiber read**, though the same memories hold it.
 - **An answer at a block hash too.** A page read at one hash, read again at that hash in the
   browser, asks nothing: see [At one block hash](/guides/hydrate/#at-one-block-hash).
