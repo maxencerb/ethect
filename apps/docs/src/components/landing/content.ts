@@ -18,26 +18,34 @@ export const managers = ["bun", "npm", "pnpm", "yarn", "deno"].map((id) => {
 });
 
 const call = "Erc20(USDC).transfer(to, amount)";
+const prepare = { text: call, phases: "Prepare" };
 
 export const transfers = [
   {
     file: "transfer-steps.ts",
     title: "Step by step",
     result: "ReadonlyArray<Receipt>",
-    lines: [
-      { text: `${call}.pipe(`, phases: "Prepare" },
-      { text: "  Tx.submit,", phases: "Sign Send" },
-      { text: "  Effect.flatMap(Tx.wait),", phases: "Receipt" },
-      { text: ");" },
+    body: `  const pending = yield* ${call}.pipe(Tx.submit);
+  return yield* Tx.wait(pending);`,
+    highlights: [
+      prepare,
+      { text: "Tx.submit", phases: "Sign Send" },
+      { text: "Tx.wait(pending)", phases: "Receipt" },
     ],
   },
   {
     file: "transfer-send.ts",
     title: "Send and wait with Tx.send",
     result: "Receipt",
-    lines: [{ text: `${call}.pipe(Tx.send);`, phases: "Prepare Sign Send Receipt" }],
+    body: `  return yield* ${call}.pipe(Tx.send);`,
+    highlights: [prepare, { text: "Tx.send", phases: "Sign Send Receipt" }],
   },
-].map((form) => ({ ...form, code: form.lines.map((line) => line.text).join("\n") }));
+].map(({ body, ...form }) => ({
+  ...form,
+  code: `const transfer = Effect.gen(function* () {
+${body}
+});`,
+}));
 
 export const transferGuide = "/guides/write-contract/";
 
@@ -46,7 +54,7 @@ export const anatomy = [
     type: "Receipt",
     term: "What comes back",
     detail:
-      "`Tx.send` waits for the transfer to land in a block. Read `receipt.blockNumber` to see which one.",
+      "The program with `Tx.send` returns one receipt. Its `blockNumber` tells you which block included the transfer.",
   },
   {
     type: "Tx.Failure<never>",
