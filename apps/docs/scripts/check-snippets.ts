@@ -176,7 +176,7 @@ for (const page of pages) {
 import { type Address, Erc20, Tx } from "@ethect/core";
 type Receipt = import("@ethect/core/rpc").Receipt.Receipt;
 declare const USDC: Address.Address, to: Address.Address, amount: bigint;
-const transfer = ${code}
+${code}
 transfer satisfies Effect.Effect<${result}, unknown, unknown>;`,
     }));
     for (const { file, code } of [...hero, ...runs]) {

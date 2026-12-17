@@ -11,13 +11,32 @@ const steps = [
   { name: 'Receipt', status: 'Waiting for a block…', at: 3.25 },
 ];
 
-for (const { file, lines } of transfers) {
+const examples = transfers.map(({ file, code, highlights, ...form }) => {
   for (const { name } of steps) {
-    if (lines.filter((line) => line.phases?.split(' ').includes(name)).length !== 1) {
-      throw new Error(`Expected one line for ${name} in ${file}`);
+    if (highlights.filter(({ phases }) => phases.split(' ').includes(name)).length !== 1) {
+      throw new Error(`Expected one highlight for ${name} in ${file}`);
     }
   }
-}
+
+  const decorations = highlights.map(({ text, phases }) => {
+    const start = code.indexOf(text);
+    if (start < 0 || start !== code.lastIndexOf(text)) {
+      throw new Error(`Expected exactly one ${text} in ${file}`);
+    }
+    return { start, end: start + text.length, properties: { 'data-phases': phases } };
+  });
+  // Keep the pipe together when the editor wraps after the call.
+  const start = code.indexOf('.pipe(');
+  const end = code.indexOf(';', start) + 1;
+  if (start < 0 || !end) throw new Error(`Expected a piped transfer in ${file}`);
+  return {
+    ...form, code,
+    decorations: [
+      ...decorations,
+      { start, end, properties: { 'data-pipe': '' } },
+    ],
+  };
+});
 ---
 
 <peak-transfer>
@@ -36,18 +55,22 @@ for (const { file, lines } of transfers) {
       </button>
     </div>
     <div class="examples">
-      {transfers.map(({ code, lines, title, result }, index) => (
+      {examples.map(({ code, decorations, title, result }, index) => (
         <div class="example" data-current={index === 0 ? '' : undefined}>
           <div class="caption">{title}</div>
           <Code code={code} lang="ts" wrap={null} aria-label={`USDC transfer in TypeScript. Returns ${result}.`}
             transformers={[{
+              preprocess(_, options) {
+                options.decorations = decorations;
+              },
               pre(node) {
                 // Lines wrap, so neither example needs a tab stop for horizontal scrolling.
                 delete node.properties.tabindex;
               },
               line(node, number) {
-                node.properties['data-phases'] = lines[number - 1].phases;
-                node.properties.style = `--offset: ${((lines.length + 1) / 2 - number) * 100}%`;
+                if (number === 1 || number === this.tokens.length) return;
+                node.properties['data-body'] = '';
+                node.properties.style = `--offset: ${(this.tokens.length + 1) / 2 - number}lh`;
               },
             }]}
             theme={{
@@ -135,8 +158,8 @@ for (const { file, lines } of transfers) {
         phase = next;
         this.dataset.phase = steps[phase]?.item.textContent ?? 'Done';
         this.toggleAttribute('data-landed', phase === steps.length);
-        current.querySelectorAll('[data-phases]').forEach((line) => {
-          line.toggleAttribute('data-lit', line.matches(`[data-phases~="${this.dataset.phase}"]`));
+        current.querySelectorAll('[data-phases]').forEach((part) => {
+          part.toggleAttribute('data-lit', part.matches(`[data-phases~="${this.dataset.phase}"]`));
         });
         result.textContent = steps[phase]?.status ?? (short ? finished : '✓ Receipts returned');
         steps.forEach(({ item }, index) => {
@@ -165,8 +188,12 @@ for (const { file, lines } of transfers) {
       }, { signal });
       copyButton.hidden = false;
       copyButton.addEventListener('click', () => {
-        const visible = reduced.matches ? examples : [current];
-        void copy(visible.map((form) => form.querySelector('code')!.textContent).join('\n\n'), copyButton);
+        const code = (form: HTMLElement) => form.querySelector('code')!.textContent!;
+        // Both snippets declare transfer. Give each its own scope when copying the pair.
+        const text = reduced.matches
+          ? examples.map((form) => `{\n${code(form).replace(/^/gm, '  ')}\n}`).join('\n\n')
+          : code(current);
+        void copy(text, copyButton);
       }, { signal });
       timeline.play();
       this.cleanup = () => {
@@ -299,7 +326,6 @@ for (const { file, lines } of transfers) {
   .example {
     display: grid;
     grid-template-rows: auto 1fr;
-    align-items: center;
   }
 
   .caption {
@@ -311,7 +337,8 @@ for (const { file, lines } of transfers) {
     margin: 0;
     padding: 1.25rem 5%;
     font: clamp(0.75rem, 1.025vw, 0.875rem)/1.85 var(--peak-mono);
-    white-space: pre-wrap;
+    display: grid;
+    white-space: normal;
     overflow-wrap: anywhere;
     color-scheme: dark;
   }
@@ -322,7 +349,25 @@ for (const { file, lines } of transfers) {
   }
 
   .editor :global(code) {
+    display: flex;
+    flex-direction: column;
     font: inherit;
+    white-space: normal;
+  }
+
+  .editor :global(.line) {
+    white-space: pre-wrap;
+  }
+
+  .editor :global([data-body]) {
+    padding-left: 4ch;
+    text-indent: -4ch;
+  }
+
+  .editor :global([data-phases]), .editor :global([data-pipe]) {
+    display: inline-block;
+    max-width: 100%;
+    text-indent: 0;
   }
 
   ol {
@@ -351,11 +396,8 @@ for (const { file, lines } of transfers) {
   [aria-current] { color: #96efd5; }
   [aria-current] ~ li { color: #aba7c7; }
 
-  .editor :global(.line) {
+  .editor :global([data-lit]) {
     border-radius: .2em;
-    box-decoration-break: clone;
-  }
-  .editor :global(.line[data-lit]) {
     background: #a489ff20;
     box-shadow: .35em 0 #a489ff20, -.35em 0 #a489ff20, -.52em 0 #ac95ff;
   }
@@ -385,7 +427,6 @@ for (const { file, lines } of transfers) {
   @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
     .example {
       grid-area: 1 / 1;
-      opacity: calc(1 - var(--fold, 0));
     }
 
     /* Only the visual presentation changes. Both examples stay in the reading order. */
@@ -395,13 +436,17 @@ for (const { file, lines } of transfers) {
       user-select: none;
     }
 
-    .editor :global(.line) {
-      display: inline-block;
-      max-width: 100%;
+    /* Pin the generator frame to the same edges in both examples. */
+    .editor :global(.line:first-child) { margin-bottom: auto; }
+    .editor :global(.line:last-child) { margin-top: auto; }
+    .editor :global([data-body]) {
+      opacity: calc(1 - var(--fold, 0));
       transform: translateY(calc(var(--offset) * var(--fold, 0)));
+    }
+    .editor :global([data-phases]) {
       transition: background-color .24s, box-shadow .24s;
     }
-    [data-phase='Prepare'] .example[data-current]:last-child {
+    [data-phase='Prepare'] .example[data-current]:last-child :global([data-body]) {
       animation: reveal .4s ease-out;
     }
     peak-transfer:not([data-peak-playing], [data-landed]) :is(.sprite, .spark :global(svg)) {
