@@ -47,7 +47,7 @@ const four = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
 | [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`. Anything else means nobody could tell. |
-| [`Tx.Failure<E>`](/reference/tx/failures/) | type | Everything sending can fail with. `E` is the errors the calls declare. |
+| [`Tx.Failure<E>`](/reference/tx/failures/#types) | type | Everything sending can fail with. `E` is the errors the calls declare. |
 | [`Tx.RevertedSchema<E>`](/reference/tx/failures/#txrevertedschema) | type | What `Tx.Reverted.schema` gives: the Schema of a `Tx.Reverted<E>`. |
 | [`Tx.RevertedEncoded`](/reference/tx/failures/#txrevertedschema) | type | A `Tx.Reverted` as its Schema encodes it. |
 | [`Tx.ReasonEncoded`](/reference/tx/failures/#txrevertedschema) | type | Its `reason` as the Schema encodes it: `{ _tag }` and the fields of the error. |
