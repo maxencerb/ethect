@@ -1,6 +1,6 @@
 ---
 title: Cache rules in depth
-description: Every rule of the cache. What each timeToLive keeps, what the block of a read changes, what a later run asks, Fn.optional and Fn.firstOf, fresh reads, seeding and dropping answers, who decides, a store, a wallet, and what changes for a program written before.
+description: Every rule of the cache. What each timeToLive keeps, what the block of a read changes, what a later run asks, Fn.optional and Fn.firstOf, fresh reads, seeding and dropping answers, who decides, a store, a local chain as anvil, a wallet, and what changes for a program written before.
 ---
 
 import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -23,7 +23,7 @@ is the read.
 | a function, `(exit) => …` | what it says for each exit, a revert included: only a function keeps a revert |
 | anything | never a [failure of the node](/reference/call/caching/#a-failure-of-the-node) |
 
-`capacity` is how many answers a function keeps per chain, 1,000 by default. Past it, the answer
+`capacity` is how many answers a function keeps in one memory, 1,000 by default. Past it, the answer
 read the longest ago leaves first. `0` keeps none in memory, and still shares a read on its way.
 
 ```ts {9-11,27-30}
@@ -377,8 +377,8 @@ Answers kept only for being at a hash stay in memory, and leave by the capacity:
 ## Seed and drop
 
 The memory of a function is Effect's `Cache`. [`Call.cacheOf`](/reference/call/cache/) gives it,
-on the chain of the program, and [`Call.keyOf`](/reference/call/cache/#keyof) the key of a call
-in it.
+on the chain of the program, or of its transport alone on a local chain, and
+[`Call.keyOf`](/reference/call/cache/#keyof) the key of a call in it.
 
 ```ts uses="guides/caching/token.ts" {13,15-16,24-26}
 import { Cache, Effect } from "effect";
@@ -424,7 +424,7 @@ Each level says only what it can. The most specific wins.
 | the program, for one function | [`Call.rule(fn, …)`](/reference/call/caching/#rule) in `Call.caching`: `timeToLive`, `capacity`, `shared`, `store`, or `false` |
 | the definition | `cache: { timeToLive, capacity }`: what the function is |
 | the program, for all | [`Call.caching({ capacity, shared, store })`](/reference/call/caching/), or `Call.caching(false)` |
-| the defaults | no rule: read past the cache. With a rule, 1,000 answers in memory, shared by chain, no store |
+| the defaults | no rule: read past the cache. With a rule, 1,000 answers in memory, shared by chain, or per transport on a local chain, no store |
 
 ```ts uses="guides/caching/contracts.ts" {10-18}
 import { Layer } from "effect";
@@ -462,7 +462,8 @@ export const App = Layer.mergeAll(
   own.
 - **Across transports.** One memory per chain, for every transport given with that chain.
   `shared: false` gives each transport its own: a fork given as chain 1 then keeps its answers
-  apart from those of the real chain.
+  apart from those of the real chain. On a local chain, as `anvil`, each transport always has its
+  own: see [On a local chain](#on-a-local-chain).
 - **Made when called.** `Call.caching(…)` kept in a constant is one memory however often it is
   provided. One made inside a function is a new memory at each call. Inside another
   `Call.caching`, the inner one holds, whole.
@@ -492,6 +493,10 @@ It is asked only for a function whose rule can keep an answer: a duration above 
 `"Infinity"`, or a function. A `balanceOf` with no rule costs no round trip to it. Each build of
 the layer uses the store it made, and the builds share the memory.
 
+Only a memory shared by chain reaches the store. Under `shared: false`, through a transport given
+for no chain, and on a [local chain](#on-a-local-chain) as `anvil`, it is neither asked nor
+written.
+
 A store must let a key expire when the `timeToLive` it is given ends. An answer it gives back is
 kept in memory again for the rule's whole time. A `get` that fails, dies or throws when called is a
 miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read
@@ -501,16 +506,56 @@ what a store is given: [the store](/reference/call/caching/#the-store).
 A store saves the server's requests. The browser still asks. To send what a server read to the
 page it renders: [Send the cache to the browser](/guides/hydrate/).
 
+## On a local chain
+
+Every anvil is chain 31337, and each starts again from nothing: a contract deployed again at one
+address is another contract. So a chain marked `local`, as `anvil` from `@ethect/core/chains`,
+keeps the answers read on it per transport, as under `shared: false`.
+
+```ts {7-11,14}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Chain, Erc20, Transport, type Address } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+
+// A node started for one test: its answers stay with its transport.
+export const symbolOn = (url: string, token: Address.Address) =>
+  Erc20(token).symbol().pipe(
+    Effect.provide(Transport.layer(anvil.pipe(Transport.http(url)))),
+    Effect.provide(FetchHttpClient.layer),
+  );
+
+// Shared by chain anyway, as to try a page that hydrates against anvil.
+export const sharedAnvil = Chain.make({ ...anvil, local: false });
+```
+
+- **Each transport keeps its own answers.** Within one, a rule keeps as on any chain: the symbol
+  read twice on one node is asked once.
+- **They never leave the process.** No store is asked or written, `Call.dehydrate` and
+  `Call.recorded` send nothing of them, and `Call.hydrate` gives them nothing: a key holds the
+  chain id, and that id names every node started under it.
+- **A test that starts its own anvil needs nothing beside its transport.** A fork keeps the id of
+  the chain it forks, as 1, and is not local: give it `Call.caching({ shared: false })`. A chain
+  of your own for development needs it too, unless it says `local: true`. See
+  [What a test keeps](/guides/testing/#what-a-test-keeps).
+- **`local` is a field of the chain**, which `Chain.make` takes: see
+  [A local chain](/reference/chain/#a-local-chain).
+
 ## Through a wallet
 
-| The wallet given | Keeps by a rule |
-| --- | --- |
-| for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read. A read on its way is shared, an answer at a block hash kept |
-| to a chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`, or in `Transport.chains` | as any transport of that chain |
+| The wallet given | Keeps by a rule | Its chain id, `Transport.chainId` |
+| --- | --- | --- |
+| for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read. A read on its way is shared, an answer at a block hash kept | asked each time with `eth_chainId`. Those who ask at once share one request |
+| to a chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`, or in `Transport.chains` | as any transport of that chain | the chain's `id`, never asked |
 
 Its user can move a wallet to another chain, and not every wallet says so. A key holds no chain:
-an answer kept on one chain would be given on the next. A dapp that reads through the wallet
-gives it its chain to keep: see [What a wallet keeps](/reference/eip1193/#what-it-keeps).
+an answer kept on one chain would be given on the next, so a wallet given for no chain keeps
+nothing by a rule. For the same reason its chain id is asked each time: a plan, a send and ENS
+are for the chain the wallet is on now, and each plan or send after the first asks
+`eth_chainId` once more. The reader that batches asks whether the chain is ArbOS at each group
+of reads that needs it, a `Call.blockNumber` beside other reads. A dapp that reads through the
+wallet gives it its chain to keep answers: see
+[What a wallet keeps](/reference/eip1193/#what-it-keeps).
 
 ## Turn it off
 
@@ -520,14 +565,14 @@ Each sends those reads past the cache, as before rules existed: nothing is kept,
 same read on its way, and a read at a block hash is asked too. To keep nothing for a function
 and still ask once for two reads of one call at once, give it
 `Call.rule(fn, { capacity: 0 })`: see [`Call.caching`](/reference/call/caching/#turned-off). A
-test that deploys again at one address needs a memory of its own: see
-[Testing](/guides/testing/#what-a-test-keeps).
+test that starts its own anvil keeps its answers apart without any of these: see
+[On a local chain](#on-a-local-chain).
 
 ## What changes for a program written before
 
 | Before | Now |
 | --- | --- |
-| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain. `Call.uncached` asks every time, and so does every read under `Call.caching(false)`, and every read through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) |
+| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain, or per transport on a [local chain](#on-a-local-chain) as `anvil`. `Call.uncached` asks every time, and so does every read under `Call.caching(false)`, and every read through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) |
 | a read of a function with a rule that started while the same read was on its way asked again | it waits for that answer. At `"latest"`, it is the answer of the block the first read saw |
 | a read at a block hash was asked at each read | an answer the contract gave is kept for good, in memory: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
 | each read checked the hex of its answer | a read that joins another, or is answered from memory, gets it as the read that asked checked it |
@@ -551,8 +596,8 @@ holds its rule as plain data: a program that only encodes ships no `Cache`.
 <Requests>
   <Phase when="`yield* Erc20(USDC).decimals()`">
     <Request to="program" label="key">`<block>:<address>:<calldata>`, and `:<from>` with a sender. A function kept for `"Infinity"` has no block. No request</Request>
-    <Request to="program" label="memory">`Cache.get` on the memory of `decimals` for the chain. Kept: answered here. On its way: waits for it</Request>
-    <Request to="program" label="store">only with a store and a rule that can keep: asked on a miss, before the node</Request>
+    <Request to="program" label="memory">`Cache.get` on the memory of `decimals` for the chain, or for the transport on a local chain. Kept: answered here. On its way: waits for it</Request>
+    <Request to="program" label="store">only with a store, a rule that can keep and a memory shared by chain: asked on a miss, before the node</Request>
     <Request to="node" label="Call.Reader" method="eth_call(…)">batched with its wave into one `aggregate3`, or alone on `Call.direct`</Request>
     <Request to="program" label="memory">kept for the rule's time, given the exit. A failure of the node: not kept</Request>
   </Phase>

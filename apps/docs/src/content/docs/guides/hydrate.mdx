@@ -232,7 +232,10 @@ Neither sends:
   block hash, `Call.recorded` sends it;
 - a read on its way, and a kept revert;
 - a memory not shared by chain. Under `Call.caching({ shared: false })` nothing is sent, and
-  nothing hydrated is read. The same for a transport or a wallet given for no chain;
+  nothing hydrated is read. The same for a transport or a wallet given for no chain, and for a
+  transport of a local chain, as `anvil`: its id names every node started under it. To try a page
+  that hydrates against anvil, give the server and the browser
+  `Chain.make({ ...anvil, local: false })`;
 - the memory of [`Fn.firstOf`](/reference/fn/first-of/);
 - an entry hydrated that no read took yet;
 - a value that does not come back the same: one whose encoding throws, as a one-way `Abi.map`'s,
