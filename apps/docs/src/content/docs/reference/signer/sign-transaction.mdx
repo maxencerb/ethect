@@ -51,6 +51,7 @@ const signThenSend = (call: Call.Call<unknown>) =>
   Effect.gen(function* () {
     const signed = yield* Signer.signTransaction(call);
     // the hash is known before anything is sent
+    yield* Effect.log(`Sending ${signed.hash}`);
     yield* Eth.sendRawTransaction(signed.raw);
     return signed.hash;
   });

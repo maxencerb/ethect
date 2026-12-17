@@ -11,7 +11,8 @@ data, `{ fn, args }`: nothing is encoded and nothing is sent. [`at`](/reference/
 the data at an address and gives its [call](/reference/call/): a read, run with `yield*`, or a
 write, sent with [`Tx.send`](/reference/tx/send/). There is one definer per mutability.
 
-```ts {4-7,13}
+```ts {5-8,15}
+import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 // function balanceOf(address owner) view returns (uint256)
@@ -23,8 +24,11 @@ const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-// its data, put at an address: a read, one `eth_call` when it runs
-const balance = balanceOf(USER).at(USDC);
+const program = Effect.gen(function* () {
+  // its data, put at an address: a read, one `eth_call`
+  const balance = yield* balanceOf(USER).at(USDC);
+  yield* Effect.log(`Balance: ${balance}`);
+});
 ```
 
 | Export | Kind | Description |

@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
-import { type Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
+import { Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -28,28 +28,39 @@ const inARow = (first: number, length: number) =>
   Array.from({ length }, (_, index) => first + index);
 
 anvil("guides/nonces", (it) => {
-  it.effect("twenty transfers at once, from one key: twenty nonces in a row", () =>
+  it.effect("the payouts at once, from one key: their nonces in a row", () =>
     Effect.gen(function* () {
-      // The page writes it as a constant: here it is an account of the node.
-      const TO = yield* recipient;
-      const to = TO;
       const requests = Counting.make();
-      // Twenty payouts: the page reads them from a database.
-      const payouts = Array.from({ length: 20 }, () => ({ to: TO, value: 10n ** 15n }));
+      // Who is paid, and how much in wei: the page's list, accounts of the node.
+      const payouts = [
+        { to: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"), value: 10n ** 16n },
+        {
+          to: Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"),
+          value: 2n * 10n ** 16n,
+        },
+        {
+          to: Address.makeUnsafe("0x90F79bf6EB2c4f870365E785982E1f101E93b906"),
+          value: 5n * 10n ** 15n,
+        },
+      ];
       const program = Effect.gen(function* () {
-        // All twenty at once.
+        // All at once, twenty at most.
         const receipts = yield* Effect.forEach(payouts, (payout) => Tx.send(payout), {
           concurrency: 20,
         });
         return receipts.map((receipt) => receipt.transactionHash);
       });
-      const before = yield* Eth.getBalance(to, "latest");
+      const balances = Effect.forEach(payouts, ({ to }) => Eth.getBalance(to, "latest"));
+      const before = yield* balances;
       const hashes = yield* program.pipe(requests.provide);
-      assert.strictEqual(hashes.length, 20);
-      assert.strictEqual(yield* Eth.getBalance(to, "latest"), before + 20n * 10n ** 15n);
+      assert.strictEqual(hashes.length, payouts.length);
+      assert.deepStrictEqual(
+        yield* balances,
+        before.map((balance, index) => balance + payouts[index]!.value),
+      );
       assert.deepStrictEqual(
         yield* noncesOf(hashes.map((transactionHash) => ({ transactionHash }))),
-        inARow(0, 20),
+        inARow(0, payouts.length),
       );
       // Under the hood: the account's count is read once, and each transfer is sent once. The
       // signer reads it at "pending". A wait whose transaction is in no block yet reads it at
@@ -60,7 +71,7 @@ anvil("guides/nonces", (it) => {
           (params as ReadonlyArray<unknown>)[1] === "pending",
       );
       assert.lengthOf(counts, 1);
-      assert.strictEqual(requests.count("eth_sendRawTransaction"), 20);
+      assert.strictEqual(requests.count("eth_sendRawTransaction"), payouts.length);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

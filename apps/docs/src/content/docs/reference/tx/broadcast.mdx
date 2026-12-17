@@ -10,7 +10,7 @@ on the transport, and one function replaces it.
 
 ## Usage
 
-```ts title="relay.ts" {8,15-19,23}
+```ts title="relay.ts" {8,15-19,27}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, type Hex, Transport, Tx } from "@ethect/core";
@@ -24,16 +24,20 @@ const Relay = Transport.layer(mainnet.pipe(Transport.http("https://relay.example
   Layer.provide(FetchHttpClient.layer),
 );
 
-/** Signed bytes go to the relay, which is built once. */
+/** Signed bytes go to the relay, built with this layer: provide it once, around the program. */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Relay), (relay) => ({
     send: (raw: Hex.Hex) => Effect.provide(send(raw), relay),
   })),
 );
 
-// Whatever sends inside this goes out through the relay.
-const pay = (usdc: Address.Address, to: Address.Address, amount: bigint) =>
-  Erc20(usdc).transfer(to, amount).pipe(Tx.send, Effect.provide(ViaRelay));
+// Every payment goes out through the relay, built once for all of them.
+const payAll = (usdc: Address.Address, payouts: ReadonlyArray<{ to: Address.Address; amount: bigint }>) =>
+  Effect.gen(function* () {
+    for (const { to, amount } of payouts) {
+      yield* Erc20(usdc).transfer(to, amount).pipe(Tx.send);
+    }
+  }).pipe(Effect.provide(ViaRelay));
 ```
 
 `Tx.Broadcast` is a reference: it has a default, so a program needs to provide nothing. Only

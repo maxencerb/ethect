@@ -32,15 +32,13 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
 is. Calls are planned first, and have to fit in one signature.
 
-```ts {4,8}
-import { type Call, Tx } from "@ethect/core";
+```ts {6}
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
-// a step of the plan the page showed, as it is
-const submitStep = (step: Tx.Step) => Tx.submit(step);
-
-// calls, planned first: the same as a plan of one step. With more steps,
+// Planned first, and they must fit in one signature. On a wallet that does not batch:
 // `TxUnsupported` "atomic", and nothing is signed.
-const submitCalls = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => Tx.submit(calls);
+const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Tx.submit([Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)]);
 ```
 
 | Given | The signer | It signs |
@@ -191,7 +189,7 @@ one field read here: `optional`.
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Tx.submit(Erc20(usdc).transfer(to, 1n), {
+  Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
     capabilities: {
       // left out for a signer that cannot sponsor: the call is then a plain transaction
       paymasterService: { url, optional: true },

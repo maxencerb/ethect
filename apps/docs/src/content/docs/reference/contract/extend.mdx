@@ -14,18 +14,18 @@ import { Effect } from "effect";
 import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 
 // what this vault adds to the standard: a fee, and a list of who may deposit
-const Listed = Abi.parse([
+const Additions = Abi.parse([
   "function fee() view returns (uint96)",
   "event FeeSet(uint96 fee)",
   "error NotListed(address account)",
 ]);
 
-const Vault = Contract.extend(Erc4626, Listed);
+const Vault = Contract.extend(Erc4626, Additions);
 
-// a function of `Listed`
+// a function of `Additions`
 const feeOf = (vault: Address.Address) => Vault(vault).fee();
 
-// a function of the standard, which also fails with the error of `Listed`
+// a function of the standard, which also fails with the error of `Additions`
 const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
   Vault(vault).deposit(assets, me).pipe(
     Tx.send,
@@ -128,8 +128,9 @@ them all.
 `Contract.Extended<Base, More>`
 
 A record of the definitions of both, with their literal types: the keys of `base` that are of
-no name `more` declares, and the keys of `more`. `Contract.Extended<typeof Erc4626, typeof Listed>`
-names the contract of the usage above, and a program can write it in its declarations.
+no name `more` declares, and the keys of `more`.
+`Contract.Extended<typeof Erc4626, typeof Additions>` names the contract of the usage above, and
+a program can write it in its declarations.
 
 ```ts {6,7}
 import { Abi, Contract, Erc20 } from "@ethect/core";

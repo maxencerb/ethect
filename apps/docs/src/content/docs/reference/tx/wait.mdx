@@ -25,7 +25,8 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
   });
 
 // A hash from anywhere: one receipt, and no signer needed.
-const other = (hash: Hash.Hash) => Tx.wait(hash);
+declare const hash: Hash.Hash;
+const receipt = Tx.wait(hash);
 ```
 
 ```ts title="token.ts"

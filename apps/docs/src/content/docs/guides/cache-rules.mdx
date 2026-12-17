@@ -322,13 +322,16 @@ export const unwrapInTheOpen = (wrapper: Address.Address) =>
 Two words, each piped on one read or on a whole program, and each a key of `Call.all`. Both are
 used in [Read fresh](/guides/caching/#read-fresh).
 
-```ts uses="guides/caching/token.ts" {5-6}
-import { Call, Erc20, type Address } from "@ethect/core";
+```ts uses="guides/caching/token.ts" {9}
+import { Call, type Address } from "@ethect/core";
 import { Token } from "./token";
 
-// After the spender took its payment: both reads ask the node, as keys of Call.all.
-export const afterPayment = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
-  Call.all([Token(token).allowance(me, spender), Erc20(token).balanceOf(me)], { fresh: true });
+// A refresh button on a page of approvals: each allowance kept a minute asks the node again.
+export const refresh = (
+  token: Address.Address,
+  me: Address.Address,
+  spenders: ReadonlyArray<Address.Address>,
+) => Call.all(spenders.map((spender) => Token(token).allowance(me, spender)), { fresh: true });
 ```
 
 | | [`Call.fresh`](/reference/call/options/#fresh), `fresh: true` | [`Call.uncached`](/reference/call/options/#uncached), `cache: false` |

@@ -71,7 +71,7 @@ What changes the call goes before the verb: `Tx.value`. How it is sent goes in t
 after the verb. A call is no effect, so an option of a send piped before the verb does not
 compile.
 
-```ts {4,6}
+```ts {6}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 declare const USDC: Address.Address;
@@ -105,7 +105,7 @@ name. Also a key of [`Tx.submit`](/reference/tx/submit/#optionscapabilities-opti
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Erc20(usdc).transfer(to, 1n).pipe(
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(
     Tx.send,
     Tx.capabilities({ paymasterService: { url, optional: true } }),
   );
@@ -122,7 +122,7 @@ set per call. Also a key of `Tx.submit`, and of
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const urgent = (usdc: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1n).pipe(
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(
     Tx.send,
     Tx.fields({ maxFeePerGas: 30_000_000_000n, maxPriorityFeePerGas: 2_000_000_000n }),
   );
@@ -134,7 +134,7 @@ const urgent = (usdc: Address.Address, to: Address.Address) =>
 changes the call, a call in and a call out, so it is piped before the verb. On a function that is
 not payable it does not compile.
 
-```ts {7,9}
+```ts {7,10}
 import { Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
 
 const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
@@ -142,8 +142,9 @@ const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) })
 const wrap = (weth: Address.Address) =>
   // ether goes with the call, before it is sent
   Weth(weth).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
-// @ts-expect-error: transfer is not payable, it takes no ether
-const paid = (usdc: Address.Address, to: Address.Address) => Erc20(usdc).transfer(to, 1n).pipe(Tx.value(1n));
+const pay = (usdc: Address.Address, to: Address.Address) =>
+  // @ts-expect-error: transfer is not payable, it takes no ether
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.value(10n ** 18n), Tx.send);
 ```
 
 Ether alone has no function: its call is written out, `Tx.send({ to, value })`.
