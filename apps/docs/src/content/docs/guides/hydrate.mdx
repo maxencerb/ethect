@@ -104,8 +104,8 @@ returns it as it is.
   sent.
 - **`until` is when the answer ends**, below.
 
-The symbol, the name and the decimals of 20 tokens are 60 entries: about 13.4 kB of JSON, 1.1 to
-1.2 kB gzipped. The fields are in [What is sent](/reference/call/dehydrate/#what-is-sent).
+The symbol, the name and the decimals of 20 tokens are 60 entries: about 13.4 kB of JSON, 1.2 kB
+gzipped. The fields are in [What is sent](/reference/call/dehydrate/#what-is-sent).
 
 ## When an answer ends
 
@@ -139,6 +139,21 @@ whoever read it. Send it for what every visitor may see, or from a build. An ans
 visitor, such as the allowance above, goes through `Call.recorded`: its key holds the visitor's
 address, and `Call.dehydrate` would send every visitor's allowance to every page. On an old
 runtime with no `WeakRef`, `Call.dehydrate` gives nothing, and `Call.recorded` is whole.
+
+A running server that sends its tokens' metadata alone gives those reads a `Call.caching` of
+their own. `Call.dehydrate` then sends what they kept, whatever the process read before. The cost:
+those reads use their own memories, so the process's do not hold them.
+
+```ts {8}
+import { Effect } from "effect";
+import { Call, Erc20 } from "@ethect/core";
+import { USDC } from "./contracts";
+
+export const metadata = Effect.gen(function* () {
+  yield* Call.all([Erc20(USDC).symbol(), Erc20(USDC).name(), Erc20(USDC).decimals()]);
+  return yield* Call.dehydrate;
+}).pipe(Effect.provide(Call.caching({})));
+```
 
 ### At one block hash
 
@@ -238,8 +253,9 @@ Neither sends:
 - **It cannot fail.** An entry that has ended, that is not of its shape, or whose bytes do not
   decode is dropped, and the node is asked.
 - **Run `Call.hydrate` again** when the server sends more, at a navigation. An entry whose key the
-  browser already holds, or is reading, is skipped: it keeps what it has. Between two entries of a
-  key not read yet, the later wins. After a write, read with `Call.fresh`, or drop the key with
+  browser already holds, unexpired, or is reading, is removed: it keeps what it has. An older
+  entry whose key became held since, by `Cache.set` say, leaves too. Between two entries of a key
+  not read yet, the later wins. After a write, read with `Call.fresh`, or drop the key with
   `Cache.invalidate` on [`Call.cacheOf`](/reference/call/cache/): the node answers.
 
 ### A hydrated answer is believed
