@@ -3,7 +3,7 @@ title: Cache reads
 description: An answer that never changes is asked once. What is kept by default, how to give a function a rule, how to read fresh or turn the cache off, and how to send the cache to the browser.
 ---
 
-import { Files } from '~/components/docs';
+import { CacheScene, Files } from '~/components/docs';
 
 The decimals of a token never change, so ethect asks them once and keeps them in memory. Each
 function says how long its answer holds, and every read of it follows that rule. A function with
@@ -61,13 +61,15 @@ await show(); // the balance and the price
 ```
 </Files>
 
-{/* CacheScene */}
+<CacheScene />
 
 - **The first run asks the four in one request**, and keeps three answers: `decimals`, `symbol`
   and the price.
 - **The next run asks the balance alone.** `balanceOf` has no rule, so each run asks it.
 - **A minute later, the price is asked again**, with the balance, and the new price is kept a
   minute from then.
+- **`Call.fresh` asks the price now**, even inside its minute, and the new price takes the place
+  of the old one for a full minute. See [Read fresh](#read-fresh).
 - **Nothing to set up.** The memory belongs to the process: one per function and per chain, for
   every transport of that chain, on any reader.
 
