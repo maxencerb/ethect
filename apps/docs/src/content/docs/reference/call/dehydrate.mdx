@@ -264,7 +264,7 @@ itself travels. Never hydrate what a visitor can write.
 - **The time is the program's clock**, as Effect's `Clock` gives it: a `TestClock` moves it in a
   test.
 - **A program that names none of them ships none of them.** A browser that only hydrates ships
-  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 212.6 kB
+  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 212.7 kB
   minified with rolldown, `Call.hydrate` adds 0.9 kB, `Call.dehydrate` 0.9 kB and
   `Call.recorded` 1.0 kB. With esbuild, import `Call` from `@ethect/core/Call`: from
   `@ethect/core` it keeps all three, about 2.1 kB.

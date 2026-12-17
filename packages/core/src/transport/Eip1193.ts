@@ -102,8 +102,10 @@ const reads = Layer.succeed(Reader)(complete(batching({}, byChain)));
  * Its user can move the wallet to another chain, and not every wallet says so: given for no
  * chain, `Transport.chainId` asks it each time, it keeps no answer by a read rule, and a read
  * rule only shares a read on its way. An answer at a block hash is kept. A group of reads that
- * holds `Call.blockNumber`, `Call.blockHash` or `Call.baseFee` asks `eth_chainId` first, and
- * what the reader learnt of that chain is used. To keep answers, give it its chain:
+ * holds `Call.blockNumber`, `Call.blockHash` or `Call.baseFee` beside other reads, or one of
+ * them alone under an override, asks `eth_chainId` first, and what the reader learnt of that
+ * chain is used. What it learns is kept for that chain once the wallet is sure to be on it.
+ * To keep answers, give it its chain:
  * `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`.
  */
 export const layer = (provider: Provider): Layer.Layer<Transport | Subscriptions | Reader> =>
