@@ -189,7 +189,8 @@ export const caching: {
 }) as never;
 
 /**
- * The memory of a function on the chain of the transport, as Effect's `Cache`: `Cache.set`,
+ * The memory of a function for the transport, as Effect's `Cache`: the one of its chain, or its
+ * own on a local chain, under `shared: false` or given for no chain. `Cache.set`,
  * `invalidate`, `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys
  * `Call.keyOf` gives. Made if it is not yet. `Cache.get` on it reads what is not kept, at the
  * latest block for a key without one: it needs the transport and the reader. A revert is kept

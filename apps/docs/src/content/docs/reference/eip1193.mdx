@@ -80,7 +80,9 @@ const supply = Erc20(USDC).totalSupply().pipe(Effect.provide(Injected));
 It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
 is asked when the layer is built. [`Transport.chainId`](/reference/transport/chains/#chainid)
 asks the wallet each time, since not every wallet says it moved: a plan, a send and ENS are for
-the chain the wallet is on now. Those who ask at once share one `eth_chainId`.
+the chain the wallet is on now. Those who ask at once share one `eth_chainId`. So a plan made
+while its user moves the wallet can be for the chain it left: `Signer.wallet` then asks to
+switch back, and the plan and the send stay on one chain.
 
 To read one chain through the wallet's node, and have the wallet checked against it, pipe
 the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
@@ -117,7 +119,7 @@ const twice = [units.pipe(Effect.provide(Anywhere)), units.pipe(Effect.provide(O
 | Through the wallet | `Eip1193.layer`, `Eip1193.bare` | given to a chain |
 | --- | --- | --- |
 | its chain id, [`Transport.chainId`](/reference/transport/chains/#chainid) | asked each time | the chain's `id`: never asked |
-| whether the chain is ArbOS, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) beside other reads | asked at each group that needs it | asked once |
+| whether the chain is ArbOS, and how its base fee is read, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) or a [`Call.baseFee`](/reference/call/state/#basefee) beside other reads | `eth_chainId` at each group that needs it, then once per chain id. With `Eip1193.bare` and `Call.batching`, asked at each such group | asked once |
 | an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
 | a read on its way, for a function with a rule | shared | shared |
 | an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
