@@ -3,8 +3,9 @@
  * imports it: the read path calls what it puts on the registry, without knowing what it is.
  *
  * ```text
- * given     merged by key, the later winning; skipped for a key a memory of its chain holds
- *           or has on its way; the entries held that ended removed; none read
+ * given     merged by key, the later winning; then every entry held for a key a memory of
+ *           its chain holds unexpired or has on its way removed, and those that ended; none
+ *           read
  * a lookup  of a memory that is sent, before the store: the entry under its key taken out,
  *           served when it has time left and its bytes decode, else dropped; dropped by a
  *           fresh read
@@ -13,13 +14,7 @@
  */
 import { Clock, Effect, MutableHashMap, Option, Result } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
-import { Caching, type Dehydrated, type Hydrated, type Memory } from "./configuration.ts";
-
-/** Whether a memory holds `key` unexpired, or has it on its way. */
-const holds = (memory: Memory, key: string, now: number) => {
-  const found = MutableHashMap.get(memory.cache.map, key);
-  return Option.isSome(found) && (found.value.expiresAt ?? Infinity) > now;
-};
+import { Caching, type Dehydrated, type Hydrated } from "./configuration.ts";
 
 /**
  * What was hydrated into one registry, and how a lookup takes an entry: out of it, whatever
@@ -28,6 +23,17 @@ const holds = (memory: Memory, key: string, now: number) => {
  * lookup goes on. Served, it is kept as the rule keeps it: Effect gives the entry its end when
  * the lookup ends, and an observer of the lookup's fiber, told after, brings that end down to
  * the entry's `until`. A lookup interrupted keeps nothing, and the observer finds nothing.
+ *
+ * "Told after" is Effect 4.2.1's order, not a promise of `Fiber.addObserver`: a fiber calls its
+ * observers in the order they were added, and `Cache`'s `runLookup` adds its own before the
+ * lookup runs. Should that change, two tests go red: "an "Infinity" rule with an entry that
+ * ends: asked at that end", and the table's "served 40 s, then asked".
+ *
+ * A known window, not closed: a fiber that joined the lookup before the taking resumes among
+ * those observers, before the taking's. A `Call.dehydrate`, or the end of a `Call.recorded`,
+ * that it runs in that same step sends the rule's end (none under `"Infinity"`) for the entry's,
+ * which is lowered right after. It opens only when the lookup's fiber yields before the taking,
+ * some 26 operations into its first run: never under Effect's default of 2,048 before a yield.
  */
 const taking = (): Hydrated => {
   const entries = new Map<string, unknown>();
@@ -38,11 +44,15 @@ const taking = (): Hydrated => {
       if (memory.chainId === undefined) return undefined;
       const { key } = pending;
       const where = `${memory.chainId}:${key}`;
-      const entry = entries.get(where) as { readonly answer?: unknown; readonly until?: unknown };
+      const entry = entries.get(where);
       if (entry === undefined) return undefined;
       entries.delete(where);
-      if (pending.fresh || typeof entry !== "object" || entry === null) return undefined;
-      const { answer, until } = entry;
+      if (pending.fresh) return undefined;
+      // as it was given: what is no object has no `answer`, and is dropped below
+      const { answer, until } = Object(entry) as {
+        readonly answer?: unknown;
+        readonly until?: unknown;
+      };
       if (typeof answer !== "string") return undefined;
       if (
         until !== undefined &&
@@ -53,11 +63,11 @@ const taking = (): Hydrated => {
       if (Result.isFailure(decoded)) return undefined;
       if (until !== undefined) {
         fiber.addObserver(() => {
-          const found = MutableHashMap.get(memory.cache.map, key);
-          if (Option.isNone(found) || (found.value.fiber as unknown) !== fiber) return;
-          const kept = found.value;
-          // kept by the rule, for good, or past the entry's end: brought down to it
-          if ((kept.expiresAt ?? Infinity) > until) kept.expiresAt = until;
+          const kept = Option.getOrUndefined(MutableHashMap.get(memory.cache.map, key));
+          // the entry this lookup made, kept by the rule, for good, or past the entry's end:
+          // brought down to it. Another lookup's entry under the key keeps its own end
+          if ((kept?.fiber as unknown) === fiber && (kept!.expiresAt ?? Infinity) > until)
+            kept!.expiresAt = until;
         });
       }
       return Effect.succeed(decoded.success);
@@ -71,10 +81,11 @@ const taking = (): Hydrated => {
  * first read, under the same `Call.caching` as the reads, or under none. Run again, it merges:
  * the later entry of a key wins.
  *
- * It cannot fail. An entry whose key a memory of its chain already holds, or is reading, is
- * skipped: the next read of that key asks for it as it would have. Where there is no `WeakRef`
- * this is not known, and such an entry waits for the next lookup of its key. The entries held
- * from an earlier call that have ended are removed, and a value that is no object gives none.
+ * It cannot fail. An entry whose key a memory of its chain already holds, unexpired, or is
+ * reading, is removed, whether this call gave it or an earlier one: the next read of that key
+ * asks for it as it would have. Where there is no `WeakRef` this is not known, and such an
+ * entry waits for the next lookup of its key. The entries held that have ended are removed,
+ * and a value that is no object gives none.
  *
  * Nothing else is checked when it is given. An entry is taken once, by the first read of its
  * key whose lookup runs, and decoded then with that read's function: one that has ended, has
@@ -108,20 +119,16 @@ export const hydrate = (dehydrated: Dehydrated): Effect.Effect<void> =>
       if (typeof until === "number" && until <= now) entries.delete(where);
     }
     // `Call.hydrate(JSON.parse(text))` compiles with `any`: a value that is no object gives none
-    if (typeof dehydrated !== "object" || dehydrated === null) return Effect.void;
-    const memories: Array<Memory> = [];
+    // (`for…in` over `null` reads nothing; over a string, its characters)
+    if (typeof dehydrated === "object")
+      for (const where in dehydrated) entries.set(where, dehydrated[where]);
+    // a key the program holds, unexpired, or is reading: its next lookup asks for it as it
+    // would. Whatever gave its entry, this call or an earlier one
     for (const ref of registry.kept) {
       const memory = ref.deref();
-      if (memory !== undefined) memories.push(memory);
-    }
-    for (const where in dehydrated) {
-      const colon = where.indexOf(":");
-      const chain = where.slice(0, colon);
-      const key = where.slice(colon + 1);
-      // a key the program holds, or is reading: its next lookup asks for it as it would
-      if (memories.some((memory) => `${memory.chainId}` === chain && holds(memory, key, now)))
-        entries.delete(where);
-      else entries.set(where, dehydrated[where]);
+      if (memory !== undefined)
+        for (const [key, { expiresAt }] of memory.cache.map)
+          if ((expiresAt ?? Infinity) > now) entries.delete(`${memory.chainId}:${key}`);
     }
     return Effect.void;
   });
