@@ -34,14 +34,30 @@
  *   between parentheses after what the module is in plain words: `Ev`, or `Events (Ev)`. The
  *   overview of a module has the second form, so that a tab or a search result says what it is;
  * - any other module (`Block`, `Address`, `RpcError`, …) needs a sidebar page titled with its
- *   name, and every export of the module must be named on that page or, when the page is the
- *   overview of a folder, on a page of that folder. Named means written as `Block.Header`, as
- *   the code span `Header`, or as a heading: a word in a sentence does not count. Two entry
- *   points may each export a module of one name (`Block`): each has its page, under its own
- *   part of the site;
- * - a type an entry point exports on its own (`_`) is named, as a code span, on a page of that
- *   entry point;
- * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) is named
+ *   name. Two entry points may each export a module of one name (`Block`): each has its page,
+ *   under its own part of the site;
+ * - every export of such a module has a place of its own on the pages of the module: its page
+ *   or, when that page is the overview of a folder, the pages of that folder. A place is one of:
+ *   - a sidebar page of its entry point titled with it, `Call.dehydrate`. The export that has
+ *     the name of its module, `AnvilNode.AnvilNode`, is what the page of the module is about;
+ *   - a heading that names it, alone or in a list of names: `## recorded` on a family page,
+ *     `### Tx.toJson` deeper down. A deeper heading writes the module: alone, it is a param;
+ *   - a table cell that holds its name as code and nothing else, alone or in a list:
+ *     `Block.Header` in a table of schemas, `Erc4626.name`, `Erc4626.symbol`, … in a table of
+ *     definitions;
+ *   - such a cell that links its name to where it is, in the index of a module:
+ *     `[Call.recorded(effect)](/reference/call/dehydrate/#recorded)`, when the link leads
+ *     there as below.
+ *   The name in a sentence is no place: a page or a section can be deleted while another page
+ *   still says the name;
+ * - every link the pages of a module write around the name of one of its exports leads to its
+ *   place, in a table or in a sentence. The name is written `Module.name`, or alone to an
+ *   anchor of the same page (`[recorded](#recorded)`). With an anchor, the link leads to a
+ *   sidebar page with that heading. Without one, to a sidebar page titled with the export or
+ *   with a heading of it: a page that holds several exports is no place of one in particular;
+ * - a type an entry point exports on its own (`_`) has a place, written alone, on a page of
+ *   that entry point;
+ * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) has one
  *   the same way. Only the entry points of {@link ENTRIES_OF_VALUES} may export one: anywhere
  *   else a value belongs to a module;
  * - every module has a path of its own: the one of its entry point followed by its name, and it
@@ -85,11 +101,38 @@ const ENTRIES_OF_VALUES = new Set(["./chains"]);
 
 // --- the documentation -----------------------------------------------------
 
+/** A heading of a page, `##` or deeper: its level, and its text without code marks or links. */
+interface Heading {
+  level: number;
+  text: string;
+}
+
+/**
+ * A table cell whose whole content is names written as code, alone or in a list:
+ * `` `Block.Header` ``, `` `Erc4626.name`, `Erc4626.symbol`, … ``. Each name keeps the link it is
+ * written under, if any: `` [`Call.dehydrate`](/reference/call/dehydrate/) ``.
+ */
+interface Cell {
+  names: Array<{ code: string; link: string | undefined }>;
+}
+
 interface Page {
   slug: string;
   /** What the title names: the title itself, or what it ends with between parentheses. */
   title: string;
+  /** The text of each heading from `##` to `####`, without code marks. */
   headings: Set<string>;
+  /** Every heading from `##` down, in order. */
+  outline: Heading[];
+  /** The anchor of each heading, as the site makes it: `### Tx.toJson` is `#txtojson`. */
+  anchors: Set<string>;
+  /** The table cells that hold nothing but names. */
+  cells: Cell[];
+  /**
+   * Every link around names written as code, in a sentence or in a table:
+   * `` [`Transport.metrics`](#metrics) ``, `` [`Call.fresh`, `Call.uncached`](/reference/call/options/#fresh) ``.
+   */
+  links: Array<{ code: string; link: string }>;
   text: string;
 }
 
@@ -115,13 +158,70 @@ async function readPage(slug: string, file: string): Promise<Page> {
       // `Events (Ev)` is the page of `Ev`
       .replace(/^.+ \(([\w.]+)\)$/, "$1") ?? "";
   const headings = new Set<string>();
+  const outline: Heading[] = [];
+  const anchors = new Set<string>();
+  const cells: Cell[] = [];
+  const links: Page["links"] = [];
   let inFence = false;
   for (const line of source.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
-    const heading = inFence ? null : /^#{2,4}\s+(.+?)\s*$/.exec(line);
-    if (heading) headings.add((heading[1] ?? "").replaceAll("`", ""));
+    if (inFence) continue;
+    for (const [, text = "", link = ""] of line.matchAll(LINK)) {
+      if (!NAMES.test(text.replace(CODE, "X"))) continue;
+      for (const [, code = ""] of text.matchAll(CODE)) links.push({ code, link });
+    }
+    const heading = /^(#{2,6})\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      const [, marks = "", raw = ""] = heading;
+      if (marks.length <= 4) headings.add(raw.replaceAll("`", ""));
+      const text = raw.replace(LINK, "$1").replaceAll("`", "");
+      outline.push({ level: marks.length, text });
+      anchors.add(anchorOf(text, anchors));
+    } else if (/^\|.*\|\s*$/.test(line) && !/^\|[\s|:-]+\|\s*$/.test(line)) {
+      const row = line.trim().slice(1, -1);
+      for (const cell of row.split(/(?<!\\)\|/)) {
+        const names = namesIn(cell.trim());
+        if (names !== undefined) cells.push({ names });
+      }
+    }
   }
-  return { slug, title, headings, text: source };
+  return { slug, title, headings, outline, anchors, cells, links, text: source };
+}
+
+const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g;
+const CODE = /`([^`]+)`/g;
+/** Names written as code are all there is, `X` standing for each: `X`, `X, X and X`, `X, …`. */
+const NAMES = /^X(?:\s*(?:,|and|or|…)\s*X)*(?:,?\s*…)?$/;
+
+/**
+ * The anchor the site gives a heading, as GitHub's slugger makes it: lower case, punctuation
+ * dropped, spaces as hyphens, and a number after a second heading of the same text.
+ */
+function anchorOf(text: string, taken: ReadonlySet<string>): string {
+  const base = text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+    .replaceAll(" ", "-");
+  let anchor = base;
+  for (let n = 1; taken.has(anchor); n++) anchor = `${base}-${n}`;
+  return anchor;
+}
+
+/**
+ * The names a table cell holds, when names written as code are all it holds: one, or a list
+ * of them joined by commas, "and", "or" or an ellipsis. Anything else in the cell, a word or a
+ * link around words, makes it a description, and gives `undefined`.
+ */
+function namesIn(cell: string): Cell["names"] | undefined {
+  if (!NAMES.test(cell.replace(LINK, "$1").replace(CODE, "X"))) return undefined;
+  const linked = [...cell.matchAll(LINK)].flatMap(([, text = "", link]) =>
+    [...text.matchAll(CODE)].map(([, code = ""]) => ({ code, link })),
+  );
+  const alone = [...cell.replace(LINK, "").matchAll(CODE)].map(([, code = ""]) => ({
+    code,
+    link: undefined,
+  }));
+  return [...linked, ...alone];
 }
 
 async function contentFiles(dir: string): Promise<string[]> {
@@ -157,14 +257,148 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (text: string, name: string) =>
   new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`).test(text);
 
+/** A name and what may follow it: `Tx.toJson`, `Call.Read<A, E>`, `Erc20.balanceOf(owner)`. */
+const NAME = /^[\w$]+(?:\.[\w$]+)*(?:<.*>)?(?:\(.*\))?$/;
+
 /**
- * Whether a page documents the export `name` of `module`: as `Module.name`, as a code span of
- * its own, or as a heading. The word alone in prose is not enough ("Traces every transaction").
+ * Whether a name, written as code or in a heading, stands for the export `member` of `module`:
+ * `Tx.toJson`, `Call.Read<A, E>`, `Erc20.balanceOf(owner)`,
+ * `Erc721["safeTransferFrom(address,address,uint256)"]`, and `toJson` alone where `bare`. The
+ * export of an entry point, `mainnet`, has no module: it is always written alone.
  */
-const documents = (page: Page, module: string, name: string) =>
-  names(page.text, `${module}.${name}`) ||
-  page.text.includes(`\`${name}\``) ||
-  page.headings.has(name);
+function standsFor(written: string, module: string, member: string, bare: boolean): boolean {
+  const text = written.trim();
+  if (module === "") return text === member;
+  if (text === `${module}["${member}"]` || text === `${module}.${member}`) return true;
+  if (!NAME.test(text)) return false;
+  const name = /^[\w$]+(?:\.[\w$]+)*/.exec(text)?.[0];
+  return name === `${module}.${member}` || (bare && name === member);
+}
+
+/**
+ * Whether a heading of the page names the export, alone or in a list of names: `## recorded`,
+ * `## fresh, uncached`, `### Abi.schema and Abi.fromSchema`. A heading of words is about
+ * something else, even with the name in it (`### Call.all on it`). A `##` heading may name the
+ * export alone. A deeper one names it with its module, `### Tx.toJson`: written alone it is a
+ * param (`### block (optional)`) or a part of a section.
+ */
+const headingNames = (page: Page, module: string, member: string) =>
+  page.outline.some(({ level, text }) => {
+    const parts = text.split(/,\s*|\s+and\s+/);
+    return (
+      parts.every((part) => NAME.test(part.trim())) &&
+      parts.some((part) => standsFor(part, module, member, module === "" || level === 2))
+    );
+  });
+
+/** How an export has a place of its own. */
+type Place = "title" | "heading" | "cell" | "link";
+
+/**
+ * Where a page gives the export `member` of `module` a place of its own, written there: the
+ * page is titled `Module.member`, a heading names it, or a table cell holds its name with no
+ * link (`` `Block.Header` `` in the table of schemas). The export that has the name of its
+ * module, `AnvilNode.AnvilNode`, is what the page titled with the module is about. The word
+ * alone in prose, or the name written in a sentence, is not a place: a section can be deleted
+ * around it.
+ */
+function placeOn(page: Page, module: string, member: string): Place | undefined {
+  if (module !== "" && page.title === (member === module ? module : `${module}.${member}`)) {
+    return "title";
+  }
+  if (headingNames(page, module, member)) return "heading";
+  const inCell = page.cells.some((cell) =>
+    cell.names.some(
+      ({ code, link }) => link === undefined && standsFor(code, module, member, false),
+    ),
+  );
+  return inCell ? "cell" : undefined;
+}
+
+/**
+ * Why a link a page writes an export under leads to no place of it, or `undefined` when it
+ * does. With an anchor, the page it names must be in the sidebar with that heading:
+ * `` [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) ``. Without one, that page
+ * must give the export a place of its own: a link from the index of a module to a page that
+ * holds several does not stand for a heading deleted there.
+ */
+function deadEnd(from: Page, link: string, module: string, member: string): string | undefined {
+  const [path = "", anchor = ""] = link.split("#");
+  const slug = path === "" ? from.slug : path.replace(/^\/+|\/+$/g, "");
+  const target = pages.find((page) => page.slug === slug);
+  if (target === undefined) return "which is no page of the sidebar";
+  if (anchor !== "") {
+    return target.anchors.has(anchor) ? undefined : `and ${target.slug} has no such heading`;
+  }
+  const place = placeOn(target, module, member);
+  return place === "title" || place === "heading"
+    ? undefined
+    : `and ${target.slug} has no title or heading of it`;
+}
+
+/**
+ * How the pages give an export a place of its own: a page titled with it among `titled`, or
+ * one of `documentation` that writes it there, or that links its name to where it is from a
+ * table of names, the index of a module. And the links to it on those pages, in a table or in a
+ * sentence, that lead nowhere, each with why: a name linked to a heading deleted since.
+ */
+function placeOf(
+  documentation: Page[],
+  titled: Page[],
+  module: string,
+  member: string,
+): { place: Place | undefined; deadEnds: string[] } {
+  let place: Place | undefined =
+    module !== "" && titled.some((page) => page.title === `${module}.${member}`)
+      ? "title"
+      : undefined;
+  for (const page of documentation) place ??= placeOn(page, module, member);
+  const deadEnds: string[] = [];
+  for (const page of documentation) {
+    const inIndex = new Set(page.cells.flatMap((cell) => cell.names.map(({ link }) => link)));
+    const dead = new Set<string>();
+    for (const { code, link } of page.links) {
+      // The name alone is the export's where the link stays on the page,
+      // `[`recorded`](#recorded)`. Elsewhere it may be a module: `[`Account`](/rpc/types/account/)`.
+      if (!standsFor(code, module, member, link.startsWith("#")) || dead.has(link)) continue;
+      const why = deadEnd(page, link, module, member);
+      if (why === undefined) {
+        if (inIndex.has(link)) place ??= "link";
+      } else {
+        dead.add(link);
+        deadEnds.push(`${page.slug} links it to ${link}, ${why}`);
+      }
+    }
+  }
+  return { place, deadEnds };
+}
+
+const placed: Record<Place, number> = { title: 0, heading: 0, cell: 0, link: 0 };
+
+/**
+ * Fails unless the pages give an export a place of its own, and every link they write its name
+ * under leads there. Names the export, and where it was looked for or which link is dead. An
+ * export of an entry point is written alone, a word other pages use too (`base`): only its
+ * place is checked.
+ */
+function checkPlace(
+  label: string,
+  documentation: Page[],
+  titled: Page[],
+  module: string,
+  member: string,
+  where: string,
+) {
+  const { place, deadEnds } = placeOf(documentation, titled, module, member);
+  const links = deadEnds.join("; ");
+  if (place === undefined) {
+    const title = module === "" ? "" : `no page titled "${module}.${member}", `;
+    fail(`${label}: ${title}no heading or table cell of it on ${where}${links && `; ${links}`}`);
+    return;
+  }
+  placed[place]++;
+  if (module !== "" && links !== "") fail(`${label}: ${links}`);
+}
 
 /**
  * The pages that document a module: the one titled with its name and, for an overview, its
@@ -508,9 +742,9 @@ function checkModule(
       continue;
     }
     members++;
-    if (!documentation.some((page) => documents(page, name, member))) {
-      fail(`${name}.${member}: not named on ${documentation.map((page) => page.slug).join(", ")}`);
-    }
+    const where = documentation.length > 1 ? `${main.slug} and the pages under it` : main.slug;
+    const titled = pages.filter((page) => under(page, home));
+    checkPlace(`${name}.${member}`, documentation, titled, name, member, where);
   }
 }
 
@@ -526,17 +760,15 @@ for (const entry of entries) {
   }
   for (const [name, exported] of modules) checkModule(entry, name, exported, values[name] ?? {});
   const home = HOME_OF_ENTRY[entry.subpath] ?? "";
+  const pagesOfEntry = pages.filter((page) => under(page, home));
+  const where = `the pages under ${home}`;
   for (const type of typesOfEntry.get(entry.subpath) ?? []) {
-    const documented = pages.some((page) => under(page, home) && page.text.includes(`\`${type}\``));
-    if (!documented) fail(`${entry.specifier}: the type \`${type}\` is on no page under ${home}`);
+    checkPlace(`${entry.specifier}: the type ${type}`, pagesOfEntry, [], "", type, where);
   }
   for (const value of own) {
     constants++;
     if (!(value in values)) fail(`${entry.specifier}: "${value}" is declared and not exported`);
-    const documented = pages.some(
-      (page) => under(page, home) && page.text.includes(`\`${value}\``),
-    );
-    if (!documented) fail(`${entry.specifier}: \`${value}\` is on no page under ${home}`);
+    checkPlace(`${entry.specifier}: ${value}`, pagesOfEntry, [], "", value, where);
   }
   summary.push(
     ENTRIES_OF_VALUES.has(entry.subpath)
@@ -699,6 +931,7 @@ console.log(
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
     `${constants} values of an entry point (chains)`,
+    `places of their own: ${placed.title} page titles, ${placed.heading} headings, ${placed.cell} table cells, ${placed.link} links to one`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),
 );

@@ -21,8 +21,9 @@
 // own, and methods that are small variations of each other share a family page with one
 // heading per method. Module groups are collapsed until the reader is inside one. Every slug
 // here must exist under `src/content/docs/` or the build fails, and
-// `scripts/check-coverage.ts` fails when a public module or method of the library has no page
-// reachable from this tree.
+// `scripts/check-coverage.ts` fails when a public module, method or export of the library has
+// no place of its own reachable from this tree: a page titled with it, a heading of a page of
+// its module, or a row of a table there.
 
 /** @typedef {NonNullable<import('@astrojs/starlight/types').StarlightUserConfig['sidebar']>} Sidebar */
 
