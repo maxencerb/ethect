@@ -99,9 +99,13 @@ const put = (
  * transport given for no chain, the answers of `Fn.firstOf`, an entry hydrated that no read took
  * yet, and a value that does not come back the same: one whose encoding throws, as a one-way
  * `Abi.map`'s, or one an `Abi.oneOf` holds that its first type does not encode, as a number in
- * `Abi.oneOf(Abi.string, Abi.uint256)`. A function the program keeps out of the store,
- * `Call.rule(fn, { store: false })`, is in it. Where there is no `WeakRef`, no memory is
- * walked: it gives nothing. It never fails, and never dies for a value.
+ * `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a
+ * function made at each decode, or compared by reference (`Equal.byReference`), is never sent.
+ * A function the program keeps out of the store, `Call.rule(fn, { store: false })`, is in it.
+ * What is sent is what the memories hold, and a memory holds 1,000 answers of its function by
+ * default: a build reading the symbols of 2,000 tokens sends 1,000 of them, unless `capacity`
+ * is raised, by `Call.caching`, `Call.rule` or the definition's `cache`. Where there is no
+ * `WeakRef`, no memory is walked: it gives nothing. It never fails, and never dies for a value.
  *
  * ```ts
  * const metadata = yield* Effect.forEach(tokens, (token) => Erc20(token).symbol())
@@ -135,7 +139,8 @@ export const dehydrate: Effect.Effect<Dehydrated> = Effect.withFiber((fiber) => 
  * Runs an effect, and gives with its result what its reads asked for and is still kept at its
  * end, as `Call.dehydrate` gives it: the answers that went through a memory, kept, joined or
  * asked, those at a block hash included. A read is noted when it is planned, once by memory and
- * key, so a read that failed gives nothing. Nothing another fiber read. The reads of its
+ * key. Only an answer still kept at the end is sent, so a read that failed gives nothing.
+ * Nothing another fiber read. The reads of its
  * children count, those inside `Call.all` too. Inside another `Call.recorded`, what it records
  * is the outer's too. A failure of the effect is its failure, and a value it cannot send never
  * is. Left out as by `Call.dehydrate`, except at a block hash: a read past the cache, a memory
