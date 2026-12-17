@@ -44,7 +44,7 @@ export interface Known {
 /** The gas of the call to ArbSys: at that address, another chain could have code that uses all it is given. */
 const PROBE_GAS = 100_000n;
 
-/** The id of the chain a node is on. */
+/** Asks the id of the chain a node is on. */
 export type Id = Effect.Effect<number, Transport.Error, Transport.Transport>;
 
 /**
@@ -65,8 +65,8 @@ const arbosOf = (id: Id): Asked<Transport.Error> =>
   );
 
 /**
- * What is known of the node whose Multicall3 is at `address`, kept in `memory`. `id` is the id
- * of its chain, as the transport gives it unless the caller asked it already.
+ * What is known of the node whose Multicall3 is at `address`, kept in `memory`. `id` asks the id
+ * of its chain, beside ArbSys: as the transport gives it, unless the caller asks it otherwise.
  */
 export const knownOf = (
   address: Address.Address,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Result } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Result } from "effect";
 import {
   type Address,
   Call,
@@ -145,11 +145,16 @@ describe("what the reader of Eip1193.layer learns of a chain, through a wallet g
 
       yield* Effect.gen(function* () {
         assert.strictEqual((yield* read)[0], 9n);
-        // ArbSys answered the id the wallet gave: that proves the chain, and it is not asked again
-        assert.strictEqual(
-          methodsOf(provider).filter((method) => method === "eth_chainId").length,
-          1,
-        );
+        // ArbSys answered the id the wallet gave, beside an eth_chainId of its own: that proves
+        // the chain, and it is not asked again after the group
+        assert.deepStrictEqual([...methodsOf(provider)].sort(), [
+          "eth_call",
+          "eth_call",
+          "eth_call",
+          "eth_chainId",
+          "eth_chainId",
+          "eth_getCode",
+        ]);
         // known: read as ArbOS at once
         const before = provider.requests.length;
         assert.strictEqual((yield* read)[0], 9n);
@@ -310,12 +315,85 @@ describe("a wallet moved right after it said its chain: what was learnt there is
         { chainId: 42161, arbos: true, length: 10 },
       );
       yield* Effect.gen(function* () {
-        yield* Effect.result(read);
+        // read on Arbitrum, as Arbitrum: ArbSys is asked beside the chain the wallet is on then
+        assert.strictEqual((yield* read)[0], 9n);
         current.node = here;
         assert.strictEqual((yield* read)[0], 19n);
         assert.strictEqual((yield* read)[0], 19n);
       }).pipe(Effect.provide(Eip1193.layer(provider)));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("it said Arbitrum and read on Nova: Nova is read as ArbOS, and kept for neither", () =>
+    Effect.gen(function* () {
+      const { here, current, provider } = movedAfterItSaid(
+        { chainId: 42161, arbos: true, length: 10 },
+        { chainId: 42170, arbos: true, length: 30 },
+      );
+      yield* Effect.gen(function* () {
+        assert.strictEqual((yield* read)[0], 29n);
+        current.node = here;
+        assert.strictEqual((yield* read)[0], 9n);
+      }).pipe(Effect.provide(Eip1193.layer(provider)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "the check after a group is a request of its own: it never takes the answer of another on its way",
+    () =>
+      Effect.gen(function* () {
+        const arbitrum = FakeNode.make({ chainId: 42161, arbos: true, length: 10 });
+        const ten = FakeNode.make({ chainId: 10, length: 20 });
+        const current = { node: arbitrum };
+        // the first group's probes are on their way
+        const probing = Deferred.makeUnsafe<void>();
+        // the second group's eth_chainId was answered on Arbitrum, and the wallet is on chain 10
+        const moved = Deferred.makeUnsafe<void>();
+        // that answer, on its way back
+        const held = Deferred.makeUnsafe<void>();
+        let said = 0;
+        const provider = MockProvider.make(
+          ["eth_chainId", "eth_call", "eth_getCode", "eth_blockNumber"].map(
+            (method): MockProvider.Handler => ({
+              method,
+              respond: (params) =>
+                Effect.gen(function* () {
+                  const asked = params as ReadonlyArray<unknown>;
+                  if (method === "eth_chainId" && ++said === 2) {
+                    const answer = yield* arbitrum.transport.request(method, asked);
+                    current.node = ten;
+                    Deferred.doneUnsafe(moved, Exit.void);
+                    yield* Deferred.await(held);
+                    return answer;
+                  }
+                  if (method !== "eth_chainId" && said === 1) {
+                    Deferred.doneUnsafe(probing, Exit.void);
+                    yield* Deferred.await(moved);
+                  }
+                  return yield* Effect.suspend(() => current.node.transport.request(method, asked));
+                }),
+            }),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          // the first group is told Arbitrum, then learns on chain 10 that it is not ArbOS
+          const first = yield* Effect.forkChild(read);
+          yield* Deferred.await(probing);
+          const second = yield* Effect.forkChild(read);
+          // the first group checks the chain while the second group's answer is on its way: a
+          // few turns of the scheduler, and no clock
+          yield* Deferred.await(moved);
+          for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+          Deferred.doneUnsafe(held, Exit.void);
+          yield* Fiber.join(first);
+          yield* Fiber.join(second);
+
+          // what was learnt on chain 10 is not kept for Arbitrum
+          current.node = arbitrum;
+          assert.strictEqual((yield* read)[0], 9n);
+        }).pipe(Effect.provide(Eip1193.layer(provider)));
+      }).pipe(Effect.scoped),
   );
 
   it.effect("it said zkSync and read on a chain that pays the fee: zkSync's is still true", () =>
