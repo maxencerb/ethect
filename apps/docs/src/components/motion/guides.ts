@@ -64,7 +64,7 @@ export const guides = {
       },
     ],
   },
-  "guides/caching": {
+  "guides/cache-rules": {
     question: "What does a later run of the 20 holders ask?",
     paths: [
       {

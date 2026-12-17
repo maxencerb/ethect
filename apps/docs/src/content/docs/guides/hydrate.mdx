@@ -1,5 +1,5 @@
 ---
-title: Send answers to the browser
+title: Send the cache to the browser
 description: A server renders a page and sends what its reads kept beside it. The browser takes it before its first read, and the same program asks the node only for what was not kept. What is sent, when an answer ends, what is left out, and why a store is not enough.
 ---
 
@@ -8,6 +8,7 @@ import { Files, HydratedCard } from '~/components/docs';
 A server that renders a page reads the symbol and the decimals of a token. The browser should
 not ask them again. The server sends what the render read and kept as one value, and the browser
 takes it before its first read. Both run the same program, and no function is named twice.
+[Cache reads](/guides/caching/) says what is kept and for how long.
 [Render on the server](/guides/ssr/) keeps the wallet's connection across the render; this guide
 keeps the answers.
 

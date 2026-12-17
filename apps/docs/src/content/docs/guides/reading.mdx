@@ -137,7 +137,7 @@ issued together, are one request.
 | A read | Goes |
 | --- | --- |
 | in a `Call.all` | with the others of that `Call.all`, and with the reads issued with it |
-| kept by its function, as `decimals` and `symbol` | nowhere: it is answered from memory. See [Keep answers](/guides/caching/) |
+| kept by its function, as `decimals` and `symbol` | nowhere: it is answered from memory. See [Cache reads](/guides/caching/) |
 | issued together with others, on the same node and block | with them, a microtask later |
 | after a `yield*` | in a request of its own: the one before has left |
 | with `Call.from`, `Call.gas`, `Call.stateOverride` or `Call.blockOverride` | alone |
@@ -226,7 +226,8 @@ Run the portfolio again and the balances are asked again: `balanceOf` has no rul
 go past the cache, as they always did. `decimals`, `symbol` and `name` of a token say they never
 change: read once, they are answered from memory, on any reader. A function of your own says how
 long its answer holds with [`cache`](/reference/fn/view/#definitioncache-optional).
-[Keep answers](/guides/caching/) has what each rule keeps, and how to read past it.
+[Cache reads](/guides/caching/) shows how to give a function a rule and how to read fresh.
+[Cache rules in depth](/guides/cache-rules/) has what each rule keeps.
 
 ## When one read fails
 
