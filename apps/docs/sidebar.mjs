@@ -46,6 +46,7 @@ export const parts = [
           { label: "Installation", slug: "getting-started/installation" },
           { label: "Quick start", slug: "getting-started/quick-start" },
           { label: "Coming from viem", slug: "getting-started/coming-from-viem" },
+          { label: "Example apps", slug: "getting-started/examples" },
         ],
       },
       {

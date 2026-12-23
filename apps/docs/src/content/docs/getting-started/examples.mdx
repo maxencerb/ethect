@@ -1,0 +1,47 @@
+---
+title: Example apps
+description: Whole apps to run on your machine and copy. A page that wraps ether with no framework, and a deposit in a Morpho vault in React, each with its tests in a real browser.
+---
+
+Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, two
+test wallets and the page. Nothing you do there leaves your machine.
+
+```sh
+git clone https://github.com/maxencerb/ethect && cd ethect
+bun install
+vp run @ethect/core#build
+cd examples/weth && vp dev
+```
+
+You need [Vite+](https://viteplus.dev), which is `vp`, and [Foundry](https://getfoundry.sh), for
+the local chain.
+
+| App | What it is | Shows |
+| --- | --- | --- |
+| [`weth`](https://github.com/maxencerb/ethect/tree/main/examples/weth) | Wrap and unwrap ether. One page, TypeScript, no framework | the smallest setup, ether in a call, a balance that follows the chain |
+| [`morpho-deposit`](https://github.com/maxencerb/ethect/tree/main/examples/morpho-deposit) | Deposit in a Morpho vault, and withdraw. React | a batch, a permit or an approval, a rate read from the chain, a reload in the middle of a transaction |
+
+## Copy one
+
+Copy the folder, then:
+
+1. In `package.json`, replace `workspace:*` and `catalog:` by versions, and remove
+   `@ethect/examples-devnet`.
+2. In `vite.config.ts`, remove `devnet()`: it is the local chain and the test wallets.
+3. In `tsconfig.json`, replace `extends` by the options of `examples/tsconfig.json`, without
+   its `paths`.
+4. In `src/chain.ts`, name your chain. Give your node to the build as `VITE_RPC_URL`.
+
+What is in `src/` runs as it is.
+
+## Where each thing is explained
+
+| In the app | Guide |
+| --- | --- |
+| the list of wallets, and the connection | [Let the user pick a wallet](/guides/wallet-selection/) |
+| the connection kept over a reload | [Render on the server](/guides/ssr/#the-setup) |
+| one signature, or several | [A button with steps](/guides/transaction-button/) |
+| a call checked before anything is signed | [Simulate before sending](/guides/simulation/) |
+| what a person typed, and what a balance shows | [Amounts and decimals](/guides/amounts/) |
+| each failure in words | [Errors](/guides/errors/) |
+| a wallet whose user is the test | [Testing](/guides/testing/) |
