@@ -194,8 +194,8 @@ export const effectByModule = {
   },
 };
 
-/** The modules that only gather others under a name: the five entry points, and `Eth` with its `subscribe`. */
-const gathering = ["index", "chains", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
+/** The modules that only gather others under a name: the six entry points, and `Eth` with its `subscribe`. */
+const gathering = ["index", "chains", "ens", "mnemonic", "rpc", "testing", "rpc/namespaces/Eth"];
 
 /** What such a module is made of: comments, and re-exports of modules or of types. */
 const GATHERS = /^(export (\* (as \w+ )?|\{ \w+ \} )from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
