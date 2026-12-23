@@ -826,6 +826,61 @@ export const guides = {
       },
     ],
   },
+  "guides/inside-a-wallet": {
+    question: "Who picks the wallet when the page opens inside one?",
+    paths: [
+      {
+        label: "First visit",
+        summary: "Connect the wallet the page runs inside, as the page opens.",
+        demo: {
+          api: "Connection.reconnect → host",
+          moves: [
+            ["select", ["host", "last wallet"], "Wallet", "host"],
+            ["Wallet", "eth_accounts", "Accounts", "[]"],
+            ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "State", "Connected"],
+          ],
+        },
+        names: ["Find", "Ask", "Prompt", "Connect"],
+        steps: [
+          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          [
+            "Wallet",
+            "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
+            "eth_accounts → []",
+          ],
+          [
+            "Wallet",
+            "Prompt with `eth_requestAccounts`, and the user approves.",
+            "eth_requestAccounts",
+          ],
+          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "Remember the wallet the user said no to, and do not ask it again.",
+        demo: {
+          api: "Connection.reconnect → 4001",
+          moves: [
+            ["Wallet", "accounts?", "Answer", "4001"],
+            ["store", "host", "Left", "host"],
+            ["test", ["host", "left"], "Next visit", "No prompt"],
+          ],
+        },
+        names: ["Prompt", "Keep", "Reopen"],
+        steps: [
+          ["Wallet", "The user refuses `eth_requestAccounts`.", "4001"],
+          ["Program", "Set `disconnected`, with the wallet as `left`.", "State: disconnected"],
+          [
+            "Program",
+            "`reconnect` finds the host in `left`. It asks nothing until a click.",
+            "Wait for a click",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/multi-chain": {
     question: "Which chain handles each USDC read and the transfer?",
     paths: [

@@ -3,7 +3,7 @@ title: Wallet connection (Connection)
 description: Which wallet an app is connected to, with which accounts, on which chain. One state, as plain data that can be stored and rendered from.
 ---
 
-import { Phase, Request, Requests, ThreeLayers, Trace } from '~/components/docs';
+import { Case, Phase, Request, Requests, ThreeLayers, Trace } from '~/components/docs';
 
 Which wallet an app is connected to, with which accounts, on which chain. It is one state, as
 plain data: it can be stored in a cookie and rendered from on a server.
@@ -36,7 +36,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |
-| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Asks the remembered wallet for its accounts, without a prompt. |
+| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), or else the remembered one, without a prompt. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
 | [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
@@ -60,8 +60,8 @@ Each is a layer, and each needs the one above it:
 
 | Type | `status` | Holds |
 | --- | --- | --- |
-| `Connection.Disconnected` | `"disconnected"` | nothing |
-| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is asking the user |
+| `Connection.Disconnected` | `"disconnected"` | `left`: the wallet the user left, if any |
+| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked |
 | `Connection.Reconnecting` | `"reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
 | `Connection.Connected` | `"connected"` | `wallet`, `accounts` with the active one first, `chainId` |
 
@@ -134,6 +134,9 @@ Only the wallet is asked, and only by what connects or changes chain.
   </Phase>
   <Phase when="`Connection.reconnect`">
     <Request to="wallet" method="eth_accounts">no prompt</Request>
+    <Case when="the page runs inside that wallet, and it gave no account">
+      <Request to="wallet" method="eth_requestAccounts">the prompt</Request>
+    </Case>
     <Request to="wallet" method="eth_chainId" />
   </Phase>
   <Phase when="`Connection.switchChain(chain)`">
@@ -142,6 +145,7 @@ Only the wallet is asked, and only by what connects or changes chain.
   </Phase>
   <Phase when="`Connection.get`, `Connection.changes`, `Connection.disconnect`">
     <Request to="program">no request: the state is kept, and the wallet's events keep it true</Request>
+    <Case when="`disconnect`, and the wallet has one of its own">it runs</Case>
   </Phase>
 </Requests>
 

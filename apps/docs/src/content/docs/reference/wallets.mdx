@@ -32,10 +32,11 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 | [`Wallets.browser`](#browser) | layer | Injected wallets: EIP-6963 announcements, and `window.ethereum` when no wallet announced it. |
 | [`Wallets.of(wallets)`](#of) | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
 | [`Wallets.all(...sources)`](#all) | layer | Several sources as one list. |
+| [`Wallets.map(change)`](#map) | function | The wallets of a source, each changed: another name, a host, a `disconnect`. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
-| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, and the `provider` asked for when connecting. |
+| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting, whether it is the `host` of the page, and its own `disconnect`. |
 
 ## Wallet
 
@@ -47,6 +48,8 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
+| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. |
+| `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
 
 An injected wallet's `provider` is already there. A wallet that loads an SDK or opens a
 session does it in that effect, so nothing is loaded for a wallet nobody picks.
@@ -71,6 +74,36 @@ const ledger: Wallets.Wallet = {
 
 The icon comes from the wallet, which is code you did not write. Show it as the `src` of an
 image, and nowhere else.
+
+### A wallet that keeps something open
+
+A session with a phone lasts after the page is closed, so that the next visit finds it. Closing
+the page must not end it, and `Connection.disconnect` must. That is what `disconnect` is for.
+
+```ts {14}
+import { Effect } from "effect";
+import type { Eip1193, Wallets } from "@ethect/core";
+
+// Stands for a session with a wallet on a phone.
+declare const session: {
+  readonly provider: Eip1193.Provider;
+  readonly end: Effect.Effect<void>;
+};
+
+const phone: Wallets.Wallet = {
+  id: "com.example.phone",
+  name: "Phone",
+  provider: Effect.succeed(session.provider),
+  disconnect: session.end.pipe(Effect.timeoutOption("5 seconds"), Effect.asVoid),
+};
+```
+
+- **It cannot fail.** The state is `disconnected` already: decide in the wallet what a failure
+  means.
+- **It sets its own limit.** `Connection.disconnect` waits for it, with no time limit. A wallet
+  that asks a server or a phone gives up by itself, as here.
+- **It works without `provider`.** The user may disconnect right after a reload, before the
+  provider was asked for.
 
 ## browser
 
@@ -99,6 +132,9 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
   wallets that were there have announced themselves, so a wallet is never shown twice.
 - **`"injected"` goes when its wallet announces itself.** A wallet that later announces the
   object in `window.ethereum` takes its place, under its own id.
+- **The host is in the list at once.** Where the page is open in the browser of a wallet's app,
+  that wallet has `host: true`, `"injected"` included.
+  [The guide](/guides/inside-a-wallet/#which-wallets-are-recognized) says how it is recognized.
 - **The same id again replaces the wallet**, in the place it had. An announcement that
   changes nothing is not said again.
 
@@ -133,6 +169,27 @@ const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
 ```
 
 A wallet that two sources know is listed once: the first one is kept.
+
+The layer needs what its sources need, and fails to build as they do. Provide a service to one
+source, or to all of them at once.
+
+## map
+
+The wallets of a source, each as `change` gives it. It takes any source, and gives a source.
+
+```ts {5}
+import { Wallets } from "@ethect/core";
+
+// The page never connects by itself to the wallet around it.
+const Sources = Wallets.browser.pipe(
+  Wallets.map((wallet) => ({ ...wallet, host: false })),
+);
+```
+
+- **`change` runs once per wallet.** A wallet that did not change is the same object each time
+  the list is read.
+- **Keep the `id`** of a wallet a visitor may have connected: it is what a stored connection
+  remembers.
 
 ## get
 
@@ -193,6 +250,7 @@ No request is sent to any wallet: listing wallets asks them nothing.
   <Phase when="one turn of the event loop later">
     <Case when="`window.ethereum` exists, and no announced wallet has that object as its provider" gives='one more wallet: `{ id: "injected", name: "Browser wallet", provider }`' />
     <Case when="a wallet later announces that object" gives='`"injected"` is removed' />
+    <Case when="it is the host of the page">it does not wait for that turn</Case>
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>

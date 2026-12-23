@@ -166,7 +166,8 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
   send waits for it to end, which takes twice `reconnectTimeout` at most. With no `reconnect`
   running, it fails at once: it never waits for a wallet that nobody is looking for.
 - **`connecting` is not connected.** While a wallet is being asked, nothing is signed, even
-  when another wallet was connected before.
+  when another wallet was connected before. The [host](/guides/inside-a-wallet/) of the page is
+  asked in that state too.
 - **The chain is checked by the wallet's signer.** The `chainId` of the state is for your
   app to show. Before each signature the wallet is asked where it is.
 - **Nothing is thrown.** With no wallet, every function fails with a value.
