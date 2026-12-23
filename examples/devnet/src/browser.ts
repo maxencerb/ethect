@@ -7,8 +7,13 @@ import { AnvilNode } from "@ethect/core/testing";
 import * as Devnet from "./devnet.ts";
 import * as Wallets from "./wallets.ts";
 
-/** Playwright's own `expect`: `await expect(page.getByRole("alert")).toHaveText("…")` waits. */
-export const expect = baseExpect.configure({ timeout: 15_000 });
+/**
+ * Playwright's own `expect`: `await expect(page.getByRole("alert")).toHaveText("…")` waits. Longer on
+ * a fork, whose first reads fetch the state of mainnet slot by slot.
+ */
+export const expect = baseExpect.configure({
+  timeout: process.env["MAINNET_RPC_URL"] ? 60_000 : 15_000,
+});
 
 /** What the node does with a request of the page. */
 export type Node = "up" | "down" | "busy" | "silent";
