@@ -11,7 +11,7 @@ import { Wallets } from "./service.ts";
 
 export { browser } from "./browser.ts";
 export { Wallets } from "./service.ts";
-export { all, of } from "./sources.ts";
+export { all, map, of } from "./sources.ts";
 
 /** A wallet the page can talk to. */
 export interface Wallet {
@@ -21,6 +21,17 @@ export interface Wallet {
   readonly icon?: string;
   /** Asked for when connecting: a wallet that loads an SDK or opens a session does it then. */
   readonly provider: Effect.Effect<Eip1193.Provider, Signer.Error>;
+  /**
+   * The page runs inside this wallet: in the browser of its app, or in a frame it opened.
+   * `Connection.reconnect` connects it, whether the page was connected before or not.
+   */
+  readonly host?: boolean;
+  /**
+   * Ends what the wallet keeps open for the app: a session with a phone, the keys of a popup.
+   * `Connection.disconnect` runs it and waits for it, also when `provider` never ran in this
+   * page. A wallet that may not answer puts its own limit on it.
+   */
+  readonly disconnect?: Effect.Effect<void>;
 }
 
 /** The wallets known now. */

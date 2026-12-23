@@ -48,8 +48,17 @@ describe("types of Wallets", () => {
     // @ts-expect-error a source is a layer of wallets, not a list
     void Wallets.all([wallet]);
     const needy = Wallets.browser as Layer.Layer<Wallets.Wallets, never, Transport.Transport>;
-    // @ts-expect-error a source that needs something has to be given it first
-    void Wallets.all(needy);
+    // what a source needs or fails with is said of the list it is part of
+    const failing = Wallets.browser as Layer.Layer<Wallets.Wallets, Signer.Error>;
+    expectTypeOf(Wallets.all(Wallets.browser, needy, failing)).toEqualTypeOf<
+      Layer.Layer<Wallets.Wallets, Signer.Error, Transport.Transport>
+    >();
+    const all = Wallets.all(needy, failing).pipe(
+      Wallets.map((wallet) => ({ ...wallet, host: true })),
+    );
+    expectTypeOf(all).toEqualTypeOf<
+      Layer.Layer<Wallets.Wallets, Signer.Error, Transport.Transport>
+    >();
   });
 
   it("holds a provider that is asked for when connecting, and may fail to come", () => {

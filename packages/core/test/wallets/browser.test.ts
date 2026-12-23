@@ -253,3 +253,88 @@ describe("Wallets.browser", () => {
     }).pipe(browser),
   );
 });
+
+describe("Wallets.browser: a page open in the app of a wallet", () => {
+  const PHONE =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/127.0 Mobile Safari/537.36";
+  const COMPUTER =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/127.0";
+
+  /** Whether the wallets of a page are hosts: `ethereum` has the flags, `page` what the app adds. */
+  const hosts = (options: {
+    readonly flags?: Record<string, unknown>;
+    readonly agent?: string;
+    readonly page?: Record<string, unknown>;
+    readonly announced?: boolean;
+  }) =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      const provider = Object.assign(MockProvider.make([]), options.flags);
+      Object.assign(window, options.page, { navigator: { userAgent: options.agent ?? PHONE } });
+      if (options.announced) window.install({ ...metamask, provider });
+      else window.ethereum = provider;
+      return yield* Effect.andThen(turn, Wallets.get).pipe(
+        browser,
+        Effect.map((wallets) => wallets.map((wallet) => wallet.host === true)),
+      );
+    }).pipe(Effect.scoped);
+
+  it.effect("is told by the web view, by Coinbase Wallet and by Trust Wallet", () =>
+    Effect.gen(function* () {
+      const inside: ReadonlyArray<Parameters<typeof hosts>[0]> = [
+        { page: { ReactNativeWebView: {} } },
+        { page: { ReactNativeWebView: {} }, announced: true },
+        { flags: { isCoinbaseBrowser: true } },
+        { agent: `${PHONE} CoinbaseWalletRN/1.0` },
+        { flags: { isTrust: true } },
+      ];
+      for (const options of inside) assert.deepStrictEqual(yield* hosts(options), [true]);
+    }),
+  );
+
+  it.effect("is not an extension, on a computer or on a phone", () =>
+    Effect.gen(function* () {
+      const outside: ReadonlyArray<Parameters<typeof hosts>[0]> = [
+        {},
+        { announced: true },
+        { flags: { isMetaMask: true, isBraveWallet: true } },
+        { flags: { isCoinbaseWallet: true }, agent: COMPUTER },
+        { flags: { isTrust: true, isTrustWallet: true }, agent: COMPUTER },
+      ];
+      for (const options of outside) assert.deepStrictEqual(yield* hosts(options), [false]);
+    }),
+  );
+
+  it.effect("lists a wallet whose flags throw", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      const provider = MockProvider.make([]);
+      Object.defineProperty(provider, "isCoinbaseBrowser", {
+        get: () => {
+          throw new Error("not yours to read");
+        },
+      });
+      window.install({ ...metamask, provider });
+      const wallets = yield* Wallets.get.pipe(browser);
+      assert.deepStrictEqual(ids(wallets), ["io.metamask"]);
+      assert.isUndefined(wallets[0]?.host);
+    }),
+  );
+
+  it.effect("has window.ethereum in the list as soon as the layer is built", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      Object.assign(window, { ReactNativeWebView: {}, ethereum: metamask.provider });
+      yield* Effect.gen(function* () {
+        const [injected] = yield* Wallets.get;
+        assert.strictEqual(injected?.id, "injected");
+        assert.isTrue(injected?.host);
+        // it announces itself later: under its own name, and the host still
+        window.announce(metamask);
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask"]);
+        assert.isTrue(wallets[0]?.host);
+      }).pipe(browser);
+    }),
+  );
+});

@@ -8,9 +8,20 @@
  * an announcement { info, provider }        a wallet { id: info.rdns, name, icon, provider }
  *                                           the same id again replaces it
  * after one turn of the event loop          `window.ethereum`, when no wallet announced that object:
- *                                           a wallet { id: "injected", name: "Browser wallet" }
+ *                                           a wallet { id: "injected", name: "Browser wallet" }.
+ *                                           At once when it is the host of the page
  * a wallet announces that object later      "injected" is gone
  * the scope closes                          the listener is removed
+ * ```
+ *
+ * A wallet has `host: true` when the page is open in the browser of its app:
+ *
+ * ```text
+ * `window.ReactNativeWebView`               the web view of an app, where no extension exists:
+ *                                           MetaMask, Rainbow, Rabby, Ledger Live
+ * `isCoinbaseBrowser` on its provider,      Coinbase Wallet
+ *   or CoinbaseWalletRN/ in the user agent
+ * `isTrust` on its provider, on a phone     Trust Wallet
  * ```
  */
 import { Effect, Layer, Option, Predicate, Schema, Stream, SubscriptionRef } from "effect";
@@ -22,6 +33,27 @@ const ANNOUNCE = "eip6963:announceProvider";
 const REQUEST = "eip6963:requestProvider";
 const INJECTED = "injected";
 
+const has = (value: object, flag: string) => Reflect.get(value, flag) === true;
+
+/**
+ * Whether the page is open in the browser of this wallet's app. An extension on a phone is no
+ * host: one taken for a host would prompt as the page loads, one that is missed costs a click.
+ */
+const hosts = (page: Window, provider: Eip1193.Provider): boolean =>
+  Option.getOrElse(
+    // A getter of the page or of the wallet may throw: that wallet says nothing of itself.
+    Option.liftThrowable(() => {
+      const agent = page.navigator?.userAgent ?? "";
+      return (
+        "ReactNativeWebView" in page ||
+        has(provider, "isCoinbaseBrowser") ||
+        agent.includes("CoinbaseWalletRN/") ||
+        (has(provider, "isTrust") && /Android|iPhone|iPad|iPod/.test(agent))
+      );
+    })(),
+    () => false,
+  );
+
 /** A wallet with the object it gave: the same object under two names is one wallet. */
 interface Found {
   readonly wallet: Wallet;
@@ -29,6 +61,7 @@ interface Found {
 }
 
 const found = (
+  page: Window,
   provider: Eip1193.Provider,
   info: { readonly id: string; readonly name: string; readonly icon?: unknown },
 ): Found => ({
@@ -38,6 +71,7 @@ const found = (
     name: info.name,
     ...(Predicate.isString(info.icon) ? { icon: info.icon } : {}),
     provider: Effect.succeed(provider),
+    ...(hosts(page, provider) ? { host: true } : {}),
   },
 });
 
@@ -57,10 +91,10 @@ const isAnnouncement = Schema.is(
 );
 
 /** What a wallet announced about itself. */
-const announced = (event: Event): Found | undefined => {
+const announced = (page: Window, event: Event): Found | undefined => {
   const detail: unknown = (event as CustomEvent<unknown>).detail;
   return isAnnouncement(detail)
-    ? found(detail.provider, { ...detail.info, id: detail.info.rdns })
+    ? found(page, detail.provider, { ...detail.info, id: detail.info.rdns })
     : undefined;
 };
 
@@ -88,11 +122,9 @@ const add =
 
 /** `window.ethereum`, unless a wallet announced that object. */
 const inject =
-  (provider: Eip1193.Provider) =>
+  (injected: Found) =>
   (list: List): List =>
-    list.some((known) => known.provider === provider)
-      ? list
-      : [...list, found(provider, { id: INJECTED, name: "Browser wallet" })];
+    list.some((known) => known.provider === injected.provider) ? list : [...list, injected];
 
 const wallets = (list: List) => list.map((known) => known.wallet);
 
@@ -114,7 +146,7 @@ const listening = (page: Window): Layer.Layer<Wallets> =>
       const onAnnounce = (event: Event) =>
         void Effect.runFork(
           reading(
-            () => announced(event),
+            () => announced(page, event),
             (wallet) => (wallet === undefined ? Effect.void : change(add(wallet))),
           ),
         );
@@ -124,14 +156,22 @@ const listening = (page: Window): Layer.Layer<Wallets> =>
       );
       // The wallets that are there answer before this returns.
       yield* Effect.ignore(Effect.try(() => page.dispatchEvent(new Event(REQUEST))));
+      const injected = (which: (wallet: Wallet) => boolean) =>
+        reading(
+          () => {
+            const { ethereum } = page as { readonly ethereum?: unknown };
+            return isProvider(ethereum)
+              ? found(page, ethereum, { id: INJECTED, name: "Browser wallet" })
+              : undefined;
+          },
+          (known) =>
+            known !== undefined && which(known.wallet) ? change(inject(known)) : Effect.void,
+        );
+      // The host is in the list from the start: an app that opens looks for it there.
+      yield* injected((wallet) => wallet.host === true);
       // One turn later, so that a wallet that announces `window.ethereum` is never shown twice.
       yield* Effect.yieldNow.pipe(
-        Effect.andThen(
-          reading(
-            () => (page as { readonly ethereum?: unknown }).ethereum,
-            (ethereum) => (isProvider(ethereum) ? change(inject(ethereum)) : Effect.void),
-          ),
-        ),
+        Effect.andThen(injected(() => true)),
         Effect.forkScoped({ startImmediately: true }),
       );
 
