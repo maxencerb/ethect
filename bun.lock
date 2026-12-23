@@ -50,6 +50,20 @@
         "vite-plus": "catalog:",
       },
     },
+    "examples/keeper": {
+      "name": "@ethect/example-keeper",
+      "dependencies": {
+        "@effect/platform-node": "catalog:",
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "packages/bench": {
       "name": "@ethect/bench",
       "dependencies": {
@@ -374,6 +388,8 @@
     "@ethect/docs": ["@ethect/docs@workspace:apps/docs"],
 
     "@ethect/example-indexer": ["@ethect/example-indexer@workspace:examples/indexer"],
+
+    "@ethect/example-keeper": ["@ethect/example-keeper@workspace:examples/keeper"],
 
     "@ethect/type-tests": ["@ethect/type-tests@workspace:packages/type-tests"],
 
