@@ -1,0 +1,275 @@
+/*
+ * A documentation page (`pages/DocPage.ts`): the article and its outline, the heading with the
+ * page actions, and the links to the pages before and after.
+ */
+
+.doc {
+  display: grid;
+  grid-template-columns: minmax(0, var(--content-width));
+  justify-content: center;
+  gap: 0 1.25rem;
+  padding: clamp(1.5rem, 3vw, 3rem) var(--content-pad-x) 4rem;
+}
+
+.outline {
+  display: none;
+}
+
+@media (min-width: 72rem) {
+  .doc {
+    grid-template-columns: minmax(0, var(--content-width)) var(--outline-width);
+    padding-inline-end: 1.25rem;
+  }
+
+  .outline {
+    position: sticky;
+    top: var(--nav-height);
+    display: block;
+    align-self: start;
+    max-height: calc(100dvh - var(--nav-height));
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 0 2.5rem 0.5rem;
+    scrollbar-width: thin;
+  }
+}
+
+/* ── Heading ────────────────────────────────────────────────────────────────────────── */
+
+.page-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--peak-action);
+  font: 0.8125rem/1.5 var(--peak-mono);
+}
+
+.section-label a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.section-label a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.section-label span {
+  color: var(--ethect-text-3);
+}
+
+.page-heading h1 {
+  color: var(--ethect-heading);
+  font-size: var(--text-h1);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 1.13;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+@media (min-width: 32rem) {
+  .page-heading {
+    grid-template-columns: 1fr auto;
+  }
+
+  .page-heading h1 {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .page-actions {
+    grid-column: 2;
+    grid-row: 1;
+    margin-block: -0.5rem;
+  }
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.page-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: var(--ethect-radius-sm);
+  padding: 0;
+  background: none;
+  color: var(--ethect-text-2);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+
+.page-actions :is(button, a):hover {
+  color: var(--peak-action);
+}
+
+.page-actions .is-copied {
+  color: var(--ethect-accent);
+}
+
+@media (min-width: 72rem) and (pointer: fine) {
+  .page-actions :is(button, a) {
+    min-height: 2.25rem;
+  }
+}
+
+/* ── Outline ────────────────────────────────────────────────────────────────────────── */
+
+.outline-title {
+  margin-bottom: 0.875rem;
+  color: var(--peak-ink);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.outline ul {
+  list-style: none;
+  padding: 0;
+}
+
+.outline a {
+  --depth: 0;
+  display: flex;
+  align-items: center;
+  min-height: 2.125rem;
+  border-inline-start: 2px solid var(--peak-line);
+  padding: 0.4375rem 0.25rem 0.4375rem calc(0.875rem + 0.75rem * var(--depth));
+  color: var(--peak-text);
+  font-size: 0.84375rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.outline .depth-3 a {
+  --depth: 1;
+}
+
+.outline a:is(:hover, [aria-current="true"]) {
+  border-color: currentColor;
+  color: var(--peak-action);
+}
+
+.outline a[aria-current="true"] {
+  font-weight: 700;
+}
+
+/* ── Previous and next ──────────────────────────────────────────────────────────────── */
+
+.pagination {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 3rem;
+  border-top: 1px solid var(--ethect-border);
+  padding-top: 2rem;
+}
+
+.pagination a {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border: 1px solid var(--peak-line);
+  border-radius: var(--peak-radius);
+  padding: 1rem;
+  color: var(--ethect-text-2);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.pagination .prev {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.pagination .prev svg {
+  transform: scaleX(-1);
+}
+
+.pagination .next {
+  justify-content: space-between;
+  text-align: end;
+}
+
+.pagination a > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.pagination .next > span {
+  margin-inline-start: auto;
+}
+
+.pagination .title {
+  color: var(--ethect-heading);
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.5rem;
+}
+
+.pagination svg {
+  flex: none;
+  margin-top: 0.1875rem;
+  transition: transform 160ms ease;
+}
+
+.pagination a:hover {
+  border-color: var(--peak-action);
+  background: var(--peak-mist);
+}
+
+.pagination a:hover svg {
+  color: var(--ethect-accent);
+}
+
+.pagination .prev:hover svg {
+  transform: scaleX(-1) translateX(2px);
+}
+
+.pagination .next:hover svg {
+  transform: translateX(2px);
+}
+
+/* ── Not found ──────────────────────────────────────────────────────────────────────── */
+
+.not-found {
+  display: grid;
+  gap: 1rem;
+  max-width: var(--content-width);
+  margin-inline: auto;
+  padding: 4rem var(--content-pad-x);
+}
+
+.not-found h1 {
+  color: var(--ethect-heading);
+  font-size: var(--text-h1);
+  letter-spacing: -0.05em;
+  line-height: 1.13;
+}
+
+.not-found a {
+  color: var(--ethect-accent);
+}

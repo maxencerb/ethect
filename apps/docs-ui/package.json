@@ -1,0 +1,26 @@
+{
+  "name": "@ethect/docs-ui",
+  "private": true,
+  "description": "The documentation site of ethect, built with effect/ui",
+  "type": "module",
+  "imports": {
+    "#*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "vp build",
+    "dev": "vp dev",
+    "preview": "vp preview",
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "@effect/platform-bun": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@ethect/core": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "happy-dom": "catalog:docs",
+    "shiki": "catalog:docs",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

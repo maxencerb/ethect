@@ -1,0 +1,123 @@
+/*
+ * The transfer's type, part by part (`components/landing/Anatomy.ts`).
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.anatomy) {
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :scope {
+    min-width: 0;
+    margin: var(--landing-gap) 0 0;
+    padding: 0;
+    border: 0;
+  }
+  .type {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25em;
+    padding: 1.875rem 0.75rem;
+    background: var(--peak-mist);
+    border-radius: var(--peak-radius);
+    font: clamp(0.875rem, 1.65vw, 1.5625rem)/2 var(--peak-mono);
+  }
+  .parameter {
+    white-space: nowrap;
+  }
+  label {
+    display: inline-block;
+    position: relative;
+    color: var(--peak-action);
+  }
+  label span {
+    display: block;
+    padding-inline: 0.375em;
+    border-radius: 0.5em;
+    transition:
+      background-color 200ms ease,
+      color 200ms ease;
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  input:focus-visible + span {
+    outline: 2px solid var(--peak-ink);
+    outline-offset: 3px;
+  }
+  input:hover + span {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+  input:checked + span {
+    background: var(--peak-action);
+    color: var(--peak-button-ink);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3%;
+    margin: 2rem 0 0;
+  }
+  dl div {
+    border-top: 2px solid var(--peak-line);
+    padding-top: 1.125rem;
+    transition:
+      border-color 200ms ease,
+      color 200ms ease;
+  }
+  .type:has(.parameter:nth-child(1) :checked) + dl div:nth-child(1),
+  .type:has(.parameter:nth-child(2) :checked) + dl div:nth-child(2),
+  .type:has(.parameter:nth-child(3) :checked) + dl div:nth-child(3) {
+    color: var(--peak-action);
+    border-color: currentColor;
+  }
+  dt {
+    font-size: 1.375rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.04em;
+  }
+  dd {
+    margin: 0.625rem 0 0;
+    color: var(--peak-text);
+  }
+  @media (max-width: 900px) {
+    .type {
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 1rem;
+    }
+    .parameter {
+      margin-inline-start: 1em;
+    }
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.375rem;
+    }
+    dl div {
+      padding: 0 0 0 1rem;
+      border-top: 0;
+      border-left: 2px solid var(--peak-line);
+    }
+  }
+  @media (forced-colors: active) {
+    input:checked + span {
+      outline: 2px solid Highlight;
+      text-decoration: underline;
+    }
+  }
+}

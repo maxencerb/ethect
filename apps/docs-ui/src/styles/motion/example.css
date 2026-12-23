@@ -1,0 +1,95 @@
+/*
+ * The example scenes (`components/motion/ExampleScene.ts`): the landing examples, and `watch`
+ * in a trace. Global in the old site too: the scene is drawn as one SVG with named parts.
+ */
+
+.example-scene {
+  --ink: #201938;
+  --white: #fffcf3;
+  --mint: #84e7bf;
+  --rose: #ff909d;
+  --gold: #ffce62;
+  --lilac: #b59fff;
+  --sky: #e6eaff;
+  --far: #cfdbff;
+  --near: #b9c9fb;
+  --pine: #99adeb;
+  --ground: #8093d8;
+  --star: #fff;
+  --cloud: #fff;
+  --slot: #9daae1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(to bottom, var(--sky) 50%, var(--floor, var(--ground)) 50%);
+  font: 500 19px var(--peak-mono);
+  letter-spacing: -0.02em;
+}
+
+.example-scene[data-story="reject"] {
+  --sky: #ffebda;
+  --far: #ffdbbb;
+  --near: #efb8b5;
+  --sun: #ffb56d;
+  --floor: #a1769e;
+}
+
+.example-scene[data-story="retry"] {
+  --sky: #d9f6fc;
+  --far: #afe3ec;
+  --near: #93cfdc;
+  --card: var(--white);
+  --title: var(--ink);
+  --muted: #5b5473;
+  --success: #086449;
+  --error: #b51b39;
+}
+
+[data-theme="dark"] .example-scene {
+  --sky: #20214a;
+  --far: #343465;
+  --near: #484685;
+  --pine: #5656a0;
+  --ground: #272753;
+  --star: #ffe9a8;
+  --cloud: #39396b;
+  --slot: #8880c3;
+}
+
+[data-theme="dark"] .example-scene[data-story="reject"] {
+  --sky: #342044;
+  --far: #58304d;
+  --near: #484685;
+  --sun: #ffd3ab;
+}
+
+[data-theme="dark"] .example-scene[data-story="retry"] {
+  --sky: #172c48;
+  --far: #343465;
+  --near: #484685;
+  --card: #211d41;
+  --title: var(--white);
+  --muted: #c6c1ed;
+  --success: #83edbe;
+  --error: #ff9b9b;
+}
+
+.example-scene text {
+  stroke: none;
+}
+
+.example-scene [data-face="oh"] {
+  --oh: 1;
+}
+.example-scene [data-face="blink"] {
+  --blink: 1;
+}
+.example-scene [data-face="happy"] {
+  --happy: 1;
+}
+
+@container (max-width: 29rem) {
+  .example-scene {
+    font-size: 22px;
+  }
+}

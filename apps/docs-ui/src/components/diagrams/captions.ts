@@ -1,0 +1,19 @@
+// One text alternative per diagram. It is the visible `<figcaption>`, and it is all that is
+// left of a diagram in the Markdown outputs (`/llms.txt`, `/llms-full.txt`, the `.md` of each
+// page), which drop the drawing: each one states the whole mechanism, as a sentence.
+export const captions = {
+  TwoServices:
+    "A program asks two services. Transport is your node: reads, simulations and receipts come from it. Signer is the wallet, or a key: accounts and signatures come from it. A send asks the signer to sign, then the node for the receipt.",
+  ThreeLayers:
+    "Three layers, each over the one before. Wallets is the list of what is installed. Connection is the one wallet the user clicked, with its accounts and its chain. Signer.connected sends every signature to that wallet.",
+  MergedReads:
+    "Reads issued together are merged into one eth_call to Multicall3. The node runs them at one block and answers once, and each read gets its own result back.",
+  SendPlan:
+    "Tx.plan turns the same calls into steps, one per signature. A local key signs them together as two transactions. A wallet that batches takes them as one batch, all or nothing. A wallet that does not is asked once per call, and the second waits for the first to be in a block.",
+  IndexerPages:
+    "The past comes as pages of several blocks, then the head as one page per block, each page ending at its cursor. When a block is replaced, the next page starts earlier than the cursor: everything from that block on is replaced.",
+  NonceLock:
+    "Three sends started at once. Each holds the lock only while it takes its nonce, signs and sends, so they leave in order with nonces 7, 8 and 9. All three then wait for their receipts at the same time.",
+} as const;
+
+export type DiagramName = keyof typeof captions;

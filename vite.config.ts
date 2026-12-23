@@ -9,6 +9,9 @@ export default defineConfig({
       // The documentation pages are MDX: their code fences are typechecked by the docs app's
       // snippet gate, and the prose is wrapped by hand.
       "apps/docs/src/content/**",
+      // The pages of the effect/ui site: islands and prose wrapped by hand, as above. Their
+      // fences are typechecked by its snippet gate.
+      "apps/docs-ui/content/**",
       "**/.astro/**",
       "**/.cloudflare/**",
       "**/.snippets/**",

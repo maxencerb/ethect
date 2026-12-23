@@ -1,0 +1,359 @@
+/*
+ * The hero's transfer (`components/landing/Transfer.ts`): the editor, the steps under it and
+ * the mascot that acts them out. The runtime sets `data-phase` and `data-landed` on the root.
+ * The program keeps the colours the old page gave it, over the code variables.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.transfer) {
+  :scope {
+    --code-foreground: #eeeefe;
+    --code-token-keyword: #c3a2ff;
+    --code-token-constant: #85e6ce;
+    --code-token-function: #ffc58c;
+    --code-token-string: #eeeefe;
+    --code-token-string-expression: #eeeefe;
+    --code-token-parameter: #eeeefe;
+    --code-token-punctuation: #eeeefe;
+    --code-token-comment: #eeeefe;
+    --code-token-link: #eeeefe;
+    display: block;
+    position: relative;
+    margin-top: 3rem;
+    min-width: 0;
+    --sprite: 96px;
+  }
+  .sprite {
+    position: absolute;
+    bottom: 100%;
+    right: 10%;
+    transform-origin: bottom;
+    filter: drop-shadow(0 3px 0 #21193225);
+  }
+  .sprite svg.mark {
+    display: block;
+    width: var(--sprite);
+    height: var(--sprite);
+    filter: none;
+  }
+  .spark {
+    position: absolute;
+    bottom: calc(100% + var(--sprite) * 0.7);
+    right: calc(10% + var(--sprite) + 0.875rem);
+    color: #ffaf22;
+    line-height: 0;
+  }
+  .spark + .spark {
+    bottom: calc(100% + var(--sprite) * 0.4);
+    right: 5%;
+    color: var(--peak-action);
+  }
+  .spark svg {
+    stroke-width: 5;
+    stroke-linecap: square;
+  }
+  .editor {
+    background: var(--peak-panel);
+    color: #eeeefe;
+    border: 1px solid #ffffff24;
+    border-radius: 1.125rem;
+    overflow: hidden;
+    box-shadow:
+      0 22px 40px -15px #26205855,
+      0 4px 8px #1111;
+    font: 0.8125rem/1.35 var(--peak-mono);
+  }
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    background: #ffffff09;
+    color: #cfcee3;
+    padding: 0 0.75rem 0 1.375rem;
+    border-bottom: 1px solid #ffffff0f;
+    min-height: 3.125rem;
+  }
+  .lights {
+    background: #ffbf4a;
+    box-shadow:
+      -18px 0 #ff786b,
+      18px 0 #53cf91;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    margin-right: auto;
+    margin-left: 18px;
+  }
+  a,
+  button:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: inherit;
+    background: none;
+    border: 0;
+    font: inherit;
+    min-height: 2.375rem;
+    padding: 0;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  :is(a, button):hover {
+    color: white;
+  }
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+  .bar .copy {
+    justify-self: end;
+    justify-content: center;
+    gap: 0;
+    min-width: 2.375rem;
+  }
+  .copy[data-copied] svg {
+    display: none;
+  }
+  .editor pre {
+    background: #181827;
+    color: var(--code-foreground);
+    margin: 0;
+    padding: 1.75rem 5%;
+    font: clamp(0.75rem, 1.025vw, 0.875rem)/1.85 var(--peak-mono);
+    white-space: pre;
+    overflow-x: auto;
+    outline-offset: -3px;
+    color-scheme: dark;
+  }
+  .editor :is(a, button, pre):focus-visible {
+    outline: 2px solid #c6bbfa;
+    outline-offset: -2px;
+  }
+  .editor code {
+    font: inherit;
+  }
+  ol {
+    display: flex;
+    gap: 0.375rem;
+    margin: 0 5% 0.6875rem;
+    border-top: 1px solid #ffffff24;
+    padding: 1.25rem 0 0;
+    list-style: none;
+    font-size: clamp(0.6875rem, 1vw, 0.8125rem);
+  }
+  li {
+    flex: 1;
+  }
+  li::before {
+    content: "";
+    display: block;
+    height: 4px;
+    background: linear-gradient(to right, #96efd5 var(--fill, 100%), #38364c 0);
+    border-radius: 4px;
+    margin-bottom: 0.5rem;
+  }
+  [data-active] {
+    color: #96efd5;
+  }
+  [data-active] ~ li {
+    color: #aba7c7;
+  }
+  .editor .line {
+    border-radius: 0.2em;
+    box-decoration-break: clone;
+  }
+  :scope[data-phase="Prepare"] .editor .line:is(:nth-child(3), :nth-child(4)),
+  :scope:is([data-phase="Sign"], [data-phase="Send"], [data-phase="Receipt"])
+    .editor
+    .line:nth-child(2),
+  :scope[data-landed] .editor .line:nth-child(6) {
+    background: #a489ff20;
+    box-shadow:
+      0.35em 0 #a489ff20,
+      -0.35em 0 #a489ff20,
+      -0.52em 0 #ac95ff;
+  }
+  .result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 5% 0.8125rem;
+    color: #86efd1;
+    min-height: 3.1875rem;
+  }
+  .result .replay {
+    color: #c6bbfa;
+  }
+  .result .replay:hover {
+    color: white;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .editor .line {
+      transition:
+        background-color 0.24s,
+        box-shadow 0.24s;
+    }
+    .sprite {
+      animation: idle 5.5s ease-in-out infinite;
+    }
+    .sprite:hover {
+      animation: bounce 0.65s ease-out;
+    }
+    .spark svg {
+      animation: glitter 3.6s ease-in-out infinite;
+    }
+    .spark + .spark svg {
+      animation-delay: -1.6s;
+    }
+    :scope[data-phase="Prepare"] .sprite {
+      animation: inspect 1.15s ease-in-out;
+    }
+    :scope[data-phase="Sign"] .sprite {
+      animation: stamp 1.05s ease-in-out;
+    }
+    :scope[data-phase="Send"] .sprite {
+      animation: bounce 1.05s ease-in-out;
+    }
+    :scope[data-phase="Receipt"] .sprite {
+      animation: wait 1.7s ease-in-out;
+    }
+    .replay svg {
+      transition: transform 0.35s ease;
+    }
+    .replay:hover svg {
+      transform: rotate(-90deg);
+    }
+    :scope[data-peak-playing] [data-active] {
+      animation: hop 500ms ease-out;
+    }
+    :scope[data-peak-playing][data-landed] .sprite {
+      animation: celebrate 700ms ease-out;
+    }
+    :scope[data-peak-playing][data-landed] .spark {
+      animation: shine 700ms ease-out;
+    }
+  }
+  @media (max-width: 900px) {
+    :scope {
+      margin-top: 8.125rem;
+    }
+    .editor pre {
+      font-size: clamp(0.75rem, 2.8vw, 0.875rem);
+    }
+  }
+  @media (max-width: 560px) {
+    :scope {
+      --sprite: 72px;
+      margin-top: 6rem;
+    }
+    .editor {
+      font-size: 0.6875rem;
+    }
+    .editor pre {
+      font-size: clamp(0.6875rem, 3vw, 0.875rem);
+      padding: 1.25rem 4%;
+    }
+    .bar {
+      padding-inline: 1rem 0.625rem;
+    }
+    .lights {
+      box-shadow:
+        -13px 0 #ff786b,
+        13px 0 #53cf91;
+      width: 8px;
+      height: 8px;
+      margin-left: 13px;
+    }
+  }
+}
+
+@keyframes idle {
+  0%,
+  55%,
+  100% {
+    transform: translateY(0);
+  }
+  22% {
+    transform: translateY(-5px) rotate(2deg);
+  }
+  70% {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+  78% {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+@keyframes inspect {
+  35%,
+  72% {
+    transform: translateX(-8px) rotate(-10deg);
+  }
+}
+@keyframes stamp {
+  30% {
+    transform: translateY(-9px);
+  }
+  45% {
+    transform: scale(1.13, 0.85);
+  }
+  62% {
+    transform: scale(0.97, 1.05);
+  }
+}
+@keyframes bounce {
+  18% {
+    transform: scale(1.1, 0.9);
+  }
+  48% {
+    transform: translate(10px, -16px) rotate(9deg);
+  }
+  76% {
+    transform: scale(1.06, 0.92);
+  }
+}
+@keyframes wait {
+  27% {
+    transform: rotate(-6deg);
+  }
+  73% {
+    transform: rotate(6deg);
+  }
+}
+@keyframes glitter {
+  0%,
+  100% {
+    transform: scale(0.75) rotate(-10deg);
+    opacity: 0.6;
+  }
+  48% {
+    transform: scale(1.12) rotate(10deg);
+    opacity: 1;
+  }
+}
+@keyframes hop {
+  35% {
+    transform: translateY(-6px) rotate(3deg);
+  }
+}
+@keyframes celebrate {
+  20% {
+    transform: scale(1.13, 0.85);
+  }
+  40% {
+    transform: translateY(-22px) rotate(-9deg);
+  }
+  60% {
+    transform: translateY(-16px) rotate(7deg);
+  }
+  80% {
+    transform: scale(1.1, 0.92);
+  }
+}
+@keyframes shine {
+  40% {
+    transform: scale(1.4) rotate(45deg);
+  }
+  70% {
+    transform: scale(0.7) rotate(90deg);
+  }
+}

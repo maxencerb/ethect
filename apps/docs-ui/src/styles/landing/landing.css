@@ -1,0 +1,179 @@
+/*
+ * What the landing page's parts share: the column they sit in, the kicker and title of a
+ * section, the release pill, the buttons, and code in the page's copy (`text-code`).
+ */
+
+.landing-wrap {
+  width: var(--ethect-landing-width);
+  margin-inline: auto;
+  color: var(--peak-ink);
+  font: 1rem/1.62 var(--peak-sans);
+}
+
+.landing-kicker {
+  margin: 0;
+  color: var(--peak-action);
+  font: 0.75rem/1.4 var(--peak-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.landing-title {
+  margin: clamp(1.25rem, 2vw, 1.5rem) 0;
+  color: var(--peak-ink);
+  font: 700 clamp(2.125rem, 4.4vw, 4.0625rem) / 1.08 var(--peak-sans);
+  letter-spacing: -0.06em;
+  text-wrap: balance;
+}
+
+.landing-title span {
+  color: var(--peak-action);
+}
+
+.landing-release {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4375rem 0.875rem;
+  background: var(--peak-paper);
+  border: 1px solid var(--peak-line);
+  border-radius: 2rem;
+  color: var(--peak-ink);
+  font: 0.8125rem/1.3 var(--peak-mono);
+  text-decoration: none;
+}
+
+.landing-release::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--peak-action);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--peak-mist);
+}
+
+.landing-release:hover {
+  border-color: currentColor;
+  color: var(--peak-action);
+}
+
+.landing-wrap :is(.landing-primary, .landing-secondary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.875rem;
+  padding: 0.625rem 1.25rem;
+  min-height: 3.375rem;
+  border-radius: var(--peak-radius);
+  font: 700 0.9375rem / 1.35 var(--peak-sans);
+  text-decoration: none;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
+.landing-primary {
+  background: var(--peak-action);
+  color: var(--peak-button-ink);
+}
+
+.landing-secondary {
+  background: var(--peak-paper);
+  color: var(--peak-action);
+  border: 1px solid var(--peak-line);
+}
+
+.landing-secondary:hover {
+  border-color: currentColor;
+}
+
+:is(.landing-primary, .landing-secondary):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px #20193814;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-wrap :is(.landing-primary, .landing-secondary, .landing-release) svg {
+    transition: transform 200ms var(--ethect-ease-out);
+  }
+  .landing-wrap :is(.landing-primary, .landing-secondary):hover svg {
+    transform: translateX(3px);
+  }
+  .landing-release:hover svg {
+    transform: translate(2px, -2px);
+  }
+  .landing-release {
+    transition:
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .landing-release::before {
+    animation: beacon 4.5s ease-out infinite;
+  }
+  .landing-wrap [data-copied] .copy-label {
+    animation: copied 0.22s ease-out;
+  }
+}
+
+@keyframes beacon {
+  0%,
+  60%,
+  100% {
+    box-shadow: 0 0 0 4px var(--peak-mist);
+  }
+  70% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--peak-action) 22%, transparent);
+  }
+  90% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+@keyframes copied {
+  from {
+    transform: translateY(3px);
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 1260px) {
+  .landing-wrap :is(.landing-primary, .landing-secondary) {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+}
+
+@media (max-width: 1120px) {
+  .landing-wrap {
+    width: 91%;
+  }
+}
+
+@media (max-width: 900px) {
+  .landing-wrap {
+    max-width: 610px;
+  }
+}
+
+@media (max-width: 560px) {
+  .landing-wrap :is(.landing-primary, .landing-secondary) {
+    min-height: 2.9375rem;
+    padding-inline: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.landing-primary, .landing-secondary):hover {
+    transform: none;
+  }
+}
+
+.text-code {
+  padding: 0.06em 0.32em;
+  border: 1px solid color-mix(in srgb, var(--peak-action) 12%, transparent);
+  border-radius: 0.35em;
+  background: color-mix(in srgb, var(--peak-action) 6%, transparent);
+  color: var(--peak-ink);
+  font: 0.89em/1.2 var(--peak-mono);
+  overflow-wrap: anywhere;
+}

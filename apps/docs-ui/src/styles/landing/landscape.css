@@ -1,0 +1,186 @@
+/*
+ * The hero's backdrop (`components/landing/Landscape.ts`): its colours by scheme, and what
+ * moves in it.
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.landscape) {
+  :scope {
+    --ridge-0: #e1ddff;
+    --ridge-1: #d0cbff;
+    --ridge-2: #bcb7fa;
+    --ridge-3: #a7a5f4;
+    --ridge-4: #8886e6;
+    --ridge-5: #7164d1;
+    --ridge-6: #5041ae;
+    --clouds: #fff;
+    --stars: #fff;
+    --glint: #9075ee;
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  svg {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100%;
+  }
+  :scope::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to right,
+      var(--peak-paper),
+      color-mix(in srgb, var(--peak-paper) 96%, transparent) 22%,
+      color-mix(in srgb, var(--peak-paper) 68%, transparent) 42%,
+      transparent 68%
+    );
+  }
+  .clouds {
+    fill: var(--clouds);
+    filter: drop-shadow(0 1px 0 var(--ridge-0));
+  }
+  .stars {
+    fill: var(--stars);
+  }
+  .meteor,
+  .firefly {
+    opacity: 0;
+  }
+  .firefly {
+    fill: #ffdf97;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .stars,
+    .lights {
+      animation: twinkle 6s ease-in-out infinite;
+    }
+    .lights {
+      animation-delay: -2s;
+    }
+    .clouds g {
+      animation: drift 22s ease-in-out infinite alternate;
+    }
+    .clouds g:nth-child(2) {
+      animation-duration: 36s;
+      animation-delay: -17s;
+    }
+    .clouds g:nth-child(3) {
+      animation-duration: 27s;
+      animation-delay: -13s;
+    }
+    .clouds g:nth-child(4) {
+      animation-duration: 32s;
+      animation-delay: -26s;
+    }
+    .meteor {
+      animation: streak 17s linear infinite 2s;
+    }
+    .firefly {
+      animation: glow 6s ease-in-out infinite;
+    }
+  }
+  @media (max-width: 900px) {
+    svg {
+      width: max(100%, 840px);
+      height: 55%;
+    }
+    .sky {
+      z-index: 1;
+      top: 0;
+      width: max(100%, 560px);
+      height: 20rem;
+      background: var(--peak-sky);
+      mask-image: radial-gradient(ellipse 32% 95% at 100% 0, black 10%, transparent);
+    }
+    :scope::after {
+      background: linear-gradient(
+        to bottom,
+        var(--peak-paper),
+        color-mix(in srgb, var(--peak-paper) 78%, transparent) 55%,
+        transparent 78%
+      );
+    }
+  }
+  @media (forced-colors: active) {
+    :scope {
+      display: none;
+    }
+  }
+}
+
+[data-theme="dark"] .landscape {
+  --ridge-0: #3c337a;
+  --ridge-1: #534496;
+  --ridge-2: #6651aa;
+  --ridge-3: #483990;
+  --ridge-4: #30276c;
+  --ridge-5: #201c4d;
+  --ridge-6: #141331;
+  --clouds: #50488c;
+  --stars: #ffffff99;
+  --glint: #fff5d5;
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.38;
+  }
+  38% {
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.52;
+  }
+  78% {
+    opacity: 1;
+  }
+}
+@keyframes drift {
+  from {
+    transform: translateX(-8px);
+  }
+  to {
+    transform: translateX(13px);
+  }
+}
+@keyframes streak {
+  0% {
+    opacity: 0;
+    transform: translate(366px, 6px);
+  }
+  1.25%,
+  4% {
+    opacity: 0.95;
+  }
+  6%,
+  100% {
+    opacity: 0;
+    transform: translate(286px, 46px);
+  }
+}
+@keyframes glow {
+  0%,
+  75%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  50% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.55;
+    transform: translate(2px, -4px);
+  }
+  75%,
+  100% {
+    transform: translate(-2px, -8px);
+  }
+}

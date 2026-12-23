@@ -1,0 +1,2831 @@
+import type { Trace } from "./trace.ts";
+
+export const signing = {
+  "reference/signing": {
+    question: "What does the sign-in example ask of the signer?",
+    paths: [
+      {
+        label: "Wallet",
+        summary: "Read the wallet account and ask it to sign the login message.",
+        demo: {
+          api: "Signer.signMessage → wallet",
+          moves: [
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["pack", ["Sign in as", "0xf39f…2266"], "Message", "64 bytes"],
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["Wallet", "personal_sign", "Signature", "0x85…1c"],
+            ["pack", ["0xf39f…2266", "0x85…1c"], "Message", "Signed"],
+          ],
+        },
+        names: ["Account", "Compose", "Refresh", "Sign", "Return"],
+        steps: [
+          [
+            "Wallet",
+            "Return the accounts for `Signer.address` through `eth_accounts`.",
+            "eth_accounts",
+          ],
+          ["Program", "Put the first address, `me`, in the sign-in message.", "Compose sign-in"],
+          [
+            "Wallet",
+            "Answer `eth_accounts` again: `signMessage` has no `from`.",
+            "Refresh accounts",
+          ],
+          [
+            "Wallet",
+            "Sign the message with the current first account via `personal_sign`.",
+            "personal_sign",
+          ],
+          [
+            "Program",
+            "Return `{ me, signature }` without sending a transaction.",
+            "{me, signature}",
+          ],
+        ],
+      },
+      {
+        label: "Local key",
+        summary: "Derive the account and sign the same message entirely in the process.",
+        demo: {
+          api: "Signer.signMessage → local key",
+          moves: [
+            ["hash", "key → public", "Account", "0xf39f…2266"],
+            ["hash", ["EIP-191", "64 bytes"], "Digest", "0xdfcc…ab68"],
+            ["sign", "0xdfcc…ab68", "Signature", "0x85…1c"],
+            ["pack", ["0xf39f…2266", "0x85…1c"], "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Derive", "Hash", "Sign", "Return"],
+        steps: [
+          ["Signer", "Give `Signer.address` the address derived from the key.", "Derive address"],
+          [
+            "Program",
+            "Hash the sign-in message containing that address under EIP-191.",
+            "EIP-191 digest",
+          ],
+          ["Signer", "Sign the digest locally with the same key.", "Sign locally"],
+          [
+            "Program",
+            "Return `{ me, signature }` without asking a wallet or a node.",
+            "{me, signature}",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signing/connected": {
+    question: "Which wallet signs the login message?",
+    paths: [
+      {
+        label: "Connected",
+        summary: "Sign in with the active wallet session.",
+        demo: {
+          api: "Signing.connected() → signMessage",
+          moves: [
+            ["store", "account A", "Address", "0xf39f…2266"],
+            ["pack", ["wallet A", "account A"], "Session", "Active"],
+            ["Wallet", "personal_sign", "Signature", "0x8d53…1b"],
+            ["store", "0x8d53…1b", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Account", "Session", "Sign", "Return"],
+        steps: [
+          [
+            "Program",
+            "Read the active account from `Connection`, without `eth_accounts`.",
+            "Active account",
+          ],
+          [
+            "Signer",
+            "Find the current session and build its signer on first use.",
+            "Session signer",
+          ],
+          ["Wallet", "Sign `Sign in to Example` with `personal_sign`.", "personal_sign"],
+          [
+            "Program",
+            "Return the signature without asking for wallet capabilities.",
+            "Login signature",
+          ],
+        ],
+      },
+      {
+        label: "Reconnecting",
+        summary: "Wait for the wallet to confirm the saved account before signing.",
+        demo: {
+          api: "Signing.connected() → reconnect",
+          moves: [
+            ["decode", "cookie", "Address", "0xf39f…2266"],
+            ["wait", "reconnect", "Session", "Waiting"],
+            ["Wallet", "eth_accounts", "Session", "Account A"],
+            ["pack", ["18 bytes", "account A"], "Sign", "Ready"],
+            ["Wallet", "personal_sign", "Sign", "0x8d53…1b"],
+          ],
+        },
+        names: ["Stored", "Wait", "Confirm", "Request", "Sign"],
+        steps: [
+          ["Program", "Take the first stored account as the sender.", "Stored account"],
+          ["Signer", "Wait for the running `Connection.reconnect` to finish.", "Await reconnect"],
+          ["Wallet", "Confirm the same account and chain without a prompt.", "Confirm session"],
+          ["Signer", "Ask the confirmed wallet to sign for that account.", "Request signature"],
+          ["Wallet", "Return the signature through `personal_sign`.", "personal_sign"],
+        ],
+      },
+      {
+        label: "Stored only",
+        summary: "See why an address in storage cannot sign by itself.",
+        demo: {
+          api: "Signing.connected() → Disconnected",
+          moves: [
+            ["decode", "cookie", "Address", "0xf39f…2266"],
+            ["test", ["stored A", "no session"], "Session", "Missing", true],
+            ["store", "No signer", "Error", "Offline", true],
+          ],
+        },
+        names: ["Stored", "Session", "Close"],
+        steps: [
+          [
+            "Program",
+            "Read the remembered account from a `reconnecting` state.",
+            "Remembered address",
+          ],
+          ["Signer", "Find no live session and no `reconnect` in progress.", "No session"],
+          [
+            "Program",
+            "Fail with `SignerError` reason `Disconnected` without a prompt.",
+            "Disconnected",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signing/from-sign": {
+    question: "What does the KMS see when it signs an order?",
+    paths: [
+      {
+        label: "Matching key",
+        summary: "Recover the missing parity bit from the remote signature and expected address.",
+        demo: {
+          api: "Signing.fromSign → signTypedData",
+          moves: [
+            ["hash", ["EIP-712", "order"], "Digest", "0x7d…24"],
+            ["KMS", "0x7d…24", "Signature", "r ‖ s"],
+            ["select", ["parity 0", "parity 1"], "Desk", "parity 1"],
+            ["pack", ["r", "s", "v = 28"], "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Digest", "Sign", "Parity", "Return"],
+        steps: [
+          ["Program", "Hash `order` locally under EIP-712.", "Hash order"],
+          [
+            "Service",
+            "Sign only the 32-byte digest with `keyId` and return `r` and `s`.",
+            "KMS: r‖s",
+          ],
+          [
+            "Signer",
+            "Find the parity that recovers the configured desk address.",
+            "Recover parity",
+          ],
+          ["Program", "Return the 65-byte signature without asking a node.", "65-byte signature"],
+        ],
+      },
+      {
+        label: "Wrong key",
+        summary: "Try both parities and reject a signature from a different key.",
+        demo: {
+          api: "Signing.fromSign → InvalidKey",
+          moves: [
+            ["store", "0x7d…24", "Digest", "0x7d…24"],
+            ["KMS", "0x7d…24", "Key", "Other key"],
+            ["test", ["parity 0", "parity 1"], "Desk", "No match", true],
+            ["store", "No match", "Key", "InvalidKey", true],
+          ],
+        },
+        names: ["Sign", "Key", "Parity", "Reject"],
+        steps: [
+          ["Program", "Pass the order digest to `sign` once.", "sign(digest)"],
+          ["Service", "Return `r` and `s` from a different key.", "Wrong key"],
+          ["Signer", "Try both parities against the desk address.", "Test both parities"],
+          [
+            "Program",
+            "Fail with `InvalidKey` because neither recovers that address.",
+            "InvalidKey",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signing/make": {
+    question: "What does the device get to sign, and what gets checked?",
+    paths: [
+      {
+        label: "Message",
+        summary: "Compare the digest a key signs with the message a device receives.",
+        demo: {
+          api: "Signing.make → signMessage",
+          moves: [
+            ["hash", ["EIP-191", "hello"], "Digest", "0x50b2…7750"],
+            ["decode", "hello", "Input", "0x6865…6f"],
+            ["Device", "0x6865…6f", "Signature", "65 bytes"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Signature", "Verified"],
+          ],
+        },
+        names: ["Digest", "Bytes", "Approve", "Verify"],
+        steps: [
+          ["Program", "Compute the EIP-191 digest for the signature check.", "EIP-191 digest"],
+          [
+            "Signer",
+            "Pass the original bytes to `account.signMessage`, without the prefix.",
+            "Unprefixed bytes",
+          ],
+          [
+            "Service",
+            "Show the message on the device and return its signature on approval.",
+            "Approve message",
+          ],
+          [
+            "Program",
+            "Check that the signature recovers `account.address` from the digest.",
+            "Check address",
+          ],
+        ],
+      },
+      {
+        label: "Typed data",
+        summary: "Compare the typed data shown for approval with its EIP-712 digest.",
+        demo: {
+          api: "Signing.make → signTypedData",
+          moves: [
+            ["hash", ["EIP-712", "permit"], "Digest", "0xdb72…a1b9"],
+            ["pack", ["owner", "1000000n", "nonce 0"], "Input", "Permit"],
+            ["Device", "Permit", "Signature", "0x6b13…1b"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Signature", "Verified"],
+          ],
+        },
+        names: ["Digest", "Fields", "Approve", "Verify"],
+        steps: [
+          ["Program", "Check the fields and compute the EIP-712 digest.", "EIP-712 digest"],
+          [
+            "Signer",
+            "Pass the full data, not the digest, to `account.signTypedData`.",
+            "Full typed data",
+          ],
+          [
+            "Service",
+            "Show the fields on the device and return its signature on approval.",
+            "Approve fields",
+          ],
+          [
+            "Program",
+            "Return the signature only if it recovers `account.address`.",
+            "Verified signature",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signing/private-key": {
+    question: "How does one key sign both values without a node?",
+    paths: [
+      {
+        label: "Valid key",
+        summary: "Derive the address and sign a message and a permit with one key.",
+        demo: {
+          api: "Signing.privateKey → hello + permit",
+          moves: [
+            ["hash", "public key", "Owner", "0xf39f…2266"],
+            ["sign", "hello", "Message", "65 bytes"],
+            ["hash", ["USD Coin", "permit"], "Typed", "0xdb72…a1b9"],
+            ["sign", "0xdb72…a1b9", "Typed", "0x6b13…1b"],
+            ["pack", ["message", "typed"], "Typed", "65 bytes"],
+          ],
+        },
+        names: ["Address", "Message", "Digest", "Permit", "Return"],
+        steps: [
+          [
+            "Program",
+            "Derive the account from the redacted key when the layer is built.",
+            "Derive address",
+          ],
+          [
+            "Signer",
+            "Sign the EIP-191 digest of `hello` and wipe the temporary key bytes.",
+            "Sign hello",
+          ],
+          ["Signer", "Hash `permit` under EIP-712 without looking up its chain.", "Hash permit"],
+          ["Signer", "Sign that digest with the same key and wipe the bytes again.", "Sign permit"],
+          ["Program", "Return the two signatures as `{ message, typed }`.", "Two signatures"],
+        ],
+      },
+      {
+        label: "Invalid key",
+        summary: "Reject the key during setup before signing any data.",
+        demo: {
+          api: "Signing.privateKey → InvalidKey",
+          moves: [
+            ["store", "Redacted", "Key", "Hidden"],
+            ["test", ["31 bytes", "32 needed"], "Length", "31", true],
+            ["store", "31 bytes", "Error", "InvalidKey", true],
+          ],
+        },
+        names: ["Secret", "Check", "Reject"],
+        steps: [
+          ["Program", "Read `PRIVATE_KEY` as a `Redacted` value.", "Redacted key"],
+          [
+            "Signer",
+            "Check the length and range of the key while building the layer.",
+            "Validate key",
+          ],
+          [
+            "Program",
+            "Fail with `InvalidKey` before signing, without quoting the secret.",
+            "InvalidKey",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signing/wallet": {
+    question: "When does the wallet need to change chains to sign?",
+    paths: [
+      {
+        label: "Message",
+        summary: "Ask the wallet to sign the UTF-8 bytes of a message.",
+        demo: {
+          api: "Signing.wallet → personal_sign",
+          moves: [
+            ["decode", "Sign in as…", "Text", "0x5369…36"],
+            ["pack", ["0x5369…36", "0xf39f…2266"], "Request", "2 params"],
+            ["Wallet", "personal_sign", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Encode", "Sign", "Return"],
+        steps: [
+          ["Program", "Encode the sign-in text as UTF-8 bytes.", "UTF-8 bytes"],
+          [
+            "Signer",
+            "Send `personal_sign` with the bytes first and the account second.",
+            "personal_sign",
+          ],
+          [
+            "Wallet",
+            "Return the approved signature without an `eth_chainId` check.",
+            "Message signature",
+          ],
+        ],
+      },
+      {
+        label: "Switch",
+        summary: "Move to the requested chain before showing a typed-data prompt.",
+        demo: {
+          api: "Signing.wallet → signTypedData",
+          moves: [
+            ["pack", ["Permit", "chain 1"], "Target", "1"],
+            ["Wallet", "eth_chainId", "Chain", "8453"],
+            ["Wallet", "switch 0x1", "Chain", "Switching"],
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["Wallet", "Permit JSON", "Signature", "0x6b13…1b"],
+          ],
+        },
+        names: ["Encode", "Mismatch", "Switch", "Verify", "Sign"],
+        steps: [
+          ["Program", "Validate the typed data and encode it as JSON.", "Typed data JSON"],
+          [
+            "Wallet",
+            "Report a different chain from `domain.chainId` via `eth_chainId`.",
+            "Chain mismatch",
+          ],
+          [
+            "Signer",
+            "Request `wallet_switchEthereumChain` for the domain’s chain.",
+            "Switch chain",
+          ],
+          ["Wallet", "Confirm the requested chain on a second `eth_chainId`.", "Recheck chain"],
+          ["Wallet", "Sign the JSON with `eth_signTypedData_v4`.", "eth_signTypedData_v4"],
+        ],
+      },
+      {
+        label: "Fail",
+        summary: "Keep the current chain and reject a mismatched request.",
+        demo: {
+          api: 'Signing.wallet → onWrongChain: "fail"',
+          moves: [
+            ["store", "chain 1", "Target", "1"],
+            ["Wallet", "eth_chainId", "Chain", "8453"],
+            ["test", ["8453", "1"], "Prompt", "Blocked", true],
+          ],
+        },
+        names: ["Check", "Chain", "Reject"],
+        steps: [
+          [
+            "Program",
+            "Validate the typed data with `onWrongChain` set to `fail`.",
+            "Strict chain check",
+          ],
+          [
+            "Wallet",
+            "Report a different chain from `domain.chainId` via `eth_chainId`.",
+            "Wrong chain",
+          ],
+          [
+            "Signer",
+            "Fail with `ChainMismatch` without asking to switch or sign.",
+            "ChainMismatch",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer": {
+    question: "Who submits a single transfer and what comes back?",
+    paths: [
+      {
+        label: "Local key",
+        summary: "Sign the transfer in the process and broadcast its bytes.",
+        demo: {
+          api: "Signer.privateKey → Tx.submit",
+          moves: [
+            ["pack", ["1 USDC", "chain 1"], "Payment", "Prepared"],
+            ["Node", "fees + gas", "Nonce", "7"],
+            ["sign", "nonce 7", "Raw", "0x02…ab"],
+            ["Node", "0x02…ab", "Payment", "0x9f…1a"],
+            ["store", "0x9f…1a", "Payment", "Pending"],
+          ],
+        },
+        names: ["Encode", "Prepare", "Sign", "Submit", "Pending"],
+        steps: [
+          [
+            "Program",
+            "Give `Signer.Sender` the encoded transfer and its chain.",
+            "Encoded transfer",
+          ],
+          ["Node", "Supply fee and gas estimates and the first pending nonce.", "Fees, gas, nonce"],
+          ["Signer", "Sign locally and pass the signed bytes to `Tx.Broadcast`.", "Sign locally"],
+          [
+            "Node",
+            "Accept `eth_sendRawTransaction` and return the transaction hash.",
+            "eth_sendRawTransaction",
+          ],
+          ["Program", "Return a `Tx.Pending` with the hash, not a receipt.", "Tx.Pending"],
+        ],
+      },
+      {
+        label: "KMS",
+        summary: "Send a digest to a key service and verify its answer before broadcast.",
+        demo: {
+          api: "Signer.fromSign → Tx.submit",
+          moves: [
+            ["hash", ["nonce 7", "1 USDC"], "Digest", "0x37…d2"],
+            ["KMS", "0x37…d2", "Signed", "r ‖ s"],
+            ["pack", ["r ‖ s", "parity 0"], "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Hash", "0x9f…1a"],
+          ],
+        },
+        names: ["Digest", "Sign", "Verify", "Hash"],
+        steps: [
+          [
+            "Signer",
+            "Prepare the transfer and hash the unsigned transaction locally.",
+            "Unsigned digest",
+          ],
+          [
+            "Service",
+            "Sign the digest through the callback supplied to `Signer.fromSign`.",
+            "sign(digest)",
+          ],
+          [
+            "Signer",
+            "Check the signature against the sender and encode the transaction.",
+            "Verify and encode",
+          ],
+          ["Node", "Accept the signed bytes and return a transaction hash.", "Transaction hash"],
+        ],
+      },
+      {
+        label: "Wallet",
+        summary: "Let the wallet submit the transfer after checking its chain.",
+        demo: {
+          api: "Signer.wallet → Tx.submit",
+          moves: [
+            ["pack", ["Bob", "1 USDC"], "Calls", "1"],
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
+            ["Wallet", "send 1 USDC", "Hash", "0xa1…7e"],
+            ["store", "0xa1…7e", "Calls", "1 pending"],
+          ],
+        },
+        names: ["Call", "Chain", "Submit", "Pending"],
+        steps: [
+          ["Program", "Give `Signer.Sender` one call with no requested capability.", "Single call"],
+          ["Wallet", "Confirm the requested chain through `eth_chainId`.", "eth_chainId"],
+          [
+            "Wallet",
+            "Approve, sign and send the transfer through `eth_sendTransaction`.",
+            "eth_sendTransaction",
+          ],
+          ["Program", "Return a `Tx.Pending` with the wallet’s transaction hash.", "Tx.Pending"],
+        ],
+      },
+    ],
+  },
+  "reference/signer/accounts": {
+    question: "Where do the active address and its capabilities come from?",
+    paths: [
+      {
+        label: "Local key",
+        summary: "Read the locally derived address and its signing capabilities.",
+        demo: {
+          api: "Signer.capabilities({ chainId: 8453 })",
+          moves: [
+            ["hash", "public key", "Account", "0xf39f…2266"],
+            ["pack", ["0xf39f…2266", "8453"], "Chain", "Base"],
+            ["decode", "local key", "Unattended", "true"],
+          ],
+        },
+        names: ["Address", "Chain", "Flags"],
+        steps: [
+          ["Signer", "List the single address derived from the key.", "Key address"],
+          [
+            "Program",
+            "Use that address for `Signer.capabilities({ chainId: 8453 })`.",
+            "chainId: 8453",
+          ],
+          [
+            "Signer",
+            'Return `atomic: "unsupported"` and `unattended: true` locally.',
+            "unattended: true",
+          ],
+        ],
+      },
+      {
+        label: "Wallet",
+        summary: "Discover the active account and cache the wallet’s capabilities.",
+        demo: {
+          api: "Signer.accounts → Signer.capabilities",
+          moves: [
+            ["Wallet", "eth_accounts", "Accounts", "[A, B]"],
+            ["select", ["A", "B"], "Account", "A"],
+            ["Node", "eth_chainId", "Chain", "8453"],
+            ["Wallet", "A · Base", "Account", "Atomic ✓"],
+            ["store", "Atomic ✓", "Accounts", "Cached"],
+          ],
+        },
+        names: ["Request", "Select", "Chain", "Check", "Cache"],
+        steps: [
+          [
+            "Wallet",
+            "List the accounts visible to the app through `eth_accounts`.",
+            "eth_accounts",
+          ],
+          [
+            "Signer",
+            "Take the first account for `capabilities()` when `from` is absent.",
+            "First account",
+          ],
+          [
+            "Transport",
+            "Supply the chain ID, asking the node only if it is not known.",
+            "Transport.chainId",
+          ],
+          [
+            "Wallet",
+            "Answer `wallet_getCapabilities` for this account and chain on first use.",
+            "wallet_getCapabilities",
+          ],
+          [
+            "Signer",
+            "On a provider with events, keep the answer until `accountsChanged`.",
+            "Cache capabilities",
+          ],
+        ],
+      },
+      {
+        label: "No accounts",
+        summary: "Ask for the current address when the wallet exposes no accounts.",
+        demo: {
+          api: "Signer.address",
+          moves: [
+            ["store", "accounts[0]", "Requested", "First"],
+            ["Wallet", "eth_accounts", "Accounts", "[]"],
+            ["decode", "[]", "Result", "Unauthorized", true],
+          ],
+        },
+        names: ["Request", "Empty", "Reject"],
+        steps: [
+          ["Program", "Ask for the first account with `Signer.address`.", "Signer.address"],
+          ["Wallet", "Return `[]` from `eth_accounts` without prompting.", "eth_accounts → []"],
+          ["Signer", "Fail with `Unauthorized` because there is no first account.", "Unauthorized"],
+        ],
+      },
+    ],
+  },
+  "reference/signer/all": {
+    question: "Which member of the team signs the message?",
+    paths: [
+      {
+        label: "No sender",
+        summary: "Use the first signer when the program leaves the sender unspecified.",
+        demo: {
+          api: "Signer.all → signMessage",
+          moves: [
+            ["queue", ["hot", "desk"], "Keys", "2"],
+            ["select", ["hot", "desk"], "From", "hot"],
+            ["test", ["hot", "first key"], "From", "hot ✓"],
+            ["sign", "from hot key", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Accounts", "Default", "Select", "Sign"],
+        steps: [
+          [
+            "Signer",
+            "List accounts in signer order, keeping the first copy of each address.",
+            "Unique accounts",
+          ],
+          ["Program", "With no `from`, select `hot`, the first account.", "Default: hot"],
+          ["Signer", "Find `hot` on the first signer and stop the search.", "First signer"],
+          [
+            "Signer",
+            "Sign `from the hot key` locally without calling the KMS.",
+            "Hot key signature",
+          ],
+        ],
+      },
+      {
+        label: "Treasury",
+        summary: "Route a request from the treasury account to its own key service.",
+        demo: {
+          api: "Signer.all → from: treasury",
+          moves: [
+            ["store", "treasury", "From", "treasury"],
+            ["test", ["hot", "treasury"], "Key", "Skip hot", true],
+            ["select", ["hot", "treasury"], "Key", "treasury"],
+            ["KMS", "sign digest", "Signature", "r ‖ s"],
+            ["test", ["treasury", "recovered"], "Signature", "Verified"],
+          ],
+        },
+        names: ["From", "Skip", "Select", "Sign", "Verify"],
+        steps: [
+          ["Program", "Set `from` to `treasury` for the second message.", "from: treasury"],
+          ["Signer", "Check the local key’s accounts first: it holds only `hot`.", "Skip hot key"],
+          [
+            "Signer",
+            "Find `treasury` on the second signer and pass it the message.",
+            "Treasury signer",
+          ],
+          ["Service", "Sign the EIP-191 digest through `kmsSign`.", "kmsSign(digest)"],
+          ["Signer", "Check the signature against `treasury` and return it.", "Check treasury"],
+        ],
+      },
+      {
+        label: "Unknown sender",
+        summary: "Reject an address that none of the signers controls.",
+        demo: {
+          api: "Signer.all → unknown sender",
+          moves: [
+            ["store", "Alice", "From", "Alice"],
+            ["test", ["Alice", "hot or desk"], "Match", "None", true],
+            ["store", "No signer", "Error", "Unauthorized", true],
+          ],
+        },
+        names: ["From", "Search", "Reject"],
+        steps: [
+          ["Program", "Name a `from` address outside the team.", "Unknown sender"],
+          ["Signer", "Read both account lists successfully and find no match.", "No account match"],
+          [
+            "Program",
+            "Fail with `Unauthorized` without asking either key to sign.",
+            "Unauthorized",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/connected": {
+    question: "How does the payment reach the currently connected wallet?",
+    paths: [
+      {
+        label: "Connected",
+        summary: "Submit with the account in the active session.",
+        demo: {
+          api: "Signer.connected() → Tx.submit",
+          moves: [
+            ["pack", ["Alice", "chain 1"], "Sender", "Alice"],
+            ["store", "wallet A", "Session", "Active"],
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["Wallet", "send 1 wei", "Session", "0xa1…7e"],
+            ["store", "0xa1…7e", "Session", "Pending"],
+          ],
+        },
+        names: ["Account", "Session", "Chain", "Submit", "Pending"],
+        steps: [
+          [
+            "Program",
+            "Pair the connection’s active account with the transport’s `chainId`.",
+            "Account + chain",
+          ],
+          [
+            "Signer",
+            "Use the current session’s provider, building its sender on first use.",
+            "Session sender",
+          ],
+          ["Wallet", "Confirm mainnet with `eth_chainId`.", "Mainnet: 1"],
+          [
+            "Wallet",
+            "Send the payment with `eth_sendTransaction` after approval.",
+            "eth_sendTransaction",
+          ],
+          ["Program", "Receive the pending transaction hash from `sender.submit`.", "Pending hash"],
+        ],
+      },
+      {
+        label: "Wallet replaced",
+        summary: "Switch providers and send from the replacement account.",
+        demo: {
+          api: "Signer.connected() → switch wallet",
+          moves: [
+            ["select", ["wallet A", "wallet B"], "Wallet", "wallet B"],
+            ["store", "close A", "Listeners", "A off"],
+            ["decode", "wallet B", "From", "0x7099…79c8"],
+            ["pack", ["wallet B", "0x7099…79c8"], "Listeners", "B on"],
+          ],
+        },
+        names: ["Switch", "Cleanup", "Account", "Sender"],
+        steps: [
+          ["Program", "Connect another wallet and close the previous session.", "Replace wallet"],
+          ["Signer", "Remove the old signer’s listeners with that session.", "Remove listeners"],
+          ["Program", "Read the new active account for the next payment.", "New account"],
+          [
+            "Signer",
+            "Build a sender for the new provider and route the payment to it.",
+            "New sender",
+          ],
+        ],
+      },
+      {
+        label: "Reconnect fails",
+        summary: "See what happens when the saved wallet no longer exposes an account.",
+        demo: {
+          api: "Signer.connected() → reconnect",
+          moves: [
+            ["decode", "cookie", "From", "Alice"],
+            ["wait", "reconnect", "Session", "Waiting"],
+            ["Wallet", "eth_accounts", "Session", "[]"],
+            ["store", "No account", "Payment", "Blocked", true],
+          ],
+        },
+        names: ["Stored", "Wait", "Empty", "Close"],
+        steps: [
+          [
+            "Program",
+            "Use the remembered account while `Connection.reconnect` runs.",
+            "Stored account",
+          ],
+          [
+            "Signer",
+            "Wait for that reconnection before submitting the payment.",
+            "Await reconnect",
+          ],
+          [
+            "Wallet",
+            "Return no accounts, leaving the connection `disconnected`.",
+            "eth_accounts → []",
+          ],
+          ["Signer", "Fail with `Disconnected` before asking any wallet to send.", "Disconnected"],
+        ],
+      },
+    ],
+  },
+  "reference/signer/from-sign": {
+    question: "Which bytes go to the KMS and which go to the node?",
+    paths: [
+      {
+        label: "Message",
+        summary: "Sign a message digest remotely and recover the parity bit.",
+        demo: {
+          api: 'Signer.fromSign → signMessage("hello")',
+          moves: [
+            ["hash", ["EIP-191", "5 · hello"], "Digest", "0x50b2…7750"],
+            ["KMS", "0x50b2…7750", "Signed", "r ‖ s"],
+            ["select", ["parity 0", "parity 1"], "Key", "parity 0"],
+            ["pack", ["r", "s", "v = 27"], "Signed", "65 bytes"],
+          ],
+        },
+        names: ["Digest", "Sign", "Parity", "Return"],
+        steps: [
+          ["Program", "Hash `hello` with its EIP-191 prefix and byte length.", "Hash hello"],
+          ["Service", "Sign the 32-byte digest once and return `r` and `s`.", "KMS: r‖s"],
+          ["Signer", "Find the parity that recovers the treasury address.", "Recover parity"],
+          ["Program", "Return the signature without contacting a node.", "Message signature"],
+        ],
+      },
+      {
+        label: "Submit",
+        summary: "Prepare the transaction locally and send only its digest to the signer.",
+        demo: {
+          api: "Signer.fromSign → Tx.submit",
+          moves: [
+            ["Node", "prepare tx", "Nonce", "7"],
+            ["hash", ["nonce 7", "1 USDC"], "Digest", "0x37…d2"],
+            ["KMS", "0x37…d2", "Signed", "r ‖ s"],
+            ["pack", ["r ‖ s", "parity 0"], "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Signed", "0x9f…1a"],
+          ],
+        },
+        names: ["Prepare", "Digest", "Sign", "Encode", "Submit"],
+        steps: [
+          [
+            "Signer",
+            "Fill in fees, gas and nonce through the caller’s transport.",
+            "Fees, gas, nonce",
+          ],
+          ["Program", "Hash the encoded transaction without a signature.", "Unsigned digest"],
+          ["Service", "Sign only the digest with the treasury key.", "Sign digest"],
+          [
+            "Signer",
+            "Check the recovered address and encode the signed transaction.",
+            "Encode transaction",
+          ],
+          [
+            "Node",
+            "Accept the signed bytes via `eth_sendRawTransaction` and return a hash.",
+            "eth_sendRawTransaction",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/make": {
+    question: "Who turns a device signature into a transaction?",
+    paths: [
+      {
+        label: "Submit",
+        summary: "Check a device’s signature before broadcasting the transaction.",
+        demo: {
+          api: "Signer.make(account) → submit",
+          moves: [
+            ["pack", ["chain 1", "gas 21000", "nonce 7"], "Nonce", "7"],
+            ["Device", "unsigned tx", "Signature", "65 bytes"],
+            ["test", ["key A", "account A"], "Signature", "Verified"],
+            ["pack", ["unsigned tx", "signature"], "Tx", "0x02…ab"],
+            ["Node", "0x02…ab", "Tx", "0x9f…1a"],
+          ],
+        },
+        names: ["Prepare", "Sign", "Verify", "Submit", "Hash"],
+        steps: [
+          [
+            "Signer",
+            "Prepare `Signer.Unsigned` with the call, chain, fees, gas and nonce.",
+            "Signer.Unsigned",
+          ],
+          [
+            "Service",
+            "Sign the whole transaction on the device and return only a signature.",
+            "Device signature",
+          ],
+          [
+            "Signer",
+            "Check the signature against the digest and `account.address`.",
+            "Check address",
+          ],
+          [
+            "Signer",
+            "Encode the signed transaction and send it through `Tx.Broadcast`.",
+            "Tx.Broadcast",
+          ],
+          ["Node", "Return the transaction hash on acceptance.", "Transaction hash"],
+        ],
+      },
+      {
+        label: "Device refuses",
+        summary: "Release the reserved nonce when the device declines the request.",
+        demo: {
+          api: "Signer.make(account) → refusal",
+          moves: [
+            ["store", "7", "Nonce", "Reserved 7"],
+            ["Device", "sign nonce 7", "Reply", "Refused", true],
+            ["store", "release 7", "Nonce", "Free 7"],
+            ["decode", "Refused", "Error", "Rejected", true],
+          ],
+        },
+        names: ["Request", "Refuse", "Release", "Reject"],
+        steps: [
+          [
+            "Signer",
+            "Take the next nonce and pass the transaction to `account.signTransaction`.",
+            "signTransaction",
+          ],
+          ["Service", "Report `refused` when the user declines on the device.", "Device refused"],
+          ["Signer", "Release the nonce without broadcasting anything.", "Release nonce"],
+          ["Program", "Receive the account’s `SignerRejected` failure.", "SignerRejected"],
+        ],
+      },
+    ],
+  },
+  "reference/signer/nonces": {
+    question: "How does the signer choose the next nonce?",
+    paths: [
+      {
+        label: "Serial",
+        summary: "Start from the pending count and advance the counter after acceptance.",
+        demo: {
+          api: "Signer.Nonces.serial",
+          moves: [
+            ["pack", ["Alice", "Base"], "Counter", "Alice · 8453"],
+            ["Node", "pending count", "Next", "7"],
+            ["sign", "nonce 7", "Tx", "0x02…ab"],
+            ["Node", "0x02…ab", "Tx", "0x9f…1a"],
+            ["pack", ["7", "+ 1"], "Next", "8"],
+          ],
+        },
+        names: ["Counter", "Pending", "Send", "Hash", "Advance"],
+        steps: [
+          ["Signer", "Find the counter for this transport, chain and account.", "Nonce counter"],
+          [
+            "Node",
+            'On first use, answer `eth_getTransactionCount(account, "pending")`.',
+            "eth_getTransactionCount",
+          ],
+          ["Signer", "Run `send(nonce)` while the next send waits.", "send(nonce)"],
+          ["Node", "Accept the transaction and return its hash.", "Accepted hash"],
+          ["Signer", "Use the next number without asking for the count again.", "Next nonce"],
+        ],
+      },
+      {
+        label: "Lost reply",
+        summary: "Retry identical bytes and check whether the original hash is already known.",
+        demo: {
+          api: "Signer.Nonces.serial → lost reply",
+          moves: [
+            ["store", "0x02…ab", "Hash", "0x9f…1a"],
+            ["wait", "200 ms", "Retry", "Same bytes"],
+            ["Node", "0x02…ab", "Reply", "Low nonce", true],
+            ["Node", "0x9f…1a", "Reply", "Found"],
+            ["store", "0x9f…1a", "Hash", "0x9f…1a"],
+          ],
+        },
+        names: ["Bytes", "Resend", "Conflict", "Lookup", "Hash"],
+        steps: [
+          [
+            "Signer",
+            "Keep the signed bytes and their hash when the node does not answer.",
+            "Keep signed bytes",
+          ],
+          ["Signer", "Resend the same bytes after 200 ms without signing again.", "Resend: 200 ms"],
+          ["Node", "Report that the nonce is too low.", "Nonce too low"],
+          [
+            "Node",
+            "Find this transaction by hash with `eth_getTransactionByHash`.",
+            "eth_getTransactionByHash",
+          ],
+          ["Signer", "Treat the send as successful and return the original hash.", "Original hash"],
+        ],
+      },
+      {
+        label: "Nonce used elsewhere",
+        summary: "Refresh the count after another transaction takes the nonce.",
+        demo: {
+          api: "Signer.Nonces.serial → retry once",
+          moves: [
+            ["Node", "nonce 7", "Reply", "Too low", true],
+            ["Node", "0x9f…1a", "Reply", "null"],
+            ["Node", "pending count", "Next", "9"],
+            ["sign", "nonce 9", "Retry", "0x02…af"],
+          ],
+        },
+        names: ["Conflict", "Miss", "Refresh", "Retry"],
+        steps: [
+          ["Node", "Refuse the transaction because its nonce is too low.", "Nonce too low"],
+          ["Node", "Return `null` for `eth_getTransactionByHash` with our hash.", "Hash not found"],
+          ["Signer", "Read the pending count again and skip the used nonces.", "Refresh count"],
+          ["Signer", "Sign at the new nonce and try the send once more.", "Retry once"],
+        ],
+      },
+      {
+        label: "Pipelined gap",
+        summary: "Repair a gap in a sequence of concurrent sends with a self-transfer.",
+        demo: {
+          api: 'Signer.Nonces.pipelined → gap: "fill"',
+          moves: [
+            ["queue", ["7", "8", "9"], "Limit", "16"],
+            ["Node", "7, 8, 9", "Nonce 8", "Refused", true],
+            ["queue", ["7", "?", "9"], "Gap", "8"],
+            ["Node", "self · 8", "Nonce 8", "Accepted"],
+            ["chain", ["7", "8", "9"], "Gap", "Filled"],
+          ],
+        },
+        names: ["Limit", "Skip", "Gap", "Fill", "Result"],
+        steps: [
+          ["Signer", "Allow up to 16 sends at once with `inFlight: 16`.", "inFlight: 16"],
+          ["Node", "Refuse one transaction but accept a later nonce.", "Skipped nonce"],
+          ["Signer", "Find the gap still open after all sends finish.", "Open gap"],
+          [
+            "Signer",
+            'With `gap: "fill"`, send an empty transaction to self at that nonce.',
+            "Self-transfer",
+          ],
+          ["Node", "Accept the empty transfer so later transactions can be mined.", "Gap filled"],
+        ],
+      },
+    ],
+  },
+  "reference/signer/private-key": {
+    question: "What leaves the program when a local key sends?",
+    paths: [
+      {
+        label: "Transfer",
+        summary: "Prepare and broadcast a payment, then follow its hash to a receipt.",
+        demo: {
+          api: "Signer.privateKey → Tx.send",
+          moves: [
+            ["pack", ["TO", "10¹⁵ wei"], "Value", "0.001 ETH"],
+            ["Node", "fee + gas", "Nonce", "7"],
+            ["sign", "nonce 7", "Tx", "0x02…ab"],
+            ["Node", "0x02…ab", "Tx", "0x9f…1a"],
+            ["Node", "0x9f…1a", "Tx", "Mined #105"],
+          ],
+        },
+        names: ["Amount", "Prepare", "Submit", "Pending", "Receipt"],
+        steps: [
+          ["Program", "Prepare the transfer of `10n ** 15n` wei to `TO` on mainnet.", "10¹⁵ wei"],
+          [
+            "Node",
+            "Supply fee data and estimate gas, then give the first pending nonce.",
+            "Fees, gas, nonce",
+          ],
+          [
+            "Signer",
+            "Sign locally and send only the signed bytes through `Tx.Broadcast`.",
+            "Tx.Broadcast",
+          ],
+          ["Node", "Return a hash on acceptance, not proof of inclusion.", "Pending hash"],
+          [
+            "Program",
+            "Wait for inclusion and return the receipt from `Tx.send`.",
+            "Hash → receipt",
+          ],
+        ],
+      },
+      {
+        label: "Several calls",
+        summary: "Simulate calls together before broadcasting them with consecutive nonces.",
+        demo: {
+          api: "Signer.privateKey → Tx.submit",
+          moves: [
+            ["Node", "simulate × 2", "Gas used", "40k · 60k"],
+            ["pack", ["40k · 60k", "× 1.5"], "Limits", "60k · 90k"],
+            ["queue", ["7", "8"], "Sent", "2"],
+            ["Node", "2 raw tx", "Sent", "0xa1 · 0xd8"],
+            ["queue", ["7:a1", "8:d8"], "Sent", "2 pending"],
+          ],
+        },
+        names: ["Simulate", "Gas", "Submit", "Hashes", "Return"],
+        steps: [
+          [
+            "Node",
+            "Supply one fee estimate and simulate the sequence with `eth_simulateV1`.",
+            "eth_simulateV1",
+          ],
+          ["Signer", "Set each gas limit to the simulated gas used plus 50%.", "Gas + 50%"],
+          ["Signer", "Sign and broadcast one transaction per call in order.", "Broadcast in order"],
+          ["Node", "Return a separate hash for each accepted transaction.", "Transaction hashes"],
+          [
+            "Program",
+            "Receive the hashes and nonces from `submit`, not an atomic batch.",
+            "Hashes + nonces",
+          ],
+        ],
+      },
+      {
+        label: "Estimate reverts",
+        summary: "See why an unsuccessful estimate stops the send before signing.",
+        demo: {
+          api: "Signer.privateKey → estimateGas",
+          moves: [
+            ["store", "no limit", "Gas", "Unset"],
+            ["Node", "estimateGas", "Estimate", "Reverted", true],
+            ["decode", "Reverted", "Signatures", "0", true],
+          ],
+        },
+        names: ["Prepare", "Estimate", "Revert"],
+        steps: [
+          ["Program", "Leave the gas limit unset for a contract call.", "Gas unset"],
+          ["Node", "Report a revert during `eth_estimateGas`.", "eth_estimateGas reverts"],
+          [
+            "Signer",
+            "Fail `submit` with `Signer.Estimate.Reverted` before signing.",
+            "EstimateReverted",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-message": {
+    question: "What exactly does the account sign?",
+    paths: [
+      {
+        label: "Text",
+        summary: "Sign a UTF-8 string with the Ethereum message prefix.",
+        demo: {
+          api: 'Signer.signMessage("I agree to the terms")',
+          moves: [
+            ["decode", "I agree to…", "UTF-8", "20 bytes"],
+            ["hash", ["EIP-191", "20", "0x4920…73"], "Digest", "0x3d67…c1ed"],
+            ["sign", "0x3d67…c1ed", "Signature", "r ‖ s ‖ v"],
+            ["pack", ["32 + 32", "+ 1"], "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Encode", "Digest", "Sign", "Return"],
+        steps: [
+          ["Program", "Encode `I agree to the terms` as 20 UTF-8 bytes.", "20 UTF-8 bytes"],
+          [
+            "Program",
+            "Hash the EIP-191 prefix, the decimal length `20` and those bytes.",
+            "EIP-191 digest",
+          ],
+          ["Signer", "Sign the digest locally with the first account’s key.", "Sign locally"],
+          ["Program", "Return 65 bytes of hex with `v` equal to 27 or 28.", "65-byte signature"],
+        ],
+      },
+      {
+        label: "Raw bytes",
+        summary: "Sign two bytes directly and compare the encoded length.",
+        demo: {
+          api: 'Signer.signMessage({ raw: "0x1234" })',
+          moves: [
+            ["pack", ["0x12", "0x34"], "Raw", "2 bytes"],
+            ["hash", ["EIP-191", "2", "0x1234"], "Digest", "0x456d…65c5"],
+            ["sign", "0x456d…65c5", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Bytes", "Digest", "Sign"],
+        steps: [
+          [
+            "Program",
+            'Read `{ raw: "0x1234" }` as two bytes, not six text characters.',
+            "0x12 · 0x34",
+          ],
+          [
+            "Program",
+            "Hash the EIP-191 prefix, the length `2` and bytes `0x12` and `0x34`.",
+            "EIP-191: 2 bytes",
+          ],
+          [
+            "Signer",
+            "Sign that digest and return a different signature from the text form.",
+            "Signature: raw",
+          ],
+        ],
+      },
+      {
+        label: "Wallet",
+        summary: "Ask the treasury account to sign through the wallet.",
+        demo: {
+          api: "Signer.signMessage → from: treasury",
+          moves: [
+            ["decode", "approved", "Bytes", "0x6170…64"],
+            ["pack", ["0x6170…64", "treasury"], "Account", "treasury"],
+            ["Wallet", "personal_sign", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Select", "Sign", "Return"],
+        steps: [
+          [
+            "Program",
+            "Choose `treasury` with `from` and encode `approved` as UTF-8.",
+            "from: treasury",
+          ],
+          [
+            "Signer",
+            "Request `personal_sign` with the message bytes before the account.",
+            "personal_sign",
+          ],
+          [
+            "Wallet",
+            "Sign under EIP-191 on approval and return the signature.",
+            "EIP-191 signature",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-transaction": {
+    question: "How can a transaction have a hash before it is sent?",
+    paths: [
+      {
+        label: "Local key",
+        summary: "Fill in missing fees, gas and nonce before returning signed bytes.",
+        demo: {
+          api: "Signer.signTransaction(transfer)",
+          moves: [
+            ["pack", ["TO", "10¹⁵ wei"], "Tx", "0.001 ETH"],
+            ["Node", "estimateGas", "Gas", "21000n"],
+            ["Node", "pending count", "Nonce", "7"],
+            ["sign", "nonce 7", "Tx", "0x02…ab"],
+            ["pack", ["raw + hash", "nonce 7", "chain 1"], "Tx", "Signed"],
+          ],
+        },
+        names: ["Encode", "Estimate", "Nonce", "Digest", "Return"],
+        steps: [
+          ["Program", "Encode the transfer to `TO` for the transport’s chain.", "Encode transfer"],
+          ["Node", "Supply fee data and the gas estimate for the transfer.", "Fees + gas"],
+          ["Signer", "Look up the next nonce without reserving it.", "Peek nonce"],
+          [
+            "Signer",
+            "Sign the transaction and hash its signed bytes locally.",
+            "Hash signed bytes",
+          ],
+          [
+            "Program",
+            "Receive `{ raw, hash, nonce, from, chainId }` without a broadcast.",
+            "Signer.Signed",
+          ],
+        ],
+      },
+      {
+        label: "Fields set",
+        summary: "Keep the supplied fields and sign without submitting.",
+        demo: {
+          api: "Signer.signTransaction → gas: 80_000n",
+          moves: [
+            ["store", "mainnet", "Chain", "1"],
+            ["pack", ["gas 80000", "nonce 7", "fees"], "Nonce", "7"],
+            ["sign", "nonce 7", "Raw", "0x02…cd"],
+            ["store", "0x02…cd", "Raw", "0x02…cd"],
+          ],
+        },
+        names: ["Chain", "Gas", "Sign", "Bytes"],
+        steps: [
+          ["Transport", "Supply the chain ID for the encoded call.", "Transport.chainId"],
+          [
+            "Signer",
+            "Use the supplied nonce, `80_000n` gas and both fee fields as given.",
+            "Gas: 80_000n",
+          ],
+          [
+            "Signer",
+            "Sign and hash the bytes without estimating or advancing the counter.",
+            "Sign and hash",
+          ],
+          ["Program", "Keep `raw` for a later send.", "Keep raw bytes"],
+        ],
+      },
+      {
+        label: "Wallet",
+        summary: "Ask the wallet for a signed transaction and compute its hash.",
+        demo: {
+          api: "Signer.signTransaction → wallet",
+          moves: [
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["Wallet", "sign tx", "Raw", "0x02…ab"],
+            ["decode", "0x02…ab", "Chain", "1 · nonce 7"],
+            ["hash", "0x02…ab", "Hash", "0x9f…1a"],
+          ],
+        },
+        names: ["Chain", "Sign", "Check", "Hash"],
+        steps: [
+          ["Wallet", "Confirm the transport’s chain with `eth_chainId`.", "eth_chainId"],
+          ["Wallet", "Return signed bytes through `eth_signTransaction`.", "eth_signTransaction"],
+          [
+            "Program",
+            "Read the nonce and check the chain ID if the bytes include one.",
+            "Nonce + chain",
+          ],
+          ["Program", "Hash the returned bytes without sending them to a node.", "Hash raw bytes"],
+        ],
+      },
+      {
+        label: "Unsupported wallet",
+        summary: "Handle a wallet that cannot sign without broadcasting.",
+        demo: {
+          api: "Signer.signTransaction → unsupported",
+          moves: [
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["Wallet", "sign tx", "Reply", "4200", true],
+            ["decode", "4200", "Broadcast", "None", true],
+          ],
+        },
+        names: ["Chain", "Refusal", "Error"],
+        steps: [
+          ["Signer", "Check the wallet’s chain before requesting a signature.", "Verify chain"],
+          [
+            "Wallet",
+            "Reject `eth_signTransaction` as unsupported with code `4200`.",
+            "Unsupported: 4200",
+          ],
+          [
+            "Program",
+            "Fail with `TxUnsupported` reason `signing` without broadcasting.",
+            "TxUnsupported",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-typed-data": {
+    question: "How does the permit become an EIP-712 signature?",
+    paths: [
+      {
+        label: "Local key",
+        summary: "Hash the permit and its domain before signing with the owner’s key.",
+        demo: {
+          api: "Signer.signTypedData(permit)",
+          moves: [
+            ["pack", ["1000000n", "nonce 0", "deadline"], "Permit", "1 USDC"],
+            ["hash", ["USD Coin v2", "chain 1", "USDC"], "Domain", "0x06c3…e335"],
+            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
+            ["sign", "0xdb72…a1b9", "Permit", "0x6b13…1b"],
+          ],
+        },
+        names: ["Permit", "Domain", "Digest", "Sign"],
+        steps: [
+          [
+            "Program",
+            "Build `Permit` for `1_000_000n` units with nonce `0n`.",
+            "Permit: 1_000_000n",
+          ],
+          [
+            "Program",
+            "Derive `EIP712Domain` from the USD Coin domain and check the fields.",
+            "EIP712Domain",
+          ],
+          [
+            "Program",
+            "Hash `0x1901`, the domain separator and the permit hash together.",
+            "EIP-712 digest",
+          ],
+          [
+            "Signer",
+            "Sign the digest with the owner’s key and return the signature.",
+            "Owner signature",
+          ],
+        ],
+      },
+      {
+        label: "Wallet",
+        summary: "Show the complete permit in the wallet on the matching chain.",
+        demo: {
+          api: "Signer.signTypedData → wallet",
+          moves: [
+            ["decode", "1000000n", "JSON", '"1000000"'],
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["pack", ["owner", "JSON"], "Prompt", "Permit"],
+            ["Wallet", "sign Permit", "Prompt", "0x6b13…1b"],
+          ],
+        },
+        names: ["Encode", "Chain", "Request", "Approve"],
+        steps: [
+          [
+            "Program",
+            "Check the permit and write its big integers as decimal strings in JSON.",
+            "Permit JSON",
+          ],
+          ["Wallet", "Confirm chain `1`, the chain in the USD Coin domain.", "chainId: 1"],
+          [
+            "Signer",
+            "Pass the owner and the JSON to `eth_signTypedData_v4`.",
+            "eth_signTypedData_v4",
+          ],
+          ["Wallet", "Show the fields and return the signature on approval.", "Approve permit"],
+        ],
+      },
+      {
+        label: "Missing field",
+        summary: "See how an omitted deadline prevents signing.",
+        demo: {
+          api: "Signer.signTypedData → no deadline",
+          moves: [
+            ["pack", ["owner", "value", "nonce"], "Deadline", "Missing"],
+            ["test", ["Permit", "no deadline"], "Digest", "None", true],
+            ["store", "Missing field", "Error", "Unknown", true],
+          ],
+        },
+        names: ["Input", "Check", "Reject"],
+        steps: [
+          [
+            "Program",
+            "Declare `deadline` in `Permit` but omit it from the message.",
+            "Omit deadline",
+          ],
+          [
+            "Signer",
+            "Find that `Permit.deadline` is missing while computing the digest.",
+            "Missing deadline",
+          ],
+          [
+            "Program",
+            "Receive `SignerError` reason `Unknown` before any signing prompt.",
+            "SignerError: Unknown",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/wallet": {
+    question: "Which requests go to the wallet and which go to your node?",
+    paths: [
+      {
+        label: "Balance",
+        summary: "Read the connected account and look up its balance at the node.",
+        demo: {
+          api: "Signer.wallet → Eth.getBalance",
+          moves: [
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "Query", "latest"],
+            ["Mainnet", "getBalance", "Balance", "2 ETH"],
+            ["pack", ["0xf39f…2266", "2 ETH"], "Query", "Done"],
+          ],
+        },
+        names: ["Account", "Describe", "Read", "Return"],
+        steps: [
+          ["Wallet", "Return the permitted accounts through `eth_accounts`.", "eth_accounts"],
+          ["Program", "Use the first address as `me` in `Eth.getBalance`.", "Eth.getBalance(me)"],
+          ["Node", "Read the balance at `latest` through the mainnet transport.", "eth_getBalance"],
+          ["Program", "Return `{ me, balance }` without a signing prompt.", "{me, balance}"],
+        ],
+      },
+      {
+        label: "One payment",
+        summary: "Ask the wallet to send one payment and wait for its receipt.",
+        demo: {
+          api: "Signer.wallet → Tx.send",
+          moves: [
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["pack", ["Bob", "gas 21000"], "Gas", "21000n"],
+            ["Wallet", "send 1 wei", "Tx", "0x9f…1a"],
+            ["Node", "0x9f…1a", "Tx", "Mined #105"],
+          ],
+        },
+        names: ["Chain", "Send", "Hash", "Receipt"],
+        steps: [
+          ["Wallet", "Confirm the payment’s chain through `eth_chainId`.", "eth_chainId"],
+          [
+            "Signer",
+            "Send one `eth_sendTransaction` request with the given `21_000n` gas.",
+            "eth_sendTransaction",
+          ],
+          ["Wallet", "Choose fees, sign and send on approval, then return a hash.", "Payment hash"],
+          [
+            "Node",
+            "Supply the receipt for `Tx.send` once the payment is included.",
+            "Payment receipt",
+          ],
+        ],
+      },
+      {
+        label: "Atomic batch",
+        summary: "Submit calls together and track them by their wallet batch ID.",
+        demo: {
+          api: "Signer.wallet → Tx.wait(handle)",
+          moves: [
+            ["Wallet", "capabilities", "Atomic", "true"],
+            ["Wallet", "sendCalls", "Batch", "ID 0x7"],
+            ["store", "ID 0x7", "Status", "Pending"],
+            ["Wallet", "status 0x7", "Batch", "0x9f…1a"],
+            ["Node", "0x9f…1a", "Status", "Mined #105"],
+          ],
+        },
+        names: ["Check", "Submit", "Wait", "Poll", "Receipts"],
+        steps: [
+          ["Signer", "Confirm atomic support and check the wallet’s chain.", "Atomic support"],
+          ["Wallet", "Accept `wallet_sendCalls` and return a batch ID.", "wallet_sendCalls"],
+          ["Program", "Pass the `Tx.Handle` from `Tx.submit` to `Tx.wait`.", "Tx.wait(handle)"],
+          [
+            "Wallet",
+            "Report inclusion and hashes through `wallet_getCallsStatus`.",
+            "wallet_getCallsStatus",
+          ],
+          ["Node", "Supply the receipts for those hashes.", "Batch receipts"],
+        ],
+      },
+    ],
+  },
+  "reference/signature/from-hex": {
+    question: "How do the signature bytes become the parts a permit takes?",
+    paths: [
+      {
+        label: "Example signature",
+        summary: "Split the signature and convert its parity to the permit’s recovery value.",
+        demo: {
+          api: "Signature.fromHex(signature)",
+          moves: [
+            ["queue", ["r:32", "s:32", "v:1"], "Bytes", "65"],
+            ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
+            ["decode", "v = 0x1b", "Parity", "0"],
+            ["pack", ["27", "+ 0"], "Parity", "0 → v = 27"],
+          ],
+        },
+        names: ["Split", "Check", "Parity", "Permit"],
+        steps: [
+          [
+            "Program",
+            "Split the 65 bytes into 32 bytes each for `r` and `s`, then one for `v`.",
+            "Split r‖s‖v",
+          ],
+          [
+            "Program",
+            "Check that both numbers are above zero and below the curve order.",
+            "Check scalars",
+          ],
+          ["Program", "Read the last byte, `0x1b`, as `yParity: 0`.", "yParity: 0"],
+          ["Program", "For the permit, compute `v` as `27 + yParity`, here `27`.", "Permit v: 27"],
+        ],
+      },
+      {
+        label: "High s",
+        summary: "Normalize a high scalar and adjust the parity with it.",
+        demo: {
+          api: "Signature.fromHex → Signature.toHex",
+          moves: [
+            ["decode", "0x1c", "Parity", "1"],
+            ["test", ["s > n / 2", "high s"], "Scalar", "High s"],
+            ["pack", ["n − s", "1 − parity"], "Parity", "0"],
+            ["pack", ["r", "n − s", "0x1b"], "Output", "Low s"],
+          ],
+        },
+        names: ["Read", "Check", "Flip", "Encode"],
+        steps: [
+          ["Program", "Read `r`, `s` and the parity indicated by `v`.", "Read parity"],
+          ["Program", "Find `s` in the upper half of the curve order.", "High s"],
+          ["Program", "Replace it with `order - s` and flip `yParity`.", "Flip parity"],
+          [
+            "Program",
+            "Write different bytes with `toHex` that recover the same address.",
+            "Signature.toHex",
+          ],
+        ],
+      },
+      {
+        label: "64 bytes",
+        summary: "Reject a signature that lacks a recovery byte.",
+        demo: {
+          api: "Signature.fromHex → 64 bytes",
+          moves: [
+            ["queue", ["r:32", "s:32"], "Bytes", "64"],
+            ["test", ["64 bytes", "65 needed"], "Parity", "Missing", true],
+            ["store", "Missing v", "Result", "Error", true],
+          ],
+        },
+        names: ["Split", "Check", "Reject"],
+        steps: [
+          ["Program", "Read two valid numbers, `r` and `s`.", "Read r‖s"],
+          ["Program", "Find no final `v` byte to determine the parity.", "Missing v"],
+          ["Program", "Fail with `SignatureError` instead of guessing a parity.", "SignatureError"],
+        ],
+      },
+    ],
+  },
+  "reference/signature/recover": {
+    question: "How does a signed digest identify a key without a node?",
+    paths: [
+      {
+        label: "Digest",
+        summary: "Recover the address that signed the supplied digest.",
+        demo: {
+          api: "Signature.recover(digest, signature)",
+          moves: [
+            ["decode", "0x563b…1b", "Key", "parity 0"],
+            ["store", "0x5c5c…5c5c", "Digest", "0x5c5c…5c5c"],
+            ["pack", ["0x5c5c…5c5c", "0x563b…1b"], "Key", "0x0483…2aa5"],
+            ["hash", "0x0483…2aa5", "Address", "0xf39f…2266"],
+          ],
+        },
+        names: ["Decode", "Digest", "Recover", "Address"],
+        steps: [
+          ["Program", "Read `r`, `s` and `yParity` from the signature.", "Decode signature"],
+          [
+            "Program",
+            "Use the 32 bytes of `0x5c…5c` as the digest without hashing it again.",
+            "Digest: 0x5c…5c",
+          ],
+          [
+            "Program",
+            "Recover the secp256k1 public key and hash its two coordinates.",
+            "Recover public key",
+          ],
+          ["Program", "Take the last 20 bytes as the address `0xf39f…2266`.", "0xf39f…2266"],
+        ],
+      },
+      {
+        label: "Different digest",
+        summary: "Reuse the signature with a different digest and compare addresses.",
+        demo: {
+          api: "Signature.recover → changed digest",
+          moves: [
+            ["store", "0x5d5d…5d5d", "Digest", "0x5d5d…5d5d"],
+            ["pack", ["0x5d5d…5d5d", "0x563b…1b"], "Key", "0x04f2…afc5"],
+            ["hash", "0x04f2…afc5", "Address", "0xa3cd…9133"],
+          ],
+        },
+        names: ["Digest", "Recover", "Address"],
+        steps: [
+          ["Program", "Keep the signature but change the 32-byte digest.", "Change digest"],
+          ["Program", "Recover the public key for that new digest.", "New public key"],
+          [
+            "Program",
+            "Return a different address, not a verdict on the original signer.",
+            "Different address",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/recover-message": {
+    question: "Which bytes must match the signed message?",
+    paths: [
+      {
+        label: "Sign-in text",
+        summary: "Recover the account from the original sign-in message.",
+        demo: {
+          api: "Signature.recoverMessage(text, sig)",
+          moves: [
+            ["decode", "Sign in to…", "UTF-8", "18 bytes"],
+            ["hash", ["EIP-191", "18", "0x5369…65"], "Digest", "0x67e4…29d0"],
+            ["pack", ["0x67e4…29d0", "0x8d53…1b"], "Signer", "0x0483…2aa5"],
+            ["hash", "0x0483…2aa5", "Signer", "0xf39f…2266"],
+          ],
+        },
+        names: ["Encode", "Digest", "Recover", "Address"],
+        steps: [
+          ["Program", "Encode `Sign in to Example` as 18 UTF-8 bytes.", "18 UTF-8 bytes"],
+          [
+            "Program",
+            "Hash the EIP-191 prefix, the length `18` and those bytes.",
+            "EIP-191 digest",
+          ],
+          [
+            "Program",
+            "Recover the public key from that digest and the signature.",
+            "Recover public key",
+          ],
+          ["Program", "Derive the address `0xf39f…2266` locally.", "0xf39f…2266"],
+        ],
+      },
+      {
+        label: "Raw order hash",
+        summary: "Treat the order hash as raw bytes when rebuilding the message digest.",
+        demo: {
+          api: "Signature.recoverMessage({ raw }, sig)",
+          moves: [
+            ["hash", "an order", "Hash", "0x1595…3980"],
+            ["decode", "0x1595…3980", "Message", "32 bytes"],
+            ["hash", ["EIP-191", "32", "0x1595…3980"], "Hash", "0x5805…b078"],
+            ["pack", ["0x5805…b078", "order sig"], "Signer", "0xf39f…2266"],
+          ],
+        },
+        names: ["Hash", "Bytes", "Digest", "Address"],
+        steps: [
+          ["Program", "Hash `an order` with `Hash.keccak256Utf8`.", "Hash.keccak256Utf8"],
+          [
+            "Program",
+            "Pass `{ raw }` so the message is 32 bytes, not the hex text.",
+            "32 raw bytes",
+          ],
+          [
+            "Program",
+            "Include the EIP-191 prefix and length `32` in the message digest.",
+            "EIP-191 digest",
+          ],
+          [
+            "Program",
+            "Recover the address from that digest and the order signature.",
+            "Signer address",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/recover-typed-data": {
+    question: "How does the signed permit lead back to its owner?",
+    paths: [
+      {
+        label: "Original permit",
+        summary: "Rebuild the signed permit’s domain and recover its owner.",
+        demo: {
+          api: "Signature.recoverTypedData(permit, sig)",
+          moves: [
+            ["hash", ["USD Coin v2", "chain 1", "USDC"], "Hash", "0x06c3…e335"],
+            ["hash", ["1000000n", "nonce 0", "deadline"], "Hash", "0xdf1c…10a8"],
+            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
+            ["pack", ["0xdb72…a1b9", "0x6b13…1b"], "Signer", "0xf39f…2266"],
+          ],
+        },
+        names: ["Domain", "Permit", "Digest", "Owner"],
+        steps: [
+          [
+            "Program",
+            "Hash the USD Coin domain for chain `1` and its verifying contract.",
+            "Domain separator",
+          ],
+          [
+            "Program",
+            "Hash the `Permit` fields in declared order, including nonce `0n`.",
+            "Hash Permit",
+          ],
+          [
+            "Program",
+            "Build the EIP-712 digest from `0x1901` and the two hashes.",
+            "EIP-712 digest",
+          ],
+          [
+            "Program",
+            "Recover `0xf39f…2266` from the signature, matching `permit.message.owner`.",
+            "Owner: 0xf39f…2266",
+          ],
+        ],
+      },
+      {
+        label: "Changed nonce",
+        summary: "Change the permit nonce and compare the recovered address.",
+        demo: {
+          api: "Signature.recoverTypedData → nonce 1",
+          moves: [
+            ["store", "nonce 1", "Nonce", "1n"],
+            ["hash", ["0x1901", "0x06c3…e335", "0x0079…cd32"], "Digest", "0xe9bd…dc2e"],
+            ["pack", ["0xe9bd…dc2e", "0x6b13…1b"], "Signer", "0x9074…7410"],
+          ],
+        },
+        names: ["Nonce", "Digest", "Address"],
+        steps: [
+          ["Program", "Change `nonce` to `1n` but keep the original signature.", "nonce: 1n"],
+          ["Program", "Compute a different permit hash and EIP-712 digest.", "Changed digest"],
+          [
+            "Program",
+            "Recover another address without checking it against `owner`.",
+            "Different address",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/verify": {
+    question: "When does verifying a signed digest need a node?",
+    paths: [
+      {
+        label: "Matching key",
+        summary: "Verify a matching key locally without a node request.",
+        demo: {
+          api: "Signature.verify({ address, … })",
+          moves: [
+            ["pack", ["0x5c5c…5c5c", "parity 0"], "Recovered", "0xf39f…2266"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Match", "Yes"],
+            ["store", "Yes", "Verified", "true"],
+          ],
+        },
+        names: ["Recover", "Compare", "Result"],
+        steps: [
+          [
+            "Program",
+            "Use the supplied 32-byte digest and the signature’s parity.",
+            "Digest + parity",
+          ],
+          [
+            "Program",
+            "Recover the key’s address and compare it with `ADDRESS`.",
+            "Compare addresses",
+          ],
+          ["Program", "Return `true` on a match without asking the node.", "Verified: true"],
+        ],
+      },
+      {
+        label: "Contract",
+        summary: "Ask a deployed contract to validate the signature.",
+        demo: {
+          api: "Signature.verify → ERC-1271",
+          moves: [
+            ["test", ["key A", "contract B"], "Key", "Mismatch", true],
+            ["pack", ["address", "digest", "signature"], "Validator", "Ready"],
+            ["Node", "validator", "Validator", "ERC-1271"],
+            ["execute", "ERC-1271", "Magic", "0x1626ba7e"],
+            ["decode", "0x01", "Validator", "true"],
+          ],
+        },
+        names: ["Mismatch", "Encode", "Call", "Verify", "Result"],
+        steps: [
+          ["Program", "Find no local match for the contract’s address.", "No key match"],
+          [
+            "Program",
+            "Append the address, digest and signature to the validator code.",
+            "Validator calldata",
+          ],
+          ["Node", "Run one `eth_call` without `to` at the selected block.", "eth_call"],
+          ["Node", "Check `isValidSignature` on the contract under ERC-1271.", "isValidSignature"],
+          [
+            "Program",
+            "Read `0x01` as `true`, and `0x00` or a revert as `false`.",
+            "Decode verdict",
+          ],
+        ],
+      },
+      {
+        label: "Not deployed",
+        summary: "Simulate deployment to check a wrapped signature for a future account.",
+        demo: {
+          api: "Signature.verify → ERC-6492",
+          moves: [
+            ["pack", ["factory", "calldata", "signature"], "Wrapper", "ERC-6492"],
+            ["Node", "validator", "Wallet", "Simulated"],
+            ["execute", "factory call", "Wallet", "Trial only"],
+            ["execute", "ERC-1271", "Wallet", "0x1626ba7e"],
+            ["decode", "0x01", "Verified", "true"],
+          ],
+        },
+        names: ["Wrapper", "Unwrap", "Simulate", "Verify", "Result"],
+        steps: [
+          [
+            "Program",
+            "Pass the unmatched ERC-6492 signature intact to the validator.",
+            "ERC-6492 wrapper",
+          ],
+          [
+            "Node",
+            "Unwrap the factory, calldata and inner signature inside one `eth_call`.",
+            "Unwrap signature",
+          ],
+          [
+            "Node",
+            "Run the factory to deploy the wallet only for this call.",
+            "Simulate deployment",
+          ],
+          ["Node", "Ask that wallet to validate the inner signature.", "isValidSignature"],
+          [
+            "Program",
+            "Read the result without leaving a contract on the chain.",
+            "Validator verdict",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/verify-message": {
+    question: "Did the claimed account sign this message?",
+    paths: [
+      {
+        label: "Sign-in",
+        summary: "Verify the sign-in message against its claimed address.",
+        demo: {
+          api: "Signature.verifyMessage → sign-in",
+          moves: [
+            ["test", ["0xf39f…2266", "20 bytes"], "Claim", "0xf39f…2266"],
+            ["hash", ["EIP-191", "18 bytes"], "Digest", "0x67e4…29d0"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Match", "Yes"],
+            ["store", "Yes", "Match", "true"],
+          ],
+        },
+        names: ["Address", "Digest", "Compare", "Result"],
+        steps: [
+          ["Program", "Validate `claimed` with `Address.make`.", "Address.make(claimed)"],
+          ["Program", "Compute the EIP-191 digest of `Sign in to Example`.", "EIP-191 digest"],
+          [
+            "Program",
+            "Recover `0xf39f…2266` and match it to the claimed address.",
+            "Address match",
+          ],
+          ["Program", "Return `true` without an `eth_call`.", "Verified: true"],
+        ],
+      },
+      {
+        label: "Multisig",
+        summary: "Ask a multisig contract to validate the approved message.",
+        demo: {
+          api: "Signature.verifyMessage → treasury",
+          moves: [
+            ["hash", "approved", "Digest", "0x1152…8129"],
+            ["Node", "validator", "Call", "ERC-1271"],
+            ["execute", "0x1152…8129", "Call", "0x1626ba7e"],
+            ["decode", "0x01", "Verified", "true"],
+          ],
+        },
+        names: ["Digest", "Call", "Check", "Result"],
+        steps: [
+          [
+            "Program",
+            "Hash `approved` under EIP-191 and find no key matching `TREASURY`.",
+            "Hash “approved”",
+          ],
+          ["Node", "Run the validator in one `eth_call` without `to`.", "Validator eth_call"],
+          [
+            "Node",
+            "Ask the multisig whether it accepts this digest and signature.",
+            "Multisig check",
+          ],
+          [
+            "Program",
+            "Return `true` if the multisig accepts, even though no key matched.",
+            "Verified: true",
+          ],
+        ],
+      },
+      {
+        label: "No reply",
+        summary: "Distinguish a failed node request from an invalid signature.",
+        demo: {
+          api: "Signature.verifyMessage → no reply",
+          moves: [
+            ["test", ["key A", "contract B"], "Match", "No", true],
+            ["Node", "validator", "Reply", "Timeout", true],
+            ["store", "Timeout", "Verified", "No verdict", true],
+          ],
+        },
+        names: ["Mismatch", "Request", "Error"],
+        steps: [
+          ["Program", "Find no local match for the claimed address and message.", "No key match"],
+          ["Transport", "Send the validator call but get no answer from the node.", "No RPC reply"],
+          [
+            "Program",
+            "Propagate the transport failure instead of returning `false`.",
+            "TransportError",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/verify-typed-data": {
+    question: "Does the signature still cover this version of the permit?",
+    paths: [
+      {
+        label: "Original permit",
+        summary: "Verify the permit locally against its owner.",
+        demo: {
+          api: "Signature.verifyTypedData → nonce 0",
+          moves: [
+            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Owner", "Match"],
+            ["store", "Match", "Verified", "true"],
+          ],
+        },
+        names: ["Digest", "Compare", "Result"],
+        steps: [
+          [
+            "Program",
+            "Hash the USD Coin domain and `Permit` with nonce `0n` under EIP-712.",
+            "Hash permit",
+          ],
+          ["Program", "Recover the signing address and compare it with `OWNER`.", "Compare OWNER"],
+          [
+            "Program",
+            "Return `true` locally, without reading the token contract.",
+            "Verified: true",
+          ],
+        ],
+      },
+      {
+        label: "Changed nonce",
+        summary: "Change the nonce and follow the failed check through the validator.",
+        demo: {
+          api: "Signature.verifyTypedData → nonce 1",
+          moves: [
+            ["hash", ["0x1901", "0x06c3…e335", "0x0079…cd32"], "Digest", "0xe9bd…dc2e"],
+            ["test", ["0x9074…7410", "0xf39f…2266"], "Owner", "Mismatch", true],
+            ["Node", "validator", "Verified", "0x00"],
+            ["decode", "0x00", "Verified", "false", true],
+          ],
+        },
+        names: ["Nonce", "Mismatch", "Call", "Result"],
+        steps: [
+          ["Program", "Recompute the permit digest with nonce `1n` instead of `0n`.", "nonce: 1n"],
+          [
+            "Program",
+            "Check the original signature: it no longer recovers `OWNER`.",
+            "Owner mismatch",
+          ],
+          [
+            "Node",
+            "Run one validator `eth_call` in case the account is a contract.",
+            "Validator eth_call",
+          ],
+          [
+            "Program",
+            "Return `false` for this key’s signature over the old permit.",
+            "Verified: false",
+          ],
+        ],
+      },
+      {
+        label: "Missing field",
+        summary: "Reject an incomplete permit before hashing it.",
+        demo: {
+          api: "Signature.verifyTypedData → no deadline",
+          moves: [
+            ["test", ["deadline", "missing"], "Permit", "Invalid", true],
+            ["store", "Invalid", "Digest", "None", true],
+            ["decode", "No digest", "Verified", "false", true],
+          ],
+        },
+        names: ["Check", "Digest", "Result"],
+        steps: [
+          [
+            "Program",
+            "Read `deadline` in the `Permit` type but not in the message.",
+            "Missing deadline",
+          ],
+          ["Program", "Stop before recovery because the data has no EIP-712 digest.", "No digest"],
+          ["Program", "Return `false` without a validator call.", "Verified: false"],
+        ],
+      },
+    ],
+  },
+  "reference/connection": {
+    question: "What state does the app get when it looks for a wallet?",
+    paths: [
+      {
+        label: "Approved",
+        summary: "Approve account access and open a session on the wallet’s chain.",
+        demo: {
+          api: "Connection.connect(wallet)",
+          moves: [
+            ["select", ["MetaMask", "Rabby"], "Wallet", "MetaMask"],
+            ["Wallet", "accounts?", "Account", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["pack", ["account A", "chain 1"], "Wallet", "Connected"],
+          ],
+        },
+        names: ["Connect", "Accounts", "Chain", "Session"],
+        steps: [
+          [
+            "Program",
+            "Pick the first wallet from `Wallets.get` and call `Connection.connect`.",
+            "Connection.connect",
+          ],
+          [
+            "Wallet",
+            "Prompt through `eth_requestAccounts` and return the approved accounts.",
+            "eth_requestAccounts",
+          ],
+          ["Wallet", "Report the current chain through `eth_chainId`.", "eth_chainId"],
+          [
+            "Program",
+            "Listen for wallet events and return `connected` with accounts and chain.",
+            "State: connected",
+          ],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "Reject the prompt and check which state the app restores.",
+        demo: {
+          api: "Connection.connect → SignerRejected",
+          moves: [
+            ["store", "MetaMask", "State", "Connecting"],
+            ["Wallet", "accounts?", "Reply", "4001", true],
+            ["decode", "4001", "State", "Disconnected"],
+            ["store", "disconnected", "Prompts", "1 total"],
+          ],
+        },
+        names: ["Prompt", "Refuse", "Reject", "State"],
+        steps: [
+          [
+            "Program",
+            "Show `connecting` for the chosen wallet while its prompt is open.",
+            "State: connecting",
+          ],
+          ["Wallet", "Reject `eth_requestAccounts` with code `4001`.", "User refusal: 4001"],
+          ["Program", "Restore the previous state and catch `SignerRejected`.", "SignerRejected"],
+          [
+            "Program",
+            "Read that state with `Connection.get` without another prompt.",
+            "Connection.get",
+          ],
+        ],
+      },
+      {
+        label: "Empty list",
+        summary: "See what the app can do when no wallets have announced themselves.",
+        demo: {
+          api: "Wallets.get → Connection.get",
+          moves: [
+            ["store", "startup", "State", "Disconnected"],
+            ["decode", "Wallets.get", "Wallets", "[]"],
+            ["store", "[]", "Requests", "0"],
+          ],
+        },
+        names: ["State", "Wallets", "Result"],
+        steps: [
+          [
+            "Program",
+            "Start the connection layer in its default `disconnected` state.",
+            "State: disconnected",
+          ],
+          ["Service", "Return an empty list from `Wallets.get`.", "Wallets.get → []"],
+          [
+            "Program",
+            "Read `disconnected` from `Connection.get` without a wallet request.",
+            "No connection",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/connect": {
+    question: "When does the app prompt for accounts?",
+    paths: [
+      {
+        label: "Connect",
+        summary: "Choose a provider and approve its account request.",
+        demo: {
+          api: "Connection.connect(wallet)",
+          moves: [
+            ["store", "io.metamask", "Session", "Connecting"],
+            ["Wallet", "accounts?", "Address", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Chain", "1"],
+            ["store", "wallet A", "Session", "Connected"],
+            ["decode", "0xf39f…2266", "Address", "0xf39F…2266"],
+          ],
+        },
+        names: ["Provider", "Accounts", "Chain", "Session", "Address"],
+        steps: [
+          ["Program", "Set `connecting` and get the selected wallet’s provider.", "Get provider"],
+          [
+            "Wallet",
+            "Prompt with `eth_requestAccounts` and return at least one account.",
+            "eth_requestAccounts",
+          ],
+          ["Wallet", "Answer `eth_chainId` for the new session.", "eth_chainId"],
+          ["Program", "Listen to this provider and close any previous session.", "Open session"],
+          [
+            "Program",
+            "Show the first connected account with `Address.checksum`.",
+            "Address.checksum",
+          ],
+        ],
+      },
+      {
+        label: "Reconnect",
+        summary: "Restore the saved session with a silent account check.",
+        demo: {
+          api: "Connection.reconnect",
+          moves: [
+            ["select", ["io.metamask", "io.rabby"], "Wallet", "io.metamask"],
+            ["Wallet", "eth_accounts", "Account", "0x7099…79c8"],
+            ["Wallet", "eth_chainId", "Chain", "8453"],
+            ["pack", ["account B", "8453"], "Wallet", "Connected"],
+          ],
+        },
+        names: ["Restore", "Accounts", "Chain", "Confirm"],
+        steps: [
+          [
+            "Program",
+            "Start in `reconnecting` and find the remembered wallet by ID.",
+            "Find saved wallet",
+          ],
+          [
+            "Wallet",
+            "Return the current accounts via `eth_accounts` without a prompt.",
+            "eth_accounts",
+          ],
+          ["Wallet", "Report the current chain with `eth_chainId`.", "eth_chainId"],
+          [
+            "Program",
+            "Use those answers instead of the stored values and return `connected`.",
+            "Session confirmed",
+          ],
+        ],
+      },
+      {
+        label: "Access revoked",
+        summary: "Try to reconnect after the user revoked account access.",
+        demo: {
+          api: "Connection.reconnect → access revoked",
+          moves: [
+            ["store", "io.metamask", "Wallet", "io.metamask"],
+            ["Wallet", "eth_accounts", "Accounts", "[]"],
+            ["decode", "[]", "State", "Disconnected"],
+          ],
+        },
+        names: ["Restore", "Empty", "Close"],
+        steps: [
+          ["Program", "Find the remembered wallet when `reconnect` runs.", "Find saved wallet"],
+          [
+            "Wallet",
+            "Return `[]` for `eth_accounts` because access was removed.",
+            "eth_accounts → []",
+          ],
+          [
+            "Program",
+            "Return `disconnected` without asking for the chain or prompting again.",
+            "State: disconnected",
+          ],
+        ],
+      },
+      {
+        label: "Disconnect",
+        summary: "Close the local session while leaving wallet permissions unchanged.",
+        demo: {
+          api: "Connection.disconnect",
+          moves: [
+            ["store", "cancel prompt", "Prompt", "Closed"],
+            ["store", "remove hooks", "State", "Disconnected"],
+            ["test", ["before A", "after A"], "Permission", "Retained"],
+          ],
+        },
+        names: ["Cancel", "Close", "Access"],
+        steps: [
+          ["Program", "Stop waiting for any open connection prompt.", "Cancel prompt"],
+          [
+            "Service",
+            "Set `disconnected` and close the session to remove its listeners.",
+            "Close session",
+          ],
+          [
+            "Program",
+            "Leave the wallet’s permissions intact without sending a request.",
+            "Access unchanged",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/cookie": {
+    question: "What can a connection cookie restore on the next visit?",
+    paths: [
+      {
+        label: "Write",
+        summary: "Serialize the current connection for the next page load.",
+        demo: {
+          api: "Connection.toCookie(state)",
+          moves: [
+            ["pack", ["io.metamask", "account A", "chain 1"], "JSON", '{"v":1,…}'],
+            ["decode", '{"v":1,…}', "Cookie", "%7B%22v…"],
+            ["pack", ["Path=/", "Max-Age", "SameSite=Lax"], "Flags", "3"],
+            ["store", "connection=…", "Cookie", "Saved"],
+          ],
+        },
+        names: ["Convert", "Encode", "Options", "Write"],
+        steps: [
+          [
+            "Program",
+            "Turn the connected state into JSON with `Connection.toJson`.",
+            "Connection.toJson",
+          ],
+          ["Program", "Percent-encode the text as the value of `connection`.", "Encode cookie"],
+          [
+            "Program",
+            "Append `Path=/`, `Max-Age=31536000` and `SameSite=Lax` by default.",
+            "Cookie attributes",
+          ],
+          [
+            "Program",
+            "Assign the string returned by `toCookie` to `document.cookie`.",
+            "document.cookie",
+          ],
+        ],
+      },
+      {
+        label: "Read",
+        summary: "Restore a saved address while waiting for the wallet to confirm it.",
+        demo: {
+          api: "Connection.fromCookie(cookies)",
+          moves: [
+            ["select", ["theme", "connection"], "Key", "connection"],
+            ["decode", "%7B%22v…", "Value", '{"v":1,…}'],
+            ["pack", ["wallet A", "chain 1"], "State", "Reconnecting"],
+            ["store", "account A", "Value", "0xf39f…2266"],
+          ],
+        },
+        names: ["Find", "Decode", "Restore", "Display"],
+        steps: [
+          [
+            "Program",
+            "Split the `Cookie` header at semicolons and find the first `connection`.",
+            "Find connection",
+          ],
+          ["Program", "Decode its value and validate the JSON with `fromJson`.", "Decode cookie"],
+          [
+            "Program",
+            "Return `reconnecting` with the wallet ID, accounts and chain.",
+            "State: reconnecting",
+          ],
+          ["Program", "Use the address for display, not as proof of identity.", "Display address"],
+        ],
+      },
+      {
+        label: "Cut short",
+        summary: "Read an incomplete cookie and fall back to a disconnected state.",
+        demo: {
+          api: "Connection.fromCookie → truncated",
+          moves: [
+            ["select", ["theme", "connection"], "Key", "connection"],
+            ["test", ["%7B%22v%2", "%2 incomplete"], "Check", "Bad escape", true],
+            ["store", "Bad escape", "State", "Disconnected"],
+          ],
+        },
+        names: ["Read", "Decode", "Close"],
+        steps: [
+          ["Program", "Find `connection=%7B%22v%2` among the cookies.", "Truncated cookie"],
+          ["Program", "Reject the incomplete percent escape at the end.", "Incomplete escape"],
+          [
+            "Program",
+            "Return `disconnected` without throwing or contacting the wallet.",
+            "State: disconnected",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/json": {
+    question: "Why does a saved connection come back as reconnecting?",
+    paths: [
+      {
+        label: "Saved account",
+        summary: "Validate saved addresses before showing a reconnecting session.",
+        demo: {
+          api: "Connection.toJson → fromJson",
+          moves: [
+            ["pack", ["io.metamask", "account A", "chain 1"], "Wallet", "io.metamask"],
+            ["decode", "0xf39f…2266", "Address", "0xf39F…2266"],
+            ["decode", "0xf39F…2266", "Address", "0xf39f…2266"],
+            ["store", "io.metamask", "State", "Reconnecting"],
+          ],
+        },
+        names: ["Provider", "Check", "Validate", "Restore"],
+        steps: [
+          [
+            "Program",
+            "Take the wallet ID `io.metamask`, accounts and chain ID `1`.",
+            "io.metamask",
+          ],
+          [
+            "Program",
+            "Write version `1` JSON with EIP-55 addresses and no provider.",
+            "EIP-55 addresses",
+          ],
+          [
+            "Program",
+            "On read, check the version and fields and convert addresses to lowercase.",
+            "Validate JSON",
+          ],
+          [
+            "Program",
+            "Return `reconnecting`: the wallet has not confirmed the accounts yet.",
+            "State: reconnecting",
+          ],
+        ],
+      },
+      {
+        label: "Disconnected",
+        summary: "Store the minimal JSON value for a disconnected account.",
+        demo: {
+          api: "Connection.changes → Connection.toJson",
+          moves: [
+            ["store", "disconnect", "State", "Disconnected"],
+            ["pack", "v = 1", "JSON", '{"v":1}'],
+            ["decode", '{"v":1}', "Wallet", "None"],
+          ],
+        },
+        names: ["Watch", "Encode", "Close"],
+        steps: [
+          [
+            "Program",
+            "Read the `disconnected` state from `Connection.changes`.",
+            "Connection.changes",
+          ],
+          ["Program", 'Replace the old stored connection with `{"v":1}`.', '{"v":1}'],
+          [
+            "Program",
+            "Read it back as `disconnected`, with no wallet to reconnect.",
+            "State: disconnected",
+          ],
+        ],
+      },
+      {
+        label: "Bad address",
+        summary: "Discard saved state that contains an invalid address.",
+        demo: {
+          api: "Connection.fromJson → bad address",
+          moves: [
+            ["decode", "accounts[1]", "Address", "0x1234"],
+            ["test", ["2 bytes", "20 needed"], "Check", "Invalid", true],
+            ["store", "No accounts", "State", "Disconnected"],
+          ],
+        },
+        names: ["Parse", "Invalid", "Close"],
+        steps: [
+          [
+            "Program",
+            "Parse a stored connection with an invalid entry in `accounts`.",
+            "Parse accounts",
+          ],
+          [
+            "Program",
+            "Reject the whole record when that entry is not a 20-byte address.",
+            "Invalid address",
+          ],
+          [
+            "Program",
+            "Return `disconnected` rather than a partial list or an error.",
+            "State: disconnected",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/layer": {
+    question: "What does the connection layer keep for the life of the app?",
+    paths: [
+      {
+        label: "Browser",
+        summary: "Confirm the initial account and follow provider events until cleanup.",
+        demo: {
+          api: "Connection.layer({ initial })",
+          moves: [
+            ["decode", "cookie", "Initial", "Account A"],
+            ["store", "account A", "State", "Reconnecting"],
+            ["Wallet", "A · chain?", "State", "Connected"],
+            ["queue", ["user", "net", "off"], "Listeners", "3"],
+            ["store", "close scope", "Listeners", "0"],
+          ],
+        },
+        names: ["Start", "Restore", "Confirm", "Listen", "Cleanup"],
+        steps: [
+          [
+            "Program",
+            "Build the layer once with a stored connection as `initial`.",
+            "Connection.layer",
+          ],
+          [
+            "Service",
+            "Start in `reconnecting` without asking the wallet anything.",
+            "State: reconnecting",
+          ],
+          [
+            "Wallet",
+            "Confirm accounts and chain when the app runs `Connection.reconnect`.",
+            "Confirm session",
+          ],
+          [
+            "Service",
+            "Track account, chain and disconnect events for that session.",
+            "Track events",
+          ],
+          ["Service", "Remove the listeners when the layer’s scope closes.", "Remove listeners"],
+        ],
+      },
+      {
+        label: "Timeout",
+        summary: "See how the connection settles when the wallet fails to respond in time.",
+        demo: {
+          api: "Connection.reconnect → timeout",
+          moves: [
+            ["wait", "2s limit", "Provider", "Waiting"],
+            ["announce", "at 1.9s", "Provider", "MetaMask"],
+            ["wait", "2s limit", "Session", "Timeout", true],
+            ["store", "Timeout", "State", "Disconnected"],
+          ],
+        },
+        names: ["Wait", "Discover", "Timeout", "Close"],
+        steps: [
+          [
+            "Service",
+            "On `reconnect`, wait up to 2 seconds by default for the saved wallet.",
+            "Wait 2 seconds",
+          ],
+          ["Wallet", "Announce the provider just before that wait ends.", "Provider announced"],
+          [
+            "Service",
+            "Allow another 2 seconds for the provider and both answers together.",
+            "Second timeout",
+          ],
+          [
+            "Service",
+            "Set `disconnected` if the wallet misses that second deadline.",
+            "State: disconnected",
+          ],
+        ],
+      },
+      {
+        label: "Server",
+        summary: "Render the saved address on the server without a browser provider.",
+        demo: {
+          api: "Connection.layer → Wallets.of([])",
+          moves: [
+            ["decode", "cookie", "Account", "0xf39f…2266"],
+            ["store", "[]", "State", "Reconnecting"],
+            ["store", "0xf39f…2266", "Sessions", "0"],
+          ],
+        },
+        names: ["Cookie", "Wallets", "Render"],
+        steps: [
+          ["Program", "Read a saved account from the request cookie as `initial`.", "Read cookie"],
+          [
+            "Service",
+            "Expose `reconnecting` over the fixed list `Wallets.of([])`.",
+            "Wallets.of([])",
+          ],
+          [
+            "Program",
+            "Render the remembered account without opening a wallet session.",
+            "Render address",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/state": {
+    question: "Which wallet events change the state without a request?",
+    paths: [
+      {
+        label: "New account",
+        summary: "Refresh the displayed address when the wallet selects another account.",
+        demo: {
+          api: "Connection.changes → accountsChanged",
+          moves: [
+            ["announce", "new account", "Account", "0x7099…79c8"],
+            ["store", "account B", "State", "Connected"],
+            ["decode", "accounts[0]", "Header", "0x7099…79c8"],
+          ],
+        },
+        names: ["Event", "Update", "Display"],
+        steps: [
+          ["Wallet", "Emit `accountsChanged` with a new first account.", "accountsChanged"],
+          [
+            "Service",
+            "Update `accounts` from the event without requesting the list again.",
+            "Replace accounts",
+          ],
+          [
+            "Program",
+            "Read `accounts[0]` from `Connection.changes` to update the header.",
+            "Show accounts[0]",
+          ],
+        ],
+      },
+      {
+        label: "Empty list",
+        summary: "Return to the picker when the wallet stops exposing accounts.",
+        demo: {
+          api: "Connection.changes → empty accounts",
+          moves: [
+            ["announce", "revoked", "Accounts", "[]"],
+            ["store", "[]", "State", "Disconnected"],
+            ["store", "no account", "Header", "Connect"],
+          ],
+        },
+        names: ["Empty", "Close", "Prompt"],
+        steps: [
+          [
+            "Wallet",
+            "Emit `accountsChanged([])` when the last account is removed.",
+            "accountsChanged([])",
+          ],
+          [
+            "Service",
+            "Set `disconnected` and remove the listeners without `eth_accounts`.",
+            "State: disconnected",
+          ],
+          [
+            "Program",
+            "Show `Connect a wallet` instead of the previous address.",
+            "Connect a wallet",
+          ],
+        ],
+      },
+      {
+        label: "Lost connection",
+        summary: "Check account access again after a provider disconnect event.",
+        demo: {
+          api: "Connection.changes → disconnect",
+          moves: [
+            ["announce", "offline", "Event", "disconnect"],
+            ["Wallet", "eth_accounts", "Accounts", "[A]"],
+            ["decode", "accounts[0]", "Accounts", "0xf39f…2266"],
+            ["store", "account A", "State", "Connected"],
+          ],
+        },
+        names: ["Event", "Check", "Accounts", "Session"],
+        steps: [
+          ["Wallet", "Emit `disconnect` after losing the network.", "disconnect"],
+          ["Service", "Check once with `eth_accounts` before ending the session.", "eth_accounts"],
+          ["Wallet", "Return a nonempty list of accounts.", "Accounts retained"],
+          [
+            "Service",
+            "Keep the state `connected` with the accounts just returned.",
+            "Stay connected",
+          ],
+        ],
+      },
+      {
+        label: "New chain",
+        summary: "Update the displayed chain when the wallet switches networks.",
+        demo: {
+          api: "Connection.changes → chainChanged",
+          moves: [
+            ["announce", "chainChanged", "Wallet", "0x2105"],
+            ["decode", "0x2105", "Wallet", "8453"],
+            ["store", "Base", "App RPC", "Mainnet"],
+          ],
+        },
+        names: ["Event", "Update", "Display"],
+        steps: [
+          ["Wallet", "Emit `chainChanged` with the new chain ID.", "chainChanged"],
+          [
+            "Service",
+            "Update `chainId` from the event without calling `eth_chainId`.",
+            "Update chainId",
+          ],
+          [
+            "Program",
+            "Show the new wallet chain without changing the app’s transport.",
+            "Show wallet chain",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/switch-chain": {
+    question: "What happens when the wallet is asked to switch to Base?",
+    paths: [
+      {
+        label: "Known chain",
+        summary: "Switch to Base and verify the wallet’s reported chain ID.",
+        demo: {
+          api: "Connection.switchChain(8453)",
+          moves: [
+            ["Wallet", "switch 0x2105", "Request", "Accepted"],
+            ["Wallet", "eth_chainId", "Wallet", "8453"],
+            ["store", "8453", "State", "Base"],
+          ],
+        },
+        names: ["Request", "Verify", "Update"],
+        steps: [
+          ["Program", "Request `wallet_switchEthereumChain` for chain `8453`.", "Switch to Base"],
+          ["Wallet", "Switch to Base and confirm `8453` on `eth_chainId`.", "eth_chainId → 8453"],
+          [
+            "Program",
+            "Read `chainId: 8453` from `Connection.get` without changing nodes.",
+            "chainId: 8453",
+          ],
+        ],
+      },
+      {
+        label: "Add Base",
+        summary: "Add Base to the wallet and retry the switch.",
+        demo: {
+          api: "Connection.switchChain(base)",
+          moves: [
+            ["Wallet", "switch 0x2105", "Reply", "4902", true],
+            ["pack", ["rpc URL", "8453"], "Chain", "Base"],
+            ["Wallet", "add Base", "Reply", "Added"],
+            ["Wallet", "switch 0x2105", "Reply", "Accepted"],
+            ["Wallet", "eth_chainId", "Wallet", "8453"],
+          ],
+        },
+        names: ["Unknown", "Add", "Accept", "Retry", "Verify"],
+        steps: [
+          [
+            "Wallet",
+            "Answer the first switch request with `4902`: Base is unknown.",
+            "UnknownChain: 4902",
+          ],
+          [
+            "Program",
+            "Use the `base` chain’s public URLs for `wallet_addEthereumChain`.",
+            "wallet_addEthereumChain",
+          ],
+          ["Wallet", "Add the chain after the user approves.", "Base added"],
+          ["Program", "Ask the wallet to switch to Base once more.", "Retry switch"],
+          [
+            "Wallet",
+            "Confirm `8453` with `eth_chainId` so the state reflects the switch.",
+            "eth_chainId → 8453",
+          ],
+        ],
+      },
+      {
+        label: "ID only",
+        summary: "See why a chain ID alone cannot supply missing network settings.",
+        demo: {
+          api: "Connection.switchChain(8453)",
+          moves: [
+            ["store", "ID only", "Target", "8453"],
+            ["Wallet", "switch 0x2105", "Reply", "4902", true],
+            ["decode", "4902", "Error", "UnknownChain", true],
+          ],
+        },
+        names: ["Request", "Unknown", "Error"],
+        steps: [
+          ["Program", "Call `Connection.switchChain(8453)` with only the ID.", "switchChain(8453)"],
+          ["Wallet", "Report that the chain is unknown with code `4902`.", "UnknownChain: 4902"],
+          [
+            "Program",
+            "Fail with `UnknownChain` without offering to add the chain.",
+            "UnknownChain",
+          ],
+        ],
+      },
+      {
+        label: "Still on mainnet",
+        summary: "Catch a wallet that accepts the switch but stays on Ethereum.",
+        demo: {
+          api: "Connection.switchChain(base)",
+          moves: [
+            ["Wallet", "switch 0x2105", "Request", "Accepted"],
+            ["Wallet", "eth_chainId", "Wallet", "1"],
+            ["store", "1", "State", "Mainnet"],
+            ["test", ["1", "8453"], "Request", "Mismatch", true],
+          ],
+        },
+        names: ["Switch", "Verify", "Update", "Mismatch"],
+        steps: [
+          ["Wallet", "Acknowledge the request to switch to Base.", "Switch accepted"],
+          ["Wallet", "Report chain `1` on the follow-up `eth_chainId`.", "eth_chainId → 1"],
+          ["Service", "Record the actual chain `1` in the connection state.", "chainId: 1"],
+          [
+            "Program",
+            "Receive `ChainMismatch` because the wallet is not on `8453`.",
+            "ChainMismatch",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/wallets": {
+    question: "How does the picker find wallets without asking for accounts?",
+    paths: [
+      {
+        label: "Announcements",
+        summary: "Listen for installed wallets and build the list as providers respond.",
+        demo: {
+          api: "Wallets.browser → Wallets.changes",
+          moves: [
+            ["store", "window", "Listener", "On"],
+            ["store", "request", "Events", "1 request"],
+            ["announce", "announce", "ID", "io.metamask"],
+            ["decode", "info.rdns", "ID", "io.metamask"],
+            ["store", "io.metamask", "Events", "1 wallet"],
+          ],
+        },
+        names: ["Listen", "Request", "Announce", "Identify", "Update"],
+        steps: [
+          ["Program", "Listen for `eip6963:announceProvider` on `window`.", "Listen on window"],
+          ["Program", "Dispatch `eip6963:requestProvider` once.", "eip6963:requestProvider"],
+          [
+            "Wallet",
+            "Announce the provider and wallet details, including `info.rdns`.",
+            "eip6963:announceProvider",
+          ],
+          [
+            "Service",
+            "Use `info.rdns` as the ID and replace any entry with the same ID.",
+            "ID: info.rdns",
+          ],
+          [
+            "Program",
+            "Show the list from `Wallets.changes` without prompting for accounts.",
+            "Wallets.changes",
+          ],
+        ],
+      },
+      {
+        label: "Late announcement",
+        summary: "Replace the injected fallback when a named provider appears.",
+        demo: {
+          api: "Wallets.browser → late announcement",
+          moves: [
+            ["wait", "1 turn", "Provider", "Injected"],
+            ["store", "injected", "ID", "injected"],
+            ["announce", "named wallet", "Provider", "MetaMask"],
+            ["select", ["injected", "io.metamask"], "ID", "io.metamask"],
+          ],
+        },
+        names: ["Injected", "Fallback", "Discover", "Remove"],
+        steps: [
+          [
+            "Service",
+            "After one event-loop turn, find `window.ethereum` still unannounced.",
+            "window.ethereum",
+          ],
+          ["Program", "Show it as `Browser wallet` with ID `injected`.", "Browser wallet"],
+          ["Wallet", "Announce the same provider object under its own name.", "Named provider"],
+          [
+            "Service",
+            "Remove `injected` and publish the named wallet only once.",
+            "Remove injected",
+          ],
+        ],
+      },
+      {
+        label: "Server",
+        summary: "Build an empty wallet list outside the browser.",
+        demo: {
+          api: "Wallets.browser → Wallets.of([])",
+          moves: [
+            ["store", "server", "Window", "None"],
+            ["store", "[]", "Wallets", "[]"],
+            ["decode", "[]", "Stream", "Ended"],
+          ],
+        },
+        names: ["Server", "Setup", "Result"],
+        steps: [
+          ["Program", "Build `Wallets.browser` where there is no `window`.", "No window"],
+          [
+            "Service",
+            "Use a fixed empty list instead of installing an event listener.",
+            "Wallets.of([])",
+          ],
+          [
+            "Program",
+            "Receive `[]` once from `Wallets.changes`, then the stream ends.",
+            "Empty list",
+          ],
+        ],
+      },
+    ],
+  },
+} satisfies Record<string, Trace>;

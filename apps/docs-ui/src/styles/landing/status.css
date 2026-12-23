@@ -1,0 +1,130 @@
+/*
+ * The project's status (`components/landing/Status.ts`).
+ * Scoped with `@scope`, so each rule keeps the specificity it had as an Astro scoped style.
+ */
+
+@scope (.status) {
+  :scope {
+    --inset: clamp(1.25rem, 2.5vw, 2rem);
+    color: var(--peak-text);
+  }
+  .notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    font-size: 1.125rem;
+  }
+  p,
+  dl,
+  dd {
+    margin: 0;
+  }
+  .coverage {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: var(--inset);
+    margin: var(--landing-gap) 0 1.25rem;
+    background: var(--peak-mist);
+    border-radius: var(--peak-radius);
+  }
+  dl {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1.75fr 1.3fr;
+    gap: 1.5rem;
+  }
+  dl div {
+    position: relative;
+    padding-inline-start: 3.75rem;
+  }
+  dt {
+    color: var(--peak-ink);
+    font-weight: 700;
+  }
+  dd {
+    font-size: 0.9375rem;
+  }
+  dt span {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: var(--peak-radius);
+    color: var(--peak-action);
+    background: var(--peak-paper);
+  }
+  .ledger {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.25rem;
+  }
+  details {
+    border: 1px solid var(--peak-line);
+    border-radius: var(--peak-radius);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem var(--inset);
+    border-radius: inherit;
+    color: var(--peak-ink);
+    font-size: 1.125rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:hover,
+  details[open] summary {
+    color: var(--peak-action);
+  }
+  details[open] summary svg {
+    transform: rotate(180deg);
+  }
+  details[open] {
+    padding-bottom: var(--inset);
+  }
+  details .landing-secondary {
+    margin: 1.25rem var(--inset) 0;
+  }
+  ul {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0 var(--inset);
+    margin: 0;
+  }
+  li {
+    padding-left: 0.25rem;
+    margin-left: 1rem;
+  }
+  li::marker {
+    color: var(--peak-action);
+  }
+  @media (max-width: 70rem) {
+    .coverage {
+      flex-direction: column;
+      align-items: start;
+    }
+    dl {
+      width: 100%;
+    }
+  }
+  @media (max-width: 900px) {
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 40rem) {
+    .ledger {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

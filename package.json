@@ -41,6 +41,7 @@
     "@adraffy/ens-normalize": "^1.11.1",
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.3",
+    "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
     "@effect/vitest": "4.2.1",
     "@noble/curves": "^2.4.0",
@@ -60,8 +61,10 @@
       "@types/react": "^19.3.3",
       "astro": "^7.4.0",
       "cf": "^1.1.0",
+      "happy-dom": "^21.0.4",
       "react": "^19.3.1",
       "satteri": "^0.10.3",
+      "shiki": "^4.6.0",
       "starlight-links-validator": "^0.26.0",
       "typescript": "^6.0.3",
       "typescript-7": "npm:typescript@^7.0.2"

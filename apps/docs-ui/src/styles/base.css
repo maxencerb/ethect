@@ -1,0 +1,134 @@
+/*
+ * The page itself: a small reset, the fonts and colours of `tokens.css`, and the helpers every
+ * component may use (`sr-only`, the skip link). Nothing here knows a component.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+:root {
+  --nav-height: 4rem;
+  --nav-pad-x: 1rem;
+  --content-pad-x: 1.25rem;
+  --sidebar-width: clamp(16rem, 22.5vw, 18.75rem);
+  --outline-width: clamp(12.5rem, 19vw, 16.25rem);
+  --content-width: clamp(44rem, 50vw, 50rem);
+  --text-h1: clamp(2rem, 3.25vw, 2.875rem);
+  --text-h2: 1.5rem;
+  --text-h3: 1.1875rem;
+  --text-h4: 1.0625rem;
+
+  color-scheme: dark;
+  scrollbar-color: var(--ethect-border-strong) transparent;
+  scroll-padding-top: calc(var(--nav-height) + 1.5rem);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (min-width: 50rem) {
+  :root {
+    --nav-height: 4.5rem;
+    --nav-pad-x: 1.5rem;
+    --content-pad-x: 2rem;
+    --text-h2: 1.75rem;
+    --text-h3: 1.25rem;
+  }
+}
+
+@media (min-width: 80rem) {
+  :root {
+    --content-pad-x: 3rem;
+  }
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--ethect-bg);
+  color: var(--ethect-text);
+  font-family: var(--ethect-font-sans);
+  font-size: 1rem;
+  line-height: 1.7;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+img,
+svg,
+video {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--ethect-font-mono);
+}
+
+::selection {
+  background-color: color-mix(in oklch, var(--ethect-accent) 28%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ethect-accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 30;
+  inset-inline-start: 0.5rem;
+  top: 0.5rem;
+  border-radius: var(--ethect-radius-md);
+  padding: 0.5rem 1rem;
+  background: var(--peak-action);
+  color: var(--peak-button-ink);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

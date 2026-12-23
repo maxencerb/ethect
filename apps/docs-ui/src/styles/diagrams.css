@@ -1,0 +1,589 @@
+/*
+ * The diagrams (`components/diagrams/`): the frame and the shapes they share, then each
+ * diagram's own layout. Class names are `ethect-dg-…` for the shared shapes and
+ * `ethect-<diagram>-…` for one diagram. CSS only: nothing moves, and a drawing is complete on
+ * screen, in print and with motion turned off.
+ */
+
+.ethect-diagram {
+  margin-block: 1.5rem;
+  border: 1px solid var(--ethect-border);
+  border-radius: var(--ethect-radius);
+  padding: 1.25rem;
+  background-color: var(--ethect-code-bg);
+}
+
+.ethect-diagram__caption {
+  margin-top: 1rem;
+  color: var(--ethect-text-2);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+/* ── Shared shapes ──────────────────────────────────────────────────────────── */
+
+.ethect-dg {
+  container: ethect-dg / inline-size;
+  width: 100%;
+  min-width: 0;
+  color: var(--ethect-text);
+  font-family: var(--ethect-font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  text-align: start;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+
+  /* The one stroke of the line work: borders of nodes, wires, arrowheads. A notch stronger
+     than the hairlines of the page, which wash out on the light frame. */
+  --ethect-dg-stroke: color-mix(in oklch, var(--ethect-border-strong) 65%, var(--ethect-text-3));
+  --ethect-dg-node: var(--ethect-node);
+  --ethect-dg-wallet: var(--ethect-wallet);
+}
+
+.ethect-dg *,
+.ethect-dg *::before,
+.ethect-dg *::after {
+  box-sizing: border-box;
+}
+
+:where(.ethect-dg) :where(div, span, i, b, em, p) {
+  margin: 0;
+  padding: 0;
+  font-style: normal;
+  font-weight: inherit;
+}
+
+/* Text: a title names a lane or a panel, a note says what something holds or does. */
+.ethect-dg-title {
+  color: var(--ethect-heading);
+  font-weight: 500;
+}
+
+.ethect-dg-note {
+  color: var(--ethect-text-2);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+/* In words, not in code: the sans of the page. */
+.ethect-dg-said {
+  font-family: var(--ethect-font-sans);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Node: a rounded rectangle that holds a name. */
+.ethect-dg-node {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  border: 1px solid var(--ethect-dg-tone, var(--ethect-dg-stroke));
+  border-radius: var(--ethect-radius-sm);
+  padding: 5px 10px;
+  background-color: var(--ethect-dg-fill, var(--ethect-surface-2));
+  color: var(--ethect-dg-ink, var(--ethect-text));
+  white-space: nowrap;
+}
+
+/* Who answers: your node, the wallet. The same two colours as in an "Under the hood" list. */
+.ethect-dg-is-node {
+  --ethect-dg-tone: var(--ethect-dg-node);
+  --ethect-dg-fill: color-mix(in oklch, var(--ethect-dg-node) 12%, var(--ethect-surface));
+  --ethect-dg-ink: var(--ethect-heading);
+}
+
+.ethect-dg-is-wallet {
+  --ethect-dg-tone: var(--ethect-dg-wallet);
+  --ethect-dg-fill: color-mix(in oklch, var(--ethect-dg-wallet) 12%, var(--ethect-surface));
+  --ethect-dg-ink: var(--ethect-heading);
+}
+
+/* Region: a boundary that holds nodes. */
+.ethect-dg-region {
+  border: 1px solid var(--ethect-border);
+  border-radius: var(--ethect-radius);
+  background-color: var(--ethect-surface);
+}
+
+/* Wire: a 1px line with an open arrowhead. Horizontal and pointing right unless told. */
+.ethect-dg-wire {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  min-width: 20px;
+  height: 1px;
+  background-color: var(--ethect-dg-stroke);
+}
+
+.ethect-dg-wire::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--ethect-dg-stroke);
+  border-width: 1px 1px 0 0;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.ethect-dg-wire.is-down {
+  flex: 0 0 auto;
+  width: 1px;
+  min-width: 0;
+  height: var(--ethect-dg-len, 22px);
+}
+
+.ethect-dg-wire.is-down::after {
+  top: auto;
+  right: auto;
+  bottom: 1px;
+  left: 50%;
+  transform: translateX(-50%) rotate(135deg);
+}
+
+.ethect-dg-wire.is-plain::after {
+  content: none;
+}
+
+/* ── TwoServices ────────────────────────────────────────────────────────────── */
+
+.ethect-ts-lanes {
+  margin-inline-start: 14px;
+}
+
+/* A lane hangs from the trunk: the trunk is its left border, its branch a line to the node. */
+.ethect-ts-lane {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 0;
+  border-inline-start: 1px solid var(--ethect-dg-stroke);
+  padding: 12px 0 0 18px;
+}
+
+.ethect-ts-lane::before {
+  content: "";
+  position: absolute;
+  top: 26px;
+  left: 0;
+  width: 18px;
+  border-top: 1px solid var(--ethect-dg-stroke);
+}
+
+/* The trunk stops at the last branch. */
+.ethect-ts-lane:last-child {
+  border-inline-start-color: transparent;
+}
+
+.ethect-ts-lane:last-child::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -1px;
+  height: 26px;
+  border-inline-start: 1px solid var(--ethect-dg-stroke);
+}
+
+.ethect-ts-service {
+  min-width: 88px;
+}
+
+.ethect-ts-lane > .ethect-dg-wire {
+  flex: 0 1 56px;
+}
+
+.ethect-ts-lane > .ethect-dg-note {
+  flex: 1 0 100%;
+}
+
+@container ethect-dg (min-width: 520px) {
+  .ethect-ts-who {
+    min-width: 168px;
+  }
+
+  .ethect-ts-lane > .ethect-dg-note {
+    flex: 1 1 0;
+    padding-inline-start: 16px;
+  }
+}
+
+/* ── ThreeLayers ────────────────────────────────────────────────────────────── */
+
+.ethect-tl-layer {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.ethect-tl-layer .ethect-dg-node {
+  min-width: 132px;
+}
+
+/* A value that takes two lines breaks near its middle, not before its last brace. */
+.ethect-tl-layer .ethect-dg-note {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.ethect-tl-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0 4px 20px;
+}
+
+@container ethect-dg (min-width: 480px) {
+  .ethect-tl-layer {
+    grid-template-columns: 132px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 16px;
+  }
+
+  .ethect-tl-step {
+    padding-inline-start: 65px;
+  }
+}
+
+/* ── MergedReads ────────────────────────────────────────────────────────────── */
+
+.ethect-mr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ethect-mr-reads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ethect-mr-stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* Narrow: the wires point down, from under the first read. */
+.ethect-mr-join {
+  display: none;
+}
+
+.ethect-mr-wire {
+  flex: 0 0 auto;
+  width: 1px;
+  min-width: 0;
+  height: 22px;
+  margin: 4px 0 4px 24px;
+}
+
+.ethect-mr-wire::after {
+  top: auto;
+  right: auto;
+  bottom: 1px;
+  left: 50%;
+  transform: translateX(-50%) rotate(135deg);
+}
+
+@container ethect-dg (min-width: 520px) {
+  .ethect-mr {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .ethect-mr-reads {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ethect-mr-reads .ethect-dg-note {
+    padding-inline-start: 10px;
+  }
+
+  /* The bracket: it takes the height of the reads and closes them into one wire. */
+  .ethect-mr-join {
+    display: block;
+    align-self: stretch;
+    width: 12px;
+    margin-inline-start: 8px;
+    border: 1px solid var(--ethect-dg-stroke);
+    border-inline-start: 0;
+    border-radius: 0 var(--ethect-radius-sm) var(--ethect-radius-sm) 0;
+  }
+
+  .ethect-mr-wire {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 20px;
+    height: 1px;
+    margin: 0;
+  }
+
+  .ethect-mr-wire::after {
+    top: 50%;
+    right: 1px;
+    bottom: auto;
+    left: auto;
+    transform: translateY(-50%) rotate(45deg);
+  }
+
+  /* The note hangs under its node, so that the wires stay on one line. */
+  .ethect-mr-stop {
+    position: relative;
+    flex: none;
+  }
+
+  .ethect-mr-stop .ethect-dg-note {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    white-space: nowrap;
+  }
+
+  .ethect-mr-stop:last-child .ethect-dg-note {
+    right: 0;
+    left: auto;
+  }
+}
+
+/* ── SendPlan ───────────────────────────────────────────────────────────────── */
+
+.ethect-sp-calls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ethect-sp-calls .ethect-dg-note {
+  margin-inline-end: 6px;
+}
+
+.ethect-sp-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 0 6px 24px;
+}
+
+.ethect-sp-signers {
+  display: grid;
+  gap: 8px;
+}
+
+.ethect-sp-signer {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 12px;
+}
+
+.ethect-sp-steps {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Two steps, one after the other: the second under the first, at any width. */
+.ethect-sp-steps.is-two {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ethect-sp-steps.is-two > .ethect-dg-wire {
+  --ethect-dg-len: 16px;
+  margin-inline-start: 24px;
+}
+
+/* A step: the box around the calls of one signature. Dashed when its calls only travel
+   together, whole when they succeed or fail as one. */
+.ethect-sp-step {
+  display: inline-flex;
+  gap: 6px;
+  border: 1px dashed var(--ethect-dg-stroke);
+  border-radius: var(--ethect-radius-md);
+  padding: 6px;
+}
+
+/* Three signers side by side leave little room: the calls are drawn a little tighter. */
+.ethect-sp-step .ethect-dg-node {
+  padding-inline: 8px;
+}
+
+.ethect-sp-step.is-one {
+  gap: 0;
+  border-style: solid;
+  border-color: var(--ethect-dg-wallet);
+}
+
+.ethect-sp-step.is-one .ethect-dg-node:first-child {
+  border-inline-end: 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.ethect-sp-step.is-one .ethect-dg-node:last-child {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+@container ethect-dg (min-width: 540px) {
+  .ethect-sp-signers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ── IndexerPages ───────────────────────────────────────────────────────────── */
+
+.ethect-ip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1.6fr)) repeat(3, minmax(0, 1fr));
+  gap: 6px 4px;
+  align-items: center;
+}
+
+.ethect-ip-label {
+  grid-column: 1 / -1;
+}
+
+.ethect-ip-label:not(:first-child) {
+  margin-top: 12px;
+}
+
+/* A page: the range of blocks it covers. */
+.ethect-ip-page {
+  overflow: hidden;
+  min-height: 28px;
+  border: 1px solid var(--ethect-dg-stroke);
+  border-radius: var(--ethect-radius-sm);
+  padding: 5px 4px;
+  background-color: var(--ethect-surface-2);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Saved, then replaced by the chain. */
+.ethect-ip-page.is-gone {
+  border-style: dashed;
+  border-color: var(--ethect-danger);
+  background-color: transparent;
+  color: var(--ethect-text-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--ethect-danger);
+}
+
+/* The blocks the chain has now. */
+.ethect-ip-page.is-new {
+  border-color: var(--ethect-ok);
+  background-color: color-mix(in oklch, var(--ethect-ok) 12%, var(--ethect-surface));
+  color: var(--ethect-heading);
+}
+
+.ethect-ip-under.is-past {
+  grid-column: 1 / 3;
+}
+
+.ethect-ip-under.is-head {
+  grid-column: 3 / -1;
+}
+
+.ethect-ip-kept {
+  grid-column: 1 / 4;
+  justify-self: end;
+  padding-inline-end: 8px;
+}
+
+.ethect-ip-under.is-rule {
+  grid-column: 1 / -1;
+  justify-self: end;
+  text-align: end;
+}
+
+/* ── NonceLock ──────────────────────────────────────────────────────────────── */
+
+.ethect-nl-lanes {
+  display: grid;
+  grid-template-columns: 16px repeat(6, minmax(0, 1fr));
+  gap: 6px 3px;
+  align-items: center;
+}
+
+.ethect-nl-bar {
+  overflow: hidden;
+  height: 26px;
+  border: 1px solid var(--ethect-dg-stroke);
+  border-radius: var(--ethect-radius-sm);
+  padding: 4px 6px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ethect-nl-bar.is-waits {
+  border-style: dashed;
+}
+
+/* The signer's own work: the colour of what signs. */
+.ethect-nl-bar.is-lock {
+  border-color: var(--ethect-dg-wallet);
+  background-color: color-mix(in oklch, var(--ethect-dg-wallet) 16%, var(--ethect-surface));
+  color: var(--ethect-heading);
+}
+
+/* With the node: the colour of the node. */
+.ethect-nl-bar.is-mined {
+  border-color: color-mix(in oklch, var(--ethect-dg-node) 55%, transparent);
+  background-color: color-mix(in oklch, var(--ethect-dg-node) 10%, var(--ethect-surface));
+}
+
+/* The axis: a wire under the lanes, with its name at the end. */
+.ethect-nl-time {
+  position: relative;
+  grid-column: 2 / -1;
+  padding-top: 4px;
+  text-align: end;
+}
+
+.ethect-nl-time::before {
+  content: "";
+  position: absolute;
+  top: 11px;
+  right: 36px;
+  left: 0;
+  border-top: 1px solid var(--ethect-dg-stroke);
+}
+
+.ethect-nl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 12px 0 0;
+  padding: 0;
+  color: var(--ethect-text-2);
+  font-family: var(--ethect-font-sans);
+  list-style: none;
+}
+
+.ethect-nl-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ethect-nl-legend .ethect-nl-bar {
+  flex: none;
+  width: 22px;
+  height: 12px;
+  padding: 0;
+}
