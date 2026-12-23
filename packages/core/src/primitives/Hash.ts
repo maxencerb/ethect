@@ -2,6 +2,7 @@
  * 32-byte hashes (blocks, transactions, storage roots, topics) and Keccak-256.
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
+import { Effect } from "effect";
 import * as Hex from "./Hex.ts";
 
 /** A 32-byte hash as hex. */
@@ -14,11 +15,14 @@ export interface schema extends Hex.schema {}
 export const schema: schema = Hex.sized(32);
 
 /**
- * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes.
- *
- * To hash a hex string, decode it first: `Hex.toBytes(hex).pipe(Effect.map(keccak256))`.
+ * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes. Those of a hex
+ * string are hashed by {@link keccak256Hex}.
  */
 export const keccak256 = (bytes: Uint8Array): Hash => Hex.fromBytes(keccak_256(bytes));
+
+/** Keccak-256 of the bytes a hex string stands for, as Solidity hashes a `bytes`. */
+export const keccak256Hex = (hex: Hex.Hex): Effect.Effect<Hash, Hex.InvalidHexError> =>
+  Effect.map(Hex.toBytes(hex), keccak256);
 
 const encoder = new TextEncoder();
 
