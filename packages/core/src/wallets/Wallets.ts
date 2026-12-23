@@ -19,8 +19,11 @@ export interface Wallet {
   readonly id: string;
   readonly name: string;
   readonly icon?: string;
-  /** Asked for when connecting: a wallet that loads an SDK or opens a session does it then. */
-  readonly provider: Effect.Effect<Eip1193.Provider, Signer.Error>;
+  /**
+   * Asked for when connecting: a wallet that loads an SDK or opens a session does it then. A
+   * session is something the user can refuse.
+   */
+  readonly provider: Effect.Effect<Eip1193.Provider, Signer.Rejected | Signer.Error>;
 }
 
 /** The wallets known now. */
