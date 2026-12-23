@@ -99,6 +99,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
 | `@ethect/core/ens`     | `Ens`: names                                                                                        |
 | `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
+| `@ethect/core/siwe`    | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
 
 ## Documentation

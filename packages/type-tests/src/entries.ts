@@ -1,8 +1,9 @@
-/** The five entry points, and nothing else, as an application's resolver finds them. */
+/** The entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
 import * as Chains from "@ethect/core/chains";
 import * as Names from "@ethect/core/ens";
 import * as Rpc from "@ethect/core/rpc";
+import * as SignIn from "@ethect/core/siwe";
 import * as Testing from "@ethect/core/testing";
 // @ts-expect-error the modules are reached through the entry points, not one by one
 import type * as Deep from "@ethect/core/rpc/namespaces/Eth";
@@ -36,6 +37,10 @@ expectType<Same<Extract<keyof typeof Core, keyof typeof Chains>, never>>();
 expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
+
+expectType<Same<keyof typeof SignIn, "Siwe" | "Recap">>();
+// signing in is an entry of its own: the main one has none of it
+expectType<Same<Extract<keyof typeof Core, keyof typeof SignIn>, never>>();
 
 expectType<
   Same<keyof typeof Testing, "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet">
