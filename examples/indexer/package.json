@@ -7,7 +7,8 @@
     "contracts": "node scripts/contracts.ts",
     "dev": "node scripts/dev.ts",
     "start": "node src/main.ts",
-    "test": "vp test"
+    "test": "vp test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
