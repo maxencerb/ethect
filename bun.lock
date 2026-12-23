@@ -35,6 +35,38 @@
         "viem": "catalog:",
       },
     },
+    "examples/devnet": {
+      "name": "@ethect/examples-devnet",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-node": "catalog:",
+        "@effect/vitest": "catalog:",
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+        "playwright": "catalog:examples",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
+    "examples/weth": {
+      "name": "@ethect/examples-weth",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "packages/bench": {
       "name": "@ethect/bench",
       "dependencies": {
@@ -121,6 +153,14 @@
       "starlight-links-validator": "^0.26.0",
       "typescript": "^6.0.3",
       "typescript-7": "npm:typescript@^7.0.2",
+    },
+    "examples": {
+      "@types/react": "^19.3.3",
+      "@types/react-dom": "^19.3.0",
+      "@vitejs/plugin-react": "^6.4.0",
+      "playwright": "1.66.1",
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1",
     },
   },
   "packages": {
@@ -355,6 +395,10 @@
     "@ethect/core": ["@ethect/core@workspace:packages/core"],
 
     "@ethect/docs": ["@ethect/docs@workspace:apps/docs"],
+
+    "@ethect/examples-devnet": ["@ethect/examples-devnet@workspace:examples/devnet"],
+
+    "@ethect/examples-weth": ["@ethect/examples-weth@workspace:examples/weth"],
 
     "@ethect/type-tests": ["@ethect/type-tests@workspace:packages/type-tests"],
 
@@ -1211,6 +1255,10 @@
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
 
     "picomatch": ["picomatch@4.0.7", "", {}, "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="],
+
+    "playwright": ["playwright@1.66.1", "", { "dependencies": { "playwright-core": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw=="],
+
+    "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
     "pngjs": ["pngjs@7.0.0", "", {}, "sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow=="],
 
