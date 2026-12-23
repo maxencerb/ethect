@@ -201,7 +201,10 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         assert.strictEqual(yield* onPick(wallet.wallet), `Connected as ${alice}`);
         // a wallet whose SDK does not load: its failure is the one of `connect`
         assert.strictEqual(yield* onPick(ledger), "The Ledger SDK did not load");
-        assert.deepStrictEqual(yield* onDisconnect, { status: "disconnected" });
+        assert.deepStrictEqual(yield* onDisconnect, {
+          status: "disconnected",
+          left: "test.wallet",
+        });
       }).pipe(Effect.provide(App(Wallets.all(Paired, Wallets.of([ledger])))));
     }),
   );

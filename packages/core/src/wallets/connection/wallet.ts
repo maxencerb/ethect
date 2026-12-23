@@ -22,6 +22,7 @@ import { failure, refusal } from "../../signer/wallet/failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { layer as eip1193 } from "../../transport/provider.ts";
 import type { Transport } from "../../transport/service.ts";
+import type { Wallet as Listed } from "../service.ts";
 import type { Connected } from "./state.ts";
 
 /** Sends requests to a wallet: over a transport made for them, and gone with the answer. */
@@ -51,6 +52,24 @@ export const connection: (
     return { status: "connected", wallet, accounts: given, chainId: yield* chainId };
   },
 );
+
+/** What a wallet of the list says of itself, and the provider it says it with. */
+export interface Answer {
+  readonly provider: Eip1193.Provider;
+  readonly connected: Connected;
+}
+
+/** Takes the provider of a wallet of the list, and asks it for a connection. */
+export const answer = (
+  wallet: Listed,
+  accounts: Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>,
+): Effect.Effect<Answer, SignerRejected | SignerError> =>
+  Effect.flatMap(wallet.provider, (provider) =>
+    Effect.map(over(provider)(connection(wallet.id, accounts)), (connected) => ({
+      provider,
+      connected,
+    })),
+  );
 
 /**
  * A chain as a wallet is offered it (EIP-3085): its public URLs, and never the transport the

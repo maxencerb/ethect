@@ -21,6 +21,9 @@ const carol = `0x${"c4".repeat(20)}` as Address.Address;
 
 const disconnected: Connection.State = { status: "disconnected" };
 
+/** After `Connection.disconnect`: the wallet the user left is remembered as such. */
+const leftTestWallet: Connection.State = { status: "disconnected", left: "test.wallet" };
+
 const connectedTo = (
   wallet: string,
   accounts: readonly [Address.Address, ...Array<Address.Address>],
@@ -448,7 +451,7 @@ describe("Connection: a wallet that says it lost its chains", () => {
 });
 
 describe("Connection.reconnect", () => {
-  it.effect("does nothing unless the state is reconnecting", () =>
+  it.effect("does nothing when a wallet is connected or being asked, or none is remembered", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();
       yield* Effect.gen(function* () {
@@ -767,7 +770,7 @@ describe("Connection.reconnect", () => {
         yield* turn;
         yield* Connection.disconnect;
         yield* source.announce(wallet.wallet);
-        assert.deepStrictEqual(yield* Fiber.join(reconnecting), disconnected);
+        assert.deepStrictEqual(yield* Fiber.join(reconnecting), leftTestWallet);
         assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
       }).pipe(app({ initial: stored }, source.layer));
     }).pipe(node()),
@@ -782,7 +785,7 @@ describe("Connection.disconnect", () => {
       const states = yield* watched;
       yield* Connection.disconnect;
       yield* turn;
-      assert.deepStrictEqual(states, [connectedTo("test.wallet", [alice]), disconnected]);
+      assert.deepStrictEqual(states, [connectedTo("test.wallet", [alice]), leftTestWallet]);
       assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
       // the wallet is asked nothing: the app forgets it, and that is all
       assert.deepStrictEqual(yield* requests(wallet), ["eth_requestAccounts", "eth_chainId"]);
@@ -800,15 +803,15 @@ describe("Connection.disconnect", () => {
       yield* Connection.disconnect;
       yield* turn;
       assert.isTrue(interrupted(connecting));
-      assert.deepStrictEqual(yield* Connection.get, disconnected);
+      assert.deepStrictEqual(yield* Connection.get, { ...disconnected, left: "silent.wallet" });
     }).pipe(app()),
   );
 
   it.effect("forgets a connection that storage held", () =>
     Effect.gen(function* () {
       yield* Connection.disconnect;
-      assert.deepStrictEqual(yield* Connection.get, disconnected);
-      assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+      assert.deepStrictEqual(yield* Connection.get, leftTestWallet);
+      assert.deepStrictEqual(yield* Connection.reconnect, leftTestWallet);
     }).pipe(app({ initial: stored })),
   );
 });
@@ -1003,6 +1006,7 @@ describe("Connection.layer", () => {
         stored,
       );
       assert.deepStrictEqual(yield* from(disconnected), disconnected);
+      assert.deepStrictEqual(yield* from(leftTestWallet), leftTestWallet);
       // nobody is being asked when a page loads
       assert.deepStrictEqual(
         yield* from({ status: "connecting", wallet: "test.wallet" }),

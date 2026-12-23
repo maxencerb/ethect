@@ -22,9 +22,14 @@ export type State = Disconnected | Connecting | Reconnecting | Connected;
 
 export interface Disconnected {
   readonly status: "disconnected";
+  /**
+   * The wallet the user left, or refused when the page asked by itself. `reconnect` does not
+   * connect it again, even where it hosts the page: `connect` does.
+   */
+  readonly left?: string;
 }
 
-/** The wallet is asking the user. */
+/** The wallet is being asked for its accounts, most often with a prompt. */
 export interface Connecting {
   readonly status: "connecting";
   readonly wallet: string;
@@ -70,13 +75,20 @@ export const connect = (
   Connection.use((connection) => connection.connect(wallet));
 
 /**
- * Looks for the remembered wallet and asks for its accounts, without a prompt.
- * Ends as `connected` or as `disconnected`: a wallet that does not show up in time is given up.
+ * What an app runs when it opens. It connects the wallet the page runs inside, or else the
+ * remembered one, and ends as `connected` or as `disconnected`.
+ *
+ * The remembered wallet is asked without a prompt, and given up when it does not show up in
+ * time. A wallet that hosts the page prompts when it has no account to give yet.
  */
 export const reconnect: Effect.Effect<State, never, Connection> = Connection.use(
   (connection) => connection.reconnect,
 );
 
+/**
+ * Lets go of the wallet. The state is `disconnected` at once, and remembers which wallet the
+ * user left. Then the wallet ends what it keeps open for the app, when it has such a thing.
+ */
 export const disconnect: Effect.Effect<void, never, Connection> = Connection.use(
   (connection) => connection.disconnect,
 );
