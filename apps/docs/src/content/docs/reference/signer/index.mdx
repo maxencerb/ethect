@@ -59,7 +59,7 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | `Signer.Sender` | `accounts` | The accounts it sends from. |
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. |
-| | `status(handle)` | Where a `Tx.Handle` it gave stands: a `Tx.Handle.Status`, with hashes and no receipts. |
+| | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](/reference/tx/wait/#txhandle), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 
 Which functions need which:

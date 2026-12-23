@@ -278,6 +278,23 @@ describe("Tx.submit: what the signer answers", () => {
     }),
   );
 
+  it.effect("a signer that cannot say which call names none: the errors of all are read", () =>
+    Effect.gen(function* () {
+      const signer = scripted({
+        capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+        submit: () => Effect.fail(new Reverted({ data: overTheCap })),
+      });
+      const error = yield* Tx.submit([transfer, deposit]).pipe(
+        Effect.flip,
+        signer.provide,
+        onChain(1),
+      );
+      assert.instanceOf(error, Tx.Reverted);
+      assert.isFalse("call" in error);
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+    }),
+  );
+
   it.effect("a revert the node gave no data for is a plain one, with no data", () =>
     Effect.gen(function* () {
       const signer = scripted({

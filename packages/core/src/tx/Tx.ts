@@ -156,11 +156,22 @@ export interface Handle {
   readonly chainId: number;
 }
 export declare namespace Handle {
-  /** Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give. */
+  /**
+   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give.
+   *
+   * A signer that knows more of a revert than its receipts tell says it. `call` is the call that
+   * reverted, by its place among those submitted, and `data` what it reverted with: `"0x"` for a
+   * revert with no data. What is not known is absent.
+   */
   type Status =
     | { readonly _tag: "pending" }
     | { readonly _tag: "included"; readonly hashes: ReadonlyArray<Hash.Hash> }
-    | { readonly _tag: "reverted"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | {
+        readonly _tag: "reverted";
+        readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly call?: number;
+        readonly data?: Hex.Hex;
+      }
     | { readonly _tag: "dropped" };
 }
 

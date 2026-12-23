@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Err, type Hash, Revert, Signer, Tx } from "../../src/index.ts";
+import { type Address, Err, Fn, type Hash, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
@@ -157,15 +157,15 @@ anvil("Tx.wait: a handle", (it) => {
   );
 });
 
-anvil("Tx.wait: what a signer says of a handle", (it) => {
-  const handle: Tx.Handle = {
-    _tag: "Handle",
-    kind: "eip5792",
-    id: "0xb47c",
-    from: `0x${"a1".repeat(20)}`,
-    chainId: ANVIL,
-  } as Tx.Handle;
+const handle: Tx.Handle = {
+  _tag: "Handle",
+  kind: "eip5792",
+  id: "0xb47c",
+  from: `0x${"a1".repeat(20)}` as Address.Address,
+  chainId: ANVIL,
+};
 
+anvil("Tx.wait: what a signer says of a handle", (it) => {
   it.effect("is asked first, then at every head, until it is no longer pending", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
@@ -374,6 +374,159 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       });
       assert.strictEqual(yield* Tx.wait(handle).pipe(Effect.flip, signer.provide), unknown);
       assert.strictEqual(asked, 1);
+    }).pipe(quickly),
+  );
+});
+
+anvil("Tx.wait: what a signer says of a revert", (it) => {
+  /** Waits for a handle that reverted, as its signer says it: the failure, and what the node was asked. */
+  const reverting = Effect.fnUntraced(function* <
+    const Errors extends ReadonlyArray<new (value: any) => unknown>,
+  >(said: Omit<Extract<Tx.Handle.Status, { readonly _tag: "reverted" }>, "_tag">, errors: Errors) {
+    const requests = Counting.make();
+    const signer = scripted({ status: () => Effect.succeed({ _tag: "reverted", ...said }) });
+    const error = yield* Tx.wait(handle, { errors }).pipe(
+      Effect.flip,
+      signer.provide,
+      requests.provide,
+      quickly,
+    );
+    assert.instanceOf(error, Tx.Reverted);
+    return { error, ranAgain: requests.count("eth_call") };
+  });
+
+  /** A deposit over the most the vault takes, mined as a transaction of its own: it reverted. */
+  const mined = Effect.gen(function* () {
+    const { alice, token, vault } = yield* setup;
+    const calls = [
+      { to: token, data: Token.approve(vault, CAP + 1n) },
+      { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+    ] as const;
+    const pending = yield* Tx.submit(calls[1], { fields: { gas: 500_000n } });
+    const { hashes } = pending as Tx.Transactions;
+    yield* Chain.mined(hashes[0]!);
+    return { hashes, errors: Err.of(calls) };
+  }).pipe(Effect.provide(TestSigner.layer()));
+
+  /** `Panic(0x11)`, an overflow: nothing the calls above revert with. */
+  const overflow: Hex.Hex = `0x4e487b71${"11".padStart(64, "0")}`;
+
+  it.effect("the call and its data: both are given, and nothing is run again", () =>
+    Effect.gen(function* () {
+      const { hashes, errors } = yield* mined;
+      const { error, ranAgain } = yield* reverting({ hashes, call: 1, data: overflow }, errors);
+      assert.strictEqual(error.call, 1);
+      // the signer's word, though the transaction run again would say something else
+      assert.instanceOf(error.reason, Revert.Panic);
+      assert.strictEqual(ranAgain, 0);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
+        [[hashes[0], "reverted"]],
+      );
+    }),
+  );
+
+  it.effect("the data alone: the reason, and no call", () =>
+    Effect.gen(function* () {
+      const { hashes, errors } = yield* mined;
+      const { error, ranAgain } = yield* reverting({ hashes, data: overflow }, errors);
+      assert.instanceOf(error.reason, Revert.Panic);
+      assert.isFalse("call" in error);
+      assert.strictEqual(ranAgain, 0);
+    }),
+  );
+
+  it.effect("the call alone: the transaction is run again for the reason", () =>
+    Effect.gen(function* () {
+      const { hashes, errors } = yield* mined;
+      const { error, ranAgain } = yield* reverting({ hashes, call: 0 }, errors);
+      assert.strictEqual(error.call, 0);
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+      assert.strictEqual(error.reason.max, CAP);
+      assert.strictEqual(ranAgain, 1);
+    }),
+  );
+
+  it.effect('"0x": a revert with no data, which is known. Nothing is run again', () =>
+    Effect.gen(function* () {
+      const { hashes, errors } = yield* mined;
+      const { error, ranAgain } = yield* reverting({ hashes, call: 1, data: "0x" }, errors);
+      assert.instanceOf(error.reason, Revert.Unknown);
+      assert.strictEqual(error.reason.data, "0x");
+      assert.strictEqual(ranAgain, 0);
+    }),
+  );
+
+  it.effect("a transaction that succeeded may hold a call that did not: the receipt is given", () =>
+    Effect.gen(function* () {
+      const { transactionHash } = yield* Chain.transfer;
+      const { error } = yield* reverting(
+        { hashes: [transactionHash], call: 2, data: overflow },
+        [],
+      );
+      assert.strictEqual(error.call, 2);
+      assert.instanceOf(error.reason, Revert.Panic);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => receipt.status),
+        ["success"],
+      );
+    }),
+  );
+});
+
+anvil("Tx.send: what a signer says of a revert", (it) => {
+  // Two errors of one signature: each contract has its own class for it.
+  class PausedHere extends Err.make("Paused", {}) {}
+  class PausedThere extends Err.make("Paused", {}) {}
+  const paused: Hex.Hex = "0x9e87fac8";
+  const to = `0x${"9b".repeat(20)}` as Address.Address;
+  const poke = [
+    { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] })() },
+    { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] })() },
+  ] as const;
+
+  it.effect("is read with the errors of the call it names first", () =>
+    Effect.gen(function* () {
+      const { transactionHash } = yield* Chain.transfer;
+      const failingAt = (call: number) =>
+        Tx.send(poke).pipe(
+          Effect.flip,
+          scripted({
+            capabilities: () => Effect.succeed({ atomic: "supported", unattended: true, all: {} }),
+            submit: () => Effect.succeed(handle),
+            status: () =>
+              Effect.succeed({ _tag: "reverted", hashes: [transactionHash], call, data: paused }),
+          }).provide,
+          Effect.map((error) => {
+            assert.instanceOf(error, Tx.Reverted);
+            assert.strictEqual(error.call, call);
+            return error.reason;
+          }),
+        );
+      assert.instanceOf(yield* failingAt(0), PausedHere);
+      assert.instanceOf(yield* failingAt(1), PausedThere);
+    }).pipe(quickly),
+  );
+
+  it.effect("its call is counted among all those sent, whatever the steps", () =>
+    Effect.gen(function* () {
+      const { transactionHash } = yield* Chain.transfer;
+      let signed = 0;
+      const signer = scripted({
+        capabilities: () => Effect.succeed({ atomic: "unsupported", unattended: false, all: {} }),
+        submit: () => Effect.sync(() => ({ ...handle, id: `${signed++}` })),
+        status: ({ id }) =>
+          Effect.succeed(
+            id === "0"
+              ? { _tag: "included", hashes: [transactionHash] }
+              : { _tag: "reverted", hashes: [transactionHash], call: 0, data: paused },
+          ),
+      });
+      const error = yield* Tx.send(poke).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.strictEqual(error.call, 1);
+      assert.instanceOf(error.reason, PausedThere);
+      assert.strictEqual(error.receipts.length, 2);
     }).pipe(quickly),
   );
 });

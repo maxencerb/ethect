@@ -17,6 +17,7 @@ import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
+import type { Declared } from "../declared.ts";
 import { TxReverted } from "../errors.ts";
 
 /** A revert nothing is known of. */
@@ -49,18 +50,19 @@ export const reasonOf = (
 
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
- * receipt that is given is always of a transaction that succeeded. Which call it was is said
- * when the transactions are one per call, in order.
+ * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
+ * transaction was, by its place among them, when that is known.
  */
 export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
-  errors: Constructors,
-  perCall: boolean,
+  declared: Declared,
+  callOf: (transaction: number) => number | undefined,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
-  Effect.fnUntraced(function* (receipts, errors, perCall) {
-    const call = receipts.findIndex((receipt) => receipt.status === "reverted");
-    const reverted = receipts[call];
+  Effect.fnUntraced(function* (receipts, declared, callOf) {
+    const index = receipts.findIndex((receipt) => receipt.status === "reverted");
+    const reverted = receipts[index];
     if (reverted === undefined) return receipts;
-    const reason = yield* reasonOf(reverted, errors);
-    return yield* new TxReverted({ reason, receipts, ...(perCall && { call }) });
+    const call = callOf(index);
+    const reason = yield* reasonOf(reverted, declared(call));
+    return yield* new TxReverted({ reason, receipts, ...(call !== undefined && { call }) });
   });
