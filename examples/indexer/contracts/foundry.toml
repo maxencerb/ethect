@@ -9,3 +9,6 @@ evm_version = "paris"
 optimizer = true
 bytecode_hash = "none"
 cbor_metadata = false
+
+[lint]
+lint_on_build = false

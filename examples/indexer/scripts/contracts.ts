@@ -15,7 +15,9 @@ export const target = join(folder, "bytecode.ts");
 
 /** The text of `contracts/bytecode.ts`, from the sources as they are now. */
 export const compile = (): string => {
-  execFileSync("forge", ["build", "--root", folder], { stdio: "pipe" });
+  execFileSync("forge", ["build", "--root", folder], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
   const constants = readdirSync(folder)
     .filter((file) => file.endsWith(".sol"))
     .toSorted()
