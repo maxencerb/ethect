@@ -54,3 +54,7 @@ export const fromUint = (value: bigint): Uint8Array => {
   const digits = value.toString(16);
   return fromDigits(digits.length % 2 === 0 ? digits : `0${digits}`);
 };
+
+/** The non-negative integer big-endian bytes hold: no byte at all is zero. */
+export const toUint = (bytes: Uint8Array): bigint =>
+  bytes.length === 0 ? 0n : BigInt(Hex.fromBytes(bytes));
