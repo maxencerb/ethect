@@ -312,6 +312,76 @@ describe("Fn.decode", () => {
   );
 });
 
+describe("Fn.decodeCall", () => {
+  const functions = [Erc20.transfer, Erc20.approve, Vault.deposit, supply] as const;
+
+  it.effect("tells which function calldata calls, and with what, as viem does", () =>
+    Effect.gen(function* () {
+      const data = yield* Fn.encode(Erc20.transfer(bob, 5n));
+      const call = yield* Fn.decodeCall(functions, data);
+      if (call.name !== "transfer") return assert.fail(call.name);
+      assert.strictEqual(call.fn, Erc20.transfer);
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(call.args, [bob, 5n]);
+      const abi = parseAbi(["function transfer(address to, uint256 value) returns (bool)"]);
+      const viem = decodeFunctionData({ abi, data });
+      assert.strictEqual(call.name, viem.functionName);
+      assert.strictEqual<string>(viem.args[0].toLowerCase(), call.args[0]);
+    }),
+  );
+
+  it.effect("reads back what viem wrote: a struct, a list and bytes", () =>
+    Effect.gen(function* () {
+      const data = encodeFunctionData({
+        abi: morpho,
+        functionName: "supply",
+        args: [market, 7n, [alice, bob], "0xc0ffee"],
+      });
+      const call = yield* Fn.decodeCall(functions, data);
+      if (call.name !== "supply") return assert.fail(call.name);
+      assert.deepStrictEqual(call.args, [market, 7n, [alice, bob], "0xc0ffee"]);
+      // and the arguments call the function again
+      assert.strictEqual(yield* Fn.encode(call.fn(...call.args)), data);
+    }),
+  );
+
+  it.effect("reads a selector in capitals, and a function that takes nothing", () =>
+    Effect.gen(function* () {
+      const sync = Fn.nonpayable()("sync", { inputs: [] });
+      const data = `0x${sync.selector.slice(2).toUpperCase()}` as Hex.Hex;
+      const call = yield* Fn.decodeCall([sync], data);
+      assert.strictEqual(call.name, "sync");
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(call.args, []);
+    }),
+  );
+
+  it.effect("fails on a call of any other function, and names those it knows", () =>
+    Effect.gen(function* () {
+      const data = yield* Fn.encode(Erc721.ownerOf(1n));
+      const other = yield* Effect.flip(Fn.decodeCall([Erc20.transfer, Erc20.approve], data));
+      assert.strictEqual(other._tag, "AbiError");
+      assert.strictEqual(
+        other.message,
+        "0x6352211e is the selector of none of transfer(address,uint256), approve(address,uint256)",
+      );
+    }),
+  );
+
+  it.effect("fails on data that is no calldata, and on arguments cut short", () =>
+    Effect.gen(function* () {
+      for (const data of ["0x", "0xa9059c"] as const) {
+        const { message } = yield* Effect.flip(Fn.decodeCall(functions, data));
+        assert.include(message, "Expected calldata, a selector of 4 bytes");
+      }
+      for (const data of ["0xzz", "0xa9059cb"] as const) {
+        assert.strictEqual((yield* Effect.flip(Fn.decodeCall(functions, data)))._tag, "AbiError");
+      }
+      const data = yield* Fn.encode(Erc20.transfer(bob, 5n));
+      const short = yield* Effect.flip(Fn.decodeCall(functions, data.slice(0, -2) as Hex.Hex));
+      assert.match(short.message, /^transfer: /);
+    }),
+  );
+});
+
 describe("a function that is no definition", () => {
   // Nothing throws where a function is defined: every use of it fails, and says why.
   const notAType = Schema.String as never as Abi.Type<string>;
