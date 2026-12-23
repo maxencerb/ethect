@@ -1,0 +1,162 @@
+---
+title: Sign-in capabilities (Recap)
+description: ReCaps, ERC-5573. What a sign-in lets your site do for the account, granted in the same signature and written out for the user.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+ReCaps ([ERC-5573](https://eips.ethereum.org/EIPS/eip-5573)): what a sign-in lets your site do
+for the account, granted in the same signature. The message holds the grants twice: as data in
+its last resource, and as sentences the user reads at the end of its statement.
+
+```ts {6,8,14,21}
+import { Effect, Option } from "effect";
+import { Recap, Siwe } from "@ethect/core/siwe";
+
+const signIn = (nonce: string) =>
+  Effect.gen(function* () {
+    const files = { att: { "https://api.example.com": { "files/read": [{}] } } };
+    // the statement and the resources of the message
+    const granting = yield* Recap.fields(files, { statement: "Sign in to Example." });
+    return yield* Siwe.signIn({
+      domain: location.host,
+      uri: location.origin,
+      chainId: 1,
+      nonce,
+      ...granting,
+    });
+  });
+
+// On the server, once `Siwe.verify` gave the message.
+const mayRead = (message: Siwe.Message) =>
+  Effect.map(Recap.of(message), (granted) =>
+    Option.exists(granted, ({ att }) =>
+      Boolean(att["https://api.example.com"]?.["files/read"]?.length),
+    ),
+  );
+```
+
+The user reads, in the wallet:
+
+```text
+Sign in to Example. I further authorize the stated URI to perform the following actions on my behalf: (1) 'files': 'read' for 'https://api.example.com'.
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Recap.fields(recap, own?)`](#fields) | function | The `statement` and the `resources` of a sign-in that grants it. |
+| [`Recap.of(message)`](#of) | function | What a message grants, once its statement says the same. |
+| [`Recap.merge(self, that)`](#merge) | function | One ReCap that grants what both do. |
+| [`Recap.encode(recap)`](#encode-and-decode) | function | A ReCap to its URI, `urn:recap:…`. |
+| [`Recap.decode(uri)`](#encode-and-decode) | function | The URI to the ReCap. |
+| [`Recap.statement(recap, before?)`](#statement) | function | The sentences the user reads. |
+| [`Recap.Recap`](#recap) | type | What is granted. |
+| [`Recap.Error`](#failures) | error | What is no ReCap, or a message that does not say what it grants. |
+
+## Recap
+
+`Recap.Recap` is plain data: resources, the actions granted on each, and the restrictions of
+each action.
+
+```ts
+import type { Recap } from "@ethect/core/siwe";
+
+const recap: Recap.Recap = {
+  att: {
+    "https://api.example.com": {
+      "files/read": [{}], // no restriction
+      "files/write": [{ maxBytes: 1_000_000 }], // up to your server to hold to
+    },
+  },
+};
+```
+
+| Field | Is |
+| --- | --- |
+| `att` | the actions of each resource. An action is written `namespace/name`. Any one of its restrictions allows it: `[{}]` allows it as it is, `[]` never does |
+| `prf` | optional: the CIDs of the ReCaps this one comes from |
+
+What a restriction means is between you and your users: nothing here applies it.
+
+## fields
+
+- **Type:** `(recap: Recap.Recap, own?: { statement?, resources? }) => Effect<{ statement, resources }, Recap.Error>`
+
+What to spread in the fields of [`Siwe.signIn`](/reference/siwe/sign-in/),
+[`Siwe.connect`](/reference/siwe/connect/) or [`Siwe.make`](/reference/siwe/make/). Your own
+statement and resources come first. A message holds one ReCap: `own` with one already is refused.
+
+## of
+
+- **Type:** `(message: { statement?, resources? }) => Effect<Option<Recap.Recap>, Recap.Error>`
+
+What a message grants, or `Option.none` when it holds no ReCap. It fails when the ReCap is not
+the last resource, or when the statement does not end with its sentences: the user was not told.
+
+:::caution[Verify first]
+`Recap.of` reads the message, not the signature. Call it on what
+[`Siwe.verify`](/reference/siwe/verify/) gives.
+:::
+
+## merge
+
+- **Type:** `(self: Recap.Recap, that: Recap.Recap) => Recap.Recap`
+
+One ReCap with the actions of both. An action both grant keeps the restrictions of both, so it is
+allowed wherever one of them allows it.
+
+## encode and decode
+
+- **Types:** `(recap: Recap.Recap) => Effect<string, Recap.Error>` and `(uri: string) => Effect<Recap.Recap, Recap.Error>`
+
+The URI is `urn:recap:` and the JSON of the ReCap in base64url, with its keys in order.
+
+```ts {5,6}
+import { Effect } from "effect";
+import { Recap } from "@ethect/core/siwe";
+
+const program = Effect.gen(function* () {
+  const uri = yield* Recap.encode({ att: { "https://api.example.com": { "files/read": [{}] } } });
+  return yield* Recap.decode(uri); // the same
+});
+```
+
+`decode` takes what wallets write in practice: the other alphabet of base64, and a resource that
+is no URI, such as the `eip155` of WalletConnect's sign-in.
+
+## statement
+
+- **Type:** `(recap: Recap.Recap, before?: string) => string`
+
+The sentences, in the words of ERC-5573, after `before` when it is given. `fields` writes them for
+you.
+
+## Failures
+
+`Recap.Error` is a tagged error: its `_tag` is `"RecapError"`, and its `message` says what is
+wrong.
+
+| When | From |
+| --- | --- |
+| no resource, no action on one, or an action that is not `namespace/name` | `encode`, `decode`, `fields`, `of` |
+| a URI that is no ReCap | `decode`, `of` |
+| a ReCap in your own resources already | `fields` |
+| a message whose statement does not say what it grants | `of` |
+
+## Under the hood
+
+<Trace />
+
+Nothing is sent. The signature is the one of the sign-in.
+
+<Requests>
+  <Phase when="`Recap.fields`">
+    <Request to="program">the JSON with its keys in order, in base64url: the last resource</Request>
+    <Request to="program">one sentence per resource and namespace: the end of the statement</Request>
+  </Phase>
+  <Phase when="`Recap.of`">
+    <Request to="program">reads the last resource, and writes its sentences again</Request>
+    <Case when="the statement ends with them" gives="the ReCap" />
+    <Case when="it does not" fails="`RecapError`" />
+  </Phase>
+</Requests>

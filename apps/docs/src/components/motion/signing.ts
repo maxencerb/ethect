@@ -2735,6 +2735,420 @@ export const signing = {
       },
     ],
   },
+  "reference/siwe": {
+    question: "Who does what in a sign-in?",
+    paths: [
+      {
+        label: "Sign in",
+        summary: "A server gives a nonce, a wallet signs it, and the server takes it back.",
+        demo: {
+          api: "Siwe.nonce → Siwe.signIn → Siwe.verify",
+          moves: [
+            ["store", "9f2c…d354", "Nonce", "Kept"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Account", "0xf39f…2266"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Check", "Take"],
+        steps: [
+          ["Service", "The server makes a nonce and keeps it.", "Siwe.nonce"],
+          ["Wallet", "The user reads the message in the wallet and signs it.", "personal_sign"],
+          [
+            "Program",
+            "The server checks its rules, and that the account it names signed.",
+            "Siwe.verify",
+          ],
+          [
+            "Service",
+            "The nonce was there: it is taken, and the user is signed in.",
+            "take(nonce)",
+          ],
+        ],
+      },
+      {
+        label: "Sent twice",
+        summary: "The same message comes back a second time.",
+        demo: {
+          api: "Siwe.verify → the same message",
+          moves: [
+            ["test", ["app.example.com", "app.example.com"], "Rules", "Passed"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Account", "0xf39f…2266"],
+            ["store", "9f2c…d354", "Nonce", "Gone", true],
+          ],
+        },
+        names: ["Rules", "Account", "Nonce"],
+        steps: [
+          ["Program", "The message is still for this site.", "Domain match"],
+          ["Program", "The signature is still the one of the account.", "Address match"],
+          [
+            "Service",
+            'The nonce was taken the first time: `SiweRefused`, with the reason `"Nonce"`.',
+            "SiweRefused",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/make": {
+    question: "What becomes of the fields?",
+    paths: [
+      {
+        label: "A message",
+        summary: "Five fields make the text a wallet shows.",
+        demo: {
+          api: "Siwe.make(fields)",
+          moves: [
+            ["store", "Clock", "Issued At", "12:00:00Z"],
+            ["pack", ["domain", "address", "nonce"], "Text", "9 lines"],
+            ["decode", "9 lines", "Message", "Same fields"],
+          ],
+        },
+        names: ["Time", "Write", "Read"],
+        steps: [
+          ["Program", "Take the time of the `Clock`, as `issuedAt` is left out.", "Clock"],
+          ["Program", "Write one line per field, the address with its checksum.", "Write the text"],
+          ["Program", "Read the text back by the grammar, and give both.", "Read it back"],
+        ],
+      },
+      {
+        label: "A bad field",
+        summary: "A statement with a line break would forge a line of the message.",
+        demo: {
+          api: 'Siwe.make({ statement: "Hi\\nURI: …" })',
+          moves: [
+            ["store", "Clock", "Issued At", "12:00:00Z"],
+            ["test", ["Hi ⏎ URI: …", "one line"], "Statement", "Refused", true],
+          ],
+        },
+        names: ["Time", "Refuse"],
+        steps: [
+          ["Program", "Take the time of the `Clock`.", "Clock"],
+          [
+            "Program",
+            'Fail with `SiweMalformed`, whose `field` is `"statement"`. No prompt was opened.',
+            "SiweMalformed",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/parse": {
+    question: "Is this text a sign-in message?",
+    paths: [
+      {
+        label: "A message",
+        summary: "Every line is the one the grammar expects.",
+        demo: {
+          api: "Siwe.parse(text)",
+          moves: [
+            ["decode", "line 1", "Domain", "app.example.com"],
+            ["decode", "line 2", "Address", "0xf39f…2266"],
+            ["decode", "Chain ID: 1", "Chain", "1"],
+          ],
+        },
+        names: ["Domain", "Address", "Fields"],
+        steps: [
+          ["Program", "Read the domain, before `wants you to sign in`.", "First line"],
+          ["Program", "Read the address, and check its checksum when it has one.", "Second line"],
+          ["Program", "Read the fields in their order, up to the end of the text.", "Tagged lines"],
+        ],
+      },
+      {
+        label: "A changed line",
+        summary: "Two fields have changed places.",
+        demo: {
+          api: "Siwe.parse(text)",
+          moves: [
+            ["decode", "line 1", "Domain", "app.example.com"],
+            ["decode", "line 2", "Address", "0xf39f…2266"],
+            ["test", ["Nonce: …", "Chain ID: …"], "Line", "Refused", true],
+          ],
+        },
+        names: ["Domain", "Address", "Refuse"],
+        steps: [
+          ["Program", "Read the domain.", "First line"],
+          ["Program", "Read the address.", "Second line"],
+          [
+            "Program",
+            "The line is not the one that is expected: fail with `SiweMalformed`.",
+            "SiweMalformed",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/sign-in": {
+    question: "When does the user see a prompt?",
+    paths: [
+      {
+        label: "Sign",
+        summary: "The connected wallet shows the message, and the user signs it.",
+        demo: {
+          api: "Siwe.signIn(fields)",
+          moves: [
+            ["select", ["0xf39f…2266", "0x7099…79c8"], "Address", "0xf39f…2266"],
+            ["pack", ["domain", "address", "nonce"], "Message", "9 lines"],
+            ["Wallet", "9 lines", "Signature", "0x4b1d…1c"],
+          ],
+        },
+        names: ["Account", "Message", "Sign"],
+        steps: [
+          ["Signer", "Take the first account of the signer.", "First account"],
+          ["Program", "Write the message, with that account.", "Siwe.make"],
+          ["Wallet", "Show the text, and sign it when the user agrees.", "personal_sign"],
+        ],
+      },
+      {
+        label: "A bad field",
+        summary: "A domain with a scheme stops before the wallet.",
+        demo: {
+          api: 'Siwe.signIn({ domain: "https://…" })',
+          moves: [
+            ["select", ["0xf39f…2266", "0x7099…79c8"], "Address", "0xf39f…2266"],
+            ["test", ["https://…", "a host"], "Domain", "Refused", true],
+          ],
+        },
+        names: ["Account", "Refuse"],
+        steps: [
+          ["Signer", "Take the first account of the signer.", "First account"],
+          ["Program", "Fail with `SiweMalformed`: the wallet was not asked.", "SiweMalformed"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt.",
+        demo: {
+          api: "Siwe.signIn(fields)",
+          moves: [
+            ["pack", ["domain", "address", "nonce"], "Message", "9 lines"],
+            ["Wallet", "9 lines", "Signature", "4001", true],
+          ],
+        },
+        names: ["Message", "Refuse"],
+        steps: [
+          ["Program", "Write the message.", "Siwe.make"],
+          [
+            "Wallet",
+            "The user says no: fail with `SignerRejected`. The nonce is still good.",
+            "SignerRejected",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/connect": {
+    question: "How many prompts does the user see?",
+    paths: [
+      {
+        label: "One prompt",
+        summary: "A wallet with ERC-7846 connects and signs at once.",
+        demo: {
+          api: "Siwe.connect(wallet, fields)",
+          moves: [
+            ["store", "wallet A", "Session", "Connecting"],
+            ["Wallet", "wallet_connect", "Signature", "0x4b1d…1c"],
+            ["Wallet", "eth_requestAccounts", "Address", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Session", "Chain 1"],
+            ["store", "wallet A", "Session", "Connected"],
+          ],
+        },
+        names: ["Start", "Prompt", "Accounts", "Chain", "Session"],
+        steps: [
+          ["Program", "Check the fields, and set `connecting`.", "Connecting"],
+          ["Wallet", "Prompt once: which account, and the message to sign.", "wallet_connect"],
+          ["Wallet", "Give the accounts, with no second prompt.", "eth_requestAccounts"],
+          ["Wallet", "Give the chain.", "eth_chainId"],
+          ["Program", "Set `connected`, and give the message with its signature.", "Signed in"],
+        ],
+      },
+      {
+        label: "Two prompts",
+        summary: "A wallet that does not know the method.",
+        demo: {
+          api: "Siwe.connect(wallet, fields)",
+          moves: [
+            ["Wallet", "wallet_connect", "Session", "-32601", true],
+            ["Wallet", "eth_requestAccounts", "Address", "0xf39f…2266"],
+            ["store", "wallet A", "Session", "Connected"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+          ],
+        },
+        names: ["Unknown", "Accounts", "Session", "Sign"],
+        steps: [
+          ["Wallet", "Refuse the method, with no prompt.", "wallet_connect"],
+          ["Wallet", "Prompt a first time, for the account.", "eth_requestAccounts"],
+          ["Program", "Set `connected`.", "Connected"],
+          ["Wallet", "Prompt a second time, for the signature.", "personal_sign"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt that connects.",
+        demo: {
+          api: "Siwe.connect(wallet, fields)",
+          moves: [
+            ["store", "wallet A", "Session", "Connecting"],
+            ["Wallet", "wallet_connect", "Reply", "4001", true],
+            ["store", "none", "Session", "Disconnected"],
+          ],
+        },
+        names: ["Start", "Refuse", "Restore"],
+        steps: [
+          ["Program", "Set `connecting`.", "Connecting"],
+          ["Wallet", "The user says no. Nothing else is asked.", "User refusal"],
+          ["Program", "Set the state it had, and fail with `SignerRejected`.", "SignerRejected"],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/verify": {
+    question: "Which checks need a request?",
+    paths: [
+      {
+        label: "A key",
+        summary: "Everything is checked on your server.",
+        demo: {
+          api: "Siwe.verify(signed, { domain })",
+          moves: [
+            ["test", ["app.example.com", "app.example.com"], "Rules", "Passed"],
+            ["hash", ["EIP-191", "message"], "Digest", "0x67e4…29d0"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Rules", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+          ],
+        },
+        names: ["Rules", "Digest", "Account", "Nonce"],
+        steps: [
+          ["Program", "Read the text, and compare its fields and its times.", "Domain · times"],
+          ["Program", "Hash the text as the wallet did.", "EIP-191 digest"],
+          ["Program", "Recover who signed: it is the account of the message.", "Address match"],
+          ["Service", "Take the nonce, and give the message.", "take(nonce)"],
+        ],
+      },
+      {
+        label: "A contract",
+        summary: "A smart wallet has no key: the node is asked once.",
+        demo: {
+          api: "Siwe.verify(signed, { domain })",
+          moves: [
+            ["test", ["app.example.com", "app.example.com"], "Rules", "Passed"],
+            ["test", ["no key", "0x5afe…01"], "Match", "No"],
+            ["Node", "validator", "Match", "Yes"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+          ],
+        },
+        names: ["Rules", "No key", "Ask", "Nonce"],
+        steps: [
+          ["Program", "Read the text, and compare its fields and its times.", "Domain · times"],
+          ["Program", "No key signed for this account: it may be a contract.", "No key match"],
+          ["Node", "Ask the contract, in one `eth_call`, whether it signed.", "Validator eth_call"],
+          ["Service", "Take the nonce, and give the message.", "take(nonce)"],
+        ],
+      },
+      {
+        label: "Another site",
+        summary: "A signature the user gave to another site.",
+        demo: {
+          api: "Siwe.verify(signed, { domain })",
+          moves: [
+            ["decode", "message", "Domain", "evil.example"],
+            ["test", ["evil.example", "app.example.com"], "Rules", "Refused", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the text. Its form is right.", "Read the message"],
+          [
+            "Program",
+            'Fail with `SiweRefused`, whose `reason` is `"Domain"`. The nonce is not taken.',
+            "SiweRefused",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/nonces": {
+    question: "How is a nonce used only once?",
+    paths: [
+      {
+        label: "Two at once",
+        summary: "Two requests arrive together with the same nonce.",
+        demo: {
+          api: "Siwe.nonce → take(nonce)",
+          moves: [
+            ["hash", "16 bytes", "Nonce", "9f2c…d354"],
+            ["store", "9f2c…d354", "Store", "1 nonce"],
+            ["store", "request A", "Store", "Empty"],
+            ["store", "request B", "Request B", "Refused", true],
+          ],
+        },
+        names: ["Make", "Keep", "First", "Second"],
+        steps: [
+          ["Program", "Draw 16 random bytes, and write them as 32 characters.", "Random bytes"],
+          ["Service", "Keep the nonce, with the time it is over.", "keep(nonce)"],
+          ["Service", "The first request takes it: `true`.", "take(nonce)"],
+          ["Service", "The second finds nothing: `false`, and `SiweRefused`.", "take(nonce)"],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "The user leaves the prompt open for a quarter of an hour.",
+        demo: {
+          api: "Siwe.nonce → take(nonce)",
+          moves: [
+            ["store", "9f2c…d354", "Store", "Until 12:10"],
+            ["wait", "15 min", "Time", "12:15"],
+            ["test", ["12:15", "12:10"], "Store", "Too late", true],
+          ],
+        },
+        names: ["Keep", "Wait", "Refuse"],
+        steps: [
+          ["Service", "Keep the nonce for 10 minutes.", "keep(nonce)"],
+          ["Program", "The user signs 15 minutes later.", "15 minutes"],
+          ["Service", "The nonce is over: `false`, and `SiweRefused`.", "take(nonce)"],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/recap": {
+    question: "How does the user know what is granted?",
+    paths: [
+      {
+        label: "Grant",
+        summary: "The same grant is written twice: for the server, and for the user.",
+        demo: {
+          api: "Recap.fields → Recap.of",
+          moves: [
+            ["pack", "files/read", "Resource", "urn:recap:eyJh…"],
+            ["pack", "files/read", "Statement", "(1) 'files': 'read'…"],
+            ["test", ["statement", "resource"], "Grant", "files/read"],
+          ],
+        },
+        names: ["Data", "Words", "Compare"],
+        steps: [
+          ["Program", "Encode the grant, as the last resource of the message.", "Recap.encode"],
+          ["Program", "Write it as a sentence, at the end of the statement.", "Recap.statement"],
+          ["Program", "On the server, both say the same: give the grant.", "Recap.of"],
+        ],
+      },
+      {
+        label: "Not told",
+        summary: "A message grants more than its statement says.",
+        demo: {
+          api: "Recap.of(message)",
+          moves: [
+            ["decode", "urn:recap:eyJh…", "Resource", "files/write"],
+            ["test", ["'read'", "'write'"], "Grant", "Refused", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the grant in the last resource.", "Recap.decode"],
+          ["Program", "The user read something else: fail with `RecapError`.", "RecapError"],
+        ],
+      },
+    ],
+  },
   "reference/wallets": {
     question: "How does the picker find wallets without asking for accounts?",
     paths: [

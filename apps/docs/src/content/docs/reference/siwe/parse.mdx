@@ -1,0 +1,84 @@
+---
+title: Siwe.parse
+description: Reads the text of a sign-in message, strictly by the grammar of EIP-4361, and gives its fields. It checks no signature and no rule of yours.
+---
+
+import { Case, Request, Requests, Trace } from '~/components/docs';
+
+Reads the text of a sign-in message, strictly by the grammar of EIP-4361, and gives its fields.
+It checks no signature and no rule of yours: [`Siwe.verify`](/reference/siwe/verify/) does.
+
+## Usage
+
+```ts {6}
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+
+const chainOf = (signed: Siwe.Signed) =>
+  Effect.gen(function* () {
+    const message = yield* Siwe.parse(signed.message);
+    return message.chainId; // which node to ask, on a server with several chains
+  });
+```
+
+### parseResult
+
+The same reading as a `Result`, for code that is not inside an `Effect`: a component that shows
+a message, a test.
+
+```ts {4}
+import { Result } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+
+const isSignIn = (text: string) => Result.isSuccess(Siwe.parseResult(text));
+```
+
+## Returns
+
+| Function | Type |
+| --- | --- |
+| `parse(text)` | `Effect<Siwe.Message, Siwe.Malformed>` |
+| `parseResult(text)` | `Result<Siwe.Message, Siwe.Malformed>` |
+
+## Message
+
+`Siwe.Message` is the [fields](/reference/siwe/make/#fields) a message holds, and two more.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `text` | `string` | the text as it was given, which is what was signed |
+| `version` | `"1"` | the version of the format |
+| `issuedAt` | `DateTime.Utc` | always there. The other times are `DateTime.Utc` when the message has them |
+
+A message is also fields to make another with: `Siwe.make({ ...message, nonce })`.
+
+## Behavior
+
+- **To the letter.** The order of the lines, the empty ones, and what each value is made of. A
+  text with one more space, one more line or `\r\n` is refused.
+- **Beside the reference.** It agrees with the parser of `@signinwithethereum/siwe`, which
+  MetaMask uses, on the test vectors of the project and on hundreds of thousands of changed
+  messages. One difference is on purpose: a domain with no host, such as `user@`, is refused
+  here.
+- **A wrong checksum is refused.** An address all in lowercase has none, and is read.
+- **A time is a moment.** `2026-01-31T14:00:00+02:00` is read as noon in UTC. `text` keeps how
+  it was written.
+- **A date the calendar does not have is refused**, such as February 30th.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | the text is no sign-in message. `field` says which part |
+
+## Under the hood
+
+<Trace />
+
+Nothing is sent.
+
+<Requests>
+  <Request to="program">reads the first line: a scheme when there is one, and the domain</Request>
+  <Request to="program">reads each line after it, in the order of EIP-4361</Request>
+  <Case when="a line is not the one that is expected" fails="`SiweMalformed`" />
+</Requests>

@@ -46,7 +46,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`. It is what a stored connection remembers. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
-| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
+| `provider` | `Effect<Eip1193.Provider, Signer.Rejected \| Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. A wallet that shows its own window for that can fail with `Signer.Rejected` when the user closes it. |
 
 An injected wallet's `provider` is already there. A wallet that loads an SDK or opens a
 session does it in that effect, so nothing is loaded for a wallet nobody picks.

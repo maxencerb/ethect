@@ -1226,6 +1226,71 @@ export const guides = {
       },
     ],
   },
+  "guides/sign-in": {
+    question: "What opens the session?",
+    paths: [
+      {
+        label: "Sign in",
+        summary: "The user signs, and the server answers with a cookie.",
+        demo: {
+          api: "SignIn → POST /api/session",
+          moves: [
+            ["store", "9f2c…d354", "Nonce", "Kept"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+            ["test", ["app.example.com", "0xf39f…2266"], "Session", "Checked"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["pack", "0xf39f…2266", "Session", "Cookie"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Check", "Take", "Session"],
+        steps: [
+          ["Service", "The server gives a nonce, and keeps it.", "POST /api/nonce"],
+          ["Wallet", "The user reads the message and signs it.", "personal_sign"],
+          ["Program", "The server checks the domain, the times and the signature.", "Siwe.verify"],
+          ["Service", "The nonce was there: it is taken.", "take(nonce)"],
+          ["Program", "The server opens a session for the account.", "Set-Cookie"],
+        ],
+      },
+      {
+        label: "Smart wallet",
+        summary: "The account is a contract, so the server asks its node.",
+        demo: {
+          api: "SignIn → POST /api/session",
+          moves: [
+            ["Wallet", "message", "Signature", "0x91c0…6492"],
+            ["Node", "validator", "Session", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["pack", "0x5afe…01", "Session", "Cookie"],
+          ],
+        },
+        names: ["Sign", "Ask", "Take", "Session"],
+        steps: [
+          ["Wallet", "The user signs with the owner of the contract.", "personal_sign"],
+          ["Node", "No key matches: one `eth_call` asks the contract.", "Validator eth_call"],
+          ["Service", "The nonce is taken.", "take(nonce)"],
+          ["Program", "The server opens a session for the contract.", "Set-Cookie"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt.",
+        demo: {
+          api: "SignIn",
+          moves: [
+            ["store", "9f2c…d354", "Nonce", "Kept"],
+            ["Wallet", "message", "Signature", "4001", true],
+            ["store", "The user refused", "Button", "Shows it"],
+          ],
+        },
+        names: ["Nonce", "Refuse", "Show"],
+        steps: [
+          ["Service", "The server gives a nonce, and keeps it for 10 minutes.", "POST /api/nonce"],
+          ["Wallet", "The user says no.", "User refusal"],
+          ["Program", "The button shows the message of `SignerRejected`.", "SignerRejected"],
+        ],
+      },
+    ],
+  },
   "guides/ssr": {
     question: "When does the account in the first HTML become a connected account?",
     paths: [
