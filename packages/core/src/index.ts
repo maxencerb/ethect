@@ -6,6 +6,7 @@
  * The JSON-RPC layer underneath, one typed definition per method, is
  * `@ethect/core/rpc`. ENS names are `@ethect/core/ens`.
  */
+export * as Amount from "./primitives/Amount.ts";
 export * as Address from "./primitives/Address.ts";
 export * as Hash from "./primitives/Hash.ts";
 export * as Hex from "./primitives/Hex.ts";
