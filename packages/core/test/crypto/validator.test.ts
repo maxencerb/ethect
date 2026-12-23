@@ -1,7 +1,7 @@
 /** The request `Signature.verify` makes of a node, and what it reads of each answer. */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { encodeDeployData, erc6492SignatureValidatorAbi } from "viem";
+import { encodeDeployData, encodeFunctionData, erc6492SignatureValidatorAbi, parseAbi } from "viem";
 import * as Validator from "../../src/crypto/signature/validator.ts";
 import {
   type Address,
@@ -17,6 +17,9 @@ import * as Compiled from "../../src/internal/bytecode/ValidateSigOffchain.ts";
 const account = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" as Address.Address;
 const digest: Hash.Hash = `0x${"5c".repeat(32)}`;
 const signature: Hex.Hex = `0x${"ab".repeat(65)}`;
+
+/** Four bytes in a whole word, as an account answers `isValidSignature`. */
+const bytes4 = (selector: string): Hex.Hex => `0x${selector}${"00".repeat(28)}`;
 
 type Answer = Effect.Effect<Hex.Hex, Transport.Error>;
 
@@ -68,6 +71,37 @@ describe("the signature validator", () => {
           params: [{ data: Validator.deployment(account, digest, signature) }, "latest"],
         },
       ]);
+    }),
+  );
+
+  it.effect("is not asked of a signature too short for it: the account is, at the same block", () =>
+    Effect.gen(function* () {
+      for (const short of ["0x", "0xab", `0x${"ab".repeat(31)}`] as const) {
+        const node = asked(Effect.succeed(bytes4("1626ba7e")));
+        assert.isTrue(
+          yield* Validator.ask(account, digest, short).pipe(Call.block(7n), node.provide),
+        );
+        const data = encodeFunctionData({
+          abi: parseAbi(["function isValidSignature(bytes32 hash, bytes signature)"]),
+          args: [digest, short],
+        });
+        const to = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+        assert.deepStrictEqual(node.requests, [
+          { method: "eth_call", params: [{ to, data }, "0x7"] },
+        ]);
+      }
+    }),
+  );
+
+  it.effect("the account's own answer is a yes for the four bytes of ERC-1271 alone", () =>
+    Effect.gen(function* () {
+      const answer = (given: Answer) =>
+        Validator.ask(account, digest, "0x").pipe(asked(given).provide);
+      assert.isFalse(yield* answer(Effect.succeed(bytes4("ffffffff"))));
+      // no code at the address, or code that answers everything with nothing
+      assert.isFalse(yield* answer(Effect.succeed("0x")));
+      assert.isFalse(yield* answer(Effect.succeed("0x1626ba7e")));
+      assert.isFalse(yield* answer(reverted("0x")));
     }),
   );
 

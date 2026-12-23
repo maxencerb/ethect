@@ -101,6 +101,9 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **An account that is not deployed yet is checked too.** Its signature ends with the 32 bytes
   `6492…6492` and says how to deploy it (ERC-6492). The account is deployed for the length of
   the call, then asked. Nothing is sent, and nothing changes on the chain.
+- **An empty signature can be good.** A message the owners of a Safe signed on chain has the
+  signature `"0x"`, and the Safe knows it. A signature of less than 32 bytes says no way to
+  deploy an account, so the account is asked itself.
 - **`false` is an answer.** The account refuses, the signature is of another key or of another
   digest, the account has no code and the bytes are no signature of a key.
 - **What cannot be asked is `false`, with no request.** A signature that is not hex, a digest
@@ -127,6 +130,9 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
+  <Case when="it has less than 32 bytes, such as `0x`">
+    <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)`, asked of the account itself (ERC-1271)</Request>
+  </Case>
   <Case when="otherwise">
     <Request to="node" method="eth_call({ data }, block)">with no `to`. `data` is the validator's code ‖ `abi(address, digest, signature)`</Request>
     <Case when="the validator runs as a deployment that is never made, and returns one byte">
