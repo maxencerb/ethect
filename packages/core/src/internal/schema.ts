@@ -1,4 +1,12 @@
-import { identity, Option, Predicate, Schema, SchemaGetter, SchemaTransformation } from "effect";
+import {
+  Effect,
+  identity,
+  Option,
+  Predicate,
+  Schema,
+  SchemaGetter,
+  SchemaTransformation,
+} from "effect";
 // The types of such fields are declared where they are public, in `Method`: a program names a
 // type through the module that declares it, whatever else it imports.
 import type { nullish as Nullish, optional as Optional } from "../rpc/Method.ts";
@@ -54,6 +62,14 @@ export const emptyIfAbsent = <Item extends Schema.Top>(item: Item) =>
       }),
     ),
   );
+
+/**
+ * A field that is read when it is in the shape of `schema`, and left out otherwise: it never
+ * refuses the value it is in. For what a program can do without, and servers write in ways of
+ * their own.
+ */
+export const ifValid = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
 /**
  * A block number or a timestamp that a node writes as a JSON number rather

@@ -52,6 +52,16 @@ describe("RpcError", () => {
     [4, "TransactionNotMinedInTime"],
     [5, "TransactionNotReady"],
     [6, "NonceGap"],
+    // the methods of a bundler
+    [-32500, "EntryPointRejected"],
+    [-32501, "PaymasterRejected"],
+    [-32502, "ForbiddenOpcode"],
+    [-32503, "OperationExpired"],
+    [-32504, "Throttled"],
+    [-32505, "StakeTooLow"],
+    [-32506, "AggregatorNotSupported"],
+    [-32507, "OperationSignatureInvalid"],
+    [-32508, "PaymasterDepositTooLow"],
     [-39001, "Unknown"],
   ])("classifies code %i as %s", (code, tag) => {
     assert.strictEqual(reason(code)._tag, tag);
@@ -69,6 +79,8 @@ describe("RpcError", () => {
       "Internal JSON-RPC error.",
       { code: 3, message: "execution reverted", data },
     ],
+    ["the bundler Rundler", -32521, "execution reverted", { revertData: data }],
+    ["the bundler Alto, as its message", -32521, data, undefined],
   ])("reads the revert data sent by %s", (_, code, message, payload) => {
     assert.deepStrictEqual(reason(code, message, payload), { _tag: "ExecutionReverted", data });
   });

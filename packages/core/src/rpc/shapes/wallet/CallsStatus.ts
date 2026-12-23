@@ -15,13 +15,13 @@
  * Still refused: no `status`, or a receipt without a 32-byte `transactionHash`.
  * Its hashes are what a wait reads.
  */
-import { Effect, Schema, SchemaGetter } from "effect";
+import { Schema, SchemaGetter } from "effect";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Log from "../chain/Log.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as TransactionReceipt from "../chain/Receipt.ts";
 import * as WalletCapabilities from "./WalletCapabilities.ts";
-import { bigintFromNumber, emptyIfAbsent, optional } from "../../../internal/schema.ts";
+import { bigintFromNumber, emptyIfAbsent, ifValid, optional } from "../../../internal/schema.ts";
 
 // A number of a receipt: in hex, as EIP-5792 writes it, or a JSON number, as Ambire writes a
 // block number. Encoded in hex.
@@ -55,11 +55,6 @@ const statusSchema = Schema.Union([Schema.Number, Schema.Literals(["PENDING", "C
   }),
 );
 
-// What the handle already knows: nothing reads it. It is kept when it is in the shape EIP-5792
-// gives it, and left out otherwise, never refused. Ambire's `id` is an object.
-const unread = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
-
 /**
  * Where a batch stands.
  *
@@ -78,8 +73,9 @@ const unread = <S extends Schema.Top>(schema: S) =>
  */
 export const schema = Schema.Struct({
   version: optional(Schema.String),
-  id: unread(Schema.String),
-  chainId: unread(Quantity.numberSchema),
+  // What the handle already knows: nothing reads it. Ambire's `id` is an object.
+  id: ifValid(Schema.String),
+  chainId: ifValid(Quantity.numberSchema),
   status: statusSchema,
   atomic: optional(Schema.Boolean),
   receipts: emptyIfAbsent(receiptSchema),

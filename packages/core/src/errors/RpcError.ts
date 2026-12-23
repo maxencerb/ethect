@@ -67,24 +67,36 @@ const REVERTED = "Reverted ";
 
 // geth, anvil and reth answer a revert with code 3. Others say so in the
 // message of a -32000 or of a -32015 (Rootstock: "transaction reverted"), or
-// in the data of a -32015 (Nethermind, OpenEthereum).
+// in the data of a -32015 (Nethermind, OpenEthereum). A bundler answers -32521
+// for the calls of an operation (ERC-7769).
+const OPERATION_REVERTED = -32521;
 const isRevert = ({ code, message, data }: Wire): boolean =>
   code === 3 ||
+  code === OPERATION_REVERTED ||
   ((code === -32000 || code === -32015) && /\breverted\b/i.test(message)) ||
   (code === -32015 && Predicate.isString(data) && data.startsWith(REVERTED));
 
 // The revert data is `data` itself, with or without that prefix, or sits one
-// level down as `data.data` (Hardhat, some hosted providers).
+// level down as `data.data` (Hardhat, some hosted providers) or as
+// `data.revertData` (the bundler Rundler).
 const revertData = (data: unknown): Hex.Hex | undefined => {
-  const value = Predicate.hasProperty(data, "data") ? data.data : data;
+  const value = Predicate.hasProperty(data, "data")
+    ? data.data
+    : Predicate.hasProperty(data, "revertData")
+      ? data.revertData
+      : data;
   if (!Predicate.isString(value)) return undefined;
   const hex = value.startsWith(REVERTED) ? value.slice(REVERTED.length) : value;
   return Hex.isHex(hex) ? hex : undefined;
 };
 
+// The bundler Alto has no data for the calls of an operation: its message is the revert data.
+const reverted = ({ code, message, data }: Wire): Hex.Hex | undefined =>
+  revertData(code === OPERATION_REVERTED && data === undefined ? message : data);
+
 const classify = (error: Wire): Reason =>
   isRevert(error)
-    ? { _tag: "ExecutionReverted", data: revertData(error.data) }
+    ? { _tag: "ExecutionReverted", data: reverted(error) }
     : ({ _tag: byCode.get(error.code) ?? "Unknown" } as Reason);
 
 /**
