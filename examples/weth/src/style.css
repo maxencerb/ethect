@@ -1,0 +1,90 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  display: grid;
+  place-items: start center;
+  padding: 10vh 1rem;
+}
+main {
+  width: min(26rem, 100%);
+  display: grid;
+  gap: 1rem;
+}
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+#account,
+#network,
+#status {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+#wallets {
+  display: grid;
+  gap: 0.5rem;
+}
+#wallets img {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+#form {
+  display: grid;
+  gap: 1rem;
+}
+dl {
+  margin: 0;
+}
+dl div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #8884;
+}
+dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+input,
+button {
+  font: inherit;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #8886;
+  border-radius: 8px;
+}
+button {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}

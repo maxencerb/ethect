@@ -1,0 +1,7 @@
+import { devnet } from "@ethect/examples-devnet/vite";
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  plugins: [devnet()],
+  test: { testTimeout: 60_000, hookTimeout: 60_000, maxConcurrency: 4 },
+});
