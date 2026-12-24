@@ -4,6 +4,7 @@
  * `Transport.eip1193` to run any program against it.
  */
 import { Effect, Result, Schema } from "effect";
+import * as Emitter from "../internal/emitter.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import type * as Method from "../rpc/Method.ts";
 import type * as RpcError from "../errors/RpcError.ts";
@@ -86,8 +87,8 @@ export interface MockProvider extends Eip1193.Provider {
  */
 export const make = (handlers: ReadonlyArray<Handler>): MockProvider => {
   const requests: Array<{ readonly method: string; readonly params: unknown }> = [];
-  const listeners = new Map<string, Set<(payload: unknown) => void>>();
   return {
+    ...Emitter.make(),
     requests,
     request: ({ method, params = [] }) => {
       requests.push({ method, params });
@@ -101,15 +102,5 @@ export const make = (handlers: ReadonlyArray<Handler>): MockProvider => {
         Result.isSuccess(result) ? result.success : Promise.reject(result.failure),
       );
     },
-    on: (event, listener) => {
-      listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
-    },
-    removeListener: (event, listener) => {
-      listeners.get(event)?.delete(listener);
-    },
-    emit: (event, payload) => {
-      for (const listener of listeners.get(event) ?? []) listener(payload);
-    },
-    listenerCount: (event) => listeners.get(event)?.size ?? 0,
   };
 };
