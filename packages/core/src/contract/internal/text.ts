@@ -1,3 +1,7 @@
+/** A value as a message shows it: a struct or a list as its text, anything else as it is. */
+export const shown = (value: unknown): string =>
+  typeof value === "object" && value !== null ? written(value) : String(value);
+
 /**
  * A value as text, the same text for the same value: a `bigint` is written as
  * a string, and the fields of an object in the order of their names. It reads

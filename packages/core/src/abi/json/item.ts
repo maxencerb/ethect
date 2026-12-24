@@ -59,7 +59,12 @@ const outputsOf = (outputs: ReadonlyArray<unknown>): Outputs => {
   if (types.length === 1) return one(types[0]!);
   const fields = byName(outputs, types);
   return fields === undefined
-    ? { types, result: (values) => values, refused: undefined }
+    ? {
+        types,
+        result: (values) => values,
+        values: (result) => (Array.isArray(result) ? result : []),
+        refused: undefined,
+      }
     : several(fields);
 };
 
@@ -99,6 +104,7 @@ export const failingFunction = (name: string, reason: string): Define => {
   const outputs: Outputs = {
     types: [],
     result: () => undefined,
+    values: () => [],
     refused: new AbiError({ message: reason }),
   };
   return (errors) => define("view", name, { inputs: [refused(reason)], outputs, errors });

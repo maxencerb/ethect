@@ -30,13 +30,7 @@ const loaded = (abi: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
   JSON.parse(JSON.stringify(abi)) as ReadonlyArray<unknown>;
 
 /** A function of a contract that is only known when the program runs. */
-type LooseFn = Fn.Fn<
-  string,
-  ReadonlyArray<unknown>,
-  unknown,
-  { readonly _tag: string },
-  Fn.Mutability
->;
+type LooseFn = Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>;
 
 describe("Abi.fromJson of an ABI that is not `as const`", () => {
   it.effect(

@@ -1,0 +1,106 @@
+---
+title: Ev.encode
+description: Encodes an event to the topics and data of its log, to test code that reads logs.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Encodes an event to the `topics` and `data` of its log. Use it to test code that reads logs.
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import { Address, Erc20, Ev } from "@ethect/core";
+
+const ALICE = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const { topics, data } = await Effect.runPromise(
+  Ev.encode(Erc20.Transfer, { from: ALICE, to: BOB, value: 7n }),
+);
+// topics: ["0xddf252ad…", "0x0000…2266", "0x0000…79c8"]
+// data:   "0x0000…0007"
+```
+
+### A whole log
+
+A log also says where it is: the token, the block, the transaction. The test decides.
+
+```ts {8,12,13}
+import { Effect } from "effect";
+import { type Address, Erc20, Ev, Hash } from "@ethect/core";
+import type { Log } from "@ethect/core/rpc";
+
+const transferLog = (token: Address.Address, from: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const { topics, data } = yield* Ev.encode(Erc20.Transfer, { from, to, value: 7n });
+    const log: Log.Log = {
+      address: token,
+      topics,
+      data,
+      blockNumber: 1n,
+      blockHash: Hash.keccak256Utf8("a block"),
+      transactionHash: Hash.keccak256Utf8("a transaction"),
+      transactionIndex: 0,
+      logIndex: 0,
+      removed: false,
+    };
+    return log; // Ev.decode(Erc20.Transfer, [log]) gives one Transfer, with `value: 7n`
+  });
+```
+
+## Returns
+
+`Effect<{ topics, data }, AbiError>`
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `topics` | `ReadonlyArray<Hex.Hex>` | the hash of the signature, then one word for each indexed field |
+| `data` | `Hex.Hex` | the other fields, encoded together |
+
+It needs no service: no node is asked.
+
+## Parameters
+
+### event
+
+- **Type:** `Ev.Any`
+
+The event, a class of [`Ev.make`](/reference/ev/make/).
+
+### fields
+
+- **Type:** an object with a value for each field of the event
+
+What `new` takes, without the `log`. A decoded event is taken as it is.
+
+## Behavior
+
+- **It is [`Ev.decode`](/reference/ev/decode/) the other way**, once the log is in a block.
+- **An indexed `string`, `bytes`, list or struct is given as its hash**, as a decoded event holds
+  it: `Hash.keccak256Utf8("alice")`. The contract stores nothing else of it.
+- **To search for logs, use [`Ev.logs`](/reference/ev/logs/)** with `args`: it encodes the topics
+  itself.
+- **A field named `_tag` or `log` is given as a value.** A decoded event has its name and its place
+  there, and no longer the value: it fails.
+- **A failure says which field**: `Transfer: value: Cannot encode uint256: …`.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AbiError`](/reference/errors/abi-error/) | a field is missing, or holds a value its type does not take |
+| `AbiError` | a decoded event is given, and the event has a field named `_tag` or `log` |
+| `AbiError` | a field is not a Solidity type, or the class is no event |
+| `AbiError` | a [type of your own](/reference/abi/#abimaporfail) refuses a value: its reason is in the message |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Ev.encode(Erc20.Transfer, fields)`">
+    <Request to="program">no request: the class holds the topic and the types</Request>
+  </Phase>
+</Requests>

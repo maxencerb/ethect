@@ -38,11 +38,14 @@ a transaction replayed by hand.
 | `0x4e487b71`, `Panic(uint256)` | a [`Revert.Panic`](/reference/revert/#panic-codes), with the code |
 | anything else, or nothing | a [`Revert.Unknown`](/reference/revert/), with the selector and the data |
 
-```ts {4,6,8}
+```ts {4-7,9,11}
 import { Err } from "@ethect/core";
 
 // an overflow
-const panic = Err.decode([], `0x4e487b71${"11".padStart(64, "0")}`);
+const panic = Err.decode(
+  [],
+  "0x4e487b710000000000000000000000000000000000000000000000000000000000000011",
+);
 // revert(), with nothing
 const nothing = Err.decode([], "0x");
 // an error that is not among those given
@@ -88,6 +91,7 @@ The revert data.
 
 ## Behavior
 
+- **The other way is [`Err.encode`](/reference/err/encode/)**: the revert data of an error.
 - **It never fails and never throws.** It is a plain function, not an effect.
 - **Data that has the selector of an error and does not decode is a `Revert.Unknown`.** The
   same goes for an `Error(string)` or a `Panic(uint256)` whose data is cut short.
