@@ -14,6 +14,8 @@ runtime.runFork(Connection.reconnect);
 - `Wallet.disconnect` ends what a wallet keeps open for the app, such as a session with a phone. `Connection.disconnect` runs it, for the connected wallet and for one that is still being asked. A `Connection.connect` to the same wallet waits for it to end.
 - `Wallet.cancel` gives up what a wallet shows for a connection nobody waits for any more, a popup or a code to scan. `Connection` runs it when a `connect` is interrupted, or when another wallet is picked.
 - `Connection.Disconnected` has `left`, the `id` of the wallet the user disconnected, or refused when the page asked by itself. It is stored, and `reconnect` does not connect that wallet again: a click does. `Connection.Connecting` has it too, until the new wallet is connected.
+- `Connection.Connected` and `Connection.Reconnecting` have `host: true` when the page runs inside that wallet. It is stored: a page that is open in a tab later does not wait for a wallet that cannot come. A host that does not connect is one warning in the log.
+- `Wallets.storage` is a `KeyValueStore` for the wallets that keep something for the next visit: the `localStorage` of the page, or memory where the browser refuses it.
 - `Wallets.all` keeps the errors and the requirements of its sources in its type.
 
 Breaking changes:
@@ -22,4 +24,5 @@ Breaking changes:
 - **`Connection.reconnect` acts on a `disconnected` state** when the page has a host. It gave the state back unchanged before.
 - **The state after `Connection.disconnect`** is `{ status: "disconnected", left: "io.metamask" }`. It was `{ status: "disconnected" }`. Compare `status`, not the whole object.
 - **What is stored after it** is `{"v":1,"left":"io.metamask"}`. It was `{"v":1}`, which is still read.
+- **The state of a wallet the page runs inside** has `host: true` too, and so has what is stored.
 - **`Connection.disconnect` waits for the wallet's own `disconnect`** when it has one. No wallet of `Wallets.browser` has one.

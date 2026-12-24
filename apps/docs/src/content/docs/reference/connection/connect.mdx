@@ -73,6 +73,7 @@ a prompt.
 | is there, and still gives accounts | `connected`, with the accounts and the chain it has now |
 | announces itself within `reconnectTimeout` | the same, once it has |
 | does not show up in time | `disconnected` |
+| was the host of the page, and is not in the list: the page is open in a tab now | `disconnected`, at once |
 | is not in a list that cannot grow, such as `Wallets.of([])` on a server | `disconnected`, at once |
 | is there, and gives no account: the user removed the app | `disconnected` |
 | is there, and does not answer within `reconnectTimeout` | `disconnected` |
@@ -141,6 +142,8 @@ for now: a wallet that loads an SDK does it at this point.
   also the remembered wallet, the state stays `reconnecting` until there is a prompt, so the
   account on screen does not go away.
 - **A host that announces itself late is connected when it does.** `reconnect` has ended by then.
+- **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
+  warning.
 - **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this
   page. A `connect` they refused counts too.
 - **`reconnect` does not undo what the user did meanwhile.** If the user connects another
@@ -201,10 +204,12 @@ Only the wallet is asked. The `Transport` of your program is never used.
       <Request to="wallet" method="eth_chainId">up to `reconnectTimeout`</Request>
       <Case when="accounts" gives="`connected`, and listened to" />
     </Case>
+    <Case when="it fails, or is too late">one warning in the log</Case>
     <Case when="there is none, or it failed, and no wallet is remembered" gives="`disconnected`" />
     <Request to="program">looks for a wallet with the remembered id</Request>
     <Case when="the list may still grow">waits for it, up to `reconnectTimeout` (2 s)</Case>
     <Case when="the list cannot grow, and lacks it" gives="`disconnected`, at once" />
+    <Case when="it was the host on the last visit, and is not in the list" gives="`disconnected`, at once" />
     <Case when="then, up to `reconnectTimeout` again for the three together">
       <Request to="program">the wallet's provider</Request>
       <Request to="wallet" method="eth_accounts">no prompt</Request>
