@@ -6,8 +6,9 @@
  * the node has it, or one that    eth_getTransactionByHash. Asked when the node says who sent it, or
  * its signer sent in its place    at the 2nd head when a pending said so, then every 2 minutes
  * its signer vouches for it, in   it has just seen the node take the bytes, or count the nonce as
- * this program and on this        taken. Or a `Tx.Broadcast` of the program took it: this node is
- * transport                       not where it is, and nothing here ends the wait
+ * this program and on this        taken. Or it is sending something at that nonce now. Or a
+ * transport                       `Tx.Broadcast` of the program took it: this node is not where it
+ *                                 is, and nothing here ends the wait
  *                                                                      signer/local/counter.ts
  * nobody does                     at 3 heads in a row, and for 2 minutes             → lost
  *   its signer saw the node       the same, and the refusal is the cause

@@ -64,6 +64,10 @@ interface Payment {
   /** Whether the program itself asked for something else at its nonce, and whether to cancel it. */
   isGivenUp: boolean;
   isCancelled: boolean;
+  /** Whether the program has signed something else at its nonce since. */
+  isGivenAway: boolean;
+  /** Whether a wait has ended on `TxLost`, read or not: whatever is sent next may have the nonce. */
+  isLost: boolean;
   /** Whether a cancellation of it was cut short: the program has no pending of it. */
   isCut: boolean;
   /** Which program signed it: after a reload, there is another one. */
@@ -125,11 +129,15 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
   /** Whether its call was not signed again since: only then does the program do it. */
   const isLast = ({ call, value }: Payment) =>
     payments.findLast((payment) => payment.call === call)?.value === value;
-  /** Whether blocks come, nothing was cut short or refused, and nobody asked for anything else. */
-  const isWell = ({ told, isGivenUp }: Payment) =>
+  /**
+   * Whether blocks come, nothing was cut short or refused, and nobody asked for anything else. Nor
+   * was it sent again when it was mined already: its signer has not kept what the node says is used.
+   */
+  const isWell = ({ told, isGivenUp, first }: Payment) =>
     said.includes("the end") &&
     (told === "nothing" || told === "mined") &&
     !isGivenUp &&
+    !node.used.has(first.nonces![0]!) &&
     !said.some((step) =>
       ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step),
     ) &&
@@ -151,7 +159,8 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
         : { ...set, nonce, maxFeePerGas: 2n * more, maxPriorityFeePerGas: more };
     // what is there is not what the program wants there any more, whether this one arrives or not
     for (const payment of payments) {
-      if (nonce !== undefined && nonceOf(payment) === nonce) payment.isGivenUp = true;
+      if (nonce !== undefined && nonceOf(payment) === nonce)
+        payment.isGivenUp = payment.isGivenAway = true;
     }
     const exit = yield* Tx.submit(pay(bob.address, paid), { fields }).pipe(
       Effect.timeoutOption(within),
@@ -164,6 +173,10 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
     }
     const pending = exit.value.value as Tx.Transactions;
     said.push(`  = ${paid} at nonce ${pending.nonces![0]}`);
+    // Given again after a reload, when the node forgot what was there: the program sees that.
+    for (const payment of payments) {
+      if (nonceOf(payment) === pending.nonces![0]) payment.isGivenAway = true;
+    }
     payments.push({
       call,
       value: paid,
@@ -172,6 +185,8 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       told: "nothing",
       isGivenUp: false,
       isCancelled: false,
+      isGivenAway: false,
+      isLost: false,
       isCut: false,
       program,
     });
@@ -181,8 +196,8 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
    * After a reload, the nonce alone protects. The program has what it stored: the last pending of
    * what is not over, as far as it knows, and of what it did not replace itself.
    */
-  const isStored = ({ told, isGivenUp, isCancelled }: Payment) =>
-    (told === "nothing" || told === "mined") && (!isGivenUp || isCancelled);
+  const isStored = ({ told, isGivenUp, isCancelled, isGivenAway }: Payment) =>
+    (told === "nothing" || told === "mined") && (!isGivenUp || isCancelled) && !isGivenAway;
 
   /** A press of a button, on a pending the program has: the first one, or the last. */
   const press = (payment: Payment) => {
@@ -211,13 +226,14 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
 
   /**
    * How a wait ends, and what the node had of the payment then. When it says that the payment is
-   * lost, nothing of it waits: the program signs it again. The node does not count what waits above
-   * a nonce it misses.
+   * lost, nothing of it waits, above a nonce the node misses or not: the program signs it again.
    */
   const waited = (payment: Payment, pending: Tx.Transactions) =>
     Effect.map(ending(pending), (exit) => {
-      const there = node.counted(nonceOf(payment));
+      const there = node.at(nonceOf(payment));
       const isOut = there?.value === payment.value || (there?.value === 0n && payment.isCancelled);
+      const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+      payment.isLost ||= error?._tag === "TxLost";
       return { exit, isOut, taken: node.taken.length } satisfies Waited;
     });
 
@@ -238,6 +254,7 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       // Nor does a program that was reloaded know of what the node forgot: it gives the nonce again.
       const isAsked =
         payment.isGivenUp ||
+        payment.isLost ||
         payment.program !== program ||
         outside.has(nonceOf(payment)) ||
         by! < own!;

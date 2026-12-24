@@ -1951,6 +1951,7 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
       chainId,
       look: Effect.sync(() => void state.looks++),
       word: () => state.word,
+      at: () => undefined,
       quiet: Effect.suspend(() => state.quiet),
       over: ({ hash, became, nonce, by }) => {
         told.push(by === undefined ? [hash, became, nonce] : [hash, became, nonce, by]);

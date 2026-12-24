@@ -295,6 +295,10 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
   return undefined;
 };
 
+/** What is kept at a nonce, or was before the one on its way. */
+export const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
+  sent.get(nonce) ?? taken.get(nonce);
+
 /** How long what the node said of a transaction is good for: two looks of a wait, in milliseconds. */
 const SAID_FOR = 30_000;
 
@@ -302,7 +306,8 @@ const SAID_FOR = 30_000;
  * What is known of a transaction that is in no block. What is at its nonce answers for it, itself or
  * what was sent in its place: one of the two is mined there, and that says what became of it.
  *
- * It answers for 30 seconds after the node took it or counted it. Then the wait asks the node
+ * It answers for as long as something is on its way to that nonce: the node may have it before it
+ * says so. Then for 30 seconds after the node took it or counted it. Then the wait asks the node
  * itself, by the hashes it has and by what is pending at the nonce: tx/wait/known.ts.
  */
 export const word = (
@@ -313,9 +318,10 @@ export const word = (
   const { missing } = counter;
   const at = nonceOf(counter, hash) ?? nonce;
   if (at === undefined) return undefined;
+  if (counter.taken.has(at)) return "here";
   if (missing?.nonce === at && missing.refused !== undefined) return missing.refused.error;
   const isRecent = (time: number) => now - time < SAID_FOR;
-  const kept = counter.sent.get(at) ?? counter.taken.get(at);
+  const kept = counter.sent.get(at);
   if (kept?.raw === undefined) {
     if (kept?.isTaken) return "elsewhere";
   } else if (isRecent(kept.at)) return "here";
@@ -331,15 +337,17 @@ export const word = (
  */
 export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
   // Lost, it takes what is kept at its nonce along, whatever that is: a wait that does not know of a
-  // raise asked for the first one, and the program may now sign the payment again.
-  const isLost = became === "lost" && nonce !== undefined && counter.sent.has(nonce);
+  // raise asked for the first one, and the program may now sign the payment again. What another raise
+  // on its way is to replace is kept too: it would be back when that one is refused.
+  const there = nonce === undefined ? undefined : keptAt(counter, nonce);
+  const isLost = became === "lost" && there !== undefined;
   const kept = nonceOf(counter, hash) ?? (isLost ? nonce : undefined);
   const at = nonce ?? kept;
   if (at === undefined) return undefined;
   if (became !== "lost") {
     mined(counter, at);
-    const there = became === "mined" ? hash : by;
-    if (there === undefined || nonceOf(counter, there) !== at) forget(counter, at);
+    const settled = became === "mined" ? hash : by;
+    if (settled === undefined || nonceOf(counter, settled) !== at) forget(counter, at);
   } else if (kept !== undefined) {
     forget(counter, kept);
     if (kept < counter.floor) {
@@ -421,7 +429,7 @@ const place = <A extends Kept, E, R>(
         const isFree = isHole || nonce >= counter.next;
         counter.taken.set(nonce, before);
         counter.sent.delete(nonce);
-        return { isHole, isFree, signed: undefined as Kept | undefined };
+        return { isHole, isFree, before, signed: undefined as Kept | undefined };
       }),
       (going): Effect.Effect<A | undefined, E, R> =>
         going === undefined
@@ -450,8 +458,9 @@ const place = <A extends Kept, E, R>(
           if (isOut) mined(counter, nonce);
           // it went nowhere: refused, cut short before it was signed, or the nonce was used by then
           if (before !== undefined) counter.sent.set(nonce, before);
+          const isForgotten = before === undefined && going.before !== undefined;
           // one above those handed out is still that
-          if (!going.isFree || nonce >= counter.next) return;
+          if (!(going.isFree || isForgotten) || nonce >= counter.next) return;
           release(counter, nonce);
           // The counter never handed it out: another program, or this one before a reload, may have
           // something there. The node says so.

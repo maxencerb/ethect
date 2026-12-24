@@ -311,6 +311,7 @@ Its signer says where it stands, as a
 | --- | --- |
 | the node, or it has another one at that nonce, sent by [`Tx.speedUp`, by `Tx.cancel`](/reference/tx/speed-up/) or in a wallet | goes on. The node is asked again every two minutes |
 | the [local key](/reference/signer/private-key/) that sent it: it has just seen the node take the bytes, or count the nonce as taken | goes on |
+| the same key, which is sending something at that nonce, such as more fees | goes on. The two minutes start after that send |
 | the same key, which sees the node refuse the bytes | fails with `TxLost` after two minutes. `cause` is the refusal |
 | a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours that took it | goes on until the nonce is used. **It has no other end: give it a timeout** |
 | nobody | fails with `TxLost` after two minutes |
@@ -415,7 +416,7 @@ For transaction hashes, only the `Transport` is asked.
     <Case when="none, and its nonce is known">
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>once per sender and head</Request>
       <Case when="its nonce is free, and no local key of this program says that it is on its way">
-        <Request to="node" method="eth_getTransactionByHash(hash)">at the second head, then every two minutes while the node has it. Unknown: the others sent at its nonce too, one by one</Request>
+        <Request to="node" method="eth_getTransactionByHash(hash)">at the second head, then every two minutes while the node has it. Unknown: the others sent at its nonce too, one by one, those of the pending and what a local key of this program has there</Request>
         <Request to="node" method='eth_getTransactionCount(sender, "pending")'>none of them known: above its nonce, something waits there, and the wait goes on</Request>
         <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`" />
       </Case>

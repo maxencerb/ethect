@@ -5,6 +5,7 @@
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { type Carried, contentOf } from "../../internal/content.ts";
+import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
@@ -87,10 +88,11 @@ export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error
 
 /**
  * Whether the node knows a transaction, or one that its signer sent in its place, or whatever else
- * waits at its nonce. That one may come from an older pending, a wallet or another program, and
- * nobody here has its hash. One of the two is mined there, and says what became of the other.
+ * waits at its nonce. One of the two is mined there, and says what became of the other.
  *
- * The node counts what waits up to the first nonce it misses: it does not see one above that.
+ * A pending has the hashes of what it replaced, and not of what replaces it: the signer that sent
+ * that one from this program has it. Nobody here has the hash of one from a wallet or another
+ * program. The node counts it, up to the first nonce it misses: it does not see one above that.
  */
 export const isKnown = Effect.fnUntraced(function* ({
   hash,
@@ -99,7 +101,8 @@ export const isKnown = Effect.fnUntraced(function* ({
   readonly hash: Hash.Hash;
   readonly sent?: Sent | undefined;
 }): Effect.fn.Return<boolean, Error, Transport> {
-  for (const one of [hash, ...(sent?.others ?? [])]) {
+  const kept = sent === undefined ? [] : yield* Lookout.keptAt(sent.from, sent.nonce);
+  for (const one of new Set([hash, ...(sent?.others ?? []), ...kept])) {
     if ((yield* knownOf(one)) !== undefined) return true;
   }
   if (sent === undefined) return false;

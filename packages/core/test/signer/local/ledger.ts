@@ -54,10 +54,16 @@ export const make = () => {
   const pool = new Map<number, Entry>();
   /** Every transaction the node took, in order. */
   const taken: Array<Entry> = [];
+  /** The nonces it said were too low. */
+  const used = new Set<number>();
   let forks = 0;
   const state = {
     /** How long it takes to answer a transaction, in milliseconds. It has it at once. */
     answersIn: 0,
+    /** How long a transaction is on its way to it, before that. */
+    arrivesIn: 0,
+    /** Whether it counts what waits: one node of several may have none of it. */
+    counts: true,
     /** How many of its last blocks it does not know of yet. */
     late: 0,
     /** Whose rule it has for a replacement, and the base fee of its blocks. */
@@ -88,7 +94,10 @@ export const make = () => {
     const entry = read(raw);
     const old = waiting(entry.nonce);
     if (state.refuses) return Effect.fail(refusal("insufficient funds for gas * price + value"));
-    if (entry.nonce < countOf(known())) return Effect.fail(refusal("nonce too low"));
+    if (entry.nonce < countOf(known())) {
+      used.add(entry.nonce);
+      return Effect.fail(refusal("nonce too low"));
+    }
     if (old?.hash === entry.hash) return Effect.fail(refusal("already known"));
     if (old !== undefined && !isEnough[state.client](old, entry, state.base)) {
       return Effect.fail(refusal("replacement transaction underpriced"));
@@ -199,7 +208,7 @@ export const make = () => {
       case "eth_getTransactionCount": {
         const isHead = second === "latest" || second === "pending";
         let next = countOf(isHead ? seen : seen.slice(0, Number(second) + 1));
-        while (second === "pending" && waiting(next) !== undefined) next++;
+        while (state.counts && second === "pending" && waiting(next) !== undefined) next++;
         return hex(next);
       }
       default:
@@ -212,8 +221,9 @@ export const make = () => {
       Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
         const given = params as ReadonlyArray<unknown>;
         if (method !== "eth_sendRawTransaction") return Effect.sync(() => answer(method, given));
-        const answered = Effect.exit(take(given[0] as Hex.Hex));
-        return Effect.flatMap(answered, (exit) =>
+        const arriving = Effect.suspend(() => take(given[0] as Hex.Hex));
+        const arrived = state.arrivesIn === 0 ? arriving : Effect.delay(arriving, state.arrivesIn);
+        return Effect.flatMap(Effect.exit(arrived), (exit) =>
           state.answersIn === 0 ? exit : Effect.delay(exit, state.answersIn),
         );
       }),
@@ -223,18 +233,15 @@ export const make = () => {
     state,
     /** Whether something waits for a block, whatever is below it. */
     isWaiting: () => pool.size > 0,
-    /** What waits at a nonce, when nothing is missing below it: the node counts it. */
-    counted: (nonce: number) => {
-      let next = countOf(known());
-      while (waiting(next) !== undefined) if (next++ === nonce) return pool.get(nonce);
-      return undefined;
-    },
+    /** What waits at a nonce, whatever is below it. */
+    at: (nonce: number) => pool.get(nonce),
     /** Loses what waits at one nonce, the `index`th of those. */
     forget: (index: number) => {
       const nonces = [...pool.keys()];
       if (nonces.length > 0) pool.delete(nonces[index % nonces.length]!);
     },
     taken,
+    used,
     /** What the chain has of alice's, in order. */
     chain: () => blocks.flatMap(({ entries }) => entries),
     /** A block with all of the pool that can be in it. */

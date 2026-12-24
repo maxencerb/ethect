@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Option } from "effect";
+import { Effect, Exit, Fiber, Option } from "effect";
 import { type Hash, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -99,6 +99,46 @@ anvil("Tx.speedUp", (it) => {
       assert.strictEqual(receipt?.transactionHash, next.hashes[0]);
     }).pipe(Effect.provide(Alice), quickly),
   );
+
+  it.effect("a nonce is missing below it: the wait of the first goes on, and one is paid", () => {
+    // counted from the start: a signer keeps what it sent for one transport
+    const requests = Counting.make();
+    return Effect.gen(function* () {
+      yield* Chain.automine(false);
+      const nonce = Number(yield* Eth.getTransactionCount(alice.address, "latest"));
+      const had = yield* balance;
+      const first = yield* Tx.submit(
+        { to: bob.address, value: 7n },
+        { fields: { nonce: nonce + 1 } },
+      );
+      assert(first._tag === "Transactions");
+      yield* Tx.speedUp(first);
+      const clock = aheadOfTime();
+      const waiting = yield* Effect.forkChild(
+        Effect.exit(Tx.wait(first).pipe(quickly, clock.provide)),
+      );
+      /** Ten seconds and a block, so many times, and it looks at each, for as long as it goes on. */
+      const blocks = Effect.fnUntraced(function* (many: number) {
+        for (let block = 0; block < many && waiting.pollUnsafe() === undefined; block++) {
+          const looks = requests.count("eth_getTransactionReceipt");
+          yield* clock.skip(TEN_SECONDS);
+          yield* Chain.mine();
+          yield* eventually(
+            () =>
+              requests.count("eth_getTransactionReceipt") > looks ||
+              waiting.pollUnsafe() !== undefined,
+          );
+        }
+      });
+      yield* blocks(30);
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* Tx.submit({ to: bob.address, value: 1n }, { fields: { nonce } });
+      // what took its nonce is looked for once it is seen taken for ten seconds
+      yield* blocks(5);
+      assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
+      assert.strictEqual((yield* balance) - had, 8n);
+    }).pipe(Effect.provide(Alice), requests.provide);
+  });
 
   it.effect("asks for the fees, together, and nothing when they are given", () =>
     Effect.gen(function* () {
