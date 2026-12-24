@@ -61,7 +61,10 @@ export interface Failure {
   readonly message: string;
 }
 
-/** The structs signatures use by name: the signature that declares each, and the members of those read so far. */
+/**
+ * The structs signatures use by name: the signature that declares each, and the members of those
+ * read so far.
+ */
 export interface Structs {
   readonly declared: ReadonlyMap<string, string>;
   readonly members: Map<string, ReadonlyArray<Parameter>>;
@@ -159,7 +162,10 @@ const type = (
   return { type: `tuple${arrays(reader)}`, components: members.success };
 };
 
-/** A parameter: a type, then where it is kept or that it is indexed where `allowed` says so, then a name. */
+/**
+ * A parameter: a type, then where it is kept or that it is indexed where `allowed` says so, then a
+ * name.
+ */
 const parameter = (
   reader: Reader,
   structs: Structs,
@@ -229,6 +235,33 @@ const functionOf = (reader: Reader, structs: Structs) => {
     outputs,
   } as const;
   return { name, item };
+};
+
+/**
+ * A constructor, as the item of a function of that name, or why it does not parse: with
+ * parameters as those of a function, then `payable` or nothing. None for any other signature.
+ */
+export const constructorOf = (
+  signature: string,
+  structs: Structs,
+): Result.Result<Item, string> | undefined => {
+  const reader = readerOf(signature);
+  if (word(reader) !== "constructor") return undefined;
+  expect(reader, "(", "An opening parenthesis");
+  const inputs = parameters(reader, structs, [], LOCATIONS);
+  keyword(reader, ["external", "public"]);
+  const stateMutability = keyword(reader, ["nonpayable", "payable"]) ?? "nonpayable";
+  end(reader, "Only payable follows the parameters of a constructor");
+  const message = failureOf(reader);
+  return message === undefined
+    ? Result.succeed({
+        type: "function",
+        name: "constructor",
+        stateMutability,
+        inputs,
+        outputs: [],
+      })
+    : Result.fail(message);
 };
 
 /** An event or an error, from after the word that says which. */

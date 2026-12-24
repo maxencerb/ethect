@@ -1,0 +1,102 @@
+---
+title: Wallet.Session
+description: A session of a wallet with an app. What the app may use, and how the wallet changes it, extends it and ends it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A session with an app, on the side that decides what is in it. It comes from
+[`proposal.approve`](/walletconnect/wallet/proposal/#approve) and [`Wallet.sessions`](/walletconnect/wallet/#sessions).
+
+## Usage
+
+```ts {9-12}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+// The user picked another account: every app
+// is told, also when one of them cannot be.
+const switchAccount = Effect.fnUntraced(function* (account: Address.Address) {
+  for (const session of yield* Wallet.sessions) {
+    yield* Effect.ignore(
+      session.update({ chains: [mainnet, base], accounts: [account] }),
+    );
+  }
+});
+```
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `app` | [`Wallet.Metadata`](/walletconnect/#metadata) | The app, as it says it is. Nobody has checked it. |
+| `topic` | `string` | The id of the session. It is no secret. |
+| `get` | `Effect<Wallet.Approved>` | [What the app may use](#get). |
+| `update` | function | [Other chains or accounts](#update). |
+| `extend` | `Effect<void, Wallet.Error \| Relay.Error>` | [Seven more days](#extend). |
+| `emit` | function | [An event for the app](#emit). |
+| `disconnect` | `Effect<void>` | [Ends it](#disconnect). |
+
+Once a session is over, `update`, `extend` and `emit` fail with `Ended`.
+
+## get
+
+- **Type:** `Effect<Wallet.Approved>`
+
+`{ accounts, methods, events, expiresAt }`, as it stands. A `Wallet.Account` is `{ chainId, address }`: the same
+address is there once for each of its chains. Once the session is over, the lists are empty.
+
+## update
+
+- **Type:** `(offer: { chains, accounts }) => Effect<void, Wallet.Error | Relay.Error>`
+
+Other chains or accounts, in place of those the session has. The methods stay.
+
+- **Your wallet goes by it at once.** A request that waits for an account you took back is refused.
+- **A failure says that the app was not told.** Call it again.
+- **Keep at least one chain and one account.** To take everything back, disconnect.
+- **The app hears `accountsChanged`** when the accounts change. ethect sends that event, since the official SDK
+  says nothing of an update.
+
+## extend
+
+- **Type:** `Effect<void, Wallet.Error | Relay.Error>`
+
+The session lasts seven days from now. Wallets do it each time they are opened. The app may ask for it too.
+
+## emit
+
+- **Type:** `(event: { name: string; data: unknown; chainId: number }) => Effect<void, Wallet.Error | Relay.Error>`
+
+An event for the app's provider. For another chain:
+`{ name: "chainChanged", data: 8453, chainId: 8453 }`. It fails with `Unsupported` when the app did not ask for that
+event, or when the chain is not in the session.
+
+## disconnect
+
+- **Type:** `Effect<void>`
+
+Forgets the session, and tells the app, within 5 seconds. If the relay cannot be reached, the app is told the next
+time the wallet starts, within a day. The requests of that app that wait are over.
+
+An app can end the session too. It is then gone from [`Wallet.sessions`](/walletconnect/wallet/#sessions).
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`update`">
+    <Request to="program">writes the session</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionUpdate`: all the accounts again</Request>
+    <Case when="the accounts change, and the app asked for the event">
+      <Request to="other" label="the relay" method="irn_publish">`wc_sessionEvent`, `accountsChanged`</Request>
+    </Case>
+  </Phase>
+  <Phase when="an app sends `wc_sessionUpdate`">
+    <Request to="other" label="the relay" method="irn_publish" gives="3003">nothing changes: only the wallet decides what a session has</Request>
+  </Phase>
+  <Phase when="another tab of the wallet changed the session">
+    <Request to="program">reads it again from the store</Request>
+  </Phase>
+</Requests>

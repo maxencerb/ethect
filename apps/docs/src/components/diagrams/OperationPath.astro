@@ -1,0 +1,109 @@
+---
+// The way of a user operation: the calls of the program become one operation that the owner of
+// the account signs, the bundler puts it in a transaction, and the entry point has the account
+// run it. The paymaster pays the bundler back, or the account does.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="OperationPath">
+  <div class="ethect-op">
+    <div class="ethect-dg-region ethect-op-lane">
+      <p class="ethect-dg-said ethect-dg-title">your program</p>
+      <div class="ethect-op-row">
+        <span class="ethect-op-calls">
+          <span class="ethect-dg-node">approve</span>
+          <span class="ethect-dg-node">deposit</span>
+        </span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">one operation, signed by the owner</p>
+    </div>
+    <span class="ethect-dg-wire is-down ethect-op-wire"></span>
+    <div class="ethect-dg-region ethect-op-lane">
+      <p class="ethect-dg-said ethect-dg-title">the bundler</p>
+      <div class="ethect-op-row">
+        <span class="ethect-dg-node">one transaction</span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">it holds the operations of others too</p>
+    </div>
+    <span class="ethect-dg-wire is-down ethect-op-wire"></span>
+    <div class="ethect-dg-region ethect-op-lane">
+      <p class="ethect-dg-said ethect-dg-title">the chain</p>
+      <div class="ethect-op-row">
+        <span class="ethect-dg-node ethect-dg-is-node">entry point</span>
+        <span class="ethect-dg-node ethect-dg-is-node">your account</span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">
+        checks the signature, then has the account run both calls
+      </p>
+      <div class="ethect-op-row">
+        <span class="ethect-dg-node ethect-dg-is-node">paymaster</span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">
+        pays the bundler back. Without one, your account does
+      </p>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-op {
+    display: grid;
+    gap: 0;
+  }
+
+  .ethect-op-lane {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .ethect-op-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+  }
+
+  /* Both calls in one box: they succeed or fail as one. */
+  .ethect-op-calls {
+    display: inline-flex;
+    border: 1px solid var(--ethect-dg-stroke);
+    border-radius: var(--ethect-radius-md);
+    padding: 5px;
+    gap: 5px;
+  }
+
+  .ethect-op-calls .ethect-dg-node,
+  .ethect-op-row .ethect-dg-node {
+    padding-inline: 8px;
+  }
+
+  .ethect-op-wire {
+    --ethect-dg-len: 18px;
+    margin-inline-start: 24px;
+  }
+
+  /* Side by side: the wires lie down between the lanes. */
+  @container ethect-dg (min-width: 560px) {
+    .ethect-op {
+      grid-template-columns: minmax(0, 1.1fr) 24px minmax(0, 0.9fr) 24px minmax(0, 1.25fr);
+    }
+
+    .ethect-dg-wire.is-down.ethect-op-wire {
+      align-self: center;
+      width: auto;
+      height: 1px;
+      margin-inline: 2px;
+    }
+
+    .ethect-dg-wire.is-down.ethect-op-wire::after {
+      top: 50%;
+      right: 1px;
+      bottom: auto;
+      left: auto;
+      transform: translateY(-50%) rotate(45deg);
+    }
+  }
+</style>

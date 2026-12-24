@@ -1,0 +1,154 @@
+---
+title: SmartAccount.simple7702
+description: The account of a key, as a smart account that keeps its address (EIP-7702). Its first operation upgrades it. SmartAccount.simple7702Delegated is for one that is upgraded already, and SmartAccount.eip7702 for a contract of your own.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The account of a key, as a smart account that keeps its address and what it holds
+([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Its first operation upgrades it.
+
+## Usage
+
+```ts {6-7}
+import { Layer, type Redacted } from "effect";
+import { Signer } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const upgraded = (key: Redacted.Redacted<string>) =>
+  SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
+    Layer.provide(Signer.privateKey(key)),
+  );
+```
+
+With a paymaster, a key that holds no ETH can act at once: the bundler sends the transaction
+and the paymaster pays for it.
+
+A key that pays for its own gas needs no bundler. To send several calls as one transaction, see
+[Batch from a key](/guides/batch-from-a-key/).
+
+### simple7702Delegated
+
+For an account that is upgraded already. It only needs what signs typed data, so a wallet can
+be its owner.
+
+```ts {4}
+import { SmartAccount } from "@ethect/core/erc4337";
+
+// it needs a Signer.Signer, and no Signer.Authorizer
+const App = SmartAccount.sponsored(SmartAccount.simple7702Delegated());
+```
+
+They are two functions, because upgrading takes a signature that browser wallets do not give to
+an app. A program that upgrades with a wallet does not compile.
+
+### eip7702
+
+The same, for a contract you wrote. It takes the
+[`Delegate`](/reference/delegation/batching/#delegate) that `Delegation.batching` takes.
+
+```ts {8}
+import { Address, Delegation } from "@ethect/core";
+import { EntryPoint, SmartAccount } from "@ethect/core/erc4337";
+
+const Mine = Delegation.erc7821(
+  Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
+);
+const App = SmartAccount.sponsored(
+  SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
+);
+```
+
+The contract has a `validateUserOp` that accepts a signature of the key, and lets the entry point
+run a batch. [Write your own smart account](/guides/your-own-account/#someone-else-pays-the-gas)
+has one, and its test.
+
+## Returns
+
+| Function | Type |
+| --- | --- |
+| `simple7702(options?)` | `Effect<SmartAccount, Signer.Error, Signer \| Authorizer>` |
+| `simple7702Delegated(options?)` | `Effect<SmartAccount, Signer.Error, Signer>` |
+| `eip7702(delegate, options)` | `Effect<SmartAccount, Signer.Error, Signer \| Authorizer>` |
+
+[`Signer.privateKey`](/reference/signer/private-key/) and
+[`Signer.fromSign`](/reference/signer/from-sign/) give both services.
+
+## Parameters
+
+`simple7702` and `simple7702Delegated` take the type `SmartAccount.Simple7702Options`.
+
+### options.owner (optional)
+
+- **Type:** `Address`
+- **Default:** the first account of the signer
+
+Which account of the signer it is.
+
+### options.version (optional)
+
+- **Type:** `"0.8" | "0.9"`
+- **Default:** `"0.8"`
+
+The entry point its operations go through. There is one contract for each, and an account runs
+one of them at a time.
+
+### eip7702: delegate
+
+- **Type:** [`Delegation.Delegate`](/reference/delegation/batching/#delegate)
+
+Your contract, and how it is told to run calls: `Delegation.erc7821(address)`, or
+`{ address, encode }` for a batch function of its own.
+
+### eip7702: options
+
+- **Type:** `SmartAccount.Eip7702Options`
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `entryPoint` | [`EntryPoint.EntryPoint`](/reference/erc4337/entry-point/) | the one your contract obeys, `EntryPoint.v08` or `v09`. The versions before know no such account |
+| `owner` (optional) | `Address` | which account of the signer it is. Default: the first one |
+
+## Behavior
+
+- **It upgrades once.** Each operation reads the code of the account. An account without code
+  gets an authorization in that operation, and later ones have none.
+- **The key signs twice, that time.** It signs the operation, then the authorization. The bundler
+  is the only one that is given the authorization: the estimate and the paymaster see a stand-in.
+- **The first operation goes alone.** The sends beside it wait until it is in a block, as for
+  [an account that is deployed](/reference/erc4337/smart-account/signer/#behavior).
+- **Another contract is left alone.** An account that delegates elsewhere may hold state and
+  owners there. Its operations are refused, with reason `Deployment`, before anything is
+  signed. [`Delegation.set`](/reference/delegation/set/#set) replaces it, if that is what you want.
+- **The upgrade stays when the calls revert.** The chain reads the authorization first.
+- **The key still works as before.** It can send transactions of its own.
+- **Send nothing else with the key until the first operation is in a block.** Another transaction
+  makes the authorization stale. The operation then does not run: the bundler refuses it, or it
+  stays pending until the bundler forgets it. The wait then fails with
+  [`TxLost`](/reference/tx/failures/#txlost).
+- **Messages are signed by the key**, as they were before.
+- **It says which call reverted**, when there were several. With `eip7702`, that is for a contract
+  whose `executeBatch((address,uint256,bytes)[])` reverts with `ExecuteError(uint256,bytes)`.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Signer.Error` | `Unauthorized` | the signer does not hold `owner`, or holds no account |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="each operation">
+    <Request to="node" method="eth_getCode">what the account runs</Request>
+    <Case when="nothing yet">
+      <Request to="node" method="eth_getTransactionCount">the nonce the authorization is for</Request>
+      <Request to="signer" label="the key">signs the authorization, once it has signed the operation</Request>
+    </Case>
+    <Case when="another contract" fails="`Signer.Error`">nothing is signed</Case>
+  </Phase>
+</Requests>
+
+The rest is that of [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/#under-the-hood).

@@ -1,21 +1,23 @@
 # ethect documentation site
 
-The user documentation of `@ethect/core`: an [Astro Starlight](https://starlight.astro.build)
-site with a custom theme. Every code example is typechecked against the built library, and a
-coverage check fails when a public module or method has no page.
+The user documentation of `@ethect/core` and `@ethect/walletconnect`: an
+[Astro Starlight](https://starlight.astro.build) site with a custom theme. Every code example is
+typechecked against the built packages, and a coverage check fails when a public module or method
+has no page.
 
 ## Structure
 
-The site follows the package, which has one entry point per part of the library.
+The site follows the packages, which have one entry point per part.
 
-| Part of the sidebar                                                                                                            | URL prefix                                    | Documents                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Introduction, Guides, Concepts                                                                                                 | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                |
-| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing, Experimental | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `@ethect/core/testing` and `@ethect/core/experimental` |
-| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                                             | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                     |
+| Part of the sidebar                                                                                                            | URL prefix                                    | Documents                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Introduction, Guides, Concepts                                                                                                 | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                                                                                                                                   |
+| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing, Experimental | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `Mnemonic` of `@ethect/core/mnemonic`, `Safe` and `SafeApp` of `@ethect/core/safe`, `Siwe` of `@ethect/core/siwe`, `@ethect/core/testing` and `@ethect/core/experimental` |
+| **WalletConnect**: WalletConnect in an app, WalletConnect in a wallet, WalletConnect relay                                     | `/walletconnect/`                             | `@ethect/walletconnect`                                                                                                                                                                                                     |
+| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                                             | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                                                                                                                                        |
 
 - **Two navigation trees** share one rail. Guides contains learning material. Reference
-  contains the core API and JSON-RPC. Use the header or the mobile drawer to switch trees
+  contains the core API, WalletConnect and JSON-RPC. Use the header or the mobile drawer to switch trees
   without leaving the article. Its headings form a separate outline.
 - **A section of the reference is what a program does**, and a row of it is a module: a plain
   name with the name of the API as its badge, `Functions` + `Fn`. The badge is what is typed.
@@ -37,14 +39,16 @@ From the repository root, the library must be built before the gates run:
 
 ```bash
 vp install
-vp run -r build                          # builds @ethect/core, then this site
+vp run -r build                          # builds the packages, then this site
 ```
 
 From `apps/docs`:
 
 ```bash
 bun run dev                              # the site, with reload
-bun run check:snippets                   # typechecks every ts and tsx fence
+bun run format:code                      # formats every ts and tsx fence at 80 characters
+bun run check:format                     # fails if a fence is not formatted. It needs no build
+bun run check:snippets                   # typechecks every ts and tsx fence, and the READMEs
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
@@ -80,6 +84,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/[...slug].md.ts` | serves every page as Markdown at `<path>.md` (the conversion is `src/lib/page-markdown.ts`)  |
 | `src/pages/llms*.txt.ts`    | `/llms.txt`, `/llms-full.txt` and `/llms-small.txt`, assembled from that Markdown            |
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
+| `scripts/format-code.ts`    | the code of the pages at 80 characters, with the lines a fence marks moved along             |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
 | `cloudflare.config.ts`      | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
@@ -135,15 +140,19 @@ what they need. Open the nearest existing page next to yours and match it.
   _provider_ is the EIP-1193 object only.
 - **Callouts are rare.** `:::caution` for a trap that gives a wrong result or sends twice.
 - **Only confirmed behaviour and measured numbers.** State what the code, a test or a run
-  shows. The bundle sizes on the Installation page say how they were measured.
+  shows. The bundle sizes on the Bundle size page say how they were measured.
 - **Nothing that is not built.** Every export of the package is built, and the coverage gate
   fails when one is named on no page of its module. A page never documents what is planned.
 - **Imports follow the entry points.** The modules of the library, `Address`, `Hex`, `Hash`,
   `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
-  `@ethect/core/ens`. The chains come from `@ethect/core/chains`. The namespaces, the wire
+  `@ethect/core/ens`. `Mnemonic` comes from `@ethect/core/mnemonic`, and a word list from the path
+  after it. `Safe` and `SafeApp` come from `@ethect/core/safe`, `Siwe` and `Recap` from
+  `@ethect/core/siwe`. The chains come from `@ethect/core/chains`. The namespaces, the wire
   types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
-  `@ethect/core/testing`, and frame transactions from `@ethect/core/experimental`. The gates
-  refuse anything else.
+  `@ethect/core/testing`, and frame transactions from `@ethect/core/experimental`.
+  `WalletConnect` comes from `@ethect/walletconnect`, `Wallet` from `@ethect/walletconnect/wallet`,
+  `Relay` from `@ethect/walletconnect/relay`, and `RelayServer` from
+  `@ethect/walletconnect/server`. The gates refuse anything else.
 - **What is experimental says so** in the first sentence of its page, with what runs it today.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
@@ -203,7 +212,8 @@ the options of a strict project: `strict` and `noUncheckedIndexedAccess`.
 - ` ```ts nocheck ` is only for a fence that imports something this app cannot resolve. To
   show code that must not compile, mark the line with `// @ts-expect-error`.
 - ` ```txt ` holds what a terminal prints, copied from a real run.
-- `{` starts an expression in MDX prose: keep braces inside a code span or a fence.
+- `{` starts an expression in MDX prose: keep braces inside a code span or a fence, or write
+  `\{`, as in `Safe\{Wallet}`.
 
 ## Components
 

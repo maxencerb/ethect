@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { Cause, Effect, Result } from "effect";
 import { sign } from "viem/accounts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
@@ -67,6 +68,10 @@ describe("Secp256k1", () => {
     ["above the order", "ff".repeat(32)],
   ])("refuses a key written as %s", (_, text) => {
     assert.strictEqual(tagOf(Secp256k1.privateKey(text)), "InvalidKeyError");
+  });
+
+  it("has the order of the curve", () => {
+    assert.strictEqual(Secp256k1.order, secp256k1.Point.Fn.ORDER);
   });
 
   it.effect.prop(
@@ -186,6 +191,15 @@ describe("Secp256k1", () => {
       assert.strictEqual(failure._tag, "InvalidHexError");
       assert.include(failure.message, "uncompressed public key");
     }
+  });
+
+  it("does not quote a private key that is given as the digest", () => {
+    const { hex, key } = accounts[0]!;
+    const { message } = ok(Result.flip(Secp256k1.sign(hex.slice(2) as Hash.Hash, key)));
+    assert.strictEqual(
+      message,
+      "Expected a digest: 32 bytes of 0x-prefixed hex, got a text of 64 characters",
+    );
   });
 
   it.each([

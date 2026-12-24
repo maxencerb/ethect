@@ -11,25 +11,40 @@ the same program finds what the server kept. [`Call.recorded`](#recorded) gives 
 read, in place of everything. [Send the cache to the browser](/guides/hydrate/) puts the three in
 a page.
 
+:::caution[Never in a page about its visitor]
+On a server, `Call.dehydrate` holds what every visitor's page read and kept, each answer under the
+address of its visitor. Such a page sends what its own render read, with [`Call.recorded`](#recorded).
+`Call.dehydrate` is for what everyone may see, as the metadata of a token, or for a build.
+:::
+
 ## Usage
 
-```ts {12,18}
-import { BigDecimal, Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
+```ts {16,27}
+import { Effect } from "effect";
+import { Amount, Call, Erc20, type Address } from "@ethect/core";
 
 const card = (token: Address.Address, me: Address.Address) =>
-  Call.all([Erc20(token).symbol(), Erc20(token).decimals(), Erc20(token).balanceOf(me)]);
+  Call.all([
+    Erc20(token).symbol(),
+    Erc20(token).decimals(),
+    Erc20(token).balanceOf(me),
+  ]);
 
 // on the server: the page, and everything its memories keep by a rule
 export const server = (token: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
     const [symbol, decimals, balance] = yield* card(token, me);
-    const html = `<p>${BigDecimal.format(BigDecimal.make(balance, decimals))} ${symbol}</p>`;
+    const html = `<p>${Amount.format(balance, decimals)} ${symbol}</p>`;
     return { html, cache: yield* Call.dehydrate };
   });
 
-// in the browser, before its first read: symbol and decimals come from what was sent
-export const browser = (sent: { readonly cache: Call.Dehydrated }, token: Address.Address, me: Address.Address) =>
+// in the browser, before its first read:
+// symbol and decimals come from what was sent
+export const browser = (
+  sent: { readonly cache: Call.Dehydrated },
+  token: Address.Address,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     yield* Call.hydrate(sent.cache);
     return yield* card(token, me); // asks the balance alone
@@ -60,18 +75,22 @@ visitor, such as an allowance, goes through [`Call.recorded`](#recorded). Reads 
 
 `Call.Dehydrated` is plain data: `JSON.stringify` takes it, and `JSON.parse` gives it back.
 
-```ts {6-8,10-13}
+```ts {7-10,13-17}
 import type { Call } from "@ethect/core";
 
 // the keys are shortened here
 export const sent: Call.Dehydrated = {
-  // decimals() of USDC, kept for good: the word the contract answered, and no end
+  // decimals() of USDC, kept for good:
+  // the word the contract answered, and no end
   "1:0xa0b8…eb48:0x313ce567": {
-    answer: "0x0000000000000000000000000000000000000000000000000000000000000006",
+    answer:
+      "0x0000000000000000000000000000000000000000000000000000000000000006",
   },
-  // allowance(me, spender), kept a minute: 2500000n as its 32 bytes, and when it ends
+  // allowance(me, spender), kept a minute:
+  // 2500000n as its 32 bytes, and when it ends
   "1:latest:0xa0b8…eb48:0xdd62ed3e…": {
-    answer: "0x00000000000000000000000000000000000000000000000000000000002625a0",
+    answer:
+      "0x00000000000000000000000000000000000000000000000000000000002625a0",
     until: 1797422480000,
   },
 };
@@ -126,14 +145,21 @@ any other: `store: false` is about the store alone.
 `Call.recorded(effect)` runs the effect, and gives with its result what its reads asked for and
 is still kept at its end.
 
-```ts {7}
+```ts {12-14}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-// one render alone: the allowance of this visitor, and nothing another page read
-export const render = (token: Address.Address, me: Address.Address, spender: Address.Address) =>
+// one render alone: the allowance of this
+// visitor, and nothing another page read
+export const render = (
+  token: Address.Address,
+  me: Address.Address,
+  spender: Address.Address,
+) =>
   Effect.gen(function* () {
-    const [cache, allowance] = yield* Erc20(token).allowance(me, spender).pipe(Call.recorded);
+    const [cache, allowance] = yield* Erc20(token)
+      .allowance(me, spender)
+      .pipe(Call.recorded);
     return { html: `${allowance} to spend`, cache };
   });
 ```
@@ -163,11 +189,46 @@ A failure of the effect is its failure.
   sent. The reads of its children count, those inside `Call.all` too.
 - **Nothing another fiber read**, though the same memories hold it.
 - **An answer at a block hash too.** A page read at one hash, read again at that hash in the
-  browser, asks nothing: see [At one block hash](/guides/hydrate/#at-one-block-hash).
+  browser, asks nothing: see [At one block hash](#at-one-block-hash).
 - **Nested, the outer has what the inner gave.**
 - **Left out as by `Call.dehydrate`**, except at a block hash. A value it cannot send never fails
   the effect.
 - **Whole where there is no `WeakRef`.** It notes its own reads, and walks no memory.
+
+### At one block hash
+
+An answer at a block hash never changes, so every read there is kept, the balance too.
+`Call.recorded` gives them all. The browser reads the same page at that hash, and asks nothing.
+`Call.dehydrate` leaves answers at a hash out, as a store does. `card` and `contracts.ts` are those
+of [Send the cache to the browser](/guides/hydrate/).
+
+```ts {8-11,21-24} uses="guides/hydrate/card.ts" uses="guides/hydrate/contracts.ts"
+import { Effect } from "effect";
+import { Call, type Address, type Hash } from "@ethect/core";
+import { card } from "./card";
+import { MORPHO, USDC } from "./contracts";
+
+export const pinned = (me: Address.Address, blockHash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const [cache, html] = yield* card(USDC, MORPHO, me).pipe(
+      Call.block({ blockHash }),
+      Call.recorded,
+    );
+    return { html, cache, blockHash };
+  });
+
+// In the browser: the same program at the same block asks nothing.
+export const resume = (
+  page: { readonly cache: Call.Dehydrated; readonly blockHash: Hash.Hash },
+  me: Address.Address,
+) =>
+  Effect.gen(function* () {
+    yield* Call.hydrate(page.cache);
+    return yield* card(USDC, MORPHO, me).pipe(
+      Call.block({ blockHash: page.blockHash }),
+    );
+  });
+```
 
 ## hydrate
 
@@ -180,7 +241,8 @@ import { Call, Erc20, type Address } from "@ethect/core";
 export const start = (sent: Call.Dehydrated, token: Address.Address) =>
   Effect.gen(function* () {
     yield* Call.hydrate(sent);
-    return yield* Erc20(token).decimals(); // no request, when the server read it
+    // no request, when the server read it
+    return yield* Erc20(token).decimals();
   });
 ```
 
@@ -253,6 +315,48 @@ itself travels. Never hydrate what a visitor can write.
 - **A browser whose clock is behind** keeps an answer at most its own rule's time. One whose
   clock is ahead drops the entries that have an end, and asks.
 
+## At build time
+
+A build step reads a token list once and writes what it keeps to a file. Here `Call.dehydrate` is
+the one: a token's metadata is the same for every visitor. The app ships the file and hydrates
+it, on the server and in the browser. An imported `.json` file types as what `Call.hydrate`
+takes.
+
+A memory holds 1,000 answers of a function by default, so `Call.dehydrate` sends at most that
+many. For a longer list, raise it while building: `Call.caching({ capacity: 10_000 })`, or
+[`Call.rule`](/reference/call/caching/#rule) for one function.
+
+On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
+every visitor may see.
+
+```ts {17,23}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+declare const listed: ReadonlyArray<Address.Address>;
+
+export const build = Effect.gen(function* () {
+  yield* Effect.forEach(
+    listed,
+    (token) =>
+      Call.all([
+        Erc20(token).symbol(),
+        Erc20(token).name(),
+        Erc20(token).decimals(),
+      ]),
+    { concurrency: "unbounded", discard: true },
+  );
+  return JSON.stringify(yield* Call.dehydrate);
+});
+
+// import shipped from "./tokens.json" with { type: "json" }
+declare const shipped: Call.Dehydrated;
+
+export const known = Call.hydrate(shipped);
+```
+
+Several chains go in one value: the chain id is in each key, and two values merge with a spread.
+
 ## Types
 
 | Type | Is |
@@ -265,7 +369,7 @@ itself travels. Never hydrate what a visitor can write.
 - **The time is the program's clock**, as Effect's `Clock` gives it: a `TestClock` moves it in a
   test.
 - **A program that names none of them ships none of them.** A browser that only hydrates ships
-  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 212.7 kB
+  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 238.5 kB
   minified with rolldown, `Call.hydrate` adds 0.9 kB, `Call.dehydrate` 0.9 kB and
   `Call.recorded` 1.0 kB. With esbuild, import `Call` from `@ethect/core/Call`: from
   `@ethect/core` it keeps all three, about 2.1 kB.

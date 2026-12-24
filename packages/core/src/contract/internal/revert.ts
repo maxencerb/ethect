@@ -1,4 +1,7 @@
-/** Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing reads. */
+/**
+ * Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing
+ * reads.
+ */
 import { Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
@@ -8,9 +11,9 @@ import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
 
 /** `Error(string)` */
-const REASON = "0x08c379a0";
+export const REASON = "0x08c379a0";
 /** `Panic(uint256)` */
-const PANIC = "0x4e487b71";
+export const PANIC = "0x4e487b71";
 
 /** The first four bytes of data, when it has four. */
 export const selectorOf = (bytes: Uint8Array): Hex.Hex | undefined =>

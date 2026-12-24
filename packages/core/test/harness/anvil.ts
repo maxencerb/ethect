@@ -31,6 +31,16 @@ export const anvil = (
   options?: AnvilNode.Options,
 ) => suites(name, { http: Transports.all.http }, suite, options);
 
+/**
+ * Runs a suite against one anvil for all its tests, over HTTP: for tests that change nothing on
+ * the chain. A generated test needs it, since each of its runs would start an anvil of its own.
+ */
+export const oneAnvil = (name: string, suite: Suite<Transport.Transport | Call.Reader>) =>
+  layer(Layer.provideMerge(Transports.all.http, Transports.Node), { excludeTestServices: true })(
+    name,
+    suite,
+  );
+
 /** Runs a suite once per transport: HTTP, WebSocket, IPC and EIP-1193. */
 export const everyTransport = (name: string, suite: Suite<Transport.Transport | Call.Reader>) =>
   suites(name, Transports.all, suite);

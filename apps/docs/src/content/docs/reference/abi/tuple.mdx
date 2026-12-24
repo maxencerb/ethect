@@ -7,7 +7,7 @@ Several values as one, by position. A value is a readonly tuple.
 
 ## Usage
 
-```ts {5,9}
+```ts {5,13}
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -15,7 +15,11 @@ import { Abi } from "@ethect/core";
 const Reserves = Abi.tuple([Abi.uint112, Abi.uint112, Abi.uint32]);
 
 const program = Effect.gen(function* () {
-  const data = yield* Abi.encode(Reserves, [10n ** 18n, 3000n * 10n ** 6n, 1_700_000_000]);
+  const data = yield* Abi.encode(Reserves, [
+    10n ** 18n,
+    3000n * 10n ** 6n,
+    1_700_000_000,
+  ]);
   const [reserve0, reserve1, updatedAt] = yield* Abi.decode(Reserves, data);
   return { reserve0, reserve1, updatedAt }; // two bigints and a number
 });

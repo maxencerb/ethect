@@ -85,7 +85,7 @@ describe("the key of a frame transaction stays secret", () => {
           yield* Effect.flip(Signer.accounts.pipe(Effect.provide(FrameSigner.privateKey(wrapped)))),
         ];
         for (const error of errors) {
-          assert.strictEqual(error.reason, "InvalidKey");
+          assert.strictEqual(error.reason._tag, "InvalidKey");
           assert.notInclude(written(error), marker);
           assertNoKey(written(error));
         }

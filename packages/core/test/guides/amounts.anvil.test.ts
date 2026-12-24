@@ -1,6 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BigDecimal, Effect, Option } from "effect";
-import { type Address, Call, Erc20, Signer, Tx } from "../../src/index.ts";
+import {
+  BigDecimal,
+  Effect,
+  Option,
+  Result,
+  Schema,
+  SchemaIssue,
+  SchemaTransformation,
+} from "effect";
+import { type Address, Amount, Call, Erc20, Signer, Tx } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -10,25 +18,9 @@ import { quickly, sendNow, setup } from "../tx/kit.ts";
 
 // The program of `guides/amounts`, run as the page has it. Only what surrounds it differs: the
 // node is the one of the harness with Multicall3 put where a real chain has it, the key is
-// anvil's first, and the token is the fixture, which has 18 decimals where USDC has 6. The two
-// helpers are also run alone, at 6 decimals.
+// anvil's first, and the token is the fixture, which has 18 decimals where USDC has 6.
 
 // --- the page ---------------------------------------------------------------------------------
-
-// Units to text: 1500000n at 6 decimals is "1.5". Four digits at most, never rounded up.
-const show = (units: bigint, decimals: number) =>
-  BigDecimal.format(
-    BigDecimal.round(BigDecimal.make(units, decimals), { scale: 4, mode: "floor" }),
-  );
-
-// Text to units: "1.5" at 6 decimals is 1500000n. Nothing when it is no amount of the token.
-const parse = (text: string, decimals: number) => {
-  const amount = Option.getOrUndefined(BigDecimal.fromString(text.trim()));
-  if (amount === undefined || text.trim() === "") return undefined; // not a number
-  if (BigDecimal.isNegative(amount)) return undefined;
-  if (BigDecimal.normalize(amount).scale > decimals) return undefined; // too many decimals
-  return BigDecimal.scale(amount, decimals).value;
-};
 
 const pay = (token: Address.Address, to: Address.Address, typed: string) =>
   Effect.gen(function* () {
@@ -38,68 +30,87 @@ const pay = (token: Address.Address, to: Address.Address, typed: string) =>
       decimals: Erc20(token).decimals(),
       balance: Erc20(token).balanceOf(me),
     });
-    const amount = parse(typed, decimals);
-    if (amount === undefined) return `"${typed}" is not an amount of this token`;
-    if (amount > balance) return `You hold ${show(balance, decimals)} only`;
+    // "1.5" at 6 decimals is 1500000n
+    const amount = yield* Amount.parse(typed, decimals);
+    if (amount > balance) {
+      return `You only hold ${Amount.format(balance, decimals, { digits: 4 })}`;
+    }
     const { blockNumber } = yield* Erc20(token).transfer(to, amount).pipe(Tx.send);
-    return `Sent ${show(amount, decimals)} of ${show(balance, decimals)} in block ${blockNumber}`;
+    return `Sent ${Amount.format(amount, decimals)} in block ${blockNumber}`;
   });
+
+const Usdc = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.BigInt,
+    SchemaTransformation.transformEffect({
+      decode: (text: string) =>
+        Effect.mapError(
+          Amount.parse(text, 6),
+          ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
+        ),
+      encode: (units: bigint) => Effect.succeed(Amount.format(units, 6)),
+    }),
+  ),
+);
 
 // --- what surrounds it ------------------------------------------------------------------------
 
-describe("guides/amounts: the two helpers", () => {
-  it("units to text, and text to units", () => {
-    assert.strictEqual(show(1_500_000n, 6), "1.5");
-    assert.strictEqual(parse("1.5", 6), 1_500_000n);
-    assert.strictEqual(BigDecimal.format(BigDecimal.make(1_500_000n, 6)), "1.5");
-    assert.strictEqual(BigDecimal.scale(BigDecimal.fromStringUnsafe("1.5"), 6).value, 1_500_000n);
-    for (const [units, decimals, text] of [
-      [0n, 6, "0"],
-      [1_000_000n, 6, "1"],
-      [1_234_567_891_000n, 6, "1234567.891"],
-      [1_123_456n, 6, "1.1234"],
-      [1_999_999n, 6, "1.9999"],
-      [150n, 2, "1.5"],
-      [7n, 0, "7"],
-    ] as const) {
-      assert.strictEqual(show(units, decimals), text);
+describe("guides/amounts", () => {
+  it("the table of what a person types", () => {
+    const answer = (typed: string) =>
+      Result.match(Amount.parseResult(typed, 6), {
+        onSuccess: (units) => units,
+        onFailure: ({ reason }) => reason._tag,
+      });
+    for (const typed of ["1.5", " 1.5 ", "1.50"]) assert.strictEqual(answer(typed), 1_500_000n);
+    assert.strictEqual(answer("1."), 1_000_000n);
+    assert.strictEqual(answer(".5"), 500_000n);
+    for (const typed of ["", "  "]) assert.strictEqual(answer(typed), "Empty");
+    for (const typed of ["abc", "1,5", "1e6", "0x10"]) {
+      assert.strictEqual(answer(typed), "NotANumber");
     }
+    assert.strictEqual(answer("-1"), "Negative");
+    assert.strictEqual(answer("1.1234567"), "TooManyDecimals");
   });
 
-  it("the first trap: sixteen digits after the point are written with an exponent", () => {
-    const exact = (units: bigint, decimals: number) =>
-      BigDecimal.format(BigDecimal.make(units, decimals));
-    assert.strictEqual(exact(10n ** 18n + 1n, 18), "1.000000000000000001e+0");
-    assert.strictEqual(exact(1n, 18), "1e-18");
-    // fifteen digits are still written out
-    assert.strictEqual(exact(10n ** 18n + 1000n, 18), "1.000000000000001");
-    // rounded first, to the digits that are shown
-    assert.strictEqual(show(10n ** 18n + 1n, 18), "1");
-    assert.strictEqual(show(1n, 18), "0");
-  });
+  it.effect("the Schema reads and writes the amount, and fails with the message of the field", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* Schema.decodeEffect(Usdc)("1.5"), 1_500_000n);
+      assert.strictEqual(yield* Schema.encodeEffect(Usdc)(1_500_000n), "1.5");
+      const error = yield* Effect.flip(Schema.decodeEffect(Usdc)("1.1234567"));
+      assert.include(error.message, "Expected 6 decimals at most, got 1.1234567");
+    }),
+  );
 
-  it("the second trap: decimals the token does not have are dropped, unless refused", () => {
-    const unchecked = (text: string, decimals: number) =>
-      BigDecimal.scale(BigDecimal.fromStringUnsafe(text), decimals).value;
-    assert.strictEqual(unchecked("1.123456789", 6), 1_123_456n);
-    assert.isUndefined(parse("1.123456789", 6));
-    // zeros at the end are no decimals
-    assert.strictEqual(parse("1.5000000", 6), 1_500_000n);
-    assert.strictEqual(parse("1.123456", 6), 1_123_456n);
-  });
-
-  it("what a form sends that is no amount", () => {
-    // `fromString` reads an empty string as zero, and a minus sign as a negative amount
-    assert.isTrue(Option.isSome(BigDecimal.fromString("")));
-    for (const text of ["", "  ", "abc", "1,5", "-1", "0x10"]) assert.isUndefined(parse(text, 6));
-    assert.strictEqual(parse(" 1.5 ", 6), 1_500_000n);
-    assert.strictEqual(parse(".5", 6), 500_000n);
-    assert.strictEqual(parse("0", 6), 0n);
+  it("the numbers of the page", () => {
+    assert.strictEqual(Amount.format(1_239_000n, 6), "1.239");
+    assert.strictEqual(Amount.format(1_239_000n, 6, { digits: 2 }), "1.23");
+    assert.strictEqual(Amount.format(1n, 18), "0.000000000000000001");
+    const english = new Intl.NumberFormat("en", {
+      maximumFractionDigits: 4,
+      roundingMode: "trunc",
+    });
+    assert.strictEqual(english.format(Amount.format(1_234_567_891_000n, 6)), "1,234,567.891");
+    assert.strictEqual(english.format(Amount.format(1_999_999n, 6)), "1.9999");
+    const german = new Intl.NumberFormat("de", { maximumFractionDigits: 18 });
+    const read = Result.getOrThrow(Amount.parseResult("1.234", 6));
+    assert.strictEqual(german.format(Amount.format(read, 6)), "1,234");
+    const inDollars = (wei: bigint, price: bigint) =>
+      Amount.format(wei * price, 18 + 8, { digits: 2 });
+    assert.strictEqual(inDollars(1_500_000_000_000_000_000n, 251_234_000_000n), "3768.51");
+    const price = (usdc: bigint, weth: bigint) =>
+      BigDecimal.divide(BigDecimal.make(usdc, 6), BigDecimal.make(weth, 18)).pipe(
+        Option.map((price) => BigDecimal.round(price, { scale: 2, mode: "floor" })),
+        Option.map(BigDecimal.format),
+      );
+    assert.deepStrictEqual(price(5_024_680_000n, 2n * Amount.ether), Option.some("2512.34"));
+    assert.deepStrictEqual(price(1n, 0n), Option.none());
+    assert.strictEqual(BigDecimal.format(BigDecimal.make(1n, 18)), "1e-18");
   });
 });
 
 anvil("guides/amounts", (it) => {
-  it.effect('a balance shown as 1.5, and "1.5" typed by a user sent as units', () =>
+  it.effect('"1.5" typed by a person sent as units, and shown back', () =>
     Effect.gen(function* () {
       yield* AnvilNode.placeMulticall3();
       const { alice, bob, token } = yield* setup;
@@ -107,15 +118,13 @@ anvil("guides/amounts", (it) => {
       yield* sendNow(alice, Token(token).mint(alice, 15n * 10n ** 17n - 1000n));
       const counting = Counting.make();
       const text = yield* pay(token, bob, "1.5").pipe(counting.provide);
-      assert.match(text, /^Sent 1\.5 of 1\.5 in block \d+$/);
+      assert.match(text, /^Sent 1\.5 in block \d+$/);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 15n * 10n ** 17n);
       // the two reads are one request
       assert.strictEqual(counting.count("eth_call"), 1);
-      assert.strictEqual(yield* pay(token, bob, "1.5"), "You hold 0 only");
-      assert.strictEqual(
-        yield* pay(token, bob, "0.0000000000000000001"),
-        '"0.0000000000000000001" is not an amount of this token',
-      );
+      assert.strictEqual(yield* pay(token, bob, "1.5"), "You only hold 0");
+      const refused = yield* Effect.flip(pay(token, bob, "0.0000000000000000001"));
+      assert.strictEqual(refused._tag, "AmountError");
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

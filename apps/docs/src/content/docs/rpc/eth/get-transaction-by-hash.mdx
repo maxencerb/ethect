@@ -33,11 +33,12 @@ transport out.
 
 A pending transaction has no place in the chain yet: its `blockNumber` is `null`.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const hash = "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
+const hash =
+  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
 
 const state = Effect.gen(function* () {
   const transaction = yield* Eth.getTransactionByHash(hash);
@@ -51,11 +52,12 @@ const state = Effect.gen(function* () {
 
 The result is a union of transaction types. Compare `type` to reach the fields of one.
 
-```ts {9-11}
+```ts {10-12}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const hash = "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
+const hash =
+  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
 
 const feeCap = Effect.gen(function* () {
   const transaction = yield* Eth.getTransactionByHash(hash);

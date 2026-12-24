@@ -5,7 +5,7 @@ import { direct as how } from "./direct.ts";
 import { Reader } from "./Reader.ts";
 
 /**
- * The reader that does not batch: each read is one request. No multicall is shipped with it.
+ * Layer: the reader that does not batch: each read is one request. No multicall is shipped with it.
  * Beside `Transport.bare`, a program that reads contracts ships no batching.
  *
  * `Call.all` on it is a request per call that is not kept, sent concurrently, each at the block

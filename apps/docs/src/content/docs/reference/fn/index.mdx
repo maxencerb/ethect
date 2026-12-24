@@ -43,6 +43,9 @@ const program = Effect.gen(function* () {
 | [`Fn.firstOf(functions, options?)`](/reference/fn/first-of/) | function | Several functions that give the same information, read as one: the answer of the first that answers. |
 | [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
 | [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
+| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decode` the other way. |
+| [`Fn.decodeCall(functions, data)`](/reference/fn/decode-call/) | function | Which function calldata calls, and with what. |
+| [`Fn.Called`](/reference/fn/decode-call/#called) | type | A call read back: `name`, `fn` and `args`. |
 | [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
 | [`Fn.Fn<Name, Args, A, E, M>`](#what-a-function-holds) | type | A function: called with its arguments, it gives its data. `name`, `length`, `signature`, `selector`, `mutability`. |
 | [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`, and [`at`](/reference/fn/at/), which puts them at an address. |
@@ -98,13 +101,15 @@ Called with its arguments, a function gives its data, a `Fn.Data<A, E, M>`: the 
 the arguments as you gave them, and [`at`](/reference/fn/at/), which gives its call at an
 address.
 
-```ts {6-9}
+```ts {6-11}
 import { Address, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const data = Erc20.transfer(TO, 1_000_000n); // Fn.Data<boolean, never, "nonpayable">
+const data = Erc20.transfer(TO, 1_000_000n);
+// Fn.Data<boolean, never, "nonpayable">
+
 data.fn; // Erc20.transfer
 data.args; // [TO, 1000000n]
 const call = data.at(USDC); // a call: the data, at an address
@@ -118,6 +123,7 @@ or with `Address.make` when it comes from outside.
 | --- | --- | --- |
 | `fn` | `Fn.Fn<string, any, A, E, M>` | the function |
 | `args` | `ReadonlyArray<unknown>` | the arguments, as they were given |
+| `suffix` | `Hex.Hex \| undefined` | the bytes after its calldata, when [`Call.suffix`](/reference/call/suffix/) put some |
 | `at(to)` | `(to: Address.Address) => Call.Read<A, E> \| Call.Write<A, E, M>` | the call at an address: a read for a `view` or `pure` function, a write otherwise |
 
 | Type parameter | Is |
@@ -173,7 +179,7 @@ A definer takes the names of the inputs as a type argument: a tuple whose labels
 The types of that tuple are not read, since `inputs` gives them. `_` is what to write in their
 place.
 
-```ts {4,8}
+```ts {4,8-10}
 import { Abi, Fn, type _ } from "@ethect/core";
 
 // transfer(to: Address, amount: bigint)
@@ -181,7 +187,9 @@ const transfer = Fn.nonpayable<[to: _, amount: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
 });
 // approve(args_0: Address, args_1: bigint)
-const approve = Fn.nonpayable()("approve", { inputs: [Abi.address, Abi.uint256] });
+const approve = Fn.nonpayable()("approve", {
+  inputs: [Abi.address, Abi.uint256],
+});
 ```
 
 Without names a function takes the same arguments, shown as `args_0`, `args_1`. The names must

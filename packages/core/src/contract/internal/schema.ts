@@ -4,6 +4,8 @@
  * ships none.
  */
 import { Predicate, Schema } from "effect";
+import { BlobError } from "../../blob/errors.ts";
+import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { CodecError } from "../../errors/CodecError.ts";
@@ -11,9 +13,19 @@ import { RpcError } from "../../errors/RpcError.ts";
 import * as Errors from "../../errors/schemas.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ofClass, type Tagged } from "../../internal/errorSchema.ts";
+import { SafeAppError } from "../../internal/safeAppError.ts";
+import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
-import { TxDropped, TxPartial, TxReverted, TxUnsupported } from "../../tx/errors.ts";
+import {
+  TxDropped,
+  TxLost,
+  TxNoContract,
+  TxPartial,
+  TxReverted,
+  TxUnexplained,
+  TxUnsupported,
+} from "../../tx/errors.ts";
 import * as Tx from "../../tx/schemas.ts";
 import type * as Err from "../Err.ts";
 import * as Revert from "../Revert.ts";
@@ -21,7 +33,9 @@ import { definitionOf } from "./error.ts";
 import * as Known from "./known.ts";
 import { written } from "./written.ts";
 
-/** An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's. */
+/**
+ * An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's.
+ */
 export type Schemable =
   | Err.Declared<any>
   | typeof AbiError
@@ -30,15 +44,23 @@ export type Schemable =
   | typeof Revert.Unknown
   | typeof SignerError
   | typeof SignerRejected
+  | typeof DelegationSkipped
+  | typeof BlobError
   | typeof RpcError
   | typeof TransportError
   | typeof CodecError
   | typeof TxReverted
+  | typeof TxUnexplained
   | typeof TxDropped
+  | typeof TxLost
   | typeof TxUnsupported
+  | typeof TxNoContract
   | typeof TxPartial
   | typeof TransportUnknownChain
-  | typeof EnsError;
+  | typeof EnsError
+  | typeof SafeAppError
+  | typeof SafeError
+  | typeof SafeQueueError;
 
 /**
  * The package's own errors, with their Schemas. Made when a Schema is first asked for: the
@@ -52,15 +74,23 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [Revert.Unknown, Known.revertUnknown],
     [SignerError, Known.signerError],
     [SignerRejected, Known.signerRejected],
+    [DelegationSkipped, Known.delegationSkipped],
+    [BlobError, Known.blobError],
     [RpcError, Errors.rpcError],
     [TransportError, Errors.transportError],
     [CodecError, Errors.codecError],
     [TxReverted, Tx.txReverted],
+    [TxUnexplained, Tx.txUnexplained],
     [TxDropped, Tx.txDropped],
+    [TxLost, Tx.txLost],
     [TxUnsupported, Tx.txUnsupported],
+    [TxNoContract, Tx.txNoContract],
     [TxPartial, Tx.txPartial],
     [TransportUnknownChain, Known.unknownChain],
     [EnsError, Known.ensError],
+    [SafeAppError, Known.safeAppError],
+    [SafeError, Known.safeError],
+    [SafeQueueError, Known.safeQueueError],
   ]);
 
 let known: Map<Function, () => Schema.Top> | undefined;

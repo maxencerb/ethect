@@ -40,7 +40,7 @@ const local = (signatures: Signatures, options: Options | undefined): Both => ({
 
 /**
  * A local key, always a `Redacted`: it is never written anywhere. A value that is not a key
- * fails the layer with `Signer.Error` `"InvalidKey"`.
+ * fails the layer with `Signer.Error` `InvalidKey`.
  */
 export const privateKey = (
   key: Redacted.Redacted<string>,

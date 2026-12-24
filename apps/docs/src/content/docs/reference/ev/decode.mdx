@@ -19,7 +19,8 @@ const deposits = (transaction: Hash.Hash) =>
   Effect.map(Eth.getTransactionReceipt(transaction), (receipt) =>
     Ev.decode(Deposit, receipt?.logs ?? []),
   );
-// Effect<ReadonlyArray<Deposit>, …>: each has `assets`, `shares`, `sender`, `owner` and `log`
+// Effect<ReadonlyArray<Deposit>, …>: each has `assets`, `shares`, `sender`,
+// `owner` and `log`
 ```
 
 It takes the logs of a receipt, or any logs a node sent. A log that is none of the events is
@@ -30,19 +31,21 @@ left out.
 Give an array of events. The result follows the order of the logs, and `_tag` tells the events
 apart.
 
-```ts {8-11}
-import { Erc4626, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {7,9}
+import { type Address, Erc4626, Ev, type Tx } from "@ethect/core";
 
 const { Deposit, Transfer } = Erc4626;
 
-const moved = (receipt: Receipt.Receipt) => {
-  let total = 0n;
+const told = (vault: Address.Address, receipt: Tx.Receipt) => {
+  const lines: Array<string> = [];
   for (const event of Ev.decode([Transfer, Deposit], receipt.logs)) {
-    if (event._tag === "Transfer") total += event.value;
-    else total -= event.assets;
+    // the asset has a `Transfer` too
+    if (event.log.address !== vault) continue;
+    if (event._tag === "Transfer")
+      lines.push(`${event.value} shares to ${event.to}`);
+    else lines.push(`deposit of ${event.assets}`);
   }
-  return total;
+  return lines;
 };
 ```
 
@@ -50,18 +53,38 @@ const moved = (receipt: Receipt.Receipt) => {
 
 Give a record. The result has the same keys, each with the logs of its event.
 
-```ts {7-8}
-import { Erc4626, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {6-7}
+import { Erc4626, Ev, type Tx } from "@ethect/core";
 
 const { Deposit, Transfer } = Erc4626;
 
-const sorted = (receipt: Receipt.Receipt) => {
+const sorted = (receipt: Tx.Receipt) => {
   const events = { transfers: Transfer, deposited: Deposit };
   const { transfers, deposited } = Ev.decode(events, receipt.logs);
-  return { transfers: transfers.length, shares: deposited.map((deposit) => deposit.shares) };
+  return {
+    transfers: transfers.length,
+    shares: deposited.map((deposit) => deposit.shares),
+  };
 };
 ```
+
+### The type of a decoded event
+
+`Ev.Of<typeof Deposit>` is one of what `Ev.decode` gives, with its fields and its `log`. Name it for
+a function, a prop or a row of a table.
+
+```ts {5}
+import { Erc4626, Ev } from "@ethect/core";
+
+const { Deposit } = Erc4626;
+/** `assets`, `shares`, `sender`, `owner`, and the `log` it was read from. */
+type Deposit = Ev.Of<typeof Deposit>;
+
+const line = ({ owner, assets, log }: Deposit) =>
+  `${owner} deposited ${assets} in block ${log.blockNumber}`;
+```
+
+`Ev.Of<typeof Deposit | typeof Transfer>` is either of the two, told apart by `_tag`.
 
 ### Two events of one signature
 
@@ -70,11 +93,11 @@ same first topic. They differ by how many fields are indexed, which is how many 
 has after the first.
 
 ```ts {6}
-import { Erc20, Erc721, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+import { Erc20, Erc721, Ev, type Tx } from "@ethect/core";
 
-// a log with two topics after the first is the transfer of a token, one with three of an NFT
-const both = (receipt: Receipt.Receipt) =>
+// a log with two topics after the first is the
+// transfer of a token, one with three of an NFT
+const both = (receipt: Tx.Receipt) =>
   Ev.decode({ tokens: Erc20.Transfer, nfts: Erc721.Transfer }, receipt.logs);
 ```
 
@@ -117,6 +140,7 @@ The logs, as a node sends them: those of a [receipt](/rpc/types/receipt/), or th
 - **A log a reorg took back is kept**, with `log.removed` set.
 - **A log is given to the first event it decodes as.** The same event twice in a list, or
   under two keys, gets each log once.
+- **The other way is [`Ev.encode`](/reference/ev/encode/)**: the topics and the data of an event.
 - **Nothing throws.** A class that is no event is skipped.
 - **To see why a log is left out**, compare its first topic with the
   [`topic`](/reference/ev/make/#what-an-event-is-known-by) of the event, then the number of

@@ -10,15 +10,13 @@ when the transport can push, and polled otherwise: the line you write is the sam
 is the one of `@ethect/core`: the shape of a block on the wire is
 [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
 
-```ts {11-13}
+```ts {9-11}
 import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Block, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-const Http = Transport.layer(anvil).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Logs the latest block, then each new one, until the program is stopped.
 const watch = Block.watch.pipe(
@@ -31,6 +29,7 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Block.watch`](#watch) | stream | The latest block at once, then every new one. |
+| [`Block.refresh(run)`](#refresh) | function | Runs an effect at each new block, one at a time, and gives what each run ended with. |
 | [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
 | [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
 
@@ -43,7 +42,7 @@ The latest block at once, then every new one, in order. It needs a
 
 Read again at every block, and tell only when the value moved.
 
-```ts {7-10}
+```ts {7-12}
 import { Stream } from "effect";
 import { Address, Block } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -51,7 +50,9 @@ import { Eth } from "@ethect/core/rpc";
 /** The balance of an account, each time it changes. */
 const balanceOf = (account: Address.Address) =>
   Block.watch.pipe(
-    Stream.mapEffect((head) => Eth.getBalance(account, { blockHash: head.hash })),
+    Stream.mapEffect((head) =>
+      Eth.getBalance(account, { blockHash: head.hash }),
+    ),
     Stream.changes,
   );
 // Stream<bigint, Method.Error, Transport>
@@ -62,15 +63,12 @@ does next. `Stream.changes` drops a value equal to the one before it.
 
 ### Wait for the next block
 
-```ts {5-8}
+```ts {5}
 import { Effect, Stream } from "effect";
 import { Block } from "@ethect/core";
 
 // The latest block is given at once: the block after it is the second.
-const nextBlock = Block.watch.pipe(
-  Stream.drop(1),
-  Stream.runHead,
-);
+const nextBlock = Block.watch.pipe(Stream.drop(1), Stream.runHead);
 // Effect<Option<Block.Head>, Transport.Error, Transport>
 ```
 
@@ -133,6 +131,7 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **A failure ends the stream for all who watch.** The next watcher starts it again, from the
   latest block.
 - **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow.
+  To act on the newest block only, use [`Block.refresh`](#refresh).
 
 ### Errors
 
@@ -143,8 +142,10 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 | `TransportError` | `MalformedResponse` | a block the node sent does not have the shape of a block |
 | `RpcError` | the node's | the node answered a request for a block with an error, such as a rate limit |
 
+[`Block.refresh`](#refresh) goes on after each of these.
+
 A socket transport that is reconnecting does not fail the stream, nor does a request it was
-making when the connection went: the stream waits, then reads what it missed. See
+making when the connection went. The stream waits, then reads what it missed. See
 [Connection lifecycle](/concepts/connection-lifecycle/).
 
 ### Under the hood
@@ -178,6 +179,89 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
     <Request to="node" method="eth_unsubscribe(id)" />
   </Phase>
 </Requests>
+
+## refresh
+
+Runs an effect at the latest block, then at each new one, and gives what each run ended with.
+It is for what must stay fresh, such as a price on a page, and for what must act on the newest
+block, such as a bot.
+
+```ts {11,15-18}
+import { Effect, Result, Stream } from "effect";
+import { type Address, Block, Erc4626 } from "@ethect/core";
+
+/**
+ * What a share is worth, at each new block. `show` and `stale` draw the page.
+ */
+const price = (
+  vault: Address.Address,
+  page: { show: (assets: bigint) => void; stale: (why: string) => void },
+) =>
+  Block.refresh(() => Erc4626(vault).convertToAssets(10n ** 18n)).pipe(
+    Stream.runForEach((read) =>
+      Effect.sync(() =>
+        // keep the last value on the page, and say it is old
+        Result.match(read, {
+          onSuccess: page.show,
+          onFailure: (error) => page.stale(error.message),
+        }),
+      ),
+    ),
+  );
+```
+
+### Parameters
+
+`run: (head: Block.Head) => Effect<A, E, R>`
+
+What to run. It is given the block: a read piped into
+[`Call.block({ blockHash: head.hash })`](/reference/call/options/#block) is the one of that
+block. A read with no block is the one of the latest.
+
+### Returns
+
+`Stream<Result<A, E | Transport.Error>, never, R | Transport>`
+
+It never fails, and does not end by itself. A defect in `run` ends it, and so does a run that is
+interrupted. A run that hangs holds the next one: give it an `Effect.timeout`.
+
+### Behavior
+
+| What happens | The stream |
+| --- | --- |
+| a run ends | gives its `Result`, a success or a failure |
+| blocks come while one runs | lets it end, then runs once, at the newest. The others are skipped |
+| no block came | waits: nothing runs |
+| the node does not give its blocks | gives the failure, and asks again after 1 s, then after twice as long each time, up to 30 s |
+| the node is back | runs at its latest block, also when it ran at that one before |
+| a socket is reconnecting | gives nothing until it is back. To show that a value is old, compare `head.timestamp` with the clock |
+
+- **`run` may see the same block twice after a failure.** That is right for a price. For what must
+  happen once per block, such as a send, compare `head.hash` with the one of the last run.
+- **It keeps nothing.** The last value, and whether one is there yet, belong to your app.
+- **It is for state, not for a history.** A block is skipped when a run is slow. To read every
+  block use [`Block.watch`](#watch), and [`Ev.pages`](/reference/ev/pages/) for events.
+
+### What it is made of
+
+At its core it is these lines. `Block.refresh` also watches again after the node failed.
+
+```ts {9-11}
+import { Effect, Result, Stream } from "effect";
+import { Block, type Transport } from "@ethect/core";
+
+const refresh = <A, E>(
+  run: (head: Block.Head) => Effect.Effect<A, E, Transport.Transport>,
+) =>
+  Block.watch.pipe(
+    // the newest block only, while a run is under way
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.mapEffect((head) => Effect.result(run(head))),
+    Stream.catch((error) => Stream.succeed(Result.fail(error))),
+  );
+```
+
+It asks the node what [`Block.watch`](#under-the-hood) asks, and what `run` asks.
 
 ## Head
 
@@ -264,7 +348,7 @@ than 256 blocks, or with a head more than 256 blocks ahead of the last block giv
 process slept. The first block a watcher gets is of that kind too: nothing was given before
 it.
 
-```ts {8-15}
+```ts {8-19}
 import { Stream } from "effect";
 import { Block } from "@ethect/core";
 
@@ -273,19 +357,27 @@ const told = Block.watch.pipe(
   Stream.mapAccum(
     () => [] as ReadonlyArray<Block.Head>,
     (given, head) => {
-      const parent = given.findLastIndex((block) => block.hash === head.parentHash);
+      const parent = given.findLastIndex(
+        (block) => block.hash === head.parentHash,
+      );
       const is =
         parent === -1
-          ? ("start" as const) // its parent was never given: the first block, or a start over
+          ? // its parent was never given: the first block, or a start over
+            ("start" as const)
           : parent === given.length - 1
             ? ("next" as const) // it follows the block before it
-            : ("reorg" as const); // it replaces the blocks given after its parent
+            : // it replaces the blocks given after its parent
+              ("reorg" as const);
       // the blocks still on the chain: those up to its parent, then this one
-      return [[...given.slice(0, parent + 1), head].slice(-256), [{ head, is }]] as const;
+      return [
+        [...given.slice(0, parent + 1), head].slice(-256),
+        [{ head, is }],
+      ] as const;
     },
   ),
 );
-// Stream<{ head: Block.Head, is: "start" | "next" | "reorg" }, Transport.Error, Transport>
+// Stream<{ head: Block.Head, is: "start" |
+//   "next" | "reorg" }, Transport.Error, Transport>
 ```
 
 | The head of the node | The stream gives |

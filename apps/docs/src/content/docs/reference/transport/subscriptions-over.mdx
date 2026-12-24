@@ -9,11 +9,13 @@ and EIP-1193 transports use.
 
 ## Usage
 
-```ts {8-16}
+```ts {10-22}
 import { Context, Effect, Layer, PubSub } from "effect";
 import { Transport } from "@ethect/core";
 
-/** A transport from a `request` function and the items its connection pushes. */
+/**
+ * A transport from a `request` function and the items its connection pushes.
+ */
 const pushTransport = (
   request: Transport.Transport["Service"]["request"],
   items: PubSub.PubSub<Transport.PushedItem>,
@@ -21,7 +23,11 @@ const pushTransport = (
   Layer.effectContext(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
-      const subscriptions = Transport.subscriptionsOver({ request, items, scope });
+      const subscriptions = Transport.subscriptionsOver({
+        request,
+        items,
+        scope,
+      });
       return Context.make(Transport.Transport, { request }).pipe(
         Context.add(Transport.Subscriptions, subscriptions),
       );
@@ -66,12 +72,15 @@ A `Transport.PushedItem` is what a node pushes in an `eth_subscription` notifica
 | `subscription` | `string` | the id the node answered `eth_subscribe` with |
 | `result` | `unknown` | the item, as the node sent it |
 
-```ts {6-9}
+```ts {9-12}
 import { Effect, PubSub } from "effect";
 import type { Transport } from "@ethect/core";
 
 /** Hands a notification the connection received to the streams. */
-const onNotification = (items: PubSub.PubSub<Transport.PushedItem>, message: any) =>
+const onNotification = (
+  items: PubSub.PubSub<Transport.PushedItem>,
+  message: any,
+) =>
   message.method === "eth_subscription"
     ? // message.params is { subscription, result }
       PubSub.publish(items, message.params)
@@ -83,11 +92,14 @@ const onNotification = (items: PubSub.PubSub<Transport.PushedItem>, message: any
 Give `connections` and `isLive` when your transport reconnects. Every open subscription is
 issued again on each identifier `connections` emits.
 
-```ts {12-18}
+```ts {15-21}
 import { Effect, PubSub, type Scope, Stream, SubscriptionRef } from "effect";
 import { Transport } from "@ethect/core";
 
-/** `live` holds the number of the open connection, `undefined` while there is none. */
+/**
+ * `live` holds the number of the open connection,
+ * `undefined` while there is none.
+ */
 const subscriptionsOf = (
   request: Transport.Transport["Service"]["request"],
   items: PubSub.PubSub<Transport.PushedItem>,

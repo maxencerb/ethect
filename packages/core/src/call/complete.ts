@@ -15,9 +15,9 @@ export type How = Omit<Call.Reader, "read">;
 export const complete = (how: How): Call.Reader => ({ ...how, read: readOf(how) });
 
 /**
- * A reader of your own, from how a request reaches the node: another aggregator, a reader a
- * test counts the requests of. `call` reads one request, `callMany` several at once, and gives
- * one answer per request, in order (`Call.all` uses it when it is there).
+ * Layer: a reader of your own, from how a request reaches the node: another aggregator, a reader a
+ * test counts the requests of. `call` reads one request, `callMany` several at once, and gives one
+ * answer per request, in order (`Call.all` uses it when it is there).
  *
  * One that wraps another takes the inner reader from its context, passes each request on to
  * it, and is given the inner reader's layer:

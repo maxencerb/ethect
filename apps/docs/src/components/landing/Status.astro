@@ -1,10 +1,13 @@
 ---
 import PeakIcon from '../PeakIcon.astro';
-import { release, status } from './content.ts';
+import { inlineHtml, limits, release, status } from './content.ts';
 
 const groups = [
-  { title: 'What’s included', items: status.holds },
-  { title: 'Current limits', items: status.lacks, href: status.limitations },
+  { title: 'What’s included', items: status.holds.map(inlineHtml) },
+  {
+    title: 'What it does not have',
+    items: limits.map(({ what, so }) => `<strong>${what}.</strong> ${inlineHtml(so)}`),
+  },
 ];
 ---
 
@@ -25,11 +28,10 @@ const groups = [
     <a class="landing-secondary" href={status.clientList}>View all clients <PeakIcon name="arrow" size={18} /></a>
   </div>
   <div class="ledger">
-    {groups.map(({ title, items, href }) => (
+    {groups.map(({ title, items }) => (
       <details>
         <summary>{title} <PeakIcon name="chevron" size={18} /></summary>
-        <ul>{items.map((item) => <li>{item}</li>)}</ul>
-        {href && <a class="landing-secondary" href={href}>Read the limitations <PeakIcon name="arrow" size={18} /></a>}
+        <ul>{items.map((item) => <li set:html={item} />)}</ul>
       </details>
     ))}
   </div>
@@ -66,7 +68,7 @@ const groups = [
   dl {
     flex: 1;
     display: grid;
-    grid-template-columns: 1fr 1.75fr 1.3fr;
+    grid-template-columns: 0.9fr 1.4fr 1.6fr;
     gap: 1.5rem;
   }
 
@@ -135,10 +137,6 @@ const groups = [
 
   details[open] {
     padding-bottom: var(--inset);
-  }
-
-  details .landing-secondary {
-    margin: 1.25rem var(--inset) 0;
   }
 
   ul {

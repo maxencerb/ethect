@@ -1,0 +1,33 @@
+{
+  "name": "@ethect/example-wallet",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A wallet that apps connect to over WalletConnect, and the smallest app to try it with",
+  "type": "module",
+  "scripts": {
+    "predev": "vp run @ethect/walletconnect#build",
+    "dev": "vp dev",
+    "build": "vp build",
+    "test": "vp test",
+    "typecheck": "tsc --paths null"
+  },
+  "dependencies": {
+    "@ethect/core": "workspace:*",
+    "@ethect/walletconnect": "workspace:*",
+    "effect": "catalog:",
+    "react": "catalog:examples",
+    "react-dom": "catalog:examples"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@ethect/examples-devnet": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:examples",
+    "@types/react-dom": "catalog:examples",
+    "@vitejs/plugin-react": "catalog:examples",
+    "playwright": "catalog:examples",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

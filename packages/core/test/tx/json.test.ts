@@ -26,6 +26,30 @@ const ofAKey: Tx.Transactions = {
   chainId: 1,
 };
 
+/** What a signer that signs in the program gives: what each transaction does, as one hash. */
+const withContents: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa"), hashOf("bb")],
+  nonces: [7, 8],
+  contents: [hashOf("dd"), hashOf("ee")],
+  from: alice,
+  chainId: 1,
+};
+
+/** After a speed-up of the first one. The second one deploys: it has no target. */
+const replaced: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa"), hashOf("bb")],
+  others: [[hashOf("cc")], []],
+  nonces: [7, 8],
+  calls: [
+    { to: alice, data: "0x01", value: 10n ** 18n },
+    { to: undefined, data: "0x6001", value: 0n },
+  ],
+  from: alice,
+  chainId: 1,
+};
+
 /** What a wallet gives for one call: the hash, and nothing it does not know. */
 const ofAWallet: Tx.Transactions = {
   _tag: "Transactions",
@@ -38,6 +62,16 @@ const handle: Tx.Handle = {
   _tag: "Handle",
   kind: "eip5792",
   id: "0xb47c",
+  from: alice,
+  chainId: 10,
+};
+
+/** The same, of a wallet that said which transactions the batch went out in. */
+const named: Tx.Handle = {
+  _tag: "Handle",
+  kind: "eip5792",
+  id: "0xb47c",
+  hashes: [hashOf("bb"), hashOf("aa")],
   from: alice,
   chainId: 10,
 };
@@ -61,6 +95,27 @@ const withNonces: Tx.Transactions = {
   nonces: [7],
   from: alice,
   chainId: 1,
+};
+
+/** What a key gives for calls its account runs as one, and delegates for (EIP-7702). */
+const ofABatch: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa")],
+  nonces: [7],
+  fields: [
+    {
+      nonce: 7,
+      gas: 21_000n,
+      maxFeePerGas: 20_000_000_000n,
+      maxPriorityFeePerGas: 10n ** 9n,
+      authorizationList: [
+        { chainId: 1n, address: alice, nonce: 8n, yParity: 1, r: hashOf("a1"), s: "0x2c" },
+      ],
+    },
+  ],
+  from: alice,
+  chainId: 1,
+  atomic: true,
 };
 
 const AA = hashOf("aa");
@@ -87,6 +142,16 @@ const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
     `{"_tag":"Transactions","hashes":["${AA}"],"nonces":[7],"from":"${ALICE}","chainId":1}`,
   ],
   [
+    "with what each transaction does",
+    withContents,
+    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"nonces":[7,8],"contents":["${hashOf("dd")}","${hashOf("ee")}"],"from":"${ALICE}","chainId":1}`,
+  ],
+  [
+    "with what was sent last, and what it replaced",
+    replaced,
+    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"others":[["${CC}"],[]],"nonces":[7,8],"calls":[{"to":"${ALICE}","data":"0x01","value":"0xde0b6b3a7640000"},{"to":null,"data":"0x6001","value":"0x0"}],"from":"${ALICE}","chainId":1}`,
+  ],
+  [
     "of a wallet, with neither",
     ofAWallet,
     `{"_tag":"Transactions","hashes":["${CC}"],"from":"${ALICE}","chainId":8453}`,
@@ -102,7 +167,11 @@ describe("Tx.toJson and Tx.fromJson", () => {
   for (const [name, pending] of [
     ["of a key, with what each transaction went out with", ofAKey],
     ["of a wallet, which says the hash alone", ofAWallet],
+    ["of a batch, with what its account authorized", ofABatch],
+    ["with what each transaction does", withContents],
+    ["with what was sent last, and what it replaced", replaced],
     ["that is a handle", handle],
+    ["that is a handle with its transactions", named],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {
       assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
@@ -115,6 +184,13 @@ describe("Tx.toJson and Tx.fromJson", () => {
     });
   }
 
+  it("the transactions of a handle are beside its id", () => {
+    assert.strictEqual(
+      Tx.toJson(named),
+      `{"_tag":"Handle","kind":"eip5792","id":"0xb47c","hashes":["${BB}","${AA}"],"from":"${ALICE}","chainId":10}`,
+    );
+  });
+
   it("the fees are written as the hex quantities a node writes", () => {
     const { fields } = JSON.parse(Tx.toJson(ofAKey));
     assert.deepStrictEqual(fields[0], {
@@ -123,6 +199,29 @@ describe("Tx.toJson and Tx.fromJson", () => {
       maxFeePerGas: "0x4a817c800",
       maxPriorityFeePerGas: "0x3b9aca00",
     });
+  });
+
+  it("an authorization is written as a node takes it, and a batch says it is one", () => {
+    const { fields, atomic } = JSON.parse(Tx.toJson(ofABatch));
+    assert.isTrue(atomic);
+    assert.deepStrictEqual(fields[0].authorizationList, [
+      { chainId: "0x1", nonce: "0x8", address: ALICE, yParity: "0x1", r: hashOf("a1"), s: "0x2c" },
+    ]);
+    // what is not one does not say it
+    assert.notInclude(Tx.toJson(ofAKey), "atomic");
+    assert.deepStrictEqual(
+      Tx.fromJson(Tx.toJson(ofABatch).replace('"atomic":true', '"atomic":false')),
+      Option.none(),
+    );
+  });
+
+  it("a transaction that carried blobs is stored with their names, and not with the blobs", () => {
+    const [sent] = ofAKeyOnce.fields!;
+    const blobs = { blobVersionedHashes: [hashOf("01")], maxFeePerBlobGas: 2n };
+    const pending: Tx.Transactions = { ...ofAKeyOnce, fields: [{ ...sent, ...blobs }] };
+    const written = JSON.parse(Tx.toJson(pending));
+    assert.deepInclude(written.fields[0], { ...blobs, maxFeePerBlobGas: "0x2" });
+    assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
   });
 
   it("the addresses are written in EIP-55: the sender, and those of an access list", () => {

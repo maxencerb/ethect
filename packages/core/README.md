@@ -34,11 +34,14 @@ signer is decided where the program runs.
   other contract comes from its signatures, or from the ABI you already have.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
-  calls are one prompt on a wallet that batches, and the same code elsewhere.
+  calls are one prompt on a wallet that batches, and one transaction from a key that delegates.
+- **Every wallet in one list.** `Wallets.all` puts the extensions of a browser, a phone
+  (WalletConnect), a passkey (Coinbase) and the Safe around the page side by side. The user picks one,
+  and the program is the same.
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
-  and `@noble/hashes` for keccak-256. `effect` is its one peer dependency. Nothing else is
+  and `@noble/hashes` for the hashes. `effect` is its one peer dependency. Nothing else is
   installed with it.
 
 ## Install
@@ -92,14 +95,22 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 
 | Import from                 | Holds                                                                                                 |
 | --------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`          |
-|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Block`                          |
-|                             | Wallets: `Wallets`, `Connection`, `Chain`                                                             |
-|                             | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                               |
-| `@ethect/core/chains`       | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is            |
+| `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, `Deploy`, and `Erc20`, `Erc721`, `Erc1155`,          |
+|                             | `Erc4626`. `TypedData` declares what is signed                                                        |
+|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Blob`, `Block`    |
+|                             | Keys and wallets: `Keystore`, `Wallets`, `Connection`, `Chain`                                        |
+|                             | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                     |
+| `@ethect/core/chains`       | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3       |
+| `@ethect/core/coinbase`     | `CoinbaseWallet`, `Popup`: the passkey wallet of Coinbase                                             |
 | `@ethect/core/ens`          | `Ens`: names                                                                                          |
-| `@ethect/core/rpc`          | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give   |
-| `@ethect/core/testing`      | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                               |
+| `@ethect/core/mnemonic`     | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                               |
+| `@ethect/core/erc4337`      | `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`: smart accounts, and who pays for their gas         |
+| `@ethect/core/op-stack`     | `Deposit`, `Withdrawal`, `Fee`: Base, OP Mainnet, Unichain and other chains of the OP Stack           |
+| `@ethect/core/rpc`          | 170 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give   |
+| `@ethect/core/safe`         | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet}   |
+| `@ethect/core/siwe`         | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants           |
+| `@ethect/core/testing`      | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`,   |
+|                             | `TestPasskey`                                                                                         |
 | `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: frame transactions (EIP-8141), which no mainnet runs yet |
 
 ## Documentation
@@ -122,8 +133,8 @@ Alpha: the versions are published under the `alpha` tag of npm, and the API can 
 from one to the next. Everything is tested against anvil, and the reads of the JSON-RPC layer
 have also been run against Geth, reth, Erigon and Nethermind.
 
-It has no React package, no WalletConnect connector, ten chains only, and no unit helpers:
-Effect's `BigDecimal` does that. "Why ethect" has the whole list.
+It has no React package. "Why ethect" has the whole list. The wallet of a phone is a package beside
+it, [`@ethect/walletconnect`](https://www.npmjs.com/package/@ethect/walletconnect).
 
 ## License
 

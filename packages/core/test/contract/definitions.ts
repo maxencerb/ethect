@@ -235,3 +235,25 @@ export const Probe = Contract.make({
   Set: ProbeSet,
   Failed,
 });
+
+// --- Window -----------------------------------------------------------------
+
+/** The block a call ran in, as the contract saw it. */
+export class Closed extends Err.make("Closed", {
+  number: Abi.uint256,
+  time: Abi.uint256,
+}) {}
+
+export class Taken extends Err.make("Taken", {}) {}
+
+/** `Window.sol`: a contract that looks at the block it runs in. */
+export const Window = Contract.make({
+  entered: Fn.view()("entered", { inputs: [], output: Abi.uint256 }),
+  look: Fn.view()("look", { inputs: [], outputs: { number: Abi.uint256, time: Abi.uint256 } }),
+  enter: Fn.nonpayable<[closedAt: _]>()("enter", { inputs: [Abi.uint256] }),
+  enterFirst: Fn.nonpayable()("enterFirst", { inputs: [] }),
+  burn: Fn.pure()("burn", { inputs: [] }),
+  refuse: Fn.pure()("refuse", { inputs: [] }),
+  Closed,
+  Taken,
+});

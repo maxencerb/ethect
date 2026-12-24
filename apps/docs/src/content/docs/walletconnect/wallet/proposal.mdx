@@ -1,0 +1,95 @@
+---
+title: Wallet.Proposal
+description: An app that asks a wallet for a session. What it says of itself, what it asks for, and what the wallet approves.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+An app that asks for a session. [`Wallet.run`](/walletconnect/wallet/#run) gives it to your screen, once the user
+has scanned its code.
+
+## Usage
+
+```ts {12-15,17-20}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { base, mainnet, optimism } from "@ethect/core/chains";
+import type { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (question: string) => Effect.Effect<boolean>;
+
+const decide = Effect.fnUntraced(function* (
+  proposal: Wallet.Proposal,
+  account: Address.Address,
+) {
+  const { name, url } = proposal.app;
+  const yes = yield* confirm(
+    `${name} (${url}) wants chains ${proposal.chainIds.join(", ")}`,
+  );
+  if (yes !== true) return yield* proposal.reject;
+  yield* proposal.approve({
+    chains: [mainnet, base, optimism],
+    accounts: [account],
+  });
+});
+```
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `app` | [`Wallet.Metadata`](/walletconnect/#metadata) | The app, as it says it is. Nobody has checked it. What it hides in its name or its description is [written out](/walletconnect/wallet/#visible). |
+| `chainIds` | `ReadonlyArray<number>` | The chains it asks for. Some may be chains you do not have. |
+| `methods` | `ReadonlyArray<string>` | The methods it asks for. |
+| `expiresAt` | `DateTime.Utc` | When its code is too old. |
+| `approve` | function | [A yes](#approve). |
+| `reject` | `Effect<void>` | [A no](#reject). |
+| `over` | `Effect<void>` | Done once nobody waits: it was answered, the app is gone, or the time is over. |
+
+## approve
+
+- **Type:** `(offer: Wallet.Offer) => Effect<Wallet.Session, Wallet.Error | Relay.Error>`
+
+Agrees on a session. **Offer all you have: the session gets the part the app asked for.** It does not wait for
+the app, whose page may sleep behind your wallet.
+
+| `Wallet.Offer` | Type | Default | Description |
+| --- | --- | --- | --- |
+| `chains` | `ReadonlyArray<Chain>` | | The chains of the wallet. |
+| `accounts` | `ReadonlyArray<Address>` | | The accounts the user picked, on every one of those chains. The first one is the one most apps use. |
+| `methods` | `ReadonlyArray<string>` | [`Wallet.methods`](/walletconnect/wallet/#methods) | The methods you answer. |
+| `sessionProperties` | `Record<string, unknown>` | none | Told to the app as it is (CAIP-25). |
+| `scopedProperties` | `Record<string, unknown>` | none | The same, by chain. What the wallet can do (EIP-5792) can be said here: `{ "eip155:1": { atomic: { status: "supported" } } }`. |
+
+| It fails with | When |
+| --- | --- |
+| `Unsupported` | You have no chain in common, or the app requires a chain or a method you do not offer. The app is told, and the proposal is over. |
+| `Ended` | The proposal was answered already, or its time is over. |
+| a `Relay.Error` | The app was not told. Nothing is kept, and `approve` can be called again. |
+
+Once called, `approve` finishes even if the screen that called it closes.
+
+## reject
+
+- **Type:** `Effect<void>`
+
+The user said no. The app is told so, and an app on ethect gets `SignerRejected`. It never fails, and does
+nothing the second time.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`approve`">
+    <Request to="program">compares what the app asks with the offer</Request>
+    <Case when="no chain in common" fails="`Unsupported`">the app is told `5100`. For a method it requires, `5101`</Case>
+    <Case when="the app sent an unsafe public key" fails="`Unsupported`">it would make a session that others can read</Case>
+    <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the session</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionSettle`, then the answer to `wc_sessionPropose`</Request>
+    <Case when="the app refuses what it got">
+      <Request to="program">the session is forgotten: it is no longer one of `sessions`</Request>
+    </Case>
+  </Phase>
+  <Phase when="an app that signs in while it connects">
+    <Request to="other" label="the relay" method="wc_sessionAuthenticate" gives="10001">not known here. The app goes on with the proposal it sent beside it</Request>
+  </Phase>
+</Requests>

@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
 import { Abi, type Address, Call, Err, Fn, Revert, RpcError, Signer, Tx } from "../../src/index.ts";
-import { Eth, Txpool } from "../../src/rpc.ts";
+import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -19,10 +19,11 @@ const user = (...refused: ReadonlyArray<string>) => {
   const prompts: Array<string> = [];
   return {
     prompts,
-    approve: ({ method }: { readonly method: string }) => {
-      prompts.push(method);
-      return !refused.includes(method);
-    },
+    approve: ({ method }: { readonly method: string }) =>
+      Effect.sync(() => {
+        prompts.push(method);
+        return !refused.includes(method);
+      }),
   };
 };
 
@@ -161,7 +162,7 @@ anvil("Tx.send: one call", (it) => {
           },
         ).pipe(Effect.flip, sign);
         assert.instanceOf(error, Tx.Unsupported);
-        assert.strictEqual(error.reason, "capability");
+        assert.strictEqual(error.reason._tag, "Capability");
       }).pipe(quickly),
   );
 });
@@ -316,7 +317,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const { sign } = yield* wallet({ atomic: "ready", approve });
       const error = yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.flip, sign);
       assert.instanceOf(error, Tx.Unsupported);
-      assert.strictEqual(error.reason, "upgradeRejected");
+      assert.strictEqual(error.reason._tag, "UpgradeRejected");
       assert.deepStrictEqual(prompts, ["upgrade"]);
     }).pipe(quickly),
   );
@@ -328,7 +329,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const { sign } = yield* wallet({ atomic: "unsupported", approve });
       const error = yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.flip, sign);
       assert.instanceOf(error, Tx.Unsupported);
-      assert.strictEqual(error.reason, "atomic");
+      assert.strictEqual(error.reason._tag, "Atomic");
       assert.deepStrictEqual(prompts, []);
     }).pipe(quickly),
   );
@@ -361,16 +362,28 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("a refusal of the second signature is SignerRejected: the first call stays sent", () =>
-    Effect.gen(function* () {
-      const { alice, token, vault, calls } = yield* depositing();
-      let asked = 0;
-      const { sign } = yield* wallet({ atomic: "unsupported", approve: () => ++asked < 2 });
-      const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
-      assert.instanceOf(error, Signer.Rejected);
-      assert.strictEqual(yield* Token(token).allowance(alice, vault), 40n);
-      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 0n);
-    }).pipe(quickly),
+  it.effect(
+    "a refusal of the second signature is Tx.Partial: the first call, and its receipt",
+    () =>
+      Effect.gen(function* () {
+        const { alice, token, vault, calls } = yield* depositing();
+        let asked = 0;
+        const { sign } = yield* wallet({
+          atomic: "unsupported",
+          approve: () => Effect.sync(() => ++asked < 2),
+        });
+        const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
+        assert.instanceOf(error, Tx.Partial);
+        assert.instanceOf(error.cause, Signer.Rejected);
+        assert.strictEqual(error.failedAt, 1);
+        assert.match(error.message, /^1 call went out, and the second did not: /);
+        const hashes = error.receipts.map(({ transactionHash }) => transactionHash);
+        assert.strictEqual(hashes.length, 1);
+        assert.deepStrictEqual(error.sent.hashes, hashes);
+        assert.deepStrictEqual(yield* Tx.wait(error.sent), error.receipts);
+        assert.strictEqual(yield* Token(token).allowance(alice, vault), 40n);
+        assert.strictEqual(yield* Vault(vault).balanceOf(alice), 0n);
+      }).pipe(quickly),
   );
 });
 
@@ -427,13 +440,47 @@ anvil("Tx.send: several calls, with a local key", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("are sent one by one when the signer takes them, and not together", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* depositing();
+      const [pay] = calls;
+      const apart = ["Atomic", "UpgradeRejected", "Gas"] as const;
+      // any other is about a call or its fields: alone, it would be refused too
+      const whole = ["Capability", "Signing", "Simulation", "Creation"] as const;
+      for (const reason of [...apart, ...whole]) {
+        const asked: Array<number> = [];
+        const sending = Tx.send([pay, pay]).pipe(
+          Effect.updateService(Signer.Sender, (sender) => ({
+            ...sender,
+            submit: (request) => {
+              asked.push(request.calls.length);
+              return request.calls.length === 1
+                ? sender.submit(request)
+                : Effect.fail(
+                    new Tx.Unsupported({ reason: { _tag: reason }, message: "Not these" }),
+                  );
+            },
+          })),
+        );
+        if (apart.some((each) => each === reason)) {
+          assert.strictEqual((yield* sending).length, 2, reason);
+          assert.deepStrictEqual(asked, [2, 1, 1], reason);
+        } else {
+          const error = yield* Effect.flip(sending);
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, reason);
+          assert.deepStrictEqual(asked, [2], reason);
+        }
+      }
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect('batch: "atomic" fails before anything is signed', () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const { calls } = yield* depositing();
       const error = yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.flip, requests.provide);
       assert.instanceOf(error, Tx.Unsupported);
-      assert.strictEqual(error.reason, "atomic");
+      assert.strictEqual(error.reason._tag, "Atomic");
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -467,6 +514,7 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
         max: Abi.uint256,
       }) {}
       const to = `0x${"9b".repeat(20)}` as Address.Address;
+      yield* Anvil.setCode(to, "0x00");
       const calls = [
         { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [Elsewhere] })() },
         { to: vault, data: Vault.deposit(CAP + 1n, alice) },
@@ -477,6 +525,10 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
+      );
+      assert.include(
+        error.message,
+        `The second call, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
       );
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.notInstanceOf(error.reason, Elsewhere);
@@ -520,7 +572,10 @@ anvil("Tx.send: one signature per call", (it) => {
         ["success"],
       );
       assert.strictEqual(yield* Token(token).allowance(alice, vault), 1000n);
-      assert.include(error.message, "The call at index 1 reverted");
+      assert.include(
+        error.message,
+        `The second call, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted`,
+      );
     }).pipe(quickly),
   );
 
@@ -570,7 +625,7 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.strictEqual(error.cause, cause);
       assert.strictEqual(
         error.message,
-        "The call at index 1 reverted: Reverted without data (the node said: out of gas)",
+        `The second call, deposit(40, ${alice}) at ${vault}, reverted without data (the node said: out of gas)`,
       );
     }).pipe(quickly),
   );
@@ -592,6 +647,10 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
+      );
+      assert.include(
+        error.message,
+        `The second call, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
       );
     }).pipe(quickly),
   );

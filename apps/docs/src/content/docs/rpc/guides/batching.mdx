@@ -35,12 +35,15 @@ The request body is one array:
 
 Each call still returns its own result, and the program does not change.
 
+The first time, `eth_chainId` is not in the array. It leaves in a request of its own, beside the
+batch: the transport [checks the chain of its node](/reference/transport/layer/) with it, once.
+
 ## What "together" means
 
 By default a batch collects the calls that start in the same tick. Calls that run one after
 the other never meet.
 
-```ts {7-9,13-14}
+```ts {7,12-13}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -68,19 +71,24 @@ const inTurn = Effect.gen(function* () {
 
 With batching on, a lone call is sent as an array of one.
 
+A batch is answered once each of its calls is. Run a call that takes long, such as a trace, apart
+from the others: they would wait for it, and run out of [their time](/reference/transport/http/#less-time-or-more).
+
 ## A wider window
 
 `window` keeps the batch open for a duration, so calls from different parts of a program can
 share it.
 
-```ts {7}
+```ts {7-9}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
 const Http = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { window: "10 millis" } })),
+  anvil.pipe(
+    Transport.http("http://127.0.0.1:8545", { batch: { window: "10 millis" } }),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
@@ -90,7 +98,7 @@ Every call then waits up to 10 ms before it leaves. That is the price of the wid
 
 `maxSize` caps the calls in one batch, 1000 by default. More calls make more batches.
 
-```ts {14}
+```ts {16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -98,7 +106,9 @@ import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Http = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } })),
+  anvil.pipe(
+    Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } }),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 // 250 calls: three requests, of 100, 100 and 50 calls
@@ -115,7 +125,7 @@ Hosted endpoints limit the size of a batch. Set `maxSize` to their limit.
 
 A batch is not all or nothing. Each call succeeds or fails with its own answer.
 
-```ts {7-10}
+```ts {7-9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

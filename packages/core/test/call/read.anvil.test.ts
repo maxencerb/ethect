@@ -124,7 +124,10 @@ anvil("a read on a node", (it) => {
       assert.deepStrictEqual(yield* ownerOf(42n), Option.none());
       const failure = yield* Effect.flip(Nft(nft).ownerOf(42n));
       assert.strictEqual(failure._tag, "ERC721NonexistentToken");
-      assert.strictEqual(failure.message, "ERC721NonexistentToken(tokenId: 42)");
+      assert.strictEqual(
+        failure.message,
+        `ownerOf(42) at ${nft} reverted: ERC721NonexistentToken(tokenId: 42)`,
+      );
     }),
   );
 
@@ -192,7 +195,7 @@ anvil("a read on a node", (it) => {
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
-        `balanceOf: it returned no data: there may be no contract at ${bob}`,
+        `balanceOf: it returned no data: there may be no contract at ${bob}, or the one there does not return what the ABI says`,
       );
     }),
   );

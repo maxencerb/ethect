@@ -1,9 +1,13 @@
+import { blobs } from "./blobs.ts";
+import { bridges } from "./bridges.ts";
 import { describeMove, type Demo } from "./demo.ts";
 import { experimental } from "./experimental.ts";
 import { guides } from "./guides.ts";
 import { network } from "./network.ts";
 import { operations } from "./operations.ts";
 import { signing } from "./signing.ts";
+import { walletconnect } from "./walletconnect.ts";
+import { smartAccounts } from "./smartAccounts.ts";
 
 export type Actor =
   | "Program"
@@ -53,11 +57,15 @@ export interface Trace {
 }
 
 export const traces: Record<string, Trace> = {
+  ...blobs,
+  ...bridges,
   ...experimental,
   ...guides,
   ...network,
   ...operations,
   ...signing,
+  ...walletconnect,
+  ...smartAccounts,
 };
 
 export function traceFor(slug: string): Trace {

@@ -9,7 +9,9 @@ export function sectionFor(id: string) {
     case "guides":
     case "concepts":
       return "Guides";
+    // the package of WalletConnect is a group of the reference, at an address of its own
     case "reference":
+    case "walletconnect":
       return "Reference";
     case "rpc":
       return "JSON-RPC";

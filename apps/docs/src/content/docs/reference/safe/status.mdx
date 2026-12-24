@@ -1,0 +1,145 @@
+---
+title: Safe.status
+description: Where a transaction of a Safe stands. Which owners have signed, which have not, the transaction that executed it, or that nobody has it. Safe.changes follows it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Where a transaction stands: which owners have signed, which have not, and the transaction that
+executed it, whoever sent it. [`Safe.changes`](#changes) follows it.
+
+## Usage
+
+```ts {9}
+import { Effect } from "effect";
+import type { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// `pending` is what `Tx.submit` gave with
+// `Safe.signer`, or what `Tx.fromJson` read back.
+const missing = (pending: Tx.Pending) =>
+  Effect.gen(function* () {
+    const status = yield* Safe.status(pending);
+    return status._tag === "Confirming"
+      ? status.required - status.confirmedBy.length
+      : 0;
+  });
+```
+
+## Returns
+
+`Effect<Safe.Status | Safe.Missing, Safe.Error | SafeQueue.Error | Transport.UnknownChain | Transport.Error, SafeQueue | Call.Reader | Transport>`
+
+A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Executed`, `Failed` or
+`Replaced`. Or [`Safe.Missing`](#safemissing).
+
+### Safe.Missing
+
+The queue does not have the transaction, and the Safe did not run it. Its answer was lost when it was
+proposed, or an owner deleted it. It has the fields of a [`Safe.Progress`](/reference/safe/#safeprogress),
+and the `_tag` `"Missing"`.
+
+**Propose the same transaction again.** With the same calls and the same nonce it has the same hash, so
+it runs once, whether the first one arrived or not.
+
+```ts {10,12}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const ensured = (
+  pending: Tx.Pending,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
+  Effect.gen(function* () {
+    const { _tag, nonce } = yield* Safe.status(pending);
+    if (_tag !== "Missing") return pending;
+    return yield* Tx.submit(calls).pipe(Tx.fields({ nonce }));
+  });
+```
+
+A queue may show what it was given a moment later: ask twice before you do it. `Tx.wait` does, and then
+fails with [`TxLost`](/reference/tx/failures/#txlost).
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Tx.Pending`](/reference/tx/wait/#txpending) or [`Safe.Transaction`](/reference/safe/#safetransaction)
+
+What `Tx.submit` gave with [`Safe.signer`](/reference/safe/signer/), what `Safe.propose` gave, or the
+transaction itself. For what was submitted in a page opened in Safe\{Wallet}, ask
+[`SafeApp.status`](/reference/safe/app/status/).
+
+## changes
+
+- **Type:** `(transaction: Tx.Pending | Safe.Transaction, options?: { interval?: Duration.Input }) => Stream<Safe.Status | Safe.Missing, …, SafeQueue | Call.Reader | Transport>`
+
+The status now, then each time it changes. The stream ends with the last state: `Executed`,
+`Failed` or `Replaced`. It goes on after `Missing`.
+
+```ts {6}
+import { Effect, Stream } from "effect";
+import type { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const follow = (pending: Tx.Pending, show: (text: string) => void) =>
+  Safe.changes(pending, { interval: "30 seconds" }).pipe(
+    Stream.runForEach(({ _tag, confirmedBy, required }) =>
+      Effect.sync(() => show(`${_tag}, ${confirmedBy.length} of ${required}`)),
+    ),
+  );
+// "Confirming, 1 of 2"
+// "Confirmed, 2 of 2", when the last owner signs without executing
+// "Executed, 2 of 2"
+```
+
+An owner who executes with [`approve: true`](/reference/safe/execute/#who-counts) approves by sending. The
+status then goes from `Confirming` to `Executed`, and `confirmedBy` does not have that owner: show the
+count while it is `Confirming`.
+
+`interval` is how often it is asked. The default is 15 seconds.
+
+## Behavior
+
+- **The end comes from the node.** A queue that is down, that lies, or that has forgotten the
+  transaction, does not hide that it was executed.
+- **The signatures are checked**, and count for the owners the Safe has now. An owner who approved the
+  hash on chain counts too.
+- **`Replaced` is proven.** A program sends again when it reads it. The Safe leaves one log per nonce it
+  uses, and they are counted since the transaction was made: none is missing, and the one that took this
+  nonce is 10 blocks deep, so that no reorg undoes it. With a node whose logs are late, nothing is said.
+- **An execution that reverts leaves it `Confirmed`** when the owners signed it: it can be tried again.
+  One your program sent at once is `Failed`. See [what you can do then](/reference/safe/#safestatus).
+- **`changes` goes on through an outage.** When the queue or the node does not answer, it asks less and
+  less often, down to once a minute.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `Unreadable` | the pending is not one of a Safe |
+| `SafeError` | `Mismatch` | the queue gave another transaction than the one of this hash |
+| `SafeError` | `NotASafe` | no Safe at this address |
+| `SafeQueueError` | | the queue failed, and the node does not say that it is over: see [its reasons](/reference/safe/queue/#failures) |
+| `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.status(transaction)`, all at once">
+    <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe</Request>
+    <Request to="other" label="the queue" method="SafeQueue.get">the signatures it has. One that has no such transaction is no failure</Request>
+    <Case when="the nonce of the Safe is past that of the transaction">
+      <Request to="node" method="eth_getLogs">`ExecutionSuccess` and `ExecutionFailure` of the Safe, from the block it was made at. They are counted</Request>
+    </Case>
+    <Case when="an owner sent it at once">
+      <Request to="node" method="eth_getTransactionReceipt">of that transaction. When it reverted, the logs say if the Safe ran it later</Request>
+    </Case>
+  </Phase>
+  <Phase when="then, for the owners who did not sign">
+    <Request to="node" method="eth_call" gives="a `Safe.Status`">`approvedHashes`</Request>
+  </Phase>
+</Requests>

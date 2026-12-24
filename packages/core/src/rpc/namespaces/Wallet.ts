@@ -59,7 +59,8 @@ export const connect = Method.make<[request: _]>()(
     accounts: Schema.Array(
       Schema.Struct({
         address: Address.wireSchema,
-        capabilities: optional(WalletCapabilities.schema),
+        // What a capability answers is its own: the ERC leaves it unknown.
+        capabilities: optional(Schema.Record(Schema.String, Schema.Unknown)),
       }),
     ),
   }),
@@ -87,21 +88,27 @@ export const getPermissions = Method.make()(
   Schema.Array(Permission.schema),
 );
 
-/** Asks the user for permissions, such as `{ eth_accounts: {} }`; returns the ones given (EIP-2255). */
+/**
+ * Asks the user for permissions, such as `{ eth_accounts: {} }`; returns the ones given (EIP-2255).
+ */
 export const requestPermissions = Method.make<[permissions: _]>()(
   "wallet_requestPermissions",
   [Permission.requestSchema],
   Schema.Array(Permission.schema),
 );
 
-/** Gives permissions back, such as `{ eth_accounts: {} }` to disconnect. Not served by every wallet. */
+/**
+ * Gives permissions back, such as `{ eth_accounts: {} }` to disconnect. Not served by every wallet.
+ */
 export const revokePermissions = Method.make<[permissions: _]>()(
   "wallet_revokePermissions",
   [Permission.requestSchema],
   Nothing,
 );
 
-/** Asks the user to let a session key or account act for them, within limits (ERC-7715, a draft). */
+/**
+ * Asks the user to let a session key or account act for them, within limits (ERC-7715, a draft).
+ */
 export const grantPermissions = Method.make<[request: _]>()(
   "wallet_grantPermissions",
   [PermissionGrant.payloadSchema],

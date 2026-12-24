@@ -19,16 +19,18 @@ const callees = (frame: CallFrame.CallFrame): ReadonlyArray<string> => [
 ];
 
 const called = (hash: Hash.Hash) =>
-  Debug.traceTransaction(hash, { tracer: "callTracer" }).pipe(Effect.map(callees));
+  Debug.traceTransaction(hash, { tracer: "callTracer" }).pipe(
+    Effect.map(callees),
+  );
 ```
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `CallFrame.schema` | `CallFrame.CallFrame` | one call, with the calls it made under `calls` | the result of a `Debug.trace*` call with `tracer: "callTracer"` |
-| `CallFrame.logSchema` | `CallFrame.Log` | a log a call emitted | each entry of `logs` |
-| `CallFrame.configSchema` | `CallFrame.Config` | the settings of the tracer | the `tracerConfig` of the same call |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `CallFrame.schema`, `CallFrame.CallFrame` | one call, with the calls it made under `calls` | the result of a `Debug.trace*` call with `tracer: "callTracer"` |
+| `CallFrame.logSchema`, `CallFrame.Log` | a log a call emitted | each entry of `logs` |
+| `CallFrame.configSchema`, `CallFrame.Config` | the settings of the tracer | the `tracerConfig` of the same call |
 
 ## Types
 

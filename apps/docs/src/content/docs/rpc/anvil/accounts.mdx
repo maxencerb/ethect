@@ -6,13 +6,13 @@ description: The five methods that act as an account the node holds no key for. 
 The five methods that act as an account the node holds no key for: impersonation, a signature
 that recovers to any address, and a transaction sent without a signature.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`impersonateAccount`](#impersonateaccount) | `anvil_impersonateAccount` | `null` | Lets transactions be sent from an account the node has no key for. |
-| [`stopImpersonatingAccount`](#stopimpersonatingaccount) | `anvil_stopImpersonatingAccount` | `null` | Stops impersonating an account. |
-| [`autoImpersonateAccount`](#autoimpersonateaccount) | `anvil_autoImpersonateAccount` | `null` | Impersonates every account, or stops doing so. |
-| [`impersonateSignature`](#impersonatesignature) | `anvil_impersonateSignature` | `null` | Makes `ecrecover` answer an address for a signature. |
-| [`sendUnsignedTransaction`](#sendunsignedtransaction) | `eth_sendUnsignedTransaction` | `Hash` | Sends a transaction from any account, without a signature. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`impersonateAccount`](#impersonateaccount) | `null` | Lets transactions be sent from an account the node has no key for. |
+| [`stopImpersonatingAccount`](#stopimpersonatingaccount) | `null` | Stops impersonating an account. |
+| [`autoImpersonateAccount`](#autoimpersonateaccount) | `null` | Impersonates every account, or stops doing so. |
+| [`impersonateSignature`](#impersonatesignature) | `null` | Makes `ecrecover` answer an address for a signature. |
+| [`sendUnsignedTransaction`](#sendunsignedtransaction) | `Hash` | Sends a transaction from any account, without a signature. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). An
 account is an [`Address.Address`](/reference/primitives/address/): build it with
@@ -35,7 +35,11 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const sent = Effect.gen(function* () {
   yield* Anvil.setBalance(FROM, 10n ** 18n);
   yield* Anvil.impersonateAccount(FROM);
-  const receipt = yield* Eth.sendTransactionSync({ from: FROM, to: TO, value: 1n });
+  const receipt = yield* Eth.sendTransactionSync({
+    from: FROM,
+    to: TO,
+    value: 1n,
+  });
   return receipt.from; // "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
 });
 ```
@@ -50,12 +54,14 @@ const sent = Effect.gen(function* () {
 
 Stops impersonating an account: the node refuses its transactions again.
 
-```ts {9}
+```ts {11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const scoped = Effect.gen(function* () {
   yield* Anvil.impersonateAccount(ADDRESS);
@@ -95,14 +101,16 @@ const sent = Effect.gen(function* () {
 
 Makes the `ecrecover` precompile answer an address for a signature, whatever was signed.
 
-```ts {12}
+```ts {14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import type { Hex } from "@ethect/core";
 
 const SIGNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-const ECRECOVER = Address.makeUnsafe("0x0000000000000000000000000000000000000001");
+const ECRECOVER = Address.makeUnsafe(
+  "0x0000000000000000000000000000000000000001",
+);
 
 const recovered = Effect.gen(function* () {
   // a made-up signature of 65 bytes: r, s, then v
@@ -128,7 +136,7 @@ const recovered = Effect.gen(function* () {
 Sends a transaction from any account, without a signature and without impersonating the
 account first.
 
-```ts {10}
+```ts {10-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -138,7 +146,11 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const sent = Effect.gen(function* () {
   yield* Anvil.setBalance(FROM, 10n ** 18n);
-  const hash = yield* Anvil.sendUnsignedTransaction({ from: FROM, to: TO, value: 1n });
+  const hash = yield* Anvil.sendUnsignedTransaction({
+    from: FROM,
+    to: TO,
+    value: 1n,
+  });
   const transaction = yield* Eth.getTransactionByHash(hash);
   return transaction?.from; // "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
 });

@@ -98,7 +98,7 @@ anvil("Tx.submit: one signature", (it) => {
         { to: vault, data: Vault.deposit(40n, alice) },
       ]).pipe(Effect.flip, requests.provide);
       assert.strictEqual(error._tag, "TxUnsupported");
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
       assert.strictEqual(sent(requests), 0);
     }).pipe(Effect.provide(TestSigner.layer())),
   );
@@ -141,7 +141,7 @@ anvil("Tx.submit: a call that would revert", (it) => {
       );
       assert.strictEqual(
         error.message,
-        `The call at index 0 reverted: ERC4626ExceededMaxDeposit(receiver: ${alice}, assets: 101, max: 100)`,
+        `deposit(101, ${alice}) at ${vault} reverted: ERC4626ExceededMaxDeposit(receiver: ${alice}, assets: 101, max: 100)`,
       );
       assert.strictEqual(sent(requests), 0);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);

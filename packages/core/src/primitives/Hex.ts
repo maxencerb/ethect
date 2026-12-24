@@ -5,7 +5,7 @@
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
 import * as Plain from "../internal/plain.ts";
-import { quoted } from "../internal/quoted.ts";
+import { typed } from "../internal/quoted.ts";
 
 /**
  * A `0x`-prefixed hexadecimal string, of bytes or of a number. What this library
@@ -16,12 +16,18 @@ export type Hex = `0x${string}`;
 
 /** A string that is not valid hex, or not hex of the expected length. */
 export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
+  /**
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
+   * such as a private key, so do not log it.
+   */
   readonly value: string;
+  /** What is wrong with it. A text of more than 42 characters is not quoted: its length is said. */
   readonly message: string;
 }> {}
 
 // What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it.
+// build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
+// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
 const DIGITS = (() => {
   const digits = new Uint8Array(128).fill(16);
   for (let digit = 0; digit < 16; digit++) {
@@ -180,7 +186,7 @@ const invalidHex = (hex: string) =>
   Result.fail(
     new InvalidHexError({
       value: hex,
-      message: `Expected a 0x-prefixed hex string, got ${quoted(hex)}`,
+      message: `Expected a 0x-prefixed hex string, got ${typed(hex)}`,
     }),
   );
 
@@ -228,3 +234,62 @@ export const concat = (...values: ReadonlyArray<Hex>): Hex => {
   for (let index = 0; index < values.length; index++) joined += values[index]!.slice(2);
   return joined as Hex;
 };
+
+/** The most bytes a text of hex holds: V8 has no string of more than 2^29 - 24 characters. */
+const MOST_BYTES = 2 ** 28 - 13;
+
+/**
+ * The digits a value is filled up to. A size that is none, or that no text holds, fills nothing.
+ */
+const filled = (size: number): number => (size <= MOST_BYTES ? Math.trunc(size) * 2 : 0);
+
+/** Zero bytes before the value, up to `size` bytes. A value as long or longer is as it is. */
+export const padStart = (hex: Hex, size: number): Hex =>
+  `0x${wholeBytes(hex.slice(2)).padStart(filled(size), "0")}`;
+
+/** Zero bytes after the value, up to `size` bytes. A value as long or longer is as it is. */
+export const padEnd = (hex: Hex, size: number): Hex =>
+  `0x${wholeBytes(hex.slice(2)).padEnd(filled(size), "0")}`;
+
+/**
+ * The bytes from `start` up to `end`, `end` left out, as `Array.slice` counts them: from the end
+ * when negative, and no further than there are. `slice(topic, -20)` is the last 20 bytes.
+ */
+export const slice = (hex: Hex, start: number = 0, end?: number): Hex =>
+  `0x${wholeBytes(hex.slice(2)).slice(
+    Math.trunc(start) * 2,
+    end === undefined ? undefined : Math.trunc(end) * 2,
+  )}`;
+
+/** The value without the zero bytes it starts with: `0x` when it has no other. */
+export const trimStart = (hex: Hex): Hex => {
+  const digits = wholeBytes(hex.slice(2));
+  let at = 0;
+  while (digits.startsWith("00", at)) at += 2;
+  return `0x${digits.slice(at)}`;
+};
+
+/** The value without the zero bytes it ends with: `0x` when it has no other. */
+export const trimEnd = (hex: Hex): Hex => {
+  const digits = wholeBytes(hex.slice(2));
+  let end = digits.length;
+  while (end > 0 && digits.startsWith("00", end - 2)) end -= 2;
+  return `0x${digits.slice(0, end)}`;
+};
+
+// Bytes that are no UTF-8 throw. A byte order mark is kept, as the decoder of a string keeps it.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** {@link toUtf8} as a `Result`, for callers that compose `Result`s. */
+export const toUtf8Result = (hex: Hex): Result.Result<string, InvalidHexError> =>
+  Result.flatMap(toBytesResult(hex), (bytes) =>
+    Result.try({
+      try: () => utf8.decode(bytes),
+      catch: () =>
+        new InvalidHexError({ value: hex, message: `Expected UTF-8 bytes, got ${typed(hex)}` }),
+    }),
+  );
+
+/** The text whose UTF-8 bytes these are. Bytes that are no UTF-8 fail. */
+export const toUtf8 = (hex: Hex): Effect.Effect<string, InvalidHexError> =>
+  Effect.fromResult(toUtf8Result(hex));

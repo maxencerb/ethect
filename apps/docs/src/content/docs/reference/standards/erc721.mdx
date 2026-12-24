@@ -12,7 +12,7 @@ functions bound to the address of a collection: `Erc721(NFT).ownerOf(tokenId)` i
 `Erc721(NFT).safeTransferFrom(from, to, tokenId)` a call to send. `Erc721.ownerOf` is the
 function itself, and `Erc721.Transfer` an event.
 
-```ts {10,12,14}
+```ts {10,12-14,16}
 import { Effect } from "effect";
 import { Address, Erc721, Ev, Tx } from "@ethect/core";
 
@@ -24,7 +24,9 @@ const deliver = (tokenId: bigint) =>
   Effect.gen(function* () {
     const owner = yield* Erc721(NFT).ownerOf(tokenId);
     // one name for two functions: three arguments, or four with `data`
-    const receipt = yield* Erc721(NFT).safeTransferFrom(owner, TO, tokenId).pipe(Tx.send);
+    const receipt = yield* Erc721(NFT)
+      .safeTransferFrom(owner, TO, tokenId)
+      .pipe(Tx.send);
     // the events of the standard decode the logs
     const [transfer] = Ev.decode(Erc721.Transfer, receipt.logs);
     return transfer;
@@ -41,8 +43,6 @@ exported alone from `@ethect/core/Erc721`, for a program that ships one function
 | [`Erc721.balanceOf(owner)`](#functions) | `view` | `bigint` |
 | `Erc721.ownerOf(tokenId)` | `view` | `Address.Address` |
 | [`Erc721.safeTransferFrom(from, to, tokenId, data?)`](#functions) | `payable` | `void`. One name for two functions: the arguments say which |
-| `Erc721["safeTransferFrom(address,address,uint256)"]` | `payable` | `void`: `safeTransferFrom(address,address,uint256)` alone |
-| `Erc721["safeTransferFrom(address,address,uint256,bytes)"]` | `payable` | `void`: `safeTransferFrom(address,address,uint256,bytes)` alone |
 | `Erc721.transferFrom(from, to, tokenId)` | `payable` | `void` |
 | `Erc721.approve(approved, tokenId)` | `payable` | `void` |
 | `Erc721.setApprovalForAll(operator, approved)` | `nonpayable` | `void` |
@@ -108,7 +108,7 @@ collection: a call of a `view` is a [read](/reference/call/read/), an effect tha
 and a call of a `payable` or `nonpayable` function is a call to give to
 [`Tx.send`](/reference/tx/send/).
 
-```ts {8,10,12,14}
+```ts {8,10,12,14-19}
 import { Address, Erc721, Tx } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
@@ -122,27 +122,37 @@ const calls = (from: Address.Address, to: Address.Address) => {
   // payable: the call carries a value
   const paid = nft.safeTransferFrom(from, to, 1n).pipe(Tx.value(1n));
   // one of the two, by its signature
-  const one = nft["safeTransferFrom(address,address,uint256,bytes)"](from, to, 1n, "0x");
+  const one = nft["safeTransferFrom(address,address,uint256,bytes)"](
+    from,
+    to,
+    1n,
+    "0x",
+  );
   return [three, four, paid, one];
 };
 ```
 
 The name `safeTransferFrom` is a [name that two functions share](/reference/contract/#several-functions-of-one-name):
-one function that takes the arguments of either. Each is also exported under its signature,
-`Erc721["safeTransferFrom(address,address,uint256)"]` and
-`Erc721["safeTransferFrom(address,address,uint256,bytes)"]`, as
-[`Abi.parse`](/reference/abi/parse/) puts them.
+one function that takes the arguments of either. Each is also exported under its signature, as
+[`Abi.parse`](/reference/abi/parse/) puts them:
+
+| Export | Takes |
+| --- | --- |
+| `Erc721["safeTransferFrom(address,address,uint256)"]` | `from`, `to`, `tokenId` |
+| `Erc721["safeTransferFrom(address,address,uint256,bytes)"]` | `from`, `to`, `tokenId`, `data` |
 
 ## Events
 
 The events are the classes [`Ev.make`](/reference/ev/make/) gives.
 
-```ts {5}
+```ts {6-7}
 import { Erc721, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
-// the transfers among logs: `tokenId` is indexed, which the `Transfer` of ERC-20 is not
-const moved = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Erc721.Transfer, logs);
+// the transfers among logs: `tokenId` is indexed,
+// which the `Transfer` of ERC-20 is not
+const moved = (logs: ReadonlyArray<Log.Log>) =>
+  Ev.decode(Erc721.Transfer, logs);
 ```
 
 ## Extend
@@ -150,7 +160,7 @@ const moved = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Erc721.Transfer, logs)
 [`Contract.extend(Erc721, more)`](/reference/contract/extend/) gives ERC-721 and what a token
 adds to it, in one contract: a contract too, called with an address as `Erc721` is.
 
-```ts {4-11,14-15}
+```ts {4-11,14-19}
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 
@@ -164,9 +174,13 @@ const Collection = Contract.extend(
 );
 
 const ownerOf = (collection: Address.Address, tokenId: bigint) =>
-  Collection(collection).ownerOf(tokenId).pipe(
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
-  );
+  Collection(collection)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(undefined),
+      ),
+    );
 ```
 
 The error is a failure of every function, the two `safeTransferFrom` included. A function, an

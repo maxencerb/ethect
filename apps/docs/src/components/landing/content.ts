@@ -70,6 +70,77 @@ export const anatomy = [
   },
 ] as const;
 
+/** What a visitor comes to build, each with the guide that builds it. */
+export const starts = [
+  {
+    title: "Connect a wallet",
+    detail: "List the wallets a browser has, and follow the account the user picks.",
+    href: "/guides/wallet-selection/",
+  },
+  {
+    title: "Connect a phone",
+    detail: "Show a code, and let a wallet on a phone scan it with WalletConnect.",
+    href: "/guides/walletconnect/",
+  },
+  {
+    title: "Sign users in",
+    detail: "Have the wallet sign a message, and check it on your server.",
+    href: "/guides/sign-in/",
+  },
+  {
+    title: "Send a transaction",
+    detail: "Write the button: it signs, sends, waits, and says what went wrong.",
+    href: "/guides/transaction-button/",
+  },
+  {
+    title: "Send from a Safe",
+    detail: "Propose to a multisig, collect the signatures of its owners, and execute.",
+    href: "/guides/send-from-a-safe/",
+  },
+  {
+    title: "Pay the gas of your users",
+    detail: "Open an account with a finger or a face, and let a person with no ETH pay.",
+    href: "/guides/smart-accounts/",
+  },
+  {
+    title: "Bridge to an L2",
+    detail: "Deposit to Base, OP Mainnet or Unichain, and withdraw to Ethereum.",
+    href: "/guides/bridge/",
+  },
+] as const;
+
+/**
+ * What the package does not have, and what to do about it. The one list: the home page and
+ * `getting-started/why-ethect` both show it. `so` is Markdown, of links and code spans alone.
+ */
+export const limits = [
+  {
+    what: "A React package",
+    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker.",
+  },
+  {
+    what: "Connectors for the SDK of a wallet",
+    so: "[`Wallets.of`](/reference/wallets/#of) takes a provider you built.",
+  },
+  {
+    what: "Every chain",
+    so: "[`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
+  },
+  {
+    what: "ZKsync transactions, and messages between two OP Stack chains",
+    so: "Neither has a function here.",
+  },
+] as const;
+
+const escapeHtml = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+
+/** The links and code spans of a line of Markdown, as HTML. */
+export const inlineHtml = (markdown: string) =>
+  escapeHtml(markdown)
+    .replace(/`([^`]+)`/g, '<code dir="auto">$1</code>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+
 export const entries = [
   {
     path: pkg.name,
@@ -82,7 +153,7 @@ export const entries = [
     path: `${pkg.name}/rpc`,
     title: "JSON-RPC",
     detail: "Call a node or wallet method directly with typed inputs and results.",
-    names: "161 methods · 5 subscriptions",
+    names: "170 methods · 5 subscriptions",
     href: "/rpc/",
   },
   {
@@ -93,6 +164,13 @@ export const entries = [
     href: "/reference/chains/",
   },
   {
+    path: `${pkg.name}/coinbase`,
+    title: "Coinbase Wallet",
+    detail: "Let a user connect and sign with a passkey, in a popup. There is nothing to install.",
+    names: "CoinbaseWallet · Popup",
+    href: "/reference/coinbase/",
+  },
+  {
     path: `${pkg.name}/ens`,
     title: "ENS",
     detail:
@@ -101,10 +179,46 @@ export const entries = [
     href: "/reference/ens/",
   },
   {
+    path: `${pkg.name}/erc4337`,
+    title: "Smart accounts",
+    detail: "Open an account with a passkey, and pay the gas of your users.",
+    names: "SmartAccount · Bundler · Paymaster · Passkey",
+    href: "/reference/erc4337/",
+  },
+  {
+    path: `${pkg.name}/mnemonic`,
+    title: "Seed phrases",
+    detail: "Make a phrase, check one a user types, and send from its accounts.",
+    names: "Mnemonic · english · nine more word lists",
+    href: "/reference/mnemonic/",
+  },
+  {
+    path: `${pkg.name}/op-stack`,
+    title: "OP Stack",
+    detail:
+      "Bridge between Ethereum and Base, OP Mainnet or Unichain, and know what a transaction costs there.",
+    names: "Deposit · Withdrawal · Fee",
+    href: "/reference/op-stack/",
+  },
+  {
+    path: `${pkg.name}/safe`,
+    title: "Safe accounts",
+    detail: "Send from a multisig, collect its signatures, or open your app inside Safe{Wallet}.",
+    names: "Safe · SafeQueue · SafeApp",
+    href: "/reference/safe/",
+  },
+  {
+    path: `${pkg.name}/siwe`,
+    title: "Sign in with Ethereum",
+    detail: "Have a wallet sign the message in the browser, and verify it on your server.",
+    names: "Siwe · Recap",
+    href: "/reference/siwe/",
+  },
+  {
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
-    names: "AnvilNode · MockProvider · TestWallet · TestSigner",
+    names: "AnvilNode · MockProvider · TestWallet · TestSafe",
     href: "/reference/testing/",
   },
   {
@@ -115,12 +229,19 @@ export const entries = [
     names: "FrameSigner · FrameTx · Frame · Prover",
     href: "/guides/frame-transactions/",
   },
+  {
+    path: "@ethect/walletconnect",
+    title: "WalletConnect",
+    detail:
+      "Let a wallet on a phone connect to your page. A package of its own, installed beside core.",
+    names: "WalletConnect · Wallet · Relay",
+    href: "/walletconnect/",
+  },
 ] as const;
 
 export const status = {
   notice: "The API is in alpha and can change between releases.",
   clientList: "/rpc/#clients-it-has-been-run-against",
-  limitations: "/getting-started/why-ethect/#what-it-does-not-have",
   tests: [
     { label: "Local test suite", icon: "code", targets: ["Anvil"] },
     {
@@ -128,19 +249,17 @@ export const status = {
       icon: "layers",
       targets: ["Geth", "reth", "Erigon", "Nethermind"],
     },
-    { label: "Wallet tests", icon: "shield", targets: ["Simulated providers only"] },
+    {
+      label: "Wallets",
+      icon: "shield",
+      targets: ["MetaMask", "Rabby", "Rainbow", "Ambire"],
+    },
   ],
   holds: [
     "Define a contract from its ABI or typed function, event and error signatures.",
     "Batch compatible reads into a single multicall at one block.",
     "Sign with a key or a wallet. A wallet that batches can show one prompt for several calls.",
     "Match failures by tag, including a contract’s own errors. Keep keys and private URLs in Redacted values.",
-  ],
-  lacks: [
-    "No React package or WalletConnect connector. Supply your own provider.",
-    "Ten chains ship with the package. Define another with Chain.make.",
-    "No unit helpers. Use Effect’s BigDecimal for decimal amounts.",
-    "No automatic retries. Apply a retry policy to the reads that need one.",
   ],
 } as const;
 
@@ -177,6 +296,7 @@ export const landingMarkdown: Record<string, () => string[]> = {
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
   ],
+  Starts: () => starts.map(({ title, detail, href }) => `- [${title}](${href}): ${detail}`),
   Runs: () => [
     "The requests, values and timings in these examples are simulated.",
     "",
@@ -198,7 +318,7 @@ export const landingMarkdown: Record<string, () => string[]> = {
     ]),
   ],
   Entries: () => [
-    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (Keccak-256). Peer dependency: \`${peers.join(", ")}\`.`,
+    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (hashes). Peer dependency: \`${peers.join(", ")}\`.`,
     "",
     ...entries.map(
       (entry) =>
@@ -216,11 +336,14 @@ export const landingMarkdown: Record<string, () => string[]> = {
     "",
     ...status.holds.map((item) => `- ${item}`),
     "",
-    "### Current limits",
+    "### What it does not have",
     "",
-    ...status.lacks.map((item) => `- ${item}`),
-    "",
-    `[Read the limitations](${status.limitations})`,
+    ...limits.map(({ what, so }) => `- **${what}.** ${so}`),
+  ],
+  Limits: () => [
+    "| Not there | So |",
+    "| --- | --- |",
+    ...limits.map(({ what, so }) => `| ${what} | ${so} |`),
   ],
   Closing: () => [
     `## ${closing.title}`,

@@ -12,14 +12,17 @@ with what a cookie needs.
 
 ## Usage
 
-```ts {6,12}
+```ts {7,15}
 import { Effect, Layer, Stream } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// Whatever changes (account, chain, wallet, disconnection), what is stored follows.
+// Whatever changes (account, chain, wallet,
+// disconnection), what is stored follows.
 const persist = Connection.changes.pipe(
   Stream.map(Connection.toJson),
-  Stream.runForEach((text) => Effect.sync(() => localStorage.setItem("connection", text))),
+  Stream.runForEach((text) =>
+    Effect.sync(() => localStorage.setItem("connection", text)),
+  ),
 );
 
 // On the next visit, the app starts from it.
@@ -40,11 +43,12 @@ for a cookie: the text is percent-encoded and gets its attributes, and it is rea
 
 `fromJson` is for a framework that hands you the value of one cookie, already decoded.
 
-```ts {6}
+```ts {7}
 import { Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// `cookie` is the value of the `connection` cookie, as your framework gives it: decoded.
+// `cookie` is the value of the `connection` cookie,
+// as your framework gives it: decoded.
 const Server = (cookie: string | undefined) =>
   Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
     Layer.provideMerge(Wallets.of([])),
@@ -62,8 +66,17 @@ Reads what `toJson` wrote. The result is a state to start from: pass it to
 ```ts
 import { Connection } from "@ethect/core";
 
-Connection.fromJson('{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],"chainId":1}');
-// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39fd6e5…fffb92266"], chainId: 1 }
+Connection.fromJson(
+  '{"v":1,"wallet":"io.metamask",' +
+    '"accounts":["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],"chainId":1}',
+);
+// {
+//   status: "reconnecting", wallet: "io.metamask",
+//   accounts: ["0xf39fd6e5…fffb92266"], chainId: 1,
+// }
+
+Connection.fromJson('{"v":1,"left":"io.metamask"}');
+// { status: "disconnected", left: "io.metamask" }
 
 Connection.fromJson('{"v":1}'); // { status: "disconnected" }
 Connection.fromJson(undefined); // { status: "disconnected" }: no cookie
@@ -74,19 +87,25 @@ Connection.fromJson("not json"); // { status: "disconnected" }
 
 | The state | `toJson` gives |
 | --- | --- |
-| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e5…cffFb92266"],"chainId":1}`, each account in its EIP-55 form |
-| `disconnected`, `connecting` | `{"v":1}` |
+| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e5…cffFb92266"],"chainId":1}`, each account in its EIP-55 form. And `"host":true` when the page runs inside that wallet |
+| `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
+| `disconnected` otherwise | `{"v":1}` |
+| `connecting` | what is under the prompt: the connection it `replaces`, or that of `disconnected`. And `"asked":"walletConnect"`, the wallet that is being asked |
 
 | What is read | `fromJson` gives |
 | --- | --- |
 | a stored connection | `reconnecting`, with its wallet, accounts and chain |
+| `{"v":1,"left":"io.metamask"}` | `disconnected`, with that `left` |
 | `{"v":1}` | `disconnected` |
+| any of these, with `"asked":"walletConnect"` | the same, with that `asked` |
 | anything else: no text, text that is not JSON, another version, a field that is missing or of another type, an account that is not an address | `disconnected` |
 
-- **Storing `disconnected` matters.** After the user disconnects, what is stored says so. The
-  next visit starts `disconnected`, and
-  [`reconnect`](/reference/connection/connect/#reconnect) does nothing: the user is not
-  connected again behind their back.
+- **Storing `disconnected` matters.** After the user disconnects, what is stored says so, and
+  which wallet they left. [`reconnect`](/reference/connection/connect/#reconnect) does not
+  connect it again behind their back, even when the page opens inside that wallet.
+- **A prompt is no connection, and it is worth storing.** The page may close while a code or a prompt
+  is up, and the user approve after that. The next visit asks the wallet `asked` first, without a
+  prompt.
 - **The id of the wallet is what is remembered.** `reconnect` looks for a wallet with that id
   among the [`Wallets`](/reference/wallets/). No provider, no permission and no key is stored.
 
@@ -122,7 +141,7 @@ What storage holds, or `undefined` when it holds nothing.
   a signature, on the server.
 - **Accounts are written in EIP-55,** as every address ethect writes.
 - **Addresses are read as addresses.** An account in any case is read as the lowercase
-  address, so what was stored in lowercase before reads as it did. One that is not 20 bytes of
+  address, lowercase or EIP-55. One that is not 20 bytes of
   hex makes the whole text read as `disconnected`.
 - **The version is checked.** Text with another `v` than `1` reads as `disconnected`.
 - **What it does not know is left out.** Other fields in the text are ignored.
@@ -136,10 +155,15 @@ Nothing is sent, and nothing is asked of a wallet: these are two pure functions.
 ```text
 toJson(state)
   connected, reconnecting   → {"v":1,"wallet":…,"accounts":[…in EIP-55],"chainId":…}
-  anything else             → {"v":1}
+                              and "host":true when it has `host`
+  disconnected, with left   → {"v":1,"left":…}
+  disconnected              → {"v":1}
+  connecting                → that of the state it `replaces`, or of disconnected, and "asked":…
 
 fromJson(text)
   JSON with v 1, a wallet, accounts that are addresses and a chain id
-                            → { status: "reconnecting", wallet, accounts, chainId }
+                            → { status: "reconnecting", wallet, accounts, chainId }, and `host` if it is true
+  JSON with v 1 and a left  → { status: "disconnected", left }
+  either, with an asked     → the same, with `asked`
   anything else             → { status: "disconnected" }
 ```

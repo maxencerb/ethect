@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
-import { Address, Call, Transport, Tx } from "../../src/index.ts";
+import { Address, Amount, Call, Transport, Tx } from "../../src/index.ts";
 import { anvil } from "../harness/anvil.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { quickly } from "../tx/kit.ts";
@@ -30,7 +30,7 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const send = Effect.gen(function* () {
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send({ to: TO, value: 10n ** 18n });
+  const receipt = yield* Tx.send({ to: TO, value: Amount.ether });
   return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
 });
 

@@ -6,15 +6,15 @@ description: The other ways to find a transaction. By its position in a block, b
 The other ways to find a transaction: by its position in a block, by its sender and nonce, in
 its signed and encoded form, and all those in the pending pool.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getTransactionByBlockNumberAndIndex`](#gettransactionbyblocknumberandindex) | `eth_getTransactionByBlockNumberAndIndex` | `Transaction \| null` | A transaction by its position in a block, by number or tag. |
-| [`getTransactionByBlockHashAndIndex`](#gettransactionbyblockhashandindex) | `eth_getTransactionByBlockHashAndIndex` | `Transaction \| null` | A transaction by its position in a block, by block hash. |
-| [`getTransactionBySenderAndNonce`](#gettransactionbysenderandnonce) | `eth_getTransactionBySenderAndNonce` | `Transaction \| null` | The transaction an account sent with a given nonce. |
-| [`getRawTransactionByHash`](#getrawtransactionbyhash) | `eth_getRawTransactionByHash` | `Hex \| null` | A transaction in its signed, encoded form, by hash. |
-| [`getRawTransactionByBlockNumberAndIndex`](#getrawtransactionbyblocknumberandindex) | `eth_getRawTransactionByBlockNumberAndIndex` | `Hex \| null` | The same, by position in a block, by number or tag. |
-| [`getRawTransactionByBlockHashAndIndex`](#getrawtransactionbyblockhashandindex) | `eth_getRawTransactionByBlockHashAndIndex` | `Hex \| null` | The same, by position in a block, by block hash. |
-| [`pendingTransactions`](#pendingtransactions) | `eth_pendingTransactions` | `ReadonlyArray<Transaction>` | The transactions in the node's pending pool. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getTransactionByBlockNumberAndIndex`](#gettransactionbyblocknumberandindex) | `Transaction \| null` | A transaction by its position in a block, by number or tag. |
+| [`getTransactionByBlockHashAndIndex`](#gettransactionbyblockhashandindex) | `Transaction \| null` | A transaction by its position in a block, by block hash. |
+| [`getTransactionBySenderAndNonce`](#gettransactionbysenderandnonce) | `Transaction \| null` | The transaction an account sent with a given nonce. |
+| [`getRawTransactionByHash`](#getrawtransactionbyhash) | `Hex \| null` | A transaction in its signed, encoded form, by hash. |
+| [`getRawTransactionByBlockNumberAndIndex`](#getrawtransactionbyblocknumberandindex) | `Hex \| null` | The same, by position in a block, by number or tag. |
+| [`getRawTransactionByBlockHashAndIndex`](#getrawtransactionbyblockhashandindex) | `Hex \| null` | The same, by position in a block, by block hash. |
+| [`pendingTransactions`](#pendingtransactions) | `ReadonlyArray<Transaction>` | The transactions in the node's pending pool. |
 
 Each returns an [`Effect`](/rpc/method/#calling-a-method) of the type in the table, which
 fails with a `Method.Error` and needs a `Transport`. Every lookup of one transaction returns
@@ -64,12 +64,14 @@ const first = Eth.getTransactionByBlockHashAndIndex(
 
 Returns the transaction an account sent with a given nonce.
 
-```ts {8}
+```ts {10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const firstSent = Effect.gen(function* () {
   const transaction = yield* Eth.getTransactionBySenderAndNonce(ADDRESS, 0);

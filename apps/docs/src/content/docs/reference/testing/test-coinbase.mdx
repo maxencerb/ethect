@@ -1,0 +1,241 @@
+---
+title: TestCoinbase
+description: Coinbase Wallet as a test controls it, over a local node. It speaks the protocol of the popup, with real keys and sealed messages, and needs no browser and no network.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+[Coinbase Wallet](/reference/coinbase/) as a test controls it, over a local node. It is the other side
+of the popup: it speaks the protocol of the wallet, with real keys and sealed messages, and needs no
+browser and no network.
+
+```ts
+import { TestCoinbase } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`TestCoinbase.make(options)`](#returns) | function | A wallet, over the node of the transport in context. |
+| [`TestCoinbase.Options`](#parameters) | type | `accounts`, `chains`, and optionally `approve` and `silent`. |
+| [`TestCoinbase.TestCoinbase`](#returns) | type | The wallet: the `layer` an app talks to it through, and what a test drives it with. |
+
+## Usage
+
+A payment the user approves, then one whose popup the browser blocks.
+
+```ts title="coinbase.test.ts" {27-40,48}
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { Connection, Signer, Transport, Tx, Wallets } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestCoinbase } from "@ethect/core/testing";
+
+// A fresh anvil per test, and an HTTP transport that reaches it.
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+layer(Layer.provideMerge(Http, Node), {
+  buildPerTest: true,
+  excludeTestServices: true,
+})("a payment with Coinbase Wallet", (it) => {
+  it.effect("is sent, unless the browser blocks the popup", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      const coinbase = yield* TestCoinbase.make({
+        accounts: [alice!],
+        chains: [anvil],
+      });
+      const App = Signer.connected().pipe(
+        Layer.provideMerge(Connection.layer()),
+        Layer.provideMerge(CoinbaseWallet.wallets),
+        Layer.provideMerge(
+          CoinbaseWallet.onPopup({
+            metadata: { name: "Test dapp" },
+            chains: [anvil],
+          }),
+        ),
+        Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
+      );
+      yield* Effect.gen(function* () {
+        const [wallet] = yield* Wallets.get;
+        yield* Connection.connect(wallet!);
+        const receipt = yield* Tx.send({ to: bob!, value: 1n });
+        assert.strictEqual(receipt.from, alice);
+
+        yield* coinbase.block(true);
+        const error = yield* Effect.flip(Tx.send({ to: bob!, value: 1n }));
+        assert.include(error.message, "blocked the popup");
+        assert.strictEqual(yield* Eth.getTransactionCount(alice!, "latest"), 1);
+      }).pipe(Effect.provide(App));
+    }),
+  );
+});
+```
+
+### The user closes the popup
+
+`silent` names requests the user looks at and does not answer. The test can then close the popup.
+
+```ts {10,24}
+import { Effect, Fiber } from "effect";
+import { type Address, Signer } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { TestCoinbase } from "@ethect/core/testing";
+
+const undecided = (alice: Address.Address) =>
+  TestCoinbase.make({
+    accounts: [alice],
+    chains: [anvil],
+    silent: ["personal_sign"],
+  });
+
+const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
+  Effect.gen(function* () {
+    const signing = yield* Effect.forkChild(
+      Effect.flip(Signer.signMessage("hello")),
+    );
+    // the popup is open once the wallet was asked
+    yield* coinbase.wallet.requests.pipe(
+      Effect.repeat({
+        until: (all) => all.some(({ method }) => method === "personal_sign"),
+      }),
+    );
+    yield* coinbase.close;
+    return yield* Fiber.join(signing); // SignerRejected
+  });
+```
+
+A payment may be approved just before the popup closes. `unlock` after `close` is that user: the
+wallet sends, and the program reads `TxLost`.
+
+```ts {20,23}
+import { Effect, Fiber } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { TestCoinbase } from "@ethect/core/testing";
+
+// `coinbase` is made with `silent: ["eth_sendTransaction"]`
+const approvesAndLeaves = (
+  coinbase: TestCoinbase.TestCoinbase,
+  shop: Address.Address,
+) =>
+  Effect.gen(function* () {
+    const paying = yield* Effect.forkChild(
+      Effect.flip(Tx.send({ to: shop, value: 7n })),
+    );
+    yield* coinbase.wallet.requests.pipe(
+      Effect.repeat({
+        until: (all) =>
+          all.some(({ method }) => method === "eth_sendTransaction"),
+      }),
+    );
+    yield* coinbase.close;
+    // TxLost: your page offers no second payment
+    const error = yield* Fiber.join(paying);
+    yield* coinbase.wallet.unlock; // the shop has its 7 wei
+    return error;
+  });
+```
+
+## Returns
+
+`Effect<TestCoinbase.TestCoinbase, never, Transport | Scope>`
+
+| Member | Type | Does |
+| --- | --- | --- |
+| `layer` | `Layer<Popup \| HttpClient>` | The popup, and the nodes the wallet names. For [`CoinbaseWallet.onPopup`](/reference/coinbase/#onpopup). |
+| `wallet` | [`TestWallet`](/reference/testing/test-wallet/#returns) | The wallet behind the popup: its `requests`, its accounts, its chain. |
+| `opened` | `Effect<number>` | How many popups were opened. |
+| `block(blocked)` | `Effect<void>` | With `true`, the browser blocks every popup from now on. With `false`, it lets them open again. |
+| `close` | `Effect<void>` | The user closes the popup that is open: what waits in it fails with `4001`, and a payment with `-32603`: it may be sent. |
+| `forget` | `Effect<void>` | The wallet forgets the app: its next request is answered `4100`. |
+
+## Parameters
+
+### options.accounts
+
+- **Type:** `ReadonlyArray<Address.Address>`
+
+The accounts of the user. The node must have them unlocked, as anvil's ten are.
+
+### options.chains
+
+- **Type:** one [`Chain`](/reference/chain/) or more
+
+The chains the wallet says it knows. The node of the test is on one of them. While the wallet is
+on another, it signs messages, and refuses to send and to read with `4901`.
+
+The first URL of `rpc.http` is the node it names for each one. A
+chain with no URL has no node, and a read of the page on it fails.
+
+| The page runs | What it reads at these URLs |
+| --- | --- |
+| in the test, over `coinbase.layer` | is answered by the node of the test. Nothing leaves the program |
+| in a real browser | goes to the URL itself. Name a node the page can reach, as below |
+
+```ts
+import { Chain } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+
+const reached = (url: string) => Chain.make({ ...anvil, rpc: { http: [url] } });
+```
+
+That node does not know the batches of the wallet: their status is read through `coinbase.layer` alone.
+[`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) puts `TestCoinbase`
+behind a real popup: copy its `stand-ins`.
+
+### options.approve (optional)
+
+- **Type:** `(request: { method: string; params?: unknown }) => boolean | Effect<boolean>`
+- **Default:** yes to everything
+
+What the user answers, as for [`TestWallet`](/reference/testing/test-wallet/#optionsapprove-optional).
+Connecting is asked as `eth_requestAccounts`, and the message of a sign-in as `personal_sign`.
+
+### options.silent (optional)
+
+- **Type:** `ReadonlyArray<string>`
+- **Default:** none
+
+Methods that wait for an answer until `coinbase.wallet.unlock`, or until the popup is closed.
+
+## Behavior
+
+- **What it signs and sends is real.** It happens on the node, as with
+  [`TestWallet`](/reference/testing/test-wallet/).
+- **Its popup closes once the user has answered.** The real one does a moment later.
+- **It takes several calls as one**, on every chain it was given.
+- **It connects and signs in with one prompt**, as [`Siwe.connect`](/reference/siwe/connect/) asks. The
+  message is asked as `personal_sign`, in the same popup. A no to it refuses the connection too.
+- **Its signatures are those of a key.** The real account is a contract. A server that recovers the
+  signer passes this test and refuses real users: use
+  [`Signature.verifyMessage`](/reference/signature/verify-message/).
+- **It is not the real wallet.** It follows the protocol as Coinbase's SDK speaks it, and was never
+  compared with the live popup. Try your app once with a real account.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`TestCoinbase.make(options)`">
+    <Request to="program">generates the keys of the wallet. No request</Request>
+  </Phase>
+  <Phase when="a request the user decides">
+    <Request to="wallet" label="popup" method='"PopupLoaded"'>then the name of the app and its request, as in a browser</Request>
+    <Case when="`approve` gives `false`" fails="`4001`">nothing reaches the node</Case>
+    <Request to="node" label="Transport">what signs or sends, as `TestWallet` does</Request>
+    <Request to="program" method='"PopupUnload"'>the popup is closed</Request>
+  </Phase>
+  <Phase when="`wallet_getCallsStatus`, or a read through the provider">
+    <Request to="node" label="Transport">asked through the `HttpClient` of `coinbase.layer`: no network</Request>
+  </Phase>
+</Requests>

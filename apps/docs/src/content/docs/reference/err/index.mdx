@@ -7,7 +7,7 @@ Custom errors of a contract. Each one is a tagged error class, decoded from reve
 caught by its tag. A function that declares an error fails with it as a typed failure, in a
 read and in a send.
 
-```ts {5-7,13,19}
+```ts {5-7,13,21-23}
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -24,16 +24,21 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  ownerOf(tokenId).at(nft).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
-  );
+  ownerOf(tokenId)
+    .at(nft)
+    .pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(Option.none()),
+      ),
+    );
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Err.make(name, fields)`](/reference/err/make/) | function | A custom error: a class to extend, whose instances hold the fields and have the name as `_tag`. |
 | [`Err.decode(errors, data)`](/reference/err/decode/) | function | Revert data as one of these errors, or as a plain [`Revert`](/reference/revert/). |
+| [`Err.encode(error)`](/reference/err/encode/) | function | The revert data of an error: `Err.decode` the other way. |
 | [`Err.of(calls)`](/reference/err/of/) | function | The errors that a set of calls declares. |
 | [`Err.schema(error)`](/reference/err/schema/) | function | The Schema of an error class, a custom error or one of the package's: to write a failure as JSON and read it back as its class. |
 | [`Err.is(definition)`](/reference/err/is/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |

@@ -25,6 +25,7 @@ import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type { Transport as Node } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
+import { patienceOf } from "../patience.ts";
 import { Caching } from "./configuration.ts";
 import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
 
@@ -69,13 +70,27 @@ export const ruled = (
 export const ofNode = (exit: Exit.Exit<unknown, unknown>): boolean => {
   if (Exit.isSuccess(exit)) return false;
   const failed = exit.cause.reasons.find((reason) => reason._tag === "Fail");
-  if (failed === undefined) return true;
-  const tag = (failed.error as { readonly _tag?: unknown } | undefined)?._tag;
+  return failed === undefined || isOfNode(failed.error);
+};
+
+/** Whether a failure is the node's. */
+export const isOfNode = (error: unknown): boolean => {
+  const tag = (error as { readonly _tag?: unknown } | undefined)?._tag;
   return tag === "RpcError" || tag === "TransportError";
 };
 
+/** The patience of the reader whose lookup a failure came from: others may have waited for it. */
+export const under = new WeakMap<object, ReturnType<typeof patienceOf>>();
+
+/** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
+const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
+  if (Exit.isSuccess(exit)) return false;
+  const failed = exit.cause.reasons.find(Cause.isFailReason)?.error as Revert.Unknown | undefined;
+  return failed?._tag === "RevertUnknown" && failed.cause !== undefined;
+};
+
 /** The block of a key: a tag as its word, a number in decimal, a hash as the hash. */
-export const blockKey = (block: BlockId.BlockId): string =>
+const blockKey = (block: BlockId.BlockId): string =>
   typeof block === "string"
     ? block
     : typeof block === "bigint"
@@ -107,7 +122,9 @@ export const cached = (configuration: Configuration, fn: Fn.Any, atHash: boolean
   );
 };
 
-/** The rule a function has in a program, from the program's rule, its definition, then the defaults. */
+/**
+ * The rule a function has in a program, from the program's rule, its definition, then the defaults.
+ */
 export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
   const rules: Rules = fn[TypeId].rules;
   const own = configuration.functions.get(rules);
@@ -191,9 +208,14 @@ const make = (
       const pending = given?.memory === memory && given.key === key ? given : undefined;
       const keep = fiber.getRef(Caching).keep;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
-      return pending === undefined
-        ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
-        : serve(pending, keep, fiber);
+      const served =
+        pending === undefined
+          ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
+          : serve(pending, keep, fiber);
+      return Effect.mapError(served, (error) => {
+        under.set(error as object, patienceOf(fiber.context));
+        return error;
+      });
     });
 
   const made = Cache.makeWith(lookup, {
@@ -201,7 +223,7 @@ const make = (
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
     timeToLive: (exit, key) =>
-      never || ofNode(exit)
+      never || ofNode(exit) || unanswered(exit)
         ? zero
         : // a revert, or what the function keeps by no duration, gives `zero` itself
           !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero

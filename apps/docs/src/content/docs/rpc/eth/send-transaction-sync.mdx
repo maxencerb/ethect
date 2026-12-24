@@ -9,7 +9,7 @@ returns its receipt. Not every client serves it.
 
 ## Usage
 
-```ts {11}
+```ts {11-15}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -20,8 +20,16 @@ const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
-  const receipt = yield* Eth.sendTransactionSync({ from: FROM, to: TO, value: 10n ** 18n });
-  return { status: receipt.status, block: receipt.blockNumber, gas: receipt.gasUsed };
+  const receipt = yield* Eth.sendTransactionSync({
+    from: FROM,
+    to: TO,
+    value: 10n ** 18n,
+  });
+  return {
+    status: receipt.status,
+    block: receipt.blockNumber,
+    gas: receipt.gasUsed,
+  };
 });
 
 const result = await program.pipe(
@@ -41,7 +49,7 @@ The examples below leave the transport out.
 
 A transaction that reverts is mined too. The call succeeds and the receipt says `"reverted"`.
 
-```ts {10-11}
+```ts {10-15}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -51,7 +59,11 @@ const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 const outcome = Effect.gen(function* () {
   // a contract that reverts when it gets no calldata
-  const receipt = yield* Eth.sendTransactionSync({ from: FROM, to: TO, gas: 100_000n });
+  const receipt = yield* Eth.sendTransactionSync({
+    from: FROM,
+    to: TO,
+    gas: 100_000n,
+  });
   return receipt.status === "success" ? "done" : "reverted";
 });
 // "reverted"
@@ -62,7 +74,7 @@ const outcome = Effect.gen(function* () {
 Leave `to` out and put the creation code in `data`. The receipt has the address of the new
 contract.
 
-```ts {11-12}
+```ts {11-15}
 import { Effect } from "effect";
 import { Address, type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -73,7 +85,10 @@ declare const bytecode: Hex.Hex;
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const deployed = Effect.gen(function* () {
-  const receipt = yield* Eth.sendTransactionSync({ from: FROM, data: bytecode });
+  const receipt = yield* Eth.sendTransactionSync({
+    from: FROM,
+    data: bytecode,
+  });
   return receipt.contractAddress;
 });
 ```
@@ -126,14 +141,19 @@ is in, the gas it used and its logs.
 The transaction to send. The fields are those of
 [`Eth.sendTransaction`](/rpc/eth/send-transaction/#request).
 
-```ts {7}
+```ts {7-12}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const receipt = Eth.sendTransactionSync({ from: FROM, to: TO, value: 1n, gas: 21_000n });
+const receipt = Eth.sendTransactionSync({
+  from: FROM,
+  to: TO,
+  value: 1n,
+  gas: 21_000n,
+});
 ```
 
 ## Behavior

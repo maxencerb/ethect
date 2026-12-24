@@ -16,7 +16,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
-import { fieldsOf, named } from "./fields.ts";
+import { fieldsOf, named, refusalOf, valuesOf } from "./fields.ts";
 
 /** The key under which a function holds its definition. */
 export const TypeId = "~@ethect/core/Fn";
@@ -26,8 +26,19 @@ export interface Outputs<out F = unknown> {
   readonly types: ReadonlyArray<Type<any, F>>;
   /** Nothing, the one value there is, or all of them by name. */
   readonly result: (values: ReadonlyArray<unknown>) => unknown;
+  /** The values a result is made of, in order: `result` the other way. */
+  readonly values: (result: unknown) => ReadonlyArray<unknown>;
+  /** The names of several values: a failure says which one is refused. */
+  readonly names?: ReadonlyArray<string>;
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
+  /**
+   * What a call that returned no bytes says to `Tx.simulate`, for a function that some contracts
+   * write with nothing to return: `true` for `transfer`, `approve` and `transferFrom` of ERC-20.
+   * An address with no code answers the same, and `Tx.simulate` alone asks for the code: the
+   * decoders read no bytes as no answer.
+   */
+  readonly empty?: unknown;
   /**
    * How the bytes a read keeps are decoded, when not by `types`: `Fn.optional` reads `0x` as
    * `None`, `Fn.firstOf` decodes with the function that answered.
@@ -36,6 +47,8 @@ export interface Outputs<out F = unknown> {
     data: Hex.Hex,
     to: Address.Address | undefined,
   ) => Result.Result<unknown, Failed>;
+  /** The bytes of a result, where `decode` says how they are read. */
+  readonly encode?: (result: unknown) => Result.Result<Hex.Hex, Failed>;
 }
 
 /**
@@ -119,28 +132,58 @@ export interface Definition<out F = unknown> {
 }
 
 /** A function that returns nothing: what a node answers is not read. */
-export const nothing: Outputs = { types: [], result: () => undefined, refused: undefined };
+export const nothing: Outputs = {
+  types: [],
+  result: () => undefined,
+  values: () => [],
+  refused: undefined,
+};
 
 /** One returned value, a struct included. */
 export const one = (type: Type<any, any>): Outputs => ({
   types: [type],
   result: ([value]) => value,
+  values: (value) => [value],
   refused: undefined,
 });
 
 /** Several returned values, by name. */
 export const several = (outputs: Written): Outputs => {
   const { names, types, refused } = fieldsOf(outputs);
-  return { types, result: (values) => named(names, values), refused };
+  return {
+    types,
+    names,
+    result: (values) => named(names, values),
+    values: (result) => valuesOf(names, result),
+    refused,
+  };
+};
+
+const functions = new WeakMap<object, Fn.Any>();
+
+/**
+ * The function a failure is of. A read of `Fn.firstOf` fails as one of its functions does, which
+ * is not the one called. None for the error of a type of your own, an `AbiError` too.
+ */
+export const functionOf = (failure: object): Fn.Any | undefined => functions.get(failure);
+
+/** Says of which function a failure is. The first one said is kept. */
+export const failedIn = <E extends object>(fn: Fn.Any, failure: E): E => {
+  if (!functions.has(failure)) functions.set(failure, fn);
+  return failure;
 };
 
 /** An `AbiError` of a function says which one. The error of a type of your own is as it is. */
 const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, Failed> =>
   Result.mapError(result, (failure) =>
     failure instanceof AbiError
-      ? new AbiError({ message: `${fn.name}: ${failure.message}` })
+      ? failedIn(fn, new AbiError({ message: `${fn.name}: ${failure.message}` }))
       : failure,
   );
+
+/** What is said of a function that returned no bytes where it returns something. */
+export const noData = (fn: Fn.Any, cause: string): AbiError =>
+  failedIn(fn, new AbiError({ message: `${fn.name}: it returned no data: ${cause}` }));
 
 /** The calldata of a call: the selector, then the arguments. */
 export const encodeInput = (
@@ -154,6 +197,25 @@ export const encodeInput = (
       (bytes) => `${fn.selector}${Hex.fromBytes(bytes).slice(2)}` as Hex.Hex,
     ),
   );
+
+/** The calldata of the data of a function, with the bytes said to follow it. */
+export const encodeData = ({
+  fn,
+  args,
+  suffix,
+}: Fn.Data<any, any, any, any>): Result.Result<Hex.Hex, Failed> => {
+  const bytes = encodeInput(fn, args);
+  return suffix === undefined
+    ? bytes
+    : Result.map(bytes, (bytes) => `${bytes}${suffix.slice(2)}` as Hex.Hex);
+};
+
+/** The arguments of a call, from its calldata, which starts with the function's selector. */
+export const decodeInput = (
+  fn: Fn.Any,
+  data: Uint8Array,
+): Result.Result<ReadonlyArray<unknown>, Failed> =>
+  of(fn, decodeParameters(fn[TypeId].inputs, data.subarray(4)));
 
 /**
  * What a function returned, from the bytes a node answered. `to` is the
@@ -170,11 +232,32 @@ export const decodeOutput = (
   if (types.length === 0) return Result.succeed(undefined);
   if (data === "0x") {
     const where = to ?? "the address called";
-    const message = `it returned no data: there may be no contract at ${where}`;
-    return of(fn, Result.fail(new AbiError({ message })));
+    const cause = `there may be no contract at ${where}, or the one there does not return what the ABI says`;
+    return Result.fail(noData(fn, cause));
   }
   return of(
     fn,
     Result.flatMap(bytesOf(data), (bytes) => Result.map(decodeParameters(types, bytes), result)),
+  );
+};
+
+/** The bytes a node answers for a call of a function that returned `result`. */
+export const encodeOutput = (fn: Fn.Any, result: unknown): Result.Result<Hex.Hex, Failed> => {
+  const { types, names = [], values, refused, encode } = fn[TypeId].outputs;
+  if (refused !== undefined) return of(fn, Result.fail(refused));
+  if (encode !== undefined) return encode(result);
+  const given = values(result);
+  return of(
+    fn,
+    Result.mapBoth(encodeParameters(types, given), {
+      onSuccess: Hex.fromBytes,
+      onFailure: (failure) => {
+        const [name, why] = refusalOf({ names, types }, given, failure);
+        // the error of a type of your own is the caller's, as it is
+        return name !== undefined && why instanceof AbiError
+          ? new AbiError({ message: `${name}: ${why.message}` })
+          : why;
+      },
+    }),
   );
 };

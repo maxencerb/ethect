@@ -284,7 +284,7 @@ describe("Transaction", () => {
         Transaction.digestResult({ ...transfer, ...fees, type }),
       ]) {
         const { message, reason } = failure(result);
-        assert.strictEqual(reason, "UnsupportedType");
+        assert.strictEqual(reason._tag, "UnsupportedType");
         assert.include(message, `type ${type} `);
         assert.include(message, "legacy, eip2930, eip1559, eip4844, eip7702");
       }
@@ -428,7 +428,7 @@ describe("Transaction", () => {
       Transaction.digestResult({ ...transfer, ...fields }),
     ]) {
       const { message, reason } = failure(result);
-      assert.strictEqual(reason, "InvalidField");
+      assert.strictEqual(reason._tag, "InvalidField");
       assert.include(message, named);
     }
   });
@@ -449,7 +449,7 @@ describe("Transaction", () => {
         Transaction.serializeResult({ ...transfer, gasPrice: 1n }, signature),
         Transaction.hashResult(transaction, signature),
       ]) {
-        assert.strictEqual(failure(result).reason, "InvalidField");
+        assert.strictEqual(failure(result).reason._tag, "InvalidField");
       }
     }
   });
@@ -552,7 +552,7 @@ const agreesWithViem = ({ signature, transaction }: Transaction.Parsed, raw: Hex
 /** Why bytes are no transaction. */
 const refusal = (raw: Hex.Hex) => {
   const { message, reason } = failure(Transaction.parseResult(raw));
-  assert.strictEqual(reason, "InvalidBytes", raw.slice(0, 40));
+  assert.strictEqual(reason._tag, "InvalidBytes", raw.slice(0, 40));
   return message;
 };
 
@@ -716,13 +716,13 @@ describe("Transaction.parse", () => {
   it("refuses the blobs of a transaction, which no block has", () => {
     // on its way to a node, it is the list of the transaction, then its blobs and their proofs
     const body = [...capped, byte(1), [new Uint8Array(32).fill(1)], none, byte(1), byte(1)];
-    assert.include(refusal(of(3, [body, byte(1), [], [], []])), "a list of 5");
+    assert.include(refusal(of(3, [body, byte(1), [], [], []])), "Blob.detach takes them apart");
     assert.isTrue(Result.isSuccess(Transaction.parseResult(of(3, body))));
   });
 
   it.each(["0x00c0", "0x05c0", "0x7ec0"] as const)("does not read the type of %s", (raw) => {
     const { message, reason } = failure(Transaction.parseResult(raw));
-    assert.strictEqual(reason, "UnsupportedType");
+    assert.strictEqual(reason._tag, "UnsupportedType");
     assert.include(message, `type ${raw.slice(0, 4)} `);
   });
 
@@ -732,7 +732,7 @@ describe("Transaction.parse", () => {
         Transaction.senderResult(ok(Transaction.serializeResult({ ...transfer, ...fees }))),
       ),
     );
-    assert.strictEqual(error._tag === "TransactionError" && error.reason, "InvalidBytes");
+    assert.strictEqual(error._tag === "TransactionError" && error.reason._tag, "InvalidBytes");
     assert.include(error.message, "not signed");
   });
 
@@ -815,7 +815,7 @@ describe("as an Effect", () => {
         Effect.flip(Transaction.sender("0x05c0")),
       ]);
       assert.deepStrictEqual(
-        reasons.map((error) => error._tag === "TransactionError" && error.reason),
+        reasons.map((error) => error._tag === "TransactionError" && error.reason._tag),
         ["InvalidField", "InvalidField", "InvalidField", "InvalidBytes", "UnsupportedType"],
       );
     }),

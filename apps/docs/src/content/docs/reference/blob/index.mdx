@@ -1,0 +1,101 @@
+---
+title: Blobs (Blob)
+description: Data on Ethereum in blobs (EIP-4844). Write bytes as blobs, prove them, send them with a key, and read them back from a beacon node.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Post data to Ethereum in blobs (EIP-4844), and read it back. A blob holds 127 kB beside a
+transaction: the chain keeps its name, nodes keep the data for 18 days, and no contract reads it.
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Address, Blob, Tx } from "@ethect/core";
+
+const post = (inbox: Address.Address, data: Uint8Array) =>
+  Effect.gen(function* () {
+    const sidecar = yield* Blob.sidecar(Blob.fromBytes(data));
+    return yield* Tx.send({ to: inbox }, { fields: { sidecar } });
+  });
+```
+
+The guide [Send blobs](/guides/blobs/) has the whole program: the key, the node and the library
+that computes the proofs.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Blob.fromBytes(bytes)`](/reference/blob/from-bytes/) | function | Bytes as blobs, as many as they take. |
+| [`Blob.toBytes(blobs)`](/reference/blob/from-bytes/#tobytes) | function | The bytes again. |
+| [`Blob.toBytesResult`](/reference/blob/from-bytes/#tobytesresult) | function | The same, as a `Result`. |
+| [`Blob.gasPerBlob`](/reference/blob/from-bytes/#gasperblob) | constant | The gas of one blob. |
+| [`Blob.maxPerTransaction`](/reference/blob/from-bytes/#maxpertransaction) | constant | The most blobs of one transaction. |
+| [`Blob.sidecar(blobs)`](/reference/blob/sidecar/) | function | Blobs with what proves them: what a send takes. |
+| [`Blob.Sidecar`](/reference/blob/sidecar/#sidecar) | class | What `Blob.sidecar` gives. |
+| [`Blob.versionedHash(commitment)`](/reference/blob/sidecar/#versionedhash) | function | The name of a blob on chain. |
+| [`Blob.kzg(load)`](/reference/blob/kzg/) | layer | A KZG library, as the service that proves blobs. |
+| [`Blob.KzgLibrary`](/reference/blob/kzg/#kzglibrary) | type | The two functions it takes of a library. |
+| [`Blob.Kzg`](/reference/blob/kzg/#kzg) | service | What proves blobs. |
+| [`Blob.ofTransaction(hash)`](/reference/blob/of-transaction/) | function | The blobs of a mined transaction. |
+| [`Blob.beacon(url)`](/reference/blob/of-transaction/#beacon) | layer | A beacon node, as the source of blobs. |
+| [`Blob.checked(source)`](/reference/blob/of-transaction/#check-them) | layer | A source whose blobs are compared with their names on chain. |
+| [`Blob.Source`](/reference/blob/of-transaction/#source) | service | Where the blobs of mined transactions are. |
+| [`Blob.attach(raw, sidecar)`](/reference/blob/attach/) | function | The bytes a node takes, of a transaction signed somewhere else. |
+| [`Blob.attachResult`](/reference/blob/attach/#attachresult) | function | The same, as a `Result`. |
+| [`Blob.detach(raw)`](/reference/blob/attach/#detach) | function | The transaction and its blobs, apart. |
+| [`Blob.detachResult`](/reference/blob/attach/#detachresult) | function | The same, as a `Result`. |
+| [`Blob.Error`](#failures) | error | What each of them fails with. Its `_tag` is `"BlobError"`. |
+
+## The words
+
+| Word | Is |
+| --- | --- |
+| blob | 131,072 bytes, which hold 126,976 bytes of data |
+| commitment | 48 bytes that stand for a blob. Another blob has another commitment |
+| versioned hash | the name of a blob: a hash of its commitment. It is in the transaction, and a contract reads it with `blobhash(i)` |
+| cell proofs | 128 proofs of 48 bytes, one for each part of a blob. A node can check a part without the rest (EIP-7594) |
+| sidecar | blobs, commitments and proofs, which travel beside the transaction and are in no block |
+| KZG | the arithmetic that gives commitments and proofs |
+
+## Failures
+
+Every function of the module that can fail does so with `Blob.Error`. It has a `reason`, and a
+`message` that says which blob, or which part.
+
+| `reason` | When |
+| --- | --- |
+| `InvalidBlob` | it is not 131,072 bytes of hex, `Blob.fromBytes` did not write it, or it is another blob than the one asked for |
+| `InvalidSidecar` | no blob, more than six, or parts that do not go together |
+| `InvalidBytes` | the bytes are not those of a transaction with its blobs |
+| `Kzg` | the KZG library threw, or gave something no node takes |
+| `NotFound` | the source does not have the blob, or not any more |
+| `Unreachable` | the source gave no answer that can be read |
+
+```ts {7-9}
+import { Effect } from "effect";
+import { Blob, type Hash } from "@ethect/core";
+
+const read = (hash: Hash.Hash) =>
+  Blob.ofTransaction(hash).pipe(
+    Effect.flatMap(Blob.toBytes),
+    Effect.catchReason("BlobError", "NotFound", () =>
+      Effect.succeed(undefined),
+    ),
+  );
+```
+
+A send with blobs fails as [any other send](/reference/tx/failures/). A sidecar it cannot use is
+`Tx.Unsupported` `Signing`, before anything is signed.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="a transaction goes out">
+    <Request to="node" method="eth_sendRawTransaction(raw)">the signed transaction, which names its blobs, and the blobs beside it</Request>
+  </Phase>
+  <Phase when="its blobs are read">
+    <Request to="node" method="eth_getTransactionByHash(hash)">the names of the blobs</Request>
+    <Request to="other" label="beacon node" method="GET /eth/v1/beacon/blobs/{slot}">the blobs, from a beacon node</Request>
+  </Phase>
+</Requests>

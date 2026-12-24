@@ -8,7 +8,7 @@ on its params. A call goes to the first variant whose params accept the argument
 
 ## Usage
 
-```ts {8-11}
+```ts {8-19}
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 import { Subscription, Transaction } from "@ethect/core/rpc";
@@ -17,8 +17,16 @@ const full = Schema.Literal(true);
 const hashes = Schema.optionalKey(Schema.Literal(false));
 
 const pending = Subscription.overload(
-  Subscription.make<[full: unknown]>()("newPendingTransactions", [full], Transaction.schema),
-  Subscription.make<[full?: unknown]>()("newPendingTransactions", [hashes], Hash.schema),
+  Subscription.make<[full: unknown]>()(
+    "newPendingTransactions",
+    [full],
+    Transaction.schema,
+  ),
+  Subscription.make<[full?: unknown]>()(
+    "newPendingTransactions",
+    [hashes],
+    Hash.schema,
+  ),
 );
 
 pending(); // Stream<Hash, …>: the hash of each pending transaction
@@ -45,7 +53,7 @@ A function with the call signatures of every variant, plus two properties:
 
 The definitions to group. They normally share a kind and differ by a literal in their params.
 
-```ts {8-9}
+```ts {8-13}
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 import { Block, Subscription } from "@ethect/core/rpc";
@@ -53,7 +61,11 @@ import { Block, Subscription } from "@ethect/core/rpc";
 const full = Schema.Literal("full");
 
 const heads = Subscription.overload(
-  Subscription.make<[detail: unknown]>()("acme_heads", [full], Block.headerSchema),
+  Subscription.make<[detail: unknown]>()(
+    "acme_heads",
+    [full],
+    Block.headerSchema,
+  ),
   Subscription.make()("acme_heads", [], Hash.schema),
 );
 ```

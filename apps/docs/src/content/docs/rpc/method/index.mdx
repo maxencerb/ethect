@@ -31,13 +31,14 @@ const call = Eth.getBalance;
 A call takes the params in order and returns an `Effect`. Nothing is sent until the effect
 runs.
 
-```ts {6}
+```ts {6-7}
 import { Effect } from "effect";
 import type { Transport } from "@ethect/core";
 import type { Method } from "@ethect/core/rpc";
 import { Eth } from "@ethect/core/rpc";
 
-const chainId: Effect.Effect<number, Method.Error, Transport.Transport> = Eth.chainId();
+const chainId: Effect.Effect<number, Method.Error, Transport.Transport> =
+  Eth.chainId();
 ```
 
 The three type parameters of the effect say everything about the call:
@@ -145,15 +146,19 @@ write. A hover on [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/) shows 
 a hover on the schema of a [wire type](/rpc/types/) shows the others on each field of that
 kind.
 
-```ts {5,8}
+```ts {5-6,9-12}
 import type { Quantity } from "@ethect/core";
 import { Eth, Log, type Method } from "@ethect/core/rpc";
 
 // the timestamp of a log: absent from some nodes, `null` from others
-const timestamp: Method.nullish<Quantity.schema> = Log.schema.fields.blockTimestamp;
+const timestamp: Method.nullish<Quantity.schema> =
+  Log.schema.fields.blockTimestamp;
 
 // any overloaded method: its variants, under the wire name they share
-type AnyOverloaded = Method.Overloaded<readonly [Method.Any, ...Array<Method.Any>], "method">;
+type AnyOverloaded = Method.Overloaded<
+  readonly [Method.Any, ...Array<Method.Any>],
+  "method"
+>;
 const count = (method: AnyOverloaded): number => method.variants.length;
 
 count(Eth.getBlockByNumber); // 3

@@ -1,0 +1,82 @@
+---
+title: Signature.recoverAuthorization
+description: Gives the account that signed an EIP-7702 authorization. It is arithmetic. No node is asked.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Gives the account that signed an EIP-7702 authorization. An authorization does not name it.
+
+## Usage
+
+```ts {10-13}
+import { Effect } from "effect";
+import { type Hash, Signature } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** The accounts a transaction delegates. */
+const delegated = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const transaction = yield* Eth.getTransactionByHash(hash);
+    if (transaction?.type !== "eip7702") return [];
+    return yield* Effect.forEach(
+      transaction.authorizationList,
+      Signature.recoverAuthorization,
+    );
+  });
+```
+
+It says who signed, and not that the chain applied it. To know that before you send one, use
+[`Delegation.check`](/reference/delegation/check/).
+
+## Returns
+
+`Effect<Address.Address, Signature.Error>`
+
+The account, in lowercase.
+
+## Parameters
+
+### authorization
+
+- **Type:** [`Authorization.Authorization`](/rpc/types/authorization/), of `@ethect/core/rpc`
+
+What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives, or one of a
+transaction of a node.
+
+## recoverAuthorizationResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {6}
+import { Result } from "effect";
+import { Signature } from "@ethect/core";
+import type { Authorization } from "@ethect/core/rpc";
+
+const signerOf = (authorization: Authorization.Authorization) =>
+  Result.getOrUndefined(Signature.recoverAuthorizationResult(authorization));
+```
+
+- **Parameters:** `authorization`, as above.
+- **Returns:** `Result<Address.Address, Signature.Error>`. `recoverAuthorization` is this
+  function lifted into an `Effect`.
+
+## Behavior
+
+- **It refuses what a chain refuses.** A `yParity` that is neither 0 nor 1, or an `s` in the
+  upper half of the order, is signed by nobody.
+- **A field that differs gives another account**, not a failure.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `Signature.Error` | nobody signed it: see above, or no key gives this signature |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: [`Delegation.digest`](/reference/delegation/check/#digest) of the fields, then the recovery of a public key on secp256k1</Request>
+</Requests>

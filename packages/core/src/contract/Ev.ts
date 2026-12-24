@@ -2,15 +2,19 @@
  * Events: each one a class, decoded from logs, asked for over a range of
  * blocks or watched as they happen.
  */
-import { type Context, Data, type Duration, type Stream } from "effect";
+import { type Context, Data, type Duration, type Effect, type Stream } from "effect";
 import type * as Abi from "../abi/Abi.ts";
+import { effectOf } from "../abi/codec/parameters.ts";
+import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Asked, Source as source } from "../events/Source.ts";
+import { encode as emittedOf, type Emitted as Encoded } from "./internal/emitted.ts";
 import * as Internal from "./internal/event.ts";
 import { named } from "./internal/fields.ts";
 
@@ -84,23 +88,53 @@ export interface Filter<E extends Events> {
     : never;
   readonly fromBlock?: BlockId.BlockId;
   readonly toBlock?: BlockId.BlockId;
+  /**
+   * The most blocks one request asks for: a whole number, from 1. Anything else is no limit.
+   * Default: a range is asked for at once, and in the pieces the node accepts once it refused it.
+   */
+  readonly maxRange?: number;
 }
 
-/** The events of a range of blocks, with where the range ends: a cursor to resume from. */
-export interface Page<E extends Events> {
-  readonly fromBlock: bigint;
+/** Where a page ends: what a program saves to go on from there. A page is one. */
+export interface Cursor {
   readonly toBlock: bigint;
-  /** The hash of `toBlock`. A later page that does not follow it means a reorg. */
+  /** The hash of `toBlock`. */
   readonly hash: Hash.Hash;
+}
+
+/** The events of a range of blocks, with where the range ends. */
+export interface Page<E extends Events> extends Cursor {
+  /** The first block of the page. One that does not follow the page before means a reorg. */
+  readonly fromBlock: bigint;
+  /**
+   * The latest block of the chain when the page was read, or the `"safe"` or `"finalized"` one with
+   * such `confirmations`.
+   */
+  readonly head: bigint;
   readonly events: ReadonlyArray<Of<E>>;
 }
 
 /** Which events to watch, and how. */
 export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock"> {
-  /** Only events this deep. Default `0`: at once, and a reorg may take one back (`log.removed`). */
-  readonly confirmations?: number;
+  /**
+   * Only events this deep: under as many blocks, or in a block the node calls `"safe"` or
+   * `"finalized"`. Default `0`: at once, and a reorg may take one back (`log.removed`).
+   */
+  readonly confirmations?: number | "safe" | "finalized";
   /** How often to ask a transport that cannot push. Default: the block time. */
   readonly interval?: Duration.Input;
+}
+
+/** Which pages to read, and from where. */
+export interface PagesOptions<E extends Events> extends WatchOptions<E> {
+  /** The last block: the stream ends with its page. Default: it goes on with the chain. */
+  readonly toBlock?: bigint;
+  /**
+   * Pages of an earlier run, in any order: the 64 highest are looked at. It goes on after the
+   * last one that is still on the chain. With none, it starts at `fromBlock`. It is read once: a
+   * stream that is started again from a store is made again, with `Stream.unwrap`.
+   */
+  readonly after?: ReadonlyArray<Cursor>;
 }
 
 /** How logs arrive. The default picks from what the transport can do. */
@@ -186,3 +220,30 @@ export const decode: {
   Internal.decode(Object.entries(events), logs, (key, event) => sorted[key]!.push(event));
   return sorted;
 };
+
+/**
+ * The topics and the data of the log a contract writes when it emits an event with these fields:
+ * `Ev.decode` the other way, for a test with a log of its own. Add where the log is, its address,
+ * its block and its transaction, and `Ev.decode` reads it.
+ *
+ * ```ts
+ * const { topics, data } = yield* Ev.encode(Erc20.Transfer, { from, to, value: 7n });
+ * ```
+ *
+ * A field stored as its hash is that hash, as in a decoded event: `Hash.keccak256Utf8("hello")`
+ * for an indexed `string`. The instance of a decoded event is taken as it is, unless the event has
+ * a field named `_tag` or `log`: an instance does not keep its value, and that fails.
+ *
+ * It fails with an `AbiError` that names the event and the field. The class of an event does not
+ * say what a type of your own fails with (`Abi.mapOrFail`): its error is in the message.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const encode = <E extends Any>(
+  event: E,
+  fields: E extends new (value: (infer Fields) & Emitted) => any ? Fields : never,
+): Effect.Effect<{ readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex }, AbiError> =>
+  effectOf(() => emittedOf(event, fields)) as Effect.Effect<Encoded, AbiError>;

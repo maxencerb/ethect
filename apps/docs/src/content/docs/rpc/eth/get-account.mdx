@@ -8,14 +8,16 @@ Not served by every client.
 
 ## Usage
 
-```ts {9}
+```ts {11}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const program = Eth.getAccount(ADDRESS, "latest");
 
@@ -27,8 +29,10 @@ const account = await program.pipe(
 // {
 //   nonce: 1,
 //   balance: 0n,
-//   storageRoot: "0xf258b1c6d5ee7f6f3549117fb0ac79118d5ad19b9c027f9b8e1471ca519b3b6c",
-//   codeHash: "0x56a1235d0e575670832f9fb685f7146d7d9d6d7e4cbc28bfe94e39beb717a7cf"
+//   storageRoot:
+//   "0xf258b1c6d5ee7f6f3549117fb0ac79118d5ad19b9c027f9b8e1471ca519b3b6c",
+//   codeHash:
+//   "0x56a1235d0e575670832f9fb685f7146d7d9d6d7e4cbc28bfe94e39beb717a7cf"
 // }
 ```
 
@@ -40,12 +44,14 @@ transport out.
 One request replaces [`Eth.getTransactionCount`](/rpc/eth/get-transaction-count/) and
 [`Eth.getBalance`](/rpc/eth/get-balance/).
 
-```ts {8-10}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const sender = Effect.gen(function* () {
   const account = yield* Eth.getAccount(ADDRESS, "latest");
@@ -58,14 +64,16 @@ const sender = Effect.gen(function* () {
 
 An account without code has the hash of empty code. `Hash.keccak256` of no bytes gives it.
 
-```ts {5,11}
+```ts {5,13}
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const emptyCodeHash = Hash.keccak256(new Uint8Array());
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const isContract = Effect.gen(function* () {
   const account = yield* Eth.getAccount(ADDRESS, "latest");
@@ -78,15 +86,20 @@ const isContract = Effect.gen(function* () {
 A node without the method answers with an `RpcError` whose reason is `MethodNotFound`. Fall
 back to the two calls every node serves.
 
-```ts {9-14}
+```ts {14-19}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const sender = Eth.getAccount(ADDRESS, "latest").pipe(
-  Effect.map((account) => ({ nonce: account?.nonce, balance: account?.balance })),
+  Effect.map((account) => ({
+    nonce: account?.nonce,
+    balance: account?.balance,
+  })),
   Effect.catchReason("RpcError", "MethodNotFound", () =>
     Effect.all({
       nonce: Eth.getTransactionCount(ADDRESS, "latest"),
@@ -112,11 +125,13 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const account = Eth.getAccount(ADDRESS, "latest");
 ```
@@ -129,12 +144,14 @@ The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"
 `"finalized"`), or an object that names the block by hash. Unlike the other state methods, it
 is required.
 
-```ts {8-10}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const accounts = Effect.all([
   Eth.getAccount(ADDRESS, "finalized"),

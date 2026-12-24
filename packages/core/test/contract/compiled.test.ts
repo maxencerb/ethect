@@ -17,13 +17,15 @@ import * as Compiled from "../fixtures/contracts/Nft.ts";
 import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import * as CompiledVault from "../fixtures/contracts/Vault.ts";
-import { Nft, Probe, Token, Vault } from "./definitions.ts";
+import * as CompiledWindow from "../fixtures/contracts/Window.ts";
+import { Nft, Probe, Token, Vault, Window } from "./definitions.ts";
 
 const fixtures: ReadonlyArray<readonly [name: string, defined: Contract.Any, abi: Abi]> = [
   ["Token", Token, CompiledToken.abi],
   ["Vault", Vault, CompiledVault.abi],
   ["Nft", Nft, Compiled.abi],
   ["Probe", Probe, CompiledProbe.abi],
+  ["Window", Window, CompiledWindow.abi],
 ];
 
 /** What a node knows a function, an event or an error by, as each says it. */

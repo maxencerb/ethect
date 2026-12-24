@@ -1,10 +1,12 @@
 /** What the tests of sending share: a token and a vault on a fresh anvil, and a few calls. */
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Fiber } from "effect";
 import { type Address, Block, Call, Signer, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import * as VaultCode from "../fixtures/contracts/Vault.ts";
+import * as Chain from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 
 /** The chain id of an anvil started with no option. */
@@ -54,6 +56,7 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
   const { account = `0x${"a1".repeat(20)}` as Address.Address } = answers;
   const service: Service = {
     accounts: Effect.succeed([account]),
+    replace: () => unscripted("replace"),
     status: () => unscripted("status"),
     signTransaction: () => unscripted("signTransaction"),
     ...answers,
@@ -68,18 +71,26 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
         return answers.submit?.(request) ?? unscripted("submit");
       }),
   };
-  return { asked, account, provide: Effect.provideService(Signer.Sender, service) };
+  return { asked, account, service, provide: Effect.provideService(Signer.Sender, service) };
 };
 
-/** A node that says its chain and nothing else: what planning asks of a transport. */
+/**
+ * A node that says its chain, that no account is a contract (asked at the latest block), that
+ * there is one at every address a call goes to (at the pending one), and that it has no
+ * transaction: what planning and submitting ask of a transport.
+ */
 export const onChain = (chainId: number) =>
   Effect.provideService(
     Transport.Transport,
     Transport.Transport.of({
-      request: (method) =>
+      request: (method, params) =>
         method === "eth_chainId"
           ? Effect.succeed(`0x${chainId.toString(16)}`)
-          : Effect.die(new Error(`The node was asked ${method}`)),
+          : method === "eth_getCode"
+            ? Effect.succeed((params as ReadonlyArray<unknown>)[1] === "pending" ? "0xfe" : "0x")
+            : method === "eth_getTransactionByHash"
+              ? Effect.succeed(null)
+              : Effect.die(new Error(`The node was asked ${method}`)),
     }),
   );
 
@@ -92,6 +103,21 @@ export const aLook = Effect.sleep("150 millis");
 /** Waits for something to hold, however busy the machine is. */
 export const eventually = (condition: () => boolean) =>
   Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
+
+/**
+ * A wait that begins once a nonce is taken: it sees it at the head the chain is at, and looks for
+ * what took it at the next one, which is mined here, ten seconds later.
+ */
+export const afterwards = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const requests = Counting.make();
+    const clock = aheadOfTime();
+    const waiting = yield* Effect.forkChild(wait.pipe(quickly, requests.provide, clock.provide));
+    yield* eventually(() => requests.count("eth_getTransactionCount") > 0);
+    yield* clock.skip(TEN_SECONDS);
+    yield* Chain.mine();
+    return yield* Fiber.join(waiting);
+  });
 
 /** Fees a test sets, far above what an idle anvil asks, and a replacement's: twice as much. */
 export const fees = { maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
@@ -126,6 +152,9 @@ export const aheadOfTime = () => {
       ),
   };
 };
+
+/** How long a nonce is seen taken, with no receipt, before what took it is looked for. */
+export const TEN_SECONDS = 10_000;
 
 /** How long a hash the node knows nothing of is waited for, whatever the heads: two minutes. */
 export const TWO_MINUTES = 120_000;

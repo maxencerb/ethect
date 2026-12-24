@@ -1,0 +1,192 @@
+---
+title: SmartAccount.coinbase
+description: Coinbase Smart Wallet, owned by a key, a KMS or a passkey, or by several of them. Its address is known before it exists, and its first operation deploys it.
+---
+
+Coinbase Smart Wallet, owned by a key or a KMS. With
+[`coinbasePasskey`](#coinbasepasskey), by a passkey. Its address is known before it exists, and
+its first operation deploys it.
+
+## Usage
+
+```ts {8}
+import { Effect, type Redacted } from "effect";
+import { Signer } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+// where to send funds, before anything is deployed
+const addressOf = (key: Redacted.Redacted<string>) =>
+  Effect.gen(function* () {
+    const account = yield* SmartAccount.coinbase();
+    return account.address;
+  }).pipe(Effect.provide(Signer.privateKey(key)));
+```
+
+Give it to [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) to send from it.
+
+### coinbasePasskey
+
+The same contract, owned by a passkey. The person confirms each operation and each message in
+the dialog of the browser.
+
+```ts {5-7}
+import { Layer } from "effect";
+import { Passkey, SmartAccount } from "@ethect/core/erc4337";
+
+const accountOf = (passkey: Passkey.Credential) =>
+  SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
+    Layer.provide(Passkey.browser),
+  );
+```
+
+### Several owners
+
+Each owner can act alone. **The address depends on the whole list and its order.** Another list is
+another account, which is empty: store the list, and never change it.
+
+```ts {7,9}
+import { type Address } from "@ethect/core";
+import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
+
+const shared = (phone: Passkey.Credential, backup: Address.Address) => {
+  const owners = [phone, backup];
+  return {
+    withPhone: SmartAccount.coinbasePasskey(phone, { owners }),
+    // the same account, when the phone is lost
+    withBackup: SmartAccount.coinbase({ owners, owner: backup }),
+  };
+};
+```
+
+### An owner added later
+
+The account adds an owner to itself, with a call of its contract. Its address stays the same.
+Here, a second passkey:
+
+```ts title="add-passkey.ts" {24,26-29}
+import { Effect } from "effect";
+import { type _, Abi, Contract, Ev, Fn, type Hex } from "@ethect/core";
+import { Signer, Tx } from "@ethect/core";
+import type { Passkey } from "@ethect/core/erc4337";
+
+class AddOwner extends Ev.make("AddOwner", {
+  index: Abi.indexed(Abi.uint256),
+  owner: Abi.bytes,
+}) {}
+
+const Wallet = Contract.make({
+  addOwnerPublicKey: Fn.nonpayable<[x: _, y: _]>()("addOwnerPublicKey", {
+    inputs: [Abi.bytes32, Abi.bytes32],
+  }),
+});
+
+// Run it with the first passkey.
+export const addPasskey = ({ publicKey }: Passkey.Credential) =>
+  Effect.gen(function* () {
+    const address = yield* Signer.address;
+    const x: Hex.Hex = `0x${publicKey.slice(2, 66)}`;
+    const y: Hex.Hex = `0x${publicKey.slice(66)}`;
+    const add = Wallet(address).addOwnerPublicKey(x, y);
+    const { logs } = yield* Tx.send(add);
+    // the contract says which owner it is
+    const added = Ev.decode(AddOwner, logs).find(
+      ({ owner, log }) => owner === publicKey && log.address === address,
+    );
+    const { index } = yield* Effect.fromNullishOr(added);
+    // store both beside the second passkey
+    return { address, ownerIndex: Number(index) };
+  });
+```
+
+It can be the first thing the account does: the same operation creates it.
+
+:::caution[Check whose passkey it is]
+The public key of a second device comes to the first one through your server. Whoever changes it on
+the way owns the account. Show a short code made of that key on both screens, and add the passkey
+once the person has compared them. Ten letters are enough. Four digits are not: somebody can make
+keys until one has the same code. The [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless)
+example does it, with `codeOf` in
+[`shared.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/shared.ts).
+:::
+
+What `addPasskey` gives is the option `existing`. The second passkey then opens the same account:
+
+```ts {7}
+import type { Address } from "@ethect/core";
+import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
+
+const opened = (
+  second: Passkey.Credential,
+  existing: { address: Address.Address; ownerIndex: number },
+) => SmartAccount.sponsored(SmartAccount.coinbasePasskey(second, { existing }));
+```
+
+## Returns
+
+| Function | Type |
+| --- | --- |
+| `coinbase(options?)` | `Effect<SmartAccount, Signer.Error, Signer.Digests>` |
+| `coinbasePasskey(credential, options?)` | `Effect<SmartAccount, Signer.Error, Passkey>` |
+
+## Parameters
+
+Both take the type `SmartAccount.CoinbaseOptions`. `owner` is for `coinbase` alone.
+
+### options.owner (optional)
+
+- **Type:** `Address`
+- **Default:** the first account of `Signer.Digests`
+
+Which account signs, when the signer holds several.
+
+### options.owners (optional)
+
+- **Type:** `ReadonlyArray<SmartAccount.CoinbaseOwner>`
+- **Default:** the one that signs
+
+Every owner the account is deployed with, in their order. A `CoinbaseOwner` is an address, or
+the [`Credential`](/reference/erc4337/passkey/#credential) of a passkey.
+
+### options.nonce (optional)
+
+- **Type:** `bigint`
+- **Default:** `0n`
+
+Another account of the same owners.
+
+### options.version (optional)
+
+- **Type:** `"1" | "1.1"`
+- **Default:** `"1.1"`
+
+The version of the contract. Each has its own factory, so it has another address. Accounts made
+before 1.1 need `"1"`.
+
+### options.existing (optional)
+
+- **Type:** `{ address: Address; ownerIndex: number }`
+
+An account that is deployed already, and the index of the owner that signs.
+
+## Behavior
+
+- **It asks nothing.** The address is computed here. No request is sent.
+- **It has the same address on every chain** where its factory is deployed.
+- **A signature is for one account and one chain.** A message is hashed again with both. A
+  signature for one of your accounts is not valid for another with the same owner.
+- **Nobody knows which call reverted.** The contract gives the error, without an index. A
+  `TxReverted` from it has no `call`.
+- **Passkeys cost more gas on some chains.** A chain with a precompile for their curve checks a
+  signature for about 50,000 gas in all. Without one it is about 350,000.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Signer.Error` | `Unauthorized` | the owner that signs is not among `owners`, or the signer does not hold `owner` |
+| `Signer.Error` | `Unknown` | nobody could sign for that account: an address or a public key that is not one, the same owner twice, an `ownerIndex` below 0 |
+
+Owners are checked before there is an address, so nobody is given an address that no one can open.
+
+The contract is [coinbase/smart-wallet](https://github.com/coinbase/smart-wallet), for entry
+point 0.6.

@@ -1,96 +1,128 @@
 /**
- * A transaction that is in no block: who sent it, and what took its nonce.
+ * What took the nonce of a transaction, once the count of its sender is past it.
  *
  * ```text
- * eth_getTransactionByHash(hash)            its sender, its nonce, what it carries
- * eth_getBlockByNumber(n, true)             each block since the nonce was last seen free:
- *                                           the transaction of that sender with that nonce
+ * eth_getTransactionCount(sender, block)  7 blocks behind the head, then 31, 127, 511, …: until a
+ *                                         block at which the nonce was free. Then half way between
+ *                                         the two, until they are neighbours
+ * eth_getBlockByNumber(block, true)       the block that took it: the transaction of that sender
+ *                                         with that nonce
  * ```
  */
 import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
+import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
-import type * as Address from "../../primitives/Address.ts";
+import { smaller } from "../../internal/bigint.ts";
+import { noBlock } from "../../internal/noBlock.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
-import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
+import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transaction from "../../rpc/shapes/chain/Transaction.ts";
+import { isNodeFailure } from "../../transport/nodeFailure.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { carriedBy } from "./carried.ts";
-
-/** Who sent a transaction, and at which nonce. */
-export interface Sent {
-  readonly from: Address.Address;
-  readonly nonce: number;
-  /**
-   * What it carries, when the node said: its target, its data and its value. The same from
-   * another hash is the same transaction with other fees.
-   */
-  readonly carries?: string;
-}
-
-/** How far back a replacement is looked for: what `Block.watch` remembers. */
-const REMEMBERED = 256n;
-
-/** How many blocks are read at once. */
-const TOGETHER = 16;
+import { type Sent, sentBy } from "./known.ts";
+import { once } from "./shared.ts";
 
 /**
- * A transaction of the node, as what a wait keeps of it. None for one that does not say its
- * nonce, or what it carries: both are of a type this library does not know, whose nonce, when it
- * has one, may not be the one `eth_getTransactionCount` counts. Tempo's accounts have many.
+ * How far behind the head the first look is. A full node keeps the state of 128 blocks: the third
+ * is 127.
  */
-export const sentBy = (transaction: Transaction.Transaction): Required<Sent> | undefined => {
-  const { from, nonce } = transaction;
-  const carried = carriedBy(transaction);
-  if (nonce === undefined || carried === undefined) return undefined;
-  return { from, nonce, carries: `${carried.to ?? ""}:${carried.input}:${carried.value}` };
-};
-
-/** What a node knows of a transaction: who sent it, when it says so, and whether it is in a block. */
-export interface Known {
-  readonly sent: Required<Sent> | undefined;
-  readonly mined: boolean;
-}
-
-/** `eth_getTransactionByHash`. None when the node does not know the transaction. */
-export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error, Transport> =>
-  Effect.map(ask(getTransactionByHash(hash)), (transaction) =>
-    transaction === null
-      ? undefined
-      : { sent: sentBy(transaction), mined: transaction.blockNumber !== null },
-  );
+const NEAR = 7n;
 
 /**
- * The transaction that took a nonce, among those of the blocks from `since` to the head. None
- * when no block of these has it: the nonce was taken before.
+ * The block in which the count of an account passed a nonce that is taken at the head. The chain
+ * is walked back from there in longer and longer steps, which stays in the recent blocks a node
+ * has the state of for as long as it can. `since` is the last block a wait saw the nonce free at:
+ * the first step goes no further than the block before it.
+ */
+const takenAt = Effect.fnUntraced(function* (
+  { from, nonce }: Sent,
+  since: bigint | undefined,
+  head: Block.Head,
+): Effect.fn.Return<bigint, Error, Transport> {
+  // Before the first block, every nonce is free. Several waits of an account ask for one block
+  // once.
+  const isFree = (block: bigint) =>
+    block < 0n
+      ? Effect.succeed(true)
+      : Effect.map(
+          once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block))),
+          (count) => count <= nonce,
+        );
+  const seen = since === undefined || since > head.number ? NEAR : head.number - since + 1n;
+  let back = smaller(seen, NEAR);
+  let taken = head.number;
+  let free = taken - back;
+  while (!(yield* isFree(free))) {
+    taken = free;
+    back = back * 4n + 3n;
+    free = head.number - back;
+  }
+  free = free < 0n ? -1n : free;
+  while (taken - free > 1n) {
+    const middle = (taken + free) / 2n;
+    if (yield* isFree(middle)) free = middle;
+    else taken = middle;
+  }
+  return taken;
+});
+
+/**
+ * What is known of the transaction that took a nonce: itself, nothing when the block that took
+ * it does not hold it, or why the node cannot look.
+ */
+export type Taker =
+  | { readonly transaction: Transaction.Transaction | undefined }
+  | { readonly refused: RpcError };
+
+/** What a node says of a block whose state it no longer has, whatever the code it says it with. */
+const isGone = ({ message }: RpcError) =>
+  /\b(state|trie|pruned|archive|historical)\b/i.test(message);
+
+/**
+ * Whether the same question may be answered later: the node limits its requests, it broke, or it is
+ * behind another one at the same address and does not have the block yet. A code that no standard
+ * defines says nothing of the block either.
+ */
+const isPassing = (error: RpcError) =>
+  !isGone(error) &&
+  (isNodeFailure(error) ||
+    error.reason._tag === "Unknown" ||
+    /\b(header|block) not found\b/i.test(error.message));
+
+/**
+ * The transaction that took the nonce of another, the count of their sender being past it.
  *
  * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
  * very nonce. One that it cannot may have used another nonce of the same number: it is the
- * answer only when it is alone.
+ * answer only when it is alone. There may be none: an account that runs code can use a nonce
+ * without sending a transaction.
+ *
+ * A node that says it cannot look, since it no longer has the state of a block, is an answer.
+ * One that did not get to it is not, and is a failure: the same question may be answered later.
  */
 export const takerOf = (
   hash: Hash.Hash,
-  { from, nonce }: Sent,
-  since: bigint,
+  sent: Sent,
+  since: bigint | undefined,
   head: Block.Head,
-): Effect.Effect<Transaction.Transaction | undefined, Error, Transport> => {
-  const start = since > head.number - REMEMBERED ? since : head.number - REMEMBERED + 1n;
-  const heights = Array.from(
-    { length: Math.max(0, Number(head.number - start) + 1) },
-    (_, index) => start + BigInt(index),
-  );
-  return Effect.map(
-    Effect.forEach(heights, (height) => ask(getBlockByNumber(height, true)), {
-      concurrency: TOGETHER,
-    }),
-    (blocks) => {
-      const takers = blocks
-        .flatMap((block) => block?.transactions ?? [])
-        .filter((transaction) => transaction.from === from && transaction.nonce === nonce);
+): Effect.Effect<Taker, Error, Transport> =>
+  takenAt(sent, since, head).pipe(
+    Effect.flatMap((at) =>
+      Effect.flatMap(ask(getBlockByNumber(at, true)), (block) =>
+        block === null ? Effect.fail(noBlock(at)) : Effect.succeed(block.transactions),
+      ),
+    ),
+    Effect.map((transactions): Taker => {
+      const takers = transactions.filter(
+        ({ from, nonce }) => from === sent.from && nonce === sent.nonce,
+      );
       const own = takers.find((transaction) => transaction.hash === hash);
       const sure = own ?? takers.find((transaction) => sentBy(transaction) !== undefined);
-      return sure ?? (takers.length === 1 ? takers[0] : undefined);
-    },
+      return { transaction: sure ?? (takers.length === 1 ? takers[0] : undefined) };
+    }),
+    Effect.catchTag("RpcError", (refused) =>
+      isPassing(refused) ? Effect.fail(refused) : Effect.succeed<Taker>({ refused }),
+    ),
   );
-};

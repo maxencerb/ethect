@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 import { merged } from "./merged.ts";
 import { retrying } from "./retrying.ts";
-import type { Connector, Needs, Provides, Retrying } from "./Transport.ts";
+import type { Connector, Needs, ProvidesSome, Retrying } from "./Transport.ts";
 
 /**
- * Several transports for one chain, the first one asked first: the next is asked when one
- * fails, and `when` says that the failure is the node's.
+ * Transport: several transports for one chain, the first one asked first: the next is asked when
+ * one fails, and `when` says that the failure is the node's.
  *
  * ```ts
  * base.pipe(Transport.fallback([Transport.http(url), Transport.http("https://mainnet.base.org")]));
@@ -21,7 +21,7 @@ import type { Connector, Needs, Provides, Retrying } from "./Transport.ts";
 export const fallback = <const Members extends ReadonlyArray<Connector<any, any>>>(
   members: Members,
   options?: Retrying,
-): Connector<Needs<ReturnType<Members[number]>>, Provides<ReturnType<Members[number]>>> =>
+): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> =>
   merged(
     "fallback",
     members,

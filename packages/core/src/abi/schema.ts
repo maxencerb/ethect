@@ -117,7 +117,7 @@ const elementary = (type: Type<any, any>, layout: Layout): Schema.Top => {
       return matching(
         at,
         (digit) => `${digit}{40}`,
-        "an address, 20 bytes of lowercase hex",
+        "an address made by `Address.make` or `Address.makeUnsafe`",
         true,
       ).pipe(Schema.brand("Address"));
     case "bytes":

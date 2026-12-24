@@ -190,7 +190,7 @@ describe("FrameTx.prepare", () => {
       for (const { provide } of [without, short]) {
         const error = yield* prepare(frames).pipe(provide, Effect.flip);
         assert.instanceOf(error, Tx.Unsupported);
-        assert.strictEqual(error.reason, "gas");
+        assert.strictEqual(error.reason._tag, "Gas");
         assert.include(error.message, "Set the gas of each call");
       }
     }),
@@ -221,7 +221,7 @@ describe("FrameTx.submit", () => {
       const transaction = yield* signed.pipe(node.provide);
       const error = yield* FrameTx.submit(transaction).pipe(other.provide, Effect.flip);
       assert.instanceOf(error, Signer.Error);
-      assert.strictEqual(error.reason, "ChainMismatch");
+      assert.strictEqual(error.reason._tag, "ChainMismatch");
       assert.lengthOf(other.asked("eth_sendRawTransaction"), 0);
     }),
   );
@@ -283,7 +283,7 @@ describe("Prover", () => {
       const mine = yield* Prover.privateKey(key);
       assert.strictEqual(yield* kms(alice).prove(digest), yield* mine.prove(digest));
       const error = yield* Effect.flip(kms(bob).prove(digest));
-      assert.strictEqual((error as Signer.Error).reason, "InvalidKey");
+      assert.strictEqual((error as Signer.Error).reason._tag, "InvalidKey");
     }),
   );
 });

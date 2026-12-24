@@ -14,15 +14,17 @@ const fork = Effect.gen(function* () {
   const info = yield* Anvil.nodeInfo();
   // info: NodeInfo.NodeInfo
   const { forkUrl, forkBlockNumber } = info.forkConfig;
-  return forkUrl === null ? "not a fork" : `${forkUrl} at block ${forkBlockNumber}`;
+  return forkUrl === null
+    ? "not a fork"
+    : `${forkUrl} at block ${forkBlockNumber}`;
 });
 ```
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `NodeInfo.schema` | `NodeInfo.NodeInfo` | the setup of a test node | [`Anvil.nodeInfo`](/rpc/anvil/node/#nodeinfo) |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `NodeInfo.schema`, `NodeInfo.NodeInfo` | the setup of a test node | [`Anvil.nodeInfo`](/rpc/anvil/node/#nodeinfo) |
 
 ## Fields
 

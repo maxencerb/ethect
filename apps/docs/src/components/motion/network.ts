@@ -112,6 +112,35 @@ export const network = {
           ],
         ],
       },
+      {
+        label: "Refresh",
+        summary: "Run once at a time, and skip the blocks that came while a run was under way.",
+        exchange: {
+          moves: [
+            [0, "push", "← New head", "#104"],
+            [1.4, "local", "Run", "at #104"],
+            [3, "push", "← New head", "#105"],
+            [4.4, "push", "← New head", "#106"],
+            [6, "local", "Run ends", "at #104"],
+            [7.4, "local", "Run", "at #106"],
+          ],
+          slots: [
+            ["Running", [1.6, "#104"], [7.6, "#106"]],
+            ["Waiting", [4.2, "#105"], [5.6, "#106"], [7.6, "None"]],
+            ["Given", [6.4, "#104"]],
+          ],
+        },
+        names: ["Run", "Wait", "Newest"],
+        steps: [
+          ["Program", "`Block.refresh` runs the effect at the latest block.", "Run at #104"],
+          [
+            "Node",
+            "Two blocks come during the run. Block 106 takes the place of 105.",
+            "Two new heads",
+          ],
+          ["Program", "Give what the run ended with, then run once at block 106.", "Run at #106"],
+        ],
+      },
     ],
   },
   "reference/ens/address": {
@@ -457,6 +486,153 @@ export const network = {
             "Return `Option.none` rather than substitute a different spelling.",
             "Option.none",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/ens/normalize": {
+    question: "How do two spellings of a name become one hash?",
+    paths: [
+      {
+        label: "One node",
+        summary: "Hash `Alice.ETH` as the contracts of ENS hash `alice.eth`.",
+        demo: {
+          api: 'Ens.namehash("Alice.ETH")',
+          moves: [
+            ["decode", "Alice.ETH", "Name", "alice.eth"],
+            ["hash", ["0x00…00", "eth"], "Node", "0x93cd…c4ae"],
+            ["hash", ["0x93cd…c4ae", "alice"], "Node", "0x7871…3dec"],
+          ],
+        },
+        names: ["Spell", "Parent", "Name"],
+        steps: [
+          ["Program", "Normalise `Alice.ETH` to `alice.eth`.", "alice.eth"],
+          [
+            "Program",
+            "Hash the last label, `eth`, onto the 32 zero bytes of the root.",
+            "Node of eth",
+          ],
+          ["Program", "Hash `alice` onto the node of `eth`. Nothing is sent.", "Node of alice.eth"],
+        ],
+      },
+      {
+        label: "Lookalike",
+        summary: "Refuse a name with a Cyrillic letter that looks like a Latin one.",
+        demo: {
+          api: "Ens.normalize → EnsError",
+          moves: [
+            ["decode", "аlice.eth", "Name", "а + lice"],
+            ["test", ["Cyrillic", "Latin"], "Check", "Mixture", true],
+            ["store", "Mixture", "Error", "InvalidName", true],
+          ],
+        },
+        names: ["Input", "Scripts", "Reject"],
+        steps: [
+          ["Program", "Read the letters of the first label.", "Read the label"],
+          ["Program", "Find letters of two scripts in one word.", "Illegal mixture"],
+          ["Program", "Fail with `InvalidName`, and give no spelling.", "InvalidName"],
+        ],
+      },
+    ],
+  },
+  "reference/ens/records": {
+    question: "Which call writes the same record on two kinds of resolver?",
+    paths: [
+      {
+        label: "ENSv1",
+        summary: "Write the URL of a name whose resolver takes its hash.",
+        demo: {
+          api: 'records.setText("url", …)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "node"],
+            ["pack", ["0x7871…3dec", "url"], "Call", "setText"],
+            ["Mainnet", "setText", "Record", "Written"],
+          ],
+        },
+        names: ["Find", "Call", "Send"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and that it takes a node.", "Ens.records"],
+          ["Program", "Make `setText(bytes32 node, …)`. Nothing is sent yet.", "setText(node, …)"],
+          ["Node", "Take the transaction `Tx.send` signs, and keep the record.", "Tx.send"],
+        ],
+      },
+      {
+        label: "ENSv2",
+        summary: "Run the same line for a name whose resolver takes the name itself.",
+        demo: {
+          api: 'records.setText("url", …)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "name"],
+            ["pack", ["alice.eth", "url"], "Call", "setText"],
+            ["Mainnet", "setText", "Record", "Written"],
+          ],
+        },
+        names: ["Find", "Call", "Send"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and that it takes a name.", "Ens.records"],
+          [
+            "Program",
+            "Make `setText(bytes name, …)`, the name as DNS writes it.",
+            "setText(name, …)",
+          ],
+          ["Node", "Take the transaction `Tx.send` signs, and keep the record.", "Tx.send"],
+        ],
+      },
+      {
+        label: "Not allowed",
+        summary: "With a key, refuse an account that may not write before anything is sent.",
+        demo: {
+          api: "Tx.send → TxReverted",
+          moves: [
+            ["pack", ["alice.eth", "url"], "Call", "setText"],
+            ["Mainnet", "estimate", "Answer", "Reverted", true],
+            ["store", "Reverted", "Sent", "Nothing"],
+          ],
+        },
+        names: ["Call", "Try", "Stop"],
+        steps: [
+          ["Program", "Make the call as anyone can: it is data.", "setText"],
+          ["Node", "Revert the estimate: this account may not write the record.", "Revert"],
+          ["Program", "Fail with `TxReverted`. No transaction was signed.", "TxReverted"],
+        ],
+      },
+    ],
+  },
+  "reference/ens/resolver": {
+    question: "Which contract keeps the records of a name?",
+    paths: [
+      {
+        label: "ENSv1",
+        summary: "Look behind the relay that ENSv2 gives for a name of ENSv1.",
+        demo: {
+          api: 'Ens.resolver("vitalik.eth")',
+          moves: [
+            ["Mainnet", "findResolver", "Address", "0x394d…c398"],
+            ["Mainnet", "getResolver", "Address", "0x231b…8e63"],
+            ["Mainnet", "interfaces?", "Takes", "node"],
+          ],
+        },
+        names: ["Find", "Behind", "Kind"],
+        steps: [
+          ["Node", "Ask the Universal Resolver, which gives the relay.", "findResolver"],
+          ["Node", "Ask the relay which resolver it passes the name to.", "getResolver"],
+          ["Node", "Ask that resolver what it takes: the hash of the name.", "supportsInterface"],
+        ],
+      },
+      {
+        label: "ENSv2",
+        summary: "Find a resolver that takes the name itself.",
+        demo: {
+          api: 'Ens.resolver("nick.eth")',
+          moves: [
+            ["Mainnet", "findResolver", "Address", "0xf4f1…c341"],
+            ["Mainnet", "interfaces?", "Takes", "name"],
+          ],
+        },
+        names: ["Find", "Kind"],
+        steps: [
+          ["Node", "Ask the Universal Resolver, which gives the resolver itself.", "findResolver"],
+          ["Node", "Ask it what it takes. It is no relay: the search ends.", "supportsInterface"],
         ],
       },
     ],
@@ -1198,7 +1374,7 @@ export const network = {
         demo: {
           api: "Contract.extend(Erc20, …)",
           moves: [
-            ["pack", ["nonces", "permit", "error"], "ABI", "3 entries"],
+            ["pack", ["delegatee", "votes", "error"], "ABI", "3 entries"],
             ["pack", ["Erc20", "3 entries"], "New type", "Usdc"],
             ["store", "Usdc", "RPC", "0"],
           ],
@@ -1207,7 +1383,7 @@ export const network = {
         steps: [
           [
             "Program",
-            "Parse the signatures of `nonces`, `permit` and the token’s error.",
+            "Parse the signatures of two functions and of the token’s error.",
             "Abi.parse",
           ],
           [
@@ -1469,6 +1645,49 @@ export const network = {
       },
     ],
   },
+  "reference/testing/place-delegate": {
+    question: "How can a key batch on an Anvil that has no contract?",
+    paths: [
+      {
+        label: "Place the code",
+        summary: "Write the contract at the address it has on public chains.",
+        demo: {
+          api: "AnvilNode.placeDelegate()",
+          moves: [
+            ["store", "0xe6ca…555b", "At", "0xe6ca…555b"],
+            ["Anvil", "setCode", "Code", "Installed"],
+            ["store", "nonce 0", "Blocks", "0 mined"],
+          ],
+        },
+        names: ["Address", "Set", "Result"],
+        steps: [
+          ["Program", "Take the address of `Delegation.simple7702`.", "simple7702"],
+          ["Node", "Write the code without mining a block or using a nonce.", "anvil_setCode"],
+          ["Program", "Go on with no transaction to wait for.", "No deployment"],
+        ],
+      },
+      {
+        label: "Batch through it",
+        summary: "Two calls from a key are one transaction.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "eth_getCode", "Contract", "There"],
+            ["pack", ["approve", "deposit"], "Batch", "0x34fcd5be…"],
+            ["sign", "nonce 1", "Batch", "Signed"],
+            ["Node", "0x04…", "Receipt", "1 for both"],
+          ],
+        },
+        names: ["Code", "Encode", "Sign", "Send"],
+        steps: [
+          ["Node", "Say that the contract is on this chain.", "eth_getCode"],
+          ["Program", "Encode the calls as one call of the account to itself.", "One call"],
+          ["Signer", "Sign that the account runs the contract.", "Authorization"],
+          ["Node", "Take the batch and the authorization together.", "Type eip7702"],
+        ],
+      },
+    ],
+  },
   "reference/testing/reorg": {
     question: "What happens to the payment when Anvil replaces its block?",
     paths: [
@@ -1657,6 +1876,98 @@ export const network = {
       },
     ],
   },
+  "reference/testing/profiles": {
+    question: "What does an app see when the wallet is not the one EIP-5792 describes?",
+    paths: [
+      {
+        label: "Ambire",
+        summary: "Send a batch without a `from`, and meet the refusal of Ambire.",
+        demo: {
+          api: "TestWallet.make({ …, like: ambire })",
+          moves: [
+            ["store", "ambire", "Like", "ambire"],
+            ["Wallet", "calls, no from", "Error", "4100", true],
+            ["Wallet", "calls + from", "Batch", "sent"],
+          ],
+        },
+        names: ["Pick", "Refuse", "Send"],
+        steps: [
+          [
+            "Program",
+            "Make a `TestWallet` with `like: TestWallet.profiles.ambire`.",
+            "like Ambire",
+          ],
+          ["Wallet", "Refuse a batch that names no `from` with code `4100`.", "4100: no from"],
+          [
+            "Wallet",
+            "Take the same batch with its `from`, and answer with an id of Ambire’s shape.",
+            "Batch taken",
+          ],
+        ],
+      },
+      {
+        label: "Rabby",
+        summary: "Ask what Rabby can batch, and go on without an answer.",
+        demo: {
+          api: "TestWallet.make({ …, like: rabby })",
+          moves: [
+            ["store", "rabby", "Like", "rabby"],
+            ["Wallet", "getCapabilities", "Error", "-32601", true],
+            ["test", ["steps", "2"], "Steps", "2"],
+          ],
+        },
+        names: ["Pick", "Ask", "Plan"],
+        steps: [
+          ["Program", "Make a `TestWallet` with `like: TestWallet.profiles.rabby`.", "like Rabby"],
+          [
+            "Wallet",
+            "Answer `-32601` to `wallet_getCapabilities`: Rabby has no EIP-5792.",
+            "No EIP-5792",
+          ],
+          ["Program", "`Tx.plan` gives one signature per payment: two for two.", "One by one"],
+        ],
+      },
+    ],
+  },
+  "reference/testing/test-coinbase": {
+    question: "What reaches the node when a test plays the wallet?",
+    paths: [
+      {
+        label: "Approved",
+        summary: "Open the popup of the test, approve, and send on the node.",
+        demo: {
+          api: "TestCoinbase → coinbase.layer",
+          moves: [
+            ["Wallet", "1 wei → Bob", "Reply", "Approved"],
+            ["Anvil", "eth_sendTransaction", "Tx", "0xa1…7e"],
+            ["test", ["opened", "2"], "Popups", "2 ✓"],
+          ],
+        },
+        names: ["Approve", "Send", "Count"],
+        steps: [
+          ["Wallet", "Open the sealed request and approve it.", "Approve transfer"],
+          ["Node", "Sign and send as the account of the user.", "eth_sendTransaction"],
+          ["Program", "Check `opened`: one popup to connect, one to send.", "Count popups"],
+        ],
+      },
+      {
+        label: "Closed",
+        summary: "Close the popup before the user answers.",
+        demo: {
+          api: "TestCoinbase → coinbase.close",
+          moves: [
+            ["Wallet", "personal_sign", "Reply", "Waiting"],
+            ["Wallet", "close", "Reply", "4001", true],
+          ],
+        },
+        names: ["Hold", "Close"],
+        steps: [
+          ["Wallet", "Hold `personal_sign`, which is in `silent`.", "silent"],
+          ["Wallet", "Say `PopupUnload`. The request fails with `4001`.", "PopupUnload"],
+        ],
+      },
+    ],
+  },
   "reference/testing/test-wallet": {
     question: "Which wallet requests reach the test node?",
     paths: [
@@ -1696,7 +2007,7 @@ export const network = {
         label: "Rejected",
         summary: "Reject the request before it reaches Anvil and verify the nonce.",
         demo: {
-          api: "TestWallet → approve: () => false",
+          api: "TestWallet.make({ …, approve: … })",
           moves: [
             ["store", "false", "Approve", "false"],
             ["Wallet", "1 wei → Bob", "Reply", "4001", true],
@@ -1707,7 +2018,7 @@ export const network = {
         steps: [
           [
             "Program",
-            "Set `approve` to return `false` for `eth_sendTransaction`.",
+            "Give an `approve` that answers `false` for `eth_sendTransaction`.",
             "approve: false",
           ],
           [
@@ -1771,18 +2082,18 @@ export const network = {
     paths: [
       {
         label: "First use",
-        summary: "Select Base, verify the chain and read its height.",
+        summary: "Select Base and read its height, which is given once the chain is verified.",
         demo: {
           api: "Transport.chains → Transport.on(base)",
           moves: [
             ["pack", ["mainnet", "Base"], "Built", "0"],
             ["select", ["mainnet", "Base"], "Built", "Base"],
-            ["Base", "eth_chainId", "Chain", "0x2105"],
-            ["Base", "blockNumber", "Height", "0x69"],
+            ["Base", "blockNumber + chainId", "Height", "0x69"],
+            ["test", ["0x2105", "8453"], "Chain", "Base"],
             ["decode", "0x69", "Height", "105n"],
           ],
         },
-        names: ["Register", "Select", "Verify", "Read", "Decode"],
+        names: ["Register", "Select", "Read", "Verify", "Decode"],
         steps: [
           [
             "Program",
@@ -1796,13 +2107,13 @@ export const network = {
           ],
           [
             "Node",
-            "Answer `eth_chainId` with `0x2105`, the expected ID for Base.",
-            "eth_chainId: 0x2105",
+            "Receive `eth_blockNumber`, with `eth_chainId` beside it the first time.",
+            "eth_blockNumber",
           ],
           [
             "Transport",
-            "Keep the transport for `8453` and send `eth_blockNumber` over it.",
-            "eth_blockNumber",
+            "Give the height once `0x2105` is known to be Base. The question is not asked again.",
+            "eth_chainId: 0x2105",
           ],
           ["Program", "Decode the height for `onBase`.", "onBase: bigint"],
         ],
@@ -1884,7 +2195,7 @@ export const network = {
             "Ask the first available Base node for `eth_blockNumber`.",
             "eth_blockNumber",
           ],
-          ["Node", "Refuse the request with `LimitExceeded`.", "LimitExceeded"],
+          ["Node", "Refuse the request with `RateLimited`.", "RateLimited"],
           [
             "Transport",
             "Put that node last for 30 seconds by default and try the public node.",
@@ -1892,7 +2203,7 @@ export const network = {
           ],
           [
             "Node",
-            "Confirm Base with `eth_chainId` on first use, then return the height.",
+            "Return the height, and confirm Base with `eth_chainId` beside it on first use.",
             "Backup node height",
           ],
           [
@@ -1994,21 +2305,21 @@ export const network = {
           api: "Transport.fromLayer(Canned)",
           moves: [
             ["pack", ["Base", "Canned"], "Target", "Mock"],
-            ["Mock", "eth_chainId", "Chain", "0x2105"],
             ["store", "blockNumber", "Read", "Ready"],
+            ["Mock", "eth_chainId", "Chain", "0x2105"],
             ["Mock", "blockNumber", "Read", "0x10"],
             ["decode", "0x10", "Read", "16n"],
           ],
         },
-        names: ["Build", "Verify", "Read", "Reply", "Decode"],
+        names: ["Build", "Read", "Verify", "Reply", "Decode"],
         steps: [
           ["Program", "Attach `Canned` to Base with `Transport.fromLayer`.", "Transport.fromLayer"],
+          ["Program", "Run `Call.blockNumber` on the transport.", "Call.blockNumber"],
           [
             "Service",
-            "Answer the layer’s `eth_chainId` check from the table with `0x2105`.",
+            "Answer `eth_chainId`, which the first request takes with it, with `0x2105`.",
             "eth_chainId: 0x2105",
           ],
-          ["Program", "Run `Call.blockNumber` on the checked transport.", "Call.blockNumber"],
           [
             "Service",
             "Return `0x10` for `eth_blockNumber` from the same table.",
@@ -2042,34 +2353,38 @@ export const network = {
     ],
   },
   "reference/transport/layer": {
-    question: "What must the node tell the layer before a read can run?",
+    question: "What must the node tell the layer before a read is answered?",
     paths: [
       {
         label: "Matching ID",
-        summary: "Verify Base’s chain ID before reading its height.",
+        summary: "Read Base’s height, given once its chain ID is verified.",
         demo: {
           api: "Transport.layer(base)",
           moves: [
             ["store", "Base", "Expected", "8453"],
-            ["Node", "eth_chainId", "Reply", "0x2105"],
+            ["Node", "blockNumber + chainId", "Height", "0x69"],
             ["test", ["8453", "8453"], "Chain", "Base"],
-            ["Node", "blockNumber", "Reply", "0x69"],
+            ["decode", "0x69", "Height", "105n"],
           ],
         },
-        names: ["Check", "Decode", "Defaults", "Read"],
+        names: ["Build", "Read", "Check", "Height"],
         steps: [
           [
-            "Transport",
-            "Ask the configured node for `eth_chainId` as `Transport.layer` builds.",
-            "eth_chainId",
-          ],
-          ["Node", "Return `0x2105`, which decodes to Base’s ID, `8453`.", "0x2105 → 8453"],
-          [
             "Program",
-            "Keep Base’s ID, block time and Multicall3 address on the transport.",
-            "Base defaults",
+            "Build the layer with Base’s ID, block time and Multicall3 address. Nothing is sent.",
+            "Transport.layer(base)",
           ],
-          ["Node", "Answer `eth_blockNumber` for the example’s first read.", "eth_blockNumber"],
+          [
+            "Node",
+            "Receive `eth_blockNumber`, the first read, with `eth_chainId` beside it.",
+            "Two requests at once",
+          ],
+          [
+            "Transport",
+            "Compare `0x2105` with Base’s ID, `8453`. The node is not asked again.",
+            "0x2105 → 8453",
+          ],
+          ["Program", "Receive the height, now that the chain is the right one.", "105n"],
         ],
       },
       {
@@ -2079,47 +2394,51 @@ export const network = {
           api: "Transport.layer(base)",
           moves: [
             ["store", "Base", "Expected", "8453"],
-            ["Node", "eth_chainId", "Reply", "0x1"],
+            ["Node", "blockNumber + chainId", "Replies", "0x69 · 0x1"],
             ["test", ["1", "8453"], "Chain", "Mismatch", true],
           ],
         },
-        names: ["Check", "Mainnet", "Reject"],
+        names: ["Build", "Read", "Reject"],
         steps: [
-          ["Transport", "Check the node configured for Base with `eth_chainId`.", "eth_chainId"],
-          ["Node", "Answer `0x1` for Ethereum mainnet instead of Base.", "Mainnet: 0x1"],
+          ["Program", "Build the layer for Base. Nothing is sent.", "Transport.layer(base)"],
           [
-            "Program",
-            "Fail with `TransportUnknownChain` before asking for the height.",
-            "TransportUnknownChain",
+            "Node",
+            "Answer the read, and `0x1` to `eth_chainId`: this is Ethereum mainnet.",
+            "Mainnet: 0x1",
+          ],
+          [
+            "Transport",
+            "Fail the read with `TransportError`. The height of mainnet is not given.",
+            "TransportError",
           ],
         ],
       },
       {
         label: "No answer",
-        summary: "See how an unchecked transport proceeds when the initial check gets no reply.",
+        summary: "Read from a node that is away for a second: the read is asked again.",
         demo: {
           api: "Transport.layer(base)",
           moves: [
-            ["Node", "eth_chainId", "Reply", "Timeout", true],
-            ["store", "8453", "Chain", "Unchecked"],
-            ["Node", "blockNumber", "Height", "No reply", true],
+            ["Node", "blockNumber + chainId", "Replies", "None", true],
+            ["wait", "250 ms", "Tries left", "2"],
+            ["Node", "blockNumber + chainId", "Replies", "0x69 · 0x2105"],
           ],
         },
-        names: ["Failure", "Continue", "Read"],
+        names: ["Failure", "Wait", "Again"],
         steps: [
           [
             "Transport",
-            "Fail to reach the node for the initial `eth_chainId` check.",
+            "Send the first read and `eth_chainId`, and find the node unreachable.",
             "Node unreachable",
           ],
           [
-            "Program",
-            "Keep the transport with Base’s settings, but without a verified ID.",
-            "Unchecked transport",
+            "Transport",
+            "Wait about 250 ms, the first pause of `Transport.Retries`.",
+            "Transport.Retries",
           ],
           [
-            "Transport",
-            "Try `eth_blockNumber` and fail that read if the node is still down.",
+            "Node",
+            "Answer both. The height is given, and the program saw no failure.",
             "eth_blockNumber",
           ],
         ],
@@ -2287,12 +2606,88 @@ export const network = {
       },
     ],
   },
+  "reference/transport/retries": {
+    question: "Which requests are sent again, and when does it stop?",
+    paths: [
+      {
+        label: "A read",
+        summary: "Ask a node that is over its rate for a balance, until it answers.",
+        demo: {
+          api: "Transport.Retries",
+          moves: [
+            ["Node", "eth_call", "Reply", "429", true],
+            ["wait", "250 ms", "Tries left", "2"],
+            ["Node", "eth_call", "Reply", "429", true],
+            ["wait", "500 ms", "Tries left", "1"],
+            ["Node", "eth_call", "Reply", "0x2a"],
+            ["decode", "0x2a", "Balance", "42n"],
+          ],
+        },
+        names: ["Refused", "Wait", "Refused", "Wait", "Reply", "Balance"],
+        steps: [
+          ["Node", "Refuse `eth_call` with HTTP 429. It did not run it.", "RateLimited"],
+          ["Transport", "Wait about 250 ms.", "250 ms"],
+          ["Node", "Refuse the same `eth_call` a second time.", "RateLimited"],
+          ["Transport", "Wait twice as long, about 500 ms.", "500 ms"],
+          ["Node", "Answer the third request.", "eth_call"],
+          ["Program", "Receive the balance. It saw no failure.", "42n"],
+        ],
+      },
+      {
+        label: "A transaction",
+        summary: "Lose the connection while a transaction is sent, and stop there.",
+        demo: {
+          api: "Eth.sendRawTransaction",
+          moves: [
+            ["Node", "0x02…ab", "Reply", "Lost", true],
+            ["store", "ConnectionLost", "Tries left", "0", true],
+          ],
+        },
+        names: ["Send", "Stop"],
+        steps: [
+          [
+            "Node",
+            "The connection drops before the answer. The transaction may have arrived.",
+            "ConnectionLost",
+          ],
+          [
+            "Program",
+            "Receive the failure at once. Whether to send again is for the program to say.",
+            "Not sent again",
+          ],
+        ],
+      },
+      {
+        label: "The server says when",
+        summary: "Wait as long as the header `Retry-After` asks for.",
+        demo: {
+          api: "Transport.Retries",
+          moves: [
+            ["Node", "eth_call", "Reply", "429 · 3 s", true],
+            ["wait", "3 s", "Tries left", "2"],
+            ["Node", "eth_call", "Reply", "0x2a"],
+          ],
+        },
+        names: ["Refused", "Wait", "Reply"],
+        steps: [
+          ["Node", "Refuse with HTTP 429 and `Retry-After: 3`.", "Retry-After: 3"],
+          [
+            "Transport",
+            "Wait 3 seconds, and not 250 ms. More than 10 seconds would fail at once.",
+            "3 seconds",
+          ],
+          ["Node", "Answer the same request.", "eth_call"],
+        ],
+      },
+    ],
+  },
   "reference/transport/wrap": {
     question: "When does a request wrapper call the next transport?",
     paths: [
       {
         label: "Forward and log",
-        summary: "Forward both the chain check and the block read while logging their methods.",
+        summary:
+          "Forward the first read and the chain check it takes with it, and log their methods.",
         demo: {
           api: "Transport.wrap → logged",
           moves: [
@@ -2312,7 +2707,7 @@ export const network = {
           ],
           [
             "Transport",
-            "Pass the layer’s `eth_chainId` check through `next(request)`.",
+            "Pass `eth_chainId`, asked with the first request, through `next(request)`.",
             "next(request)",
           ],
           [
@@ -2484,6 +2879,57 @@ export const network = {
             "Increment `app_logs_pushed` before the event decoder sees the raw log.",
             "app_logs_pushed",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/testing/test-safe": {
+    question: "What happens on the node when owners sign in a test?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "Submit from the app, sign as the second owner, and execute.",
+        demo: {
+          api: "TestSafe.make({ threshold: 2 })",
+          moves: [
+            ["Wallet", "sendTransactions", "Status", "1 of 2"],
+            ["sign", ["safeTxHash", "bob"], "Status", "2 of 2"],
+            ["Anvil", "execute(calls)", "Tx", "0x3c…07"],
+            ["test", ["receipt.from", "bob"], "From", "bob ✓"],
+          ],
+        },
+        names: ["Submit", "Confirm", "Execute", "Check"],
+        steps: [
+          [
+            "Wallet",
+            "The app submits, and alice signs: the page is in alice's browser.",
+            "sendTransactions",
+          ],
+          ["Program", "The test signs for bob with `page.confirm`.", "page.confirm"],
+          ["Node", "Bob sends one transaction, and the Safe runs every call.", "page.execute"],
+          ["Program", "`Tx.wait` gives the app the receipt of that transaction.", "Tx.wait"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "Close the window, and check what the app says.",
+        demo: {
+          api: "page.refuseNext",
+          moves: [
+            ["store", "refuse", "Next prompt", "Refused"],
+            ["Wallet", "sendTransactions", "Answer", "Rejected", true],
+            ["test", ["page.waiting", "0"], "Waiting", "0"],
+          ],
+        },
+        names: ["Refuse", "Submit", "Check"],
+        steps: [
+          ["Program", "Have the user close the next prompt.", "page.refuseNext"],
+          [
+            "Wallet",
+            "Answer as Safe{Wallet} does. The app has `SignerRejected`.",
+            "sendTransactions",
+          ],
+          ["Program", "Check that nothing waits for the owners.", "page.waiting"],
         ],
       },
     ],

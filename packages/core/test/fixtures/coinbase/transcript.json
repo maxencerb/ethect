@@ -1,0 +1,1173 @@
+{
+  "about": [
+    "@base-org/account 2.6.0, its telemetry off, and a popup written for the recording: see record.ts.",
+    "app: what the app asks the provider. answered: what it gets. event: what the provider emits.",
+    "open: window.open. page and popup: what each side posts, with what was sealed in it beside it.",
+    "node: a POST to a node. $bytes, $buffer and $date are a Uint8Array, an ArrayBuffer and a Date.",
+    "The keys were made for this recording, and hold nothing. The signatures and hashes are made up."
+  ],
+  "keys": {
+    "page": {
+      "private": "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420951057c5a20a7cbe394d8c001a011d5860dd59eda486055a4e5fbdb2164be85fa14403420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+      "public": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023"
+    },
+    "wallet": {
+      "private": "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104200f2a8484d56de9cae57a2938188d3d80f7a2e6c26334855eced0ecb9c23a656ca14403420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+      "public": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c"
+    }
+  },
+  "entries": [
+    {
+      "app": {
+        "method": "eth_requestAccounts"
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_c33a1eb0-e6d7-4cdf-ad7b-a9d40365cf3a",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "79cbfd13-9b65-4626-a264-c7cc33a04319"
+      }
+    },
+    {
+      "page": {
+        "requestId": "79cbfd13-9b65-4626-a264-c7cc33a04319",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "ede97539-8ddc-4fd9-bb3b-be94c2db41d0",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "handshake": {
+            "method": "handshake",
+            "params": []
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.419Z"
+        }
+      }
+    },
+    {
+      "popup": {
+        "id": "4a595421-932c-4ffa-b699-2796aaeb7335",
+        "requestId": "ede97539-8ddc-4fd9-bb3b-be94c2db41d0",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.421Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "573adde2f20a485281182f5e"
+            },
+            "cipherText": {
+              "$buffer": "08c12d99d51230e500332ffa9bbf182c10dd5121bbb247ee69a4efcede82c23d73a8257f616c504ef508d9ff2fa526765ead3c2134f0710270973fbad372593bd15a0be9b0a3f51964ecdc56ae7de0cfc7417d3513dd5cebc60d261e158f5e1a0cbec937994b1303a1c6c6cb2c2a6462d6256e3397c3765c523c3960ed84b19912bb8c792589f8e4db6e53db41f2baa9881e2c5576183746594846ef59017773c362df6b7f47e13be488b0712c58e5d9faf79364c6f0feebaa55ebded45354172b34a504d60451ece0bf66f7a9b5a99821b59ae6d5f3549c906fdec2b80b1474b23d9590d8ba8ab80236ef9496d6c18e5050fa841bc84e9d1b6cce04dfe989f2977f3fc070e14d579713ff8e924dd497ae"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "value": null
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x2105"
+    },
+    {
+      "page": {
+        "id": "631ab497-d38c-4f0f-92ac-82ad1fe9dab6",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "3acc217e5f4d0808fea1862b"
+            },
+            "cipherText": {
+              "$buffer": "77f5b693463c0a14a2b37c3dc3b5d453d99bb427d21fd23f074cd0717a689bb7a49932aae19faaa03deec4b8297cbcd431404e0c9e6dd842cd394989274373c038d40b6cc77901f32e0552bbf3c8b4fefe7094b4f914ff5342e5f0bba4b73df444b9e1c919ab10c8eb21ead9c6e6b1b6c742"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.425Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "wallet_connect",
+          "params": [
+            {
+              "version": "1",
+              "capabilities": {}
+            }
+          ]
+        },
+        "chainId": 8453
+      }
+    },
+    {
+      "popup": {
+        "id": "a520de68-0a01-4c24-ba37-5138d7d253d0",
+        "requestId": "631ab497-d38c-4f0f-92ac-82ad1fe9dab6",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.426Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "42339fbf63c999d7993afb96"
+            },
+            "cipherText": {
+              "$buffer": "440c68f46aff453bcd65f142f9dd18aa1159565d9329517f312d2e9b6a8ffa354e97696a7fddaff8bdf6a496a5c992c3d3685f08948843a76c6bb6c173b5c32700a052a1b64c5513e31adfbe1ae32f1b720206b1dc708e9d6640a086dd47ec90fe6de48da8aa970cd055396fa82502300d7aadea06f43ee0b7257599e33bb947cf109285a3d1742b05f8c379049625d9c255afac0b8d69f057502c9f7dac9764ddec42de1af6f95f53004b787d05da7d219dd2a3b13ca81eaf8b912b7c0380c597daf0631cff1354e99c9aa9c5699013f573bb8a80ffeeb130b423b0ed016bbd53466ba986aef37a0026ad52ac299e4e9d0e2eb514a171ee4b203f9452c7ea58f5c070d9c35cad1131d9ccfcfcc2462c85ed4a9d18e907b40d2bc310b440a3736227242f6eae3ba435cb88bef0cc848ff3dc2abd7fffb149b5ef4c546215792182b12c514d754cbbc856d74b9da414885ba086dd180b34f5838044fb39a34bf11403b422c84d"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "value": {
+            "accounts": [
+              {
+                "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+                "capabilities": {}
+              }
+            ]
+          }
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x2105"
+    },
+    {
+      "event": "accountsChanged",
+      "payload": ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+    },
+    {
+      "answered": {
+        "value": ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+      }
+    },
+    {
+      "app": {
+        "method": "eth_accounts"
+      }
+    },
+    {
+      "answered": {
+        "value": ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+      }
+    },
+    {
+      "app": {
+        "method": "eth_chainId"
+      }
+    },
+    {
+      "answered": {
+        "value": "0x2105"
+      }
+    },
+    {
+      "app": {
+        "method": "personal_sign",
+        "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_e23c4541-d78f-4982-b1cf-b86b093d9433",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "3fd045c7-7567-4963-9ac6-7335717a8dac"
+      }
+    },
+    {
+      "page": {
+        "requestId": "3fd045c7-7567-4963-9ac6-7335717a8dac",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "5320c035-bb90-4c32-b6b2-857a9c719f2d",
+        "correlationId": "b92d9909-f2cf-46ae-b2c8-fea29a5c1bfa",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "65dd16d01122f923fc2d6e60"
+            },
+            "cipherText": {
+              "$buffer": "85ec2b664c6ec7a64e5bac5603d628cf1fcd9d4125160d5920b453475bc5ad20d633bb8c0d40fd6e9654e1ffb0a40cda4c1eb452511f9bad7c045422a643cb1d013a8ee7fe72861e2aac6f2958ca017e831bc6779a75764dddbe69464ced496e89e83b1d97b4f4945f6902150ba9fc1234430194c98df8d0874263cab885c1b4bdc2fdc46c0985e365c24c"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.494Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "personal_sign",
+          "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+        },
+        "chainId": 8453
+      }
+    },
+    {
+      "popup": {
+        "id": "d7a651ff-df7f-4075-8b68-66ce8961c428",
+        "requestId": "5320c035-bb90-4c32-b6b2-857a9c719f2d",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.495Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "7577e8678c720ec3d0196de2"
+            },
+            "cipherText": {
+              "$buffer": "a11b9936b1abc92b844f56d86ae1a3497676bed1e187977b3e5d8b73e121b0c2938e98d2288976ee8f9a0be480f3970b694d5460ae1eccd1b4c983adb4c403318ac1dec0137fe4467df01f5a35f8ba129acfcacc2511a82c5e499bf257e7083cb8eda144db496ee551fbdfbc2ecdf4874efe86a39bb48494ec8ae3bff54d0454e11423502ebec94fa5c83cb77156c95c72d440de5c21a877168ddb04084e408c2b88e09e5fa2cc099954efe52dda77b21851d0afe38a18f5a652bd4ed09b5186dbdb11d65c2f6fdf6dccb914ed2123cfadebcc53f36ab8e72692bcf64c3a77daff27bde9166b41a54737968b5cb74a13bc03539dda1f0d7e3b24257a627faf7ad3924733310b9cd115078e13bbecb92f7b3f9b0e5787ed36d879d968db292dfb6ef09d76fb567d039aba51788f5fc12e3f0610152283db62c42216a1080e0112775decdb8830d6e252f7091762c698cea59a063d2a905f816609e2f8beb0475ddf151778428cbc593dbd81fe363431efc4e4675d874663727f7c02800f50c0acbb865217afc07e5e5b831ebc9102c46045f778"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "value": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x2105"
+    },
+    {
+      "answered": {
+        "value": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      }
+    },
+    {
+      "app": {
+        "method": "eth_signTypedData_v4",
+        "params": [
+          "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          "{\"domain\":{\"name\":\"Test dapp\",\"chainId\":8453},\"types\":{\"EIP712Domain\":[],\"Mail\":[{\"name\":\"contents\",\"type\":\"string\"}]},\"primaryType\":\"Mail\",\"message\":{\"contents\":\"hello\"}}"
+        ]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_9eec0ae7-0a3b-4688-a67e-fd64be9ff2bd",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "8aa54311-eddf-4b11-86ee-0318300de42e"
+      }
+    },
+    {
+      "page": {
+        "requestId": "8aa54311-eddf-4b11-86ee-0318300de42e",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "acc6974e-d692-415c-94ba-e394e4541c7b",
+        "correlationId": "254141e4-13d9-451e-89e9-cc49066e0c55",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "850c08cb3a8f7264bd7327bd"
+            },
+            "cipherText": {
+              "$buffer": "f6c973012c692c1da0b2799b0d5bc59543b2df17de38c0eb683a9f87f7eec5c75cfbc29ac96a7ab46ff5691d35aead47d4f614510ac7234e8d0492c53117be75fe569614fb0bd1ccda7075509752030e58dab3cbf058ac66ee5c890e8fd04913b419581bcfe28d389d8dc4bcbbbc6dc29fbba91ebedaf915451fa5775e6ab6b61689c9b3486f3466c4424d4af366b85ba458262064a48d906d8389d5178eb2b4f22ce3a8bec383cd0733ec74cd839e6a55c6d7bc2f061f507c4d22561bb77aba082526dc2b43d603556a6de8ff813963eb6d4816479d1c5e7799c90fabc553d55a0c458714c93540cb2f59e3f15244ce9c6d5315190bd4b52e6f480aa4aee94c5daf68990eca4dbb0c17ba0606d431430132c26ecd8b12b82ad9b23398aad6444e805988c6379a4817cc2911e27f75e8768a0f3f6975eb7eb61b619d325cfb91e8245c4d90f0736160d28490857b6454eb"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.520Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "eth_signTypedData_v4",
+          "params": [
+            "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "{\"domain\":{\"name\":\"Test dapp\",\"chainId\":8453},\"types\":{\"EIP712Domain\":[],\"Mail\":[{\"name\":\"contents\",\"type\":\"string\"}]},\"primaryType\":\"Mail\",\"message\":{\"contents\":\"hello\"}}"
+          ]
+        },
+        "chainId": 8453
+      }
+    },
+    {
+      "popup": {
+        "id": "613cfcba-8851-494c-8738-92dce1ce5be6",
+        "requestId": "acc6974e-d692-415c-94ba-e394e4541c7b",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.521Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "053eeeec44741b574e3fd771"
+            },
+            "cipherText": {
+              "$buffer": "b64c497e3d188039f13c66fe207a2b3adb992fb4507a14104aba549059f7f2ba29b0ac0afd949cd004155c5a6d1ee47785ae39f7f11515edcf457b248a8dcab9c2871020674be4551bd5b1fe7509252147c6ce58b69206fcb07dcab2b1154f3d68484c4054807dddb0da667b54e2ac96aa8ea475e039939bed80ac75410531990d5fd2b9b8f1fd98ad50d8c87ea0af6b743fa254414dbe2ad481a75259dfc138b4ea8de9429a4f0672154f7b166e6ecdebfde04b4902b58cc41d5f84689b43d9fe9bdec31945ae3a3f1edf4f77da065f525f2af1dce85e28995c45106d0d2ba33ef0e664fb22aa5b0104615fad882b33a0ea12db419fa6fdc19ab86bf5138f04ef37e292d043ae7ab4d21c31420bef186a9cfbd4ffc31871f3bbbe675240180f40432360cb0330f8c66920845a4806dcf8c9bb60bba9026805f2a93aabf519c39e8d642654f58ed25c18573685e3388a9082899e9abbeeee082755fd8aaa51d84d40b82c4f2eee89c33f754ac27a27ce5901ee0cb06a6ed3544527f965d4ec4630ef33051072784187a52edb1fe664b0d63525"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "value": "0x5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x2105"
+    },
+    {
+      "answered": {
+        "value": "0x5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+      }
+    },
+    {
+      "app": {
+        "method": "eth_sendTransaction",
+        "params": [
+          {
+            "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "value": "0x1",
+            "data": "0x"
+          }
+        ]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_7366900a-6305-44ff-a8ef-6c2f2218fc94",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "0d506bcf-c2d6-414d-a273-8fe5bbd833d3"
+      }
+    },
+    {
+      "page": {
+        "requestId": "0d506bcf-c2d6-414d-a273-8fe5bbd833d3",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "a2fbd512-7325-4961-946a-265759520122",
+        "correlationId": "8c033259-2480-4a66-baa2-0fceeafd2916",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "96c81621333fe4f14ea71814"
+            },
+            "cipherText": {
+              "$buffer": "a68f25acb815590729aa5f9c23ef51ccb379114226007fd9204fdabfd3d3b6b006780b5a3a8a1c4504a9e4b118ddbf575c6ccecdeb42ad3a4f7583df7a5d079e4b395db8967b6b13110ff58acb8e71c0257245f891e2f2fadf7378ab7e909412e194085c2dd8adeafeefaf9e38f3307cf7c5ff1e667815d20a29f03c68ea7b0e4f434f0f795685ae11404028d080f7a4aca674bde7568b07cf56242d3b2e788d57b6f9e29eda2057bc687d6ddeaa629fab3e1a83ee5975879800756d76b36a32f6179678cc0c4376035878164561b58274950cbf49adce"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.546Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "eth_sendTransaction",
+          "params": [
+            {
+              "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "0x1",
+              "data": "0x"
+            }
+          ]
+        },
+        "chainId": 8453
+      }
+    },
+    {
+      "popup": {
+        "id": "4d9d439a-e051-4dc7-ac5a-016cee3f817c",
+        "requestId": "a2fbd512-7325-4961-946a-265759520122",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.546Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "e4ab009e105b5baaf00fcd4d"
+            },
+            "cipherText": {
+              "$buffer": "00641b1996a2cb04f223b61e0231ffa57e3d0a759535352c86c84eb9a664e33f7b9841a6b7f6400f6c2399f0358e15ba62e1824a49b0609a4934c1b76d56b0ba16395c0fc062be64a19220594b2936d230e24e9a4ac11c131504f25d9918d53f6e8cdbad50845c76f438e1642b0fdfefeee290d879ab60fdcb460903ef9955f0593c52b031e6ae48df80ad6da5d64a4d862b1182f896500fa2940911ad0d92cf60f86ce8960c78aa65b9abce2e77650d6526789016f3ed1d9e248d5dac524d5a28932ae0b42e37a73c86c288ec8f159ed5a2ce0ea9dd6fb06ee5aae768f87ecf7fceb1cd32ae574ccdc9673681435d153811b6d40cd0d4b67badf1f9470b94a79e4b7f2d5b7e219d9ecd8a419f9cb2ec67a80777d5d7e947c51843b46e6d50dbee89d58bbdcd45891f4f9e77fabd87a7fc21a06c33aa736a88ed2c189bd3c9bc89c160845486ba3e19c985febcd6833762"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "value": "0x7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e"
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x2105"
+    },
+    {
+      "answered": {
+        "value": "0x7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e"
+      }
+    },
+    {
+      "app": {
+        "method": "wallet_sendCalls",
+        "params": [
+          {
+            "version": "2.0.0",
+            "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "chainId": "0x2105",
+            "atomicRequired": true,
+            "calls": [
+              {
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "0x1",
+                "data": "0x"
+              },
+              {
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "0x2",
+                "data": "0x1234"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_55b0116f-c7ed-415e-aef4-e5d80339fc92",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "3bace5a5-3f94-4dd5-a9e3-a28af44645eb"
+      }
+    },
+    {
+      "page": {
+        "requestId": "3bace5a5-3f94-4dd5-a9e3-a28af44645eb",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "cdb80224-50de-4b9d-a8a4-fa2f121930bd",
+        "correlationId": "794a593e-a3ef-4417-a4d1-0a7ef3ca7e2c",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "33a828fd292982aa41d59566"
+            },
+            "cipherText": {
+              "$buffer": "d31fd623a323acbe0c85ae7a300a23ab6867614ae9022ec0ccb2d8cc53ea31bc3928b148f680bfa09c6755312d4cfa34d26a25f6d951f5235a8e13d6a9343041ecd909281e0130d5df348f1000cb2d94bb1d6bf4384dd071eda4f96acc30ba5da1ac9ec29cf7060199c47791dc3da5bc4b28ac76a287e211fde28eb03e039ebfc1a95078a2ac682d44e8f4e9967d253e7b92bf6ca4892d11f4e9e27dd5edf51a33d064d75d207e1568563c38cacd8941fb8409715af52978cd658da313b0888245724133219786dfc4b93aa3a5e2f265b03945e2775f1a178fb480cf71a04ee22090f86b2315b60149cab536fdee3a8dca5bd30a72ebf88cbdeb6cb5fe50c9847286fafb17121ecaa08ed1b21ef574e2b247ddc8c70a35714823ee1bab9e7b36890177b8f62791c863d4e8cfcfc8e75030437a71f141b9386f72eec0c1d86c6e30410fb343411e9b7a922ec1356faa27418836e5322968a9c35361afe91348ba34fec5a52c04bfd353b772bed3"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.572Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "wallet_sendCalls",
+          "params": [
+            {
+              "version": "2.0.0",
+              "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chainId": "0x2105",
+              "atomicRequired": true,
+              "calls": [
+                {
+                  "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                  "value": "0x1",
+                  "data": "0x"
+                },
+                {
+                  "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                  "value": "0x2",
+                  "data": "0x1234"
+                }
+              ]
+            }
+          ]
+        },
+        "chainId": 8453
+      }
+    },
+    {
+      "popup": {
+        "id": "4886c284-b972-4752-8508-b93a966d9f71",
+        "requestId": "cdb80224-50de-4b9d-a8a4-fa2f121930bd",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.572Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "a1d9212d91b6422ce70c060c"
+            },
+            "cipherText": {
+              "$buffer": "44ab467f95e14be173123d0f47a0e8b3b63cfca502d1d09931985b46c65abc8bc1d02a686e9a23ae1d4c8258c446e3f899fd9ca944f08abe053842028f391ca7dae92d7559f9d8b9da91e09d28369b7ed531d8cf992e3ab98f49d58027be03a8c6e6c937757d79033c8ea33c5d63b1616dbc80580b592e9f956ad2f9a188a39c4052726cca2b9a35f6357ead9d24b870ede0e0a40a614984d52beab670d382bf60a3732079c052f87e0b32ec06192cd6889d1c9d7398f0f5e28654aa9fd441b2c404bfbb1860ea436d766be2b8549aa62572ade316a2f0ac8b5e86b32b006eebe4a3871b41b94d92011d68804a8946dc2eb22021bd431cc968af477b1c8e02f42b52f3ee9495840d234e1a8bbcace4fc830a2eb421264d77ba74a6cd"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "value": {
+            "id": "0xba7c"
+          }
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x2105"
+    },
+    {
+      "answered": {
+        "value": {
+          "id": "0xba7c"
+        }
+      }
+    },
+    {
+      "app": {
+        "method": "wallet_getCallsStatus",
+        "params": ["0xba7c"]
+      }
+    },
+    {
+      "node": {
+        "url": "https://nodes.example.com/8453",
+        "body": {
+          "method": "wallet_getCallsStatus",
+          "params": ["0xba7c"],
+          "jsonrpc": "2.0",
+          "id": "8d5dbfca-9d41-4dc2-a68f-6c36839fed87"
+        }
+      }
+    },
+    {
+      "answered": {
+        "value": {
+          "version": "2.0.0",
+          "id": "0xba7c",
+          "chainId": "0x2105",
+          "atomic": true,
+          "status": 100
+        }
+      }
+    },
+    {
+      "app": {
+        "method": "wallet_switchEthereumChain",
+        "params": [
+          {
+            "chainId": "0x1"
+          }
+        ]
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x1"
+    },
+    {
+      "answered": {
+        "value": null
+      }
+    },
+    {
+      "app": {
+        "method": "personal_sign",
+        "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_ad2cc16f-fa70-4266-9ab4-06cb577e25ed",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "8006c329-e045-4f08-aeb3-c462f3ac1a8f"
+      }
+    },
+    {
+      "page": {
+        "requestId": "8006c329-e045-4f08-aeb3-c462f3ac1a8f",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "146a09b1-bfc9-4b34-bbc2-e0ec9662ae74",
+        "correlationId": "6f173990-5819-49ae-8d6f-f7740de531ff",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "15458c54c967bf28ec02fc10"
+            },
+            "cipherText": {
+              "$buffer": "000b1f6c783d662982c01508cf7bdafb0252ed2e9de5ee48948d38379bcc4b0e7d1d9d11d5903a8aa1e467cc4d2ef21626e2c035e2bdd8528d29e9bbaa5e06c33873dd78a5653892ccc5eebf0119b908f8375a83a16f21e3c5eef07aec2f675644e655b62cf5948e6ec5b039c7bca8eb2c6ff1779ed1342b9abc546f27a77f59c731f6ba4358cc63"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.643Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "personal_sign",
+          "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+        },
+        "chainId": 1
+      }
+    },
+    {
+      "popup": {
+        "id": "1aa64c5e-0608-41ff-8195-9e9e7eef0c06",
+        "requestId": "146a09b1-bfc9-4b34-bbc2-e0ec9662ae74",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.643Z"
+        },
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "810316826bdac80100235204"
+            },
+            "cipherText": {
+              "$buffer": "1ddc5f26d3c73c60aef75736f38e8aabe66bac74fe6b4644e17e52aec8306d11b300bccc8609ff328ed2580e603971dc5adbc5e00dfc95a222410dc368dc1d6fd4d6d9a0720f4df96ce96d110b2b581805b7674ab40d2d69c10034ef6cc760241fbb3ba80864a4d8cf6e65a9587d42763829d75852b9c71907f1c885466c39575d0d610bdc9c4db3fe5d232e4aabb273ce1702be52a926fef56a956ff9d77627b7054b3a8012b076f243f851a8cfca1da66b4335a32a89e60756a5e0b4e70aa9d49c56c69f8f6e42502cdce9634392a319eb724a2092ab985b502281b1afc90d34bdc6e4af7081db4f7f1c8b79323b24b723c553d68b20ef18969ee489f9e7b700fabf9dc5412f74b41857cdacf48449810e978ef389256a63f1e8d6daf9c6ec0e0e2744433380d0843628e37b6b12c3982a06e424828055cd8954a16286af0f"
+            }
+          }
+        }
+      },
+      "sealed": {
+        "result": {
+          "error": {
+            "code": 4001,
+            "message": "User rejected the request"
+          }
+        },
+        "data": {
+          "chains": {
+            "1": "https://nodes.example.com/1",
+            "8453": "https://nodes.example.com/8453"
+          },
+          "capabilities": {
+            "0x2105": {
+              "atomic": {
+                "status": "supported"
+              },
+              "paymasterService": {
+                "supported": true
+              }
+            },
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "event": "chainChanged",
+      "payload": "0x1"
+    },
+    {
+      "answered": {
+        "error": {
+          "code": 4001,
+          "message": "User rejected the request"
+        }
+      }
+    },
+    {
+      "app": {
+        "method": "personal_sign",
+        "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_d8991268-13e1-4451-9766-3f0ff5d6b35f",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "cef436d3-28e2-4c43-b754-a76877474fa2"
+      }
+    },
+    {
+      "page": {
+        "requestId": "cef436d3-28e2-4c43-b754-a76877474fa2",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "8a3e34d6-8c9b-4861-a0ed-a0412336b238",
+        "correlationId": "9ae64a26-305f-4f13-bca3-23966dedb61e",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "d2b33b30a1c9b5ab64c41f9b"
+            },
+            "cipherText": {
+              "$buffer": "0879dd54f53cce9a06cdd14d0ae7e89a131562f8222d56377d978b8b13cca5273f94e0224d04871de841883a03bf3310c5341ce0ee052cbb57e8a979442d0f287451cdd99680204e5776aa5c1fdeeda242af9c234394fc453e5df4158237e136fbac7fcd3b608e463bb8c3533e145fadb4f0135b33e7ebe21dc08191e148966e2cd4f4881067d0ae"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.667Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "personal_sign",
+          "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+        },
+        "chainId": 1
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "answered": {
+        "error": {
+          "code": 4001,
+          "message": "Request rejected"
+        }
+      }
+    },
+    {
+      "app": {
+        "method": "eth_sign",
+        "params": ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "0x68656c6c6f"]
+      }
+    },
+    {
+      "answered": {
+        "error": {
+          "code": 4200,
+          "message": "The requested method is not supported by this Ethereum provider."
+        }
+      }
+    },
+    {
+      "app": {
+        "method": "personal_sign",
+        "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+      }
+    },
+    {
+      "open": {
+        "url": "https://keys.coinbase.com/connect?sdkName=%40base-org%2Faccount&sdkVersion=2.6.0&origin=https%3A%2F%2Fexample.com&coop=undefined",
+        "name": "wallet_8fa1b3e5-5f31-494f-b932-f4760b50edd7",
+        "features": "width=420, height=700, left=440, top=70"
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupLoaded",
+        "id": "bd0e5358-8750-496b-a25f-ffe56fc5a1ac"
+      }
+    },
+    {
+      "page": {
+        "requestId": "bd0e5358-8750-496b-a25f-ffe56fc5a1ac",
+        "data": {
+          "version": "2.6.0",
+          "sdkName": "@base-org/account",
+          "metadata": {
+            "appName": "Test dapp",
+            "appLogoUrl": "https://example.com/icon.png",
+            "appChainIds": [8453, 1]
+          },
+          "preference": {
+            "telemetry": false
+          },
+          "location": "https://example.com/swap?ref=marker#marker"
+        }
+      }
+    },
+    {
+      "page": {
+        "id": "2830cdd9-3805-4a68-adee-961adf881f23",
+        "correlationId": "7faa6318-76c8-478d-94b9-1f58cf3055d9",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004abc18fc5561b668840ebba92b0cbec25b25a1207f848b3af68169aef635680dda8cc5b3aaf1d218d2d60cdde5bc834bb3e2ee596b262f5689d293ffdc9c64023",
+        "content": {
+          "encrypted": {
+            "iv": {
+              "$bytes": "81ffc8278c3ad9cee09289f8"
+            },
+            "cipherText": {
+              "$buffer": "0e085135bf3c5512a1f06204ab2d7083762a27e850a26e23583d3f0d8eff1bf7631bbc1f3d309002ab56e62972db20cf13525ec8323f0b146af4a489e4868333dbe728e98e6471a080d171b31e10d93bdab1e7653c3ef51477544065ee400464b7632091d2c9f5dd649a20e039e966791cb7d60e5fcc8638e9a59826c7692320234470183d14b055"
+            }
+          }
+        },
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.717Z"
+        }
+      },
+      "sealed": {
+        "action": {
+          "method": "personal_sign",
+          "params": ["0x68656c6c6f", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"]
+        },
+        "chainId": 1
+      }
+    },
+    {
+      "popup": {
+        "id": "370a210a-dbfe-47ee-9fd9-b28fbfa0af67",
+        "requestId": "2830cdd9-3805-4a68-adee-961adf881f23",
+        "sender": "3059301306072a8648ce3d020106082a8648ce3d03010703420004be61752811692ee96617ffce142a091749fc9930cdce12eeae92249f072448418b44e7824131cebbc548b62cfcc6672e61c3a1012d8b8e1a72fa1ab10ae1882c",
+        "timestamp": {
+          "$date": "2026-12-24T00:23:32.717Z"
+        },
+        "content": {
+          "failure": {
+            "code": 4100,
+            "message": "The key of this app is not known"
+          }
+        }
+      }
+    },
+    {
+      "popup": {
+        "event": "PopupUnload"
+      }
+    },
+    {
+      "answered": {
+        "error": {
+          "code": 4100,
+          "message": "The key of this app is not known"
+        }
+      }
+    },
+    {
+      "app": {
+        "method": "eth_accounts"
+      }
+    },
+    {
+      "answered": {
+        "value": []
+      }
+    }
+  ]
+}

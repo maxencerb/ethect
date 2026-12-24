@@ -64,12 +64,17 @@ export const within = <S extends Refusal | Failure<unknown>>(stop: S, at: string
 };
 
 /**
- * Where a type comes from: what `Abi.schema` reads to build its Schema. A codec
- * never reads it.
+ * Where a type comes from: what `Abi.schema` reads to build its Schema, and `TypedData.make` to
+ * name its types. A codec never reads it.
  */
 export type Source =
   | { readonly kind: "elementary" }
-  | { readonly kind: "struct"; readonly fields: { readonly [name: string]: Type<any, any> } }
+  /** `name`: a struct of `TypedData.make`, which EIP-712 writes under its name. */
+  | {
+      readonly kind: "struct";
+      readonly fields: { readonly [name: string]: Type<any, any> };
+      readonly name?: string;
+    }
   | { readonly kind: "tuple"; readonly items: ReadonlyArray<Type<any, any>> }
   | {
       readonly kind: "array";
@@ -134,7 +139,9 @@ export const isType = (u: unknown): u is Type<any, any> =>
 /** The codec of a type. */
 export const codecOf = <T, E>(type: Type<T, E>): Codec<T, E> => type[TypeId];
 
-/** Marks one of `Abi`'s own types as a reference type, for the type checker and when a program runs. */
+/**
+ * Marks one of `Abi`'s own types as a reference type, for the type checker and when a program runs.
+ */
 export const reference = <T, E>(type: Type<T, E>): Reference<T, E> =>
   Object.assign(type, { reference: true as const });
 
@@ -149,7 +156,10 @@ interface Laid {
   /** `"uint256"`, `"(address,uint256)[]"` */
   readonly signature: string;
   readonly dynamic: boolean;
-  /** The bytes a value takes among the heads: all of it when the type is static, its offset otherwise. */
+  /**
+   * The bytes a value takes among the heads: all of it when the type is static, its offset
+   * otherwise.
+   */
   readonly headSize: number;
   readonly components?: ReadonlyArray<Component>;
   /** `Abi.oneOf`: the layouts of its types, in the order they are tried. */

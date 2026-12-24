@@ -19,7 +19,11 @@ const program = Effect.gen(function* () {
   const [from, to] = yield* Eth.accounts();
   const receipt = yield* Eth.sendTransactionSync({ from, to, value: 1n });
   const trace = yield* Debug.traceTransaction(receipt.transactionHash);
-  return { gas: trace.gas, failed: trace.failed, returnValue: trace.returnValue };
+  return {
+    gas: trace.gas,
+    failed: trace.failed,
+    returnValue: trace.returnValue,
+  };
 });
 
 const traced = await program.pipe(
@@ -83,13 +87,15 @@ account states.
 
 In diff mode the same tracer returns the accounts the transaction changed, before and after.
 
-```ts {10-13}
+```ts {12-15}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
-const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const CONTRACT = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const written = (hash: Hash.Hash) =>
   Effect.gen(function* () {

@@ -1,0 +1,88 @@
+---
+title: Ens.normalize
+description: The one spelling of a name, to show it, store it or compare it. Ens.namehash gives the hash the contracts of ENS know it by.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The one spelling of a name, to show it, store it or compare it.
+[`Ens.namehash`](#namehash) gives the hash the contracts of ENS know it by.
+
+## Usage
+
+```ts {6}
+import { Effect } from "effect";
+import { Ens } from "@ethect/core/ens";
+
+// What a user typed, as it is kept in a database: one row per name.
+const key = (typed: string) =>
+  Ens.normalize(typed.trim()).pipe(
+    Effect.mapError((error) => `${typed}: ${error.message}`),
+  );
+
+const row = await key("Alice.ETH ").pipe(Effect.runPromise); // "alice.eth"
+```
+
+No lookup needs this. [`Ens.address`](/reference/ens/address/) and the others take a name as it
+was typed, and normalise it.
+
+## Returns
+
+`Effect<string, Ens.Error>`
+
+The name, normalised by the rules of [ENSIP-15](/reference/ens/#a-name-is-normalised-first). The
+empty string is the root of ENS, and is given back as it is.
+
+## Parameters
+
+### name
+
+- **Type:** `string`
+
+The name, as it was typed. Spaces around it are not removed: a space is refused.
+
+## namehash
+
+`Ens.namehash(name)` is the node of a name ([EIP-137](https://eips.ethereum.org/EIPS/eip-137)):
+the 32 bytes the registry and the resolvers of ENSv1 know it by. It is what a function of theirs
+takes.
+
+```ts {13}
+import { Effect } from "effect";
+import { Abi, Address } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const Registry = Abi.parse(["function owner(bytes32) view returns (address)"]);
+const REGISTRY = Address.makeUnsafe(
+  "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e",
+);
+
+// The manager of a name, as the registry of ENSv1 has it.
+const manager = (name: string) =>
+  Effect.gen(function* () {
+    return yield* Registry(REGISTRY).owner(yield* Ens.namehash(name));
+  });
+```
+
+- **Type:** `(name: string) => Effect<Hex.Hex, Ens.Error>`
+- **The name is normalised first**: `Alice.ETH` and `alice.eth` have one node. viem's `namehash`
+  hashes what it is given, so there you call `normalize` before it.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `EnsError` | `InvalidName` | the name does not normalise, or is 64 hex digits, which may be a private key. The message says why |
+
+## Under the hood
+
+<Trace />
+
+No service is asked, and no request is sent.
+
+<Requests>
+  <Phase when='`Ens.namehash("Alice.ETH")`'>
+    <Request to="program" label="normalise">`"alice.eth"`, by the rules of ENSIP-15</Request>
+    <Request to="program" label="hash">`keccak256(node("eth") ++ keccak256("alice"))`, from the last label to the first</Request>
+  </Phase>
+</Requests>

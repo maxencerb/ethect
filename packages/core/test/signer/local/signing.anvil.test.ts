@@ -99,7 +99,7 @@ describe("a local signer signs", () => {
       ];
       for (const refused of others) {
         const error = yield* Effect.flip(refused);
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
         assert.include(error.message, bob.address);
       }
     }).pipe(Effect.provide(Alice)),
@@ -110,7 +110,7 @@ describe("a local signer signs", () => {
       const typed = yield* Effect.flip(
         Signer.signTypedData({ ...Fixtures.permit, primaryType: "Missing" }),
       );
-      assert.strictEqual(typed._tag === "SignerError" && typed.reason, "Unknown");
+      assert.strictEqual(typed._tag === "SignerError" && typed.reason._tag, "Unknown");
       assert.include(typed.message, "Missing");
       const raw = yield* Effect.flip(Signer.signMessage({ raw: "0xzz" as Hex.Hex }));
       assert.strictEqual(raw._tag, "SignerError");
@@ -152,12 +152,12 @@ describe("a local signer signs", () => {
       });
       const unreachable = yield* Effect.flip(onChain(Effect.fail(away)));
       assert.deepStrictEqual(
-        [unreachable._tag, unreachable.reason, unreachable.message],
-        ["SignerError", "Disconnected", "The node could not be reached"],
+        [unreachable._tag, unreachable.reason._tag, unreachable.message],
+        ["SignerError", "Unknown", "The node could not be reached"],
       );
       const refusal = RpcError.fromWire({ code: -32000, message: "no chain today" });
       const refused = yield* Effect.flip(onChain(Effect.fail(refusal)));
-      assert.strictEqual(refused.reason, "Unknown");
+      assert.strictEqual(refused.reason._tag, "Unknown");
       assert.strictEqual(refused.cause, refusal);
       assert.deepStrictEqual(asked, [8453]);
     }).pipe(Effect.provide(Alice)),
@@ -204,7 +204,7 @@ describe("Signer.fromSign and Signer.make", () => {
       // the address of one account, the key of another
       const Wrong = Signer.fromSign(signingWith(bob.address, kms(carol)));
       const error = yield* Effect.flip(Signer.signMessage("hello").pipe(Effect.provide(Wrong)));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
       assert.include(error.message, bob.address);
       const whole = (digest: Hex.Hex) => Signature.toHex(ok(Secp256k1.sign(digest, carol.key)));
       const Whole = Signer.fromSign(signingWith(bob.address, whole));
@@ -230,7 +230,7 @@ describe("Signer.fromSign and Signer.make", () => {
       });
       for (const signed of [Signer.signMessage("hello"), Signer.signTypedData(Fixtures.permit)]) {
         const error = yield* Effect.flip(signed.pipe(Effect.provide(Device)));
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
         assert.include(error.message, bob.address);
       }
     }),
@@ -321,7 +321,7 @@ anvil("a local signer signs a transaction", (it) => {
         const error = yield* Effect.flip(
           sign(call, fields, bob.address).pipe(Effect.provide(signer)),
         );
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
         assert.include(error.message, bob.address);
       }
     }),
@@ -382,10 +382,17 @@ anvil("a local signer signs a transaction", (it) => {
         _tag: "ExecutionReverted",
         data: "0xdeadbeef",
       });
+      // a refusal says why, as one of a send does
+      const poor = yield* Effect.flip(sign({ ...pay(bob.address), value: 10n ** 30n }));
+      assert.strictEqual(poor._tag === "SignerError" && poor.reason._tag, "InsufficientFunds");
+      // a type that needs what the fields do not hold: no node would take its bytes
       const unsigned = yield* Effect.flip(sign(pay(bob.address), { type: "eip7702" }));
-      assert.strictEqual(unsigned._tag === "TxUnsupported" && unsigned.reason, "signing");
+      assert.strictEqual(unsigned._tag === "SignerError" && unsigned.reason._tag, "Unknown");
+      assert.match(unsigned.message, /authorizationList/);
+      const blobs = yield* Effect.flip(sign(pay(bob.address), { type: "eip4844" }));
+      assert.strictEqual(blobs._tag === "TxUnsupported" && blobs.reason._tag, "Signing");
       const other = yield* Effect.flip(sign(pay(bob.address), {}, bob.address));
-      assert.strictEqual(other._tag === "SignerError" && other.reason, "Unauthorized");
+      assert.strictEqual(other._tag === "SignerError" && other.reason._tag, "Unauthorized");
     }).pipe(Effect.provide(Alice)),
   );
 });
@@ -411,7 +418,7 @@ anvil("signers that sign elsewhere send", (it) => {
         Effect.provide(Wrong),
         counter.provide,
       );
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
       // the nonce it took is given back: the same key, right this time, sends at 0
       const Right = Signer.fromSign(signingWith(bob.address, kms(bob)));
@@ -438,7 +445,7 @@ anvil("signers that sign elsewhere send", (it) => {
         Effect.provide(Device),
         counter.provide,
       );
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
     }),
   );
@@ -525,7 +532,7 @@ anvil("Signer.all", (it) => {
   it.effect("and an account nobody holds is refused", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(submit(carol.address, [pay(alice.address)]));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
       assert.include(error.message, carol.address);
       const signer = yield* Signer.Sender;
       const handle: Tx.Handle = {
@@ -544,7 +551,7 @@ anvil("Signer.all", (it) => {
     Effect.gen(function* () {
       const Broken = Signer.all(Alice, Signer.privateKey(Redacted.make("not a key")));
       const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(Broken)));
-      assert.strictEqual(error.reason, "InvalidKey");
+      assert.strictEqual(error.reason._tag, "InvalidKey");
     }),
   );
 });

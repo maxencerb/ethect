@@ -1,0 +1,146 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  --line: #8884;
+  --wrong: light-dark(#b42318, #ff9d92);
+  --right: light-dark(#067647, #6ce9a6);
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  display: grid;
+  gap: 1.25rem;
+}
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+h1 {
+  font-size: 1.5rem;
+}
+h2 {
+  font-size: 1.1rem;
+}
+h3 {
+  font-size: 1rem;
+}
+section,
+form,
+article {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+section > *,
+form > div,
+form > label,
+article > details {
+  min-width: 0;
+}
+article,
+[role="status"] {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+article,
+dl {
+  justify-self: stretch;
+}
+dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2rem;
+}
+dl div {
+  display: flex;
+  gap: 0.5rem;
+}
+dt {
+  opacity: 0.7;
+}
+dd,
+td {
+  font-variant-numeric: tabular-nums;
+}
+code {
+  overflow-wrap: anywhere;
+}
+label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+label:has(textarea) {
+  justify-self: stretch;
+}
+.token {
+  display: flex;
+  align-items: center;
+}
+textarea {
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+}
+textarea,
+select,
+button {
+  font-size: inherit;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button img {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-right: 0.4rem;
+  vertical-align: text-bottom;
+}
+.hint {
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+.wallets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.lines {
+  justify-self: stretch;
+  max-height: 24rem;
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+td {
+  padding: 0.25rem 1rem 0.25rem 0;
+  vertical-align: top;
+}
+.wrong,
+.Failed,
+[role="alert"] {
+  color: var(--wrong);
+}
+.Executed {
+  color: var(--right);
+}

@@ -1,0 +1,57 @@
+---
+title: Smart accounts (SmartAccount)
+description: A smart account is a value that says how one contract takes calls and signatures. Two layers make it the signer of a program, and three functions make the common ones.
+---
+
+A `SmartAccount` says how one contract takes calls and signatures.
+[`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) makes it the signer of a
+program.
+
+```ts
+import { SmartAccount } from "@ethect/core/erc4337";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`SmartAccount.signer(account, options?)`](/reference/erc4337/smart-account/signer/) | layer | The account as the signer of a program. It pays for its own gas. |
+| [`SmartAccount.sponsored(account, options?)`](/reference/erc4337/smart-account/signer/#sponsored) | layer | The same, with a [`Paymaster`](/reference/erc4337/paymaster/) that pays. |
+| [`SmartAccount.coinbase(options?)`](/reference/erc4337/smart-account/coinbase/) | function | Coinbase Smart Wallet, owned by a key. |
+| [`SmartAccount.coinbasePasskey(credential, options?)`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) | function | The same contract, owned by a passkey. |
+| [`SmartAccount.simple7702(options?)`](/reference/erc4337/smart-account/simple7702/) | function | The account of a key, which keeps its address. Its first operation upgrades it. |
+| [`SmartAccount.simple7702Delegated(options?)`](/reference/erc4337/smart-account/simple7702/#simple7702delegated) | function | The same, for an account that is upgraded already. |
+| [`SmartAccount.eip7702(delegate, options)`](/reference/erc4337/smart-account/simple7702/#eip7702) | function | The account of a key that runs a contract you wrote. |
+| [`SmartAccount.SmartAccount`](/reference/erc4337/smart-account/custom/) | type | An account: what you write for a contract of your own. |
+| [`SmartAccount.Execution`](/reference/erc4337/smart-account/custom/#execution) | type | A call an account runs: `to`, `value`, `data`. |
+| [`SmartAccount.Signing`](/reference/erc4337/smart-account/custom/#signing) | type | What an account is asked to sign: an operation, its hash, and where it runs. |
+| [`SmartAccount.Options`](/reference/erc4337/smart-account/signer/#optionsfirstnoncekey-optional) | type | The options of `signer` and `sponsored`: `firstNonceKey`. |
+| [`SmartAccount.CoinbaseOptions`](/reference/erc4337/smart-account/coinbase/#parameters) | type | `owners`, `nonce`, `version`, `existing`. |
+| [`SmartAccount.CoinbaseOwner`](/reference/erc4337/smart-account/coinbase/#optionsowners-optional) | type | An owner: an address, or a passkey. |
+| [`SmartAccount.Simple7702Options`](/reference/erc4337/smart-account/simple7702/#parameters) | type | `owner`, `version`. |
+| [`SmartAccount.Eip7702Options`](/reference/erc4337/smart-account/simple7702/#eip7702-options) | type | `entryPoint`, `owner`. |
+
+## Making one asks nothing
+
+Each function gives an `Effect` that needs the owner and sends no request. The address of the
+account is known before the account exists:
+
+```ts {5}
+import { Effect } from "effect";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const addressOf = Effect.map(
+  SmartAccount.coinbase(), // it needs an owner: Signer.Digests
+  ({ address }) => address,
+);
+```
+
+## Which owner each one takes
+
+| Account | Needs | Given by |
+| --- | --- | --- |
+| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `Signer.privateKey`, `Signer.fromSign` |
+| `coinbasePasskey` | [`Passkey.Passkey`](/reference/erc4337/passkey/#the-service) | `Passkey.browser` |
+| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `Signer.privateKey`, `Signer.fromSign` |
+| `simple7702Delegated` | `Signer.Signer` | any signer, a wallet too |
+
+A browser wallet signs messages and typed data, and never a bare hash. It cannot own a
+`coinbase` account: a program that tries does not compile.

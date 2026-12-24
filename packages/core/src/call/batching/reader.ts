@@ -2,7 +2,7 @@
  * The reader that merges reads into multicalls.
  *
  * ```text
- * the key of a group    the transport of whoever reads, and the block
+ * the key of a group    the transport of whoever reads, its `Timeout` and `Retries`, and the block
  * where Multicall3 is   what the chain of that transport says, when it was given for one
  * what joins a group    a request with `batch: true` and an address to call
  * everything else       goes straight to the node, one request each, as the reader that
@@ -15,14 +15,15 @@ import { Context, Duration, Effect, Equal, Option, Request, RequestResolver } fr
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { Transport, type Error } from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
 import type { GroupFor, Keyed } from "./byChain.ts";
+import { patienceOf } from "../patience.ts";
 import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
@@ -76,13 +77,13 @@ interface Waiting extends Request.Request<Hex.Hex, Revert.Unknown | Error, Trans
 const Waiting = Request.of<Waiting>();
 
 /**
- * Reads that wait `window` for others, then leave by block: a resolver whose delay is a sleep.
+ * Reads that wait `window` for others, then leave by group: a resolver whose delay is a sleep.
  * The group is asked of the node of whoever read first, which all of them read. Its requests
  * are children of the readers' span when they share one, else of none, linked to each.
  */
 const windowed = (group: Group, window: Duration.Duration) => {
-  const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
-    key: ({ request }) => request.read.block,
+  const resolver = RequestResolver.makeGrouped<Waiting, unknown>({
+    key: ({ request, context }) => [request.read.block, ...patienceOf(context)],
     resolver: (entries) =>
       group(entries.map(({ request }) => request.read)).pipe(
         Effect.map((outcomes) =>
@@ -119,7 +120,8 @@ const nodeOf = (
     ? groupFor(Memory.make(since))
     : (keyed ?? ((fresh) => (requests) => fresh(Memory.make(undefined))(requests)))(groupFor);
   // Without a window, a read waits for those issued with it, till the code that issued them
-  // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock too.
+  // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock
+  // too.
   return {
     group,
     wait: Duration.isZero(window)
@@ -179,16 +181,8 @@ const answered = (group: Group, reads: ReadonlyArray<Read>) => {
  */
 export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"> => {
   const settings = settingsOf(options);
-  const nodes = new WeakMap<Transport["Service"], Node>();
-
-  /** What the node of whoever reads is asked through: made once per transport. */
-  const nodeFor = (transport: Transport["Service"]) => {
-    const known = nodes.get(transport);
-    if (known !== undefined) return known;
-    const made = nodeOf(settings, transport, keyed);
-    nodes.set(transport, made);
-    return made;
-  };
+  /** What the node of whoever reads is asked through. */
+  const nodeFor = perTransport((transport) => nodeOf(settings, transport, keyed));
 
   return {
     // one step to the node of whoever reads, in the context it reads in
@@ -205,7 +199,7 @@ export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"
 };
 
 /**
- * The reader that batches, untuned: reads merged into multicalls, as `Call.batching()` does. The one
- * `Transport.layer`, `Transport.chains` and `Eip1193.layer` give.
+ * The reader that batches, untuned: reads merged into multicalls, as `Call.batching()` does. The
+ * one `Transport.layer`, `Transport.chains` and `Eip1193.layer` give.
  */
 export const reader: Omit<Reader, "read"> = make();

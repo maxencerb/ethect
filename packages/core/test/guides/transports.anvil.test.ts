@@ -1,9 +1,9 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer, ManagedRuntime, Option, Schedule } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect";
 import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
 import { anvil as local } from "../../src/chains.ts";
-import { type Address, Call, Erc20, Transport } from "../../src/index.ts";
+import { type Address, Call, Erc20, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil, everyTransport } from "../harness/anvil.ts";
@@ -22,20 +22,17 @@ import { setup } from "../tx/kit.ts";
  */
 const supplyOf = (USDC: Address.Address) => Erc20(USDC).totalSupply();
 
-/** "Timeouts and retries". The page waits 200 milliseconds before the first retry. */
-const patient = <E extends { readonly _tag: string }, R>(
-  supply: Effect.Effect<bigint, E, R>,
-  first: "200 millis" | "1 millis",
-) =>
+/** "What a transport does by default": two seconds for a call, and no second try. */
+const quick = <A, E, R>(supply: Effect.Effect<A, E, R>) =>
   supply.pipe(
-    // a read: safe to repeat
-    Effect.retry({
-      while: (error) => error._tag === "TransportError",
-      schedule: Schedule.exponential(first),
-      times: 3,
-    }),
-    Effect.timeoutOption("5 seconds"), // None when the node took too long
+    Effect.provideService(Transport.Timeout, "2 seconds"),
+    Effect.provideService(Transport.Retries, { when: () => false }),
   );
+
+/** The same section: up to 8 tries more, for a job that runs at night. */
+const Stubborn = Layer.succeed(Transport.Retries, {
+  schedule: Schedule.max([Schedule.exponential("500 millis"), Schedule.recurs(8)]),
+});
 
 // --- what surrounds it ------------------------------------------------------------------------
 
@@ -70,30 +67,49 @@ anvil("guides/transports", (it) => {
     }),
   );
 
-  it.effect("a read that is retried and timed out: its answer, in an Option", () =>
+  it.effect("the settings of one call: a node that answers is asked once", () =>
     Effect.gen(function* () {
       const supply = supplyOf(yield* deployed);
       const counting = Counting.make();
-      const total = yield* patient(supply, "200 millis").pipe(counting.provide);
-      assert.deepStrictEqual(total, Option.some(1000n));
-      // the node answered: nothing was repeated
+      assert.strictEqual(yield* quick(supply).pipe(counting.provide), 1000n);
       assert.strictEqual(counting.count("eth_call"), 1);
     }),
   );
 
-  it.effect("a node that is not there is asked four times: once, and three retries", () =>
-    Effect.gen(function* () {
-      const supply = supplyOf(yield* deployed);
-      const counting = Counting.make();
-      const Nowhere = Transport.layer(local.pipe(Transport.http("http://127.0.0.1:1"))).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
-      const error = yield* patient(supply.pipe(counting.provide), "1 millis").pipe(
-        Effect.provide(Nowhere),
-        Effect.flip,
-      );
-      assert.strictEqual(error._tag, "TransportError");
-      assert.strictEqual(counting.count("eth_call"), 4);
-    }),
+  it.effect(
+    "a node that is not there is asked four times by default, once or nine if one says",
+    () =>
+      Effect.gen(function* () {
+        const supply = supplyOf(yield* deployed);
+        /** How many times a node that is away is asked the read. */
+        const asked = <R>(of: Effect.Effect<unknown, unknown, R>, waited: Duration.Input) =>
+          Effect.gen(function* () {
+            const down = new TransportError.TransportError({
+              reason: { _tag: "Unreachable" },
+              message: "The node is away",
+            });
+            let calls = 0;
+            const Away = Transport.layer(
+              local.pipe(
+                Transport.fromLayer(
+                  Layer.succeed(Transport.Transport)({
+                    request: (method) =>
+                      Effect.suspend(() => {
+                        if (method === "eth_call") calls++;
+                        return Effect.fail(down);
+                      }),
+                  }),
+                ),
+              ),
+            );
+            const reading = yield* of.pipe(Effect.provide(Away), Effect.flip, Effect.forkChild);
+            yield* TestClock.adjust(waited);
+            assert.strictEqual(yield* Fiber.join(reading), down);
+            return calls;
+          }).pipe(Effect.provide(TestClock.layer()));
+        assert.strictEqual(yield* asked(supply, "3 seconds"), 4);
+        assert.strictEqual(yield* asked(quick(supply), 0), 1);
+        assert.strictEqual(yield* asked(supply.pipe(Effect.provide(Stubborn)), "3 minutes"), 9);
+      }),
   );
 });

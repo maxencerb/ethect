@@ -29,7 +29,7 @@ const recipient = (typed: string) =>
         Effect.catchTag("EnsError", (error) =>
           Effect.succeed({
             found: false,
-            message: error.reason === "InvalidName" ? error.message : "Try again later",
+            message: error.reason._tag === "InvalidName" ? error.message : "Try again later",
           } as const),
         ),
       ),
@@ -122,10 +122,13 @@ describe("guides/names", () => {
       // The names of a test: a service of its own, whose gateway did not answer.
       const Down = Layer.succeed(Ens.Ens)({
         address: () =>
-          Effect.fail(new Ens.Error({ reason: "Gateway", message: "No gateway answered" })),
+          Effect.fail(
+            new Ens.Error({ reason: { _tag: "Gateway" }, message: "No gateway answered" }),
+          ),
         name: () => Effect.succeedNone,
         text: () => Effect.succeedNone,
         avatar: () => Effect.succeedNone,
+        resolver: () => Effect.succeedNone,
       });
       const outcome = yield* recipient("jesse.base.eth").pipe(Effect.provide(Down));
       // it does not say the name has no address: it may well have one

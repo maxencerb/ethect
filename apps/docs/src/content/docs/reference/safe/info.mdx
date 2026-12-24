@@ -1,0 +1,128 @@
+---
+title: Safe.info
+description: A Safe, read from its chain. Its owners, its threshold, its nonce, its modules. Safe.Contract has the functions that change them.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A Safe, read from its chain: its owners, its threshold, its nonce, and what can act for it.
+[`Safe.Contract`](#contract) has the functions that change them.
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// "2 of 3, next is #42"
+const title = (safe: Address.Address) =>
+  Effect.gen(function* () {
+    const { nonce, owners, threshold } = yield* Safe.info(safe);
+    return `${threshold} of ${owners.length}, next is #${nonce}`;
+  });
+```
+
+## Returns
+
+`Effect<Safe.Info, Safe.Error | Transport.Error, Call.Reader | Transport>`
+
+A [`Safe.Info`](/reference/safe/#safeinfo). All of it is of one block.
+
+## Parameters
+
+### safe
+
+- **Type:** `Address.Address`
+
+The Safe, on the chain of the `Transport`.
+
+## Contract
+
+- **Type:** a [contract](/reference/contract/)
+
+The functions and the events of a Safe, from version 1.3.0 to 1.5.0. `Safe.Contract(address)` holds
+the functions at that address.
+
+### Change the owners
+
+A Safe is changed by itself alone. The call goes to its own address, and the owners sign it as any
+other: submit it with [`Safe.signer`](/reference/safe/signer/).
+
+```ts {14}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Run it with `Safe.signer(safe)`.
+const swap = (
+  safe: Address.Address,
+  old: Address.Address,
+  by: Address.Address,
+) =>
+  Effect.gen(function* () {
+    const { owners } = yield* Safe.info(safe);
+    const previous = yield* Safe.previous(owners, old);
+    return yield* Tx.submit(Safe.Contract(safe).swapOwner(previous, old, by));
+  });
+```
+
+| To | Call |
+| --- | --- |
+| add an owner | `addOwnerWithThreshold(owner, threshold)` |
+| remove one | `removeOwner(previous, owner, threshold)` |
+| replace one | `swapOwner(previous, owner, by)` |
+| change how many sign | `changeThreshold(threshold)` |
+| add or remove a module | `enableModule(module)`, `disableModule(previous, module)` |
+| set a guard, or the fallback handler | `setGuard(guard)`, `setFallbackHandler(handler)` |
+
+### Approve on chain
+
+An owner can approve a hash with a transaction of its own, in place of a signature. A contract that
+owns a Safe older than 1.5.0 has no other way.
+
+```ts {7}
+import { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Run it with the signer of the owner.
+// `Safe.execute` and `Safe.status` then count it.
+const approve = ({ safe, safeTxHash }: Safe.Transaction) =>
+  Tx.send(Safe.Contract(safe).approveHash(safeTxHash));
+```
+
+## previous
+
+- **Type:** `(list: ReadonlyArray<Address.Address>, address: Address.Address) => Effect<Address.Address, Safe.Error>`
+
+What comes before an address in the list the contract keeps. `removeOwner`, `swapOwner` and
+`disableModule` ask for it. The list is the `owners` or the `modules` of `Safe.info`, as it gives
+them. An address that is not in it fails with `Setup`.
+
+## Behavior
+
+- **A Safe that is not deployed yet is no Safe.** It fails with `NotASafe`, as any address with no
+  code.
+- **Versions before 1.3.0 are refused.** What their owners sign has another form.
+- **Every module is read**, 50 at a time.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `NotASafe` | nothing at this address answers as a Safe, on this chain |
+| `RpcError`, `TransportError` | | the node refused, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.info(safe)`">
+    <Request to="node" method="eth_call">one, through a batch contract: `VERSION`, `getOwners`, `getThreshold`, `nonce`, `getModulesPaginated`, and the two slots of the guard and the fallback handler</Request>
+    <Request to="node" method="eth_chainId">once per transport</Request>
+    <Case when="there are 50 modules or more">
+      <Request to="node" method="eth_call" repeat="per 50 more">the next ones</Request>
+    </Case>
+  </Phase>
+</Requests>

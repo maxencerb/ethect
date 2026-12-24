@@ -13,18 +13,24 @@ signer, as a signer that sends nothing.
 An account is an address and two functions. Each is given what a person would read on a
 device, and gives a signature.
 
-```ts title="device.ts" {13-18,20}
+```ts title="device.ts" {19-24,26}
 import { Effect } from "effect";
 import { type Address, type Hex, Signer, Signing } from "@ethect/core";
 
-/** Your device: it shows what it is asked to sign, and signs when its button is pressed. */
+/**
+ * Your device: it shows what it is asked to sign,
+ * and signs when its button is pressed.
+ */
 declare const device: {
   readonly address: Address.Address;
   readonly message: (message: Hex.Hex) => Effect.Effect<Hex.Hex, "refused">;
-  readonly typedData: (data: Signer.TypedData) => Effect.Effect<Hex.Hex, "refused">;
+  readonly typedData: (
+    data: Signer.TypedData,
+  ) => Effect.Effect<Hex.Hex, "refused">;
 };
 
-const refused = () => new Signer.Rejected({ message: "The request was refused on the device" });
+const refused = () =>
+  new Signer.Rejected({ message: "The request was refused on the device" });
 
 const account: Signing.Account = {
   address: device.address,
@@ -41,10 +47,11 @@ A [`Signer.Account`](/reference/signer/make/#signeraccount) is a `Signing.Accoun
 
 ## Returns
 
-`Layer<Signer.Signer>`
+`Layer<Signer.Signer>`, or `Layer<Signer.Signer | Signer.Authorizer>` for an account with
+[`signAuthorization`](/reference/signer/make/#authorizingaccount).
 
-A layer that provides the [`Signer.Signer`](/reference/signer/#the-services) service alone,
-with one account. Building it cannot fail.
+A layer that provides the [services](/reference/signer/#the-services) that sign and do not
+send, with one account. Building it cannot fail.
 
 ## Parameters
 
@@ -70,7 +77,7 @@ methods use `this` works: they are called on the account.
 ## Behavior
 
 - **Every signature is checked against the address.** One that does not recover it fails with
-  `"InvalidKey"`: a device on the wrong account signs nothing that goes out.
+  `InvalidKey`: a device on the wrong account signs nothing that goes out.
 - **A refusal is `Signer.Rejected`.** It is passed on as it is.
 - **The account is asked once for each signature.** Nothing is asked again.
 - **Nothing is asked of a node.** The program needs no `Transport`.
@@ -81,9 +88,9 @@ methods use `this` works: they are called on the account.
 | --- | --- | --- |
 | `Signer.Rejected` | | the account refused to sign |
 | what the account failed with | | any other `Signer.Error` it gives |
-| `Signer.Error` | `"InvalidKey"` | the signature is not 64 or 65 bytes, or does not recover the address |
-| `Signer.Error` | `"Unauthorized"` | `from` is not the address of the account |
-| `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: nothing is asked of the account |
+| `Signer.Error` | `InvalidKey` | the signature is not 64 or 65 bytes, or does not recover the address |
+| `Signer.Error` | `Unauthorized` | `from` is not the address of the account |
+| `Signer.Error` | `Unknown` | the typed data cannot be hashed: nothing is asked of the account |
 
 ## Under the hood
 

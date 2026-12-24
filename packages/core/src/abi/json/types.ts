@@ -16,7 +16,7 @@ import type * as Err from "../../contract/Err.ts";
 import type * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import type { Indexed, Type } from "../Type.ts";
+import type { Indexed, Reference, Type } from "../Type.ts";
 import type { Fields as Written } from "../types/struct.ts";
 import type { Elementary } from "./elementary.ts";
 
@@ -132,11 +132,13 @@ type FieldName<Parameter, Index extends string> = Parameter extends {
 /** The types Solidity stores in a topic as their hash: the field is then that hash. */
 type Hashed = "string" | "bytes" | `tuple${string}` | `${string}]`;
 
-/** The fields of an error, as `Err.make` takes them. */
+/** The fields of an error, as `Err.make` takes them: a text is `Abi.string` itself. */
 type Fields<Inputs> = {
-  readonly [Index in keyof Inputs & `${number}` as FieldName<Inputs[Index], Index>]: Type<
-    ValueOf<Inputs[Index]>
-  >;
+  readonly [
+    Index in keyof Inputs & `${number}` as FieldName<Inputs[Index], Index>
+  ]: Inputs[Index] extends { readonly type: "string" }
+    ? Reference<string>
+    : Type<ValueOf<Inputs[Index]>>;
 } & {};
 
 /** The fields of an event, as `Ev.make` takes them: an indexed one is stored in a topic. */

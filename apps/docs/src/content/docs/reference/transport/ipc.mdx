@@ -19,7 +19,10 @@ const Ipc = Transport.layer(anvil.pipe(Transport.ipc())).pipe(
   Layer.provide(NodeSocket.layerNet({ path: "/tmp/anvil.ipc" })),
 );
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Ipc), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(Ipc),
+  Effect.runPromise,
+);
 ```
 
 `Transport.ipc()` is the way to reach a node, for a chain to come. A
@@ -81,6 +84,7 @@ It is no layer by itself: [`Transport.layer`](/reference/transport/layer/) and
 | --- | --- | --- | --- |
 | `reconnect` | a `Schedule` | exponential backoff from 500 ms, capped at 5 s, forever | The pauses between attempts to connect, after one fails or a connection ends within 5 seconds of opening. When the schedule ends, the transport gives up. |
 | `keepAlive` | a `Duration` input, or `false` | off | How often `net_version` is called to check the connection. |
+| `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
 
 ```ts {7}
 import { NodeSocket } from "@effect/platform-node";
@@ -114,4 +118,4 @@ const Ipc = Transport.layer(anvil.pipe(node)).pipe(
 ## Errors
 
 The same as [`Transport.webSocket`](/reference/transport/web-socket/#errors): `Unreachable`,
-`ConnectionLost`, `MalformedResponse` and `Unserializable`.
+`ConnectionLost`, `Timeout`, `Closed`, `MalformedResponse` and `Unserializable`.

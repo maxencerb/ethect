@@ -9,7 +9,7 @@ and encodes with the first. It is for what contracts answer in more than one sha
 
 ## Usage
 
-```ts {4,7,12}
+```ts {4,7,13}
 import { Abi, Fn } from "@ethect/core";
 
 // a string, else 32 bytes: "USDC", or 0x4d4b5200…
@@ -18,7 +18,8 @@ const text = Abi.oneOf(Abi.string, Abi.bytes32);
 // function symbol() view returns (string), in either shape
 export const symbol = Fn.view()("symbol", { inputs: [], output: text });
 
-const MKR = "0x4d4b520000000000000000000000000000000000000000000000000000000000";
+const MKR =
+  "0x4d4b520000000000000000000000000000000000000000000000000000000000";
 
 // a lone word reads as the last type: the hex of the word
 export const decoded = Abi.decode(text, MKR);
@@ -38,7 +39,7 @@ both shapes with it, and give the 32 bytes as text.
 
 A type of your own reads the word as text. It is static, so it goes last.
 
-```ts {5-14,17}
+```ts {5-19,22}
 import { Result } from "effect";
 import { Abi, Hex } from "@ethect/core";
 
@@ -46,9 +47,14 @@ import { Abi, Hex } from "@ethect/core";
 const text32 = Abi.bytes32.pipe(
   Abi.map({
     decode: (word: Hex.Hex) => {
-      const bytes = Result.getOrElse(Hex.toBytesResult(word), () => new Uint8Array());
+      const bytes = Result.getOrElse(
+        Hex.toBytesResult(word),
+        () => new Uint8Array(),
+      );
       const end = bytes.indexOf(0);
-      return new TextDecoder().decode(end === -1 ? bytes : bytes.subarray(0, end));
+      return new TextDecoder().decode(
+        end === -1 ? bytes : bytes.subarray(0, end),
+      );
     },
     encode: (text: string) => Hex.fromUtf8(text).padEnd(66, "0") as Hex.Hex,
   }),
@@ -88,13 +94,14 @@ a tuple or an array of fixed length that holds one of them. A static type reads 
 it holds: `bytes32` and `uint256` fit every word, an address and a small integer fit the offset a
 dynamic answer starts with. Before another type, it hides it.
 
-```ts {5-6,9}
+```ts {5-6,10}
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
 // refused: it would read the offset of every string, 0x…20, as its value
 const hiding = Abi.oneOf(Abi.bytes32, Abi.string);
-export const refused = Effect.flip(Abi.decode(hiding, "0x")); // "Put the dynamic types first"
+export const refused = Effect.flip(Abi.decode(hiding, "0x"));
+// "Put the dynamic types first"
 
 // taken: the string first, the word last
 export const taken = Abi.oneOf(Abi.string, Abi.bytes32);
@@ -121,13 +128,16 @@ and for most static ones, more for a static tuple. The types of one `Abi.oneOf` 
 - **Beside other values, a later type's word can be read as the first type's offset**, when it is
   a small number that points at a value of the first type:
 
-  ```ts {6}
+  ```ts {6-9}
   import { Effect } from "effect";
   import { Abi, type Hex } from "@ethect/core";
 
   // the answer (64, "hello"): 64 is where "hello" starts
   declare const answer: Hex.Hex;
-  export const read = Abi.decode([Abi.oneOf(Abi.string, Abi.uint256), Abi.string], answer); // ["hello", "hello"]
+  export const read = Abi.decode(
+    [Abi.oneOf(Abi.string, Abi.uint256), Abi.string],
+    answer,
+  ); // ["hello", "hello"]
   ```
 
 - **An item of an array or a field of a struct is no safe place.** The layout around it changes

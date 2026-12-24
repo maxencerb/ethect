@@ -115,6 +115,9 @@ type Fields = [
   blobs: Array<Bytes>,
 ];
 
+/** What a node says when it takes no transaction. */
+const refusal = (message: string) => RpcError.fromWire({ code: -32000, message });
+
 const wireTransaction = (hash: string, raw: Hex.Hex) => {
   const fields = ok(Rlp.decode(ok(Hex.toBytesResult(raw)).slice(1))) as unknown as Fields;
   const [chainId, , nonce, sender, frames, [maxFee, tip], blobs] = fields;
@@ -146,6 +149,8 @@ export interface Options {
   readonly chainId?: number;
   /** What it does of `eth_simulateV1`: nothing, or with too little gas for what is asked. */
   readonly simulates?: "nothing" | "less";
+  /** Whether its count of what is pending has what waits in its pool. Some say what is mined. */
+  readonly countsPool?: boolean;
 }
 
 export const make = ({
@@ -153,6 +158,7 @@ export const make = ({
   nonce = 0,
   chainId = CHAIN,
   simulates,
+  countsPool = true,
 }: Options = {}) => {
   const chain = MockChain.make({ length: 10, chainId });
   const pool = new Map<string, Hex.Hex>();
@@ -161,8 +167,34 @@ export const make = ({
   const scripted: Array<readonly [method: string, (answer: Answer) => Answer]> = [];
   let later = false;
   let silent = false;
+  let refuses: { readonly code: number; readonly message: string } | undefined;
   const requests: Array<readonly [method: string, params: ReadonlyArray<any>]> = [];
   let count = nonce;
+  /** What the node took in its pool, and what each one took the place of, in order. */
+  const accepted: Array<{ readonly raw: Hex.Hex; readonly instead: Hex.Hex | undefined }> = [];
+
+  const nonces = new Map<Hex.Hex, number>();
+  const nonceOf = (raw: Hex.Hex) => {
+    const nonce = nonces.get(raw) ?? Number(ok(FrameTx.parseResult(raw)).nonce);
+    nonces.set(raw, nonce);
+    return nonce;
+  };
+  /** The nonces another program used. After a reorg, what it sent there is mined again. */
+  const others = new Set<number>();
+  /** Those of the pool a block can take, nothing missing below them, and the count after it. */
+  const ready = () => {
+    const found: Array<readonly [hash: string, raw: Hex.Hex]> = [];
+    for (let nonce = count; ; nonce += 1) {
+      if (others.has(nonce)) continue;
+      const next = [...pool].find(([, raw]) => nonceOf(raw) === nonce);
+      if (next === undefined) return { found, next: nonce };
+      found.push(next);
+    }
+  };
+  /** What a block left behind is in the pool no more. */
+  const clean = () => {
+    for (const [hash, raw] of pool) if (nonceOf(raw) < count) pool.delete(hash);
+  };
 
   const receiptOf = (hash: string, { raw, block }: { raw: Hex.Hex; block: Block.Head }) => {
     const { proofs, frames, sender } = ok(FrameTx.parseResult(raw));
@@ -206,7 +238,9 @@ export const make = ({
   const answer = (method: string, params: ReadonlyArray<any>): unknown => {
     switch (method) {
       case "eth_getTransactionCount":
-        return hex(params[1] === "pending" ? count + pool.size : count);
+        return hex(params[1] === "pending" && countsPool ? ready().next : count);
+      case "eth_getCode":
+        return "0x60";
       case "eth_maxPriorityFeePerGas":
         return "0x5f5e100";
       case "eth_getBlockByNumber": {
@@ -236,12 +270,19 @@ export const make = ({
       }
       case "eth_sendRawTransaction": {
         const raw = params[0] as Hex.Hex;
-        const { nonce } = ok(FrameTx.parseResult(raw));
+        const nonce = nonceOf(raw);
         const hash = ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw))));
+        if (pool.has(hash)) return refusal("already known");
+        if (nonce < count || others.has(nonce))
+          return refusal(`nonce too low: next nonce ${count}, tx nonce ${nonce}`);
         // one at a nonce: the last one takes the place of the one before it
-        for (const [other, each] of pool) {
-          if (ok(FrameTx.parseResult(each)).nonce === nonce) pool.delete(other);
+        const other = [...pool].find(([, each]) => nonceOf(each) === nonce);
+        if (other !== undefined) {
+          const [price, old] = [raw, other[1]].map((each) => ok(FrameTx.parseResult(each)).maxFee);
+          if (price! < old!) return refusal("replacement transaction underpriced");
+          pool.delete(other[0]);
         }
+        accepted.push({ raw, instead: other?.[1] });
         pool.set(hash, raw);
         return hash;
       }
@@ -252,6 +293,12 @@ export const make = ({
 
   const node = {
     requests,
+    accepted,
+    /** The nonce it has nothing at: what is above it waits. */
+    expects: () => ready().next,
+    /** The bytes that are in a block, by their hash. */
+    mined: (): ReadonlyMap<string, Hex.Hex> =>
+      new Map([...mined].map(([hash, { raw }]) => [hash, raw])),
     /** The requests of a method, by their params. */
     asked: (method: string) =>
       requests.filter(([name]) => name === method).map(([, params]) => params),
@@ -264,9 +311,14 @@ export const make = ({
     /** The next transactions are refused, one for each. */
     refuse: (refusal: { readonly code: number; readonly message: string }) =>
       node.next("eth_sendRawTransaction", () => Effect.fail(RpcError.fromWire(refusal))),
+    /** From now on, every transaction is refused, or taken again with nothing given. */
+    refuseAll: (refusal?: { readonly code: number; readonly message: string }) =>
+      void (refuses = refusal),
     /** The next transaction is taken, and its answer is lost. */
     lose: () =>
       node.next("eth_sendRawTransaction", (answer) => Effect.andThen(answer, Effect.fail(silence))),
+    /** Nothing that was to become of a request does any more. */
+    settle: () => void (scripted.length = 0),
     /** Whether what it is asked is answered. What arrives in between is taken all the same. */
     answers: (does: boolean) => void (silent = !does),
     /** From now on, a field of a transaction has the name of a later text. */
@@ -274,9 +326,17 @@ export const make = ({
     /** One more block, with every transaction that waits. */
     mine: () => {
       chain.mine();
-      for (const [hash, raw] of pool) mined.set(hash, { raw, block: chain.at() });
-      count += pool.size;
-      pool.clear();
+      const { found, next } = ready();
+      for (const [hash, raw] of found) mined.set(hash, { raw, block: chain.at() });
+      count = next;
+      clean();
+    },
+    /** One more block, with a transaction of the account that another program sent. */
+    mineAnother: () => {
+      chain.mine();
+      others.add(count);
+      count += 1;
+      clean();
     },
     /** One more block, where another transaction took the nonce of what waits. */
     replace: () => {
@@ -284,8 +344,13 @@ export const make = ({
       count += pool.size;
       pool.clear();
     },
-    /** The last transaction that was mined is in no block again, and the node forgot it. */
-    reorganize: () => void (count -= 1),
+    /** The last ones that were mined are in no block again, and the node forgot them. */
+    reorganize: (depth = 1) => {
+      count = Math.max(nonce, count - depth);
+      for (const [hash, { raw }] of mined) {
+        if (ok(FrameTx.parseResult(raw)).nonce >= count) mined.delete(hash);
+      }
+    },
     /** The node has these bytes again. */
     restore: (raw: Hex.Hex) =>
       void pool.set(ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw)))), raw),
@@ -305,7 +370,15 @@ export const make = ({
                     message: "the method eth_simulateV1 does not exist",
                   }),
                 )
-              : Effect.sync(() => answer(method, params as ReadonlyArray<unknown>));
+              : Effect.suspend(() => {
+                  const given = answer(method, params as ReadonlyArray<unknown>);
+                  return given instanceof RpcError.RpcError
+                    ? Effect.fail(given)
+                    : Effect.succeed(given);
+                });
+          if (refuses !== undefined && method === "eth_sendRawTransaction") {
+            return Effect.fail(RpcError.fromWire(refuses));
+          }
           if (silent) return Effect.andThen(answered, Effect.fail(silence));
           const at = scripted.findIndex(([name]) => name === method);
           return at === -1 ? answered : scripted.splice(at, 1)[0]![1](answered);
@@ -320,5 +393,15 @@ export const make = ({
   };
   return node;
 };
+
+/** The same node as another program reaches it, or this one after a reload: nothing is shared. */
+export const anew = (node: Node): Node => ({
+  ...node,
+  provide: (effect) =>
+    effect.pipe(
+      Effect.provideService(Transport.Transport, Transport.Transport.of({ ...node.transport })),
+      Effect.provideService(Block.Interval, "5 millis"),
+    ),
+});
 
 export type Node = ReturnType<typeof make>;

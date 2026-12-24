@@ -3,6 +3,8 @@ title: Why ethect
 description: ethect is a viem alternative built on Effect, with a near zero-dependency state of mind. What you get from it, what it holds today, and what it does not have.
 ---
 
+import Limits from '~/components/landing/Limits.astro';
+
 ethect is a TypeScript library for Ethereum built on [Effect](https://effect.website): an
 alternative to [viem](https://viem.sh), with a near zero-dependency state of mind. It reads and
 writes contracts, sends transactions, follows events and connects wallets. This page says what
@@ -10,7 +12,7 @@ you get, what the package holds, and what it does not have.
 
 ## What it looks like
 
-```ts {4-5,9-10}
+```ts {4-5,9-12}
 import { Effect } from "effect";
 import { Address, Erc20, Signer, Tx } from "@ethect/core";
 
@@ -20,7 +22,9 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
   const balance = yield* Erc20(USDC).balanceOf(me); // bigint
-  return yield* Erc20(USDC).transfer(TO, balance / 2n).pipe(Tx.send); // the receipt
+  return yield* Erc20(USDC)
+    .transfer(TO, balance / 2n)
+    .pipe(Tx.send); // the receipt
 });
 // Effect<Receipt, …, Call.Reader | Sender | Transport>
 ```
@@ -33,26 +37,40 @@ and which signer is decided where the program runs: see the
 
 ## What you get
 
-- **Tokens and vaults, with no ABI to write.** [`Erc20`](/reference/standards/erc20/),
+### Contracts, with little to write
+
+- **Tokens and vaults are built in.** [`Erc20`](/reference/standards/erc20/),
   [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
-  [`Erc4626`](/reference/standards/erc4626/) are built in, and
+  [`Erc4626`](/reference/standards/erc4626/) need no ABI, and
   [`Contract.extend`](/reference/contract/extend/) adds what a contract has more.
-- **Any other contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
-  as text, [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call
-  is a value: it is built, passed around, and read or sent later.
+- **Any other contract, from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
+  as text, and [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have.
+- **Events, decoded and followed.** [`Ev.watch`](/reference/ev/watch/) is a stream. It is
+  pushed over a WebSocket and polled over HTTP, with the same line.
+
+### Reads and sends that say what happened
+
 - **Reads merge by themselves.** Reads issued together leave as
   [one multicall](/guides/reading/), at one block. Nothing has to be gathered by hand.
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
-  sends and waits. Several calls are one prompt on a wallet that batches, and the same code
-  elsewhere.
+  sends and waits. Several calls are one prompt on a wallet that batches.
 - **Errors are values.** No effect throws. The custom error of a contract is a
   [typed failure caught by its tag](/guides/errors/), and the compiler knows which failures
   you have not handled.
-- **Events are decoded, and watched as a stream.** [`Ev.watch`](/reference/ev/watch/) is
-  pushed over a WebSocket and polled over HTTP: the line is the same.
-- **Wallets are found and followed.** The [installed wallets](/reference/wallets/) announce
-  themselves, and a [connection](/reference/connection/) follows the account and the chain
-  the user picks.
+
+### The wallets your users have
+
+- **Found, connected and followed.** The [installed wallets](/reference/wallets/) announce
+  themselves, and a [connection](/reference/connection/) follows the account and the chain.
+  [WalletConnect](/guides/walletconnect/) and
+  [Coinbase's passkey wallet](/guides/coinbase-wallet/) join the same list.
+- **Users sign in.** [`Siwe`](/guides/sign-in/) has the wallet sign a message, and your server
+  checks it: the site, the times, the signature, and a nonce that works once.
+- **An account can be a contract.** [`Safe`](/guides/send-from-a-safe/) sends from a multisig, and a
+  [smart account](/guides/smart-accounts/) opens with a passkey, with its gas paid by you.
+
+### Nothing hidden underneath
+
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Tests run against a real node.** [`AnvilNode`](/guides/testing/) gives each test its own
@@ -66,43 +84,48 @@ The package is `@ethect/core`, at an early version: its API can still change. It
 point per part.
 
 It depends on two packages, both for cryptography: `@noble/curves` for the secp256k1
-signatures and `@noble/hashes` for keccak-256. `effect` is its one peer dependency. Nothing
+signatures and `@noble/hashes` for the hashes. `effect` is its one peer dependency. Nothing
 else is installed with it.
 
 | Part | Import from | Holds |
 | --- | --- | --- |
-| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/), [`Erc4626`](/reference/standards/erc4626/) |
-| Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Transaction`](/reference/transaction/), [`Block`](/reference/block/) |
+| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), [`Deploy`](/reference/deploy/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and [`Erc4626`](/reference/standards/erc4626/) |
+| Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Signature`](/reference/signature/), [`Transaction`](/reference/transaction/), [`Delegation`](/reference/delegation/), [`Blob`](/reference/blob/), [`TypedData`](/reference/signer/typed-data/), [`Block`](/reference/block/) |
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
-| The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
-| Chains | `@ethect/core/chains` | [ten chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
+| The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Amount`](/reference/primitives/amount/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
+| Seed phrases | `@ethect/core/mnemonic` | [`Mnemonic`](/reference/mnemonic/), and [ten word lists](/reference/mnemonic/#the-word-lists), each an import of its own |
+| Chains | `@ethect/core/chains` | [more than thirty chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
+| Passkey wallet | `@ethect/core/coinbase` | [`CoinbaseWallet`](/reference/coinbase/), [`Popup`](/reference/coinbase/popup/): Coinbase's passkey wallet, in a popup |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
-| JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
-| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) |
+| OP Stack | `@ethect/core/op-stack` | [`Deposit`](/reference/op-stack/deposit/), [`Withdrawal`](/reference/op-stack/withdrawal/), [`Fee`](/reference/op-stack/fee/), for Base, OP Mainnet, Unichain and others |
+| Smart accounts | `@ethect/core/erc4337` | [`SmartAccount`](/reference/erc4337/smart-account/), [`Bundler`](/reference/erc4337/bundler/), [`Paymaster`](/reference/erc4337/paymaster/), [`Passkey`](/reference/erc4337/passkey/) |
+| Safe accounts | `@ethect/core/safe` | [`Safe`](/reference/safe/), to send from one, [`SafeQueue`](/reference/safe/queue/), where its owners find what waits, and [`SafeApp`](/reference/safe/app/), for an app opened inside Safe\{Wallet} |
+| Sign in with Ethereum | `@ethect/core/siwe` | [`Siwe`](/reference/siwe/), for the browser and for the server, and [`Recap`](/reference/siwe/recap/) |
+| JSON-RPC | `@ethect/core/rpc` | 170 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
+| Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) for an app, [`Wallet`](/walletconnect/wallet/) for a wallet, and the [`Relay`](/walletconnect/relay/) between them: a package of its own, with no part of the WalletConnect SDK |
+| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
 | Experimental | `@ethect/core/experimental` | [frame transactions](/guides/frame-transactions/), which no mainnet runs yet |
 
-Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
-against Geth, reth, Erigon, Nethermind and the clients of several other chains: see
-[the list](/rpc/#clients-it-has-been-run-against). No real wallet and no browser are part of a
-test: wallets are tested with `TestWallet` and with providers that answer as the EIPs say.
+Four things run in the tests:
+
+- **A local node.** Every feature is tested against anvil.
+- **Other nodes.** The reads of the JSON-RPC layer have also been run against Geth, reth, Erigon,
+  Nethermind and the clients of several other chains: see
+  [the list](/rpc/#clients-it-has-been-run-against).
+- **Real wallets.** MetaMask, Rabby, Rainbow and Ambire run every night as extensions of a
+  browser: they connect, change chain, sign, send and batch. What they do differently is on
+  [a page of its own](/guides/what-wallets-do/). Hardware wallets, and extensions in Firefox, are
+  not part of it.
+- **Whole apps.** The [example apps](/getting-started/examples/) run on local chains, those with a
+  page in Chromium.
 
 ## What it does not have
 
-| Not there | So |
-| --- | --- |
-| a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
-| WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
-| SIWE | [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
-| unit helpers such as `parseEther` | by decision: Effect's `BigDecimal` does it. See [Amounts and decimals](/guides/amounts/) |
-| every chain | [`@ethect/core/chains`](/reference/chains/) has ten. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
-| mnemonics and HD accounts | [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
-| blob and EIP-7702 transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
-| automatic retries and timeouts | `Effect.retry` and `Effect.timeout` on the call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
-| ERC-4337 accounts, OP Stack and ZKsync extensions | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
+<Limits />
 
 ## Compared to viem
 
-| | viem | ethect |
+| What | viem | ethect |
 | --- | --- | --- |
 | A read | `await client.readContract({ address, abi, functionName, args })` | `yield* Erc20(token).balanceOf(owner)` |
 | A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Erc20(token).transfer(recipient, amount).pipe(Tx.send)` |
@@ -122,8 +145,8 @@ counterpart.
 
 - **You do not use Effect and do not want to.** Every read and every send is an `Effect`. The
   [essentials](/guides/effect-essentials/) fit on one page, but they are not optional.
-- **You need something of the table above.** WalletConnect and a React package are the ones
-  an application misses first.
+- **You need something of the table above.** A React package is the one an application misses
+  first.
 - **You need an API that no longer moves.** The version is early.
 - **You need Windows for tests.** `AnvilNode` needs a POSIX shell.
 
@@ -131,6 +154,6 @@ counterpart.
 
 - [Installation](/getting-started/installation/): the package, its peer dependency and what
   each transport needs.
-- [Quick start](/getting-started/quick-start/): a read and a send against a local node.
+- [Quick start](/getting-started/quick-start/): a read and a send, from an empty folder.
 - [Read from a contract](/guides/contracts/) to look up a USDC balance.
 - [How it works](/concepts/how-it-works/): the two services, and who is asked what.

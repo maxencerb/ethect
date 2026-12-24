@@ -11,7 +11,7 @@ reach a node, for a chain to come.
 
 ## Usage
 
-```ts {18}
+```ts {23}
 import { Effect, Layer } from "effect";
 import { Call, RpcError, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -26,7 +26,12 @@ const Canned = Layer.succeed(Transport.Transport)({
   request: (method) =>
     method in answers
       ? Effect.succeed(answers[method])
-      : Effect.fail(RpcError.fromWire({ code: -32601, message: `Method ${method} not found` })),
+      : Effect.fail(
+          RpcError.fromWire({
+            code: -32601,
+            message: `Method ${method} not found`,
+          }),
+        ),
 });
 
 const Base = Transport.layer(base.pipe(Transport.fromLayer(Canned)));
@@ -73,12 +78,14 @@ A wrap pipes after any transport, a layer of your own included:
 A layer that provides [`Subscriptions`](/reference/transport/#subscriptions) too gives a
 transport that pushes.
 
-```ts {7-8}
+```ts {9-10}
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-declare const Tunnel: Layer.Layer<Transport.Transport | Transport.Subscriptions>;
+declare const Tunnel: Layer.Layer<
+  Transport.Transport | Transport.Subscriptions
+>;
 
 const Base = Transport.layer(base.pipe(Transport.fromLayer(Tunnel)));
 // Layer<Transport | Subscriptions, Transport.UnknownChain>
@@ -137,10 +144,14 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
 ## Behavior
 
 - **The layer is asked which chain it is on.** `Transport.layer` and `Transport.chains` send
-  it `eth_chainId` once. A layer that answers another chain is refused with
-  [`TransportUnknownChain`](/reference/transport/chains/#unknownchain).
-- **A layer that does not answer `eth_chainId` is not refused.** A mock that fails every
-  method it does not know is used unchecked.
+  it `eth_chainId` once, with the first request. One that answers another chain fails every
+  request, [as a node does](/reference/transport/layer/#behavior).
+- **A layer that has no `eth_chainId` is not refused.** A mock that answers it with
+  `MethodNotFound`, as any method it does not know, is used.
+- **A read it fails is asked again**, as with any transport. In a test that counts requests,
+  provide [`Transport.Retries`](/reference/transport/retries/#for-one-call) with
+  `{ when: () => false }`.
+- **It has no time limit.** `Transport.Timeout` is for HTTP, WebSocket and IPC: set your own.
 - **What the chain sets applies to it.** The layer is the transport of the chain: reads
   through it know [where Multicall3 is and how often blocks come](/reference/transport/layer/#what-the-chain-sets).
   A wrapper put around the built `Transport`, after the chain, is another transport: it knows
@@ -156,11 +167,11 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
 <Trace />
 
 <Requests>
-  <Phase when="the layer of the chain is built">
+  <Phase when="the first request">
     <Request to="other" label="your layer" method="eth_chainId" />
     <Case when="the id of the chain">kept: the chain of your layer is known</Case>
-    <Case when="another id" fails="`TransportUnknownChain`" />
-    <Case when="a failure">your layer is used unchecked</Case>
+    <Case when="another id" fails="`TransportError`, reason `WrongChain`, for every request" />
+    <Case when="`MethodNotFound`">your layer cannot say its chain: it is used</Case>
   </Phase>
   <Phase when="every request after that">
     <Request to="other" label="your layer" method="request(method, params)">as the program sent it</Request>

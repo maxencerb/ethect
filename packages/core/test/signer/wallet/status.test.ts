@@ -68,13 +68,36 @@ describe("Signer.wallet: where a batch stands", () => {
     );
   }
 
-  for (const status of [400, 401, 499]) {
-    it.effect(`${status} is dropped`, () =>
+  it.effect("a transaction is given once, by a wallet that repeats its receipt for each call", () =>
+    Effect.gen(function* () {
+      const repeated = [receipt(HASH), receipt(HASH), receipt(OTHER), receipt(HASH)];
+      const given = yield* standing(200, repeated);
+      assert.deepStrictEqual(given, { _tag: "included", hashes: [HASH, OTHER] });
+    }).pipe(node()),
+  );
+
+  for (const status of [400, 401, 499, 500, 600]) {
+    it.effect(`${status} with no receipt is no status: the batch may still be on its way`, () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* standing(status), { _tag: "dropped" });
+        const error = yield* Effect.flip(standing(status));
+        assert.strictEqual(error._tag, "SignerError");
+        assert.strictEqual(error.reason._tag, "UnknownBatch");
+        assert.strictEqual(
+          error.message,
+          `The wallet says it gave up on the batch 0xfeed (status ${status}). Some wallets say so of one that is still on its way`,
+        );
       }).pipe(node()),
     );
   }
+
+  it.effect("-32602 for an id the wallet gave: it does not know it", () =>
+    Effect.gen(function* () {
+      const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(-32602) }));
+      const error = yield* Effect.flip(signer.status(handle));
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
+      assert.include(error.message, "The wallet does not know the batch 0xfeed");
+    }).pipe(node()),
+  );
 
   for (const status of [500, 599, 600, 699]) {
     it.effect(`${status} is reverted, with the hashes`, () =>
@@ -94,7 +117,7 @@ describe("Signer.wallet: where a batch stands", () => {
         const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(5730) }));
         const error = yield* Effect.flip(signer.status(handle));
         assert.strictEqual(error._tag, "SignerError");
-        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(error.reason._tag, "UnknownBatch");
         // what the wallet answered, and a sentence that does not say the batch is over
         assert.strictEqual(
           error.cause?._tag === "RpcError" && error.cause.reason._tag,
@@ -124,7 +147,7 @@ describe("Signer.wallet: where a batch stands", () => {
     it.effect(`${status} is no status of EIP-5792: a SignerError`, () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(standing(status));
-        assert.strictEqual(error.reason, "Unknown");
+        assert.strictEqual(error.reason._tag, "Unknown");
         assert.include(error.message, String(status));
       }).pipe(node()),
     );
@@ -134,14 +157,16 @@ describe("Signer.wallet: where a batch stands", () => {
     [4100, "Unauthorized"],
     [4900, "Disconnected"],
     [4901, "Disconnected"],
-    [-32601, "Unknown"],
+    [-32601, "UnknownBatch"],
+    [-32004, "UnknownBatch"],
+    [4200, "UnknownBatch"],
     [4001, "Unknown"],
   ] as const) {
     it.effect(`${code} from the wallet is SignerError ${reason}`, () =>
       Effect.gen(function* () {
         const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(code) }));
         const error = yield* Effect.flip(signer.status(handle));
-        assert.strictEqual(error.reason, reason);
+        assert.strictEqual(error.reason._tag, reason);
         assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, code);
       }).pipe(node()),
     );
@@ -152,7 +177,7 @@ describe("Signer.wallet: where a batch stands", () => {
       const provider = answering(200);
       const signer = yield* over(provider);
       const error = yield* Effect.flip(signer.status({ ...handle, kind: "batch" }));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
       assert.include(error.message, '"batch"');
       assert.deepStrictEqual(provider.requests, []);
     }).pipe(node()),
@@ -200,6 +225,23 @@ describe("Signer.wallet: a status as wallets answer it", () => {
     }).pipe(node()),
   );
 
+  // The batch is on its way or mined: nothing beside where it stands costs the answer.
+  for (const other of [null, 1, "2", [], { list: [1] }]) {
+    it.effect(`${JSON.stringify(other)} in place of what is not needed is left out`, () =>
+      Effect.gen(function* () {
+        const beside = {
+          version: other,
+          id: other,
+          chainId: other,
+          atomic: other,
+          capabilities: other,
+        };
+        const answer = { ...beside, status: 200, receipts: [receipt(HASH)] };
+        assert.deepStrictEqual(yield* reading(answer), { _tag: "included", hashes: [HASH] });
+      }).pipe(node()),
+    );
+  }
+
   it.effect("EIP-5792 v1's words: PENDING is 100, CONFIRMED is 200", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* reading({ status: "PENDING" }), { _tag: "pending" });
@@ -222,7 +264,7 @@ describe("Signer.wallet: a status as wallets answer it", () => {
     it.effect(`refuses ${what}, and the failure holds the answer as it was sent`, () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(reading(answer));
-        assert.strictEqual(error.reason, "Unknown");
+        assert.strictEqual(error.reason._tag, "Unknown");
         assert.match(
           error.message,
           /^The wallet answered wallet_getCallsStatus in a shape EIP-5792 does not allow: /,

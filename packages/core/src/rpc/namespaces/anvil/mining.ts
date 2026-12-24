@@ -47,7 +47,7 @@ export const setMiningPaused = Method.make<[paused: _]>()(
 /** Mines `blocks` blocks, one by default, their timestamps `interval` seconds apart if given. */
 export const mine = Method.make<[blocks?: _, interval?: _]>()(
   "anvil_mine",
-  [optional(Quantity.numberSchema), optional(Quantity.schema)],
+  [optional(Quantity.numberSchema), optional(Quantity.numberSchema)],
   Null,
 );
 

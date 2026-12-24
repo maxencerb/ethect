@@ -15,16 +15,18 @@ const snapshots = Effect.gen(function* () {
   const metadata = yield* Anvil.metadata();
   // metadata: NodeMetadata.NodeMetadata
   const taken = metadata.snapshots[id];
-  return taken === undefined ? "unknown snapshot" : `taken at block ${taken[0]}`;
+  return taken === undefined
+    ? "unknown snapshot"
+    : `taken at block ${taken[0]}`;
   // "taken at block 0"
 });
 ```
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `NodeMetadata.schema` | `NodeMetadata.NodeMetadata` | the identity of a test node | [`Anvil.metadata`](/rpc/anvil/node/#metadata) |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `NodeMetadata.schema`, `NodeMetadata.NodeMetadata` | the identity of a test node | [`Anvil.metadata`](/rpc/anvil/node/#metadata) |
 
 ## Fields
 

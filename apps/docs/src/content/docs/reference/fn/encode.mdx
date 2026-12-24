@@ -8,7 +8,7 @@ arguments.
 
 ## Usage
 
-```ts {12}
+```ts {14}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
@@ -18,7 +18,9 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   output: Abi.uint256,
 });
 
-const RECEIVER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const RECEIVER = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const data = await Effect.runPromise(Fn.encode(deposit(100n, RECEIVER)));
 // 0x6e553f65
@@ -47,7 +49,7 @@ const message = (receiver: Address.Address) =>
   Fn.encode(deposit(2n ** 256n, receiver)).pipe(
     Effect.catchTag("AbiError", (error) => Effect.succeed(error.message)),
   );
-// "deposit: Cannot encode uint256, value 0 of (uint256,address):
+// "deposit: Cannot encode uint256, the first of (uint256,address):
 //  1157…9936 does not fit in uint256"
 ```
 
@@ -85,6 +87,7 @@ const wrong = () => Fn.encode(deposit({ value: 1n }));
   [`Abi.encode`](/reference/abi/encode/) writes a list of values.
 - **Every argument is checked before a byte is written.** What each type checks is in
   [this table](/reference/abi/types/#what-each-type-is).
+- **To read calldata back**, use [`Fn.decodeCall`](/reference/fn/decode-call/).
 - **It reads the function and the arguments, and nothing else.** The data has no address and
   no value: those are the call's.
 

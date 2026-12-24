@@ -1,8 +1,32 @@
+/** What does not show in a text: a control, a space of no width, half a character. */
+const HIDDEN = /\p{C}/gu;
+
 /**
- * What a message shows of a value it was given: its first hundred characters. A message is read by
- * a person and kept in logs, and the value may be megabytes of calldata.
+ * What a message shows of a value it was given: its first characters, a hundred of them unless
+ * `most` says otherwise. A message is read by a person and kept in logs, and the value may be
+ * megabytes of calldata. What does not show is written as its code: it may be why the value was
+ * refused, and it could end the line of a log or turn its text around.
  */
-export const quoted = (given: unknown): string => {
+export const quoted = (given: unknown, most = 100): string => {
   const text = String(given);
-  return text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  return (text.length > most ? `${text.slice(0, most)}…` : text).replace(
+    HIDDEN,
+    (hidden) => `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
+  );
+};
+
+/**
+ * The characters of an address. A private key has 64 digits, and the shortest seed phrase 47
+ * characters.
+ */
+export const LONGEST = 42;
+
+/**
+ * What a message shows of a text a person gave. One that is longer than `most` can be a secret in
+ * the wrong field: none of it is quoted, and its length is said. `most` stays below the 64 digits
+ * of a private key. `the` is the word before "text". What a node answered is {@link quoted}.
+ */
+export const typed = (given: unknown, most = LONGEST, the = "a"): string => {
+  const text = String(given);
+  return text.length > most ? `${the} text of ${text.length} characters` : quoted(text);
 };

@@ -1,26 +1,36 @@
 /**
- * Coverage gate for the docs site: every module the entry points of `@ethect/core` export,
- * every export of each module and every JSON-RPC method must be documented on a page that the
- * sidebar reaches, in the part of the site that belongs to its entry point.
+ * Coverage gate for the docs site: every module the entry points of `@ethect/core` and
+ * `@ethect/walletconnect` export, every export of each module and every JSON-RPC method must be
+ * documented on a page that the sidebar reaches, in the part of the site that belongs to its entry
+ * point.
  *
- * What is public is read from the built package, not listed by hand:
+ * What is public is read from the built packages, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./ens`, `./experimental`, `./rpc`, `./testing`). Any other path is that of one
- *   module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a
+ *   `./chains`, `./coinbase`, `./ens`, `./erc4337`, `./experimental`, `./mnemonic`, `./op-stack`,
+ *   `./rpc`, `./safe`, `./siwe`, `./testing`), and those of the word lists (`./mnemonic/english`). Any other path is that of
+ *   one module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a
  *   declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
- *   on it is one of its exports;
- * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain;
+ *   on it is one of its exports, and so is what its module exports beside them, as the errors of
+ *   `OptimismPortal`. One that is at a single address, `GasPriceOracle`, is exported bound to it:
+ *   an object with the same definitions on it;
+ * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain. Nor does
+ *   a word list: it is one value, `english` of `@ethect/core/mnemonic/english`;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/experimental` under
- *   `reference/experimental/`, `@ethect/core/rpc` under `rpc/`, `@ethect/core/testing` under
- *   `reference/testing/`, `@ethect/core/chains` under `reference/chains/`;
+ *   `@ethect/core/coinbase` under `reference/coinbase/`, `@ethect/core/ens` under
+ *   `reference/ens/`, `@ethect/core/erc4337` under `reference/erc4337/`, `@ethect/core/experimental` under `reference/experimental/`,
+ *   `@ethect/core/mnemonic` and its word lists under `reference/mnemonic/`,
+ *   `@ethect/core/op-stack` under `reference/op-stack/`, `@ethect/core/rpc` under `rpc/`,
+ *   `@ethect/core/safe` under `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
+ *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
+ *   `reference/chains/`, `@ethect/walletconnect` under `walletconnect/`:
+ *   {@link HOME_OF_ENTRY} is the list;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
  *   (`eth_getBalance`) in a code span or a fence;
@@ -59,15 +69,21 @@
  * - a type an entry point exports on its own (`_`) has a place, written alone, on a page of
  *   that entry point;
  * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) has one
- *   the same way. Only the entry points of {@link ENTRIES_OF_VALUES} may export one: anywhere
+ *   the same way. Only the entry points of {@link holdsValues} may export one: anywhere
  *   else a value belongs to a module;
  * - every module has a path of its own: the one of its entry point followed by its name, and it
  *   opens the file of the module. It has no place of its own on the site: the pages of the
  *   module cover it. A path that opens anything else fails, a file under `internal` first of all;
- * - no page names an import path the package does not export (`@ethect/core/Eth`);
+ * - no page names an import path the packages do not export (`@ethect/core/Eth`);
+ * - a field a sentence names as `fields.gas` is one of a public type: some property
+ *   `fields` has a `gas`, or some type `Fields` has. A name after a module, `Tx.send`, is one of
+ *   its exports. What an example of the page writes is left to the check of the examples, and
+ *   what is not ours (`window.ethereum`) is listed in {@link ELSEWHERE};
+ * - a row of a table is under its table: after an empty line, it is shown as text;
+ * - no page says what was true in a version of a package: a changeset does;
  * - every page under src/content/docs is in the sidebar, and none is a placeholder.
  *
- * Requires `@ethect/core` to be built first (`vp run -r build` at the repo root). Run via
+ * Requires the packages to be built first (`vp run -r build` at the repo root). Run via
  * `bun run check:coverage` or `vp run @ethect/docs#check:coverage`.
  */
 
@@ -77,6 +93,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { createClient, custom, publicActions, testActions, walletActions } from "viem";
 
 import { sidebar } from "../sidebar.mjs";
 import { runs } from "../src/components/landing/examples.ts";
@@ -85,21 +102,43 @@ import { traces } from "../src/components/motion/trace.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
 const contentDir = join(docsRoot, "src/content/docs");
-const coreRoot = dirname(fileURLToPath(import.meta.resolve("@ethect/core/package.json")));
-const PACKAGE = "@ethect/core";
+const PACKAGES = ["@ethect/core", "@ethect/walletconnect"];
+/** What the messages below call the low-level layer by. */
+const RPC = "@ethect/core/rpc";
 
 /** Where the modules of each entry point are documented: the slug prefix of their pages. */
 const HOME_OF_ENTRY: Record<string, string> = {
-  ".": "reference/",
-  "./chains": "reference/chains/",
-  "./ens": "reference/ens/",
-  "./experimental": "reference/experimental/",
-  "./rpc": "rpc/",
-  "./testing": "reference/testing/",
+  "@ethect/core": "reference/",
+  "@ethect/core/chains": "reference/chains/",
+  "@ethect/core/coinbase": "reference/coinbase/",
+  "@ethect/core/ens": "reference/ens/",
+  "@ethect/core/erc4337": "reference/erc4337/",
+  "@ethect/core/experimental": "reference/experimental/",
+  "@ethect/core/mnemonic": "reference/mnemonic/",
+  "@ethect/core/op-stack": "reference/op-stack/",
+  "@ethect/core/rpc": "rpc/",
+  "@ethect/core/safe": "reference/safe/",
+  "@ethect/core/siwe": "reference/siwe/",
+  "@ethect/core/testing": "reference/testing/",
+  "@ethect/walletconnect": "walletconnect/",
+  "@ethect/walletconnect/wallet": "walletconnect/wallet/",
+  "@ethect/walletconnect/relay": "walletconnect/relay/",
+  "@ethect/walletconnect/server": "walletconnect/server/",
 };
 
-/** The entry points that export values on their own, and no module: one constant per chain. */
-const ENTRIES_OF_VALUES = new Set(["./chains"]);
+/** The path of a word list, `@ethect/core/mnemonic/english`, opens a file of this folder. */
+const WORDLISTS = "./dist/mnemonic/wordlists/";
+
+/**
+ * Whether an entry point exports values on their own, and no module: one constant per chain, or
+ * the one list of words.
+ */
+const holdsValues = ({ specifier, file }: Opened) =>
+  specifier === "@ethect/core/chains" || file.startsWith(WORDLISTS);
+
+/** Where an entry point is documented. The word lists are on the pages of the seed phrases. */
+const homeOf = ({ specifier, file }: Opened): string | undefined =>
+  HOME_OF_ENTRY[file.startsWith(WORDLISTS) ? "@ethect/core/mnemonic" : specifier];
 
 // --- the documentation -----------------------------------------------------
 
@@ -419,34 +458,49 @@ function pagesOfModule(name: string, homeOfEntry: string): Page[] {
 
 // --- the library -----------------------------------------------------------
 
-interface Entry {
-  /** The subpath of the `exports` map: `.`, `./rpc`, `./testing`. */
-  subpath: string;
-  /** What a program imports it by: `@ethect/core`, `@ethect/core/rpc`. */
+/** A path of the `exports` map of a package. */
+interface Opened {
+  /** What a program imports it by: `@ethect/core`, `@ethect/core/rpc`, `@ethect/core/Abi`. */
   specifier: string;
+  /** The folder of its package. */
+  root: string;
+  /** The file it opens, from that folder: `./dist/abi/Abi.mjs`. */
+  file: string;
+}
+
+interface Entry extends Opened {
   declarations: string;
 }
 
-const manifest = JSON.parse(await readFile(join(coreRoot, "package.json"), "utf8")) as {
-  exports: Record<string, string>;
-};
-const opened = Object.entries(manifest.exports).filter(([subpath]) => subpath !== "./package.json");
-/** An entry point gathers modules, and is built at the root of `dist`: `./dist/rpc.mjs`. */
-const isEntry = (file: string) => /^\.\/dist\/[^/]+$/.test(file);
-/** The other paths, each with the file it opens: `./Abi` opens `./dist/abi/Abi.mjs`. */
-const modulePaths = new Map(opened.filter(([, file]) => !isEntry(file)));
-const specifierOf = (subpath: string) =>
-  subpath === "." ? PACKAGE : `${PACKAGE}/${subpath.slice(2)}`;
+const opened: Opened[] = [];
+for (const name of PACKAGES) {
+  const root = dirname(fileURLToPath(import.meta.resolve(`${name}/package.json`)));
+  const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
+    exports: Record<string, string>;
+  };
+  for (const [subpath, file] of Object.entries(manifest.exports)) {
+    if (subpath === "./package.json") continue;
+    opened.push({ specifier: `${name}${subpath.slice(1)}`, root, file });
+  }
+}
+/**
+ * An entry point gathers modules, and is built at the root of `dist`: `./dist/rpc.mjs`. A word
+ * list is one too, wherever it is built: no entry point exports it.
+ */
+const isEntry = ({ file }: Opened) => /^\.\/dist\/[^/]+$/.test(file) || file.startsWith(WORDLISTS);
+/** The other paths, each with the file it opens: `@ethect/core/Abi` opens `./dist/abi/Abi.mjs`. */
+const modulePaths = new Map(
+  opened.filter((path) => !isEntry(path)).map(({ specifier, file }) => [specifier, file]),
+);
 const entries: Entry[] = opened
-  .filter(([, file]) => isEntry(file))
-  .map(([subpath, file]) => ({
-    subpath,
-    specifier: specifierOf(subpath),
-    declarations: join(coreRoot, file.replace(/\.mjs$/, ".d.mts")),
-  }));
-for (const { subpath } of entries) {
-  if (HOME_OF_ENTRY[subpath] === undefined) {
-    fail(`the entry point "${subpath}" has no place on the site: add it to HOME_OF_ENTRY`);
+  .filter(isEntry)
+  .map((path) => ({ ...path, declarations: declarationsOf(path) }));
+function declarationsOf({ root, file }: Opened) {
+  return join(root, file.replace(/\.mjs$/, ".d.mts"));
+}
+for (const entry of entries) {
+  if (homeOf(entry) === undefined) {
+    fail(`the entry point "${entry.specifier}" has no place on the site: add it to HOME_OF_ENTRY`);
   }
 }
 
@@ -472,7 +526,7 @@ const resolved = (symbol: ts.Symbol) =>
 /** The types an entry point exports on its own, by entry point: `_` is the only one. */
 const typesOfEntry = new Map<string, string[]>();
 
-/** The values an entry point exports on its own, by entry point: the chains of `./chains`. */
+/** The values an entry point exports on its own, by entry point: the chains of `chains`. */
 const valuesOfEntry = new Map<string, string[]>();
 
 /** The path each module has, with the file it is built to. */
@@ -483,52 +537,52 @@ let contractCount = 0;
 
 /**
  * A contract an entry point exports, `Erc20`: a function with its definitions on it, which has
- * a path of its own (`./Erc20`) whose module exports the contract and each of its definitions
- * alone. It is documented as a module is: every definition on it is an export to name. Gives
- * the names of its definitions, or `undefined` for a value that is no contract.
+ * a path of its own (`@ethect/core/Erc20`) whose module exports the contract and each of its definitions
+ * alone. It is documented as a module is: every definition on it is an export to name, and so is
+ * anything else its module exports. One bound to its address, `GasPriceOracle`, is an object and
+ * no function. Gives the names of its exports, or `undefined` for a value that is no contract.
  *
- * What makes it one is checked, not assumed: the value is a function at run time, its type has
- * a call signature, it holds definitions, and its module exports each of them alone and nothing
- * else beside the contract. A value that fails any of these is reported, never skipped.
+ * What makes it one is checked, not assumed: a function at run time has a call signature in its
+ * type, it holds definitions, and its module exports each of them alone. A value that fails any
+ * of these is reported, never skipped.
  */
 function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | undefined {
   if (target.flags & ts.SymbolFlags.Module || target.flags & ts.SymbolFlags.TypeAlias) {
     return undefined;
   }
-  const value = runtime.get(entry.subpath)?.[name] as unknown;
-  if (typeof value !== "function") return undefined;
-  const subpath = `${entry.subpath === "." ? "." : entry.subpath}/${name}`;
-  const file = modulePaths.get(subpath);
+  const value = runtime.get(entry.specifier)?.[name] as unknown;
+  const isBound = typeof value === "object" && value !== null;
+  if (typeof value !== "function" && !isBound) return undefined;
+  const path = `${entry.specifier}/${name}`;
+  const file = modulePaths.get(path);
   if (file === undefined) return undefined;
   const type = checker.getTypeOfSymbol(target);
-  if (type.getCallSignatures().length === 0) return undefined;
+  if (!isBound && type.getCallSignatures().length === 0) return undefined;
   contractCount++;
   const definitions = checker
     .getPropertiesOfType(type)
     .map((property) => property.name)
-    .filter((key) => Object.hasOwn(value, key));
+    .filter((key) => (isBound ? key in value : Object.hasOwn(value, key)));
   if (definitions.length === 0) fail(`${name}: a contract with no definition on it`);
-  const source = program.getSourceFile(join(coreRoot, file.replace(/\.mjs$/, ".d.mts")));
+  const source = program.getSourceFile(declarationsOf({ ...entry, file }));
   const own = source && checker.getSymbolAtLocation(source);
   const alone = own === undefined ? [] : checker.getExportsOfModule(own);
   for (const symbol of alone) symbols.set(`${name}.${symbol.name}`, symbol);
   const exportedAlone = new Set(alone.map((symbol) => symbol.name));
-  if (!exportedAlone.has(name)) fail(`${subpath}: does not export the contract ${name}`);
+  if (!exportedAlone.has(name)) fail(`${path}: does not export the contract ${name}`);
   for (const definition of definitions) {
     if (!exportedAlone.has(definition)) {
-      fail(`${name}.${definition}: on the contract, and not exported alone by ${subpath}`);
+      fail(`${name}.${definition}: on the contract, and not exported alone by ${path}`);
     }
   }
-  for (const other of exportedAlone) {
-    if (other !== name && !definitions.includes(other)) {
-      fail(`${subpath}: exports "${other}", which is not a definition of ${name}`);
-    }
-  }
-  pathOfModule.set(subpath, {
+  pathOfModule.set(path, {
     name,
-    file: `./${relative(coreRoot, target.declarations?.[0]?.getSourceFile().fileName ?? "").replace(/\.d\.mts$/, ".mjs")}`,
+    file: `./${relative(entry.root, target.declarations?.[0]?.getSourceFile().fileName ?? "").replace(/\.d\.mts$/, ".mjs")}`,
   });
-  return definitions;
+  return [
+    ...definitions,
+    ...[...exportedAlone].filter((other) => other !== name && !definitions.includes(other)),
+  ];
 }
 
 /** The modules an entry point exports, each with the names it exports. */
@@ -540,7 +594,10 @@ function modulesOf(entry: Entry): Map<string, string[]> {
   for (const exported of checker.getExportsOfModule(symbol)) {
     const target = resolved(exported);
     if (target.flags & ts.SymbolFlags.TypeAlias) {
-      typesOfEntry.set(entry.subpath, [...(typesOfEntry.get(entry.subpath) ?? []), exported.name]);
+      typesOfEntry.set(entry.specifier, [
+        ...(typesOfEntry.get(entry.specifier) ?? []),
+        exported.name,
+      ]);
       continue;
     }
     const contract = contractOf(entry, exported.name, target);
@@ -549,11 +606,11 @@ function modulesOf(entry: Entry): Map<string, string[]> {
       continue;
     }
     if (!(target.flags & ts.SymbolFlags.Module)) {
-      if (!ENTRIES_OF_VALUES.has(entry.subpath)) {
+      if (!holdsValues(entry)) {
         throw new Error(`${entry.specifier} exports "${exported.name}", which is not a module`);
       }
-      valuesOfEntry.set(entry.subpath, [
-        ...(valuesOfEntry.get(entry.subpath) ?? []),
+      valuesOfEntry.set(entry.specifier, [
+        ...(valuesOfEntry.get(entry.specifier) ?? []),
         exported.name,
       ]);
       continue;
@@ -561,9 +618,9 @@ function modulesOf(entry: Entry): Map<string, string[]> {
     const members = checker.getExportsOfModule(target);
     for (const member of members) symbols.set(`${exported.name}.${member.name}`, member);
     const declarations = target.declarations?.[0]?.getSourceFile().fileName ?? "";
-    pathOfModule.set(`${entry.subpath === "." ? "." : entry.subpath}/${exported.name}`, {
+    pathOfModule.set(`${entry.specifier}/${exported.name}`, {
       name: exported.name,
-      file: `./${relative(coreRoot, declarations).replace(/\.d\.mts$/, ".mjs")}`,
+      file: `./${relative(entry.root, declarations).replace(/\.d\.mts$/, ".mjs")}`,
     });
     modules.set(
       exported.name,
@@ -635,7 +692,7 @@ function checkParams(label: string, symbol: ts.Symbol | undefined, page: Page | 
 }
 
 const runtime = new Map<string, Record<string, Record<string, unknown>>>();
-for (const entry of entries) runtime.set(entry.subpath, await import(entry.specifier));
+for (const entry of entries) runtime.set(entry.specifier, await import(entry.specifier));
 
 const wireName = (value: unknown, key: "method" | "kind"): string | undefined => {
   if (typeof value !== "function") return undefined;
@@ -655,7 +712,7 @@ for (const modules of runtime.values()) {
   }
 }
 // `Wallet` re-exports from `Eth`, never the other way round.
-for (const value of Object.values(runtime.get("./rpc")?.["Eth"] ?? {})) {
+for (const value of Object.values(runtime.get(RPC)?.["Eth"] ?? {})) {
   if (wireName(value, "method") !== undefined) definedIn.set(value, "Eth");
 }
 
@@ -691,7 +748,7 @@ function checkModule(
   values: Record<string, unknown>,
 ) {
   moduleCount++;
-  const home = HOME_OF_ENTRY[entry.subpath] ?? "";
+  const home = homeOf(entry) ?? "";
   const isNamespace = Object.values(values).some(
     (value) => wireName(value, "method") !== undefined,
   );
@@ -753,18 +810,18 @@ function checkModule(
 const summary: string[] = [];
 for (const entry of entries) {
   const modules = modulesOf(entry);
-  const values = runtime.get(entry.subpath) ?? {};
-  const own = valuesOfEntry.get(entry.subpath) ?? [];
+  const values = runtime.get(entry.specifier) ?? {};
+  const own = valuesOfEntry.get(entry.specifier) ?? [];
   for (const name of Object.keys(values)) {
     if (!modules.has(name) && !own.includes(name)) {
       fail(`${entry.specifier}: "${name}" has no declarations`);
     }
   }
   for (const [name, exported] of modules) checkModule(entry, name, exported, values[name] ?? {});
-  const home = HOME_OF_ENTRY[entry.subpath] ?? "";
+  const home = homeOf(entry) ?? "";
   const pagesOfEntry = pages.filter((page) => under(page, home));
   const where = `the pages under ${home}`;
-  for (const type of typesOfEntry.get(entry.subpath) ?? []) {
+  for (const type of typesOfEntry.get(entry.specifier) ?? []) {
     checkPlace(`${entry.specifier}: the type ${type}`, pagesOfEntry, [], "", type, where);
   }
   for (const value of own) {
@@ -773,7 +830,7 @@ for (const entry of entries) {
     checkPlace(`${entry.specifier}: ${value}`, pagesOfEntry, [], "", value, where);
   }
   summary.push(
-    ENTRIES_OF_VALUES.has(entry.subpath)
+    holdsValues(entry)
       ? `${entry.specifier}: ${own.length} values`
       : `${entry.specifier}: ${modules.size} modules`,
   );
@@ -785,21 +842,19 @@ for (const entry of entries) {
 // TypeScript finds no module behind `export * as`. And esbuild keeps every export of a
 // namespace taken from an entry point, where from its own path it keeps what a program reads.
 // So every module has a path of its own.
-for (const [subpath, { name, file }] of pathOfModule) {
-  const declared = modulePaths.get(subpath);
+for (const [path, { name, file }] of pathOfModule) {
+  const declared = modulePaths.get(path);
   if (declared !== file) {
     fail(
-      `package.json: \`exports\` needs "${subpath}": "${file}" for ${name} (it has ${declared === undefined ? "no such path" : `"${declared}"`})`,
+      `package.json: \`exports\` needs the path ${path}, which opens "${file}", for ${name} (it has ${declared === undefined ? "no such path" : `"${declared}"`})`,
     );
   }
 }
-for (const [subpath, file] of modulePaths) {
+for (const [path, file] of modulePaths) {
   if (file.includes("/internal/")) {
-    fail(`package.json: "${subpath}" opens ${file}, and nothing under internal is public`);
-  } else if (!pathOfModule.has(subpath)) {
-    fail(
-      `package.json: "${subpath}" is neither an entry point nor the path of a module one exports`,
-    );
+    fail(`package.json: "${path}" opens ${file}, and nothing under internal is public`);
+  } else if (!pathOfModule.has(path)) {
+    fail(`package.json: "${path}" is neither an entry point nor the path of a module one exports`);
   }
 }
 summary.push(`${modulePaths.size} modules with a path of their own`);
@@ -850,11 +905,240 @@ function checkDemo(name: string, demo: Demo, count: number) {
   }
 }
 
+// --- the fields the sentences name -----------------------------------------
+
+/**
+ * What a sentence may write as `a.b` with no public type behind it, by its first name or whole:
+ * the objects of a platform, of Solidity, of viem or of a test runner, the keys of ENS records,
+ * and the variables of the examples whose type has another name.
+ */
+const ELSEWHERE = new Set([
+  ...["window", "document", "navigator", "localStorage", "sessionStorage", "location"],
+  ...["globalThis", "process", "console", "crypto", "import", "headers", "node", "bun"],
+  // a `ManagedRuntime`, and the function a transport hands over
+  ...["runtime", "transport.request"],
+  ...["it", "vi", "abi", "msg", "org", "com", "cb", "build"],
+  ...["tx.origin", "tx.gasprice", "tx.wait", "batch.multicall", "error.walk", "data.errorName"],
+  // the attributes of a span, as OpenTelemetry names them
+  ...["http", "url.scheme", "server.address", "server.port"],
+  // what a decoding failed with: a `SchemaError` of Effect
+  "cause.issue",
+  // the name of the function of any call
+  ...["call.data", "call.fn", "data.fn", "fn.name"],
+  // what a node nests, and the field `message` an error keeps as `message_`
+  ...["data.data", "error.message_"],
+  // the item of an `Ev` stream, a token an example reads
+  ...["deposit.log", "deposit.owner", "approval.approved", "token.balance"],
+]);
+
+/**
+ * The names of the properties and values the package declares, each with its fields. Of the
+ * params only `options` is one: the name of another is not written by who calls.
+ */
+const fieldsOf = new Map<string, Set<string>>();
+const addFields = (name: string, symbols: ReadonlyArray<ts.Symbol>) => {
+  const fields = fieldsOf.get(name) ?? new Set();
+  fieldsOf.set(name, fields);
+  for (const symbol of symbols) fields.add(symbol.name);
+};
+const declaresFields = (node: ts.Node): void => {
+  if (
+    (ts.isPropertySignature(node) ||
+      ts.isPropertyDeclaration(node) ||
+      ts.isMethodSignature(node) ||
+      ts.isVariableDeclaration(node) ||
+      (ts.isParameter(node) && node.name.getText() === "options")) &&
+    ts.isIdentifier(node.name)
+  ) {
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
+    // of a union, what any of its types has
+    for (const each of type.isUnion() ? type.types : [type]) {
+      addFields(node.name.text, checker.getPropertiesOfType(each));
+    }
+  }
+  // `error.call`: a field of one of the errors
+  if (ts.isClassDeclaration(node) && node.name !== undefined) {
+    const properties = checker.getPropertiesOfType(checker.getTypeAtLocation(node));
+    if (properties.some(({ name }) => name === "cause" || name === "stack")) {
+      addFields("error", properties);
+    }
+  }
+  // `Eth.subscribe.logs`: a module in a module
+  if (ts.isNamespaceExport(node)) {
+    const symbol = checker.getSymbolAtLocation(node.name);
+    if (symbol !== undefined) {
+      addFields(node.name.text, checker.getExportsOfModule(resolved(symbol)));
+    }
+  }
+  ts.forEachChild(node, declaresFields);
+};
+for (const file of program.getSourceFiles()) {
+  if (entries.some(({ root }) => file.fileName.startsWith(join(root, "dist"))))
+    declaresFields(file);
+}
+
+/**
+ * What a sentence calls a value of a type: `Tx.SimulateOptions` is `simulateOptions`, or
+ * `options`. The name as it is stays a name too: `Tx.Reverted` has a `schema`.
+ */
+const calledAs = (name: string) => {
+  const words = name.split(/(?=[A-Z][a-z])/);
+  return [
+    name,
+    ...words.map((_, at) =>
+      words
+        .slice(at)
+        .join("")
+        .replace(/^[A-Z]/, lowered),
+    ),
+  ];
+};
+/** What the pages call a contract of each kind, and a value of a type when it is not its name. */
+const VARIABLES: Record<string, ReadonlyArray<string>> = {
+  "Connection.State": ["connection"],
+  "Transaction.Transaction": ["tx"],
+  Erc20: ["token", "usdc", "weth"],
+  Erc721: ["token", "nft"],
+  Erc1155: ["token"],
+  Erc4626: ["token", "vault"],
+};
+/** The fields of the objects of a type, which a Schema declares with no name of their own. */
+const addNested = (type: ts.Type, depth = 0): void => {
+  if (type.isUnion()) return type.types.forEach((each) => addNested(each, depth));
+  for (const property of checker.getPropertiesOfType(type)) {
+    const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
+    for (const each of inner.isUnion() ? inner.types : [inner]) {
+      if (checker.isArrayLikeType(each)) {
+        const item = each.getNumberIndexType();
+        if (item !== undefined && depth < 2) addNested(item, depth + 1);
+        continue;
+      }
+      if (!(each.flags & ts.TypeFlags.Object) || each.getCallSignatures().length > 0) continue;
+      addFields(property.name, checker.getPropertiesOfType(each));
+      if (depth < 2) addNested(each, depth + 1);
+    }
+  }
+};
+const lowered = (letter: string) => letter.toLowerCase();
+for (const [path, symbol] of symbols) {
+  const target = resolved(symbol);
+  const name = path.split(".").at(-1)!;
+  // the type and the value of one name, and what each type of a union has
+  const types = [
+    ...(target.flags & ts.SymbolFlags.Type ? [checker.getDeclaredTypeOfSymbol(target)] : []),
+    ...(target.flags & ts.SymbolFlags.Value ? [checker.getTypeOfSymbol(target)] : []),
+  ].flatMap((type) => (type.isUnion() ? type.types : [type]));
+  for (const each of [...calledAs(name), ...(VARIABLES[path] ?? [])]) {
+    for (const type of types) addFields(each, checker.getPropertiesOfType(type));
+  }
+  if (target.flags & ts.SymbolFlags.Type) addNested(checker.getDeclaredTypeOfSymbol(target));
+  // `Tx.Handle.Status`: a type in the namespace of another
+  if (target.flags & ts.SymbolFlags.Namespace) addFields(name, checker.getExportsOfModule(target));
+  // `Tx.send`, and a contract by the name of its module or as a token is called
+  const [module = ""] = path.split(".");
+  addFields(module, [symbol]);
+  for (const each of VARIABLES[module] ?? []) addFields(each, [symbol]);
+}
+/** The modules: a name after one of them is one of its exports. */
+const moduleNames = new Set([...symbols.keys()].map((path) => path.split(".")[0]!));
+
+/** What a client of viem has, which the pages for who comes from viem name. */
+const viemClient = createClient({ transport: custom({ request: async () => undefined }) })
+  .extend(publicActions)
+  .extend(walletActions)
+  .extend(testActions({ mode: "anvil" }));
+fieldsOf.set("client", new Set(Object.keys(viemClient)));
+
+const FENCE = /^( *)(`{3,})[\s\S]*?^\1\2 *$/gm;
+
+/** The code of the sentences and the tables of a page: what is in a fence is type-checked. */
+const outsideFences = (source: string) =>
+  source.replace(FENCE, (fence) => fence.replace(/[^\n]/g, ""));
+
+/** `Effect.gen`, `Vault.deposit`: a module of Effect, or a contract of an example. */
+const isForeign = (name: string) => /^[A-Z]/.test(name) && !moduleNames.has(name);
+
+/** Whether `name` has a field `field`, as far as this script knows what it is. */
+const hasField = (name: string, field: string) =>
+  field === "pipe" || ELSEWHERE.has(`${name}.${field}`) || fieldsOf.get(name)?.has(field) === true;
+
+/**
+ * The fields of the variables of the examples of a page, by name: of what a function of the
+ * package gives, and of what is written with its type. After `const page = yield* TestSafe.make(…)`
+ * or `(page: TestSafe.TestSafe) =>`, a sentence of that page may say `page.sign`.
+ */
+function variablesOf(fences: string) {
+  const variables = new Map<string, Set<string>>();
+  const add = (name: string, type: ts.Type) => {
+    const fields = variables.get(name) ?? new Set();
+    variables.set(name, fields);
+    for (const property of checker.getPropertiesOfType(type)) fields.add(property.name);
+  };
+  for (const [, name = "", path = ""] of fences.matchAll(
+    /\bconst (\w+) = (?:yield\* )?([A-Z]\w*\.\w+)\(/g,
+  )) {
+    const symbol = symbols.get(path);
+    if (symbol === undefined) continue;
+    for (const signature of checker.getTypeOfSymbol(resolved(symbol)).getCallSignatures()) {
+      const type = checker.getReturnTypeOfSignature(signature);
+      // what an Effect succeeds with, or the value itself
+      const isEffect = type.symbol?.name === "Effect";
+      const given = isEffect ? checker.getTypeArguments(type as ts.TypeReference)[0] : type;
+      if (given !== undefined) add(name, given);
+    }
+  }
+  for (const [, name = "", path = ""] of fences.matchAll(/\b(\w+): ([A-Z]\w*\.\w+)/g)) {
+    const symbol = symbols.get(path);
+    if (symbol !== undefined && resolved(symbol).flags & ts.SymbolFlags.Type) {
+      add(name, checker.getDeclaredTypeOfSymbol(resolved(symbol)));
+    }
+  }
+  return variables;
+}
+
+/** Why a page is wrong in its sentences and its tables, one line each. */
+function slips(source: string): string[] {
+  const text = outsideFences(source);
+  const fences = [...source.matchAll(FENCE)].map(([fence]) => fence).join("\n");
+  const variables = variablesOf(fences);
+  const found: string[] = [];
+  for (const [, code = ""] of text.matchAll(
+    /(?<!\bno )`([A-Za-z]\w*(?:\??\.[A-Za-z]\w*)+)(?![\w./@*-])/g,
+  )) {
+    const path = code.replaceAll("?", "");
+    // the name of a file or of a host, or what an example of the page writes: it is type-checked there
+    if (/\.(?:[cm]?[jt]sx?|json|toml|sol|eth|md|com|org|global)$/.test(path)) continue;
+    if (new RegExp(`(?<!\\w)${escape(path)}(?!\\w)`).test(fences)) continue;
+    const names = path.split(".");
+    if (ELSEWHERE.has(names[0]!) || isForeign(names[0]!)) continue;
+    const isWrong = names.some((name, index) => {
+      const of = names[index - 1];
+      return of !== undefined && !hasField(of, name) && variables.get(of)?.has(name) !== true;
+    });
+    if (isWrong) {
+      found.push(`names \`${code}\`, which nothing public has`);
+    }
+  }
+  for (const [, row = ""] of text.matchAll(/^\|.*\n(?: *\n)+(\|.*)\n(?!\| *:?-)/gm)) {
+    found.push(`has a row of a table after an empty line: ${row.slice(0, 60)}`);
+  }
+  // `@ethect/core@0.1.0-alpha.6` pins a version, and says nothing of what was true in it
+  for (const [said] of text.matchAll(
+    /(?<![@\w.-])\d+\.\d+\.\d+-alpha\.\d+\b|\b(?:since|before|until|as of) (?:v?0\.\d+(?:\.\d+)?\b|this version\b)/gi,
+  )) {
+    found.push(`says what was true in a version, "${said}": that goes in a changeset`);
+  }
+  return found;
+}
+
 // --- the pages themselves --------------------------------------------------
 
-const specifiers = new Set(opened.map(([subpath]) => specifierOf(subpath)));
+const specifiers = new Set(opened.map(({ specifier }) => specifier));
 const pendingTraces = new Set([...Object.keys(traces), "guides/reading"]);
-const importPath = new RegExp(`${escape(PACKAGE)}(?:/[\\w-]+)*(?:\\.json)?`, "g");
+const importPath = new RegExp(
+  `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.json)?`,
+  "g",
+);
 for (const file of await contentFiles(contentDir)) {
   const rel = relative(contentDir, file);
   const source = await readFile(file, "utf8");
@@ -912,14 +1196,15 @@ for (const file of await contentFiles(contentDir)) {
       }
     }
   }
+  for (const slip of slips(source)) fail(`${rel} ${slip}`);
   if (rel !== "index.mdx" && !inSidebar.has(file)) fail(`${rel} is not in the sidebar`);
   if (source.includes("STUB-PAGE")) fail(`${rel} is a placeholder`);
   for (const [path] of source.matchAll(importPath)) {
-    if (path === `${PACKAGE}/package.json`) continue;
+    if (path.endsWith("/package.json")) continue;
     // A page may name a path to say that it does not exist, on a line that says so.
     const line = source.split("\n").find((candidate) => candidate.includes(path)) ?? "";
     if (!specifiers.has(path) && !/does not (resolve|exist)/.test(line)) {
-      fail(`${rel} names the import path ${path}, which the package does not export`);
+      fail(`${rel} names the import path ${path}, which no package exports`);
     }
   }
 }
@@ -932,7 +1217,7 @@ console.log(
     `${moduleCount} modules (${contractCount} of them contracts), ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
-    `${constants} values of an entry point (chains)`,
+    `${constants} values of an entry point (chains, word lists)`,
     `places of their own: ${placed.title} page titles, ${placed.heading} headings, ${placed.cell} table cells, ${placed.link} links to one`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),

@@ -2,8 +2,10 @@
  * What the waits of a transport share. Every wait follows the same heads, so
  * what one asks at a head is the answer for all of them: it is asked once.
  */
-import { Deferred, Effect } from "effect";
+import { Effect, Exit } from "effect";
 import type * as Block from "../../chain/Block.ts";
+import { perTransport } from "../../internal/perTransport.ts";
+import { together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { type Error, Transport } from "../../transport/service.ts";
 
@@ -17,19 +19,17 @@ export interface Shared {
   blockReceipts: boolean;
 }
 
-/** The heads whose answers are kept: a wait that is slower than the others is a few heads behind. */
+/**
+ * The heads whose answers are kept: a wait that is slower than the others is a few heads behind.
+ */
 const KEPT = 4;
 
 /** The state of each transport: made by its first wait, and gone with the transport. */
-const states = new WeakMap<Transport["Service"], Shared>();
-
-const stateOf = (transport: Transport["Service"]): Shared => {
-  const known = states.get(transport);
-  if (known !== undefined) return known;
-  const made: Shared = { followed: 0, asked: new Map(), blockReceipts: true };
-  states.set(transport, made);
-  return made;
-};
+const stateOf = perTransport((): Shared => ({
+  followed: 0,
+  asked: new Map(),
+  blockReceipts: true,
+}));
 
 /** What the waits of the transport in context share. */
 export const shared: Effect.Effect<Shared, never, Transport> = Transport.useSync(stateOf);
@@ -49,7 +49,8 @@ const answersAt = ({ asked }: Shared, head: Hash.Hash) => {
 
 /**
  * Asks something at a head, once for every wait of the transport: the first to
- * ask sends the request, and the others get its answer.
+ * ask sends the request, and the others get its answer. A failure is no answer:
+ * those that wait for it get it, and whoever asks next sends the request again.
  */
 export const once = <A>(
   head: Block.Head,
@@ -58,15 +59,15 @@ export const once = <A>(
 ): Effect.Effect<A, Error, Transport> =>
   Transport.use((transport) => {
     const answers = answersAt(stateOf(transport), head.hash);
-    const known = answers.get(name);
-    if (known !== undefined) return known as Effect.Effect<A, Error>;
-    const answer = Deferred.makeUnsafe<A, Error>();
-    answers.set(name, Deferred.await(answer));
-    // The request is no wait's own: one that ends does not take the answer from the others.
-    return ask.pipe(
-      Effect.provideService(Transport, transport),
-      Effect.onExit((exit) => Deferred.done(answer, exit)),
-      Effect.forkDetach,
-      Effect.andThen(Deferred.await(answer)),
+    return together(
+      {
+        get: () => answers.get(name) as Effect.Effect<A, Error> | undefined,
+        set: (answer) => {
+          if (answer === undefined) answers.delete(name);
+          else answers.set(name, answer);
+        },
+      },
+      ask,
+      Exit.isSuccess,
     );
   });

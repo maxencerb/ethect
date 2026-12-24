@@ -1,7 +1,7 @@
 import { inspect } from "node:util";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Layer, Logger, Redacted, Scope, Tracer } from "effect";
+import { Effect, Exit, Layer, Redacted, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import { Signer, Signing, Transport } from "../../../src/index.ts";
@@ -12,7 +12,7 @@ import * as Fixtures from "../../crypto/typedData.fixtures.ts";
 import * as Probe from "../../fixtures/contracts/Probe.ts";
 import { anvil } from "../../harness/anvil.ts";
 import { deploy } from "../../harness/deploy.ts";
-import { marker, observed, written } from "../../harness/leaks.ts";
+import { marker, observed, recorded, written } from "../../harness/leaks.ts";
 import { ANVIL, bob, fail, pay, probe, receipts, sent, submit } from "./kit.ts";
 import { alone } from "../../harness/transports.ts";
 
@@ -50,36 +50,9 @@ const shown = (value: unknown) =>
     inspect(value, { depth: Infinity, showHidden: true }),
   ].join("\n");
 
-/**
- * Runs an effect that works, as an application that logs what it gets and
- * traces its calls does. Gives what it gave, with all that was logged and
- * every span that was recorded.
- */
+/** Runs an effect that works, as an application that logs what it gets and traces its calls does. */
 const watched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const logs: Array<string> = [];
-    const spans: Array<Tracer.Span> = [];
-    const native = yield* Tracer.Tracer;
-    const tracer = Tracer.make({
-      span: (options) => {
-        const span = native.span(options);
-        spans.push(span);
-        return span;
-      },
-    });
-    const capture = (format: Logger.Logger<unknown, string>) =>
-      Logger.map(format, (line) => void logs.push(line));
-    const value = yield* effect.pipe(
-      Effect.tap((value) => Effect.logInfo("The call gave", shown(value))),
-      Effect.provide(Logger.layer([capture(Logger.formatJson), capture(Logger.formatLogFmt)])),
-      Effect.provideService(Tracer.Tracer, tracer),
-    );
-    return {
-      value,
-      logs: logs.join("\n"),
-      spans: spans.map((span) => inspect(span, { depth: Infinity, showHidden: true })).join("\n"),
-    };
-  });
+  recorded(Effect.tap(effect, (value) => Effect.logInfo("The call gave", shown(value))));
 
 const secret = Redacted.make(holder.hex, { label: "deployer" });
 const Holder = Signer.privateKey(secret);
@@ -161,7 +134,7 @@ anvil("the key of a local signer stays secret", (it) => {
         assertSealed(seen);
       }
       assert.deepStrictEqual(tags, {
-        noFunds: "RpcError",
+        noFunds: "SignerError",
         revert: "EstimateReverted",
         reverts: "EstimateReverted",
         signedRevert: "RpcError",
@@ -242,7 +215,7 @@ describe("the key of a local signer stays secret", () => {
         const layer = Signer.privateKey(Redacted.make(value as string));
         const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(layer)));
         assert.strictEqual(error._tag, "SignerError");
-        assert.strictEqual(error.reason, "InvalidKey");
+        assert.strictEqual(error.reason._tag, "InvalidKey");
         assert.strictEqual(
           error.message,
           "Expected a private key: 32 bytes of hex, with or without the 0x prefix, above zero and below the order of secp256k1",
@@ -254,7 +227,7 @@ describe("the key of a local signer stays secret", () => {
       // what is not wrapped at all is no key either
       const bare = Signer.privateKey(holder.hex as never);
       const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(bare)));
-      assert.strictEqual(error.reason, "InvalidKey");
+      assert.strictEqual(error.reason._tag, "InvalidKey");
       assertNoKey(written(error));
     }),
   );
@@ -268,7 +241,7 @@ describe("the key of a local signer stays secret", () => {
         Redacted.wipeUnsafe(wiped);
         return yield* Effect.flip(Signer.signMessage("hello"));
       }).pipe(Effect.provide(Signer.privateKey(wiped)));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
       assertNoKey(written(error));
     }),
   );

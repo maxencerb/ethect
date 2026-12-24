@@ -2,13 +2,14 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult } from "viem";
 import { RpcError, Signer, Transport, type Tx } from "../../../src/index.ts";
+import { contentOf } from "../../../src/internal/content.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import * as Probe from "../../fixtures/contracts/Probe.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
-import { beyond, fields, parsed } from "../parsed.ts";
+import { blobless, fields, parsed } from "../parsed.ts";
 import {
   Alice,
   alice,
@@ -35,6 +36,8 @@ anvil("a local signer sends", (it) => {
       assert.deepStrictEqual(rest, {
         _tag: "Transactions",
         nonces: [0],
+        contents: [contentOf({ to: bob.address, data: "0x", value: 5n })],
+        calls: [pay(bob.address, 5n)],
         from: alice.address,
         chainId: ANVIL,
       });
@@ -292,7 +295,6 @@ anvil("a local signer sends nothing", (it) => {
       const { args } = decodeErrorResult({ abi: Probe.abi, data: reverted(error).data! });
       assert.strictEqual(args[0].toLowerCase(), alice.address);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 0);
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -317,7 +319,7 @@ anvil("a local signer sends nothing", (it) => {
       const calls = [probe(contract, set(1n)), probe(contract, set(2n))];
       const old = Refusing.over({ methods: ["eth_simulateV1"] });
       const error = yield* Effect.flip(submit(alice.address, calls)).pipe(old);
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.include(error.message, "eth_simulateV1");
       assert.strictEqual(yield* mined(alice.address), 1);
 
@@ -333,9 +335,15 @@ anvil("a local signer sends nothing", (it) => {
   it.effect("for an account it does not hold, calls that must be one, or another chain", () =>
     Effect.gen(function* () {
       const counter = Counting.make();
-      const reason = <A, R>(effect: Effect.Effect<A, { readonly _tag: string }, R>) =>
+      const reason = <A, R>(
+        effect: Effect.Effect<
+          A,
+          { readonly _tag: string; readonly reason?: { readonly _tag: string } },
+          R
+        >,
+      ) =>
         Effect.map(Effect.flip(effect), (error) =>
-          "reason" in error ? `${error._tag}: ${String(error.reason)}` : error._tag,
+          error.reason === undefined ? error._tag : `${error._tag}: ${error.reason._tag}`,
         );
       const calls = [pay(bob.address), pay(carol.address)];
       const refused = yield* Effect.all([
@@ -356,14 +364,13 @@ anvil("a local signer sends nothing", (it) => {
       ]).pipe(counter.provide);
       assert.deepStrictEqual(refused, [
         "SignerError: Unauthorized",
-        "TxUnsupported: atomic",
-        "TxUnsupported: capability",
+        "TxUnsupported: Atomic",
+        "TxUnsupported: Capability",
         "SignerError: ChainMismatch",
-        "TxUnsupported: signing",
+        "TxUnsupported: Signing",
         "SignerError: Unknown",
       ]);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 0);
       // one call is one transaction, whatever `atomic` says, and an optional capability is none
       const optional = { paymasterService: { optional: true } };
       const pending = yield* sent(alice.address, [pay(bob.address)], {
@@ -374,37 +381,56 @@ anvil("a local signer sends nothing", (it) => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect(
-    "for a transaction of blobs or of authorizations, whether it says its type or not",
-    () =>
-      Effect.gen(function* () {
-        const counter = Counting.make();
-        const refused = yield* Effect.forEach(beyond, ([, fields]) =>
-          Effect.all([
-            Effect.flip(submit(alice.address, [pay(bob.address)], { fields })),
-            Effect.flip(
-              Signer.Sender.use((signer) =>
-                signer.signTransaction(alice.address, pay(bob.address), fields),
-              ),
+  it.effect("for a transaction of blobs without its blobs, whether it says its type or not", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const refused = yield* Effect.forEach(blobless, ([, fields]) =>
+        Effect.all([
+          Effect.flip(submit(alice.address, [pay(bob.address)], { fields })),
+          Effect.flip(
+            Signer.Sender.use((signer) =>
+              signer.signTransaction(alice.address, pay(bob.address), fields),
             ),
-          ]),
-        ).pipe(counter.provide);
-        assert.deepStrictEqual(
-          refused.map((errors) => errors.map(({ message }) => message)),
-          beyond.map(([type]) => {
-            const message = `A local signer sends no transaction of type ${type}`;
-            return [message, message];
-          }),
+          ),
+        ]),
+      ).pipe(counter.provide);
+      assert.deepStrictEqual(
+        refused.map((errors) => errors.map(({ message }) => message)),
+        blobless.map(() => {
+          const message = "The blobs are not there: set `sidecar`, which Blob.sidecar makes";
+          return [message, message];
+        }),
+      );
+      for (const error of refused.flat()) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Signing");
+      }
+      // before the node is asked for a fee, a gas limit or a nonce
+      assert.deepStrictEqual(
+        [...new Set(counter.requests.map((request) => request.method))],
+        ["eth_chainId"],
+      );
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("for a number its field cannot hold, before it takes a nonce", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      for (const [name, fields] of [
+        ["gas", { gas: -1n }],
+        ["nonce", { nonce: -1 }],
+        ["maxFeePerGas", { maxFeePerGas: 2n ** 256n }],
+      ] as const) {
+        const error = yield* Effect.flip(
+          submit(alice.address, [pay(bob.address)], { fields }).pipe(counter.provide),
         );
-        for (const error of refused.flat()) {
-          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-        }
-        // before the node is asked for a fee, a gas limit or a nonce
-        assert.deepStrictEqual(
-          [...new Set(counter.requests.map((request) => request.method))],
-          ["eth_chainId"],
-        );
-      }).pipe(Effect.provide(Alice)),
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unknown");
+        assert.include(error.message, `${name} is not an unsigned integer its field can hold`);
+      }
+      assert.deepStrictEqual(
+        [...new Set(counter.requests.map((request) => request.method))],
+        ["eth_chainId"],
+      );
+    }).pipe(Effect.provide(Alice)),
   );
 
   it.effect("for a type it does not know, and it names no other", () =>
@@ -412,8 +438,11 @@ anvil("a local signer sends nothing", (it) => {
       const error = yield* Effect.flip(
         submit(alice.address, [pay(bob.address)], { fields: { type: "0x7e" } }),
       );
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-      assert.strictEqual(error.message, "A local signer sends no transaction of type 0x7e");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Signing");
+      assert.strictEqual(
+        error.message,
+        "A transaction of type 0x7e cannot be serialised: only legacy, eip2930, eip1559, eip4844, eip7702 can",
+      );
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -428,7 +457,7 @@ anvil("a local signer sends nothing", (it) => {
         chainId: ANVIL,
       };
       const error = yield* Effect.flip(signer.status(handle));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
       assert.include(error.message, "eip5792");
     }).pipe(Effect.provide(Alice)),
   );

@@ -8,7 +8,9 @@ import type { Duration, Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-// What a test does to a node that runs: each is a few requests to anvil, over the transport in context.
+// What a test does to a node that runs: each is a few requests to anvil, over the transport in
+// context.
+export { placeDelegate } from "./delegate.ts";
 export { placeMulticall3 } from "./multicall3.ts";
 export { reorg } from "./reorg.ts";
 
@@ -31,7 +33,7 @@ export interface Options {
   readonly binary?: string;
   /** Extra command line arguments, such as `["--block-time", "1"]` or a fork URL. */
   readonly args?: ReadonlyArray<string>;
-  /** How long anvil may take to say it listens. Defaults to 10 seconds. */
+  /** How long anvil may take to say it listens. Defaults to 30 seconds: a busy machine is slow. */
   readonly startTimeout?: Duration.Input;
 }
 
@@ -85,7 +87,7 @@ export const make = (
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
 > =>
   Effect.gen(function* () {
-    const { binary = "anvil", args = [], startTimeout = "10 seconds" } = options;
+    const { binary = "anvil", args = [], startTimeout = "30 seconds" } = options;
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const lines: Array<string> = [];

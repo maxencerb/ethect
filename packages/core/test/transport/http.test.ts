@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
+import { Duration, Effect, Fiber, Layer, Redacted, Schedule } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -83,10 +84,61 @@ describe("http", () => {
   it.effect("reads a JSON-RPC error sent with an error status", () =>
     Effect.gen(function* () {
       const { run } = against((body) =>
-        Effect.succeed(MockHttp.json(MockHttp.error(body, -32005, "Rate limited"), 429)),
+        Effect.succeed(MockHttp.json(MockHttp.error(body, -32005, "Slow down"), 429)),
       );
       const error = yield* run(failure(Eth.chainId()));
-      assert.isTrue(error._tag === "RpcError" && error.reason._tag === "LimitExceeded");
+      assert.isTrue(error._tag === "RpcError" && error.reason._tag === "RateLimited");
+      assert.deepStrictEqual(error._tag === "RpcError" && error.http, { status: 429 });
+    }),
+  );
+
+  it.effect.each([
+    ["seconds", "120", Duration.minutes(2)],
+    ["a date", "Thu, 01 Jan 1970 00:01:00 GMT", Duration.minutes(1)],
+    ["a word", "soon", undefined],
+    ["no number of seconds", "Infinity", undefined],
+    ["an exponent", "1e2", undefined],
+    ["hex", "0x10", undefined],
+    ["a sign", "+5", undefined],
+    ["a fraction", "1.5", undefined],
+    ["nothing", "", undefined],
+    ["more digits than a wait has", "9".repeat(400), undefined],
+    ["a date of another kind", "1970-01-01T00:01:00Z", undefined],
+    ["a date that is none", "Thu, 99 Jan 1970 00:01:00 GMT", undefined],
+  ] as const)("keeps how long a server asks to wait: %s", ([, header, wait]) =>
+    Effect.gen(function* () {
+      const said = { status: 429, headers: { "retry-after": header } };
+      const expected = wait === undefined ? { status: 429 } : { status: 429, retryAfter: wait };
+      const page = against(() => Effect.succeed(new Response("Slow down", said)));
+      const refused = yield* page.run(failure(Eth.chainId()));
+      assert.deepStrictEqual(refused._tag === "TransportError" && refused.reason, {
+        _tag: "HttpStatus",
+        body: "Slow down",
+        ...expected,
+      });
+      const node = against((body) =>
+        Effect.succeed(
+          new Response(JSON.stringify(MockHttp.error(body, -32005, "Slow down")), said),
+        ),
+      );
+      const limited = yield* node.run(failure(Eth.chainId()));
+      assert.deepStrictEqual(limited._tag === "RpcError" && limited.http, expected);
+    }),
+  );
+
+  it.effect.each([
+    [
+      "a page of HTML",
+      `<html>\n  <body>${"x".repeat(200)}`,
+      `is not valid JSON-RPC: <html> <body>${"x".repeat(87)}…`,
+    ],
+    ["another JSON", `{"hello":"world"}`, `is not valid JSON-RPC: {"hello":"world"}`],
+    ["nothing", "", "is empty, and not JSON-RPC"],
+  ])("says the start of an answer it cannot read: %s", ([, body, said]) =>
+    Effect.gen(function* () {
+      const { run } = against(() => Effect.succeed(new Response(body)));
+      const error = yield* run(failure(Eth.chainId()));
+      assert.strictEqual(error.message, `The answer ${said}`);
     }),
   );
 
@@ -235,6 +287,37 @@ describe("http batching", () => {
       assert.deepStrictEqual(
         server.bodies[0].map((request: any) => request.method),
         ["eth_blockNumber", "eth_gasPrice", "eth_chainId"],
+      );
+    }),
+  );
+
+  it.effect("asks the chain of a node once beside the first batch, and batches it after that", () =>
+    Effect.gen(function* () {
+      const server = MockHttp.make((body) =>
+        Effect.succeed(
+          MockHttp.json(
+            Array.isArray(body)
+              ? body.map((request: any) => MockHttp.result(request, "0x1"))
+              : MockHttp.result(body, "0x1"),
+          ),
+        ),
+      );
+      const three = Effect.all([Eth.blockNumber(), Eth.gasPrice(), Eth.chainId()], {
+        concurrency: "unbounded",
+      });
+      yield* Effect.andThen(three, three).pipe(
+        Effect.provide(Transport.bare(chain(1).pipe(Transport.http(url, { batch: {} })))),
+        Effect.provide(server.layer),
+      );
+      assert.deepStrictEqual(
+        server.bodies.map((body) =>
+          Array.isArray(body) ? body.map((request: any) => request.method) : body.method,
+        ),
+        [
+          "eth_chainId",
+          ["eth_blockNumber", "eth_gasPrice"],
+          ["eth_blockNumber", "eth_gasPrice", "eth_chainId"],
+        ],
       );
     }),
   );

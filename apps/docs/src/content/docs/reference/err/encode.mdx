@@ -1,0 +1,110 @@
+---
+title: Err.encode
+description: Encodes an error to its revert data, for a test whose node reverts.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Encodes an error to its revert data. Use it in a test whose node reverts.
+
+## Usage
+
+```ts {15-17}
+import { Effect } from "effect";
+import { Abi, Err } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { MockProvider } from "@ethect/core/testing";
+
+// error ERC721NonexistentToken(uint256 tokenId)
+class NonexistentToken extends Err.make("ERC721NonexistentToken", {
+  tokenId: Abi.uint256,
+}) {}
+
+// a node whose every call reverts with it
+const provider = MockProvider.make([
+  MockProvider.handler(Eth.call, () =>
+    Effect.gen(function* () {
+      const data = yield* Effect.orDie(
+        Err.encode(new NonexistentToken({ tokenId: 7n })),
+      );
+      return yield* Effect.fail({
+        code: 3,
+        message: "execution reverted",
+        data,
+      });
+    }),
+  ),
+]);
+```
+
+A read of a function that declares `NonexistentToken` then fails with it, its `tokenId` read back.
+A gateway of offchain lookups reverts with it too.
+
+### A plain revert
+
+A `require` with a message, a panic, and data nothing reads are the three errors of
+[`Revert`](/reference/revert/).
+
+```ts {5,9}
+import { Effect } from "effect";
+import { Err, Revert } from "@ethect/core";
+
+const reverts = Effect.gen(function* () {
+  const paused = yield* Err.encode(new Revert.Reason({ message: "paused" }));
+  // "0x08c379a0…"
+
+  // an overflow
+  const overflow = yield* Err.encode(new Revert.Panic({ code: 0x11 }));
+  // "0x4e487b71…"
+
+  return { paused, overflow };
+});
+```
+
+## Returns
+
+`Effect<Hex.Hex, AbiError>`
+
+The revert data: the selector of the error, then its fields. It needs no service: no node is asked.
+
+## Parameters
+
+### error
+
+- **Type:** `Cause.YieldableError & { readonly _tag: string }`
+
+An instance of a class of [`Err.make`](/reference/err/make/), or a plain
+[`Revert`](/reference/revert/): what [`Err.decode`](/reference/err/decode/) gives.
+
+## Behavior
+
+- **It is [`Err.decode`](/reference/err/decode/) the other way.** What it gives decodes to `error`.
+- **It takes the error of a contract.** For a send that reverted, give the `reason` of its
+  [`TxReverted`](/reference/tx/failures/#txreverted). Any other error, such as an `RpcError`,
+  fails with an `AbiError`.
+- **An error with a field named `_tag` fails.** Its instance has its name there, and no longer the
+  value.
+- **A failure says which field**: `ERC721NonexistentToken: tokenId: Cannot encode uint256: …`.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AbiError`](/reference/errors/abi-error/) | the error is of no contract: no class of `Err.make` built it, and it is no plain revert |
+| `AbiError` | a field holds a value its type does not take, or its type is no Solidity type |
+| `AbiError` | a [type of your own](/reference/abi/#abimaporfail) refuses a value: its reason is in the message |
+
+## Under the hood
+
+<Trace />
+
+It sends nothing. The read of the test asks the mock, which fails with the data:
+
+<Requests>
+  <Phase when="`Err.encode(new NonexistentToken({ tokenId: 7n }))`">
+    <Request to="program">no request: the class holds the selector and the types</Request>
+  </Phase>
+  <Phase when="a read, over the mock">
+    <Request to="node" label="MockProvider" method="eth_call">refused with code `3` and the data, in the test</Request>
+  </Phase>
+</Requests>

@@ -10,13 +10,17 @@ signature.
 
 ## Usage
 
-```ts {9}
+```ts {13}
 import { Effect } from "effect";
 import { Transaction } from "@ethect/core";
 
 // a deposit of 2.9 ETH in WETH, as a node gives its bytes
-const raw =
-  "0x02f87801823d218423c346008429acf20082bc9c94c02aaa39b223fe8d0a0e5c4f27ead9083c756cc288283edea298a2000084d0e30db0c001a0a6ea6acfad915e36bc4539d9af90ebe2ad585c685589979ca4b84868c36e20aaa00556f47e8225a4a3877cc2938fb39375a369b31cc6725cb2933b06acd7523425";
+const raw = `0x${[
+  "02f87801823d218423c346008429acf20082bc9c94c02aaa39b223fe8d0a0e5c4f",
+  "27ead9083c756cc288283edea298a2000084d0e30db0c001a0a6ea6acfad915e36",
+  "bc4539d9af90ebe2ad585c685589979ca4b84868c36e20aaa00556f47e8225a4a3",
+  "877cc2938fb39375a369b31cc6725cb2933b06acd7523425",
+].join("")}` as const;
 
 const program = Effect.gen(function* () {
   const { signature, transaction } = yield* Transaction.parse(raw);
@@ -28,7 +32,8 @@ const read = await Effect.runPromise(program);
 //   type: "eip1559", chainId: 1, nonce: 15649,
 //   maxPriorityFeePerGas: 600000000n, maxFeePerGas: 699200000n, gas: 48284n,
 //   to: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
-//   value: 2900000000000000000n, data: "0xd0e30db0", accessList: [], signed: true,
+//   value: 2900000000000000000n, data: "0xd0e30db0", accessList: [],
+//   signed: true,
 // }
 ```
 
@@ -103,8 +108,9 @@ const isTransaction = (raw: Hex.Hex) =>
 - **`to` is `undefined` when the transaction creates a contract.** Addresses are lowercase.
 - **`chainId` is `undefined` in the oldest transactions.** Until EIP-155, in 2016, a signature
   did not name its chain, and was good on every one.
-- **Blobs are not read.** Bytes that carry blobs, as sent to a node, fail with
-  `"InvalidBytes"`. An `eip4844` transaction from a block has only their hashes, and is read.
+- **Blobs are not read.** Bytes with blobs beside them, as sent to a node, fail with
+  `InvalidBytes`: [`Blob.detach`](/reference/blob/attach/#detach) gives the transaction alone.
+  An `eip4844` transaction from a block has only the names of its blobs, and is read.
 - **A nonce or a chain id of 2^53 or more is refused.** Both are a `number`, which is exact up
   to there. Those of an [`Authorization`](/rpc/types/authorization/) are `bigint`, and read
   whatever they hold.
@@ -113,8 +119,8 @@ const isTransaction = (raw: Hex.Hex) =>
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Transaction.Error` | `"InvalidBytes"` | the bytes are not hex, are cut, are followed by others, or are not written as a transaction is |
-| `Transaction.Error` | `"UnsupportedType"` | the first byte is a type that is none of [the five](/reference/transaction/#types) |
+| `Transaction.Error` | `InvalidBytes` | the bytes are not hex, are cut, are followed by others, or are not written as a transaction is |
+| `Transaction.Error` | `UnsupportedType` | the first byte is a type that is none of [the five](/reference/transaction/#types) |
 
 `error.message` says at which byte, or in which field.
 

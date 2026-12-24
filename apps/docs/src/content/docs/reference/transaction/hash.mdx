@@ -10,17 +10,23 @@ before the transaction is sent.
 
 ## Usage
 
-```ts {8}
+```ts {12}
 import { Effect } from "effect";
 import { type Signature, Transaction, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const send = (transaction: Transaction.Unsigned, signature: Signature.Signature) =>
+const send = (
+  transaction: Transaction.Unsigned,
+  signature: Signature.Signature,
+) =>
   Effect.gen(function* () {
-    // written down first: if the node takes it and does not answer, it can still be found
+    // written down first: if the node takes it and does not answer, it can
+    // still be found
     const hash = yield* Transaction.hash(transaction, signature);
     yield* Effect.log(`Sending ${hash}`);
-    yield* Eth.sendRawTransaction(yield* Transaction.serialize(transaction, signature));
+    yield* Eth.sendRawTransaction(
+      yield* Transaction.serialize(transaction, signature),
+    );
     return yield* Tx.wait(hash);
   });
 ```
@@ -45,12 +51,17 @@ The signature is part of what is hashed.
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {5}
+```ts {9-10}
 import { Result } from "effect";
 import { type Hash, type Signature, Transaction } from "@ethect/core";
 
-const matches = (hash: Hash.Hash, transaction: Transaction.Unsigned, signature: Signature.Signature) =>
-  Result.getOrUndefined(Transaction.hashResult(transaction, signature)) === hash;
+const matches = (
+  hash: Hash.Hash,
+  transaction: Transaction.Unsigned,
+  signature: Signature.Signature,
+) =>
+  Result.getOrUndefined(Transaction.hashResult(transaction, signature)) ===
+  hash;
 ```
 
 - **Parameters:** `transaction`, `signature`, as above.
@@ -75,7 +86,7 @@ const hashOf = (raw: Hex.Hex) => Effect.map(Hex.toBytes(raw), Hash.keccak256);
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Transaction.Error` | `"InvalidField"`, `"UnsupportedType"` | the transaction cannot be written: see [`serialize`](/reference/transaction/serialize/#errors) |
+| `Transaction.Error` | `InvalidField`, `UnsupportedType` | the transaction cannot be written: see [`serialize`](/reference/transaction/serialize/#errors) |
 
 ## Under the hood
 

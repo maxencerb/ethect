@@ -21,7 +21,7 @@ import * as Hex from "../primitives/Hex.ts";
 import type * as CoreReceipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import { deliver } from "../signer/local/deliver.ts";
-import { onChain } from "../signer/local/onChain.ts";
+import { onChain } from "../signer/onChain.ts";
 import type * as Transport from "../transport/service.ts";
 import * as Declared from "../tx/declared.ts";
 import type { TxReverted, TxUnsupported } from "../tx/errors.ts";
@@ -128,9 +128,9 @@ export const prepare = (transaction: {
   FrameTxInvalid | TxReverted<never> | TxUnsupported | Transport.Error,
   Transport.Transport
 > =>
-  Effect.catchTag(prepared(transaction), "EstimateReverted", (found) =>
+  Effect.catchTag(prepared(transaction), "EstimateReverted", ({ call, data }) =>
     // the frames are bytes: which errors their contracts declare is not known here
-    Effect.fail(Declared.reverted(found, { errors: [] }, []) as TxReverted<never>),
+    Effect.fail(Declared.reverted({ call, data }, { errors: [] }, []) as TxReverted<never>),
   );
 
 /** Asks each prover for its proof of the hash, in turn. Nothing is sent. */
@@ -159,6 +159,8 @@ export const submit = (
   ).pipe(
     Effect.tap(() => onChain(transaction.chainId)),
     Effect.flatMap(deliver),
+    // in doubt too: a wait says what became of it
+    Effect.map((delivered) => delivered.hash),
   );
 
 /** {@link check} as a `Result`, for code that is not inside an `Effect`. */

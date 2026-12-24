@@ -1,30 +1,42 @@
 ---
-title: Errors
+title: Handle errors
 description: No effect throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-No effect throws. A failure is a value: it has a `_tag` to match on and a `message` to show, and
-the type of a program lists the failures you have not handled. The example catches the custom
+No effect throws. A failure is a value: it has a `_tag` to match on and a `message` that says
+what happened, and the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
 
-```ts title="nft.ts" {5,10,21-23}
+```ts title="nft.ts" {5-8,15-17,33-35}
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, Signer, Tx, type Address } from "@ethect/core";
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(
+  Erc721,
+  Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]),
+);
 
 // In a read, the error of the contract is the failure itself.
 export const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft(nft).ownerOf(tokenId).pipe(
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
-  );
+  Nft(nft)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(undefined),
+      ),
+    );
 // Effect<Address | undefined, …>: the error is gone from the type
 
-// In a send, the failure is `TxReverted`, and the error of the contract is its `reason`.
-export const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+// In a send, the failure is `TxReverted`,
+// and the error of the contract is its `reason`.
+export const give = (
+  nft: Address.Address,
+  to: Address.Address,
+  tokenId: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     const receipt = yield* Nft(nft).transferFrom(me, to, tokenId).pipe(Tx.send);
@@ -55,52 +67,234 @@ the compiler tells you what is left.
 | --- | --- |
 | `Effect.catchTag("SignerRejected", handler)` | one failure, by its tag |
 | `Effect.catchTags({ SignerRejected, TxReverted })` | several, one handler each |
-| `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure that has several. The handler gets the reason |
+| `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure. The handler gets the reason, then the failure |
+| `Effect.catchReasons("SignerError", { InsufficientFunds, FeeTooLow })` | several reasons of a failure, one handler each |
 | `Effect.catch(handler)` | everything that is left |
 
-```ts {7,9}
+```ts {11-13,15}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { give } from "./nft";
 
-const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+const giveMessage = (
+  nft: Address.Address,
+  to: Address.Address,
+  tokenId: bigint,
+) =>
   give(nft, to, tokenId).pipe(
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () =>
+      Effect.succeed("You refused to sign"),
+    ),
     // Every failure has a tag and a message: one line turns the rest into text.
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
   );
 // Effect<string, never, Sender | Transport>: nothing is left to fail
 ```
 
+A failure has a tag, and many have a `reason` with a tag of its own: `catchTag` handles the first,
+`catchReason` the second.
+
+```ts {7-9}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { give } from "./nft";
+
+const giveOrExplain = (nft: Address.Address, to: Address.Address) =>
+  give(nft, to, 1n).pipe(
+    Effect.catchReason("SignerError", "InsufficientFunds", () =>
+      Effect.succeed("You do not have enough ETH to pay the network fee"),
+    ),
+  );
+// a SignerError for another reason is still a failure
+```
+
+The reason is an object, `{ _tag: "InsufficientFunds" }`: in a text or a `switch`, use
+`error.reason._tag`. [The failures that have one](/reference/errors/#a-reason-has-a-tag-too) are in a
+table, with what a reason may carry.
+
 A failure you do not handle reaches whoever runs the program: `Effect.runPromise` rejects with
 the error value itself. To look at both outcomes yourself, `Effect.result(effect)` gives the
 failure as a value.
+
+## Skip a contract that refuses
+
+A list of tokens holds some that are paused, broken or no token at all. Leave those out, and
+still fail when the node does not answer: `Call.contractTags` is the list of tags to catch.
+
+```ts title="holdings.ts" {11}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const holding = (token: Address.Address, owner: Address.Address) =>
+  Call.all({
+    symbol: Erc20(token).symbol(),
+    units: Erc20(token).balanceOf(owner),
+  }).pipe(
+    // the contract answered: it reverted,
+    // or what it returned is no symbol and no balance
+    Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)),
+  );
+// Effect<{ symbol, units } | undefined, RpcError
+//   | TransportError, …>: the node is left to fail
+```
+
+An error the contract declares keeps its own tag. Declare it, and add its name to the list to
+skip it too:
+
+```ts title="pausable.ts" {4,10-12}
+import { Effect } from "effect";
+import { Abi, Call, Contract, Erc20, type Address } from "@ethect/core";
+
+const Token = Contract.extend(Erc20, Abi.parse(["error EnforcedPause()"]));
+
+const symbol = (token: Address.Address) =>
+  Token(token)
+    .symbol()
+    .pipe(
+      Effect.catchTag([...Call.contractTags, "EnforcedPause"], () =>
+        Effect.succeed(undefined),
+      ),
+    );
+```
+
+## Find the read that failed
+
+Reads run together leave in one request, and each still fails on its own. The message says
+which one it was: the function, its arguments and the contract.
+
+```ts title="portfolio.ts" {6,12,15-16}
+import { Effect, Option } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+// `Effect.fn` with a name: a failure inside shows
+// where this function was called, and this line
+const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
+  return yield* Erc20(token).symbol();
+});
+
+const report = (token: Address.Address) =>
+  symbolOf(token).pipe(
+    Effect.tapCause((cause) => Effect.logError(cause)),
+    // the call as data, for a service that
+    // groups errors. None when the node failed
+    Effect.tapError((error) =>
+      Option.match(Call.callOf(error), {
+        onNone: () => Effect.void,
+        onSome: (call) => Effect.logError("A read failed", call),
+      }),
+    ),
+  );
+```
+
+The log has:
+
+```text wrap
+RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted without data
+    at symbol() (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
+    at symbolOf (/app/portfolio.ts:10:3)
+    at symbolOf (definition) (/app/portfolio.ts:5:25)
+```
+
+The first line under the message is the read. The next two are yours, from `Effect.fn`: where
+`symbolOf` was called, and where it is written. Name the functions of your app with it, and a
+log shows who called what.
+
+- **Log the cause, not the error.** `Effect.logError(error)` writes the fields of the error alone:
+  no message, and no read.
+- **`Effect.gen` leaves no line.** A function written with it alone is not in the trace.
+- **The words of a contract stay as they are.** `require(…, "paused")` has the message
+  `paused`, to show to a person. The line under it says the read.
+- **A send says its call too:** `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
+  A wallet that runs several calls as one does not say which reverted: the message names none.
+- **A failure of the node names no read.** Every read of the request failed with it.
+- **The arguments of a failed call are in its message.** A signature a call carries is
+  one of them: whoever reads the log can use it until it expires.
+
+## An error inside an error
+
+A router runs commands, and wraps what one of them reverted with in an error of its own, as
+bytes. `Err.decode` reads those bytes with the errors they may be.
+
+```ts title="swap.ts" {20}
+import { Effect } from "effect";
+import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
+
+const Router = Abi.parse([
+  "function execute(bytes commands, bytes[] inputs) payable",
+  "error ExecutionFailed(uint256 commandIndex, bytes message)",
+]);
+class TooLittleReceived extends Err.make("V3TooLittleReceived", {}) {}
+
+const swap = (
+  router: Address.Address,
+  commands: Hex.Hex,
+  inputs: ReadonlyArray<Hex.Hex>,
+) =>
+  Router(router)
+    .execute(commands, inputs)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
+        const inner = Err.decode([TooLittleReceived], outer.message_);
+        return Effect.succeed(
+          inner._tag === "V3TooLittleReceived"
+            ? "The price moved: try again"
+            : inner.message,
+        );
+      }),
+    );
+```
+
+The field is `message_`, with an underscore: `message` is the error in words, and these are
+bytes. A field named `message` that is a `string` of Solidity is the message itself.
 
 ## Calls passed to a function
 
 The type of a revert's `reason` comes from the type of the calls. A function that takes any
 calls keeps their errors with a `const` type parameter.
 
-```ts title="action.ts" {5,9,25}
+```ts title="action.ts" {14-18,22-24,47}
 import { Effect } from "effect";
-import { Abi, Contract, Erc20, Erc4626, Err, Tx, type Address, type Call } from "@ethect/core";
+import {
+  Abi,
+  Contract,
+  Erc20,
+  Erc4626,
+  Err,
+  Tx,
+  type Address,
+  type Call,
+} from "@ethect/core";
 
 // `C` is the list as it was given: each call keeps the errors of its function.
-export const simulate = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(calls: C) =>
-  Tx.simulate(calls);
+export const simulate = <
+  const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
+>(
+  calls: C,
+) => Tx.simulate(calls);
 
-// `C` types the reason. `Err.of(calls)` is what the wait decodes the revert with.
-export const wait = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(
+// `C` types the reason. `Err.of(calls)` is
+// what the wait decodes the revert with.
+export const wait = <
+  const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
+>(
   pending: Tx.Pending,
   calls: C,
 ) => Tx.wait(pending, { errors: Err.of(calls) });
 
 const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
-export const check = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+export const check = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
   simulate([
     Erc20(usdc).approve(vault, amount),
     Vault(vault).deposit(amount, user),
@@ -111,11 +305,15 @@ export const check = (usdc: Address.Address, vault: Address.Address, user: Addre
     ),
   );
 
-// The same calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`: the reason is `unknown`.
+// The same calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`:
+// the reason is `unknown`.
 const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.simulate(calls).pipe(
-    // @ts-expect-error: no error of the calls is known, so none has a tag to catch
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", () => Effect.succeed("full")),
+    // @ts-expect-error: no error of the calls
+    // is known, so none has a tag to catch
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", () =>
+      Effect.succeed("full"),
+    ),
   );
 ```
 
@@ -132,33 +330,74 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `RevertReason` | a read | It reverted with a message: `require(…, "paused")` |
 | `RevertPanic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
 | `RevertUnknown` | a read | It reverted with data no declared error matches |
-| `TxReverted` | a send | A call reverted. `reason` is one of the four above |
-| `TxDropped` | a send | The transaction will not be mined: it left the mempool, or another took its nonce |
+| `TxReverted` | a send | A call reverted. `reason` is one of the four above, or the next |
+| `TxUnexplained` | the `reason` of a `TxReverted` | The transaction reverted in its block, and [it is not sure why](/reference/tx/failures/#txunexplained). `likely` holds what it most likely was |
+| `TxDropped` | a send | It will never be mined: another transaction took its nonce |
+| `TxLost` | a send | Nobody knows how it ended. It may still be mined: wait for its `pending` again, or look in the wallet before you sign again |
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
-| `TxPartial` | a send | With a key: some calls went out before one was refused. `sent` has them |
+| `TxNoContract` | a send, a plan | There is no contract at the address called, on the chain of the transport. That call was not sent |
+| `TxPartial` | a send | A list stopped half way. `sent` has what went out, and `cause` says why it stopped |
 | `SignerRejected` | a send, a signature, a connection | The user refused in the wallet |
-| `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. `reason` says which |
+| `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low. `reason` says which |
 | `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
 | `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
-| `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
+| `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `Timeout`, `WrongChain`… |
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
-| `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
-| `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |
+| `SafeAppError` | [`SafeApp`](/reference/safe/app/#failures) | The page is in no Safe, or Safe\{Wallet} did not answer |
+| `SafeError` | [`Safe`](/reference/safe/#failures) | A Safe cannot do what was asked, or a transaction is not what it says. `reason` says which |
+| `SafeQueueError` | [`Safe`, `SafeQueue`](/reference/safe/queue/#failures) | The service that keeps the transactions of a Safe refused, or did not answer |
+| `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
+| `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum, and [`Deposit.retry`](/reference/op-stack/deposit/#retry) asks for it again |
+| `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
+| `WithdrawalUndone` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) | The L2 took the withdrawal back. Start it again |
+| `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
+| `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization. `reason` says why |
+| `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
+| `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
+| `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
+| `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
+| `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
+| `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
+| `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |
+| `SiweMalformed` | [`Siwe.make`](/reference/siwe/make/#malformed), and what reads a sign-in | The text is no sign-in message, or a field cannot be in one. `field` says which |
+| `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
+| `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
+| `RecapError` | [`Recap`](/reference/siwe/recap/#failures) | What a sign-in grants cannot be read, or its statement does not say it |
+| `NotDeployed` | [`Deploy.deployed`, `Deploy.find`](/reference/deploy/#notdeployed) | There is no contract to give the address of |
+| `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | The proof does not hold, or is of another block. `part` says where |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
+| `TestSafeError` | [`TestSafe`](/reference/testing/test-safe/#errors) | The test asked for something the Safe cannot do, or its node did not answer |
+
+### Which one to catch
+
+| You want to handle | Catch |
+| --- | --- |
+| the person said no | `SignerRejected` |
+| the wallet or the network did not take the transaction | `SignerError`, or one [`reason`](/reference/errors/#a-reason-has-a-tag-too) of it |
+| the contract said no | `TxReverted`. In a read, the error of the contract itself |
+| it was sent, and will never be mined | `TxDropped` |
+| the address or the chain is wrong | `TxNoContract` |
+| it may have been sent | `TxLost`, and `TxPartial` for a list |
+| the node did not answer, or answered something else | `TransportError`, `RpcError` |
+
+A send that is short of ether is a `SignerError`, never an `RpcError`.
+[When a send fails](/guides/send-errors/) has a sentence to show for each reason.
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
-page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
+page. [Failures](/reference/tx/failures/) has every field of the six failures of a send.
 
-Every failure in the table is a plain class, no Schema. Those above `InvalidAddressError` have
-a Schema, which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three
-reverts, the four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`,
-`EnsError`, `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure
-of a query or of a command, each crosses a wire as its tag and its fields, and is read back as
-an instance of its class, with its message. A program that writes no failure ships no Schema
-for them. `Call.Error` and `Transport.Error` are Schemas, of the types of the same name.
+Every failure in the table is a plain class. Those above `InvalidAddressError` have a Schema,
+which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts,
+`TxUnexplained`, the five failures of a send, `SignerRejected`, `SignerError`,
+`TransportUnknownChain`, `EnsError`, `SafeAppError`, `SafeError`, `SafeQueueError`,
+`DelegationSkipped`, `BlobError`, `AbiError`, `RpcError`, `TransportError` and `CodecError`.
+Declared in the failure of a query or of a command, each crosses a wire as its tag and its fields,
+and is read back as an instance of its class. Its message no longer says the read. A program that
+writes no failure ships no Schema for them.
+`Call.Error` and `Transport.Error` are Schemas, of the types of the same name.
 [Errors across a boundary](/guides/errors-across/) declares them in a query and a command.
 
 - **A custom error is written by its Solidity types.** In JSON, a `uint` is a decimal string
@@ -169,15 +408,18 @@ for them. `Call.Error` and `Transport.Error` are Schemas, of the types of the sa
   A custom error the list does not name is written as a `RevertUnknown`, with its revert data.
 - **What a node sent is written as JSON:** the `data` of an `RpcError`, the `value` of a
   `CodecError`.
-- **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,
-  which holds the URL. The cause of a `CodecError` is written as its name and its message, and
-  that of a `SignerError` as its own class.
+- **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
+  client and the system, which can contain an internal address. The cause of a `CodecError` is
+  written as its name and its message, and that of a `SignerError` as its own class.
 - **A message holds no secret when the URL is `Redacted`.** A server whose failures cross a
   wire reads its URL with `Config.Redacted`.
 
-`InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
-input fails with, and a program that only parses ships nothing of Schema. `TransactionError`
-is not one either, nor is `AnvilError`: it stays in the test that starts anvil.
+`InvalidAddressError`, `InvalidHexError`, `AmountError` and `SignatureError` are not Schemas:
+they are what reading a person's input fails with, and a program that only does that ships
+nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError` and
+`KeystoreError`: a phrase and a password stay where they are typed. Nor are the four of a sign-in: a server answers with their `message`.
+Nor are `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
+that has them.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
@@ -187,30 +429,29 @@ wrote in your source, when the file loads, so a typo stops the program before it
 
 `RpcError` and `TransportError` are about the node or the wallet, whatever you asked. Each has
 a `reason` too: `Effect.catchReason("TransportError", "Unreachable", handler)` handles a node
-that is not there. Three rules cover most cases.
+that is not there. A read that met a busy or absent node was already
+[asked again](/guides/transports/#when-a-node-fails).
 
-```ts {8-12,14}
-import { Effect, Schedule } from "effect";
+```ts {8-11}
+import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { ownerOf } from "./nft";
 
-const patient = (nft: Address.Address, tokenId: bigint) =>
+// the node is away or busy: show nothing, and let the other failures through
+const ownerOrNone = (nft: Address.Address, tokenId: bigint) =>
   ownerOf(nft, tokenId).pipe(
-    // A read can be repeated: it changes nothing.
-    Effect.retry({
-      while: (error) => error._tag === "TransportError",
-      schedule: Schedule.exponential("250 millis"),
-      times: 4,
-    }),
-    // No transport gives up by itself: the limit is yours.
-    Effect.timeout("10 seconds"),
+    Effect.catchTag("TransportError", () => Effect.succeed(undefined)),
+    Effect.catchReason("RpcError", "RateLimited", () =>
+      Effect.succeed(undefined),
+    ),
   );
 ```
 
 - **Retry a read, not a send.** When no answer comes back, the node may still have taken the
-  transaction. A second `Tx.send` signs a second transaction.
-- **Nothing times out by itself.** `Effect.timeout` interrupts the call: over HTTP the request
-  is aborted.
+  transaction. A second `Tx.send` signs a second transaction. The layer does
+  not repeat it to the same node.
+- **A node that says nothing is a failure.** After 30 seconds the reason is `Timeout`. A node
+  over its rate is an `RpcError` with the reason `RateLimited`, or an `HttpStatus` 429.
 - **Not found is not a failure.** A block or a receipt the node does not have is `null`, and
   an ENS name with no address is an empty `Option`.
 
@@ -241,8 +482,8 @@ A custom error is the revert data of a call: four bytes that name the error, the
   </Phase>
   <Phase when="a send, with a wallet">
     <Request to="wallet">the wallet sends. The receipt says "reverted", and not why</Request>
-    <Request to="node" method="eth_call">the call is run again, at the block before its own</Request>
-    <Request to="program">`TxReverted`, with the reason</Request>
+    <Request to="node" method="eth_call">the transaction is run again, on the state before its block and on the state after it</Request>
+    <Request to="program">both revert alike: `TxReverted`, with the reason. Otherwise `TxUnexplained`, with what is likely</Request>
   </Phase>
 </Requests>
 

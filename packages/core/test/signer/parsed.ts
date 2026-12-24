@@ -25,12 +25,6 @@ const read = (more: Partial<Transaction.Unsigned>) => {
 /** One of type EIP-1559. */
 export const parsed = read({});
 
-const authorizations = read({
-  type: "eip7702",
-  authorizationList: [
-    { chainId: 0n, address: elsewhere, nonce: 0n, yParity: 0, r: "0x1", s: "0x1" },
-  ],
-});
 const blobs = read({
   type: "eip4844",
   maxFeePerBlobGas: 1n,
@@ -38,17 +32,14 @@ const blobs = read({
 });
 
 /**
- * The fields of transactions no signer sends from fields alone, with their type: said, and left
- * to what they hold.
+ * The fields of transactions that carry blobs, which are not among them: said by the type, and
+ * left to what they hold.
  */
-export const beyond: ReadonlyArray<readonly [type: string, fields: Tx.Fields]> = [
-  ["eip7702", authorizations],
-  ["eip7702", { ...authorizations, type: undefined }],
+export const blobless: ReadonlyArray<readonly [what: string, fields: Tx.Fields]> = [
+  ["read from its bytes", blobs],
+  ["of no type", { ...blobs, type: undefined }],
   // what another type has no place for is not left out of it in silence
-  ["eip7702", { ...authorizations, type: "eip1559" }],
-  ["eip7702", { type: "eip7702" }],
-  ["eip4844", blobs],
-  ["eip4844", { ...blobs, type: undefined }],
-  ["eip4844", { ...blobs, type: undefined, blobVersionedHashes: undefined } as Tx.Fields],
-  ["eip4844", { type: "eip4844" }],
+  ["of another type", { ...blobs, type: "eip1559" }],
+  ["with a blob fee only", { ...blobs, type: undefined, blobVersionedHashes: undefined }],
+  ["with a type only", { type: "eip4844" }],
 ];

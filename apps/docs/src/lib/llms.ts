@@ -12,7 +12,33 @@ import { markdownPath, pageToMarkdown } from "./page-markdown.ts";
 const SUMMARY =
   "A viem alternative built on Effect v4, with a near zero-dependency state of mind: contracts, calls, transactions, events and wallets, on transports that are layers. Underneath, every Ethereum JSON-RPC method is a typed function. Errors are values: no effect throws.";
 
-const DETAILS = `${SITE_TITLE} (\`${PACKAGE_NAME}\`) has six entry points. \`${PACKAGE_NAME}\` holds the main APIs: Abi, Fn, Err, Ev and Contract define a contract, Erc20, Erc721, Erc1155 and Erc4626 are built in, Call reads it, Tx sends transactions, Signer signs with a key or a wallet, Signature checks what was signed, Transaction reads and writes the bytes of a transaction, Wallets and Connection are for a browser. It also holds what every program uses: the transports (a transport is said for a chain, as in mainnet.pipe(Transport.http(url)), and Transport.layer makes its Layer), the tagged errors and the primitives (Address, Hex, Hash, Quantity). \`${PACKAGE_NAME}/rpc\` is the low-level JSON-RPC layer: the eth, anvil, evm, txpool, debug, net, web3 and wallet methods as functions that return an Effect, checked by Schema in both directions, with the wire types. \`${PACKAGE_NAME}/chains\` holds ten chains as plain data: mainnet, base, optimism, arbitrum, polygon, their testnets and anvil. \`${PACKAGE_NAME}/ens\` is for ENS names. \`${PACKAGE_NAME}/testing\` holds the test tools: AnvilNode, MockProvider, TestWallet and TestSigner. \`${PACKAGE_NAME}/experimental\` holds frame transactions (EIP-8141), which no mainnet runs yet and which can change in any release. There is no React package, no WalletConnect connector, and no unit helpers: Effect's BigDecimal does that.`;
+/** One line per entry point: a list is read, and a block of four hundred words is not. */
+const DETAILS = [
+  `${SITE_TITLE} has one entry point per part of the library. There is no React package.`,
+  [
+    `- \`${PACKAGE_NAME}\`: the main APIs, below`,
+    `- \`${PACKAGE_NAME}/chains\`: more than thirty chains as plain data, with testnets and anvil: mainnet, base, optimism, unichain, arbitrum, polygon, bsc, avalanche, gnosis, linea, scroll, celo, monad and others`,
+    `- \`${PACKAGE_NAME}/coinbase\`: Coinbase Wallet with a passkey, in a popup`,
+    `- \`${PACKAGE_NAME}/ens\`: ENS names`,
+    `- \`${PACKAGE_NAME}/erc4337\`: smart accounts. SmartAccount.signer makes one the signer of a program, Bundler and Paymaster are layers given a URL as a node is, and Passkey owns an account in a browser`,
+    `- \`${PACKAGE_NAME}/mnemonic\`: seed phrases (BIP-39, BIP-32). Mnemonic makes one, checks one and gives its accounts as a signer. Each word list is an import of its own, \`${PACKAGE_NAME}/mnemonic/english\``,
+    `- \`${PACKAGE_NAME}/op-stack\`: Base, OP Mainnet, Unichain and the other chains of the OP Stack, with Deposit, Withdrawal and Fee`,
+    `- \`${PACKAGE_NAME}/safe\`: Safe, a multisig account. Safe makes one the signer of a program, SafeQueue holds the transactions that wait for its owners, and SafeApp connects an app to the Safe{Wallet} page it is opened in, and says which owners have signed`,
+    `- \`${PACKAGE_NAME}/siwe\`: Sign in with Ethereum. Siwe has a wallet sign the message in a browser and verifies it on a server, and Recap says what a sign-in grants`,
+    `- \`${PACKAGE_NAME}/rpc\`: the low-level JSON-RPC layer. The eth, anvil, evm, txpool, debug, net, web3, wallet, bundler and paymaster methods are functions that return an Effect, checked by Schema in both directions, with the wire types`,
+    `- \`${PACKAGE_NAME}/testing\`: AnvilNode, MockProvider, TestWallet, TestSafe, TestCoinbase, TestSigner, TestBundler and TestPasskey`,
+    `- \`${PACKAGE_NAME}/experimental\`: frame transactions (EIP-8141), which no mainnet runs yet and which can change in any release`,
+    "- `@ethect/walletconnect`: a package of its own. WalletConnect connects the wallet of a phone with a code to scan, with no WalletConnect SDK. Wallet (`@ethect/walletconnect/wallet`) makes a wallet that any app with a WalletConnect button can connect to, Relay carries the messages, and RelayServer (`@ethect/walletconnect/server`) is a relay to run yourself",
+  ].join("\n"),
+  `\`${PACKAGE_NAME}\` holds:`,
+  [
+    "- Contracts: Abi, Fn, Ev, Err and Contract define one, Deploy puts it on a chain. Erc20, Erc721, Erc1155 and Erc4626 are built in",
+    "- Reading and sending: Call reads, Tx sends",
+    "- Signing: Signer signs with a key or a wallet, TypedData declares what is signed, Signature checks what was signed, Transaction reads and writes the bytes of a transaction, Keystore opens a key kept in a file with a password, Delegation has an account run the code of a contract (EIP-7702), which batches the calls of a key, Blob writes, proves and reads blobs (EIP-4844)",
+    "- In a browser: Wallets finds the wallets, Connection connects one",
+    "- What every program uses: the transports, the tagged errors, and the primitives (Amount, Address, Hex, Hash, Quantity). A transport is said for a chain, as in `mainnet.pipe(Transport.http(url))`, and `Transport.layer` makes its Layer",
+  ].join("\n"),
+].join("\n\n");
 
 const LINKS = [
   { label: "GitHub repository", url: REPO_URL },

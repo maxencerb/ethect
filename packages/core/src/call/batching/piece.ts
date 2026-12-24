@@ -30,8 +30,11 @@ export type Piece = (requests: Requests, block: BlockId.BlockId) => Outcomes;
 
 const NUMBER = { _tag: "blockNumber" } as const;
 
-/** A tag whose block changes: what is read at it twice may be read at two blocks. */
-export const moves = (block: BlockId.BlockId): block is "latest" | "safe" | "finalized" =>
+/**
+ * A tag whose block changes, and has a number to be read at again. `"pending"` has none, and it
+ * moves all the same: that is `moves` of `call/read.ts`.
+ */
+const isPinnable = (block: BlockId.BlockId): block is "latest" | "safe" | "finalized" =>
   block === "latest" || block === "safe" || block === "finalized";
 
 /** Every call of a piece failed with the one failure of its request. */
@@ -44,7 +47,7 @@ const lost = (requests: Requests, error: Transport.Error): Outcomes =>
  * named by its number or its hash is fixed already.
  */
 export const pinned = (block: BlockId.BlockId) =>
-  moves(block)
+  isPinnable(block)
     ? direct.call({ to: undefined, data: "0x", block, batch: false, state: NUMBER }).pipe(
         Effect.map((number): BlockId.BlockId => BigInt(number)),
         Effect.orElseSucceed(() => block),

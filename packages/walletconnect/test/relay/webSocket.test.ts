@@ -1,0 +1,724 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Context, Effect, Exit, Fiber, Latch, Layer, Redacted, Scope } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { TestClock } from "effect/testing";
+import { Relay } from "../../src/relay.ts";
+import { store } from "../harness/app.ts";
+import { drowsy } from "../harness/clock.ts";
+import * as LiveRelay from "../harness/liveRelay.ts";
+
+const topic = "0a".repeat(32);
+const other = "0b".repeat(32);
+
+const message = (text: string, more: Partial<Relay.Outgoing> = {}): Relay.Outgoing => ({
+  topic,
+  message: text,
+  tag: 1108,
+  ttl: 300,
+  ...more,
+});
+
+/** Lets the other fibers run until `condition` holds. */
+const until = (condition: () => boolean) =>
+  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+
+/** Lets everything that waits for no clock happen. */
+const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
+  discard: true,
+});
+
+/** A client of the relay, with an identity of its own unless a store is given. */
+const client = (
+  live: LiveRelay.LiveRelay,
+  options: Partial<Relay.Options> & { readonly store?: KeyValueStore.KeyValueStore } = {},
+) =>
+  Effect.gen(function* () {
+    const { store: given, ...rest } = options;
+    const kept = given ?? (yield* store);
+    const context = yield* Layer.build(
+      Relay.webSocket({ url: "wss://relay.example.com", projectId: "abc", ...rest }).pipe(
+        Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
+      ),
+    );
+    return Context.get(context, Relay.Relay);
+  });
+
+/** Listens to a topic, and notes what comes. */
+const listening = (relay: Relay.Relay["Service"], name = topic) =>
+  Effect.gen(function* () {
+    const heard: Array<string> = [];
+    yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
+    return heard;
+  });
+
+/** The page a program is in, for one that has none: it is in front, or not, and has a network. */
+const visible = (state: "visible" | "hidden") =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const network = new EventTarget();
+      const page = Object.assign(new EventTarget(), {
+        state,
+        online: () => network.dispatchEvent(new Event("online")),
+      });
+      Object.defineProperty(page, "visibilityState", { get: () => page.state });
+      Object.assign(globalThis, {
+        document: page,
+        addEventListener: network.addEventListener.bind(network),
+        removeEventListener: network.removeEventListener.bind(network),
+      });
+      return page;
+    }),
+    () =>
+      Effect.sync(() => {
+        for (const name of ["document", "addEventListener", "removeEventListener"]) {
+          Reflect.deleteProperty(globalThis, name);
+        }
+      }),
+  );
+
+describe("a relay over a WebSocket", () => {
+  it.effect("opens no socket before it has something to listen to or to say", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* settled;
+      assert.strictEqual(live.dialed.length, 0);
+      yield* relay.publish(message("one"));
+      assert.strictEqual(live.dialed.length, 1);
+      // and closes it a second after the last use
+      yield* TestClock.adjust("1 second");
+      yield* until(() => live.sockets.size === 0);
+      yield* TestClock.adjust("1 hour");
+      assert.strictEqual(live.dialed.length, 1);
+    }),
+  );
+
+  it.effect(
+    "says who it is with a token for that relay, and asks for the reason of a refusal",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live, { url: "wss://relay.example.com/v2?region=eu" });
+        yield* relay.publish(message("one"));
+        const [url] = live.dialed;
+        assert.strictEqual(url!.searchParams.get("projectId"), "abc");
+        assert.strictEqual(url!.searchParams.get("region"), "eu");
+        assert.strictEqual(url!.searchParams.get("useOnCloseEvent"), "true");
+        const [, claims] = url!.searchParams.get("auth")!.split(".");
+        const { aud, exp, iat, iss, sub } = JSON.parse(
+          Buffer.from(claims!, "base64url").toString(),
+        );
+        assert.deepStrictEqual(
+          [aud, iat, exp],
+          ["wss://relay.example.com/v2", 1798069190, 1798155590],
+        );
+        assert.strictEqual(iss, yield* relay.id);
+        assert.match(sub, /^[0-9a-f]{64}$/);
+      }),
+  );
+
+  it.effect("carries messages between two clients, with what the relay says of them", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const one = yield* client(live);
+      const two = yield* client(live);
+      const heard: Array<Relay.Incoming> = [];
+      yield* two.subscribe(topic, (incoming) => Effect.sync(() => void heard.push(incoming)));
+      const own = yield* listening(one);
+      yield* one.publish(message("one", { prompt: true }));
+      yield* one.publish(message("two", { tag: 0 }));
+      yield* until(() => heard.length === 2);
+      assert.deepStrictEqual(heard, [
+        { topic, message: "one", tag: 1108, publishedAt: LiveRelay.START / 1000 },
+        { topic, message: "two", tag: 0, publishedAt: LiveRelay.START / 1000 },
+      ]);
+      assert.deepStrictEqual(own, []);
+      yield* until(() => live.unread(topic) === 0);
+      assert.deepStrictEqual(live.asked("irn_publish")[0]?.params, {
+        topic,
+        message: "one",
+        ttl: 300,
+        tag: 1108,
+        prompt: true,
+      });
+    }),
+  );
+
+  it.effect("has what was said before it listened", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const one = yield* client(live);
+      yield* one.publish(message("one"));
+      yield* one.publish(message("two"));
+      const heard = yield* listening(yield* client(live));
+      yield* until(() => heard.length === 2);
+      assert.deepStrictEqual(heard, ["one", "two"]);
+    }),
+  );
+
+  it.effect("tells the relay that a message was read once it was, and not before", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const one = yield* client(live);
+      const kept = yield* store;
+      const page = yield* Scope.make();
+      const closing = yield* Scope.provide(client(live, { store: kept }), page);
+      let given = 0;
+      yield* closing
+        .subscribe(topic, () =>
+          Effect.andThen(
+            Effect.sync(() => given++),
+            Effect.never,
+          ),
+        )
+        .pipe(Scope.provide(page));
+      yield* one.publish(message("one"));
+      yield* until(() => given === 1);
+      yield* settled;
+      assert.strictEqual(live.unread(topic), 1);
+      yield* Scope.close(page, Exit.void);
+      // the same program, started again: the message is still there for it
+      const heard = yield* listening(yield* client(live, { store: kept }));
+      yield* until(() => heard.length === 1 && live.unread(topic) === 0);
+      assert.deepStrictEqual(heard, ["one"]);
+    }),
+  );
+
+  it.effect("says so on the connection the message came by, and on no other", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const gates = [yield* Latch.make(false), yield* Latch.make(false)];
+      let given = 0;
+      yield* (yield* client(live)).subscribe(topic, () =>
+        Effect.suspend(() => gates[given++]?.await ?? Effect.void),
+      );
+      yield* TestClock.adjust("10 seconds");
+      yield* (yield* client(live)).publish(message("one"));
+      yield* until(() => given === 1);
+      live.drop();
+      yield* until(() => live.asked("irn_subscribe").length === 2);
+      yield* settled;
+      const answers = () => live.frames.filter(({ result }) => result === true).length;
+      yield* gates[0]!.open;
+      yield* until(() => given === 2);
+      yield* settled;
+      // the relay gave it again on this one: the answer for the first would be for nothing it knows
+      assert.strictEqual(answers(), 0);
+      yield* gates[1]!.open;
+      yield* until(() => live.unread(topic) === 0);
+      assert.strictEqual(answers(), 1);
+    }),
+  );
+
+  it.effect("does not wait for one who left before reading", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const leaving = yield* Scope.make();
+      let given = 0;
+      yield* relay
+        .subscribe(topic, () =>
+          Effect.andThen(
+            Effect.sync(() => given++),
+            Effect.never,
+          ),
+        )
+        .pipe(Scope.provide(leaving));
+      const heard = yield* listening(relay);
+      const one = yield* client(live);
+      yield* one.publish(message("one"));
+      yield* one.publish(message("two"));
+      yield* until(() => given === 1 && heard.length === 2);
+      yield* settled;
+      assert.strictEqual(live.unread(topic), 2);
+      yield* Scope.close(leaving, Exit.void);
+      yield* until(() => live.unread(topic) === 0);
+    }),
+  );
+
+  it.effect("that is closed says so to who waits, and to every call after", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unanswered.add("irn_publish");
+      const page = yield* Scope.make();
+      const relay = yield* Scope.provide(client(live), page);
+      const sent = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
+      yield* until(() => live.asked("irn_publish").length === 1);
+      yield* Scope.close(page, Exit.void);
+      assert.strictEqual((yield* Fiber.join(sent)).reason._tag, "Unconfirmed");
+      const error = yield* Effect.flip(relay.publish(message("two")));
+      assert.strictEqual(error.reason._tag, "Closed");
+      assert.include(error.message, "ManagedRuntime");
+      assert.strictEqual((yield* Effect.flip(listening(relay))).reason._tag, "Closed");
+      assert.strictEqual((yield* Effect.flip(relay.refresh(topic))).reason._tag, "Closed");
+    }),
+  );
+
+  it.effect("takes no message that is too long for it", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const error = yield* Effect.flip(relay.publish(message("a".repeat(400_000))));
+      assert.strictEqual(error.reason._tag, "TooLong");
+      assert.strictEqual(live.dialed.length, 0);
+    }),
+  );
+
+  it.effect("asks for the topics in batches the relay takes", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* Effect.forEach(
+        Array.from({ length: 501 }, (_, index) => index.toString(16).padStart(64, "0")),
+        (name) => listening(relay, name),
+        { concurrency: "unbounded" },
+      );
+      live.drop();
+      yield* until(() => live.sockets.size === 0);
+      yield* TestClock.adjust("1 second");
+      yield* until(() => live.sockets.size === 1);
+      yield* settled;
+      const last = live.frames.slice(-2);
+      assert.deepStrictEqual(
+        last.map(({ method, params }) => [method, params.topics?.length]),
+        [
+          ["irn_batchSubscribe", 500],
+          ["irn_subscribe", undefined],
+        ],
+      );
+    }),
+  );
+
+  it.effect("sends nothing more for a topic that is left, and forgets what still comes", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const one = yield* client(live);
+      const two = yield* client(live);
+      yield* listening(two, other);
+      const scope = yield* Scope.make();
+      const heard = yield* Scope.provide(listening(two), scope);
+      yield* Scope.close(scope, Exit.void);
+      yield* one.publish(message("one"));
+      yield* until(() => live.unread(topic) === 0);
+      assert.deepStrictEqual(heard, []);
+    }),
+  );
+});
+
+describe("a socket that is lost", () => {
+  it.effect("is opened again, and nothing is missed", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const one = yield* client(live);
+      const two = yield* client(live);
+      const heard = yield* listening(two);
+      yield* TestClock.adjust("10 seconds");
+      live.drop();
+      yield* one.publish(message("one"));
+      yield* until(() => heard.length === 1);
+      // it had lasted: no time is lost
+      assert.deepStrictEqual(heard, ["one"]);
+    }),
+  );
+
+  it.effect("under a message has the message sent on the next one", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const one = yield* client(live);
+      live.silent = true;
+      const publishing = yield* Effect.forkChild(one.publish(message("one")));
+      yield* until(() => live.sockets.size === 1);
+      yield* settled;
+      live.drop();
+      live.silent = false;
+      yield* until(() => live.sockets.size === 0);
+      yield* TestClock.adjust("500 millis");
+      yield* Fiber.join(publishing);
+      const heard = yield* listening(yield* client(live));
+      yield* until(() => heard.length === 1);
+    }),
+  );
+
+  it.effect("is tried again after longer and longer, five seconds at most", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unreachable = true;
+      const relay = yield* client(live, { requestTimeout: "1 minute" });
+      const failing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
+      const dials: Array<number> = [];
+      for (let second = 0; second < 60; second++) {
+        yield* settled;
+        dials.push(live.dialed.length);
+        yield* TestClock.adjust("1 second");
+      }
+      assert.isBelow(dials.at(-1)!, 20);
+      assert.isAbove(dials.at(-1)!, 10);
+      const error = yield* Fiber.join(failing);
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.include(error.message, "relay.example.com cannot be reached");
+      assert.include(error.message, "Nothing was sent");
+    }),
+  );
+
+  it.effect("and says nothing is found by a question it does not answer", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const heard = yield* listening(yield* client(live));
+      yield* TestClock.adjust("20 seconds");
+      live.silent = true;
+      yield* TestClock.adjust("45 seconds");
+      yield* until(() => live.dialed.length > 1);
+      live.silent = false;
+      yield* TestClock.adjust("20 seconds");
+      const one = yield* client(live);
+      yield* one.publish(message("one"));
+      yield* until(() => heard.length === 1);
+    }),
+  );
+
+  it.effect("while nothing is wrong costs a question every half a minute, and no socket", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      yield* listening(yield* client(live));
+      for (let round = 0; round < 60; round++) {
+        yield* TestClock.adjust("5 seconds");
+        yield* settled;
+      }
+      assert.strictEqual(live.dialed.length, 1);
+      assert.isAtMost(live.frames.length, 12);
+    }),
+  );
+});
+
+describe("a message that went out", () => {
+  const published = (live: LiveRelay.LiveRelay) =>
+    live.asked("irn_publish").map(({ params }) => params.message as string);
+
+  it.effect("is waited for, and sent again on each connection until the relay says it has it", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unanswered.add("irn_publish");
+      const one = yield* client(live);
+      const publishing = yield* Effect.forkChild(one.publish(message("pay", { ttl: 900 })));
+      yield* until(() => published(live).length === 1);
+      // far longer than a call waits for a relay that takes nothing
+      for (let round = 0; round < 24; round++) {
+        yield* TestClock.adjust("5 seconds");
+        yield* settled;
+      }
+      assert.isUndefined(publishing.pollUnsafe());
+      assert.isAbove(live.dialed.length, 2);
+      assert.deepStrictEqual([...new Set(published(live))], ["pay"]);
+      live.unanswered.clear();
+      for (let round = 0; round < 4; round++) {
+        yield* TestClock.adjust("5 seconds");
+        yield* settled;
+      }
+      yield* Fiber.join(publishing);
+    }),
+  );
+
+  it.effect("and that the relay never says it has is `Unconfirmed` once it is no longer good", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unanswered.add("irn_publish");
+      const one = yield* client(live);
+      const failing = yield* Effect.forkChild(Effect.flip(one.publish(message("pay"))));
+      yield* until(() => published(live).length === 1);
+      yield* TestClock.adjust("299 seconds");
+      assert.isUndefined(failing.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(failing);
+      assert.strictEqual(error.reason._tag, "Unconfirmed");
+      assert.include(error.message, "the other side may have it");
+    }),
+  );
+
+  it.effect("is not refused for certain when it was sent twice", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unanswered.add("irn_publish");
+      const one = yield* client(live);
+      yield* listening(one, other);
+      yield* TestClock.adjust("10 seconds");
+      const failing = yield* Effect.forkChild(Effect.flip(one.publish(message("pay"))));
+      yield* until(() => published(live).length === 1);
+      live.unanswered.clear();
+      live.saying.set("irn_publish", { error: { code: -32000, message: "Duplicate" } });
+      live.drop();
+      const error = yield* Fiber.join(failing);
+      assert.strictEqual(error.reason._tag, "Unconfirmed");
+      assert.include(error.message, "Duplicate");
+    }),
+  );
+
+  it.effect("goes on when the next connection is refused: the relay may have it", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unanswered.add("irn_publish");
+      const one = yield* client(live);
+      yield* listening(one, other);
+      yield* TestClock.adjust("10 seconds");
+      const publishing = yield* Effect.forkChild(one.publish(message("pay")));
+      yield* until(() => published(live).length === 1);
+      live.refusal = "Project not found";
+      live.drop();
+      yield* until(() => live.dialed.length === 2);
+      yield* settled;
+      // another one, which nobody has, is told at once
+      const error = yield* Effect.flip(one.publish(message("next")));
+      assert.strictEqual(error.reason._tag, "ProjectId");
+      yield* settled;
+      assert.isUndefined(publishing.pollUnsafe());
+    }),
+  );
+
+  it.effect("is not one that no socket took: that one is never sent once it failed", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unreachable = true;
+      const one = yield* client(live);
+      const failing = yield* Effect.forkChild(Effect.flip(one.publish(message("pay"))));
+      yield* settled;
+      yield* TestClock.adjust("30 seconds");
+      const error = yield* Fiber.join(failing);
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.include(error.message, "Nothing was sent");
+      live.unreachable = false;
+      yield* TestClock.adjust("10 seconds");
+      yield* one.publish(message("next"));
+      assert.deepStrictEqual(published(live), ["next"]);
+    }),
+  );
+});
+
+describe("a machine that was away", () => {
+  /** A client that listens, on a machine that sleeps, with a socket that is dead and says nothing. */
+  const asleep = (live: LiveRelay.LiveRelay, sleep: (millis: number) => void) =>
+    Effect.gen(function* () {
+      const page = yield* client(live);
+      const heard = yield* listening(page);
+      const phone = yield* client(live);
+      yield* phone.publish(message("zero"));
+      yield* until(() => heard.length === 1);
+      yield* TestClock.adjust("6 seconds");
+      live.lose(yield* page.id);
+      live.away.clear();
+      yield* phone.publish(message("one", { ttl: 900 }));
+      yield* settled;
+      sleep(600_000);
+      return { heard, dials: live.dialed.length };
+    });
+
+  it.effect("opens a new socket as soon as it is awake", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const { heard } = yield* asleep(live, sleep);
+        // the timer that was running, and no question with 10 seconds to answer it
+        yield* TestClock.adjust("5 seconds");
+        yield* until(() => heard.length === 2);
+        assert.deepStrictEqual(heard, ["zero", "one"]);
+      }),
+    ),
+  );
+
+  it.effect("asks first when it is a page that is not in front, whose timers are always late", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const page = yield* visible("hidden");
+        const live = yield* LiveRelay.make;
+        yield* listening(yield* client(live));
+        yield* TestClock.adjust("6 seconds");
+        const asked = live.asked("irn_subscribe").length;
+        sleep(60_000);
+        yield* TestClock.adjust("5 seconds");
+        yield* until(() => live.asked("irn_subscribe").length === asked + 1);
+        assert.strictEqual(live.dialed.length, 1);
+        // in front again a little later: nothing was late, and the socket stays
+        page.state = "visible";
+        page.dispatchEvent(new Event("visibilitychange"));
+        yield* settled;
+        assert.strictEqual(live.dialed.length, 1);
+        sleep(60_000);
+        page.dispatchEvent(new Event("visibilitychange"));
+        yield* until(() => live.dialed.length === 2);
+      }),
+    ),
+  );
+
+  it.effect("tries at once when the network is back", () =>
+    Effect.gen(function* () {
+      const page = yield* visible("visible");
+      const live = yield* LiveRelay.make;
+      live.unreachable = true;
+      const relay = yield* client(live);
+      const publishing = yield* Effect.forkChild(relay.publish(message("one")));
+      for (let second = 0; second < 20; second++) {
+        yield* TestClock.adjust("1 second");
+        yield* settled;
+      }
+      live.unreachable = false;
+      page.online();
+      yield* Fiber.join(publishing);
+    }),
+  );
+});
+
+describe("a relay that refuses", () => {
+  it.effect("the topics of a connection is asked for them again", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      yield* listening(relay, other);
+      yield* TestClock.adjust("10 seconds");
+      live.saying.set("irn_batchSubscribe", { error: { code: -32000, message: "Busy" } });
+      live.drop();
+      yield* until(() => live.asked("irn_batchSubscribe").length === 1);
+      yield* (yield* client(live)).publish(message("one"));
+      yield* settled;
+      assert.deepStrictEqual(heard, []);
+      live.saying.clear();
+      yield* TestClock.adjust("1 second");
+      yield* until(() => heard.length === 1);
+    }),
+  );
+
+  it.effect("with `false` has not taken the message", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.saying.set("irn_publish", { result: false });
+      const error = yield* Effect.flip((yield* client(live)).publish(message("one")));
+      assert.strictEqual(error.reason._tag, "Refused");
+    }),
+  );
+
+  for (const [said, reason, advice] of [
+    ["Project not found", "ProjectId", "Check the id"],
+    ["Project ID is missing", "ProjectId", "Check the id"],
+    [
+      "JWT validation error: JWT Token is expired: Some(..)",
+      "Refused",
+      "the clock of this machine",
+    ],
+  ] as const) {
+    it.effect(`with "${said}" is ${reason}, and is not asked again and again`, () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        live.refusal = said;
+        const relay = yield* client(live);
+        const [publishing, subscribing] = yield* Effect.all(
+          [Effect.flip(relay.publish(message("one"))), Effect.flip(listening(relay))],
+          { concurrency: "unbounded" },
+        );
+        for (const error of [publishing, subscribing]) {
+          assert.strictEqual(error.reason._tag, reason);
+          assert.include(error.message, said);
+          assert.include(error.message, advice);
+        }
+        const dialed = live.dialed.length;
+        yield* TestClock.adjust("4 minutes");
+        yield* settled;
+        assert.strictEqual(live.dialed.length, dialed);
+        // the next call tries again
+        live.refusal = undefined;
+        yield* relay.publish(message("two"));
+      }),
+    );
+  }
+
+  it.effect("a call says which one, and why", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const short = yield* Effect.flip(relay.publish(message("one", { ttl: 1 })));
+      assert.strictEqual(short.reason._tag, "Refused");
+      assert.include(short.message, "refused irn_publish: Message: TtlTooShort");
+      // one it could not read is answered with the id 0
+      const unread = yield* Effect.flip(relay.publish(message("one", { tag: "?" as never })));
+      assert.include(unread.message, "Failed to deserialize request");
+      const long = yield* Effect.flip(relay.publish(message("a".repeat(399_001))));
+      assert.include(long.message, "399001 characters once sealed, and 399000 at most");
+      // shorter, and still too long for what is no request: the relay knows
+      const answer = { tag: 1109 };
+      const refused = yield* Effect.flip(relay.publish(message("a".repeat(106_497), answer)));
+      assert.strictEqual(refused.reason._tag, "TooLong");
+      assert.include(refused.message, "PayloadSizeLimitExceeded(106496)");
+      yield* relay.publish(message("a".repeat(106_496), answer));
+      yield* relay.publish(message("a".repeat(106_497), { tag: 1108 }));
+    }),
+  );
+
+  it.effect("a third client on a topic is told what to do", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      yield* listening(yield* client(live));
+      yield* listening(yield* client(live));
+      const error = yield* Effect.flip((yield* client(live)).publish(message("one")));
+      assert.strictEqual(error.reason._tag, "Refused");
+      assert.include(error.message, "already has its two sides");
+    }),
+  );
+});
+
+describe("the identity", () => {
+  it.effect("is drawn once, and kept in the store", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const kept = yield* store;
+      const one = yield* client(live, { store: kept });
+      const id = yield* one.id;
+      assert.strictEqual(yield* (yield* client(live, { store: kept })).id, id);
+      assert.notStrictEqual(yield* (yield* client(live)).id, id);
+      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), ["walletconnect/relay"]);
+    }),
+  );
+
+  it.effect("that cannot be kept fails what needs it with `Storage`", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const refused = Effect.fail(
+        new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }),
+      );
+      const kept = { ...(yield* store), get: () => refused };
+      const relay = yield* client(live, { store: kept });
+      assert.strictEqual((yield* Effect.flip(relay.id)).reason._tag, "Storage");
+      const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
+      yield* settled;
+      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual((yield* Fiber.join(publishing)).reason._tag, "Storage");
+      assert.strictEqual(live.dialed.length, 0);
+    }),
+  );
+});
+
+describe("a URL", () => {
+  it.effect("that is none, or that a socket cannot open, is said", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live, { url: "not a url", requestTimeout: "2 seconds" });
+      const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      const error = yield* Fiber.join(publishing);
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.include(error.message, "this is not a URL");
+    }),
+  );
+
+  it.effect("that is secret is in no failure", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unreachable = true;
+      const url = Redacted.make("wss://marker.example.com/marker?key=marker");
+      const relay = yield* client(live, { url, requestTimeout: "2 seconds" });
+      const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      const error = yield* Fiber.join(publishing);
+      assert.notInclude(`${error.message}${JSON.stringify(error)}`, "marker");
+      assert.include(error.message, "The relay <redacted> cannot be reached");
+    }),
+  );
+});

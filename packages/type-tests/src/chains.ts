@@ -152,7 +152,9 @@ const mine = Chain.make({
   blockTime: Duration.seconds(2),
 });
 expectType<Same<typeof mine, Chain.Chain>>();
-expectType<Same<typeof base, Chain.Chain>>();
+// one of the OP Stack also says where its bridge is on the chain it settles on
+expectType<Same<typeof base, Chain.OpStack>>();
+expectType<Same<typeof mainnet, Chain.Chain>>();
 expectType<Same<typeof mine.contracts, Chain.Fields["contracts"]>>();
 expectType<Same<NonNullable<typeof mine.contracts>["multicall3"], Chain.Deployment | undefined>>();
 expectType<

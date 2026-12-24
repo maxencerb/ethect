@@ -9,10 +9,11 @@ not `as const`.
 
 ## Usage
 
-```ts {7,10}
+```ts {8,11}
 import { Abi, Err, type Hex } from "@ethect/core";
 
-declare const abi: ReadonlyArray<unknown>; // read from a file, or sent by a server
+// read from a file, or sent by a server
+declare const abi: ReadonlyArray<unknown>;
 
 const Loaded = Abi.fromJson(abi);
 // every error of the ABI

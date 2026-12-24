@@ -84,7 +84,7 @@ anvil("Signer.connected", (it) => {
         assert.strictEqual(sent.from, alice);
         assert.strictEqual(yield* count(first, "eth_sendTransaction"), 1);
         // the connection listens to the wallet, and so does the signer built for it
-        assert.deepStrictEqual(yield* listening(first), [2, 1, 1, 1]);
+        assert.deepStrictEqual(yield* listening(first), [2, 1, 1, 0]);
 
         yield* Connection.connect({ ...second.wallet, id: "other.wallet" });
         assert.deepStrictEqual(yield* Signer.accounts, [bob]);
@@ -94,7 +94,7 @@ anvil("Signer.connected", (it) => {
         // nothing of the first wallet is left: it was asked once, and is listened to no more
         assert.strictEqual(yield* count(first, "eth_sendTransaction"), 1);
         assert.deepStrictEqual(yield* listening(first), [0, 0, 0, 0]);
-        assert.deepStrictEqual(yield* listening(second), [2, 1, 1, 1]);
+        assert.deepStrictEqual(yield* listening(second), [2, 1, 1, 0]);
       }).pipe(app(Wallets.of([first.wallet])));
     }),
   );
@@ -121,7 +121,7 @@ anvil("Signer.connected", (it) => {
           recoverAddress({ hash: hashMessage("hello"), signature }),
         );
         assert.strictEqual(signedBy.toLowerCase(), alice);
-        assert.deepStrictEqual(yield* listening(wallet), [2, 1, 1, 1]);
+        assert.deepStrictEqual(yield* listening(wallet), [2, 1, 1, 0]);
         // one signer: what it was told of the wallet's capabilities is kept
         yield* signer.capabilities(alice, ANVIL);
         assert.strictEqual(yield* count(wallet, "wallet_getCapabilities"), asked);
@@ -142,7 +142,7 @@ anvil("Signer.connected", (it) => {
         // connected again, it is a signer built anew
         yield* Connection.connect(wallet.wallet);
         yield* Chain.mined(yield* pay(bob));
-        assert.deepStrictEqual(yield* listening(wallet), [2, 1, 1, 1]);
+        assert.deepStrictEqual(yield* listening(wallet), [2, 1, 1, 0]);
       }).pipe(app(Wallets.of([wallet.wallet])));
     }),
   );
@@ -207,7 +207,7 @@ anvil("Signer.connected", (it) => {
         yield* Fiber.interrupt(connecting);
         assert.deepStrictEqual(yield* Signer.accounts, [alice]);
         yield* Chain.mined(yield* pay(bob));
-        assert.deepStrictEqual(yield* listening(wallet), [2, 1, 1, 1]);
+        assert.deepStrictEqual(yield* listening(wallet), [2, 1, 1, 0]);
       }).pipe(app(Wallets.of([wallet.wallet])));
     }),
   );
@@ -373,7 +373,7 @@ anvil("Signing.connected", (it) => {
         assert.deepStrictEqual(yield* Signer.accounts, [alice]);
         assert.strictEqual(yield* signedBy(yield* Signer.signMessage("hello")), alice);
         // the connection listens to the wallet; the signer adds nothing for capabilities
-        assert.deepStrictEqual(yield* listening(first), [1, 1, 1, 1]);
+        assert.deepStrictEqual(yield* listening(first), [1, 1, 1, 0]);
         assert.strictEqual(yield* count(first, "wallet_getCapabilities"), 0);
 
         yield* Connection.connect({ ...second.wallet, id: "other.wallet" });

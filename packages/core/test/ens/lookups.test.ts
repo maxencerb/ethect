@@ -275,6 +275,15 @@ describe("a chain", () => {
     }),
   );
 
+  it.effect("an address in any other number of bytes is no record", () =>
+    Effect.gen(function* () {
+      // twenty-two bytes, the first two of them zero
+      const answer = Names.resolved(`0x0000${VITALIK.slice(2)}`);
+      const error = yield* failed(Ens.address("a.eth", { chainId: BASE }), answer);
+      assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
+    }),
+  );
+
   it.effect("is of the primary name too", () =>
     Effect.gen(function* () {
       const { requests } = yield* lookup(Ens.name(VITALIK, { chainId: BASE }), () =>
@@ -300,7 +309,7 @@ describe("a chain", () => {
             { _tag, reason, message },
             {
               _tag: "EnsError",
-              reason: "Resolver",
+              reason: { _tag: "Resolver" },
               message: `${chainId} is not a chain id: one is a whole number from 0 to 2147483647`,
             },
           );
@@ -322,12 +331,57 @@ describe("what cannot be asked, and what misbehaves", () => {
         const { result, requests } = yield* lookup(effect, () => Effect.die("nothing is read"));
         const error = (result as { failure: Ens.Error }).failure;
         assert.strictEqual(error._tag, "EnsError");
-        assert.strictEqual(error.reason, "InvalidName");
+        assert.strictEqual(error.reason._tag, "InvalidName");
         assert.strictEqual(
           error.message,
           'Not a valid name: Invalid label "a_b"\u200e: underscore allowed only at start',
         );
         assert.deepStrictEqual(requests, []);
+      }
+    }),
+  );
+
+  it.effect("64 hex digits are refused as a private key, not quoted, and nothing is read", () =>
+    Effect.gen(function* () {
+      const key = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+      // the letters of full width are normalised to those of a key
+      const wide = String.fromCodePoint(0xff41, 0xff43) + key.slice(2);
+      for (const typed of [key, `0x${key}`, `0X${key.toUpperCase()}`, wide]) {
+        for (const effect of [
+          Ens.address(typed),
+          Ens.address(typed, { chainId: 8453 }),
+          Ens.text(typed, "url"),
+          Ens.avatar(typed),
+          Ens.resolver(typed),
+          Ens.records(typed),
+          Ens.normalize(typed),
+          Ens.namehash(typed),
+        ]) {
+          const { result, requests } = yield* lookup<unknown, unknown>(effect, () =>
+            Names.resolved(address(VITALIK)),
+          );
+          assert.deepStrictEqual(requests, []);
+          assert.strictEqual(result._tag, "Failure");
+          const error = (result as { failure: Ens.Error }).failure;
+          assert.strictEqual(error.reason._tag, "InvalidName");
+          assert.strictEqual(
+            error.message,
+            "Not a valid name: 64 hex digits, which may be a private key. Nothing was sent",
+          );
+        }
+      }
+    }),
+  );
+
+  it.effect("64 hex digits before a dot are a name, and so is one digit more or less", () =>
+    Effect.gen(function* () {
+      const digits = "ac09".repeat(16);
+      for (const typed of [`${digits}.eth`, `0x${digits}.eth`, digits.slice(1), `${digits}a`]) {
+        const { result, requests } = yield* lookup(Ens.address(typed), () =>
+          Names.resolved(address(VITALIK)),
+        );
+        assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
+        assert.lengthOf(requests, 1);
       }
     }),
   );
@@ -339,7 +393,7 @@ describe("what cannot be asked, and what misbehaves", () => {
       );
       assert.strictEqual(result._tag, "Failure");
       const error = (result as { failure: Ens.Error }).failure;
-      assert.strictEqual(error.reason, "Resolver");
+      assert.strictEqual(error.reason._tag, "Resolver");
       assert.match(error.message, /^text: Cannot encode string/);
       assert.deepStrictEqual(requests, []);
     }),
@@ -353,18 +407,20 @@ describe("what cannot be asked, and what misbehaves", () => {
           errorName: "Error",
           args: ["out of names"],
         }),
-        "The Universal Resolver reverted: Panic 0x11: an arithmetic operation overflowed or underflowed":
+        "The Universal Resolver: resolveWithGateways(…) at … reverted: Panic 0x11: an arithmetic operation overflowed or underflowed":
           Names.reverting({ abi: Names.universal, errorName: "Panic", args: [0x11n] }),
-        "The Universal Resolver: Reverted with data no declared error matches: 0xdeadbeef":
+        "The Universal Resolver: resolveWithGateways(…) at … reverted with data no declared error matches: 0xdeadbeef":
           Effect.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
       };
       for (const [message, answer] of Object.entries(reverts)) {
         const error = yield* Effect.flip(
           Effect.provide(Ens.address("a.eth"), Names.make({ answer: () => answer }).layer),
         );
+        // the call it was, without its arguments and its address
+        const said = error.message.replace(/\(0x.*\) at 0x\w+/, "(…) at …");
         assert.deepStrictEqual(
-          { tag: error._tag, reason: (error as Ens.Error).reason, message: error.message },
-          { tag: "EnsError", reason: "Resolver", message },
+          { tag: error._tag, reason: (error as Ens.Error).reason, message: said },
+          { tag: "EnsError", reason: { _tag: "Resolver" }, message },
         );
       }
     }),
@@ -373,10 +429,10 @@ describe("what cannot be asked, and what misbehaves", () => {
   it.effect("an address with no contract at it says so", () =>
     Effect.gen(function* () {
       const error = yield* failed(Ens.address("a.eth"), "0x");
-      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
       assert.strictEqual(
         error.message,
-        `resolveWithGateways: it returned no data: there may be no contract at ${Names.UNIVERSAL}`,
+        `resolveWithGateways: it returned no data: there may be no contract at ${Names.UNIVERSAL}, or the one there does not return what the ABI says`,
       );
     }),
   );
@@ -396,7 +452,7 @@ describe("what cannot be asked, and what misbehaves", () => {
       for (const [effect, answer] of cases) {
         const error = yield* failed(effect, answer);
         assert.strictEqual(error._tag, "EnsError");
-        assert.strictEqual((error as Ens.Error).reason, "Resolver");
+        assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
       }
     }),
   );

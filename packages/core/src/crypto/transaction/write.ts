@@ -14,7 +14,7 @@ export const empty = Uint8Array.of();
 
 /** A failure about one field, which `message` names. */
 export const invalid = (message: string) =>
-  Result.fail(new TransactionError({ reason: "InvalidField", message }));
+  Result.fail(new TransactionError({ reason: { _tag: "InvalidField" }, message }));
 
 /**
  * An integer as RLP writes it: big-endian with no leading zero, and zero as no byte at all.
@@ -34,15 +34,13 @@ export const quantity = (
 };
 
 /** An integer given as hex, whatever zeros it starts with: the `r` and `s` of an authorization. */
-const scalar = (name: string, hex: Hex.Hex): Result.Result<Uint8Array, TransactionError> => {
-  const digits = Hex.isHex(hex) ? hex.slice(2).replace(/^0+/, "") : undefined;
-  return digits === undefined || digits.length > 64
-    ? invalid(`${name} is not an integer of 32 bytes in 0x-prefixed hex: ${quoted(hex)}`)
-    : Result.succeed(Bytes.fromDigits(digits.length % 2 === 0 ? digits : `0${digits}`));
-};
+const scalar = (name: string, hex: Hex.Hex): Result.Result<Uint8Array, TransactionError> =>
+  Hex.isHex(hex)
+    ? quantity(name, BigInt(hex === "0x" ? 0 : hex))
+    : invalid(`${name} is not an integer in 0x-prefixed hex: ${quoted(hex)}`);
 
 /** Hex of exactly `size` bytes: an address, a storage key. */
-const sized = (
+export const sized = (
   name: string,
   hex: Hex.Hex,
   size: number,

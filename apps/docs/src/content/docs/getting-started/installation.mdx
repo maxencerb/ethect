@@ -30,6 +30,10 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
   </TabItem>
 </Tabs>
 
+To connect wallets on a phone, or to make a wallet that apps connect to, also install
+`@ethect/walletconnect@alpha`. See [Connect with WalletConnect](/guides/walletconnect/), or
+[Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/).
+
 ## Requirements
 
 | Requirement | Version | Notes |
@@ -46,12 +50,12 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
 A transport takes its network access from a layer you provide, which is how one library runs
 on every platform.
 
-| Transport | Needs | Provide | From |
-| --- | --- | --- | --- |
-| [`Transport.http`](/reference/transport/http/) | an `HttpClient` | `FetchHttpClient.layer` | `effect/http` |
-| [`Transport.webSocket`](/reference/transport/web-socket/) | a `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal` | `effect/socket` |
-| [`Transport.ipc`](/reference/transport/ipc/) | a `Socket` | `NodeSocket.layerNet({ path })` | `@effect/platform-node` |
-| [`Transport.eip1193`](/reference/transport/eip1193/) | nothing | | |
+| Transport | Provide |
+| --- | --- |
+| [`Transport.http`](/reference/transport/http/) | an `HttpClient`: `FetchHttpClient.layer`, from `effect/http` |
+| [`Transport.webSocket`](/reference/transport/web-socket/) | a `WebSocketConstructor`: `Socket.layerWebSocketConstructorGlobal`, from `effect/socket` |
+| [`Transport.ipc`](/reference/transport/ipc/) | a `Socket`: `NodeSocket.layerNet({ path })`, from `@effect/platform-node` |
+| [`Transport.eip1193`](/reference/transport/eip1193/) | nothing |
 
 The first two ship with `effect` and use the global `fetch` and `WebSocket`. IPC needs the
 platform package:
@@ -70,7 +74,9 @@ when you want them instead of the globals.
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
-const ACCOUNT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ACCOUNT = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 // `abi.encode(address)`, as an effect
 console.log(await Effect.runPromise(Abi.encode(Abi.address, ACCOUNT)));
@@ -82,16 +88,31 @@ with the [quick start](/getting-started/quick-start/).
 
 ## Entry points
 
-The package has six entry points, one per part of the library.
+The package has one entry point per part of the library.
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
-| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
-| `@ethect/core/chains` | ten chains, each a constant: `mainnet`, `base`, `anvil`… | [Chain registry](/reference/chains/) |
+| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
+| `@ethect/core/chains` | more than thirty chains, each a constant: `mainnet`, `base`, `anvil`… | [Chain registry](/reference/chains/) |
+| `@ethect/core/coinbase` | `CoinbaseWallet`, `Popup` | [Coinbase passkey wallet](/reference/coinbase/) |
 | `@ethect/core/ens` | `Ens` | [Ens](/reference/ens/) |
-| `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
+| `@ethect/core/erc4337` | smart accounts: `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`, `UserOperation`, `EntryPoint` | [Smart accounts](/reference/erc4337/) |
+| `@ethect/core/mnemonic` | `Mnemonic`: seed phrases. Each word list is an import after it, `@ethect/core/mnemonic/english` | [Seed phrases](/reference/mnemonic/) |
+| `@ethect/core/op-stack` | `Deposit`, `Withdrawal`, `Fee`, and the contracts `OptimismPortal`, `GasPriceOracle`, `MintableErc20` | [OP Stack](/reference/op-stack/) |
+| `@ethect/core/rpc` | the low-level layer: the ten namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
+| `@ethect/core/safe` | `Safe`, `SafeQueue`, `SafeApp` | [Safe accounts](/reference/safe/) |
+| `@ethect/core/siwe` | `Siwe`, and `Recap` for what a sign-in grants | [Sign in with Ethereum](/reference/siwe/) |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, `TestPasskey` | [Testing](/reference/testing/) |
 | `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: what no mainnet runs yet. It can change in any release | [Frame transactions](/guides/frame-transactions/) |
+
+`@ethect/walletconnect` is another package, with four:
+
+| Import from | Holds | Documented under |
+| --- | --- | --- |
+| `@ethect/walletconnect` | `WalletConnect`: an app's side | [WalletConnect](/walletconnect/) |
+| `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side | [WalletConnect in a wallet](/walletconnect/wallet/) |
+| `@ethect/walletconnect/relay` | `Relay`: what carries the messages | [The relay](/walletconnect/relay/) |
+| `@ethect/walletconnect/server` | `RelayServer`: a relay to run yourself | [A relay server](/walletconnect/server/) |
 
 ```ts
 import { Address, Transport } from "@ethect/core";
@@ -105,92 +126,16 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
   chains it imports, and no other.
 - **The root entry point holds the main APIs, and what every program uses.** The low-level
   calls have their own, `@ethect/core/rpc`.
-
-### Module paths
-
-Every module also has a path of its own, the entry point it belongs to followed by its name:
-`@ethect/core/Address`, `@ethect/core/rpc/Eth`, `@ethect/core/rpc/Log`. TypeScript names a type
-through that path in a declaration it emits, and you can import the module from it.
-
-```ts
-// balances.d.ts, emitted for `export const data = Erc20.balanceOf(user)`
-export declare const data: import("@ethect/core/Fn").Data<bigint, never, "view", never>;
-```
-
-This is what lets a program that emits declarations, a library or a package of a monorepo
-built with `composite`, export a call, a read or a contract from a file that imports neither
-`Fn` nor `Transport`.
-
-| Path | Modules |
-| --- | --- |
-| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `Signing`, `Signature`, `Transaction`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
-| `@ethect/core/ens/<Module>` | `Ens` |
-| `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
-| `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
-| `@ethect/core/experimental/<Module>` | `Frame`, `FrameSigner`, `FrameTx`, `Prover` |
-
-- **The examples of these docs import from the six entry points.** A path gives the same
-  module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
-- **With esbuild, import by path.** It is how a program bundled with esbuild ships only what
-  it uses: see [Bundle size](#bundle-size).
-- **No other path is exported.** `@ethect/core/Eth` does not resolve, and neither does a
-  file of the package.
+- **Each module also has a [path of its own](/getting-started/bundle-size/#module-paths)**, such
+  as `@ethect/core/Address`.
 
 ## Bundle size
 
-A bundler that shakes namespace re-exports keeps the methods a program calls and drops the
-rest, whatever the form of the import.
-
-| What is bundled | Minified | Gzipped |
-| --- | --- | --- |
-| Effect alone: the same request written with `Schema` and `HttpClient` | 131.6 kB | 43.6 kB |
-| ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 162.5 kB | 54.7 kB |
-| ethect, the same request on `Transport.layer` | 204.8 kB | 70.1 kB |
-
-Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
-for the browser and minified with rolldown, on `effect` 4.2.1.
-
-Most of a bundle is Effect itself, which an application that already uses Effect pays once.
-The chain and the
-check of the node against it, `Transport.bare(mainnet.pipe(Transport.http(url)))`, are
-3.4 kB, 1.3 kB gzipped. [`Transport.layer`](/reference/transport/layer/) gives the same
-transport and the reader that merges contract reads into one `eth_call`. A program that reads
-no contract, as this one, takes `Transport.bare`: the transport alone. [`Transport.fallback`](/reference/transport/fallback/) over two URLs
-adds 14.0 kB, 4.9 kB gzipped.
-
-What goes around a transport is asked for, and a program ships what it names:
-
-| Around `Transport.http` | Minified | Gzipped |
-| --- | --- | --- |
-| a [`Transport.wrap`](/reference/transport/wrap/) | 1.1 kB | 0.4 kB |
-| [`Transport.measured`](/reference/transport/measured/) | 6.3 kB | 2.2 kB |
-| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 11.2 kB | 3.9 kB |
-| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 15.5 kB | 5.3 kB |
-
-The last two follow what a transport pushes, which a program over HTTP does not ship
-otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
-
-esbuild does not shake namespace re-exports: it keeps every definition of a namespace a
-program takes from an entry point, `Transport` from `@ethect/core` as `Effect` from `effect`.
-With esbuild 0.28.2, bundled from the built package with `--bundle --minify --format=esm
---platform=browser`, the first two programs are 413.9 kB and 300.2 kB minified. The modules of
-the package take each module of Effect from its own path, so what is left is what the program
-imports. With every module imported from its [own path](#module-paths), `import * as Eth from
-"@ethect/core/rpc/Eth"` and `import * as Effect from "effect/Effect"`, the ethect program is
-170.2 kB, 58.4 kB gzipped.
-
-A program that only signs, a login or a permit, builds its signer with
-[`Signing`](/reference/signing/). A constructor of `Signer` provides the
-[`Sender`](/reference/signer/#the-services) as well, and the program then ships the nonces,
-the gas, the fees and the submission that come with it.
-
-| One `Signer.signMessage` with a local key | Minified | Gzipped |
-| --- | --- | --- |
-| `Signing.privateKey(key)` | 93.6 kB | 33.8 kB |
-| `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
+A program ships what it calls: one `eth_getBalance` is 62.8 kB gzipped, 43.6 kB of them Effect.
+With esbuild, import each module by its path: see [Bundle size](/getting-started/bundle-size/).
 
 ## Next steps
 
-- [Quick start](/getting-started/quick-start/): a read and a send against a local node.
+- [Quick start](/getting-started/quick-start/): a read and a send, from an empty folder.
 - [Effect essentials](/guides/effect-essentials/): what you need to know about Effect.
-- [Transports](/guides/transports/): choosing a transport, and providing it once.
+- [Choose a transport](/guides/transports/): choosing a transport, and providing it once.

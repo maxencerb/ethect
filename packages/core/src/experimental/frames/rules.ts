@@ -38,8 +38,8 @@ const count = (name: string, value: number): Problem =>
     ? undefined
     : `${name} is ${value}: it is a whole number`;
 
-const sized = (name: string, hex: Hex.Hex, size: number): Problem =>
-  sizeOf(hex) === size ? undefined : `${name} is ${hex}: it is ${size} bytes of 0x-prefixed hex`;
+const address = (name: string, hex: Hex.Hex): Problem =>
+  sizeOf(hex) === 20 ? undefined : `${name} is ${hex}: it is 20 bytes of 0x-prefixed hex`;
 
 /** The first rule that does not hold. */
 const first = (problems: ReadonlyArray<() => Problem>): Problem => {
@@ -52,7 +52,7 @@ const first = (problems: ReadonlyArray<() => Problem>): Problem => {
 
 const ofProof = ({ verifier, key, message, length, gas }: Claim): Problem =>
   first([
-    () => (verifier === undefined ? undefined : sized("verifier", verifier, 20)),
+    () => (verifier === undefined ? undefined : address("verifier", verifier)),
     () => {
       const size = sizeOf(key) ?? 0;
       if (size < 32 || size > 64) return "key takes 32 to 64 bytes: an address is padded to 32";
@@ -88,7 +88,7 @@ const ofFrame = (
     () =>
       (flags ?? 0n) === 0n ? undefined : `its flags have the bits ${flags}, which mean nothing yet`,
     () => (scopes.includes(approves) ? undefined : `approves is ${approves}`),
-    () => (target === undefined ? undefined : sized("target", target, 20)),
+    () => (target === undefined ? undefined : address("target", target)),
     () => uint("value", value, 256n),
     () =>
       value > 0n && mode !== "sender"
@@ -123,7 +123,9 @@ const ofFrame = (
 
 const isExpiry = ({ mode, target }: Frame) => mode === "verify" && target === EXPIRY_VERIFIER;
 
-/** The rules of the transaction itself. Those on its gas are asked once its frames are known good. */
+/**
+ * The rules of the transaction itself. Those on its gas are asked once its frames are known good.
+ */
 const ofWhole = (tx: Unsigned | Signed): Problem => {
   const { chainId, nonce, sender, frames, maxFee, maxPriorityFeePerGas } = tx;
   const total = frames.length + tx.proofs.length;
@@ -137,7 +139,7 @@ const ofWhole = (tx: Unsigned | Signed): Problem => {
       (tx.nonceKeys ?? []).length > 0
         ? "The transaction has nonce keys: the text keeps their place empty"
         : undefined,
-    () => sized("sender", sender, 20),
+    () => address("sender", sender),
     () => uint("maxFee", maxFee, 128n),
     () => uint("maxPriorityFeePerGas", maxPriorityFeePerGas, 128n),
     () =>

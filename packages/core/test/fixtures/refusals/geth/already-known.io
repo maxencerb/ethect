@@ -1,4 +1,4 @@
 // a transaction the node holds already
-// not recorded: written from the source of Geth v1.17.10: ErrAlreadyKnown in core/txpool/errors.go
->> {"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x02f868827a69800184773594018252089470997970c51812dc3a010c7d01b50e0d17dc79c80180c001a076381209471c20a304c1cfd258119d5d725f8cf11ff5db32305da7efebede177a05c21960c1525a6bba00e722463ea40c3b806f13bdb75e90d7199f9e35e80cd53"]}
+// recorded from Geth/v1.17.10-stable-1df30b18/linux-arm64/go1.27.3 on 2026-12-24
+>> {"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x02f86d8205390184773594008504a817c8008252089470997970c51812dc3a010c7d01b50e0d17dc79c88080c080a00b8b7471879f1711badd0fadab671b82f9ecff130c98f9c3dd5ef6b16a8d7a20a027cfd0c74504a76af87cc8185c3ed8044d4e79e518c662e47e23fdd71d0e8634"]}
 << {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"already known"}}

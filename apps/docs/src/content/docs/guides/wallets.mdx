@@ -15,7 +15,8 @@ import { Effect } from "effect";
 import { Eip1193, Hex } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const optimism = {
@@ -40,11 +41,16 @@ const signIn = Effect.gen(function* () {
     );
   }
   // the message as bytes, then the account
-  const signature = yield* Wallet.personalSign(Hex.fromUtf8("Sign in to Example"), account);
+  const signature = yield* Wallet.personalSign(
+    Hex.fromUtf8("Sign in to Example"),
+    account,
+  );
   return { account, signature };
 }).pipe(
   // the user closed a prompt: that is an answer, not a failure of the program
-  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(undefined)),
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(undefined),
+  ),
   Effect.provide(Eip1193.layer(provider)),
 );
 ```
@@ -93,23 +99,23 @@ row, and when you hold one provider and want no state.
 | several calls in one prompt | [`Wallet.sendCalls`](/rpc/wallet/send-calls/), then [`getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) until it is included | `Tx.send([a, b])`, on any wallet |
 | a signature | [`Wallet.personalSign`](/rpc/wallet/personal-sign/), [`Eth.signTypedDataV4`](/rpc/eth/sign-typed-data-v4/) | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
 | to follow the user | the streams of [`Eip1193`](/reference/eip1193/) | [`Connection.changes`](/reference/connection/state/#changes) |
-| a token in the wallet's list, permissions, the wallet's assets | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/), [`getPermissions`](/rpc/wallet/permissions/), [`getAssets`](/rpc/wallet/get-assets/) | nothing: only here |
+| a token in the wallet's list | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/): `true`. From Rabby a `CodecError`, since it answers nothing | [`Connection.watchAsset`](/reference/connection/watch-asset/), where a no is a `SignerRejected` |
+| permissions, the wallet's assets | [`getPermissions`](/rpc/wallet/permissions/), [`getAssets`](/rpc/wallet/get-assets/) | nothing: only here |
 
 The two layers work on the same wallet. An app that connects with `Connection` asks for the
 provider of the connected wallet, and uses it for the last row.
 
-```ts {9,11}
+```ts {7-10}
 import { Effect } from "effect";
-import { Address, Connection, Eip1193 } from "@ethect/core";
+import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-
-// Adds USDC to the token list of the connected wallet.
-const addUsdc = Effect.gen(function* () {
+// What the user lets this page do in the connected wallet.
+const permissions = Effect.gen(function* () {
   const { provider } = yield* Connection.session;
-  const usdc = { type: "ERC20", options: { address: USDC, symbol: "USDC", decimals: 6 } } as const;
-  return yield* Wallet.watchAsset(usdc).pipe(Effect.provide(Eip1193.layer(provider)));
+  return yield* Wallet.getPermissions().pipe(
+    Effect.provide(Eip1193.layer(provider)),
+  );
 });
 ```
 
@@ -118,11 +124,12 @@ const addUsdc = Effect.gen(function* () {
 The user changes account or chain in the wallet at any time. The provider's events are
 streams, and each one registers its listener when it starts to run.
 
-```ts {7-10}
+```ts {8-11}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const followWallet = Stream.merge(
@@ -168,12 +175,13 @@ whenever it is unambiguous, and an answer it cannot read fails with a
 A wallet's requests never show in the Network tab of a browser. Each one is logged at the
 Debug level, with its params and the raw answer:
 
-```ts {11}
+```ts {12}
 import { Effect, References } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const accounts = Wallet.requestAccounts().pipe(
@@ -200,8 +208,8 @@ One function is one request to the provider, and nothing else.
 </Requests>
 
 Chain ids are numbers in your code and hex on the wire. Accounts are lowercase in your code,
-and sent in their EIP-55 form: Ambire looks an account up by its checksum, and answers that
-one in lowercase does not exist. The accounts a wallet answers are read in any case. Your node
+and sent in their EIP-55 form: asked about an account in
+lowercase, Ambire answers that it cannot batch. The accounts a wallet answers are read in any case. Your node
 is never asked: a program
 that also reads from a node gives that transport to its reads, as
 [`Signer.wallet`](/reference/signer/wallet/) does.

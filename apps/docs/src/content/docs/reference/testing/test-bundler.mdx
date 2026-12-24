@@ -1,0 +1,158 @@
+---
+title: TestBundler
+description: A bundler for tests. It runs the operations of smart accounts on the anvil of the test, with the real entry point, and needs no service and no key.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A [`Bundler`](/reference/erc4337/bundler/) for tests. It runs the operations of
+[smart accounts](/guides/smart-accounts/) on the anvil of the test, through the real entry point:
+an operation it refuses is refused on a real chain too.
+
+```ts
+import { TestBundler } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`TestBundler.layer(options?)`](#returns) | layer | A bundler over the node of the test. |
+| [`TestBundler.bundle`](#several-operations-in-one-transaction) | effect | Sends what a `manual` bundler keeps, and gives the hash of the transaction. |
+| [`TestBundler.deployEntryPoint(version, initCode)`](#without-a-fork) | function | Puts an entry point on a chain that has none. |
+| [`TestBundler.Options`](#parameters) | type | `manual`. |
+
+## Usage
+
+On a fork of a real chain, the entry points and the factories of the accounts are there:
+
+```ts title="smart.test.ts" {22-24,29-30}
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Passkey, SmartAccount } from "@ethect/core/erc4337";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestBundler, TestPasskey } from "@ethect/core/testing";
+
+const BOB = Address.makeUnsafe("0x000000000000000000000000000000000000b0b0");
+
+const Node = AnvilNode.layer({
+  args: ["--fork-url", "https://mainnet.base.org"],
+}).pipe(Layer.provide(NodeServices.layer));
+const Fork = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
+    Transport.layer(base.pipe(Transport.http(httpUrl))),
+  ),
+).pipe(Layer.provideMerge(Node), Layer.provide(FetchHttpClient.layer));
+// the bundler and the passkeys, over that node
+const Chain = Layer.mergeAll(TestBundler.layer(), TestPasskey.layer()).pipe(
+  Layer.provideMerge(Fork),
+);
+
+layer(Chain, { excludeTestServices: true })("a smart account", (it) => {
+  it.effect("pays from its own balance", () =>
+    Effect.gen(function* () {
+      const passkey = yield* Passkey.create({ name: "Ada" });
+      const App = SmartAccount.signer(SmartAccount.coinbasePasskey(passkey));
+      yield* Effect.gen(function* () {
+        yield* Anvil.setBalance(yield* Signer.address, 10n ** 18n);
+        yield* Tx.send({ to: BOB, value: 5n });
+      }).pipe(Effect.provide(App));
+      assert.strictEqual(yield* Eth.getBalance(BOB), 5n);
+    }),
+  );
+});
+```
+
+### Several operations in one transaction
+
+A bundler puts the operations of several accounts in one transaction. With `manual: true` it
+keeps what it is given until you run `TestBundler.bundle`. It is for a test of what your program
+shows while an operation is pending, or of two operations in one bundle.
+
+```ts {6,11}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { TestBundler } from "@ethect/core/testing";
+
+// give it to the account as any other bundler
+const Manual = TestBundler.layer({ manual: true });
+
+const twoSteps = (to: Address.Address) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit({ to, value: 1n }); // in no block yet
+    yield* TestBundler.bundle;
+    return yield* Tx.wait(pending);
+  });
+```
+
+### Without a fork
+
+A new anvil has no entry point. `deployEntryPoint` puts one at its usual address. It takes the
+init code that its authors publish in
+[`@account-abstraction/contracts`](https://www.npmjs.com/package/@account-abstraction/contracts):
+ethect does not contain it, because its license is GPL-3.0.
+
+```ts {6}
+import type { Hex } from "@ethect/core";
+import { TestBundler } from "@ethect/core/testing";
+
+// `bytecode` of artifacts/EntryPoint.json, version 0.8 of the package
+const place = (bytecode: Hex.Hex) =>
+  TestBundler.deployEntryPoint("0.8", bytecode);
+```
+
+It gives an [`EntryPoint`](/reference/erc4337/entry-point/), and does nothing when it is there
+already. Deploy the factory of your account the same way you deploy
+[a contract of your own](/guides/testing/).
+
+## Returns
+
+`Layer<Bundler, Transport.Error, Transport>`
+
+It needs a `Transport` to a node that has its accounts unlocked and serves `eth_simulateV1`:
+anvil.
+
+## Parameters
+
+### options.manual (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+Keeps the operations until [`TestBundler.bundle`](#several-operations-in-one-transaction).
+
+## Behavior
+
+- **It refuses as a bundler does.** A wrong signature, a used nonce or an account without ETH
+  gives a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) with the code of
+  the entry point.
+- **The same operation given twice is "already known"** until it is in a block, as a real bundler
+  says. Another one with its nonce is refused until then.
+- **With `manual`, it takes two first operations of one account**, as two programs may send them. A
+  real bundler may refuse the second. Here one runs, and `bundle` drops the other.
+- **`bundle` drops what cannot run any more**, as a bundler does: an operation whose nonce another
+  one used while it was waiting.
+- **It estimates with a wide margin.** Do not compare its gas with that of a service.
+- **It does not check the rules of ERC-7562**, on what a contract may read while it checks an
+  operation. An account you wrote may pass here and be refused by a real bundler.
+- **The node pays.** It sends from the last account the node has unlocked, and the operation pays
+  it back.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="an estimate">
+    <Request to="node" method="eth_simulateV1" fails="the revert of a call">the deployment, the check and the calls, one after the other</Request>
+  </Phase>
+  <Phase when="an operation">
+    <Request to="node" method="eth_call" fails="its reason, as `AA21`">`handleOps`, to see that it is accepted</Request>
+    <Case when="`TestBundler.bundle` runs, with `manual`">
+      <Request to="node" method="eth_call">all of them together, to leave out what cannot run any more</Request>
+      <Request to="node" method="eth_sendTransaction">`handleOps`. Without `manual`, at once</Request>
+    </Case>
+  </Phase>
+</Requests>

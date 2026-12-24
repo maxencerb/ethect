@@ -1,0 +1,29 @@
+{
+  "name": "@ethect/examples-devnet",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The chain, the contracts and the test wallets the example apps run on",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
+    "./vite": "./src/vite.ts"
+  },
+  "scripts": {
+    "test": "vp test",
+    "typecheck": "tsc --paths null"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@ethect/core": "workspace:*",
+    "effect": "catalog:",
+    "playwright": "catalog:examples"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

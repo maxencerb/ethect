@@ -1,13 +1,13 @@
 import { Effect, type Layer } from "effect";
-import { both, type Sender, type Signer } from "../service.ts";
-import type { Account } from "../Signer.ts";
+import { type Authorizer, both, type Sender, type Signer, three } from "../service.ts";
+import type { Account, AuthorizingAccount } from "../Signer.ts";
 import type { Account as Signs } from "../Signing.ts";
-import { local } from "./local.ts";
+import { authorizing, local } from "./local.ts";
 import type { LocalOptions } from "./nonces.ts";
-import { type Messages, recovered, type Signatures } from "./signs.ts";
+import { type Authorizations, type Messages, recovered, type Signatures } from "./signs.ts";
 
 // Declared in the file of their module, `Signer`.
-export type { Account, Unsigned } from "../Signer.ts";
+export type { Account, AuthorizingAccount, Unsigned } from "../Signer.ts";
 
 /**
  * The signatures of messages and typed data of an account that is asked for each one. What it
@@ -39,6 +39,32 @@ const asked = (account: Account): Signatures => ({
     ),
 });
 
-/** An account that signs transactions, messages and typed data itself. */
-export const make = (account: Account, options?: LocalOptions): Layer.Layer<Signer | Sender> =>
-  both(Effect.succeed(local(asked(account), options)));
+/** What signs authorizations among accounts: only some hardware and remote signers do. */
+export type Authorizes = Pick<AuthorizingAccount, "address" | "signAuthorization">;
+
+/** Whether an account signs authorizations. */
+export const authorizes = <A extends object>(account: A): account is A & Authorizes =>
+  "signAuthorization" in account;
+
+/** The signatures of the authorizations of an account, each recovered as the others are. */
+export const authorizations = (account: Authorizes): Authorizations => ({
+  address: account.address,
+  authorization: (authorization, digest) =>
+    Effect.flatMap(account.signAuthorization(authorization), (signature) =>
+      recovered(account.address, signature, digest),
+    ),
+});
+
+/**
+ * Layer: an account that signs transactions, messages and typed data itself. One that signs
+ * authorizations too is an `Authorizer`: it can delegate to a contract (EIP-7702).
+ */
+export const make: {
+  (account: AuthorizingAccount, options?: LocalOptions): Layer.Layer<Signer | Sender | Authorizer>;
+  (account: Account, options?: LocalOptions): Layer.Layer<Signer | Sender>;
+} = (account: Account, options?: LocalOptions): Layer.Layer<any> => {
+  const signatures = asked(account);
+  return authorizes(account)
+    ? three(Effect.succeed(authorizing({ ...signatures, ...authorizations(account) }, options)))
+    : both(Effect.succeed(local(signatures, options)));
+};

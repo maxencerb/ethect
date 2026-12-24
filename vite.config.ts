@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 export default defineConfig({
   staged: {
@@ -6,15 +7,18 @@ export default defineConfig({
   },
   fmt: {
     ignorePatterns: [
-      // The documentation pages are MDX: their code fences are typechecked by the docs app's
-      // snippet gate, and the prose is wrapped by hand.
+      // The documentation pages are MDX: their code fences are formatted and typechecked by two
+      // scripts of the docs app, and the prose is wrapped by hand.
       "apps/docs/src/content/**",
       "**/.astro/**",
       "**/.cloudflare/**",
       "**/.snippets/**",
-      // Written by `packages/core/scripts/bytecode.ts`, and compared with what it writes.
+      // Written by the `scripts/bytecode.ts` of a package, and compared with what it writes.
       "packages/core/src/internal/bytecode/**",
       "packages/core/test/fixtures/contracts/**",
+      "examples/*/contracts/bytecode/**",
+      // Written by the tests of the wallets, and compared with what they find.
+      "packages/wallet-tests/results/**",
       // Written by changesets in its own style (`format: false` in `.changeset/config.json`):
       // a changeset, the same file once a prerelease has taken it (`.changeset/pre`), and the
       // changelog of the "version packages" pull request.
@@ -31,6 +35,10 @@ export default defineConfig({
     // a build: `vp run typecheck:checkers` checks them, under every type checker.
     // The bench reads the built package too: `vp run @ethect/bench#typecheck` types it after a build.
     ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**", "packages/bench/**"],
+  },
+  test: {
+    // Half of them download a wallet and run it in a browser: `packages/wallet-tests/README.md`.
+    exclude: [...configDefaults.exclude, "packages/wallet-tests/**"],
   },
   run: {
     cache: true,

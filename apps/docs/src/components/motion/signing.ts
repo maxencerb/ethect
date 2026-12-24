@@ -255,9 +255,9 @@ export const signing = {
         demo: {
           api: "Signing.make → signTypedData",
           moves: [
-            ["hash", ["EIP-712", "permit"], "Digest", "0xdb72…a1b9"],
-            ["pack", ["owner", "1000000n", "nonce 0"], "Input", "Permit"],
-            ["Device", "Permit", "Signature", "0x6b13…1b"],
+            ["hash", ["EIP-712", "order"], "Digest", "0x988a…041e"],
+            ["pack", ["maker", "1000000n", "expiry"], "Input", "Order"],
+            ["Device", "Order", "Signature", "0x2f72…1b"],
             ["test", ["0xf39f…2266", "0xf39f…2266"], "Signature", "Verified"],
           ],
         },
@@ -283,23 +283,100 @@ export const signing = {
       },
     ],
   },
+  "reference/keystore": {
+    question: "How does a password give back the key of a file?",
+    paths: [
+      {
+        label: "Decrypt",
+        summary: "Check the password against the file, then decrypt the key.",
+        demo: {
+          api: "Keystore.decrypt(file, password)",
+          moves: [
+            ["test", ["65536 rounds", "4194304 at most"], "Derived", "Accepted"],
+            ["hash", ["password", "salt"], "Derived", "32 bytes"],
+            ["hash", ["16 bytes", "0x4ebb…eb30"], "Mac", "0x5da7…c80c"],
+            ["decode", "0x4ebb…eb30", "Key", "Hidden"],
+            ["hash", "public key", "Key", "0xf39f…2266"],
+          ],
+        },
+        names: ["Read", "Derive", "Mac", "Decrypt", "Address"],
+        steps: [
+          ["Program", "Read each field of the file, and what it asks for.", "Read the file"],
+          ["Program", "Make 32 bytes of the password with scrypt: the slow step.", "scrypt"],
+          [
+            "Program",
+            "Hash 16 of them with the encrypted key, and compare with the `mac` of the file.",
+            "Check the password",
+          ],
+          ["Program", "Decrypt the key with the 16 others, into a `Redacted`.", "AES-128-CTR"],
+          [
+            "Program",
+            "Derive the address of the key. It is the one the file names, when it names one.",
+            "Check the address",
+          ],
+        ],
+      },
+      {
+        label: "Wrong password",
+        summary: "Refuse the password before anything is decrypted.",
+        demo: {
+          api: "Keystore.decrypt → WrongPassword",
+          moves: [
+            ["hash", ["wrong password", "salt"], "Derived", "32 bytes"],
+            ["test", ["0x91c2…07de", "0x5da7…c80c"], "Mac", "Different", true],
+            ["store", "WrongPassword", "Error", "KeystoreError", true],
+          ],
+        },
+        names: ["Derive", "Mac", "Reject"],
+        steps: [
+          ["Program", "Make 32 bytes of the password with scrypt.", "scrypt"],
+          ["Program", "Their hash is not the `mac` of the file.", "Check the password"],
+          ["Program", "Fail with `WrongPassword`. Nothing was decrypted.", "WrongPassword"],
+        ],
+      },
+      {
+        label: "Encrypt",
+        summary: "Write a new file with a salt of its own.",
+        demo: {
+          api: "Keystore.encrypt(key, password)",
+          moves: [
+            ["store", "random", "Derived", "Salt"],
+            ["hash", ["password", "salt"], "Derived", "32 bytes"],
+            ["encode", "key", "File", "0x4ebb…eb30"],
+            ["pack", ["cipher", "salt", "mac"], "File", "JSON"],
+          ],
+        },
+        names: ["Salt", "Derive", "Encrypt", "Write"],
+        steps: [
+          ["Program", "Draw a new salt.", "Random bytes"],
+          ["Program", "Make 32 bytes of the password with the scrypt of geth.", "scrypt"],
+          ["Program", "Encrypt the key with 16 of them.", "AES-128-CTR"],
+          [
+            "Program",
+            "Write what decrypts it as JSON, and never the password.",
+            "Text of the file",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/signing/private-key": {
     question: "How does one key sign both values without a node?",
     paths: [
       {
         label: "Valid key",
-        summary: "Derive the address and sign a message and a permit with one key.",
+        summary: "Derive the address and sign a message and an order with one key.",
         demo: {
-          api: "Signing.privateKey → hello + permit",
+          api: "Signing.privateKey → hello + order",
           moves: [
             ["hash", "public key", "Owner", "0xf39f…2266"],
             ["sign", "hello", "Message", "65 bytes"],
-            ["hash", ["USD Coin", "permit"], "Typed", "0xdb72…a1b9"],
-            ["sign", "0xdb72…a1b9", "Typed", "0x6b13…1b"],
+            ["hash", ["Exchange", "order"], "Typed", "0x988a…041e"],
+            ["sign", "0x988a…041e", "Typed", "0x2f72…1b"],
             ["pack", ["message", "typed"], "Typed", "65 bytes"],
           ],
         },
-        names: ["Address", "Message", "Digest", "Permit", "Return"],
+        names: ["Address", "Message", "Digest", "Order", "Return"],
         steps: [
           [
             "Program",
@@ -311,8 +388,8 @@ export const signing = {
             "Sign the EIP-191 digest of `hello` and wipe the temporary key bytes.",
             "Sign hello",
           ],
-          ["Signer", "Hash `permit` under EIP-712 without looking up its chain.", "Hash permit"],
-          ["Signer", "Sign that digest with the same key and wipe the bytes again.", "Sign permit"],
+          ["Signer", "Hash `order` under EIP-712 without looking up its chain.", "Hash order"],
+          ["Signer", "Sign that digest with the same key and wipe the bytes again.", "Sign order"],
           ["Program", "Return the two signatures as `{ message, typed }`.", "Two signatures"],
         ],
       },
@@ -379,11 +456,11 @@ export const signing = {
         demo: {
           api: "Signing.wallet → signTypedData",
           moves: [
-            ["pack", ["Permit", "chain 1"], "Target", "1"],
+            ["pack", ["Order", "chain 1"], "Target", "1"],
             ["Wallet", "eth_chainId", "Chain", "8453"],
             ["Wallet", "switch 0x1", "Chain", "Switching"],
             ["Wallet", "eth_chainId", "Chain", "1"],
-            ["Wallet", "Permit JSON", "Signature", "0x6b13…1b"],
+            ["Wallet", "Order JSON", "Signature", "0x2f72…1b"],
           ],
         },
         names: ["Encode", "Mismatch", "Switch", "Verify", "Sign"],
@@ -999,6 +1076,32 @@ export const signing = {
         ],
       },
       {
+        label: "Forgotten transaction",
+        summary: "Send the same bytes again when a reorg freed an earlier nonce.",
+        demo: {
+          api: "Tx.submit after a reorg",
+          moves: [
+            ["Node", "reorg", "Nonce 7", "Free", true],
+            ["Node", "pending count", "Expects", "7"],
+            ["store", "0x02…ab", "Tx", "Kept"],
+            ["Node", "0x02…ab", "Nonce 7", "0x9f…1a"],
+            ["sign", "nonce 8", "Tx", "0x02…af"],
+          ],
+        },
+        names: ["Reorg", "Count", "Bytes", "Resend", "Go on"],
+        steps: [
+          ["Node", "Take back the block that held the transaction at nonce 7.", "Nonce 7 is free"],
+          [
+            "Node",
+            'Answer 7 to `eth_getTransactionCount(account, "pending")`, asked beside the fees.',
+            "eth_getTransactionCount",
+          ],
+          ["Signer", "Find the signed bytes last accepted at nonce 7.", "Kept bytes"],
+          ["Node", "Accept the same bytes again: the same hash as before.", "Same hash"],
+          ["Signer", "Sign and send the new transaction at nonce 8.", "Next nonce"],
+        ],
+      },
+      {
         label: "Pipelined gap",
         summary: "Repair a gap in a sequence of concurrent sends with a self-transfer.",
         demo: {
@@ -1312,102 +1415,169 @@ export const signing = {
           ],
           [
             "Program",
-            "Fail with `TxUnsupported` reason `signing` without broadcasting.",
+            "Fail with `TxUnsupported` reason `Signing` without broadcasting.",
             "TxUnsupported",
           ],
         ],
       },
     ],
   },
-  "reference/signer/sign-typed-data": {
-    question: "How does the permit become an EIP-712 signature?",
+  "reference/signer/typed-data": {
+    question: "How does one struct serve the wallet and the contract?",
     paths: [
       {
-        label: "Local key",
-        summary: "Hash the permit and its domain before signing with the owner’s key.",
+        label: "Sign",
+        summary: "Write the data to sign from the struct, then give it to the signer.",
         demo: {
-          api: "Signer.signTypedData(permit)",
+          api: "Order({ domain, message })",
           moves: [
-            ["pack", ["1000000n", "nonce 0", "deadline"], "Permit", "1 USDC"],
-            ["hash", ["USD Coin v2", "chain 1", "USDC"], "Domain", "0x06c3…e335"],
-            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
-            ["sign", "0xdb72…a1b9", "Permit", "0x6b13…1b"],
+            ["pack", ["Order", "4 fields"], "Types", "Order"],
+            ["pack", ["Exchange v1", "chain 1", "1000000n"], "Data", "Typed data"],
+            ["Wallet", "sign Order", "Signature", "0x2f72…1b"],
           ],
         },
-        names: ["Permit", "Domain", "Digest", "Sign"],
+        names: ["Declare", "Fill", "Sign"],
+        steps: [
+          ["Program", "Declare `Order` once, with its four fields in order.", "TypedData.make"],
+          [
+            "Program",
+            "Call it with a domain and a message. The compiler checked both.",
+            "Domain + message",
+          ],
+          ["Wallet", "Show the fields and return the signature on approval.", "Signature"],
+        ],
+      },
+      {
+        label: "Encode",
+        summary: "Give the same struct to the contract that checks the signature.",
+        demo: {
+          api: "fill(order, signature)",
+          moves: [
+            ["pack", ["Order", "bytes"], "Inputs", "fill"],
+            ["pack", ["order", "0x2f72…1b"], "Data", "calldata"],
+            ["Node", "raw fill", "Order", "Filled"],
+          ],
+        },
+        names: ["Declare", "Encode", "Send"],
         steps: [
           [
             "Program",
-            "Build `Permit` for `1_000_000n` units with nonce `0n`.",
-            "Permit: 1_000_000n",
+            "Use `Order` as an input of the function: it is a type of `Abi`.",
+            "inputs: [Order, bytes]",
           ],
           [
             "Program",
-            "Derive `EIP712Domain` from the USD Coin domain and check the fields.",
+            "Encode the message that was signed, with its signature.",
+            "fill(order, signature)",
+          ],
+          ["Node", "The contract hashes the same struct and accepts the order.", "Order filled"],
+        ],
+      },
+      {
+        label: "Too large",
+        summary: "See where a value the compiler cannot check is refused.",
+        demo: {
+          api: "Order → expiry 2⁴⁸",
+          moves: [
+            ["pack", ["maker", "expiry 2⁴⁸"], "Data", "Typed data"],
+            ["test", ["uint48", "2⁴⁸"], "Digest", "None", true],
+            ["store", "expiry", "Error", "SignerError", true],
+          ],
+        },
+        names: ["Fill", "Check", "Reject"],
+        steps: [
+          ["Program", "Fill the struct with an `expiry` of 49 bits.", "expiry: 2 ** 48"],
+          ["Signer", "Find that it is no `uint48` while computing the digest.", "Not a uint48"],
+          [
+            "Program",
+            "Receive a `SignerError` that names the field. The user saw nothing.",
+            "SignerError",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-typed-data": {
+    question: "How does the order become an EIP-712 signature?",
+    paths: [
+      {
+        label: "Local key",
+        summary: "Hash the order and its domain before signing with the maker’s key.",
+        demo: {
+          api: "Signer.signTypedData(Order({ … }))",
+          moves: [
+            ["pack", ["maker", "1000000n", "expiry"], "Order", "1 USDC"],
+            ["hash", ["Exchange v1", "chain 1", "0x5fbd…"], "Domain", "0x0732…2e29"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xe049…5404"], "Digest", "0x988a…041e"],
+            ["sign", "0x988a…041e", "Order", "0x2f72…1b"],
+          ],
+        },
+        names: ["Order", "Domain", "Digest", "Sign"],
+        steps: [
+          ["Program", "Build `Order` for `1_000_000n` units of USDC.", "Order: 1_000_000n"],
+          [
+            "Program",
+            "Derive `EIP712Domain` from the domain of the exchange and check the fields.",
             "EIP712Domain",
           ],
           [
             "Program",
-            "Hash `0x1901`, the domain separator and the permit hash together.",
+            "Hash `0x1901`, the domain separator and the order hash together.",
             "EIP-712 digest",
           ],
           [
             "Signer",
-            "Sign the digest with the owner’s key and return the signature.",
-            "Owner signature",
+            "Sign the digest with the maker’s key and return the signature.",
+            "Maker signature",
           ],
         ],
       },
       {
         label: "Wallet",
-        summary: "Show the complete permit in the wallet on the matching chain.",
+        summary: "Show the complete order in the wallet on the matching chain.",
         demo: {
           api: "Signer.signTypedData → wallet",
           moves: [
             ["decode", "1000000n", "JSON", '"1000000"'],
             ["Wallet", "eth_chainId", "Chain", "1"],
-            ["pack", ["owner", "JSON"], "Prompt", "Permit"],
-            ["Wallet", "sign Permit", "Prompt", "0x6b13…1b"],
+            ["pack", ["maker", "JSON"], "Prompt", "Order"],
+            ["Wallet", "sign Order", "Prompt", "0x2f72…1b"],
           ],
         },
         names: ["Encode", "Chain", "Request", "Approve"],
         steps: [
           [
             "Program",
-            "Check the permit and write its big integers as decimal strings in JSON.",
-            "Permit JSON",
+            "Check the order and write its big integers as decimal strings in JSON.",
+            "Order JSON",
           ],
-          ["Wallet", "Confirm chain `1`, the chain in the USD Coin domain.", "chainId: 1"],
+          ["Wallet", "Confirm chain `1`, the chain in the domain.", "chainId: 1"],
           [
             "Signer",
-            "Pass the owner and the JSON to `eth_signTypedData_v4`.",
+            "Pass the maker and the JSON to `eth_signTypedData_v4`.",
             "eth_signTypedData_v4",
           ],
-          ["Wallet", "Show the fields and return the signature on approval.", "Approve permit"],
+          ["Wallet", "Show the fields and return the signature on approval.", "Approve order"],
         ],
       },
       {
         label: "Missing field",
-        summary: "See how an omitted deadline prevents signing.",
+        summary: "See how an omitted expiry prevents signing.",
         demo: {
-          api: "Signer.signTypedData → no deadline",
+          api: "Signer.signTypedData → no expiry",
           moves: [
-            ["pack", ["owner", "value", "nonce"], "Deadline", "Missing"],
-            ["test", ["Permit", "no deadline"], "Digest", "None", true],
+            ["pack", ["maker", "sell", "amount"], "Expiry", "Missing"],
+            ["test", ["Order", "no expiry"], "Digest", "None", true],
             ["store", "Missing field", "Error", "Unknown", true],
           ],
         },
         names: ["Input", "Check", "Reject"],
         steps: [
-          [
-            "Program",
-            "Declare `deadline` in `Permit` but omit it from the message.",
-            "Omit deadline",
-          ],
+          ["Program", "Declare `expiry` in `Order` but omit it from the message.", "Omit expiry"],
           [
             "Signer",
-            "Find that `Permit.deadline` is missing while computing the digest.",
-            "Missing deadline",
+            "Find that `Order.expiry` is missing while computing the digest.",
+            "Missing expiry",
           ],
           [
             "Program",
@@ -1498,21 +1668,21 @@ export const signing = {
     ],
   },
   "reference/signature/from-hex": {
-    question: "How do the signature bytes become the parts a permit takes?",
+    question: "How do the signature bytes become three numbers?",
     paths: [
       {
         label: "Example signature",
-        summary: "Split the signature and convert its parity to the permit’s recovery value.",
+        summary: "Split the signature, check its two numbers and read its parity.",
         demo: {
           api: "Signature.fromHex(signature)",
           moves: [
             ["queue", ["r:32", "s:32", "v:1"], "Bytes", "65"],
             ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
             ["decode", "v = 0x1b", "Parity", "0"],
-            ["pack", ["27", "+ 0"], "Parity", "0 → v = 27"],
+            ["pack", ["r", "s", "0"], "Parity", "r · s · yParity"],
           ],
         },
-        names: ["Split", "Check", "Parity", "Permit"],
+        names: ["Split", "Check", "Parity", "Give"],
         steps: [
           [
             "Program",
@@ -1525,7 +1695,7 @@ export const signing = {
             "Check scalars",
           ],
           ["Program", "Read the last byte, `0x1b`, as `yParity: 0`.", "yParity: 0"],
-          ["Program", "For the permit, compute `v` as `27 + yParity`, here `27`.", "Permit v: 27"],
+          ["Program", "Give `r` and `s` as `bigint`, with the parity.", "r · s · yParity"],
         ],
       },
       {
@@ -1568,6 +1738,33 @@ export const signing = {
           ["Program", "Read two valid numbers, `r` and `s`.", "Read r‖s"],
           ["Program", "Find no final `v` byte to determine the parity.", "Missing v"],
           ["Program", "Fail with `SignatureError` instead of guessing a parity.", "SignatureError"],
+        ],
+      },
+    ],
+  },
+  "reference/signature/hash-message": {
+    question: "Which bytes does a wallet sign for a message?",
+    paths: [
+      {
+        label: "A text",
+        summary: "Put the prefix of EIP-191 before the text, then hash both.",
+        demo: {
+          api: 'Signature.hashMessage("hello world")',
+          moves: [
+            ["encode", "hello world", "Bytes", "11"],
+            ["pack", ["\\x19Ethereum…", "11", "text"], "Bytes", "Prefixed"],
+            ["pack", "keccak256", "Digest", "0xd9eb…7d68"],
+          ],
+        },
+        names: ["Bytes", "Prefix", "Hash"],
+        steps: [
+          ["Program", "Read the text as its UTF-8 bytes, here 11.", "11 bytes"],
+          [
+            "Program",
+            "Put `\\x19Ethereum Signed Message:\\n` and the number of bytes before them. No transaction starts this way.",
+            "EIP-191 prefix",
+          ],
+          ["Program", "Hash the whole with Keccak-256. The key signs these 32 bytes.", "Digest"],
         ],
       },
     ],
@@ -1693,32 +1890,28 @@ export const signing = {
     ],
   },
   "reference/signature/recover-typed-data": {
-    question: "How does the signed permit lead back to its owner?",
+    question: "How does the signed order lead back to its maker?",
     paths: [
       {
-        label: "Original permit",
-        summary: "Rebuild the signed permit’s domain and recover its owner.",
+        label: "Original order",
+        summary: "Rebuild the domain of the signed order and recover its maker.",
         demo: {
-          api: "Signature.recoverTypedData(permit, sig)",
+          api: "Signature.recoverTypedData(order, sig)",
           moves: [
-            ["hash", ["USD Coin v2", "chain 1", "USDC"], "Hash", "0x06c3…e335"],
-            ["hash", ["1000000n", "nonce 0", "deadline"], "Hash", "0xdf1c…10a8"],
-            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
-            ["pack", ["0xdb72…a1b9", "0x6b13…1b"], "Signer", "0xf39f…2266"],
+            ["hash", ["Exchange v1", "chain 1", "0x5fbd…0aa3"], "Hash", "0x0732…2e29"],
+            ["hash", ["maker", "1000000n", "expiry"], "Hash", "0xe049…5404"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xe049…5404"], "Digest", "0x988a…041e"],
+            ["pack", ["0x988a…041e", "0x2f72…1b"], "Signer", "0xf39f…2266"],
           ],
         },
-        names: ["Domain", "Permit", "Digest", "Owner"],
+        names: ["Domain", "Order", "Digest", "Maker"],
         steps: [
           [
             "Program",
-            "Hash the USD Coin domain for chain `1` and its verifying contract.",
+            "Hash the Exchange domain for chain `1` and its verifying contract.",
             "Domain separator",
           ],
-          [
-            "Program",
-            "Hash the `Permit` fields in declared order, including nonce `0n`.",
-            "Hash Permit",
-          ],
+          ["Program", "Hash the `Order` fields, in the order they are declared.", "Hash Order"],
           [
             "Program",
             "Build the EIP-712 digest from `0x1901` and the two hashes.",
@@ -1726,31 +1919,80 @@ export const signing = {
           ],
           [
             "Program",
-            "Recover `0xf39f…2266` from the signature, matching `permit.message.owner`.",
-            "Owner: 0xf39f…2266",
+            "Recover `0xf39f…2266` from the signature, matching `order.message.maker`.",
+            "Maker: 0xf39f…2266",
           ],
         ],
       },
       {
-        label: "Changed nonce",
-        summary: "Change the permit nonce and compare the recovered address.",
+        label: "Changed amount",
+        summary: "Change the amount of the order and compare the recovered address.",
         demo: {
-          api: "Signature.recoverTypedData → nonce 1",
+          api: "Signature.recoverTypedData → 2000000n",
           moves: [
-            ["store", "nonce 1", "Nonce", "1n"],
-            ["hash", ["0x1901", "0x06c3…e335", "0x0079…cd32"], "Digest", "0xe9bd…dc2e"],
-            ["pack", ["0xe9bd…dc2e", "0x6b13…1b"], "Signer", "0x9074…7410"],
+            ["store", "2000000n", "Amount", "2000000n"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xeb4c…d7c3"], "Digest", "0xd188…ca16"],
+            ["pack", ["0xd188…ca16", "0x2f72…1b"], "Signer", "0x2ef5…8f28"],
           ],
         },
-        names: ["Nonce", "Digest", "Address"],
+        names: ["Amount", "Digest", "Address"],
         steps: [
-          ["Program", "Change `nonce` to `1n` but keep the original signature.", "nonce: 1n"],
-          ["Program", "Compute a different permit hash and EIP-712 digest.", "Changed digest"],
           [
             "Program",
-            "Recover another address without checking it against `owner`.",
+            "Change `amount` to `2_000_000n` but keep the original signature.",
+            "amount: 2_000_000n",
+          ],
+          ["Program", "Compute a different order hash and EIP-712 digest.", "Changed digest"],
+          [
+            "Program",
+            "Recover another address without checking it against `maker`.",
             "Different address",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/to-compact": {
+    question: "Where does the 65th byte go?",
+    paths: [
+      {
+        label: "Write",
+        summary: "Put the parity in the first bit of `s`, free once `s` is low.",
+        demo: {
+          api: "Signature.toCompact(signature)",
+          moves: [
+            ["test", ["s ≤ n / 2", "low s"], "First bit", "0"],
+            ["pack", ["yParity 1", "s 0x139c…"], "vs", "0x939c…"],
+            ["pack", ["r:32", "vs:32"], "Bytes", "64"],
+          ],
+        },
+        names: ["Check", "Parity", "Write"],
+        steps: [
+          ["Program", "Keep `s` in the lower half of the order: its first bit is zero.", "Low s"],
+          ["Program", "Set that bit when `yParity` is 1: `0x139c…` becomes `0x939c…`.", "Set bit"],
+          ["Program", "Write `r`, then this second word: 64 bytes.", "r‖vs"],
+        ],
+      },
+      {
+        label: "Read",
+        summary: "Take the parity back out of the second word.",
+        demo: {
+          api: "Signature.fromCompact(compact)",
+          moves: [
+            ["queue", ["r:32", "vs:32"], "Bytes", "64"],
+            ["decode", "vs 0x939c…", "Parity", "1"],
+            ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
+          ],
+        },
+        names: ["Split", "Parity", "Check"],
+        steps: [
+          ["Program", "Split the 64 bytes into two words of 32.", "Split r‖vs"],
+          [
+            "Program",
+            "Read the first bit of the second as `yParity`, the rest as `s`.",
+            "yParity: 1",
+          ],
+          ["Program", "Check that both numbers are in the range of the curve.", "Check scalars"],
         ],
       },
     ],
@@ -1938,53 +2180,45 @@ export const signing = {
     ],
   },
   "reference/signature/verify-typed-data": {
-    question: "Does the signature still cover this version of the permit?",
+    question: "Does the signature still cover this version of the order?",
     paths: [
       {
-        label: "Original permit",
-        summary: "Verify the permit locally against its owner.",
+        label: "Original order",
+        summary: "Verify the order locally against its maker.",
         demo: {
-          api: "Signature.verifyTypedData → nonce 0",
+          api: "Signature.verifyTypedData → 1000000n",
           moves: [
-            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
-            ["test", ["0xf39f…2266", "0xf39f…2266"], "Owner", "Match"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xe049…5404"], "Digest", "0x988a…041e"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Maker", "Match"],
             ["store", "Match", "Verified", "true"],
           ],
         },
         names: ["Digest", "Compare", "Result"],
         steps: [
-          [
-            "Program",
-            "Hash the USD Coin domain and `Permit` with nonce `0n` under EIP-712.",
-            "Hash permit",
-          ],
-          ["Program", "Recover the signing address and compare it with `OWNER`.", "Compare OWNER"],
-          [
-            "Program",
-            "Return `true` locally, without reading the token contract.",
-            "Verified: true",
-          ],
+          ["Program", "Hash the Exchange domain and the `Order` under EIP-712.", "Hash order"],
+          ["Program", "Recover the signing address and compare it with `MAKER`.", "Compare MAKER"],
+          ["Program", "Return `true` locally, without reading a contract.", "Verified: true"],
         ],
       },
       {
-        label: "Changed nonce",
-        summary: "Change the nonce and follow the failed check through the validator.",
+        label: "Changed amount",
+        summary: "Change the amount and follow the failed check through the validator.",
         demo: {
-          api: "Signature.verifyTypedData → nonce 1",
+          api: "Signature.verifyTypedData → 2000000n",
           moves: [
-            ["hash", ["0x1901", "0x06c3…e335", "0x0079…cd32"], "Digest", "0xe9bd…dc2e"],
-            ["test", ["0x9074…7410", "0xf39f…2266"], "Owner", "Mismatch", true],
+            ["hash", ["0x1901", "0x0732…2e29", "0xeb4c…d7c3"], "Digest", "0xd188…ca16"],
+            ["test", ["0x2ef5…8f28", "0xf39f…2266"], "Maker", "Mismatch", true],
             ["Node", "validator", "Verified", "0x00"],
             ["decode", "0x00", "Verified", "false", true],
           ],
         },
-        names: ["Nonce", "Mismatch", "Call", "Result"],
+        names: ["Amount", "Mismatch", "Call", "Result"],
         steps: [
-          ["Program", "Recompute the permit digest with nonce `1n` instead of `0n`.", "nonce: 1n"],
+          ["Program", "Recompute the digest of the order with `2_000_000n`.", "amount: 2_000_000n"],
           [
             "Program",
-            "Check the original signature: it no longer recovers `OWNER`.",
-            "Owner mismatch",
+            "Check the original signature: it no longer recovers `MAKER`.",
+            "Maker mismatch",
           ],
           [
             "Node",
@@ -1993,18 +2227,18 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `false` for this key’s signature over the old permit.",
+            "Return `false` for this key’s signature over the first order.",
             "Verified: false",
           ],
         ],
       },
       {
         label: "Missing field",
-        summary: "Reject an incomplete permit before hashing it.",
+        summary: "Reject an incomplete order before hashing it.",
         demo: {
-          api: "Signature.verifyTypedData → no deadline",
+          api: "Signature.verifyTypedData → no expiry",
           moves: [
-            ["test", ["deadline", "missing"], "Permit", "Invalid", true],
+            ["test", ["expiry", "missing"], "Order", "Invalid", true],
             ["store", "Invalid", "Digest", "None", true],
             ["decode", "No digest", "Verified", "false", true],
           ],
@@ -2013,8 +2247,8 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Read `deadline` in the `Permit` type but not in the message.",
-            "Missing deadline",
+            "Read `expiry` in the `Order` type but not in the message.",
+            "Missing expiry",
           ],
           ["Program", "Stop before recovery because the data has no EIP-712 digest.", "No digest"],
           ["Program", "Return `false` without a validator call.", "Verified: false"],
@@ -2179,8 +2413,36 @@ export const signing = {
         ],
       },
       {
+        label: "Inside a wallet",
+        summary: "Connect the wallet the page runs inside, as the page opens.",
+        demo: {
+          api: "Connection.reconnect → host",
+          moves: [
+            ["select", ["host", "last wallet"], "Wallet", "host"],
+            ["Wallet", "eth_accounts", "Accounts", "[]"],
+            ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
+          ],
+        },
+        names: ["Find", "Ask", "Prompt", "Connect"],
+        steps: [
+          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          [
+            "Wallet",
+            "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
+            "eth_accounts → []",
+          ],
+          [
+            "Wallet",
+            "Prompt with `eth_requestAccounts`, and the user approves.",
+            "eth_requestAccounts",
+          ],
+          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+        ],
+      },
+      {
         label: "Access revoked",
-        summary: "Try to reconnect after the user revoked account access.",
+        summary: "Outside a wallet, try to reconnect after the user revoked account access.",
         demo: {
           api: "Connection.reconnect → access revoked",
           moves: [
@@ -2206,7 +2468,7 @@ export const signing = {
       },
       {
         label: "Disconnect",
-        summary: "Close the local session while leaving wallet permissions unchanged.",
+        summary: "Close the session, and leave the permissions of an installed wallet unchanged.",
         demo: {
           api: "Connection.disconnect",
           moves: [
@@ -2220,13 +2482,72 @@ export const signing = {
           ["Program", "Stop waiting for any open connection prompt.", "Cancel prompt"],
           [
             "Service",
-            "Set `disconnected` and close the session to remove its listeners.",
+            "Set `disconnected`, with the wallet as `left`, and remove the listeners.",
             "Close session",
           ],
           [
             "Program",
-            "Leave the wallet’s permissions intact without sending a request.",
+            "Send an installed wallet no request. It keeps the permission it gave.",
             "Access unchanged",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/remembered": {
+    question: "How does a page find its wallet again?",
+    paths: [
+      {
+        label: "Next visit",
+        summary: "Start from the cookie, then have the wallet confirm it.",
+        demo: {
+          api: "Connection.remembered()",
+          moves: [
+            ["decode", "%7B%22v…", "Cookie", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Reconnecting"],
+            ["Wallet", "eth_accounts", "Account", "0x7099…79c8"],
+            ["store", "0x7099…79c8", "State", "Connected"],
+            ["store", "connection=…", "Cookie", "Saved"],
+          ],
+        },
+        names: ["Read", "Start", "Ask", "Connect", "Write"],
+        steps: [
+          ["Program", "Read `document.cookie` with `Connection.fromCookie`.", "Read cookie"],
+          [
+            "Program",
+            "Start as `reconnecting`, with the account of the last visit.",
+            "State: reconnecting",
+          ],
+          [
+            "Wallet",
+            "Answer `eth_accounts` without a prompt: the user is on another account now.",
+            "eth_accounts",
+          ],
+          ["Program", "Become `connected`, with what the wallet says now.", "State: connected"],
+          [
+            "Program",
+            "Write the new state with `Connection.toCookie`, for the visit after.",
+            "document.cookie",
+          ],
+        ],
+      },
+      {
+        label: "On a server",
+        summary: "With no document, it is `Connection.layer()`.",
+        demo: {
+          api: "Connection.remembered() → no document",
+          moves: [
+            ["test", ["document", "undefined"], "Page", "None"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["Look", "Start"],
+        steps: [
+          ["Program", "Find no `document`: a server imports the same file.", "No document"],
+          [
+            "Program",
+            "Start as `disconnected`. No cookie is read or written, and no wallet is asked.",
+            "Connection.layer()",
           ],
         ],
       },
@@ -2735,6 +3056,593 @@ export const signing = {
       },
     ],
   },
+  "reference/eip1193/make": {
+    question: "What does an app get from a wallet you wrote?",
+    paths: [
+      {
+        label: "An answer",
+        summary: "Give the accounts, as any wallet does.",
+        demo: {
+          api: "Eip1193.make(answer)",
+          moves: [
+            ["Wallet", "eth_accounts", "Answer", '["0xf39F…"]'],
+            ["decode", '["0xf39F…"]', "Accounts", "1 account"],
+          ],
+        },
+        names: ["Answer", "Read"],
+        steps: [
+          ["Wallet", "Run your effect, and give what it succeeds with.", "eth_accounts"],
+          ["Program", "The app reads the accounts.", "accounts"],
+        ],
+      },
+      {
+        label: "A refusal",
+        summary: "Fail with a code, and the app knows why.",
+        demo: {
+          api: "Eip1193.make(answer)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Error", "4200", true],
+            ["decode", "4200", "Reason", "Unsupported", true],
+          ],
+        },
+        names: ["Refuse", "Read"],
+        steps: [
+          ["Wallet", "Your effect fails with `{ code: 4200, message }`.", "code: 4200"],
+          ["Program", "The app reads an `RpcError`: `UnsupportedMethod`.", "UnsupportedMethod"],
+        ],
+      },
+      {
+        label: "Closed",
+        summary: "Refuse everything once the scope is closed.",
+        demo: {
+          api: "Scope.close",
+          moves: [
+            ["store", "scope", "Wallet", "Closed"],
+            ["Wallet", "eth_accounts", "Error", "4900", true],
+          ],
+        },
+        names: ["Close", "Refuse"],
+        steps: [
+          ["Program", "The layer that made the wallet is closed.", "Scope closed"],
+          ["Wallet", "Refuse with `4900`, and run no effect.", "code: 4900"],
+        ],
+      },
+    ],
+  },
+  "reference/connection/watch-asset": {
+    question: "What happens when the wallet is asked to show USDC?",
+    paths: [
+      {
+        label: "Added",
+        summary: "The wallet takes the request, and the program gets no value.",
+        demo: {
+          api: "Connection.watchAsset(usdc)",
+          moves: [
+            ["pack", ["USDC", "6"], "Token", "ERC20"],
+            ["Wallet", "wallet_watchAsset", "Reply", "true"],
+          ],
+        },
+        names: ["Token", "Prompt"],
+        steps: [
+          ["Program", "Name the token by its contract, symbol and decimals.", "ERC20, USDC, 6"],
+          ["Wallet", "Show the token once the person adds it.", "wallet_watchAsset"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The person closes the prompt, which is a failure to handle.",
+        demo: {
+          api: "Connection.watchAsset(usdc)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Reply", "4001", true],
+            ["decode", "4001", "Error", "Rejected", true],
+          ],
+        },
+        names: ["Prompt", "Error"],
+        steps: [
+          ["Wallet", "Answer `4001`: the person said no.", "Reply 4001"],
+          ["Program", "Fail with `SignerRejected`. Nothing else changed.", "SignerRejected"],
+        ],
+      },
+      {
+        label: "No answer",
+        summary: "Rabby adds the token and answers nothing, which counts as a yes.",
+        demo: {
+          api: "Connection.watchAsset(usdc)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Reply", "undefined"],
+            ["test", ["undefined", "false"], "Token", "Added"],
+          ],
+        },
+        names: ["Prompt", "Check"],
+        steps: [
+          ["Wallet", "Add the token and answer with nothing.", "Reply undefined"],
+          ["Program", "Succeed: only a `false` or an error is a no.", "Not a refusal"],
+        ],
+      },
+    ],
+  },
+  "reference/siwe": {
+    question: "Who does what in a sign-in?",
+    paths: [
+      {
+        label: "Sign in",
+        summary: "A server gives a nonce, a wallet signs it, and the server takes it back.",
+        demo: {
+          api: "Siwe.nonce → Siwe.signIn → Siwe.verify",
+          app: "Browser",
+          moves: [
+            ["Server", "a nonce?", "Nonce", "9f2c…d354"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+            ["Server", "signed", "Account", "0xf39f…2266"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Check"],
+        steps: [
+          ["Service", "The server makes a nonce and keeps it.", "Siwe.nonce"],
+          ["Wallet", "The user reads the message in the wallet and signs it.", "personal_sign"],
+          [
+            "Service",
+            "The server checks the message and who signed it, and takes the nonce.",
+            "Siwe.verify",
+          ],
+        ],
+      },
+      {
+        label: "Sent twice",
+        summary: "The same message comes back a second time.",
+        demo: {
+          api: "Siwe.verify → the same message",
+          app: "Server",
+          moves: [
+            ["test", ["example.com", "example.com"], "Rules", "Passed"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Account", "0xf39f…2266"],
+            ["store", "9f2c…d354", "Nonce", "Gone", true],
+          ],
+        },
+        names: ["Rules", "Account", "Nonce"],
+        steps: [
+          ["Program", "The message is still for this site.", "Domain match"],
+          ["Program", "The signature is still the one of the account.", "Address match"],
+          [
+            "Service",
+            "The nonce was taken the first time: `SiweRefused`, with the reason `Nonce`.",
+            "SiweRefused",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/make": {
+    question: "What becomes of the fields?",
+    paths: [
+      {
+        label: "A message",
+        summary: "Five fields make the text a wallet shows.",
+        demo: {
+          api: "Siwe.make(fields)",
+          moves: [
+            ["store", "Clock", "Issued At", "12:00:00Z"],
+            ["pack", ["domain", "address", "nonce"], "Text", "9 lines"],
+            ["decode", "9 lines", "Message", "Same fields"],
+          ],
+        },
+        names: ["Time", "Write", "Read"],
+        steps: [
+          ["Program", "Take the time of the `Clock`, as `issuedAt` is left out.", "Clock"],
+          ["Program", "Write one line per field, the address with its checksum.", "Write the text"],
+          ["Program", "Read the text back by the grammar, and give both.", "Read it back"],
+        ],
+      },
+      {
+        label: "A bad field",
+        summary: "A statement with a line break would forge a line of the message.",
+        demo: {
+          api: 'Siwe.make({ statement: "Hi\\nURI: …" })',
+          moves: [
+            ["store", "Clock", "Issued At", "12:00:00Z"],
+            ["test", ["Hi ⏎ URI: …", "one line"], "Statement", "Refused", true],
+          ],
+        },
+        names: ["Time", "Refuse"],
+        steps: [
+          ["Program", "Take the time of the `Clock`.", "Clock"],
+          [
+            "Program",
+            'Fail with `SiweMalformed`, whose `field` is `"statement"`. No prompt was opened.',
+            "SiweMalformed",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/parse": {
+    question: "Is this text a sign-in message?",
+    paths: [
+      {
+        label: "A message",
+        summary: "Every line is the one the grammar expects.",
+        demo: {
+          api: "Siwe.parse(text)",
+          moves: [
+            ["decode", "line 1", "Domain", "app.example.com"],
+            ["decode", "line 2", "Address", "0xf39f…2266"],
+            ["decode", "Chain ID: 1", "Chain", "1"],
+          ],
+        },
+        names: ["Domain", "Address", "Fields"],
+        steps: [
+          ["Program", "Read the domain, before `wants you to sign in`.", "First line"],
+          ["Program", "Read the address, and check its checksum when it has one.", "Second line"],
+          ["Program", "Read the fields in their order, up to the end of the text.", "Tagged lines"],
+        ],
+      },
+      {
+        label: "A changed line",
+        summary: "Two fields have changed places.",
+        demo: {
+          api: "Siwe.parse(text)",
+          moves: [
+            ["decode", "line 1", "Domain", "app.example.com"],
+            ["decode", "line 2", "Address", "0xf39f…2266"],
+            ["test", ["Nonce: …", "Chain ID: …"], "Line", "Refused", true],
+          ],
+        },
+        names: ["Domain", "Address", "Refuse"],
+        steps: [
+          ["Program", "Read the domain.", "First line"],
+          ["Program", "Read the address.", "Second line"],
+          [
+            "Program",
+            "The line is not the one that is expected: fail with `SiweMalformed`.",
+            "SiweMalformed",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/sign-in": {
+    question: "When does the user see a prompt?",
+    paths: [
+      {
+        label: "Sign",
+        summary: "The connected wallet shows the message, and the user signs it.",
+        demo: {
+          api: "Siwe.signIn(fields)",
+          moves: [
+            ["select", ["0xf39f…2266", "0x7099…79c8"], "Address", "0xf39f…2266"],
+            ["pack", ["domain", "address", "nonce"], "Message", "9 lines"],
+            ["Wallet", "9 lines", "Signature", "0x4b1d…1c"],
+          ],
+        },
+        names: ["Account", "Message", "Sign"],
+        steps: [
+          ["Signer", "Take the first account of the signer.", "First account"],
+          ["Program", "Write the message, with that account.", "Siwe.make"],
+          ["Wallet", "Show the text, and sign it when the user agrees.", "personal_sign"],
+        ],
+      },
+      {
+        label: "A bad field",
+        summary: "A domain with a scheme stops before the wallet.",
+        demo: {
+          api: 'Siwe.signIn({ domain: "https://…" })',
+          moves: [
+            ["select", ["0xf39f…2266", "0x7099…79c8"], "Address", "0xf39f…2266"],
+            ["test", ["https://…", "a host"], "Domain", "Refused", true],
+          ],
+        },
+        names: ["Account", "Refuse"],
+        steps: [
+          ["Signer", "Take the first account of the signer.", "First account"],
+          ["Program", "Fail with `SiweMalformed`: the wallet was not asked.", "SiweMalformed"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt.",
+        demo: {
+          api: "Siwe.signIn(fields)",
+          moves: [
+            ["pack", ["domain", "address", "nonce"], "Message", "9 lines"],
+            ["Wallet", "9 lines", "Signature", "4001", true],
+          ],
+        },
+        names: ["Message", "Refuse"],
+        steps: [
+          ["Program", "Write the message.", "Siwe.make"],
+          [
+            "Wallet",
+            "The user says no: fail with `SignerRejected`. The nonce is still good.",
+            "SignerRejected",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/connect": {
+    question: "How many prompts does the user see?",
+    paths: [
+      {
+        label: "One prompt",
+        summary: "A wallet with ERC-7846 connects and signs at once.",
+        demo: {
+          api: "Siwe.connect(wallet, fields)",
+          app: "Browser",
+          moves: [
+            ["store", "wallet A", "State", "Connecting"],
+            ["Wallet", "wallet_connect", "Signature", "0x4b1d…1c"],
+            ["Wallet", "eth_requestAccounts", "Reply", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Reply", "Chain 1"],
+            ["store", "wallet A", "State", "Connected"],
+          ],
+        },
+        names: ["Start", "Prompt", "Accounts", "Chain", "State"],
+        steps: [
+          ["Program", "Check the fields, and set `connecting`.", "Connecting"],
+          ["Wallet", "Prompt once: which account, and the message to sign.", "wallet_connect"],
+          ["Wallet", "Give the accounts, with no second prompt.", "eth_requestAccounts"],
+          ["Wallet", "Give the chain.", "eth_chainId"],
+          ["Program", "Set `connected`, and give the message with its signature.", "Signed in"],
+        ],
+      },
+      {
+        label: "Two prompts",
+        summary: "A wallet that does not know the method.",
+        demo: {
+          api: "Siwe.connect(wallet, fields)",
+          app: "Browser",
+          moves: [
+            ["Wallet", "wallet_connect", "Reply", "-32601", true],
+            ["Wallet", "eth_requestAccounts", "Reply", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Reply", "Chain 1"],
+            ["store", "wallet A", "State", "Connected"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+          ],
+        },
+        names: ["Unknown", "Accounts", "Chain", "State", "Sign"],
+        steps: [
+          ["Wallet", "Refuse the method, with no prompt.", "wallet_connect"],
+          ["Wallet", "Prompt a first time, for the account.", "eth_requestAccounts"],
+          ["Wallet", "Give the chain.", "eth_chainId"],
+          ["Program", "Set `connected`.", "Connected"],
+          ["Wallet", "Prompt a second time, for the signature.", "personal_sign"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt that connects.",
+        demo: {
+          api: "Siwe.connect(wallet, fields)",
+          app: "Browser",
+          moves: [
+            ["store", "wallet A", "State", "Connecting"],
+            ["Wallet", "wallet_connect", "Reply", "4001", true],
+            ["store", "none", "State", "Disconnected", true],
+          ],
+        },
+        names: ["Start", "Refuse", "Restore"],
+        steps: [
+          ["Program", "Set `connecting`.", "Connecting"],
+          ["Wallet", "The user says no. Nothing else is asked.", "User refusal"],
+          ["Program", "Set the state it had, and fail with `SignerRejected`.", "SignerRejected"],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/verify": {
+    question: "Which checks need a request?",
+    paths: [
+      {
+        label: "A key",
+        summary: "Everything is checked on your server.",
+        demo: {
+          api: "Siwe.verify(signed, { domain })",
+          app: "Server",
+          moves: [
+            ["test", ["example.com", "example.com"], "Checks", "Rules"],
+            ["hash", ["EIP-191", "message"], "Digest", "0x67e4…29d0"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Checks", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+          ],
+        },
+        names: ["Rules", "Digest", "Account", "Nonce"],
+        steps: [
+          ["Program", "Read the text, and compare its fields and its times.", "Domain · times"],
+          ["Program", "Hash the text as the wallet did.", "EIP-191 digest"],
+          ["Program", "Recover who signed: it is the account of the message.", "Address match"],
+          ["Service", "Take the nonce, and give the message.", "take(nonce)"],
+        ],
+      },
+      {
+        label: "A contract",
+        summary: "A smart wallet has no key: the node is asked once.",
+        demo: {
+          api: "Siwe.verify(signed, { domain })",
+          app: "Server",
+          moves: [
+            ["test", ["example.com", "example.com"], "Rules", "Passed"],
+            ["test", ["no key", "0x5afe…01"], "Match", "No", true],
+            ["Node", "validator", "Match", "Yes"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+          ],
+        },
+        names: ["Rules", "No key", "Ask", "Nonce"],
+        steps: [
+          ["Program", "Read the text, and compare its fields and its times.", "Domain · times"],
+          ["Program", "No key signed for this account: it may be a contract.", "No key match"],
+          ["Node", "Ask the contract, in one `eth_call`, whether it signed.", "Validator eth_call"],
+          ["Service", "Take the nonce, and give the message.", "take(nonce)"],
+        ],
+      },
+      {
+        label: "Another site",
+        summary: "A signature the user gave to another site.",
+        demo: {
+          api: "Siwe.verify(signed, { domain })",
+          app: "Server",
+          moves: [
+            ["decode", "message", "Domain", "evil.example"],
+            ["test", ["evil.example", "example.com"], "Rules", "Refused", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the text. Its form is right.", "Read the message"],
+          [
+            "Program",
+            "Fail with `SiweRefused`, whose `reason` is `Domain`. The nonce is not taken.",
+            "SiweRefused",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/nonces": {
+    question: "How is a nonce used only once?",
+    paths: [
+      {
+        label: "Two at once",
+        summary: "Two requests arrive together with the same nonce.",
+        demo: {
+          api: "Siwe.nonce → take(nonce)",
+          moves: [
+            ["hash", "16 bytes", "Nonce", "9f2c…d354"],
+            ["store", "9f2c…d354", "Store", "1 nonce"],
+            ["store", "request A", "Store", "Empty"],
+            ["store", "request B", "Request B", "Refused", true],
+          ],
+        },
+        names: ["Make", "Keep", "First", "Second"],
+        steps: [
+          ["Program", "Draw 16 random bytes, and write them as 32 characters.", "Random bytes"],
+          ["Service", "Keep the nonce, with the time it is over.", "keep(nonce)"],
+          ["Service", "The first request takes it: `true`.", "take(nonce)"],
+          ["Service", "The second finds nothing: `false`, and `SiweRefused`.", "take(nonce)"],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "The user leaves the prompt open for a quarter of an hour.",
+        demo: {
+          api: "Siwe.nonce → take(nonce)",
+          moves: [
+            ["store", "9f2c…d354", "Store", "Until 12:10"],
+            ["wait", "15 min", "Time", "12:15"],
+            ["test", ["12:15", "12:10"], "Store", "Too late", true],
+          ],
+        },
+        names: ["Keep", "Wait", "Refuse"],
+        steps: [
+          ["Service", "Keep the nonce for 10 minutes.", "keep(nonce)"],
+          ["Program", "The user signs 15 minutes later.", "15 minutes"],
+          ["Service", "The nonce is over: `false`, and `SiweRefused`.", "take(nonce)"],
+        ],
+      },
+    ],
+  },
+  "reference/siwe/recap": {
+    question: "How does the user know what is granted?",
+    paths: [
+      {
+        label: "Grant",
+        summary: "The same grant is written twice: for the server, and for the user.",
+        demo: {
+          api: "Recap.fields → Recap.of",
+          moves: [
+            ["pack", "files/read", "Resource", "urn:recap:…"],
+            ["pack", "files/read", "Statement", "'read'"],
+            ["test", ["statement", "resource"], "Grant", "read"],
+          ],
+        },
+        names: ["Data", "Words", "Compare"],
+        steps: [
+          ["Program", "Encode the grant, as the last resource of the message.", "Recap.encode"],
+          ["Program", "Write it as a sentence, at the end of the statement.", "Recap.statement"],
+          ["Program", "On the server, both say the same: give the grant.", "Recap.of"],
+        ],
+      },
+      {
+        label: "Not told",
+        summary: "A message grants more than its statement says.",
+        demo: {
+          api: "Recap.of(message)",
+          moves: [
+            ["decode", "urn:recap:…", "Resource", "write"],
+            ["test", ["'read'", "'write'"], "Grant", "Refused", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the grant in the last resource.", "Recap.decode"],
+          ["Program", "The user read something else: fail with `RecapError`.", "RecapError"],
+        ],
+      },
+    ],
+  },
+  "reference/coinbase": {
+    question: "Who answers a request: the popup, the page or a node?",
+    paths: [
+      {
+        label: "Popup",
+        summary: "Open the popup in the click, agree on a key, and get the account.",
+        demo: {
+          api: "Connection.connect → popup",
+          moves: [
+            ["test", ["window.open", "in the click"], "Popup", "Open"],
+            ["Wallet", "public key", "Key", "shared"],
+            ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
+            ["Store", "keys + account", "Key", "kept"],
+          ],
+        },
+        names: ["Open", "Agree", "Approve", "Keep"],
+        steps: [
+          [
+            "Program",
+            "Call `window.open` in the click, before anything is waited for.",
+            "window.open",
+          ],
+          ["Wallet", "Say `PopupLoaded`, then exchange public keys with the page.", "handshake"],
+          ["Wallet", "The user approves `wallet_connect` with their passkey.", "wallet_connect"],
+          ["Service", "Keep the keys and the account in the `KeyValueStore`.", "Store session"],
+        ],
+      },
+      {
+        label: "Reload",
+        summary: "Read the account from the store, without a popup.",
+        demo: {
+          api: "Connection.reconnect → eth_accounts",
+          moves: [
+            ["Store", "coinbase/keys.coinbase.com", "Session", "Found"],
+            ["select", ["session", "popup"], "Answer", "session"],
+            ["decode", "session", "Account", "0xf39f…2266"],
+          ],
+        },
+        names: ["Read", "Choose", "Answer"],
+        steps: [
+          ["Service", "Read the session the last visit left in the store.", "Read session"],
+          ["Program", "Find an account in it: the popup is not needed.", "No popup"],
+          ["Program", "Answer `eth_accounts` and `eth_chainId` from it.", "eth_accounts"],
+        ],
+      },
+      {
+        label: "Batch status",
+        summary: "Ask the node the wallet named, since the popup does not answer this.",
+        demo: {
+          api: "CoinbaseWallet → wallet_getCallsStatus",
+          moves: [
+            ["select", ["node", "popup"], "Answer", "node"],
+            ["Base", "wallet_getCallsStatus", "Status", "200"],
+          ],
+        },
+        names: ["Choose", "Ask"],
+        steps: [
+          ["Program", "Find the node the wallet named for the chain, in the session.", "Find node"],
+          ["Node", "Answer the status of the batch over HTTP.", "wallet_getCallsStatus"],
+        ],
+      },
+    ],
+  },
   "reference/wallets": {
     question: "How does the picker find wallets without asking for accounts?",
     paths: [
@@ -2788,11 +3696,11 @@ export const signing = {
         steps: [
           [
             "Service",
-            "After one event-loop turn, find `window.ethereum` still unannounced.",
+            "After one event-loop turn, no wallet has announced itself: take `window.ethereum`.",
             "window.ethereum",
           ],
           ["Program", "Show it as `Browser wallet` with ID `injected`.", "Browser wallet"],
-          ["Wallet", "Announce the same provider object under its own name.", "Named provider"],
+          ["Wallet", "Announce itself late, with this provider or another.", "Named provider"],
           [
             "Service",
             "Remove `injected` and publish the named wallet only once.",
@@ -2823,6 +3731,191 @@ export const signing = {
             "Program",
             "Receive `[]` once from `Wallets.changes`, then the stream ends.",
             "Empty list",
+          ],
+        ],
+      },
+      {
+        label: "Revoking",
+        summary: "Have the wallet forget the page when the user disconnects.",
+        demo: {
+          api: "Wallets.map(Wallets.revoking)",
+          moves: [
+            ["store", "left", "State", "Left"],
+            ["Wallet", "revoke eth_accounts", "Access", "None"],
+          ],
+        },
+        names: ["Leave", "Forget"],
+        steps: [
+          ["Program", "Run `Connection.disconnect`: the state changes first.", "disconnected"],
+          [
+            "Wallet",
+            "Give up the page’s permission on `eth_accounts`, within one second.",
+            "Revoke permission",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic": {
+    question: "What is derived from a phrase, and when?",
+    paths: [
+      {
+        label: "Accounts",
+        summary: "Turn a phrase from the environment into a signer with two accounts.",
+        demo: {
+          api: "Mnemonic.make → Mnemonic.signer",
+          moves: [
+            ["test", ["12 words", "checksum"], "Phrase", "Checked"],
+            ["hash", "2048 rounds", "Seed", "64 bytes"],
+            ["hash", ["seed", "path(0)"], "Accounts", "0xf39f…2266"],
+            ["hash", ["seed", "path(1)"], "Accounts", "0x7099…79C8"],
+          ],
+        },
+        names: ["Check", "Seed", "First", "Second"],
+        steps: [
+          ["Program", "Check the words against the list, and their checksum.", "Mnemonic.make"],
+          ["Program", "Make the seed of the phrase, once for every path.", "One seed"],
+          ["Program", "Derive the first key: its account signs by default.", "m/44'/60'/0'/0/0"],
+          ["Program", "Derive the second one from the same seed.", "m/44'/60'/0'/0/1"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/signer": {
+    question: "Which key of the phrase signs?",
+    paths: [
+      {
+        label: "Second account",
+        summary: "Derive both keys once, then sign with the one `from` names.",
+        demo: {
+          api: "Mnemonic.signer → from: second",
+          moves: [
+            ["hash", ["phrase", "passphrase"], "Seed", "64 bytes"],
+            ["hash", ["path(0)", "path(1)"], "Accounts", "2 accounts"],
+            ["select", ["0xf39f…", "0x7099…"], "Accounts", "0x7099…"],
+            ["sign", "from the second", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Seed", "Derive", "Select", "Sign"],
+        steps: [
+          ["Program", "Make the seed when the layer is built.", "One seed"],
+          ["Program", "Derive a key per path, in the order of `paths`.", "One key per path"],
+          ["Signer", "Find the account `from` names. With none, take the first.", "from: second"],
+          ["Signer", "Sign with its key, here. Nothing is asked.", "Second signature"],
+        ],
+      },
+      {
+        label: "Wrong path",
+        summary: "Fail the layer before anything can be signed.",
+        demo: {
+          api: 'paths: ["44/60/0"]',
+          moves: [
+            ["hash", "phrase", "Seed", "64 bytes"],
+            ["test", ["44/60/0", "m/…"], "Path", "Not a path", true],
+            ["store", "InvalidPath", "Layer", "Not built", true],
+          ],
+        },
+        names: ["Seed", "Read", "Fail"],
+        steps: [
+          ["Program", "Make the seed of the phrase.", "One seed"],
+          ["Program", "Read the path: it does not start at `m`.", "Read the path"],
+          ["Program", "Fail with `InvalidPath`. The layer is not built.", "InvalidPath"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/generate": {
+    question: "Where do the twelve words come from?",
+    paths: [
+      {
+        label: "12 words",
+        summary: "Turn 16 random bytes and four bits of checksum into words.",
+        demo: {
+          api: "Mnemonic.generate(english)",
+          moves: [
+            ["store", "getRandomValues", "Bits", "128 random"],
+            ["hash", "128 random", "Bits", "128 + 4"],
+            ["select", ["word 0", "word 1427", "word 2047"], "Word", "word 1427"],
+            ["pack", "12 words", "Phrase", "Redacted"],
+          ],
+        },
+        names: ["Random", "Checksum", "Words", "Return"],
+        steps: [
+          ["Program", "Take 16 bytes from the platform's `crypto`.", "getRandomValues"],
+          ["Program", "Add the first four bits of their SHA-256.", "SHA-256 checksum"],
+          ["Program", "Read 11 bits at a time: each is the place of a word.", "11 bits a word"],
+          ["Program", "Join the words, in a `Redacted`.", "Redacted phrase"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/make": {
+    question: "What stops a phrase with a mistake in it?",
+    paths: [
+      {
+        label: "Valid phrase",
+        summary: "Put the spaces right, look up each word and compare the checksum.",
+        demo: {
+          api: "Mnemonic.make(typed, english)",
+          moves: [
+            ["decode", "typed text", "Words", "12 words"],
+            ["test", ["12 words", "English list"], "Words", "All found"],
+            ["test", ["4 bits", "SHA-256"], "Checksum", "Equal"],
+            ["pack", "12 words", "Phrase", "Redacted"],
+          ],
+        },
+        names: ["Read", "Look up", "Checksum", "Return"],
+        steps: [
+          ["Program", "Put capitals and spaces right, then count the words.", "Count the words"],
+          ["Program", "Find the place of each word in the list.", "Look up words"],
+          ["Program", "Make the checksum again and compare it.", "SHA-256 checksum"],
+          ["Program", "Give the phrase, marked as checked.", "Mnemonic.Mnemonic"],
+        ],
+      },
+      {
+        label: "Swapped words",
+        summary: "Every word is in the list, and the checksum says they are no phrase.",
+        demo: {
+          api: "Mnemonic.make → Checksum",
+          moves: [
+            ["test", ["12 words", "English list"], "Words", "All found"],
+            ["test", ["4 bits", "SHA-256"], "Checksum", "Different", true],
+            ["store", "Checksum", "Failure", "MnemonicError", true],
+          ],
+        },
+        names: ["Look up", "Checksum", "Fail"],
+        steps: [
+          ["Program", "Find every word in the list.", "Look up words"],
+          ["Program", "The checksum of these words in this order is another.", "SHA-256 checksum"],
+          ["Program", "Fail with `Checksum`. No key is derived.", "Checksum"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/private-key": {
+    question: "How does one seed give the key at a path?",
+    paths: [
+      {
+        label: "Third account",
+        summary: "Walk from the root of the seed to the key at `Mnemonic.path(2)`.",
+        demo: {
+          api: "toSeed → privateKey(path(2))",
+          moves: [
+            ["hash", "2048 rounds", "Seed", "64 bytes"],
+            ["hash", "64 bytes", "Key", "root m"],
+            ["hash", ["root m", "44' 60' 0'"], "Key", "m/44'/60'/0'"],
+            ["hash", ["m/44'/60'/0'", "0", "2"], "Key", "<redacted>"],
+          ],
+        },
+        names: ["Seed", "Root", "Hardened", "Account"],
+        steps: [
+          ["Program", "Make the seed of the phrase: the slow part, done once.", "PBKDF2"],
+          ["Program", "One HMAC-SHA512 of the seed gives the root key.", "Root key"],
+          ["Program", "One more per hardened index, from the private key.", "44' / 60' / 0'"],
+          [
+            "Program",
+            "The last two are derived from the public key. The result is `Redacted`.",
+            "0 / 2",
           ],
         ],
       },
@@ -3069,6 +4162,1107 @@ export const signing = {
             "Transaction.serialize",
           ],
           ["Program", "Hash the 117 bytes with Keccak-256, as every node will.", "0x9f1e…e7af"],
+        ],
+      },
+    ],
+  },
+  "reference/delegation": {
+    question: "What does it change for an account to delegate?",
+    paths: [
+      {
+        label: "Delegating",
+        summary: "An account signs, a transaction carries it, and a call to the account runs code.",
+        demo: {
+          api: "Delegation.set → Delegation.of",
+          moves: [
+            ["pack", ["chain 1", "simple7702", "nonce 7"], "Signed", "3 fields"],
+            ["sign", "0x0091…8826", "Signed", "r, s, parity"],
+            ["Node", "0x04…", "Code", "0xef0100e6ca…"],
+            ["Node", "call to account", "Runs", "simple7702"],
+          ],
+        },
+        names: ["Fields", "Sign", "Mine", "Call"],
+        steps: [
+          [
+            "Program",
+            "Name the chain, the contract and the nonce of the account.",
+            "Authorization",
+          ],
+          ["Signer", "Sign the hash of the three.", "Delegation.digest"],
+          [
+            "Node",
+            "Mine a transaction that carries it: the code of the account names the contract.",
+            "Type eip7702",
+          ],
+          [
+            "Chain",
+            "Run the code of the contract, on the storage of the account, when it is called.",
+            "Account runs code",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/batching": {
+    question: "What does a batch ask of the node before it goes out?",
+    paths: [
+      {
+        label: "Delegates already",
+        summary: "One request more than a single call.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "eth_getCode", "Code", "0xef0100e6ca…"],
+            ["pack", ["approve", "deposit"], "Batch", "0x34fcd5be…"],
+            ["Node", "fees, gas, nonce", "Fields", "Set"],
+            ["Node", "raw", "Batch", "0x4f…85"],
+          ],
+        },
+        names: ["Code", "Encode", "Fields", "Send"],
+        steps: [
+          ["Node", "Say what the account runs: the contract of the batch.", "eth_getCode"],
+          ["Program", "Encode the calls with `delegate.encode`.", "One call"],
+          ["Node", "Give the fees, the gas and the nonce, as for any call.", "Local signer"],
+          ["Node", "Take a transaction of the account to itself.", "eth_sendRawTransaction"],
+        ],
+      },
+      {
+        label: "Has to delegate",
+        summary: "Check the contract, estimate twice, then sign that the account delegates.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "eth_getCode", "Account", "0x"],
+            ["Node", "code of delegate", "Contract", "There"],
+            ["Node", "gas × 2", "Batch", "Both pass"],
+            ["sign", "nonce 8", "Batch", "Authorized"],
+            ["Node", "0x04…", "Account", "0xef0100e6ca…"],
+          ],
+        },
+        names: ["Code", "Contract", "Estimate", "Sign", "Send"],
+        steps: [
+          ["Node", "Say that the account runs nothing.", "eth_getCode"],
+          ["Node", "Say that the contract is on this chain.", "eth_getCode"],
+          [
+            "Node",
+            "Estimate with an authorization and without. The same gas twice refuses the batch.",
+            "eth_estimateGas × 2",
+          ],
+          ["Signer", "Sign for the nonce after the transaction’s.", "Authorization"],
+          ["Node", "Take the batch and the authorization together.", "Type eip7702"],
+        ],
+      },
+      {
+        label: "A call reverts",
+        summary: "Read which call failed out of what the account gives.",
+        demo: {
+          api: "Tx.send → Tx.Reverted",
+          moves: [
+            ["Node", "eth_estimateGas", "Data", "0x5a154675…", true],
+            ["decode", "ExecuteError", "Call", "1"],
+            ["decode", "0x79012fb2…", "Reason", "MaxDeposit"],
+          ],
+        },
+        names: ["Estimate", "Open", "Read"],
+        steps: [
+          ["Node", "Refuse the estimate with what the account reverts with.", "ExecutionReverted"],
+          ["Program", "Take the index and the data of the call out of it.", "Call 1"],
+          ["Program", "Read the data with the errors the calls declare.", "Tx.Reverted"],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/set": {
+    question: "How does an account delegate, and stop?",
+    paths: [
+      {
+        label: "set",
+        summary: "Send an empty transaction that carries the authorization.",
+        demo: {
+          api: "Delegation.set(simple7702)",
+          moves: [
+            ["Node", "pending count", "Nonce", "7"],
+            ["sign", ["simple7702", "nonce 8"], "Tx", "Authorized"],
+            ["Node", "0x04…, to 0x0", "Tx", "0xd8…72"],
+            ["Node", "receipt", "Code", "0xef0100e6ca…"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Send", "Receipt"],
+        steps: [
+          ["Node", "Give the next nonce of the account.", "eth_getTransactionCount"],
+          ["Signer", "Sign the authorization for the nonce after it.", "Nonce n + 1"],
+          ["Node", "Take a transaction to the zero address, with no data.", "Type eip7702"],
+          ["Program", "Receive the receipt. The account runs the contract.", "Delegated"],
+        ],
+      },
+      {
+        label: "revoke",
+        summary: "Delegate to the zero address, which takes the code away.",
+        demo: {
+          api: "Delegation.revoke",
+          moves: [
+            ["sign", ["0x0000…0000", "nonce 8"], "Tx", "Authorized"],
+            ["Node", "0x04…, to 0x0", "Tx", "0xde…6a"],
+            ["Node", "receipt", "Code", "0x"],
+          ],
+        },
+        names: ["Sign", "Send", "Receipt"],
+        steps: [
+          ["Signer", "Sign the authorization for the zero address.", "No contract"],
+          ["Node", "Take the transaction.", "Type eip7702"],
+          [
+            "Program",
+            "Receive the receipt. The account has no code, and its storage is as it was.",
+            "Revoked",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/of": {
+    question: "How is the contract of an account found?",
+    paths: [
+      {
+        label: "Delegates",
+        summary: "Read the address in the code of the account.",
+        demo: {
+          api: "Delegation.of(account)",
+          moves: [
+            ["Node", "eth_getCode", "Code", "0xef0100e6ca…"],
+            ["test", ["23 bytes", "0xef0100"], "Code", "Delegated"],
+            ["decode", "20 bytes", "Delegate", "0xe6ca…555b"],
+          ],
+        },
+        names: ["Code", "Check", "Address"],
+        steps: [
+          ["Node", "Give the code of the account.", "eth_getCode"],
+          ["Program", "See 23 bytes that start with `0xef0100`.", "A delegation"],
+          ["Program", "Give the address that follows, in `Option.some`.", "Option.some"],
+        ],
+      },
+      {
+        label: "Does not",
+        summary: "An account without code, and a contract, delegate to none.",
+        demo: {
+          api: "Delegation.of(account)",
+          moves: [
+            ["Node", "eth_getCode", "Code", "0x"],
+            ["test", ["0 bytes", "0xef0100"], "Delegate", "None", true],
+          ],
+        },
+        names: ["Code", "Check"],
+        steps: [
+          ["Node", "Give the code of the account: nothing.", "eth_getCode"],
+          ["Program", "Give `Option.none`.", "Option.none"],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/check": {
+    question: "Would the chain apply this authorization?",
+    paths: [
+      {
+        label: "It would",
+        summary: "Recover the account, then compare its code and its nonce.",
+        demo: {
+          api: "Delegation.check(authorization)",
+          moves: [
+            ["hash", ["chain 1", "0xe6ca…", "nonce 7"], "Digest", "0x0091…8826"],
+            ["decode", "r, s, parity", "Account", "0xf39f…2266"],
+            ["Node", "code, count", "State", "0x · 7"],
+            ["test", ["nonce 7", "count 7"], "Account", "0xf39f…2266"],
+          ],
+        },
+        names: ["Digest", "Recover", "Ask", "Compare"],
+        steps: [
+          ["Program", "Hash the three fields that were signed.", "Delegation.digest"],
+          ["Program", "Recover the account from the signature.", "0xf39f…2266"],
+          ["Node", "Give the code and the nonce of the account, together.", "2 requests"],
+          ["Program", "Give the account: it is at the nonce that was signed.", "Applies"],
+        ],
+      },
+      {
+        label: "Nonce passed",
+        summary: "The account sent something since it signed.",
+        demo: {
+          api: "Delegation.check → Delegation.Skipped",
+          moves: [
+            ["decode", "r, s, parity", "Account", "0xf39f…2266"],
+            ["Node", "code, count", "State", "0x · 9"],
+            ["test", ["nonce 7", "count 9"], "Reason", "nonce", true],
+          ],
+        },
+        names: ["Recover", "Ask", "Compare"],
+        steps: [
+          ["Program", "Recover the account from the signature.", "0xf39f…2266"],
+          ["Node", "Say that the account is at nonce 9.", "2 requests"],
+          [
+            "Program",
+            "Fail with the reason `Nonce`. The chain would mine it and say nothing.",
+            "Delegation.Skipped",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-authorization": {
+    question: "What does an account sign for someone else to send?",
+    paths: [
+      {
+        label: "One chain",
+        summary: "Read the nonce of the account, and sign three fields.",
+        demo: {
+          api: "Signer.signAuthorization(simple7702)",
+          moves: [
+            ["Node", "pending count", "Nonce", "7"],
+            ["hash", ["chain 1", "0xe6ca…", "nonce 7"], "Digest", "0x0091…8826"],
+            ["sign", "0x0091…8826", "Signed", "r, s, parity"],
+          ],
+        },
+        names: ["Nonce", "Digest", "Sign"],
+        steps: [
+          ["Node", "Give the next nonce of the account.", "eth_getTransactionCount"],
+          ["Program", "Hash the chain, the contract and the nonce.", "Delegation.digest"],
+          ["Signer", "Sign the hash. Nothing is sent.", "Authorization"],
+        ],
+      },
+      {
+        label: "Every chain",
+        summary: "Sign for chain 0, at a nonce you give. No node is asked.",
+        demo: {
+          api: "Signer.signAuthorization → everyChain",
+          moves: [
+            ["hash", ["chain 0", "0xe6ca…", "nonce 7"], "Digest", "0x9cf6…ffd0"],
+            ["sign", "0x9cf6…ffd0", "Signed", "r, s, parity"],
+          ],
+        },
+        names: ["Digest", "Sign"],
+        steps: [
+          ["Program", "Hash chain 0, the contract and the nonce.", "Delegation.digest"],
+          ["Signer", "Sign the hash. It is good on every chain.", "Authorization"],
+        ],
+      },
+    ],
+  },
+  "reference/signature/recover-authorization": {
+    question: "Who signed an authorization that names no account?",
+    paths: [
+      {
+        label: "Signed",
+        summary: "Hash the three fields, and recover the key.",
+        demo: {
+          api: "Signature.recoverAuthorization(…)",
+          moves: [
+            ["hash", ["chain 1", "0xe6ca…", "nonce 7"], "Digest", "0x0091…8826"],
+            ["pack", ["0x0091…8826", "r, s, parity"], "Signer", "Public key"],
+            ["hash", "Public key", "Signer", "0xf39f…2266"],
+          ],
+        },
+        names: ["Digest", "Recover", "Address"],
+        steps: [
+          ["Program", "Hash the chain, the contract and the nonce.", "Delegation.digest"],
+          ["Program", "Recover the public key from the hash and the signature.", "Recover key"],
+          ["Program", "Take the address of that key.", "0xf39f…2266"],
+        ],
+      },
+      {
+        label: "Signed by nobody",
+        summary: "Refuse what a chain refuses.",
+        demo: {
+          api: "Signature.recoverAuthorization(…)",
+          moves: [
+            ["decode", "yParity", "Parity", "27"],
+            ["test", ["27", "0 or 1"], "Error", "Signature.Error", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the parity of the signature.", "yParity"],
+          ["Program", "Fail: a parity is 0 or 1 in an authorization, and no other.", "No account"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/signer": {
+    question: "What becomes of a submit with a Safe as the signer?",
+    paths: [
+      {
+        label: "Two of three",
+        summary: "Sign as one owner, and leave the transaction to the others.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["Node", "eth_call", "Nonce", "42"],
+            ["Queue", "waiting", "Nonce", "43"],
+            ["hash", ["calls", "43"], "Hash", "0x9f…e1"],
+            ["sign", "0x9f…e1", "Status", "1 of 2"],
+            ["Queue", "put 0x9f…e1", "Status", "Waiting"],
+          ],
+        },
+        names: ["Read", "Place", "Hash", "Sign", "Leave"],
+        steps: [
+          ["Node", "Read the owners, the threshold and the nonce of the Safe.", "eth_call"],
+          ["Service", "One transaction waits at 42: this one goes after it.", "SafeQueue.waiting"],
+          ["Program", "Hash the ten fields of the transaction, here.", "EIP-712 hash"],
+          ["Signer", "The owner signs, and the signature is checked.", "signTypedData"],
+          ["Service", "Keep it for the other owners.", "SafeQueue.put"],
+        ],
+      },
+      {
+        label: "One of three",
+        summary: "Send at once when one signature is enough.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["Node", "eth_call", "Nonce", "42"],
+            ["Queue", "waiting", "Nonce", "42"],
+            ["pack", ["calls", "owner"], "Call", "execTransaction"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+          ],
+        },
+        names: ["Read", "Place", "Pack", "Send"],
+        steps: [
+          ["Node", "Read the owners, the threshold and the nonce of the Safe.", "eth_call"],
+          ["Service", "Nothing waits, so it is the next one the Safe runs.", "SafeQueue.waiting"],
+          ["Program", "Name the owner as its approval: it is who sends.", "execTransaction"],
+          ["Node", "The owner sends the transaction, and pays the gas.", "eth_sendRawTransaction"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/prepare": {
+    question: "How do several calls become one transaction?",
+    paths: [
+      {
+        label: "Two calls",
+        summary: "Put them in one, at a nonce, and hash what the owners sign.",
+        demo: {
+          api: "Safe.prepare(safe, [approve, deposit])",
+          moves: [
+            ["Node", "eth_call", "Nonce", "42"],
+            ["Node", "eth_getCode", "MultiSend", "Deployed"],
+            ["pack", ["approve", "deposit"], "MultiSend", "2 calls"],
+            ["hash", ["fields", "Safe"], "Hash", "0x9f…e1"],
+          ],
+        },
+        names: ["Read", "Find", "Batch", "Hash"],
+        steps: [
+          ["Node", "Read the version and the next nonce of the Safe.", "eth_call"],
+          ["Node", "The contract that runs several calls is on this chain.", "eth_getCode"],
+          ["Program", "Write both calls in the data of one.", "MultiSendCallOnly"],
+          ["Program", "Hash the ten fields, for this Safe on this chain.", "EIP-712 hash"],
+        ],
+      },
+      {
+        label: "Rejection",
+        summary: "Cancel one that waits with an empty one of its nonce.",
+        demo: {
+          api: "Safe.rejection(transaction)",
+          moves: [
+            ["select", ["42", "the calls"], "Nonce", "42"],
+            ["pack", ["42", "no data"], "Fields", "Empty call"],
+            ["hash", ["fields", "Safe"], "Hash", "0x1d…88"],
+          ],
+        },
+        names: ["Nonce", "Empty", "Hash"],
+        steps: [
+          ["Program", "Take the nonce of the transaction to cancel.", "Nonce 42"],
+          ["Program", "Call the Safe itself, with no data and no ether.", "Empty call"],
+          ["Program", "It has a hash of its own, for the owners to sign.", "EIP-712 hash"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/waiting": {
+    question: "How does an owner know what they are about to sign?",
+    paths: [
+      {
+        label: "Waiting",
+        summary: "List what the owners still have to sign, each one checked.",
+        demo: {
+          api: "Safe.waiting(safe)",
+          moves: [
+            ["Node", "eth_call", "Next nonce", "42"],
+            ["Queue", "waiting", "Found", "3"],
+            ["hash", ["#41", "#42", "#43"], "Found", "3, each right"],
+            ["test", ["#41", "next is 42"], "Found", "2, still waiting"],
+          ],
+        },
+        names: ["Read", "List", "Hash", "Keep"],
+        steps: [
+          ["Node", "Read the owners and the nonce of the Safe.", "eth_call"],
+          ["Service", "Give all that it holds as not executed.", "SafeQueue.waiting"],
+          ["Program", "Hash each one again, and check who signed.", "EIP-712 hash"],
+          ["Program", "Leave out 41: the Safe is past it.", "By nonce"],
+        ],
+      },
+      {
+        label: "Known",
+        summary: "Name the function and its arguments, when they are exact.",
+        demo: {
+          api: "Safe.describe(transaction, [Erc20(USDC)])",
+          moves: [
+            ["test", ["0xA0b8…", "USDC"], "Contract", "Erc20"],
+            ["decode", "0xa9059cbb…", "Call", "transfer"],
+            ["test", ["encoded again", "data"], "Bytes", "The same"],
+          ],
+        },
+        names: ["Address", "Decode", "Compare"],
+        steps: [
+          ["Program", "The call goes to a contract the program gave.", "Same address"],
+          ["Program", "Read the function and its arguments from the data.", "Decode the data"],
+          ["Program", "Encode them again: the bytes are the same.", "Compare"],
+        ],
+      },
+      {
+        label: "Unknown",
+        summary: "Say no name for a contract nobody vouches for.",
+        demo: {
+          api: "Safe.describe(transaction, [Erc20(USDC)])",
+          moves: [
+            ["test", ["0xbad0…", "USDC"], "Contract", "Unknown", true],
+            ["store", "name", "Call", "undefined"],
+            ["store", "to, data", "Shown", "As it is"],
+          ],
+        },
+        names: ["Address", "No name", "Show"],
+        steps: [
+          ["Program", "The call goes to another address.", "Another address"],
+          ["Program", "It has no name, even if its data looks like a transfer.", "name: undefined"],
+          ["Program", "Its line has the address, the amount and the data.", "UNKNOWN call"],
+        ],
+      },
+      {
+        label: "Refund",
+        summary: "Say what the Safe pays beside the calls, and to whom.",
+        demo: {
+          api: "Safe.describe(transaction, [Erc20(USDC)])",
+          moves: [
+            ["test", ["gasPrice", "0"], "Refund", "Asked for", true],
+            ["pack", ["gas", "gasPrice"], "At most", "500.25 USDC"],
+            ["store", "last line", "Shown", "REFUND"],
+          ],
+        },
+        names: ["Price", "Most", "Show"],
+        steps: [
+          ["Program", "The price of the gas is not 0: somebody asked to be paid.", "gasPrice"],
+          ["Program", "Multiply it by all the gas that can be counted.", "atMost"],
+          ["Program", "It is the last line, after the calls.", "Safe.Refund"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/sign": {
+    question: "What does an owner sign, and who computed it?",
+    paths: [
+      {
+        label: "Honest",
+        summary: "Hash the fields here, sign them, and check the signature.",
+        demo: {
+          api: "Safe.sign(transaction)",
+          moves: [
+            ["hash", "ten fields", "Hash", "0x9f…e1"],
+            ["test", ["0x9f…e1", "safeTxHash"], "Hash", "The same"],
+            ["Wallet", "signTypedData", "Signature", "0x7b…1c"],
+            ["test", ["signer", "owner"], "Signature", "Of the owner"],
+          ],
+        },
+        names: ["Hash", "Compare", "Sign", "Check"],
+        steps: [
+          ["Program", "Hash the fields the queue gave.", "EIP-712 hash"],
+          ["Program", "It is the hash the queue gave with them.", "Compare the hashes"],
+          ["Wallet", "Show the owner the ten fields, and sign.", "eth_signTypedData_v4"],
+          ["Program", "Recover the account, and keep the signature.", "Recover the owner"],
+        ],
+      },
+      {
+        label: "A lie",
+        summary: "Refuse a service that says another transaction than it holds.",
+        demo: {
+          api: "Safe.sign(transaction)",
+          moves: [
+            ["hash", "ten fields", "Hash", "0x66…d2"],
+            ["test", ["0x66…d2", "0x9f…e1"], "Hash", "Mismatch", true],
+            ["store", "nothing", "Signature", "None"],
+          ],
+        },
+        names: ["Hash", "Compare", "Stop"],
+        steps: [
+          ["Program", "Hash the fields the queue gave.", "EIP-712 hash"],
+          ["Program", "It is not the hash the queue names.", "SafeError Mismatch"],
+          ["Program", "The owner is asked for nothing.", "Nothing is signed"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/propose": {
+    question: "How does a transaction go from one owner to the next?",
+    paths: [
+      {
+        label: "Propose",
+        summary: "Leave a signed transaction where the other owners look.",
+        demo: {
+          api: "Safe.propose(signed)",
+          moves: [
+            ["test", ["signature", "owner"], "Signature", "Of the owner"],
+            ["Queue", "put 0x9f…e1", "Queue", "1 of 2"],
+            ["store", "0x9f…e1", "Handle", "safe"],
+          ],
+        },
+        names: ["Check", "Leave", "Handle"],
+        steps: [
+          ["Program", "Check the hash and the signature once more.", "Recover the owner"],
+          ["Service", "Keep the transaction, or add the new signature to it.", "SafeQueue.put"],
+          ["Program", "`Safe.status` and `Tx.wait` take this handle.", "Tx.Handle"],
+        ],
+      },
+      {
+        label: "As text",
+        summary: "Read what another owner sent by hand, and check it.",
+        demo: {
+          api: "Safe.fromJson(text)",
+          moves: [
+            ["decode", "text", "Fields", "10"],
+            ["test", ["hash of the fields", "safeTxHash"], "Hash", "The same"],
+            ["test", ["signature", "owner"], "Signature", "Of the owner"],
+          ],
+        },
+        names: ["Read", "Hash", "Signers"],
+        steps: [
+          ["Program", "Read the text by its Schema.", "Schema"],
+          ["Program", "Hash the fields: it is the hash of the text.", "EIP-712 hash"],
+          ["Program", "Each signature is of the owner it names.", "Recover the owner"],
+        ],
+      },
+      {
+        label: "Changed on its way",
+        summary: "Refuse a text whose amount somebody raised.",
+        demo: {
+          api: "Safe.fromJson(text)",
+          moves: [
+            ["decode", "text", "Fields", "10"],
+            ["test", ["hash of the fields", "safeTxHash"], "Hash", "Mismatch", true],
+            ["store", "nothing", "Transaction", "None"],
+          ],
+        },
+        names: ["Read", "Hash", "Stop"],
+        steps: [
+          ["Program", "Read the text by its Schema.", "Schema"],
+          ["Program", "The fields have another hash than the text says.", "SafeError Mismatch"],
+          ["Program", "There is no transaction to sign.", "Nothing is given"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/execute": {
+    question: "How are the signatures of two owners used?",
+    paths: [
+      {
+        label: "Execute",
+        summary: "Count who approved, then send with the signatures sorted.",
+        demo: {
+          api: "Safe.execute(transaction)",
+          moves: [
+            ["Node", "eth_call", "Approved", "2 needed"],
+            ["test", ["alice", "bob"], "Approved", "2 of 2"],
+            ["pack", ["0x7b…1c", "0x2a…1b"], "Signatures", "130 bytes"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+          ],
+        },
+        names: ["Read", "Count", "Pack", "Send"],
+        steps: [
+          ["Node", "Read the owners the Safe has now, and its nonce.", "eth_call"],
+          ["Program", "Each signature is of an owner, and there are enough.", "Recover the owners"],
+          ["Program", "Sort them by owner: the contract takes no other order.", "Safe.pack"],
+          ["Node", "Whoever sends it pays the gas.", "eth_sendRawTransaction"],
+        ],
+      },
+      {
+        label: "It reverts",
+        summary: "Say which call fails inside, before anything is sent.",
+        demo: {
+          api: "Safe.execute(transaction)",
+          moves: [
+            ["Node", "eth_estimateGas", "Execution", "GS013", true],
+            ["Node", "eth_simulateV1", "Call 1", "Reverted", true],
+            ["decode", "0x08c379a0…", "Reason", "paused"],
+          ],
+        },
+        names: ["Estimate", "Simulate", "Reason"],
+        steps: [
+          ["Node", "The Safe says only that something failed.", "eth_estimateGas"],
+          ["Node", "Run the calls from the Safe, one after the other.", "eth_simulateV1"],
+          ["Program", "Fail with the call and its reason. Nothing was sent.", "TxReverted"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/status": {
+    question: "How is it known that somebody else executed it?",
+    paths: [
+      {
+        label: "Follow",
+        summary: "The queue says who signed, and the node says it is over.",
+        demo: {
+          api: "Safe.changes(pending)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Status", "Confirming"],
+            ["Queue", "get 0x9f…e1", "Status", "Confirmed"],
+            ["Node", "nonce = 43", "Nonce 42", "Used"],
+            ["Node", "eth_getLogs", "Status", "Executed"],
+          ],
+        },
+        names: ["1 of 2", "2 of 2", "Used", "Executed"],
+        steps: [
+          ["Service", "One owner has signed. The signature is checked.", "Confirming"],
+          ["Service", "A second one has: someone has to execute it.", "Confirmed"],
+          ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
+          ["Node", "Its logs say in which transaction this one ran.", "ExecutionSuccess"],
+        ],
+      },
+      {
+        label: "Replaced",
+        summary: "Say that another transaction took the nonce, once it is sure.",
+        demo: {
+          api: "Safe.changes(pending)",
+          moves: [
+            ["Node", "nonce = 43", "Nonce 42", "Used"],
+            ["Node", "eth_getLogs", "Logs", "3 of 3"],
+            ["wait", "10 blocks", "Logs", "Settled"],
+            ["store", "For good", "Status", "Replaced"],
+          ],
+        },
+        names: ["Used", "Look", "Wait", "Replaced"],
+        steps: [
+          ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
+          ["Node", "One log per nonce used, and none has this hash.", "eth_getLogs"],
+          ["Program", "Ask again until the other one is 10 blocks deep.", "10 blocks"],
+          ["Program", "It never will be executed: a program can send again.", "Replaced"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/info": {
+    question: "How much of a Safe is read at once?",
+    paths: [
+      {
+        label: "Read",
+        summary: "One request gives all of it, at one block.",
+        demo: {
+          api: "Safe.info(safe)",
+          moves: [
+            ["pack", ["owners", "nonce", "5 more"], "Request", "eth_call"],
+            ["Node", "eth_call", "Answers", "7"],
+            ["decode", "7 answers", "Info", "2 of 3, #42"],
+          ],
+        },
+        names: ["Pack", "Ask", "Decode"],
+        steps: [
+          ["Program", "Put seven reads of the Safe in one request.", "Batch the reads"],
+          ["Node", "Answer all of them at the same block.", "eth_call"],
+          ["Program", "Give the owners, the threshold, the nonce and the rest.", "Safe.Info"],
+        ],
+      },
+      {
+        label: "Change an owner",
+        summary: "Find what comes before the owner, then call the Safe from itself.",
+        demo: {
+          api: "swapOwner(previous, old, by)",
+          moves: [
+            ["Node", "eth_call", "Owners", "alice, bob, carol"],
+            ["select", ["alice", "bob"], "Before bob", "alice"],
+            ["pack", ["alice", "bob", "dan"], "Call", "swapOwner"],
+            ["sign", "0x51…c4", "Call", "1 of 2 signed"],
+          ],
+        },
+        names: ["Read", "Previous", "Call", "Sign"],
+        steps: [
+          ["Node", "Read the owners, in the order the contract keeps them.", "Safe.info"],
+          ["Program", "The contract asks for the owner before this one.", "Safe.previous"],
+          ["Program", "Write the call, from the Safe to itself.", "Safe.Contract"],
+          ["Signer", "The owners sign it as any other transaction.", "Tx.submit"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/message": {
+    question: "How do two owners give one signature?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "Each signs the same message, and the Safe takes both as one.",
+        demo: {
+          api: "Safe.messageTypedData(…)",
+          moves: [
+            ["hash", ["message", "Safe"], "SafeMessage", "0x7b…c2"],
+            ["sign", "alice", "Signature", "1 of 2"],
+            ["sign", "bob", "Signature", "2 of 2"],
+            ["pack", ["0x91…1c", "0x2a…1b"], "Signature", "130 bytes"],
+            ["Node", "isValidSignature", "Checked", "true"],
+          ],
+        },
+        names: ["Wrap", "Alice", "Bob", "Pack", "Verify"],
+        steps: [
+          ["Program", "Wrap the hash of the message in one of this Safe.", "SafeMessage"],
+          ["Signer", "The first owner signs, where it is.", "Signer.signTypedData"],
+          ["Signer", "The second owner signs the same.", "Signer.signTypedData"],
+          ["Program", "Sort the signatures by owner, and join them.", "Safe.pack"],
+          ["Node", "The contract of the Safe says that it is right.", "Signature.verifyMessage"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/deploy": {
+    question: "How is an address known before the Safe is there?",
+    paths: [
+      {
+        label: "Predict",
+        summary: "Hash all the Safe is made of, and ask nothing.",
+        demo: {
+          api: "Safe.predict({ owners, threshold: 2 })",
+          moves: [
+            ["pack", ["3 owners", "2"], "Initializer", "setup(…)"],
+            ["hash", ["setup(…)", "salt"], "Salt", "0x44…a0"],
+            ["hash", ["factory", "0x44…a0", "code"], "Address", "0x5afe…5afe"],
+          ],
+        },
+        names: ["Setup", "Salt", "Address"],
+        steps: [
+          ["Program", "Encode the first call of the Safe.", "setup"],
+          ["Program", "Hash it with your salt.", "keccak256"],
+          ["Program", "Hash the factory, the salt and the code: the address.", "CREATE2"],
+        ],
+      },
+      {
+        label: "Deploy",
+        summary: "Put it on a chain, at that very address.",
+        demo: {
+          api: "Tx.send(yield* Safe.deploy(setup))",
+          moves: [
+            ["pack", ["singleton", "setup(…)", "salt"], "Call", "createProxyWithNonce"],
+            ["Node", "createProxyWithNonce", "Receipt", "Success"],
+            ["Node", "eth_getCode", "0x5afe…5afe", "A Safe"],
+          ],
+        },
+        names: ["Call", "Send", "There"],
+        steps: [
+          ["Program", "Write the call to the factory of Safe.", "Safe.deploy"],
+          ["Node", "Any account sends it, and pays the gas.", "eth_sendRawTransaction"],
+          ["Node", "The Safe is at the address that was predicted.", "eth_getCode"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/queue": {
+    question: "What is the service of a Safe asked?",
+    paths: [
+      {
+        label: "First owner",
+        summary: "Keep a transaction the service does not have.",
+        demo: {
+          api: "Safe.propose(signed)",
+          moves: [
+            ["pack", ["fields", "signature"], "Body", "JSON"],
+            ["Queue", "POST", "Answer", "Kept"],
+          ],
+        },
+        names: ["Write", "Post"],
+        steps: [
+          ["Program", "Write the fields and the signature.", "JSON"],
+          ["Service", "Keep it. The owners see it in Safe{Wallet}.", "POST"],
+        ],
+      },
+      {
+        label: "Second owner",
+        summary: "Add one signature to the transaction it has.",
+        demo: {
+          api: "Safe.propose(signed)",
+          moves: [
+            ["Queue", "POST", "Answer", "409", true],
+            ["Queue", "GET 0x9f…e1", "Signed by", "alice"],
+            ["select", ["alice", "bob"], "New", "bob"],
+            ["Queue", "POST …/signatures", "Signed by", "alice, bob"],
+          ],
+        },
+        names: ["Post", "Look", "Compare", "Add"],
+        steps: [
+          ["Service", "Say that it has this transaction already.", "409"],
+          ["Service", "Give it, with the signatures it has.", "GET"],
+          ["Program", "Find the signatures it lacks.", "Compare the owners"],
+          ["Service", "Keep that one too.", "POST signatures"],
+        ],
+      },
+      {
+        label: "Too many requests",
+        summary: "Wait for as long as the service asks, up to 30 seconds.",
+        demo: {
+          api: "Safe.waiting(safe)",
+          moves: [
+            ["Queue", "GET queue", "Answer", "429", true],
+            ["wait", "3 seconds", "Limit", "Reset"],
+            ["Queue", "GET queue", "Waiting", "2"],
+          ],
+        },
+        names: ["Ask", "Wait", "Again"],
+        steps: [
+          ["Service", "Say in how many seconds it takes requests again.", "429"],
+          [
+            "Program",
+            "Wait 3 seconds, as the service asked. More than 30 is a failure, with `retryAt`.",
+            "Wait 3 s",
+          ],
+          ["Service", "Give what waits.", "GET"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/layer": {
+    question: "How does a page find out that it is in a Safe?",
+    paths: [
+      {
+        label: "In a Safe",
+        summary: "Ask the page around for its Safe, and listen to that page alone.",
+        demo: {
+          api: "SafeApp.layer()",
+          moves: [
+            ["store", "asking", "Around", "asking"],
+            ["Wallet", "getSafeInfo", "Safe", "0x5afe…5afe"],
+            ["test", ["origin", "trusted"], "Origin", "Trusted"],
+            ["store", "safe", "Around", "safe"],
+          ],
+        },
+        names: ["Start", "Ask", "Check", "Keep"],
+        steps: [
+          ["Program", "Build the layer. Nothing waits for the answer.", "Around: asking"],
+          ["Wallet", "Safe{Wallet} answers `getSafeInfo` with its Safe.", "getSafeInfo"],
+          ["Service", "Check that the answer comes from a site in `origins`.", "Check origin"],
+          [
+            "Service",
+            "Listen to that origin only, for as long as the page is open.",
+            "Around: safe",
+          ],
+        ],
+      },
+      {
+        label: "Somewhere else",
+        summary: "Go on without a Safe when nobody says that there is one.",
+        demo: {
+          api: "SafeApp.layer({ timeout })",
+          moves: [
+            ["Wallet", "getSafeInfo", "Safe", "No answer", true],
+            ["wait", "2 seconds", "Around", "other"],
+            ["select", ["Safe", "browser"], "Wallets", "browser"],
+          ],
+        },
+        names: ["Ask", "Give up", "Go on"],
+        steps: [
+          ["Wallet", "The site around the page is no Safe, and says nothing.", "getSafeInfo"],
+          [
+            "Service",
+            "Stop waiting after 2 seconds, in a browser that does not say which site it is.",
+            "Around: other",
+          ],
+          ["Program", "List the wallets of the browser, without the Safe.", "Wallets.browser"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/wallets": {
+    question: "What becomes of a transaction submitted in a Safe?",
+    paths: [
+      {
+        label: "Transaction",
+        summary: "One owner submits, another executes, and the wait gives the receipt.",
+        demo: {
+          api: "Tx.submit → Tx.wait",
+          moves: [
+            ["Wallet", "sendTransactions", "Handle", "0x91…4e"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "1 of 2"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Executed"],
+            ["Node", "receipt 0x3c…07", "Receipt", "Success"],
+          ],
+        },
+        names: ["Submit", "Wait", "Execute", "Receipt"],
+        steps: [
+          ["Wallet", "The first owner signs, and the app has a `Tx.Handle`.", "sendTransactions"],
+          [
+            "Wallet",
+            "At each block, say where it stands: one owner is missing.",
+            "getTxBySafeTxHash",
+          ],
+          [
+            "Wallet",
+            "The second owner has signed and executed it, in `0x3c…07`.",
+            "getTxBySafeTxHash",
+          ],
+          ["Node", "Your node gives the receipt of that transaction.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "Message",
+        summary: "Wait for every owner a signature takes, then check it with the Safe.",
+        demo: {
+          api: "Signer.signMessage(text)",
+          moves: [
+            ["Wallet", "signMessage", "Message", "0x7b…c2"],
+            ["wait", "second owner", "Signature", "0xe4…1b"],
+            ["Node", "isValidSignature", "Checked", "true"],
+          ],
+        },
+        names: ["Ask", "Complete", "Verify"],
+        steps: [
+          ["Wallet", "The first owner signs, and the window stays open.", "signMessage"],
+          [
+            "Wallet",
+            "The second owner signs, and the signature is complete.",
+            "Signature complete",
+          ],
+          ["Node", "`Signature.verifyMessage` asks the contract of the Safe.", "isValidSignature"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/info": {
+    question: "Where do the facts about the Safe come from?",
+    paths: [
+      {
+        label: "The Safe",
+        summary: "Read the owners and the threshold, and whether this person can sign.",
+        demo: {
+          api: "SafeApp.info",
+          moves: [
+            ["wait", "handshake", "Around", "safe"],
+            ["Wallet", "getSafeInfo", "Safe", "2 of 3"],
+            ["test", ["readOnly", "false"], "Button", "Enabled"],
+          ],
+        },
+        names: ["Wait", "Read", "Use"],
+        steps: [
+          ["Service", "Wait until the page around has said that it is a Safe.", "Handshake"],
+          ["Wallet", "Answer `getSafeInfo`: three owners, and a threshold of 2.", "getSafeInfo"],
+          ["Program", "Keep the button, since `readOnly` is false.", "readOnly: false"],
+        ],
+      },
+      {
+        label: "Its balances",
+        summary: "Read what the Safe holds, with what it is worth in euros.",
+        demo: {
+          api: 'SafeApp.balances({ currency: "EUR" })',
+          moves: [
+            ["Wallet", "getSafeBalances(eur)", "Balances", "2 tokens"],
+            ["decode", '"4120500000"', "Amount", "4120500000n"],
+            ["store", "value", "Shown", "4120.5 EUR"],
+          ],
+        },
+        names: ["Ask", "Decode", "Show"],
+        steps: [
+          ["Wallet", "Answer `getSafeBalances` from Safe's service.", "getSafeBalances"],
+          ["Program", "Read each amount as a `bigint`, in the smallest unit.", "bigint"],
+          [
+            "Program",
+            "Show each token with its `value`, the text Safe{Wallet} gives.",
+            "Show the values",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/status": {
+    question: "How does a page follow the owners of a Safe?",
+    paths: [
+      {
+        label: "Follow",
+        summary: "Say who has signed until the transaction is executed.",
+        demo: {
+          api: "SafeApp.changes(pending)",
+          moves: [
+            ["Wallet", "getTxBySafeTxHash", "Status", "Confirming"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Confirmed"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Executed"],
+            ["decode", "txHash", "Hash", "0x3c…07"],
+          ],
+        },
+        names: ["1 of 2", "2 of 2", "Executed", "End"],
+        steps: [
+          ["Wallet", "One owner has signed, and `notYet` names the others.", "Confirming"],
+          ["Wallet", "Five seconds or a day later, enough owners have signed.", "Confirmed"],
+          ["Wallet", "An owner has executed it.", "Executed"],
+          ["Program", "Link to `status.hash`. The stream ends here.", "Transaction hash"],
+        ],
+      },
+      {
+        label: "A bad moment",
+        summary: "Ask again when Safe's service fails, and lose nothing.",
+        demo: {
+          api: "SafeApp.status(pending)",
+          moves: [
+            ["Wallet", "getTxBySafeTxHash", "Status", "Refused", true],
+            ["wait", "0.5 seconds", "Next try", "1 of 4"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Confirming"],
+          ],
+        },
+        names: ["Ask", "Wait", "Again"],
+        steps: [
+          ["Wallet", 'Answer "Request failed": its service did not say.', "Request failed"],
+          ["Program", "Wait before asking again: 0.5, 1, 2, then 4 seconds.", "Wait 0.5 s"],
+          ["Wallet", "Say where the transaction stands.", "getTxBySafeTxHash"],
+        ],
+      },
+      {
+        label: "Another wallet",
+        summary: "Say at once that the Safe did not send it.",
+        demo: {
+          api: "SafeApp.changes(pending)",
+          moves: [
+            ["Wallet", "getSafeInfo", "Safe", "0x5afe…"],
+            ["test", ["0xf39F…", "0x5afe…"], "Sent by", "Another one", true],
+          ],
+        },
+        names: ["Ask", "Compare"],
+        steps: [
+          ["Wallet", "Say which Safe is around the page.", "getSafeInfo"],
+          ["Program", "MetaMask sent it: `Tx.wait` follows it.", 'SafeAppError "Outside"'],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/signed-message": {
+    question: "How is a signature found after the window was closed?",
+    paths: [
+      {
+        label: "Complete",
+        summary: "Find what the owners finished while the page was closed.",
+        demo: {
+          api: "SafeApp.signedMessage(text)",
+          moves: [
+            ["Wallet", "getSafeInfo", "Safe", "0x5afe…5afe"],
+            ["hash", ["text", "Safe"], "Message", "0x7b…c2"],
+            ["Wallet", "getOffChainSignature", "Signature", "0xe4…1b"],
+          ],
+        },
+        names: ["Safe", "Hash", "Find"],
+        steps: [
+          ["Wallet", "Say which Safe it is, and on which chain.", "getSafeInfo"],
+          ["Program", "Hash the text as the owners of this Safe signed it.", "SafeMessage"],
+          ["Wallet", "Give the signature kept under that hash.", "getOffChainSignature"],
+        ],
+      },
+      {
+        label: "Not yet",
+        summary: "Give none while an owner is missing.",
+        demo: {
+          api: "SafeApp.signedMessage(text)",
+          moves: [
+            ["Wallet", "getOffChainSignature", "Signature", "No answer", true],
+            ["wait", "5 seconds", "Signature", "Option.none"],
+            ["Wallet", "signMessage", "Prompt", "Open"],
+          ],
+        },
+        names: ["Ask", "Wait", "Prompt"],
+        steps: [
+          ["Wallet", "Say nothing: the signature is not complete.", "getOffChainSignature"],
+          ["Service", "Take the silence for a no after 5 seconds.", "Option.none"],
+          ["Program", "Ask the owners with `Signer.signMessage`.", "signMessage"],
         ],
       },
     ],

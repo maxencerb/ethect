@@ -11,7 +11,7 @@ otherwise. A revert with data and a failure of the node are still failures.
 
 ## Usage
 
-```ts {5,9}
+```ts {5,9-11}
 import { Effect, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
@@ -20,7 +20,9 @@ const symbolOf = Fn.optional(Erc20.symbol);
 
 // the symbol, or the address when the token has none
 const label = (token: Address.Address) =>
-  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+  symbolOf()
+    .at(token)
+    .pipe(Effect.map(Option.getOrElse(() => token)));
 ```
 
 `Erc20(token).symbol()` fails on a token without `symbol()`, with a `Revert.Unknown` whose data
@@ -47,7 +49,9 @@ const symbolOf = Fn.rules(Fn.optional(Erc20.symbol), {
 });
 
 export const label = (token: Address.Address) =>
-  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+  symbolOf()
+    .at(token)
+    .pipe(Effect.map(Option.getOrElse(() => token)));
 ```
 
 `Fn.optional(Erc20.symbol)` alone keeps the rule of `symbol`, `"Infinity"`: a `Some` for good,

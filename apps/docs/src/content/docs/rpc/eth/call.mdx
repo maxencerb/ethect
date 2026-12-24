@@ -104,15 +104,18 @@ test for it first.
 A call that reverts fails with an [`RpcError`](/reference/errors/rpc-error/#reasons) whose
 reason is `ExecutionReverted`.
 
-```ts {11-13}
+```ts {14-16}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const CONTRACT = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const outcome = Effect.gen(function* () {
-  // a contract that reverts with the custom error 0xdeadbeef when it gets no calldata
+  // a contract that reverts with the custom
+  // error 0xdeadbeef when it gets no calldata
   return yield* Eth.call({ to: CONTRACT }, "latest").pipe(
     Effect.map((data) => ({ reverted: false as const, data })),
     Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
@@ -149,7 +152,7 @@ The call to run. Every field is optional, and a call uses these:
 | `value` | `bigint` | wei sent with the call |
 | `gas` | `bigint` | a gas limit for the call |
 
-```ts {10}
+```ts {10-13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -159,7 +162,10 @@ const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 
 const supply = Effect.gen(function* () {
   // totalSupply(): a selector and no argument
-  return yield* Eth.call({ from: FROM, to: TOKEN, data: "0x18160ddd" }, "latest");
+  return yield* Eth.call(
+    { from: FROM, to: TOKEN, data: "0x18160ddd" },
+    "latest",
+  );
 });
 ```
 
@@ -193,18 +199,16 @@ const supplyThen = Effect.gen(function* () {
 State the call pretends is on chain, per account: a balance, a nonce, code or storage slots.
 Nothing is written to the chain.
 
-```ts {10}
+```ts {7-9}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const funded = Eth.call(
-  { from: FROM, to: TO, value: 10n ** 18n },
-  "latest",
-  { [FROM]: { balance: 10n ** 19n } },
-);
+const funded = Eth.call({ from: FROM, to: TO, value: 10n ** 18n }, "latest", {
+  [FROM]: { balance: 10n ** 19n },
+});
 ```
 
 Without the override, the same call fails on an account that does not hold the `value`.
@@ -216,12 +220,14 @@ Without the override, the same call fails on an account that does not hold the `
 Header fields the call pretends its block has: its number, its timestamp, its base fee and
 others.
 
-```ts {13-14}
+```ts {15-16}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const ADDRESS = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const at = Effect.gen(function* () {
   // TIMESTAMP PUSH0 MSTORE PUSH1 32 PUSH0 RETURN: returns the block's timestamp

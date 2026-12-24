@@ -6,19 +6,26 @@ import { Context, Effect, Layer, type Option } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
+import { servers } from "../internal/http.ts";
 import type * as Address from "../primitives/Address.ts";
+import type * as Hex from "../primitives/Hex.ts";
 import * as Service from "../transport/service.ts";
 // What a signature names is named through the public module: a program that exports what a
 // lookup gives, and emits its declarations, can then name it too.
 import type * as Transport from "../transport/Transport.ts";
 import * as Avatar from "./avatar.ts";
-import { following, read } from "./ccip.ts";
+import { following } from "../call/ccip/following.ts";
 import { EnsError } from "./errors.ts";
 import * as Lookups from "./lookups.ts";
+import { namehash as nodeOf } from "./name.ts";
+import { read } from "./read.ts";
+import { type Records, recordsOf, type Resolver, resolverOf } from "./records.ts";
 import { mainnet } from "./resolver.ts";
 import type { Resolving } from "./resolving.ts";
 
 export { EnsError as Error };
+export { EACUnauthorizedAccountRoles } from "./records.ts";
+export type { Records, Resolver } from "./records.ts";
 
 type Lookup<A> = Effect.Effect<Option.Option<A>, EnsError | Transport.Error>;
 
@@ -36,6 +43,7 @@ export class Ens extends Context.Service<
     ) => Lookup<string>;
     readonly text: (name: string, key: string) => Lookup<string>;
     readonly avatar: (name: string) => Lookup<string>;
+    readonly resolver: (name: string) => Lookup<Resolver>;
   }
 >()("@ethect/core/Ens") {}
 
@@ -46,7 +54,10 @@ export const address = (
 ): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens> =>
   Ens.use((ens) => ens.address(name, options));
 
-/** The primary name of an address, checked to point back to it. `chainId` asks for its name on another EVM chain. */
+/**
+ * The primary name of an address, checked to point back to it. `chainId` asks for its name on
+ * another EVM chain.
+ */
 export const name = (
   address: Address.Address,
   options?: { readonly chainId?: number },
@@ -67,6 +78,61 @@ export const avatar = (
   Ens.use((ens) => ens.avatar(name));
 
 /**
+ * The resolver of a name: the contract that answers for it, and how it takes a record. A name
+ * under another can have none of its own: it has its parent's, when that one answers for the
+ * names under it. To write, `Ens.records` gives the calls.
+ */
+export const resolver = (
+  name: string,
+): Effect.Effect<Option.Option<Resolver>, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.resolver(name));
+
+/**
+ * The calls that write the records of a name, for `Tx.send`. Its resolver is found first, and
+ * each call is the one that resolver takes. Nothing is sent by this: a call is data.
+ *
+ * ```ts
+ * const records = yield* Ens.records("alice.eth")
+ * yield* Tx.send(records.setText("url", "https://alice.example"))
+ * ```
+ *
+ * It fails with an `EnsError` `Resolver` for a name that has no resolver, and for one whose
+ * resolver has no function this can write with.
+ *
+ * ```text
+ * service   Ens
+ * RPC       eth_call to the Universal Resolver, then to the resolver it finds
+ * ```
+ */
+export const records = (name: string): Effect.Effect<Records, EnsError | Transport.Error, Ens> =>
+  Effect.flatMap(resolver(name), (found) => recordsOf(name, found));
+
+/**
+ * The one spelling of a name (ENSIP-15): `Vitalik.ETH` is `vitalik.eth`. A name made to look
+ * like another fails, with the reason. Every lookup here does it by itself: this is for a name
+ * to show, to store or to compare.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const normalize = (name: string): Effect.Effect<string, EnsError> =>
+  Lookups.normalized(name);
+
+/**
+ * The node of a name (EIP-137): the 32 bytes the contracts of ENSv1 know it by. The name is
+ * normalised first: `Alice.ETH` has the node of `alice.eth`.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
+  Effect.map(Lookups.normalized(name), nodeOf);
+
+/**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
  * Offchain names and avatars are fetched with the `HttpClient` in context. Its
  * reads go through the `Call.Reader` it is built with (`Transport.layer` gives
@@ -84,6 +150,12 @@ export const layer = (
     readonly resolver?: Address.Address;
     /** Where `ipfs://` and `ar://` avatars are loaded from. */
     readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
+    /**
+     * The only hosts asked, as `Call.ccipRead` takes them: for the names kept outside the chain,
+     * and for the metadata of an NFT avatar, where a redirect is then not followed. Default: any
+     * host with a domain name.
+     */
+    readonly hosts?: ReadonlyArray<string>;
   } = {},
 ): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader> =>
   Layer.effect(Ens)(
@@ -91,13 +163,13 @@ export const layer = (
       // The names have a transport of their own: every read of a lookup is made on it.
       const transport = yield* Service.Transport;
       const onTransport = Effect.provideService(Service.Transport, transport);
-      const client = yield* HttpClient.HttpClient;
-      const reading = read(following(yield* Call.Reader, client));
+      const asked = yield* servers(yield* HttpClient.HttpClient, options.hosts);
+      const reading = read(following(yield* Call.Reader, asked));
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,
         read: (call) => onTransport(reading(call)),
         chainId: onTransport(chainId),
-        client,
+        servers: asked,
         gateways: options.gateways ?? {},
       };
       return {
@@ -105,6 +177,7 @@ export const layer = (
         name: Lookups.name(resolving),
         text: Lookups.text(resolving),
         avatar: Avatar.avatar(resolving),
+        resolver: resolverOf(resolving),
       };
     }),
   );

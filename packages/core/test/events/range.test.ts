@@ -1,10 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { RpcError, type Transport, TransportError } from "../../src/index.ts";
+import { Effect, Layer } from "effect";
+import { Erc20, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import * as Range from "../../src/events/range.ts";
+import { chain } from "../harness/chains.ts";
+
+/** An error in JSON-RPC, which came with an HTTP status. */
+const answered = (status: number, message: string, code = -32000) =>
+  RpcError.fromWire({ code, message }, { status });
 
 /** A node that reads `limit` blocks at once, and says so with these words when asked for more. */
-const limited = (limit: bigint, message: string, code = -32000) => {
+const limited = (limit: bigint, message: string, code = -32000, status?: number) => {
   const asked: Array<readonly [from: bigint, to: bigint]> = [];
   return {
     asked,
@@ -13,7 +18,11 @@ const limited = (limit: bigint, message: string, code = -32000) => {
       Effect.suspend(() => {
         asked.push([from, to]);
         return to - from + 1n > limit
-          ? Effect.fail(RpcError.fromWire({ code, message }))
+          ? Effect.fail(
+              status === undefined
+                ? RpcError.fromWire({ code, message })
+                : answered(status, message, code),
+            )
           : Effect.succeed(`${from}-${to}`);
       }),
   };
@@ -89,9 +98,9 @@ describe("a range read in pieces", () => {
       assert.deepStrictEqual(
         widths(node.asked).slice(0, 13),
         [
-          // halved until the node reads it: 1000 is the threshold
+          // halved until the node reads it: 1000 is read
           16_000, 8000, 4000, 2000, 1000,
-          // an eighth wider is refused: half of it is the threshold now
+          // an eighth wider is refused: half of it is read
           1125, 562,
           // and from there an eighth wider each time, up to the next refusal
           632, 711, 799, 898, 1010, 505,
@@ -127,7 +136,7 @@ describe("a range read in pieces", () => {
   it.effect("does not grow after a piece the end of the range cut short", () =>
     Effect.gen(function* () {
       const node = limited(10n, "limit exceeded");
-      // 15 blocks are refused, 7 are read: the threshold
+      // 15 blocks are refused, 7 are read
       const first = yield* Range.piece(node.read, 0n, 14n, Range.unknown);
       assert.deepStrictEqual([first.toBlock, first.pace.width], [6n, 8n]);
       // three blocks are all there is: nothing says the node reads eight
@@ -157,12 +166,43 @@ describe("a range read in pieces", () => {
     }),
   );
 
-  it.effect("halves when the limit a node says is not one it keeps", () =>
+  it.effect(
+    "narrows one piece, and not the next ones, when the limit is not below what was asked",
+    () =>
+      Effect.gen(function* () {
+        // it says 8 and reads 3: each refusal is about the piece that was asked for
+        const node = limited(3n, "query exceeds max block range 8");
+        yield* all(node.read, 0n, 15n);
+        assert.deepStrictEqual(widths(node.asked), [16, 8, 4, 2, 3, 4, 2, 3, 4, 2, 3, 1]);
+
+        // it reads 8 as it says, and refused them once
+        let refused = false;
+        const steady = limited(8n, "query exceeds max block range 8");
+        const once = (from: bigint, to: bigint) =>
+          Effect.suspend(() => {
+            if (from !== 8n || refused) return steady.read(from, to);
+            refused = true;
+            return Effect.fail(answered(429, "query exceeds max block range 8"));
+          });
+        yield* all(once, 0n, 63n);
+        assert.deepStrictEqual(widths(steady.asked), [64, 8, 4, 5, 6, 7, 8, 8, 8, 8, 2]);
+      }),
+  );
+
+  it.effect("forgets what it learned of the node after a hundred pieces", () =>
     Effect.gen(function* () {
-      const node = limited(3n, "query exceeds max block range 8");
-      yield* all(node.read, 0n, 15n);
-      // 8 is refused as 16 was: from then on the node is asked for half of what it refused
-      assert.deepStrictEqual(widths(node.asked), [16, 8, 4, 2, 2, 2, 2, 2, 2, 2, 2]);
+      // a small node answers the first request, and one that reads more all the others
+      const small = limited(2n, "query exceeds max block range 2");
+      const large = limited(1000n, "query exceeds max block range 1000");
+      let requests = 0;
+      const read = (from: bigint, to: bigint) => (requests++ < 1 ? small : large).read(from, to);
+      yield* all(read, 0n, 99_999n);
+      const asked = widths(large.asked);
+      assert.deepStrictEqual(new Set(asked.slice(0, 101)), new Set([2]));
+      assert.deepStrictEqual(asked.slice(101, 105), [3, 4, 5, 6]);
+      // up to what the other one reads, and from there one refusal in a hundred pieces
+      assert.strictEqual(asked.filter((width) => width > 1000).length, 1);
+      assert.isBelow(asked.length, 300);
     }),
   );
 
@@ -192,6 +232,66 @@ describe("a range read in pieces", () => {
         });
       assert.strictEqual(yield* Effect.flip(all(read, 0n, 99n)), down);
       assert.strictEqual(asked, 1);
+    }),
+  );
+
+  it.effect.each<[name: string, error: Transport.Error]>([
+    ["a node over its rate", RpcError.fromWire({ code: -32005, message: "rate limit exceeded" })],
+    ["a server that asks for a key", answered(401, "invalid api key")],
+    ["a server that refuses the plan", answered(403, "not in your plan")],
+    [
+      "a server that is down",
+      new TransportError.TransportError({
+        reason: { _tag: "HttpStatus", status: 503, body: "" },
+        message: "node.test answered with HTTP status 503",
+      }),
+    ],
+  ])("does not halve for %s: fewer blocks would be refused too", ([, error]) =>
+    Effect.gen(function* () {
+      let asked = 0;
+      const read = () =>
+        Effect.suspend(() => {
+          asked++;
+          return Effect.fail(error);
+        });
+      assert.strictEqual(yield* Effect.flip(all(read, 0n, 99n)), error);
+      assert.strictEqual(asked, 1);
+    }),
+  );
+
+  it.effect("halves when the words are about blocks, whatever the HTTP status", () =>
+    Effect.gen(function* () {
+      for (const status of [403, 429, 500]) {
+        const node = limited(5n, "query exceeds max block range 5", -32000, status);
+        yield* all(node.read, 0n, 9n);
+        assert.deepStrictEqual(widths(node.asked), [10, 5, 5], String(status));
+      }
+    }),
+  );
+
+  it.effect("halves for an answer with a 408 or a 5xx, and asks once for each width", () =>
+    Effect.gen(function* () {
+      for (const status of [408, 500, 503, 504]) {
+        const node = limited(1000n, "the request took too long", -32000, status);
+        const layer = Transport.bare(
+          chain(1).pipe(
+            Transport.fromLayer(
+              Layer.succeed(Transport.Transport)({
+                request: (method, params) => {
+                  if (method === "eth_chainId") return Effect.succeed("0x1");
+                  const [{ fromBlock, toBlock }] = params as any;
+                  return Effect.as(node.read(BigInt(fromBlock), BigInt(toBlock)), []);
+                },
+              }),
+            ),
+          ),
+        );
+        const reading = Ev.logs([Erc20.Transfer], { fromBlock: 0n, toBlock: 9999n });
+        // on the clock of the test, which does not move: a pause would hang
+        assert.deepStrictEqual(yield* reading.pipe(Effect.provide(layer)), []);
+        assert.deepStrictEqual(widths(node.asked).slice(0, 5), [10000, 5000, 2500, 1250, 625]);
+        assert.isTrue(node.asked.length < 25, String(node.asked.length));
+      }
     }),
   );
 

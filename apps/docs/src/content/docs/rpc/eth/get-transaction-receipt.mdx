@@ -34,11 +34,12 @@ transport out.
 
 A mined transaction can have reverted. The receipt says which with `status`.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const hash = "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
+const hash =
+  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
 
 const outcome = Effect.gen(function* () {
   const receipt = yield* Eth.getTransactionReceipt(hash);
@@ -80,11 +81,12 @@ serves them.
 
 The fee paid is the gas used times the price paid per gas, in wei.
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const hash = "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
+const hash =
+  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
 
 const fee = Effect.gen(function* () {
   const receipt = yield* Eth.getTransactionReceipt(hash);

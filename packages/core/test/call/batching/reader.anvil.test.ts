@@ -95,14 +95,17 @@ anvil("batched reads on a node", (it) => {
       ).pipe(counting.provide);
       assert.strictEqual(balance, 5n);
       assert.instanceOf(owner, NonexistentToken);
-      assert.strictEqual(owner.message, "ERC721NonexistentToken(tokenId: 42)");
+      assert.strictEqual(
+        owner.message,
+        `ownerOf(42) at ${nft} reverted: ERC721NonexistentToken(tokenId: 42)`,
+      );
       // the sender of a call in a group is the aggregator
       assert.instanceOf(failed, Failed);
       assert.strictEqual(failed instanceof Failed && failed.sender, MULTICALL3);
       assert.strictEqual(missing._tag, "AbiError");
       assert.strictEqual(
         missing.message,
-        `totalSupply: it returned no data: there may be no contract at ${holders[9]}`,
+        `totalSupply: it returned no data: there may be no contract at ${holders[9]}, or the one there does not return what the ABI says`,
       );
       assert.lengthOf(counting.requests, 1);
     }),

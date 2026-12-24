@@ -236,4 +236,51 @@ export const declaredDomain: Signer.TypedData = {
   },
 };
 
+/**
+ * {@link seaportOrder}, as an app that lies writes it. It declares one struct, and the names of its
+ * fields hold the commas and the parentheses of the real type: EIP-712 writes the same text for
+ * the two, and each word is the one of the real order. The hashes of the offer and of the
+ * consideration are shown as `startTime` and `endTime`.
+ */
+export const forgedOrder: Signer.TypedData = {
+  ...seaportOrder,
+  types: {
+    OrderComponents: [
+      { type: "address", name: "offerer" },
+      {
+        type: "address",
+        name: "zone,OfferItem[] offer,ConsiderationItem[] consideration,uint8 orderType",
+      },
+      { type: "uint256", name: "startTime" },
+      { type: "uint256", name: "endTime" },
+      { type: "bytes32", name: "zoneHash" },
+      { type: "uint256", name: "salt" },
+      { type: "bytes32", name: "conduitKey" },
+      { type: "uint256", name: "counter)ConsiderationItem(uint8 itemType,address token" },
+      { type: "uint256", name: "identifierOrCriteria" },
+      { type: "uint256", name: "startAmount" },
+      {
+        type: "uint256",
+        name: "endAmount,address recipient)OfferItem(uint8 itemType,address token,uint256 identifierOrCriteria,uint256 startAmount,uint256 endAmount",
+      },
+    ],
+  },
+  // each value is a word of the real order, under the name of another field
+  message: {
+    offerer: owner,
+    "zone,OfferItem[] offer,ConsiderationItem[] consideration,uint8 orderType":
+      "0x0000000000000000000000000000000000000000",
+    startTime: "0xbadd588790c0dcd595f70dfd872107daf3e73bf9ad979f089845e5e384dac817", // the offer
+    endTime: "0xe72d55e154474a0ef18030ed28bc28edfb9f99d5e2d05323e6b3da3301d36ebf", // the price
+    zoneHash: `0x${"00".repeat(32)}`,
+    salt: 1_700_000_000n,
+    conduitKey: `0x${1_900_000_000n.toString(16).padStart(64, "0")}`,
+    "counter)ConsiderationItem(uint8 itemType,address token": 0n,
+    identifierOrCriteria: 0x360c6ebe0000000000000000000000000000000000000000a1b2c3d4e5f60718n,
+    startAmount: "0x7b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000",
+    "endAmount,address recipient)OfferItem(uint8 itemType,address token,uint256 identifierOrCriteria,uint256 startAmount,uint256 endAmount":
+      0n,
+  },
+};
+
 export const all = { mail, permit, permit2Batch, seaportOrder, everything, declaredDomain };

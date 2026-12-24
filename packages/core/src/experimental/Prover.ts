@@ -37,7 +37,7 @@ export interface Secp256k1 extends Prover {
 
 /**
  * The prover of a private key, always a `Redacted`: the key is never written anywhere. A value
- * that is not a key fails with `Signer.Error` `"InvalidKey"`.
+ * that is not a key fails with `Signer.Error` `InvalidKey`.
  */
 export const privateKey = (key: Redacted.Redacted<string>): Effect.Effect<Secp256k1, SignerError> =>
   Effect.map(ofKey(key), prover);
@@ -45,7 +45,7 @@ export const privateKey = (key: Redacted.Redacted<string>): Effect.Effect<Secp25
 /**
  * The prover of anything that signs 32 bytes: a KMS, an HSM. It gives `r ‖ s ‖ v` in 65 bytes,
  * or `r ‖ s` in 64. A signature that is not of `address` fails with `Signer.Error`
- * `"InvalidKey"`, before a node sees it.
+ * `InvalidKey`, before a node sees it.
  */
 export const fromSign = (signer: {
   readonly address: Address.Address;

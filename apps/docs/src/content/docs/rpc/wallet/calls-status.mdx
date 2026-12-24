@@ -7,10 +7,10 @@ The two methods that follow a batch sent with
 [`Wallet.sendCalls`](/rpc/wallet/send-calls/) (EIP-5792): one returns where the batch
 stands, the other has the wallet show it to the user.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getCallsStatus`](#getcallsstatus) | `wallet_getCallsStatus` | `CallsStatus` | Where a batch stands, with its receipts once included. |
-| [`showCallsStatus`](#showcallsstatus) | `wallet_showCallsStatus` | `void` | Has the wallet show the user where a batch stands. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getCallsStatus`](#getcallsstatus) | `CallsStatus` | Where a batch stands, with its receipts once included. |
+| [`showCallsStatus`](#showcallsstatus) | `void` | Has the wallet show the user where a batch stands. |
 
 Both take the `id` of the batch, the `string` that `Wallet.sendCalls` returned, and each
 returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).
@@ -47,7 +47,7 @@ The `status` is a number. EIP-5792 defines these codes:
 | --- | --- |
 | `100` | pending: the wallet received the batch, and it has not completed on chain |
 | `200` | confirmed: the batch was included without reverts |
-| `400` | failed off chain: the batch was not included, and the wallet will not retry |
+| `400` | failed off chain: the batch was not included, and the wallet will not retry. Some wallets say so of [one that is still on its way](/reference/signer/wallet/#the-status-of-a-batch) |
 | `500` | reverted: the batch reverted completely |
 | `600` | partly reverted: some of the batch's changes may be on chain |
 

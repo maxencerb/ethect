@@ -2,82 +2,26 @@
  * The reader that does not batch: each read is one request, an `eth_call` or,
  * for the state of the chain, the plain method that gives it.
  */
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit } from "effect";
 import { unknown } from "../contract/internal/revert.ts";
 import type * as Revert from "../contract/Revert.ts";
 import { ask } from "../internal/ask.ts";
+import { blockAt, headerByNumber, numberOf } from "../internal/blockAt.ts";
 import { chainId } from "../internal/chainId.ts";
 import { decodeResult } from "../internal/codec.ts";
-import type { _ } from "../internal/names.ts";
-import { noBlock } from "../internal/noBlock.ts";
-import { nullish } from "../internal/schema.ts";
+import { word } from "../internal/integer.ts";
 import * as Address from "../primitives/Address.ts";
-import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
-import * as Quantity from "../primitives/Quantity.ts";
-import * as Method from "../rpc/Method.ts";
-import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
 import { getBalance } from "../rpc/namespaces/eth/state.ts";
-import * as BlockId from "../rpc/shapes/BlockId.ts";
 import { Transport } from "../transport/service.ts";
 import type { Reader, Request } from "./Reader.ts";
 
 /** A number as a function returns it: one word. */
-const word = (value: bigint | number): Hex.Hex => `0x${value.toString(16).padStart(64, "0")}`;
+const returned = (value: bigint | number): Hex.Hex => `0x${word(value)}`;
 
 /** What `blockhash` gives for a block the chain does not have. */
-const noHash = word(0);
-
-/**
- * What a read takes of a block: its hash and number, which a pending block does not have yet,
- * its timestamp, its gas limit, and its base fee where the chain has one. The fields are those
- * of `Block.headerSchema`; the rest of the block is left unread.
- */
-const header = Schema.NullOr(
-  Schema.Struct({
-    hash: Schema.NullOr(Hash.schema),
-    number: Schema.NullOr(Quantity.schema),
-    gasLimit: Quantity.schema,
-    timestamp: Quantity.schema,
-    baseFeePerGas: nullish(Quantity.schema),
-  }),
-);
-const headerByHash = Method.make<[blockHash: _, full: _]>()(
-  "eth_getBlockByHash",
-  [Hash.schema, Schema.Literal(false)],
-  header,
-);
-const headerByNumber = Method.make<[block: _, full: _]>()(
-  "eth_getBlockByNumber",
-  [BlockId.numberOrTagSchema, Schema.Literal(false)],
-  header,
-);
-
-/** The block a read is at: `eth_getBlockByNumber`, or `eth_getBlockByHash` for one named by its hash. */
-export const blockAt = (block: BlockId.BlockId) =>
-  ask(
-    typeof block !== "object"
-      ? headerByNumber(block, false)
-      : "blockHash" in block
-        ? headerByHash(block.blockHash, false)
-        : headerByNumber(block.blockNumber, false),
-  ).pipe(
-    Effect.flatMap((found) =>
-      found === null ? Effect.fail(noBlock(block)) : Effect.succeed(found),
-    ),
-  );
-
-/** The number of the block a read is at. A block named by its number is not asked for. */
-const numberAt = (block: BlockId.BlockId) =>
-  typeof block === "bigint"
-    ? Effect.succeed(block)
-    : block === "latest"
-      ? ask(blockNumber())
-      : Effect.flatMap(blockAt(block), ({ number }) =>
-          // a block that is not mined yet has no number
-          number === null ? Effect.fail(noBlock(block)) : Effect.succeed(number),
-        );
+const noHash = returned(0);
 
 /**
  * The base fee of a block, from its header. A chain without a base fee has no
@@ -88,7 +32,7 @@ export const baseFeeOf = ({
 }: {
   readonly baseFeePerGas?: bigint | undefined;
 }): Exit.Exit<Hex.Hex, Revert.Unknown> =>
-  baseFeePerGas === undefined ? Exit.fail(unknown("0x")) : Exit.succeed(word(baseFeePerGas));
+  baseFeePerGas === undefined ? Exit.fail(unknown("0x")) : Exit.succeed(returned(baseFeePerGas));
 
 /**
  * The state of the chain, from the plain method that gives it, as the word a
@@ -97,17 +41,17 @@ export const baseFeeOf = ({
 const state = ({ block }: Request, asked: NonNullable<Request["state"]>) => {
   switch (asked._tag) {
     case "blockNumber":
-      return Effect.map(numberAt(block), word);
+      return Effect.map(numberOf(block), returned);
     case "chainId":
-      return Effect.map(chainId, word);
+      return Effect.map(chainId, returned);
     case "balance":
-      return Effect.map(ask(getBalance(asked.account, block)), word);
+      return Effect.map(ask(getBalance(asked.account, block)), returned);
     case "blockHash":
       return Effect.map(ask(headerByNumber(asked.block, false)), (found) => found?.hash ?? noHash);
     case "timestamp":
-      return Effect.map(blockAt(block), (found) => word(found.timestamp));
+      return Effect.map(blockAt(block), (found) => returned(found.timestamp));
     case "gasLimit":
-      return Effect.map(blockAt(block), (found) => word(found.gasLimit));
+      return Effect.map(blockAt(block), (found) => returned(found.gasLimit));
     case "baseFee":
       return Effect.flatMap(blockAt(block), baseFeeOf);
   }

@@ -1,0 +1,23 @@
+{
+  "name": "@ethect/example-script",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A payroll from a file, paid in one transaction from the terminal",
+  "type": "module",
+  "scripts": {
+    "test": "vp test",
+    "typecheck": "tsc --paths null"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@ethect/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@ethect/examples-devnet": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

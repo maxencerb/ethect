@@ -2,6 +2,8 @@
 import { Connection } from "@ethect/core";
 
 export const layer = Connection.layer();
+export const remembered = Connection.remembered;
+export const kept = <const Name extends string>(name: Name) => Connection.remembered({ name });
 export const state = Connection.get;
 
 // The connection in a cookie: what is read is a state of the module, and what is written is text.

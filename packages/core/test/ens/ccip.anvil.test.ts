@@ -120,7 +120,7 @@ anvil("offchain lookups on a node", (it) => {
       const { names } = yield* setup({ urls }, http);
       const error = yield* failure(Ens.text("name.eth", "url"), names);
       assert.strictEqual(error._tag, "EnsError");
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://one.test/{sender}/{data} answered with HTTP status 404: no such name",
@@ -168,7 +168,7 @@ anvil("offchain lookups on a node", (it) => {
       const urls = ["https://one.test/{sender}/{data}", "https://two.test/{sender}/{data}"];
       const { names } = yield* setup({ urls }, http);
       const error = yield* failure(Ens.text("name.eth", "url"), names);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://two.test/{sender}/{data} answered with HTTP status 500",
@@ -184,7 +184,7 @@ anvil("offchain lookups on a node", (it) => {
         FakeHttp.none,
       );
       const error = yield* failure(Ens.text("name.eth", "url"), names);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway http://gateway.test/{sender}/{data} gave no answer: it is not an https URL",
@@ -198,7 +198,7 @@ anvil("offchain lookups on a node", (it) => {
       const urls = ["https://gateway.test/{sender}/{data}"];
       const { resolver, names } = yield* setup({ urls, sender: other }, FakeHttp.none);
       const error = yield* failure(Ens.text("name.eth", "url"), names);
-      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
       assert.strictEqual(
         error.message,
         `${resolver} asked for an offchain lookup in the name of ${other}`,
@@ -235,7 +235,7 @@ anvil("offchain lookups on a node", (it) => {
         http,
       );
       const error = yield* failure(Ens.text("name.eth", "url"), names);
-      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
       assert.strictEqual(
         error.message,
         `${resolver} asked for more than 4 offchain lookups in a row`,
@@ -278,7 +278,7 @@ anvil("a batch of offchain lookups, answered by the client", (it) => {
       const http = FakeHttp.make(() => new Response("down", { status: 502 }));
       const { names } = yield* setup({ urls, batched: true }, http);
       const error = yield* failure(Ens.text("name.eth", "url"), names);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://gateway.test/{sender}/{data} answered with HTTP status 502",
@@ -291,10 +291,10 @@ anvil("a batch of offchain lookups, answered by the client", (it) => {
       const http = FakeHttp.make(() => Effect.fail("connection refused"));
       const { names } = yield* setup({ urls, batched: true }, http);
       const error = yield* failure(Ens.text("name.eth", "url"), names);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{sender}/{data} gave no answer: it cannot be reached",
+        "The gateway https://gateway.test/{sender}/{data} gave no answer: it cannot be reached, or it answered with a redirect",
       );
     }),
   );

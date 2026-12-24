@@ -4,6 +4,7 @@ import * as Address from "../../../primitives/Address.ts";
 import * as Hex from "../../../primitives/Hex.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as WalletCapabilities from "./WalletCapabilities.ts";
+import { attached } from "../../../internal/attached.ts";
 import { optional } from "../../../internal/schema.ts";
 
 /** One call of a batch. */
@@ -39,12 +40,13 @@ export type Calls = typeof schema.Type;
 
 const Result = Schema.Struct({
   id: Schema.String,
-  capabilities: optional(WalletCapabilities.schema),
+  capabilities: attached,
 });
 
 /**
  * What `wallet_sendCalls` answers: the id to ask for the batch's status with.
  * A wallet from before version 2.0.0 answers the id alone, read as `{ id }`.
+ * What cannot be read beside the id is left out: the wallet has the batch.
  */
 export const resultSchema = Schema.Union([
   Result,

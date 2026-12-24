@@ -8,7 +8,7 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {7-10,16}
+```ts {7-10,16-18}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
@@ -24,11 +24,13 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // balanceOf(owner: Address): the name comes from the type argument
-const balance = await balanceOf(USER).at(USDC).pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+const balance = await balanceOf(USER)
+  .at(USDC)
+  .pipe(
+    Effect.provide(Transport.layer(mainnet)),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.runPromise,
+  );
 ```
 
 A definer is called three times: with the names of the inputs as a type argument, with no
@@ -38,7 +40,7 @@ argument, then with the name and the definition. The examples below leave the tr
 
 `outputs` takes the values a function returns by name. The result is an object of them.
 
-```ts {6-9,14}
+```ts {6-13,19}
 import { Effect } from "effect";
 import { Abi, Address, Fn } from "@ethect/core";
 
@@ -46,14 +48,20 @@ import { Abi, Address, Fn } from "@ethect/core";
 //   returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)
 const getReserves = Fn.view()("getReserves", {
   inputs: [],
-  outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
+  outputs: {
+    reserve0: Abi.uint112,
+    reserve1: Abi.uint112,
+    blockTimestampLast: Abi.uint32,
+  },
 });
 
-const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc"); // USDC/WETH
+// USDC/WETH
+const PAIR = Address.makeUnsafe("0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc");
 
 const ethPrice = Effect.gen(function* () {
   const { reserve0, reserve1 } = yield* getReserves().at(PAIR);
-  return (reserve0 * 10n ** 18n) / reserve1; // USDC units for one ether: reserve0 is USDC
+  // USDC units for one ether: reserve0 is USDC
+  return (reserve0 * 10n ** 18n) / reserve1;
 });
 ```
 
@@ -62,7 +70,7 @@ const ethPrice = Effect.gen(function* () {
 A struct is one value. Give it as `output`, or among the `inputs`: a plain struct is an object,
 and an [`Abi.Class`](/reference/abi/class/) comes back as an instance of the class.
 
-```ts {4-12,15-18,25}
+```ts {4-16,19-22,29}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type Hex, type _ } from "@ethect/core";
 
@@ -72,7 +80,11 @@ class Position extends Abi.Class<Position>("Position")({
   collateral: Abi.uint128,
 }) {
   get isEmpty() {
-    return this.supplyShares === 0n && this.borrowShares === 0n && this.collateral === 0n;
+    return (
+      this.supplyShares === 0n &&
+      this.borrowShares === 0n &&
+      this.collateral === 0n
+    );
   }
 }
 
@@ -96,7 +108,7 @@ const isEmpty = (market: Hex.Hex) =>
 `errors` takes the [custom errors](/reference/err/make/) the function reverts with. A call of
 it then fails with them as typed failures, in a read and in a send.
 
-```ts {4-6,12,18}
+```ts {4-6,12,20-22}
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -112,10 +124,14 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  ownerOf(tokenId).at(nft).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
-  );
+  ownerOf(tokenId)
+    .at(nft)
+    .pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(Option.none()),
+      ),
+    );
 ```
 
 ## view
@@ -128,7 +144,10 @@ A function that reads the chain: `view` in Solidity. Its data at an address is a
 import { Abi, Fn } from "@ethect/core";
 
 // function totalAssets() view returns (uint256)
-const totalAssets = Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 });
+const totalAssets = Fn.view()("totalAssets", {
+  inputs: [],
+  output: Abi.uint256,
+});
 ```
 
 ## pure
@@ -170,14 +189,16 @@ const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
 A function that writes and takes ether: `payable` in Solidity. The ether is the call's, not
 an argument: [`Tx.value`](/reference/tx/options/), in wei, piped on the call.
 
-```ts {4,7,8}
+```ts {4,7-10}
 import { Fn, Tx, type Address } from "@ethect/core";
 
 // function deposit() payable
 const deposit = Fn.payable()("deposit", { inputs: [] });
 
 const wrap = (weth: Address.Address) => [
-  deposit().at(weth).pipe(Tx.value(10n ** 18n)), // one ether
+  deposit()
+    .at(weth)
+    .pipe(Tx.value(10n ** 18n)), // one ether
   deposit().at(weth), // none
 ];
 ```
@@ -185,10 +206,12 @@ const wrap = (weth: Address.Address) => [
 Of the functions, only a payable one's call takes a value: a call of any other function
 does not compile with one.
 
-```ts {5,6}
+```ts {7-8}
 import { Abi, Fn, Tx, type Address, type _ } from "@ethect/core";
 
-const approve = Fn.nonpayable<[spender: _]>()("approve", { inputs: [Abi.address] });
+const approve = Fn.nonpayable<[spender: _]>()("approve", {
+  inputs: [Abi.address],
+});
 const paid = (token: Address.Address) =>
   // @ts-expect-error a function that is not payable takes no value
   approve(token).at(token).pipe(Tx.value(1n));
@@ -248,14 +271,14 @@ The [custom errors](/reference/err/make/) the function reverts with.
 ### definition.cache (optional)
 
 - **Type:** [`Fn.Cache<A, Fn.Failure<E, F>>`](/reference/fn/rules/#cache)
-- **Default:** no rule: the function is read past the cache, as before rules existed
+- **Default:** no rule: the function is read past the cache
 
 How long an answer of the function holds, and how many are kept: `timeToLive` and `capacity`.
 It takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup, which is the
 read. A program reads the function as it would without it: the reader follows the rule. Only
 `Fn.view` and `Fn.pure` take it.
 
-```ts {8,15-17}
+```ts {8,16-19}
 import { Exit } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
@@ -266,12 +289,14 @@ const decimals = Fn.view()("decimals", {
   cache: { timeToLive: "Infinity" },
 });
 
-// decided by the answer: a pool, once made, is there for good. No pool yet: not kept
+// decided by the answer: a pool, once made,
+// is there for good. No pool yet: not kept
 const getPool = Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
   inputs: [Abi.address, Abi.address, Abi.uint24],
   output: Abi.address,
   cache: {
-    timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0,
   },
 });
 ```

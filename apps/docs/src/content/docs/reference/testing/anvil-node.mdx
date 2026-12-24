@@ -45,6 +45,7 @@ address, give each test a memory of its own: see
 | [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilError, … \| Scope>` | Starts a node in the current scope. |
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | `Effect<void, Transport.Error, Transport>` | Replaces the last blocks of the chain by empty ones. |
 | [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | `Effect<void, Transport.Error, Transport>` | Puts Multicall3 where every chain has it. |
+| [`AnvilNode.placeDelegate(delegate)`](/reference/testing/place-delegate/) | `Effect<void, Transport.Error, Transport>` | Puts the contract a key batches through where public chains have it. |
 
 ## layer
 
@@ -130,16 +131,21 @@ const Ipc = Layer.unwrap(
 | --- | --- | --- | --- |
 | `binary` | `string` | `"anvil"` | The anvil binary, looked up on the `PATH`. |
 | `args` | `ReadonlyArray<string>` | `[]` | Extra command line arguments, such as `["--block-time", "1"]` or a fork URL. |
-| `startTimeout` | a `Duration` input | `"10 seconds"` | How long anvil may take to say it listens. |
+| `startTimeout` | a `Duration` input | `"30 seconds"` | How long anvil may take to say it listens. |
 
-```ts {5-8}
+```ts {5-13}
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { AnvilNode } from "@ethect/core/testing";
 
 const Fork = AnvilNode.layer({
-  args: ["--fork-url", "https://rpc.example.com", "--fork-block-number", "19000000"],
-  startTimeout: "30 seconds",
+  args: [
+    "--fork-url",
+    "https://rpc.example.com",
+    "--fork-block-number",
+    "19000000",
+  ],
+  startTimeout: "1 minute",
 }).pipe(Layer.provide(NodeServices.layer));
 ```
 

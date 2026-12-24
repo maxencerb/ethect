@@ -214,7 +214,10 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
 
 {
   const key = Redacted.make(PRIVATE_KEY);
-  /** The local signer's key handling (`signer/local/privateKey.ts`): read from its `Redacted`, used, wiped. */
+  /**
+   * The local signer's key handling (`signer/local/privateKey.ts`): read from its `Redacted`, used,
+   * wiped.
+   */
   const withKey = <A>(use: (bytes: Uint8Array) => Result.Result<A, unknown>) => {
     const bytes = Result.getOrThrow(Secp256k1.privateKey(Redacted.value(key)));
     const used = use(bytes);

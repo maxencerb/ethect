@@ -1,11 +1,15 @@
 # Releases, driven by changesets. Every push to main does one of two things:
 #   (a) there are changesets: it opens or updates the "version packages" pull request;
-#   (b) there are none: it publishes @ethect/core when the version in its package.json is not
-#       on npm yet, with npm's trusted publishing (OIDC), then tags and creates the GitHub
-#       release. At version 0.0.0, which was never released, it publishes nothing.
+#   (b) there are none: it publishes @ethect/core and @ethect/walletconnect, each when the
+#       version in its package.json is not on npm yet, with npm's trusted publishing (OIDC),
+#       then tags and creates the GitHub releases. At version 0.0.0, which was never released,
+#       a package is not published.
 #
-# The filename has to stay `release.yml`: it is the workflow the trusted publisher of the
-# package names (npmjs.com → @ethect/core → Settings → Trusted publishing).
+# It restores no cache. The other workflows of `main` write to the same ones, and one of them runs
+# the code of wallets: what they leave there must not reach what is published.
+#
+# The filename has to stay `release.yml`: it is the workflow the trusted publisher of each
+# package names (npmjs.com → the package → Settings → Trusted publishing).
 name: Release
 
 on:
@@ -32,6 +36,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: false
       # Not `changesets/action/select-mode`: it asks npm which versions are published, and npm
       # refuses to run in a project whose `devEngines` names another package manager. What is
       # asked here needs no registry: is there a changeset that is not in a version yet? Those
@@ -60,6 +66,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: false
       - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           # `changeset version`, then the lockfile again: bun.lock records the version of each
@@ -69,7 +77,7 @@ jobs:
           pr-title: "chore(release): version packages"
 
   publish:
-    name: Publish @ethect/core to npm (OIDC)
+    name: Publish to npm (OIDC)
     if: needs.select-mode.outputs.mode == 'publish'
     needs: select-mode
     runs-on: ubuntu-latest
@@ -83,6 +91,8 @@ jobs:
           fetch-depth: 0 # with the tags: the plan asks whether this version has one
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: false
 
       # Nothing to do at 0.0.0, and for a version that is on npm and tagged: the rest of the
       # job is skipped, so a push that releases nothing costs a minute.
@@ -94,6 +104,7 @@ jobs:
         if: steps.plan.outputs.todo == 'true'
         with:
           version: v1.9.0 # the same as ci.yml
+          cache: false
 
       - name: Everything CI runs, on what is about to be published
         if: steps.plan.outputs.todo == 'true'
@@ -101,8 +112,8 @@ jobs:
 
       # packages/core/scripts/publish.ts: `bun pm pack` (which writes the ranges that
       # `catalog:` stands for) → `npm publish <tarball>` (OIDC, no token) → `changeset git-tag`.
-      # The action reads the tag it reports through CHANGESETS_OUTPUT, pushes it and creates the
-      # GitHub release. The script is run by node itself, and not through `vp run`: a task of
+      # The action reads the tags it reports through CHANGESETS_OUTPUT, pushes them and creates
+      # the GitHub releases. The script is run by node itself, and not through `vp run`: a task of
       # `vp run` is given the variables Vite Task knows, and CHANGESETS_OUTPUT is not one.
       - id: publish
         if: steps.plan.outputs.todo == 'true'

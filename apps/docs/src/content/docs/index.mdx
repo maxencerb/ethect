@@ -5,7 +5,7 @@ template: splash
 editUrl: false
 hero:
   title: Ethereum, on Effect.
-  tagline: A TypeScript alternative to viem. Read and write contracts, watch events and connect wallets. The type tells you what comes back, what can fail and which services to provide.
+  tagline: A TypeScript alternative to viem. Read and write contracts, connect a wallet, sign users in, send from a Safe and bridge. The type tells you what comes back, what can fail and which services to provide.
   actions:
     - text: Get started
       link: /getting-started/quick-start/
@@ -20,8 +20,14 @@ hero:
 ---
 
 import { LinkButton } from '@astrojs/starlight/components';
-import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Status } from '~/components/landing';
+import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Starts, Status } from '~/components/landing';
 import PeakIcon from '~/components/PeakIcon.astro';
+
+<Section id="start" eyebrow="Start here" title="What are you building?" highlight="building?">
+
+<Starts />
+
+</Section>
 
 <Section id="effect-type" eyebrow="The Effect type" title="What does a transfer need?" highlight="need?">
 
@@ -72,7 +78,11 @@ const usdc = { address: USDC, abi: erc20Abi } as const;
 try {
   const [symbol, balance] = await Promise.all([
     client.readContract({ ...usdc, functionName: "symbol" }),
-    client.readContract({ ...usdc, functionName: "balanceOf", args: [OWNER] }),
+    client.readContract({
+      ...usdc,
+      functionName: "balanceOf",
+      args: [OWNER],
+    }),
   ]);
 } catch (error) {
   // error: unknown
@@ -94,7 +104,9 @@ export const holding = Call.all({
   balance: Erc20(USDC).balanceOf(OWNER),
 }).pipe(
   // the node is down: nothing to show, and nothing thrown
-  Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed(undefined)),
+  Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.succeed(undefined),
+  ),
 );
 ```
 
@@ -107,13 +119,13 @@ export const holding = Call.all({
 
 </Section>
 
-<Section id="package" eyebrow="Package reference" title="Five ways into ethect." highlight="ethect.">
+<Section id="package" eyebrow="Package reference" title="Import the part you need." highlight="you need.">
 
 <Entries />
 
 </Section>
 
-<Section id="status" eyebrow="Project status" title="Tested against real nodes." highlight="real nodes.">
+<Section id="status" eyebrow="Project status" title="Tested against real nodes and wallets." highlight="nodes and wallets.">
 
 <Status />
 

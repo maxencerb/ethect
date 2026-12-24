@@ -6,14 +6,16 @@ description: A value that does not match its method's schema. Params that cannot
 A value that does not match its method's schema: params that cannot be encoded, in which case
 nothing was sent, or a result the node sent in an unexpected shape.
 
-```ts {6-8}
+```ts {6-10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 // A block count must be a non-negative integer.
 const history = Eth.feeHistory(-1, "latest", []).pipe(
-  Effect.catchTag("CodecError", (error) =>
-    Effect.succeed(`${error.method}: bad ${error.on}`), // "eth_feeHistory: bad params"
+  Effect.catchTag(
+    "CodecError",
+    (error) => Effect.succeed(`${error.method}: bad ${error.on}`),
+    // "eth_feeHistory: bad params"
   ),
 );
 ```
@@ -26,14 +28,20 @@ const history = Eth.feeHistory(-1, "latest", []).pipe(
 | `method` | `string` | the wire name of the method |
 | `on` | `"params" \| "result"` | which side failed |
 | `value` | `unknown` | what failed, as it was: the params as given, or the result as it was received |
-| `cause` | `Error` | the schema failure, with the path of the value that did not fit: a `Schema.SchemaError` where it was made |
+| `cause` | `Error` | the schema failure: a `Schema.SchemaError` where it was made, whose `issue` has the path of the value that did not fit |
 | `message` | `string` | `Invalid params for eth_feeHistory: …`, built from `on`, `method` and `cause` |
 
 The message of the example above, as it prints:
 
-```txt
+```txt wrap
 Invalid params for eth_feeHistory: Expected a value between 0 and 9007199254740991
-  at [0]
+  at the first of 3 parameters
+```
+
+It says how many parameters the method takes when one is missing, or when there is one too many:
+
+```txt wrap
+Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is missing
 ```
 
 `value` stays out of the message, which it could make large. Read it to see what a node or a
@@ -58,7 +66,7 @@ const status = (id: string) =>
 failure of a query or of a command, it is written as its tag and its fields, and read back as a
 `CodecError.CodecError`.
 
-```json
+```json wrap
 {
   "_tag": "CodecError",
   "method": "wallet_getCallsStatus",
@@ -95,7 +103,7 @@ cannot express, such as the sign of a `bigint`.
   since JSON drops it: it is read as if it were left out. Nothing is ever encoded as
   `undefined`.
 - **A wallet's answer is the cause of a `SignerError`.** What a [signer](/reference/signer/)
-  cannot read of a wallet's answer fails with a `SignerError` `"Unknown"` whose `cause` is this
+  cannot read of a wallet's answer fails with a `SignerError` `Unknown` whose `cause` is this
   error, and whose message names the method.
 - **A result error is often a chain difference.** A chain whose blocks or transactions lack a
   field the schema requires fails here. Define the method again with a schema of that chain:

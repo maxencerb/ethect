@@ -15,20 +15,26 @@ The asset under a wrapper has four names: `asset()` under an ERC-4626 vault, `un
 under a Compound market, `UNDERLYING_ASSET_ADDRESS()` under an Aave token, `token()` under a
 Yearn v2 vault. Each wrapper reverts with no data on the other three.
 
-```ts {11-13,16}
+```ts {14-19,22}
 import { Abi, Fn, type Address } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address }); // ERC-4626
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address }); // Compound
+// ERC-4626
+const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+// Compound
+const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
 const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
   inputs: [],
   output: Abi.address,
 }); // Aave
-const token = Fn.view()("token", { inputs: [], output: Abi.address }); // Yearn v2
+// Yearn v2
+const token = Fn.view()("token", { inputs: [], output: Abi.address });
 
-export const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
-  cache: { timeToLive: "Infinity" },
-});
+export const underlyingOf = Fn.firstOf(
+  [asset, underlying, UNDERLYING_ASSET_ADDRESS, token],
+  {
+    cache: { timeToLive: "Infinity" },
+  },
+);
 
 // called like one function, and put at an address like one
 export const unwrap = (wrapper: Address.Address) => underlyingOf().at(wrapper);
@@ -67,7 +73,8 @@ At cUSDC: `asset()`, then `underlying()`, two requests of one call. The next rea
 
 ### The first that answers, else `None`
 
-When none answers, the read fails with the failure of the last function. To read "no answer" as
+When none answers, the read fails with the failure of the last function, and its message names
+that one: `underlying() at 0x… reverted without data`. To read "no answer" as
 a value, wrap it in [`Fn.optional`](/reference/fn/optional/): `None` where every function
 reverted with no data or answered no bytes, as at an address with no code.
 
@@ -86,7 +93,7 @@ export const underlyingOrNone = Fn.optional(Fn.firstOf([asset, underlying]));
 contracts and two reads: a read is an effect, and Effect's own `Effect.firstSuccessOf` takes
 them as they are. Nothing is remembered, and a failure of the node moves on too.
 
-```ts {13}
+```ts {19}
 import { BigDecimal, Effect } from "effect";
 import { Abi, Contract, Fn, type Address, type Transport } from "@ethect/core";
 
@@ -95,9 +102,15 @@ const Feed = Contract.make({
 });
 
 declare const FEED: Address.Address;
-declare const fromPool: Effect.Effect<BigDecimal.BigDecimal, Error, Transport.Transport>;
+declare const fromPool: Effect.Effect<
+  BigDecimal.BigDecimal,
+  Error,
+  Transport.Transport
+>;
 
-const fromFeed = Feed(FEED).latestAnswer().pipe(Effect.map((answer) => BigDecimal.make(answer, 8)));
+const fromFeed = Feed(FEED)
+  .latestAnswer()
+  .pipe(Effect.map((answer) => BigDecimal.make(answer, 8)));
 
 export const ethUsd = Effect.firstSuccessOf([fromFeed, fromPool]);
 ```

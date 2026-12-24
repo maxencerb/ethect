@@ -2,6 +2,7 @@
 import {
   type Address,
   type Call,
+  type Hex,
   type RpcError,
   Transport,
   type TransportError,
@@ -36,12 +37,19 @@ expectType<Same<typeof Names, Layer.Layer<Ens.Ens, Transport.UnknownChain>>>();
 
 // another chain's resolver, or a test's
 export const elsewhere = Ens.layer({ resolver: user });
+export const named = Ens.layer({ hosts: ["api.coinbase.com"] });
+// @ts-expect-error a list of hosts, not one
+Ens.layer({ hosts: "api.coinbase.com" });
 
 // --- the lookups: an option, and failures that are values ---
 expectType<Same<ReturnType<typeof Ens.address>, Lookup<Address.Address>>>();
 expectType<Same<ReturnType<typeof Ens.name>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.avatar>, Lookup<string>>>();
+expectType<Same<ReturnType<typeof Ens.resolver>, Lookup<Ens.Resolver>>>();
+expectType<Same<ReturnType<typeof Ens.records>, Effect.Effect<Ens.Records, Failure, Ens.Ens>>>();
+expectType<Same<ReturnType<typeof Ens.normalize>, Effect.Effect<string, Ens.Error>>>();
+expectType<Same<ReturnType<typeof Ens.namehash>, Effect.Effect<Hex.Hex, Ens.Error>>>();
 
 export const onBase = Ens.address("jesse.base.eth", { chainId: 8453 });
 export const primaryOnBase = Ens.name(user, { chainId: 8453 });
@@ -61,7 +69,7 @@ export const recipient = (typed: string) =>
     Effect.map(Option.match({ onNone: () => "no address" as const, onSome: (address) => address })),
     Effect.catchTag("EnsError", (error) =>
       Effect.succeed(
-        error.reason === "InvalidName" ? ("not a name" as const) : ("try again" as const),
+        error.reason._tag === "InvalidName" ? ("not a name" as const) : ("try again" as const),
       ),
     ),
   );
@@ -82,5 +90,6 @@ export const fixed = Layer.succeed(Ens.Ens)({
   name: () => Effect.succeed(Option.some("vitalik.eth")),
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedNone,
+  resolver: () => Effect.succeedNone,
 });
 expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();

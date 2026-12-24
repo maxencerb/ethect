@@ -138,8 +138,8 @@ export const experimental = {
         demo: {
           api: "Frame.batch([approve, deposit])",
           moves: [
-            ["execute", "approve(vault, 1000000n)", "Batch", "1 of 2"],
-            ["execute", "deposit(1000000n, me)", "Batch", "Undone", true],
+            ["execute", "approve", "Batch", "1 of 2"],
+            ["execute", "deposit", "Batch", "Undone", true],
             ["execute", "transfer(bob, 5n)", "Transfer", "Stands"],
           ],
         },

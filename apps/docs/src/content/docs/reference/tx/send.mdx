@@ -11,7 +11,7 @@ says `Tx.send`.
 
 ## Usage
 
-```ts title="deposit.ts" {24-27}
+```ts title="deposit.ts" {27-30}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -23,7 +23,10 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -48,14 +51,19 @@ const blocks = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```ts title="vault.ts"
 import { Abi, Contract, Erc4626, Fn } from "@ethect/core";
 
-// ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
+// ERC-4626 is built in, and declares no error.
+// This adds the one the vault reverts with.
 export const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
 // Not a standard: WETH takes ether with `deposit()`.
-export const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
+export const Weth = Contract.make({
+  deposit: Fn.payable()("deposit", { inputs: [] }),
+});
 ```
 
 `Tx.send` needs a [`Signer`](/reference/signer/) to sign and a
@@ -81,11 +89,16 @@ const same = (usdc: Address.Address, to: Address.Address) =>
 Several calls give their receipts in order. How many signatures they take depends on the
 signer, and the code does not change.
 
-```ts {6-9}
+```ts {11-14}
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   // one signature or two: the same code
   Tx.send([
     Erc20(usdc).approve(vault, amount),
@@ -98,6 +111,7 @@ A call is a value: it is kept, put in a list and sent later.
 | The signer | The calls go | You get |
 | --- | --- | --- |
 | a local key | together, as transactions with nonces in a row | one receipt per call |
+| a local key with [`Delegation.batching`](/reference/delegation/batching/) | as one transaction, when they can be | one receipt for them all |
 | a wallet that batches (EIP-5792 `atomic`) | as one batch, all or nothing: one prompt | one receipt for them all |
 | a wallet that does not | one prompt per call, each mined before the next is asked | one receipt per call |
 
@@ -127,14 +141,13 @@ const three = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => [
 changes the call, so it is piped before the verb. Ether alone has no function: its call is
 written out, `{ to, value }`. On a function that is not payable, `Tx.value` does not compile.
 
-```ts {5,7}
-import { type Address, Tx } from "@ethect/core";
+```ts {5-6}
+import { type Address, Amount, Tx } from "@ethect/core";
 import { Weth } from "./vault";
 
 const wrap = (weth: Address.Address) =>
-  Weth(weth).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
-const tip = (to: Address.Address) =>
-  Tx.send({ to, value: 10n ** 17n });
+  Weth(weth).deposit().pipe(Tx.value(Amount.ether), Tx.send);
+const tip = (to: Address.Address) => Tx.send({ to, value: Amount.ether / 10n });
 ```
 
 ### Another account, deeper
@@ -142,14 +155,25 @@ const tip = (to: Address.Address) =>
 Each option is a key of the second argument, and a function piped after the verb by the same
 word: see [send options](/reference/tx/options/). Said in both places, the key wins.
 
-```ts {4,10}
+```ts {8-11,21}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
-const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), { from: treasury, confirmations: "finalized" });
+const fromTreasury = (
+  usdc: Address.Address,
+  treasury: Address.Address,
+  to: Address.Address,
+) =>
+  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), {
+    from: treasury,
+    confirmations: "finalized",
+  });
 
 // the same, piped
-const same = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
+const same = (
+  usdc: Address.Address,
+  treasury: Address.Address,
+  to: Address.Address,
+) =>
   Erc20(usdc)
     .transfer(to, 1_000_000n)
     .pipe(Tx.send, Tx.from(treasury), Tx.confirmations("finalized"));
@@ -157,12 +181,17 @@ const same = (usdc: Address.Address, treasury: Address.Address, to: Address.Addr
 
 Piped on a whole program, an option holds for every send inside it.
 
-```ts {9}
+```ts {14}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+const cautious = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     yield* Erc20(usdc).approve(vault, amount).pipe(Tx.send);
     return yield* Vault(vault).deposit(amount, me).pipe(Tx.send);
@@ -174,14 +203,21 @@ const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint,
 Each send is a signature of its own. A local signer hands out the nonces: see
 [`Signer.Nonces`](/reference/signer/nonces/).
 
-```ts {5-7}
+```ts {8-14}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
-const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.send), {
-    concurrency: 20,
-  });
+const payAll = (
+  usdc: Address.Address,
+  recipients: ReadonlyArray<Address.Address>,
+) =>
+  Effect.forEach(
+    recipients,
+    (to) => Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.send),
+    {
+      concurrency: 20,
+    },
+  );
 ```
 
 ### A capability
@@ -204,20 +240,24 @@ Every failure is a value with a `message`. A revert carries the error of the con
 by what the calls declare. `Effect.catchReason` handles one reason of a `TxReverted`, and
 leaves the other reverts in the type.
 
-```ts {7-8,10-12}
+```ts {9-12,14-16}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
-  Vault(vault).deposit(amount, me).pipe(
-    Tx.send,
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the transaction" as const)),
-    // the vault's own error: its fields are typed
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
-      Effect.succeed(`The vault takes ${reason.max} more` as const),
-    ),
-  );
+  Vault(vault)
+    .deposit(amount, me)
+    .pipe(
+      Tx.send,
+      Effect.catchTag("SignerRejected", () =>
+        Effect.succeed("You refused the transaction" as const),
+      ),
+      // the vault's own error: its fields are typed
+      Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+        Effect.succeed(`The vault takes ${reason.max} more` as const),
+      ),
+    );
 ```
 
 ## Returns
@@ -226,9 +266,20 @@ const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
 
 `Effect<ReadonlyArray<Receipt>, Tx.Failure<E>, Sender | Transport>` for a list of calls.
 
-A [`Receipt`](/rpc/types/receipt/) is always a success: a transaction that reverted is a
-failure. `E` is the errors the calls declare. A list of no call gives no receipt, and asks
-nothing.
+A receipt is always of a success: a transaction that reverted is a failure. `E` is the errors
+the calls declare. A list of no call gives no receipt, and asks nothing.
+
+### Tx.Receipt
+
+The type of a receipt, for a function of yours that takes one:
+
+```ts
+import type { Tx } from "@ethect/core";
+
+const blockOf = (receipt: Tx.Receipt): bigint => receipt.blockNumber;
+```
+
+It is `Receipt.Receipt` of `@ethect/core/rpc`: [its fields](/rpc/types/receipt/#fields).
 
 ## Parameters
 
@@ -239,7 +290,7 @@ nothing.
 One [call](/reference/call/), or several. The call of a contract at an address,
 `Erc20(usdc).transfer(to, n)`, or of a function at one, `transfer(to, n).at(usdc)`. Written
 out: [raw bytes](/reference/call/raw/#bytes-to-send), `{ to, data }`, ether alone,
-`{ to, value }`, or a deployment, with no `to`. A value goes with a payable function
+`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. A value goes with a payable function
 ([`Tx.value`](/reference/tx/options/#value)), beside raw bytes, or alone.
 
 ### options.batch (optional)
@@ -266,6 +317,13 @@ How deep each transaction must be before its receipt is given. See
 [`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional). Piped:
 [`Tx.confirmations`](/reference/tx/options/#confirmations).
 
+### options.sync (optional)
+
+- **Type:** `Duration.Input`
+
+How long the node may hold its answer, to give the receipt with it. Piped:
+[`Tx.sync`](/reference/tx/sync/).
+
 ### options.capabilities (optional)
 
 - **Type:** [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/)
@@ -280,7 +338,8 @@ EIP-5792 capabilities to ask of the wallet, by name. See
 
 Transaction fields to set, nonce, gas and fees, instead of leaving them to the wallet or to an
 estimate. One set for every transaction, or a list with one set per call, in the order of the
-calls. Piped: [`Tx.fields`](/reference/tx/options/#fields).
+calls. A nonce, authorizations and blobs are [of one transaction](/reference/tx/submit/#txfields).
+Piped: [`Tx.fields`](/reference/tx/options/#fields).
 
 ## Behavior
 
@@ -289,16 +348,19 @@ calls. Piped: [`Tx.fields`](/reference/tx/options/#fields).
 ```ts title="send.ts"
 import { Effect } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
 
-export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?: Tx.SendOptions) =>
+export const send = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  options?: Tx.SendOptions,
+) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls, options); // one step per signature
-    const receipts: Array<Receipt.Receipt> = [];
+    const receipts: Array<Tx.Receipt> = [];
     for (const step of steps) {
       const pending = yield* Tx.submit(step, options); // one signature
       const errors = Err.of(step.calls); // what a revert may be
-      receipts.push(...(yield* Tx.wait(pending, { ...options, errors }))); // in a block
+      // in a block
+      receipts.push(...(yield* Tx.wait(pending, { ...options, errors })));
     }
     return receipts;
   });
@@ -306,14 +368,16 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 
 - **What is piped joins the argument.** The options around the send and its second argument
   are merged before `plan`. The argument wins.
-- **The one rule.** Under `batch: "auto"`, a step of several calls that fails with
-  `TxUnsupported` `"atomic"`, `"upgradeRejected"` or `"gas"` is planned again with
-  `batch: "never"`, and the loop goes on with one step per call. Nothing else is tried again.
-- **What the rule covers.** A user who declines the upgrade a batch needs. A node that cannot
-  measure the gas of calls sent together. A batch the wallet finds too large. Transaction
-  fields set on a wallet batch, which has no place for them.
-- **What it leaves out.** Every other reason, such as `"creation"` or `"signing"`: the signer
-  would refuse that call alone too, once the calls before it are sent. So nothing is sent.
+- **The one rule.** Under `batch: "auto"`, a step of several calls that cannot go together becomes
+  one step per call, for the same account and the same chain. The loop goes on with those.
+- **What the rule covers.** `TxUnsupported` with one of three reasons: `Atomic`,
+  `UpgradeRejected` and `Gas`. A batch the wallet finds too large, or transaction fields set
+  on one. An upgrade the user declines. A node that cannot measure calls sent together.
+- **Any other refusal ends the send, and nothing of that step went out.** One by one, that call would be
+  refused too, after the ones before it were sent.
+- **The first call of each signature is checked.** With no contract at its address, the send stops
+  with `TxNoContract`: see [`Tx.submit`](/reference/tx/submit/#is-there-a-contract). After a
+  signature that was mined, it is the `cause` of a `TxPartial`.
 - **Each signature waits for the one before it.** A step is submitted once the step before it
   is in a block, as deep as `confirmations` asks.
 - **A send does not fail with `TransportUnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
@@ -323,12 +387,19 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   calls. `Tx.wait` tries `errors` in the order you give them. The two differ only when two
   contracts each have a class for an error of one signature.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
-  call, whichever signature it was in. Its `receipts`, and those of a `TxDropped`, start with
+  call, whichever signature it was in. Its `receipts`, and those of a `TxDropped` or a `TxLost`, start with
   the receipts of the signatures before.
 - **A list of fields follows the calls.** With `fields` as a list, each signature gets
   the sets of its own calls.
-- **`TxPartial` is passed on as it is.** With a local key, calls sent together can stop half
-  way: `sent` holds what went out, and can be given to [`Tx.wait`](/reference/tx/wait/).
+- **A list stopped half way is a `TxPartial`**, whichever the signer. The user refused the second
+  signature, or the node the third transaction of a key: `cause` is that failure, and `sent` is
+  what went out, for [`Tx.wait`](/reference/tx/wait/).
+- **Arguments are checked before the first signature.** A list with one that is no value of its
+  type fails with an `AbiError`, and nothing is sent.
+- **Once something was sent, no failure hides it.** When nobody answers the wait, the send fails
+  with `TxLost`, whose `pending` can be waited for again.
+- **An `Effect.timeout` around a send does not take it back.** Do not send it again: on most nodes both
+  are paid. Put the limit [on the wait](/reference/tx/sync/#stop-waiting).
 - **The state of a flow is yours.** `Tx.send` keeps nothing. To show each signature as a step
   of its own, call [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/) and
   [`Tx.wait`](/reference/tx/wait/) yourself.
@@ -337,14 +408,19 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 
 | Error | From | When |
 | --- | --- | --- |
-| [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent for that signature |
+| [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
+| [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | `plan` | there is no contract at the address of the first call. Nothing was sent |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | a transaction left the mempool, or another one took its nonce |
-| [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | some calls went out before one was refused |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `submit`, `wait` | nobody knows how it ended: wait for its `pending` again, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) with a local key, or look in the wallet before you send again |
+| [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | a list was stopped half way: `sent` went out, and `cause` says why it stopped |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
-| [`Signer.Error`](/reference/signer/) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | all | the node refused, or could not be reached |
+| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `InsufficientFunds`, `FeeTooLow`… |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | `plan`, `submit` | the node refused a request for another reason, or could not be reached. Nothing was sent |
+
+[When a send fails](/guides/send-errors/) has what to tell the person who clicked, reason by
+reason.
 
 ## Under the hood
 
@@ -355,15 +431,16 @@ requests are those of [`Tx.plan`](/reference/tx/plan/#under-the-hood),
 [`Tx.submit`](/reference/tx/submit/#under-the-hood) and
 [`Tx.wait`](/reference/tx/wait/#under-the-hood), in that order.
 
-One call, with a local key. Seven requests when it is mined at once, as on a development
-node, and four when every field is set:
+One call, with a local key. Eight requests when it is mined at once, as on a development
+node, and five when every field is set:
 
 <Requests>
   <Request to="node" method="eth_chainId">once per transport</Request>
+  <Request to="node" method='eth_getCode(to, "pending")'>once per contract</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="node" method="eth_estimateGas">the gas. A revert here fails the send: nothing is sent</Request>
-  <Request to="node" method='eth_getTransactionCount(from, "pending")'>once per account: then the signer counts</Request>
+  <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, and whether an earlier one is missing. Every field set: once per account</Request>
   <Request to="node" method="eth_sendRawTransaction">through `Tx.Broadcast`</Request>
   <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already, the send is over</Request>
 </Requests>
@@ -376,15 +453,17 @@ On a chain with a block time, the receipt is not there yet. The wait goes on at 
   <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first, until it is in a block" />
 </Requests>
 
-One call, with a wallet. Three requests to the wallet and two to your node, then the heads as
+One call, with a wallet. Three requests to the wallet and three to your node, then the heads as
 above while it is in no block:
 
 <Requests>
   <Request to="wallet" method="eth_accounts">the sender, unless `from` is given</Request>
   <Request to="node" method="eth_chainId">once per transport, each time on a wallet given for no chain</Request>
+  <Request to="node" method='eth_getCode(to, "pending")'>once per contract</Request>
   <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
   <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>
+  <Request to="node" method="eth_getTransactionByHash">once, while it is in no block: its nonce and what it carries, to find what takes its place</Request>
 </Requests>
 
 Several calls:

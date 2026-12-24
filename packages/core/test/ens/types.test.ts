@@ -4,6 +4,7 @@ import type { HttpClient } from "effect/http";
 import {
   Address,
   type Call,
+  type Hex,
   type RpcError,
   type Transport,
   type TransportError,
@@ -28,6 +29,17 @@ describe("the types of Ens", () => {
     expectTypeOf(Ens.avatar("vitalik.eth")).toEqualTypeOf<
       Effect.Effect<Option.Option<string>, Failure, Ens.Ens>
     >();
+    expectTypeOf(Ens.resolver("vitalik.eth")).toEqualTypeOf<
+      Effect.Effect<Option.Option<Ens.Resolver>, Failure, Ens.Ens>
+    >();
+    expectTypeOf(Ens.records("vitalik.eth")).toEqualTypeOf<
+      Effect.Effect<Ens.Records, Failure, Ens.Ens>
+    >();
+  });
+
+  it("the spelling and the node of a name need nothing, and fail only for the name", () => {
+    expectTypeOf(Ens.normalize("Alice.ETH")).toEqualTypeOf<Effect.Effect<string, Ens.Error>>();
+    expectTypeOf(Ens.namehash("Alice.ETH")).toEqualTypeOf<Effect.Effect<Hex.Hex, Ens.Error>>();
   });
 
   it("a chain is an option of an address and of a primary name", () => {
@@ -57,7 +69,10 @@ describe("the types of Ens", () => {
     );
     expectTypeOf(handled).toEqualTypeOf<
       Effect.Effect<
-        Option.Option<Address.Address> | "InvalidName" | "Gateway" | "Resolver",
+        | Option.Option<Address.Address>
+        | { readonly _tag: "InvalidName" }
+        | { readonly _tag: "Gateway" }
+        | { readonly _tag: "Resolver" },
         RpcError.RpcError | TransportError.TransportError,
         Ens.Ens
       >

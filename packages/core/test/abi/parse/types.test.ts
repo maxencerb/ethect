@@ -50,13 +50,7 @@ type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
 type Run<T> = Effect.Effect<Effect.Success<T>, Effect.Error<T>, Effect.Services<T>>;
 
 /** A function of a contract that is only known when the program runs. */
-type LooseFn = Fn.Fn<
-  string,
-  ReadonlyArray<unknown>,
-  unknown,
-  { readonly _tag: string },
-  Fn.Mutability
->;
+type LooseFn = Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>;
 
 // The assertions are checked by `vp check`: what runs here builds values and reads no node.
 describe("the types of Abi.parse", () => {
@@ -323,7 +317,7 @@ describe("the types of Abi.parse", () => {
       expectTypeOf(one.name).toEqualTypeOf<string>();
       expectTypeOf(one).toBeCallableWith(1n, "anything");
       expectTypeOf(one).returns.toEqualTypeOf<
-        Fn.Data<unknown, { readonly _tag: string }, Fn.Mutability>
+        Fn.Data<unknown, InstanceType<Err.Any>, Fn.Mutability>
       >();
       expectTypeOf(one.selector).toEqualTypeOf<Hex.Hex>();
       expectTypeOf(one.mutability).toEqualTypeOf<Fn.Mutability>();

@@ -1,15 +1,26 @@
-import { Deferred, Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
+import { hereOf } from "../transport/here.ts";
 import { type Error, Transport } from "../transport/service.ts";
 import { ask } from "./ask.ts";
 import { chainOf, moving } from "./chain.ts";
+import { perTransport } from "./perTransport.ts";
+import { shared } from "./shared.ts";
 
-/** What each transport answered, or is being asked. */
-const answers = new WeakMap<Transport["Service"], Effect.Effect<number, Error>>();
+/** What asks each transport that was given for no chain. */
+const questionOf = perTransport((transport) =>
+  shared(
+    Effect.provideService(ask(ethChainId()), Transport, transport),
+    (exit) => Exit.isSuccess(exit) && !moving(transport),
+  ),
+);
 
 /**
- * The chain id of the transport in context. A transport given for a chain, by
- * `Transport.layer` or `Transport.chains`, is on that chain: it is not asked.
+ * Reads the chain id of the transport in context. A transport given for a chain, by
+ * `Transport.layer` or `Transport.chains`, is on that chain once its node was
+ * checked: whoever asks waits for the check, and nothing is sent after it. A
+ * node on another chain fails with `WrongChain`.
+ *
  * Any other is asked once (`eth_chainId`) and the answer is kept for as long
  * as the transport lives. A failure is not kept: the next caller asks again.
  *
@@ -18,19 +29,6 @@ const answers = new WeakMap<Transport["Service"], Effect.Effect<number, Error>>(
  */
 export const chainId: Effect.Effect<number, Error, Transport> = Transport.use((transport) => {
   const chain = chainOf(transport);
-  if (chain !== undefined) return Effect.succeed(chain.id);
-  const known = answers.get(transport);
-  if (known !== undefined) return known;
-  const answer = Deferred.makeUnsafe<number, Error>();
-  answers.set(transport, Deferred.await(answer));
-  // The request is no caller's own: one who gives up does not take the answer from the others.
-  return ask(ethChainId()).pipe(
-    Effect.provideService(Transport, transport),
-    Effect.onExit((exit) => {
-      if (Exit.isFailure(exit) || moving(transport)) answers.delete(transport);
-      return Deferred.done(answer, exit);
-    }),
-    Effect.forkDetach,
-    Effect.andThen(Deferred.await(answer)),
-  );
+  if (chain !== undefined) return Effect.as(hereOf(transport) ?? Effect.void, chain.id);
+  return Effect.flatten(questionOf(transport));
 });

@@ -6,7 +6,7 @@
  */
 import { Cause, Effect, Exit, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import { decodeParameters } from "../../abi/codec/parameters.ts";
+import { decodeParameters, unwrap } from "../../abi/codec/parameters.ts";
 import type { Request } from "../../call/Call.ts";
 import type { Sink } from "../../call/cache/configuration.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -17,6 +17,8 @@ import {
   asked,
   decodeOutput,
   encodeInput,
+  encodeOutput,
+  failedIn,
   type Remembering,
   TypeId,
 } from "./function.ts";
@@ -27,8 +29,11 @@ type Outcome = Exit.Exit<Hex.Hex, unknown>;
 /** The function a search ended on, what it gave, and whether that is an answer. */
 type Found = readonly [index: number, outcome: Outcome, answered: boolean];
 
-/** Whether an outcome is a failure of the node, not of the contract: it fails the read. */
-const ofNode = (outcome: Outcome): boolean =>
+/**
+ * Whether an outcome fails the read where it stands: any failure but a revert. An `AbiError` does,
+ * though it is none of the node, which `ofNode` of `call/cache/memory.ts` tells apart.
+ */
+const isFatal = (outcome: Outcome): boolean =>
   Exit.isFailure(outcome) &&
   (outcome.cause.reasons.find(Cause.isFailReason)?.error as { readonly _tag?: unknown } | undefined)
     ?._tag !== "RevertUnknown";
@@ -89,11 +94,11 @@ export const firstOf = (
               undefined,
             ),
           )
-        : Effect.succeed(Exit.fail(data.failure));
+        : Effect.succeed(Exit.fail(unwrap(data.failure)));
     };
     /** What one gave: a failure of the node, an answer, or neither. */
     const judged = (index: number, outcome: Outcome): Exit.Exit<Found, unknown> =>
-      ofNode(outcome)
+      isFatal(outcome)
         ? (outcome as Exit.Exit<never, unknown>)
         : Exit.succeed([
             index,
@@ -124,12 +129,15 @@ export const firstOf = (
   /**
    * What a read is given of a search: the bytes of the one it ended on, marked with its place, so
    * that what the last one gave is decoded with its type alone, and fails as it does; or its
-   * failure. No bytes stay `0x`, which `Fn.optional` reads as `None`.
+   * failure, which is then said to be of that function. No bytes stay `0x`, which `Fn.optional`
+   * reads as `None`.
    */
   const settled = ([index, outcome]: Found): Effect.Effect<Hex.Hex, unknown> =>
     Exit.isSuccess(outcome)
       ? Effect.succeed<Hex.Hex>(outcome.value === "0x" ? "0x" : `${outcome.value}:${index}`)
-      : (outcome as Exit.Exit<never, unknown>);
+      : Effect.mapError(outcome as Exit.Exit<never, object>, (revert) =>
+          failedIn(functions[index]!, revert),
+        );
 
   const ask: Ask = (request, sink, memory) => {
     const where = request.to?.toLowerCase() ?? "";
@@ -179,9 +187,20 @@ export const firstOf = (
     return decoded;
   };
 
+  /**
+   * The bytes of an answer: those of the first function that can return it, else as the last fails.
+   */
+  const encode = (answer: unknown) => {
+    let encoded = encodeOutput(first, answer);
+    for (let index = 1; index < functions.length && Result.isFailure(encoded); index++) {
+      encoded = encodeOutput(functions[index]!, answer);
+    }
+    return encoded;
+  };
+
   return define("view", first.name, {
     inputs,
-    outputs: { ...first[TypeId].outputs, decode },
+    outputs: { ...first[TypeId].outputs, decode, encode },
     errors,
     ask,
     // always a memory of its own, which remembers who answered: with no `cache`, it keeps no

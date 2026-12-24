@@ -23,6 +23,7 @@ import {
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
+import { SafeApp } from "../../src/safe.ts";
 
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -125,13 +126,13 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Signer.Error",
     Err.schema(Signer.Error),
-    new Signer.Error({ reason: "Unauthorized", message: "No account" }),
+    new Signer.Error({ reason: { _tag: "Unauthorized" }, message: "No account" }),
   ],
   [
     "Signer.Error rpc cause",
     Err.schema(Signer.Error),
     new Signer.Error({
-      reason: "UnknownChain",
+      reason: { _tag: "UnknownChain" },
       message: "chain 10",
       cause: RpcError.fromWire({ code: 4902, message: "Unrecognized chain ID" }),
     }),
@@ -139,7 +140,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Signer.Error codec cause",
     Err.schema(Signer.Error),
-    new Signer.Error({ reason: "Unknown", message: "unreadable", cause: unreadable }),
+    new Signer.Error({ reason: { _tag: "Unknown" }, message: "unreadable", cause: unreadable }),
   ],
   ["custom", Err.schema(Exceeded), exceeded],
   ["custom empty", Err.schema(Paused), new Paused({})],
@@ -179,23 +180,78 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Tx.Dropped",
     Err.schema(Tx.Dropped),
-    new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [receipt] }),
+    new Tx.Dropped({
+      reason: { _tag: "Replaced" },
+      transaction: hash,
+      replacedBy: other,
+      receipts: [receipt],
+    }),
   ],
-  ["Tx.Dropped empty", Err.schema(Tx.Dropped), new Tx.Dropped({ receipts: [] })],
+  [
+    "Tx.Dropped empty",
+    Err.schema(Tx.Dropped),
+    new Tx.Dropped({ reason: { _tag: "Cancelled" }, receipts: [] }),
+  ],
+  [
+    "Tx.Lost",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: { _tag: "NonceTaken", replacedBy: other },
+      transaction: hash,
+
+      receipts: [],
+      cause: RpcError.fromWire({ code: -32000, message: "missing trie node" }),
+    }),
+  ],
+  [
+    "Tx.Lost other calls",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: { _tag: "NonceTaken", replacedBy: other, sameCalls: false },
+      transaction: hash,
+
+      receipts: [],
+    }),
+  ],
+  [
+    "Tx.Lost batch",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: { _tag: "UnknownBatch" },
+      receipts: [],
+      cause: new Signer.Error({ reason: { _tag: "UnknownBatch" }, message: "No such batch" }),
+    }),
+  ],
   [
     "Tx.Unsupported",
     Err.schema(Tx.Unsupported),
-    new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
+    new Tx.Unsupported({
+      reason: { _tag: "Atomic" },
+      message: "The wallet cannot run calls as one",
+    }),
   ],
   [
     "Tx.Partial",
     Err.schema(Tx.Partial),
-    new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" }),
+    new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    }),
   ],
   [
     "Ens.Error",
     Err.schema(Ens.Error),
-    new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
+    new Ens.Error({ reason: { _tag: "InvalidName" }, message: "A label is empty" }),
+  ],
+  [
+    "SafeApp.Error",
+    Err.schema(SafeApp.Error),
+    new SafeApp.Error({
+      reason: { _tag: "Refused", answer: "Request failed" },
+      message: "Safe{Wallet} refused sendTransactions: Request failed",
+    }),
   ],
   [
     "Transport.UnknownChain",
@@ -280,13 +336,16 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Signer.Rejected": ['{"_tag":"SignerRejected","message":"The user refused to sign"}', "same"],
-  "Signer.Error": ['{"_tag":"SignerError","reason":"Unauthorized","message":"No account"}', "same"],
+  "Signer.Error": [
+    '{"_tag":"SignerError","reason":{"_tag":"Unauthorized"},"message":"No account"}',
+    "same",
+  ],
   "Signer.Error rpc cause": [
-    '{"_tag":"SignerError","reason":"UnknownChain","message":"chain 10","cause":{"_tag":"RpcError","code":4902,"message":"Unrecognized chain ID","reason":{"_tag":"UnrecognizedChain"}}}',
+    '{"_tag":"SignerError","reason":{"_tag":"UnknownChain"},"message":"chain 10","cause":{"_tag":"RpcError","code":4902,"message":"Unrecognized chain ID","reason":{"_tag":"UnrecognizedChain"}}}',
     "same",
   ],
   "Signer.Error codec cause": [
-    '{"_tag":"SignerError","reason":"Unknown","message":"unreadable","cause":{"_tag":"CodecError","method":"wallet_getCallsStatus","on":"result","value":{"id":"0x01","n":"0x7"},"cause":{"name":"Error","message":"Missing key"}}}',
+    '{"_tag":"SignerError","reason":{"_tag":"Unknown"},"message":"unreadable","cause":{"_tag":"CodecError","method":"wallet_getCallsStatus","on":"result","value":{"id":"0x01","n":"0x7"},"cause":{"name":"Error","message":"Missing key"}}}',
     "same",
   ],
   custom: [
@@ -311,25 +370,44 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Tx.Dropped": [
-    '{"_tag":"TxDropped","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[{"type":"0x2","status":"0x1","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","cumulativeGasUsed":"0xb4a5","gasUsed":"0xb4a5","effectiveGasPrice":"0x3b9aca00","logs":[{"address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","topics":["0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"],"data":"0x01","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","logIndex":"0x0","removed":false}],"logsBloom":"0x00"}]}',
+    '{"_tag":"TxDropped","reason":{"_tag":"Replaced"},"transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[{"type":"0x2","status":"0x1","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","cumulativeGasUsed":"0xb4a5","gasUsed":"0xb4a5","effectiveGasPrice":"0x3b9aca00","logs":[{"address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","topics":["0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"],"data":"0x01","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","logIndex":"0x0","removed":false}],"logsBloom":"0x00"}]}',
     "same",
   ],
-  "Tx.Dropped empty": ['{"_tag":"TxDropped","receipts":[]}', "same"],
+  "Tx.Dropped empty": ['{"_tag":"TxDropped","reason":{"_tag":"Cancelled"},"receipts":[]}', "same"],
+  "Tx.Lost": [
+    '{"_tag":"TxLost","reason":{"_tag":"NonceTaken","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"transaction":"0xabababababababababababababababababababababababababababababababab","receipts":[],"cause":{"_tag":"RpcError","code":-32000,"message":"missing trie node","reason":{"_tag":"InvalidInput"}}}',
+    "same",
+  ],
+  "Tx.Lost other calls": [
+    '{"_tag":"TxLost","reason":{"_tag":"NonceTaken","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","sameCalls":false},"transaction":"0xabababababababababababababababababababababababababababababababab","receipts":[]}',
+    "same",
+  ],
+  "Tx.Lost batch": [
+    '{"_tag":"TxLost","reason":{"_tag":"UnknownBatch"},"receipts":[],"cause":{"_tag":"SignerError","reason":{"_tag":"UnknownBatch"},"message":"No such batch"}}',
+    "same",
+  ],
   "Tx.Unsupported": [
-    '{"_tag":"TxUnsupported","reason":"atomic","message":"The wallet cannot run calls as one"}',
+    '{"_tag":"TxUnsupported","reason":{"_tag":"Atomic"},"message":"The wallet cannot run calls as one"}',
     "same",
   ],
   "Tx.Partial": [
-    '{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0xabababababababababababababababababababababababababababababababab"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800"}],"from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","chainId":1},"failedAt":1,"message":"The second call was refused"}',
+    '{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0xabababababababababababababababababababababababababababababababab"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800"}],"from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","chainId":1},"receipts":[],"failedAt":1,"cause":{"_tag":"SignerRejected","message":"The user said no"}}',
     "same",
   ],
-  "Ens.Error": ['{"_tag":"EnsError","reason":"InvalidName","message":"A label is empty"}', "same"],
+  "Ens.Error": [
+    '{"_tag":"EnsError","reason":{"_tag":"InvalidName"},"message":"A label is empty"}',
+    "same",
+  ],
+  "SafeApp.Error": [
+    '{"_tag":"SafeAppError","reason":{"_tag":"Refused","answer":"Request failed"},"message":"Safe{Wallet} refused sendTransactions: Request failed"}',
+    "same",
+  ],
   "Transport.UnknownChain": [
     '{"_tag":"TransportUnknownChain","chainId":10,"message":"No transport was given for chain 10"}',
     "same",
   ],
   "RpcError limited": [
-    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"LimitExceeded"}}',
+    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"RateLimited"}}',
     "same",
   ],
   "RpcError revert": [
@@ -369,7 +447,7 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Call.Error rpc": [
-    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"LimitExceeded"}}',
+    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"RateLimited"}}',
     "same",
   ],
   "Call.Error abi": ['{"_tag":"AbiError","message":"No"}', "same"],

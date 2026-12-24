@@ -1,11 +1,16 @@
 /** What a program is run with: transports, by chain. */
-import { type Chain, type Eip1193, Transport } from "@ethect/core";
+import { type Chain, Eip1193, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 import { balance } from "./calls.js";
 
 declare const provider: Eip1193.Provider;
+
+// a wallet of a program's own, and what a program writes around it
+export const own = Eip1193.make(() => Effect.succeed([]));
+export const owned = <R>(answer: (method: string) => Effect.Effect<unknown, never, R>) =>
+  Eip1193.make(answer);
 
 export const http = Transport.http("https://rpc.example");
 export const connected = mainnet.pipe(http);

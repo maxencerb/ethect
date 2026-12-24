@@ -114,7 +114,7 @@ export const rlpEncode = (item: Item, prefix: Uint8Array = empty): Uint8Array =>
 const MAX_UINT256 = 2n ** 256n - 1n;
 
 const invalid = (message: string) =>
-  Result.fail(new TransactionError({ reason: "InvalidField", message }));
+  Result.fail(new TransactionError({ reason: { _tag: "InvalidField" }, message }));
 
 const quantity = (
   name: string,
@@ -211,7 +211,7 @@ const typeOf = (transaction: any): Result.Result<Type, TransactionError> => {
     ? Result.succeed(type)
     : Result.fail(
         new TransactionError({
-          reason: "UnsupportedType",
+          reason: { _tag: "UnsupportedType" },
           message: `A transaction of type ${type} cannot be serialised: only ${Object.keys(layouts).join(", ")} can`,
         }),
       );

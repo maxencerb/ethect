@@ -5,6 +5,8 @@
  * ```text
  * the first read        opens a batch, and queues the microtask that sends it
  * a read before then    joins it: those of fibers started together, and of programs run together
+ * one with another      opens a batch of its own: it does not wait as long as the others, or is
+ * `Timeout`, `Retries`  not asked again as they are
  * a read that gives up  leaves it; a batch that every read left sends nothing
  * the batch             is asked in the context of its first read, in the span of its readers
  *                       when they share one, else in none with a link to each (`spans.ts`)
@@ -13,10 +15,11 @@
  * No clock is read, and no turn of the scheduler is waited for: a read alone
  * waits only for the end of the code that issued it.
  */
-import { type Context, Effect, Exit } from "effect";
+import { Context, Effect, Equal, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { patienceOf } from "../patience.ts";
 import type { Request as Read } from "../Reader.ts";
 import type { Outcome } from "./outcome.ts";
 import { ofReaders } from "./spans.ts";
@@ -37,21 +40,27 @@ interface Waiting {
 /** The reads waiting for the microtask, and the context they are asked in. */
 interface Batch {
   readonly context: Context.Context<Transport>;
+  readonly patience: ReturnType<typeof patienceOf>;
   readonly waiting: Set<Waiting>;
+  /** Interrupts what answers it, once it has left. */
+  stop?: () => void;
 }
 
-/** Reads that wait for the others issued with them, then leave as `answer` says. */
-export const collector = (answer: Answer) => {
-  let open: Batch | undefined;
+/**
+ * Reads that wait for the others issued with them, then leave as `answer` says. `stops`:
+ * whether an answer that every read gave up on is interrupted, as that of a `Call.all` is.
+ */
+export const collector = (answer: Answer, stops = false) => {
+  let open: ReadonlyArray<Batch> = [];
 
   const send = (batch: Batch) => {
-    open = undefined;
+    open = open.filter((other) => other !== batch);
     const waiting = Array.from(batch.waiting);
     if (waiting.length === 0) return;
     const answered = answer(waiting.map(({ read }) => read)).pipe(
       ofReaders(waiting.map(({ context }) => context)),
     );
-    Effect.runCallbackWith(batch.context)(answered, {
+    batch.stop = Effect.runCallbackWith(batch.context)(answered, {
       // a defect is everyone's
       onExit: (exit) =>
         waiting.forEach(({ resume }, index) =>
@@ -60,9 +69,12 @@ export const collector = (answer: Answer) => {
     });
   };
 
-  const opened = (context: Context.Context<Transport>): Batch => {
-    const batch: Batch = { context, waiting: new Set() };
-    open = batch;
+  const batchOf = (context: Context.Context<Transport>): Batch => {
+    const patience = patienceOf(context);
+    const joined = open.find((batch) => Equal.equals(batch.patience, patience));
+    if (joined !== undefined) return joined;
+    const batch: Batch = { context, patience, waiting: new Set() };
+    open = [...open, batch];
     queueMicrotask(() => send(batch));
     return batch;
   };
@@ -73,9 +85,13 @@ export const collector = (answer: Answer) => {
     context: Context.Context<Transport>,
   ): Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport> =>
     Effect.callback<Hex.Hex, Revert.Unknown | Error>((resume) => {
-      const { waiting } = open ?? opened(context);
+      const batch = batchOf(context);
+      const { waiting } = batch;
       const entry = { read, resume, context };
       waiting.add(entry);
-      return Effect.sync(() => void waiting.delete(entry));
+      return Effect.sync(() => {
+        waiting.delete(entry);
+        if (stops && waiting.size === 0) batch.stop?.();
+      });
     });
 };

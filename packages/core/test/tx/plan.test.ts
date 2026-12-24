@@ -45,7 +45,7 @@ const plans = (options: TestSigner.Options) =>
   Effect.forEach(["auto", "atomic", "never"] as const, (batch) =>
     Tx.plan(calls, { batch }).pipe(
       Effect.map(shape),
-      Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason)),
+      Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason._tag)),
     ),
   ).pipe(Effect.provide(TestSigner.layer(options)), onChain(8453));
 
@@ -70,13 +70,159 @@ describe("Tx.plan: how many signatures several calls take", () => {
 
   it.effect("an unattended signer: one step that is not atomic, and no atomic one", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* plans({ unattended: true }), [side, "atomic", each]);
+      assert.deepStrictEqual(yield* plans({ unattended: true }), [side, "Atomic", each]);
     }),
   );
 
   it.effect("a signer that is neither: one step per call, and no atomic one", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* plans({}), [each, "atomic", each]);
+      assert.deepStrictEqual(yield* plans({}), [each, "Atomic", each]);
+    }),
+  );
+});
+
+describe("Tx.plan: a deployment among other calls", () => {
+  const create = { data: "0x6000" } as const;
+  const listed = [approve, transfer, create, create, pay] as const;
+  const planned = (batch: "auto" | "atomic" | "never", options: TestSigner.Options) =>
+    Tx.plan(listed, { batch }).pipe(
+      Effect.map((steps) => steps.map((step) => [step.calls.length, step.atomic])),
+      Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason._tag)),
+      Effect.provide(TestSigner.layer(options)),
+      onChain(8453),
+    );
+  const alone = listed.map(() => [1, true]);
+
+  it.effect("runs as one with no other: the calls around it stay together", () =>
+    Effect.gen(function* () {
+      const steps = [
+        [2, true],
+        [1, true],
+        [1, true],
+        [1, true],
+      ];
+      assert.deepStrictEqual(yield* planned("auto", { atomic: "supported" }), steps);
+      assert.deepStrictEqual(yield* planned("never", { atomic: "supported" }), alone);
+    }),
+  );
+
+  it.effect("cannot be all or nothing, and the refusal says so", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* planned("atomic", { atomic: "supported" }), "Creation");
+      // with no batch at all, it is the batch that is missing
+      assert.strictEqual(yield* planned("atomic", { atomic: "unsupported" }), "Atomic");
+    }),
+  );
+
+  it.effect("goes out with the others from a signer that asks nobody", () =>
+    Effect.gen(function* () {
+      const local = { atomic: "unsupported", unattended: true } as const;
+      assert.deepStrictEqual(yield* planned("auto", local), [[5, false]]);
+      const asks = { atomic: "unsupported", unattended: false } as const;
+      assert.deepStrictEqual(yield* planned("auto", asks), alone);
+    }),
+  );
+});
+
+describe("Tx.plan: a signer that deploys nothing", () => {
+  const calling = (more: Partial<Signer.Capabilities> = {}) =>
+    scripted({
+      capabilities: () =>
+        Effect.succeed({
+          atomic: "supported",
+          unattended: false,
+          all: {},
+          creates: false,
+          ...more,
+        } as const),
+    });
+  const create = { data: "0x6000" } as const;
+  const refusal = <A, R>(effect: Effect.Effect<A, { readonly _tag: string }, R>) =>
+    Effect.map(Effect.flip(effect), (error) => {
+      assert.instanceOf(error, Tx.Unsupported);
+      assert.include(error.message, "Deploy.deterministic");
+      return error.reason._tag;
+    });
+
+  it.effect("a list with a deployment is refused before any of it goes out", () =>
+    Effect.gen(function* () {
+      const signers = [
+        calling(),
+        calling({ atomic: "unsupported" }),
+        calling({ unattended: true }),
+      ];
+      for (const signer of signers) {
+        for (const batch of ["auto", "atomic", "never"] as const) {
+          const list = [approve, create, pay] as const;
+          const given = [signer.provide, onChain(1)] as const;
+          assert.strictEqual(yield* refusal(Tx.plan(list, { batch }).pipe(...given)), "Creation");
+          assert.strictEqual(yield* refusal(Tx.send(list, { batch }).pipe(...given)), "Creation");
+        }
+        assert.strictEqual(
+          yield* refusal(Tx.submit([approve, create]).pipe(signer.provide, onChain(1))),
+          "Creation",
+        );
+        assert.deepStrictEqual(signer.asked.submits, []);
+      }
+    }),
+  );
+
+  it.effect("calls to contracts are planned as they are for any signer", () =>
+    Effect.gen(function* () {
+      const signer = calling();
+      const steps = yield* Tx.plan(calls).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(shape(steps), together);
+      // one deployment alone is for the signer to refuse: nothing goes out before it
+      const alone = yield* Tx.plan(create).pipe(signer.provide, onChain(1));
+      assert.strictEqual(alone.length, 1);
+    }),
+  );
+});
+
+describe("Tx.submit: several calls that take several signatures", () => {
+  const wallet = () => scripted({ capabilities: () => Effect.succeed(batching) });
+  const batching = { atomic: "supported", unattended: false, all: {} } as const;
+  const asking = { atomic: "unsupported", unattended: false, all: {} } as const;
+
+  it.effect("are refused, for the deployment when there is one", () =>
+    Effect.gen(function* () {
+      const reasonOf = (input: ReadonlyArray<Call.Call>, signer: ReturnType<typeof scripted>) =>
+        Tx.submit(input).pipe(
+          Effect.flip,
+          Effect.map((error) => error._tag === "TxUnsupported" && error.reason._tag),
+          signer.provide,
+          onChain(1),
+        );
+      assert.strictEqual(yield* reasonOf([pay, { data: "0x6000" }], wallet()), "Creation");
+      const apart = scripted({ capabilities: () => Effect.succeed(asking) });
+      assert.strictEqual(yield* reasonOf([pay, pay], apart), "Atomic");
+    }),
+  );
+});
+
+describe("Tx.send: when a list is split", () => {
+  it.effect("for calls the signer does not take together, and for no other refusal", () =>
+    Effect.gen(function* () {
+      const splits = (reason: Tx.Unsupported["reason"]["_tag"]) =>
+        Effect.gen(function* () {
+          const signer = scripted({
+            capabilities: () => Effect.succeed({ atomic: "supported", unattended: false, all: {} }),
+            submit: () =>
+              Effect.fail(new Tx.Unsupported({ reason: { _tag: reason }, message: "No" })),
+          });
+          const error = yield* Tx.send(calls).pipe(Effect.flip, signer.provide, onChain(1));
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, reason);
+          // asked for the three together, and then for the first alone when they are split
+          const sizes = signer.asked.submits.map(({ calls }) => calls.length);
+          assert.deepStrictEqual(sizes.slice(0, 1), [3]);
+          return sizes.length === 2 && sizes[1] === 1;
+        });
+      for (const reason of ["Atomic", "UpgradeRejected", "Gas"] as const) {
+        assert.isTrue(yield* splits(reason), reason);
+      }
+      for (const reason of ["Capability", "Signing", "Simulation", "Creation"] as const) {
+        assert.isFalse(yield* splits(reason), reason);
+      }
     }),
   );
 });
@@ -229,7 +375,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       const asked = wallet.requests.length;
       const fiber = yield* Tx.plan(calls, batch === undefined ? {} : { batch }).pipe(
         Effect.map(shape),
-        Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason)),
+        Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason._tag)),
         Effect.provideService(Signer.Sender, signer),
         onChain(8453),
         Effect.forkChild,
@@ -250,7 +396,7 @@ describe("Tx.plan over a wallet that is slow to say what it can do", () => {
       assert.deepStrictEqual(yield* Fiber.join(auto), each);
       const atomic = yield* planning(signer, provider, "atomic");
       yield* TestClock.adjust("3 seconds");
-      assert.strictEqual(yield* Fiber.join(atomic), "atomic");
+      assert.strictEqual(yield* Fiber.join(atomic), "Atomic");
       // the wallet was asked once: the second plan waited for the ask that was out
       assert.deepStrictEqual(Wallet.paramsOf(provider, "wallet_getCapabilities"), [
         [Wallet.wire.alice, ["0x2105"]],

@@ -86,20 +86,21 @@ anvil("guides/transactions", (it) => {
         assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before + 2);
         // The requests of "Under the hood", in the order the page lists them. First what sends:
         const methods = counting.requests.map((request) => request.method);
-        assert.deepStrictEqual(methods.slice(0, 7), [
+        assert.deepStrictEqual(methods.slice(0, 8), [
           "eth_chainId",
+          "eth_getCode",
           "eth_getBlockByNumber",
           "eth_simulateV1",
-          "eth_maxPriorityFeePerGas",
           "eth_getTransactionCount",
+          "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
           "eth_sendRawTransaction",
         ]);
         // Then the wait, which asks for the receipts first. The node of the test mines a
-        // transaction as it takes it: when both are in a block by then, the send is over at nine
+        // transaction as it takes it: when both are in a block by then, the send is over at ten
         // requests, and no block was watched. A node that has not mined the second one yet is
         // asked more, at the next head: only the two receipts are held here, whatever its pace.
-        const waiting = counting.requests.slice(7, 9);
+        const waiting = counting.requests.slice(8, 10);
         assert.deepStrictEqual(
           waiting.map((request) => request.method),
           ["eth_getTransactionReceipt", "eth_getTransactionReceipt"],
@@ -125,7 +126,10 @@ anvil("guides/transactions", (it) => {
     Effect.gen(function* () {
       const { alice, usdc, vault } = yield* addresses;
       const before = yield* Eth.getTransactionCount(alice, "pending");
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.succeed(false),
+      });
       const refused = outcome(usdc, vault, 40n).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );

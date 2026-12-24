@@ -1,0 +1,65 @@
+/**
+ * The identity a client has at its relay: 32 random bytes, drawn once and kept in the store.
+ *
+ * It is kept beside the sessions, and for as long: Reown's relay gives a topic to two identities
+ * and no more, the app's and the wallet's. A client that comes back with another one gets no
+ * error, and no message either.
+ */
+import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
+import { Effect, Redacted } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { bytes32 } from "../protocol/hex.ts";
+import { shown } from "../protocol/store.ts";
+import { RelayError } from "./errors.ts";
+import { alone } from "./locks.ts";
+import * as Token from "./token.ts";
+
+const failed = (cause: KeyValueStore.KeyValueStoreError | string) =>
+  new RelayError({
+    reason: { _tag: "Storage" },
+    message: "The KeyValueStore could not keep the identity this program has at the relay",
+    cause: typeof cause === "string" ? cause : shown(cause),
+  });
+
+export interface Identity {
+  /** What a token is signed with. */
+  readonly seed: Token.Seed;
+  /** Who the relay takes this client for. */
+  readonly id: string;
+}
+
+const identityOf = (bytes: Uint8Array): Identity => {
+  const seed = Redacted.make(bytes, { label: "relay seed" });
+  return { seed, id: Token.idOf(seed) };
+};
+
+/** The identity kept under `name`, drawn the first time it is asked for. */
+export const make = (
+  name: string,
+): Effect.Effect<Effect.Effect<Identity, RelayError>, never, KeyValueStore.KeyValueStore> =>
+  Effect.map(KeyValueStore.KeyValueStore, (store) => {
+    let known: Identity | undefined;
+    const kept = Effect.map(store.get(name), (text) => bytes32(text ?? ""));
+    const drawn = Effect.gen(function* () {
+      // another tab may have drawn it while this one waited
+      const other = yield* kept;
+      if (other !== undefined) return other;
+      yield* store.set(name, bytesToHex(randomBytes(32)));
+      // read back: under an identity that is not kept, no session would hear anything later
+      const bytes = yield* kept;
+      return bytes ?? (yield* failed("The store did not give back what was written to it"));
+    });
+    return Effect.suspend(() =>
+      known !== undefined
+        ? Effect.succeed(known)
+        : kept.pipe(
+            Effect.flatMap((bytes) =>
+              bytes === undefined
+                ? Effect.scoped(Effect.andThen(alone(name), drawn))
+                : Effect.succeed(bytes),
+            ),
+            Effect.map((bytes) => (known = identityOf(bytes))),
+            Effect.catchTag("KeyValueStoreError", (cause) => Effect.fail(failed(cause))),
+          ),
+    );
+  });

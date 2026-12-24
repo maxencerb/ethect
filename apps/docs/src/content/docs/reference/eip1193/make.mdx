@@ -1,0 +1,207 @@
+---
+title: Eip1193.make
+description: An EIP-1193 provider of your own, answered by an effect for each request. For a wallet you write, such as an account to look at or a key your app holds.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+An EIP-1193 provider of your own: you write an effect for each request. It goes where the provider of
+any wallet goes: [`Wallets.of`](/reference/wallets/#of), [`Signer.wallet`](/reference/signer/wallet/)
+and [`Transport.eip1193`](/reference/transport/eip1193/).
+
+## Usage
+
+```ts {6-18}
+import { Effect } from "effect";
+import { type Address, Eip1193 } from "@ethect/core";
+
+/** A wallet that shows an app as this account sees it, and signs nothing. */
+const watching = (account: Address.Address) =>
+  Eip1193.make((method) => {
+    switch (method) {
+      case "eth_requestAccounts":
+      case "eth_accounts":
+        return Effect.succeed([account]);
+      case "eth_chainId":
+        return Effect.succeed("0x1");
+      default:
+        return Effect.fail({
+          code: 4200,
+          message: `This wallet does not do ${method}`,
+        });
+    }
+  });
+// Effect<{ provider, emit }, never, Scope>
+```
+
+To connect a wallet, [`Connection`](/reference/connection/) asks for these three methods and no other.
+[`Wallets.of`](/reference/wallets/#a-wallet-of-your-own) puts it in the list of the app.
+
+### Sign with a key
+
+A wallet for development, which signs with a key and shows no prompt. Every method of
+[`@ethect/core/rpc`](/rpc/wallet/) has the Schema of its `params`: what the app sent is read with it.
+
+```ts {9,13,15-22}
+import { Effect, Layer, type Redacted, Schema } from "effect";
+import { Eip1193, Signer, Signing, Wallets } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+const fromKey = (key: Redacted.Redacted<string>) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const accounts = yield* Signer.accounts;
+      const { provider } = yield* Eip1193.make((method, params) => {
+        switch (method) {
+          case "eth_requestAccounts":
+          case "eth_accounts":
+            return Effect.succeed(accounts);
+          case "personal_sign":
+            return Schema.decodeUnknownEffect(Wallet.personalSign.params)(
+              params,
+            ).pipe(
+              Effect.flatMap(([raw, from]) =>
+                Signer.signMessage({ raw }, { from }),
+              ),
+              Effect.mapError(({ message }) => ({ code: -32602, message })),
+            );
+          case "eth_chainId":
+            return Effect.succeed("0x1");
+          default:
+            return Effect.fail({
+              code: 4200,
+              message: `This wallet does not do ${method}`,
+            });
+        }
+      });
+      const dev = {
+        id: "com.example.dev",
+        name: "Dev key",
+        provider: Effect.succeed(provider),
+      };
+      return Wallets.of([dev]);
+    }),
+  ).pipe(Layer.provide(Signing.privateKey(key)));
+```
+
+### The accounts of a local node
+
+`anvil` has its accounts unlocked, so the wallet passes each request on to the node.
+
+```ts {8-13}
+import { Effect, Layer } from "effect";
+import { Eip1193, Transport, Wallets } from "@ethect/core";
+
+const localKey = () =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const { request } = yield* Transport.Transport;
+      const { provider } = yield* Eip1193.make((method, params) =>
+        request(
+          method === "eth_requestAccounts" ? "eth_accounts" : method,
+          params as [],
+        ),
+      );
+      return Wallets.of([
+        { id: "local", name: "Local key", provider: Effect.succeed(provider) },
+      ]);
+    }),
+  );
+```
+
+Keep a wallet for development in a function, and list it with `import.meta.env.DEV ? localKey() : …`. A
+layer built at the top of a file stays in the build even when nothing uses it. As a function, it goes.
+
+### Say what happened
+
+`emit` tells the app what changed in the wallet, as
+[EIP-1193](https://eips.ethereum.org/EIPS/eip-1193#events) writes it: a chain id is in hex.
+
+```ts {10-11}
+import { Effect } from "effect";
+import { type Address, Eip1193 } from "@ethect/core";
+
+const moving = (first: Address.Address, second: Address.Address) =>
+  Effect.gen(function* () {
+    let account = first;
+    const { emit, provider } = yield* Eip1193.make(() =>
+      Effect.sync(() => [account]),
+    );
+    account = second;
+    emit("accountsChanged", [account]);
+    return provider;
+  });
+```
+
+## Returns
+
+`Effect<{ provider, emit }, never, R | Scope>`
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `provider` | [`Eip1193.Provider`](/reference/eip1193/#provider) | The provider, for as long as the scope is open. |
+| `emit` | `(event: string, payload: unknown) => void` | Tells every listener of an event. |
+
+In a layer, the scope is the one of the layer: the provider works for as long as the app runs.
+
+## Parameters
+
+### answer
+
+- **Type:** `(method: string, params: unknown) => Effect<unknown, { code: number; message: string; data?: unknown } | TransportError, R>`
+
+What the wallet does with a request. `params` is what the app sent, unchecked, and `[]` when it sent
+none.
+
+| The effect | The app gets |
+| --- | --- |
+| succeeds | the value, as JSON-RPC writes it: `"0x1"` for a chain id. `null` for nothing |
+| fails with `{ code, message, data? }` | an `Error` with these fields. An [`RpcError`](/reference/errors/rpc-error/) is such a failure too |
+| fails with a [`TransportError`](/reference/errors/transport-error/) | an `Error` with the code `-32603` and its message |
+| dies | an `Error` with the code `-32603`, which says the kind of the defect |
+
+The app reads the code as the [`reason`](/reference/errors/rpc-error/) of an `RpcError`. These are the
+ones a wallet gives:
+
+| `code` | When | `reason` |
+| --- | --- | --- |
+| `4001` | the user said no. A signer of the app fails with [`Signer.Rejected`](/reference/signer/) | `UserRejectedRequest` |
+| `4100` | the account is not one the app may use | `Unauthorized` |
+| `4200` | the wallet does not have this method | `UnsupportedMethod` |
+| `4902` | the wallet does not know the chain it is asked to switch to | `UnrecognizedChain` |
+| `-32602` | the params cannot be read | `InvalidParams` |
+
+## Behavior
+
+- **What the effects need comes from where `make` runs**: the services, the logger, the tracer.
+- **Once the scope closes, every request is refused** with `4900`. Those that wait are interrupted
+  first, and no effect runs for those that come after.
+- **The message of a defect stays in your program.** It may hold what was being read, such as a key, and
+  the app may be code you did not write. To see it yourself, log it in your effect with
+  `Effect.tapDefect`.
+- **A listener that throws keeps nothing from the others.** What it threw is an uncaught error of the
+  page, as with any event of a browser.
+- **An app cannot take a request back.** EIP-1193 has nothing for it: the effect runs to its end.
+- **For a test**, [`TestWallet`](/reference/testing/test-wallet/) is a whole wallet, and
+  [`MockProvider`](/reference/testing/mock-provider/) answers from typed handlers and remembers what it
+  was asked.
+
+## Under the hood
+
+<Trace />
+
+Making the provider asks nothing of anyone.
+
+<Requests>
+  <Phase when="each `provider.request({ method, params })`">
+    <Case when="the scope is closed" fails="an `Error` with the code `4900`" />
+    <Request to="program">runs `answer(method, params)`</Request>
+    <Case when="it succeeds" gives="the value, or `null`" />
+    <Case when="it fails" fails="an `Error` with its `code`, `message` and `data`" />
+    <Case when="it fails with a `TransportError`" fails="an `Error` with the code `-32603`, and its message" />
+    <Case when="it dies" fails="an `Error` with the code `-32603`" />
+  </Phase>
+  <Phase when="the scope closes">
+    <Request to="program">interrupts the effects that run, whose requests are refused with `4900`</Request>
+  </Phase>
+</Requests>

@@ -8,7 +8,7 @@ the contract. Otherwise each item is read when the program runs.
 
 ## Usage
 
-```ts {6-24,26,31}
+```ts {6-28,30,36}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
@@ -31,14 +31,19 @@ const erc721Abi = [
       { name: "tokenId", type: "uint256", indexed: true },
     ],
   },
-  { type: "error", name: "ERC721NonexistentToken", inputs: [{ name: "tokenId", type: "uint256" }] },
+  {
+    type: "error",
+    name: "ERC721NonexistentToken",
+    inputs: [{ name: "tokenId", type: "uint256" }],
+  },
 ] as const;
 
 const Erc721 = Abi.fromJson(erc721Abi);
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 
-// ownerOf(args_0: bigint): one `eth_call`, that can fail with ERC721NonexistentToken
+// ownerOf(args_0: bigint): one `eth_call`,
+// that can fail with ERC721NonexistentToken
 const program = Erc721(NFT).ownerOf(1n);
 
 const owner = await program.pipe(
@@ -56,12 +61,18 @@ define the function with [`Fn.view`](/reference/fn/view/).
 The types are read from the text of the ABI, so the ABI has to keep it. Declare it `as const`,
 or write it in the call.
 
-```ts {4-7,10-18}
+```ts {4-13,16-24}
 import { Abi } from "@ethect/core";
 
 // declared apart, as an ABI kept in a file of its own is
 const wethAbi = [
-  { type: "function", name: "deposit", stateMutability: "payable", inputs: [], outputs: [] },
+  {
+    type: "function",
+    name: "deposit",
+    stateMutability: "payable",
+    inputs: [],
+    outputs: [],
+  },
 ] as const;
 const Weth = Abi.fromJson(wethAbi);
 
@@ -86,7 +97,7 @@ An ABI that is only known when the program runs, read from a file or sent by a s
 checked as it is read. Each of its keys holds a definition of any kind, or nothing, and its
 functions take any arguments and return `unknown`.
 
-```ts {8,10-12}
+```ts {8,10-13}
 import { Effect } from "effect";
 import { Abi, type Address, type Call, Fn } from "@ethect/core";
 
@@ -97,8 +108,9 @@ const totalSupply = (token: Address.Address) =>
     const Token = Abi.fromJson(yield* loadAbi);
     // `undefined` when the ABI has no function of that name
     const fn = Token["totalSupply"];
-    if (!Fn.is(fn) || (fn.mutability !== "view" && fn.mutability !== "pure")) return undefined;
-    return yield* (fn().at(token) as Call.Read); // unknown
+    if (!Fn.is(fn) || (fn.mutability !== "view" && fn.mutability !== "pure"))
+      return undefined;
+    return yield* fn().at(token) as Call.Read; // unknown
   });
 ```
 
@@ -115,7 +127,7 @@ A name that several functions share is one function that takes each of their arg
 The one called is chosen by the number of arguments, then by their types. Each of them is also
 there under its signature.
 
-```ts {20,21,23}
+```ts {31-32,34}
 import { Abi, type Address } from "@ethect/core";
 
 const from = { name: "from", type: "address" } as const;
@@ -123,7 +135,13 @@ const to = { name: "to", type: "address" } as const;
 const tokenId = { name: "tokenId", type: "uint256" } as const;
 
 const Erc721 = Abi.fromJson([
-  { type: "function", name: "safeTransferFrom", stateMutability: "nonpayable", inputs: [from, to, tokenId], outputs: [] },
+  {
+    type: "function",
+    name: "safeTransferFrom",
+    stateMutability: "nonpayable",
+    inputs: [from, to, tokenId],
+    outputs: [],
+  },
   {
     type: "function",
     name: "safeTransferFrom",
@@ -133,8 +151,13 @@ const Erc721 = Abi.fromJson([
   },
 ]);
 
-const transfers = (nft: Address.Address, owner: Address.Address, buyer: Address.Address) => [
-  // (args_0: Address, args_1: Address, args_2: bigint), or the same and (args_3: Hex)
+const transfers = (
+  nft: Address.Address,
+  owner: Address.Address,
+  buyer: Address.Address,
+) => [
+  // (args_0: Address, args_1: Address, args_2:
+  // bigint), or the same and (args_3: Hex)
   Erc721(nft).safeTransferFrom(owner, buyer, 1n),
   Erc721(nft).safeTransferFrom(owner, buyer, 1n, "0x"),
   // one of the two, by its signature
@@ -142,7 +165,7 @@ const transfers = (nft: Address.Address, owner: Address.Address, buyer: Address.
 ];
 ```
 
-| | |
+| When | You get |
 | --- | --- |
 | Several functions take that many arguments | the first one, in the order of the ABI, whose types the arguments fit |
 | The arguments fit none | data is still given, of the first function that takes as many, and encoding it fails with an `AbiError` |
@@ -157,18 +180,29 @@ can still hold them: forge writes the events a library emits and the errors it r
 and two ABIs can be merged by hand. Such a name belongs to none of them: each is under its
 kind and its signature, and nothing is under the name. Nothing throws.
 
-```ts {10,11,13}
+```ts {20,22,24}
 import { Abi } from "@ethect/core";
 
 const Merged = Abi.fromJson([
-  { type: "function", name: "f", inputs: [], outputs: [], stateMutability: "nonpayable" },
-  { type: "event", name: "Moved", inputs: [{ name: "amount", type: "uint256", indexed: false }] },
+  {
+    type: "function",
+    name: "f",
+    inputs: [],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    type: "event",
+    name: "Moved",
+    inputs: [{ name: "amount", type: "uint256", indexed: false }],
+  },
   { type: "error", name: "Moved", inputs: [] },
 ] as const);
 
 // each under its kind and its signature
 const moved = Merged["event Moved(uint256)"];
-const failed = Merged["error Moved()"]; // a failure of every function, as any error is
+// a failure of every function, as any error is
+const failed = Merged["error Moved()"];
 // @ts-expect-error the name is none of theirs
 const neither = Merged.Moved;
 ```
@@ -225,8 +259,9 @@ its declarations names it there:
 ```ts
 import { Abi } from "@ethect/core";
 
-export const load = <const Json extends ReadonlyArray<unknown>>(abi: Json): Abi.FromJson<Json> =>
-  Abi.fromJson(abi);
+export const load = <const Json extends ReadonlyArray<unknown>>(
+  abi: Json,
+): Abi.FromJson<Json> => Abi.fromJson(abi);
 ```
 
 ## Parameters

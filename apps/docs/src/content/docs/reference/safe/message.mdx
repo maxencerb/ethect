@@ -1,0 +1,91 @@
+---
+title: Safe.messageTypedData
+description: What several owners of a Safe sign so that the Safe has signed a message. Safe.pack makes one signature of theirs, which Signature.verifyMessage checks.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+What each owner signs so that the Safe has signed a message. [`Safe.pack`](#pack) then makes one
+signature of theirs.
+
+With a threshold of one, `Signer.signMessage` does it all under
+[`Safe.signer`](/reference/safe/signer/). In a page opened in Safe\{Wallet}, it works
+[with any threshold](/guides/inside-a-safe/#sign-a-message).
+
+## Usage
+
+```ts {15-16,28}
+import { Effect } from "effect";
+import { type Address, Signature, Signer } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Each owner runs this one, with its own signer.
+export const signAs = (
+  owner: Address.Address,
+  {
+    safe,
+    chainId,
+    message,
+  }: { safe: Address.Address; chainId: number; message: string },
+) =>
+  Effect.gen(function* () {
+    const digest = yield* Signature.hashMessage(message);
+    const data = Safe.messageTypedData({ safe, chainId, digest });
+    const confirmation: Safe.Confirmation = {
+      owner,
+      signature: yield* Signer.signTypedData(data),
+    };
+    return confirmation;
+  });
+
+// The signatures of enough owners are the one of the Safe.
+export const ofTheSafe = (
+  first: Safe.Confirmation,
+  second: Safe.Confirmation,
+) => Safe.pack([first, second]);
+```
+
+[`Signature.verifyMessage({ address: safe, message, signature })`](/reference/signature/verify-message/)
+asks the Safe whether it is right.
+
+## Returns
+
+`Signer.TypedData`
+
+A `SafeMessage`, in the [EIP-712](https://eips.ethereum.org/EIPS/eip-712) domain of the Safe on its
+chain. What an owner signs for one Safe is worth nothing for another.
+
+## Parameters
+
+### message
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `safe` | `Address.Address` | who signs |
+| `chainId` | `number` | its chain |
+| `digest` | `Hash.Hash` | the hash of the message as a key would sign it: [EIP-191](https://eips.ethereum.org/EIPS/eip-191) for a text, EIP-712 for typed data |
+
+## pack
+
+- **Type:** `(confirmations: ReadonlyArray<Safe.Confirmation>) => Effect<Hex.Hex, Safe.Error>`
+
+The signatures of the owners as one, in the order the contract of a Safe reads them. The order you
+give them in does not matter. Say `contract: true` beside the signature of an owner that is a
+contract.
+
+It fails with `Signature` when an owner is there twice, or when a signature is not the 65 bytes of a
+key. It checks neither who signed nor what: `Signature.verifyMessage` does.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="each owner">
+    <Request to="program">`Safe.messageTypedData`: wraps the hash in a `SafeMessage`</Request>
+    <Request to="signer" label="the owner" method="Signer.signTypedData">65 bytes</Request>
+  </Phase>
+  <Phase when="`Safe.pack(confirmations)`">
+    <Request to="program" gives="the signature of the Safe">sorts them by owner, and joins them</Request>
+  </Phase>
+</Requests>

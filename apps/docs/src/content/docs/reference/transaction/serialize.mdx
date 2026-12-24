@@ -32,7 +32,8 @@ const payment: Transaction.Unsigned = {
 const toSign = Effect.gen(function* () {
   return yield* Transaction.serialize(payment);
 });
-// "0x02ef0107843b9aca008506fc23ac0082520894d8da6bf26964af9d7eed9e03e53415d37aa96045872386f26fc1000080c0"
+// 0x02ef0107843b9aca008506fc23ac0082520894
+//   d8da6bf26964af9d7eed9e03e53415d37aa96045872386f26fc1000080c0
 
 /** Sends it, once the signature is back. */
 const send = (signature: Signature.Signature) =>
@@ -83,7 +84,7 @@ A transaction before it is signed. What a field may be:
 | `maxFeePerGas`, `maxPriorityFeePerGas` | `bigint` | `eip1559`, `eip4844`, `eip7702` |
 | `accessList` | [`AccessList`](/rpc/types/access-list/) | all but `legacy`. Left out, it is empty |
 | `maxFeePerBlobGas` | `bigint` | `eip4844` |
-| `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844`, with one at least |
+| `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844`, with one at least. [`Blob.attach`](/reference/blob/attach/) puts the blobs beside the bytes |
 | `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | `eip7702`, with one at least |
 
 One interface holds the five types. TypeScript does not check the fields against the type.
@@ -93,12 +94,14 @@ One interface holds the five types. TypeScript does not check the fields against
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-5}
+```ts {4-7}
 import { Result } from "effect";
 import { type Signature, Transaction } from "@ethect/core";
 
-const bytesOf = (transaction: Transaction.Unsigned, signature: Signature.Signature) =>
-  Result.getOrUndefined(Transaction.serializeResult(transaction, signature));
+const bytesOf = (
+  transaction: Transaction.Unsigned,
+  signature: Signature.Signature,
+) => Result.getOrUndefined(Transaction.serializeResult(transaction, signature));
 ```
 
 - **Parameters:** `transaction`, `signature`, as above.
@@ -119,11 +122,11 @@ const bytesOf = (transaction: Transaction.Unsigned, signature: Signature.Signatu
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Transaction.Error` | `"InvalidField"` | a field is missing, is not one of the type, or holds what does not fit, such as a negative `value` |
-| `Transaction.Error` | `"InvalidField"` | `maxPriorityFeePerGas` is above `maxFeePerGas` |
-| `Transaction.Error` | `"InvalidField"` | an entry of `blobVersionedHashes` does not start with `0x01`, the one version there is |
-| `Transaction.Error` | `"InvalidField"` | the `r` or the `s` of the signature is zero |
-| `Transaction.Error` | `"UnsupportedType"` | `type` is none of [the five](/reference/transaction/#types) |
+| `Transaction.Error` | `InvalidField` | a field is missing, is not one of the type, or holds what does not fit, such as a negative `value` |
+| `Transaction.Error` | `InvalidField` | `maxPriorityFeePerGas` is above `maxFeePerGas` |
+| `Transaction.Error` | `InvalidField` | an entry of `blobVersionedHashes` does not start with `0x01`, the one version there is |
+| `Transaction.Error` | `InvalidField` | the `r` or the `s` of the signature is zero |
+| `Transaction.Error` | `UnsupportedType` | `type` is none of [the five](/reference/transaction/#types) |
 
 `error.message` names the field.
 

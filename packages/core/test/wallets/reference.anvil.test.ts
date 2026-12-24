@@ -41,7 +41,8 @@ const sdkWallet = (loadSdk: () => Promise<{ readonly provider: Eip1193.Provider 
     // Run by `Connection.connect`. What it fails with is what `connect` fails with.
     provider: Effect.tryPromise({
       try: () => loadSdk().then((sdk) => sdk.provider),
-      catch: () => new Signer.Error({ reason: "Unknown", message: "The Ledger SDK did not load" }),
+      catch: () =>
+        new Signer.Error({ reason: { _tag: "Unknown" }, message: "The Ledger SDK did not load" }),
     }),
   };
   return ledger;
@@ -169,7 +170,7 @@ const signIn = Signer.signMessage("Sign in to Example").pipe(
   Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)), // the user said no
   // no wallet is connected: show the picker
   Effect.catchIf(
-    (error) => error.reason === "Disconnected",
+    (error) => error.reason._tag === "Disconnected",
     () => Effect.succeed(undefined),
   ),
 );
@@ -201,7 +202,10 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         assert.strictEqual(yield* onPick(wallet.wallet), `Connected as ${alice}`);
         // a wallet whose SDK does not load: its failure is the one of `connect`
         assert.strictEqual(yield* onPick(ledger), "The Ledger SDK did not load");
-        assert.deepStrictEqual(yield* onDisconnect, { status: "disconnected" });
+        assert.deepStrictEqual(yield* onDisconnect, {
+          status: "disconnected",
+          left: "test.wallet",
+        });
       }).pipe(Effect.provide(App(Wallets.all(Paired, Wallets.of([ledger])))));
     }),
   );
@@ -209,7 +213,11 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
   it.effect("a refusal is a sentence, and the state is as it was", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: () => Effect.succeed(false),
+      });
       yield* Effect.gen(function* () {
         assert.strictEqual(yield* onPick(wallet.wallet), "You refused the connection");
         assert.deepStrictEqual(yield* program, { status: "disconnected" });
@@ -272,7 +280,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         yield* onPick(wallet.wallet);
         // only an id, for a chain the wallet does not know
         const error = yield* Effect.flip(toBase);
-        assert.strictEqual(error.reason, "UnknownChain");
+        assert.strictEqual(error.reason._tag, "UnknownChain");
         yield* Connection.switchChain(base);
         const state = yield* toBase;
         assert.strictEqual(state.status === "connected" && state.chainId, 8453);
@@ -286,7 +294,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const refusing = yield* TestWallet.make({
         accounts: [bob],
-        approve: ({ method }) => method !== "eth_sendTransaction",
+        approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
       });
       yield* Effect.gen(function* () {
         const pending = yield* pay(wallet.wallet, bob, 1n);
