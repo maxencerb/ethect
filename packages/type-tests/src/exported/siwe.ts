@@ -7,11 +7,13 @@ import { Recap, Siwe } from "@ethect/core/siwe";
 
 export const nonce = Siwe.nonce;
 export const inMemory = Siwe.noncesInMemory;
-export const inStore = Siwe.noncesInKeyValueStore;
 export const memory = Siwe.noncesInMemory();
-export const stored = Siwe.noncesInKeyValueStore({ lifetime: "5 minutes" });
 export const body = Siwe.signedSchema;
 export const parts = { make: Siwe.make, parse: Siwe.parse, parseResult: Siwe.parseResult };
+/** A page that says why a sign-in failed, with a failure of its own beside them. */
+export const attempt = <E extends { readonly message: string }>(
+  signIn: Effect.Effect<Siwe.Signed, Siwe.Failure | E>,
+) => Effect.mapError(signIn, ({ message }) => message);
 export const sides = { signIn: Siwe.signIn, connect: Siwe.connect, verify: Siwe.verify };
 
 /** A site: its own fields, and the sides of a sign-in made with them. */

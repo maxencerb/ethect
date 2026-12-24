@@ -66,7 +66,6 @@ yourself.
 | [`Siwe.nonce`](/reference/siwe/nonces/) | effect | A nonce for one sign-in. |
 | [`Siwe.verify(signed, expected)`](/reference/siwe/verify/) | function | Checks a sign-in, and gives its message. |
 | [`Siwe.noncesInMemory(options?)`](/reference/siwe/nonces/#noncesinmemory) | layer | Nonces in the memory of the process. |
-| [`Siwe.noncesInKeyValueStore(options?)`](/reference/siwe/nonces/#noncesinkeyvaluestore) | layer | Nonces in Effect's `KeyValueStore`. |
 | [`Siwe.Nonces`](/reference/siwe/nonces/#nonces) | service | Where a server keeps its nonces. |
 | [`Siwe.make(fields)`](/reference/siwe/make/) | function | Fields to a message. |
 | [`Siwe.parse(text)`](/reference/siwe/parse/) | function | A text to its fields. |
@@ -76,6 +75,7 @@ yourself.
 | [`Siwe.Fields`](/reference/siwe/make/#fields) | type | What a message says. |
 | [`Siwe.Message`](/reference/siwe/parse/#message) | type | What it says, and its text. |
 | [`Siwe.Expected`](/reference/siwe/verify/#expected) | type | What a server expects of a sign-in. |
+| [`Siwe.Failure`](/reference/siwe/sign-in/#errors) | type | Everything `Siwe.signIn` and `Siwe.connect` can fail with. |
 | [`Siwe.Malformed`](/reference/siwe/make/#malformed) | error | Fields or a text that make no message. |
 | [`Siwe.Refused`](/reference/siwe/verify/#refused) | error | A message that breaks a rule, and which rule. |
 | [`Siwe.NoncesError`](/reference/siwe/nonces/#nonceserror) | error | The store of the nonces did not answer. |

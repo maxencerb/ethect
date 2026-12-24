@@ -9,6 +9,7 @@ import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import * as Hex from "../primitives/Hex.ts";
 import type * as Method from "../rpc/Method.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
@@ -18,6 +19,7 @@ import type * as Wallets from "../wallets/Wallets.ts";
 import * as Batch from "./batch.ts";
 import * as MockProvider from "./MockProvider.ts";
 import * as Quirks from "./quirks.ts";
+import * as SignIn from "./signIn.ts";
 
 export { profiles } from "./profiles.ts";
 
@@ -56,6 +58,11 @@ export interface Options {
    * password, which nobody types.
    */
   readonly silent?: ReadonlyArray<string>;
+  /**
+   * Whether it connects and signs in with one prompt, as a wallet with ERC-7846 does: it has
+   * `wallet_connect`, with the capability `signInWithEthereum`. Default `false`.
+   */
+  readonly signIn?: boolean;
 }
 
 /** A wallet a test controls: what it answers, which account and chain it is on. */
@@ -245,8 +252,36 @@ export const make = (
       ),
     ];
 
+    /** Whether `wallet_connect` gave the accounts to the page: it is not asked for them again. */
+    let shared = false;
+    const connecting = serve(Wallet.connect, (asked, { capabilities }) =>
+      Effect.gen(function* () {
+        const account = yield* holding();
+        const signIn = capabilities?.signInWithEthereum;
+        const text = signIn === undefined ? undefined : yield* SignIn.textOf(signIn, account);
+        yield* asked;
+        shared = true;
+        const signed =
+          text === undefined
+            ? {}
+            : {
+                signInWithEthereum: {
+                  message: text,
+                  signature: yield* node(Wallet.personalSign(Hex.fromUtf8(text), account)),
+                },
+              };
+        return {
+          accounts: accounts.map((address) => ({
+            address,
+            capabilities: address === account ? signed : {},
+          })),
+        };
+      }),
+    );
+
     const handlers: ReadonlyArray<MockProvider.Handler> = [
-      serve(Wallet.requestAccounts, (asked) => Effect.as(asked, accounts)),
+      ...(options.signIn ? [connecting] : []),
+      serve(Wallet.requestAccounts, (asked) => Effect.as(shared ? Effect.void : asked, accounts)),
       serve(Wallet.accounts, () => Effect.succeed(accounts)),
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>

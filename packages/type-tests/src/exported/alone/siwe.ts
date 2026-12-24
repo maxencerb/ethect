@@ -7,7 +7,6 @@ type Wallet = Parameters<typeof Siwe.connect>[0];
 
 export const nonce = Siwe.nonce;
 export const nonces = Siwe.noncesInMemory();
-export const stored = Siwe.noncesInKeyValueStore();
 export const signIn = (fields: Fields) => Siwe.signIn(fields);
 export const connect = (wallet: Wallet, fields: Fields) => Siwe.connect(wallet, fields);
 export const verify = (signed: Siwe.Signed) => Siwe.verify(signed, { domain: "app.example.com" });
