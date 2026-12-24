@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import type * as Address from "@ethect/core/Address";
@@ -10,7 +10,7 @@ import * as Wallets from "@ethect/core/Wallets";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
 import { chains, metadata, optimism, store } from "../harness/app.ts";
-import { memory, requested } from "../harness/ask.ts";
+import { memory, type Rejection, requested } from "../harness/ask.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 /** A page with a connection, and WalletConnect as its only wallet. */
@@ -20,14 +20,26 @@ const page = (
   initial: Connection.State = { status: "disconnected" },
 ) =>
   Connection.layer({ initial }).pipe(
-    Layer.provideMerge(WalletConnect.wallets({ chains })),
-    Layer.provideMerge(WalletConnect.onRelay({ metadata })),
+    Layer.provideMerge(WalletConnect.wallets),
+    Layer.provideMerge(WalletConnect.onRelay({ metadata, chains })),
     Layer.provide(Layer.succeed(Relay.Relay)(relay)),
     Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(kept)),
   );
 
 /** What a button does: it connects the one wallet of the list. */
 const connect = Effect.flatMap(Wallets.get, ([wallet]) => Connection.connect(wallet!));
+
+/** A wallet of the browser, beside it. */
+const other: Wallets.Wallet = {
+  id: "other",
+  name: "Other",
+  provider: Effect.succeed({
+    request: ({ method }: { readonly method: string }) =>
+      Promise.resolve(method === "eth_chainId" ? "0x1" : [bob]),
+    on: () => {},
+    removeListener: () => {},
+  } as Eip1193.Provider),
+};
 
 /** The code that is shown, once there is one. */
 const code = WalletConnect.code.pipe(
@@ -107,22 +119,44 @@ describe("WalletConnect as a wallet of the list", () => {
   );
 
   it.effect(
-    "fails with `SignerRejected` when the person closes the code, or refuses on the phone",
+    "is as it was before when the person closes the code: `connect` is interrupted, and nothing fails",
     () =>
       Effect.gen(function* () {
         const relay = yield* memory;
         yield* Effect.gen(function* () {
-          const closing = yield* Effect.forkChild(Effect.flip(connect));
-          yield* (yield* code).cancel;
-          assert.strictEqual((yield* Fiber.join(closing))._tag, "SignerRejected");
+          const before = yield* Connection.connect(other);
+          const states = yield* Queue.unbounded<Connection.State>();
+          yield* Effect.forkScoped(
+            Stream.runForEach(Connection.changes, (state) => Queue.offer(states, state)),
+          );
+          assert.deepStrictEqual(yield* Queue.take(states), before);
 
-          const refusing = yield* Effect.forkChild(Effect.flip(connect));
-          const proposal = yield* scan(relay, (yield* code).uri);
-          yield* proposal.reject({ code: 5000, message: "User rejected." });
-          assert.strictEqual((yield* Fiber.join(refusing))._tag, "SignerRejected");
-          assert.strictEqual((yield* Connection.get).status, "disconnected");
+          const closing = yield* Effect.forkChild(connect);
+          assert.strictEqual((yield* Queue.take(states)).status, "connecting");
+          yield* (yield* code).cancel;
+          const exit = yield* Fiber.await(closing);
+          assert(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+          assert.deepStrictEqual(yield* Queue.take(states), before);
+
+          // the next click shows another code
+          const again = yield* Effect.forkChild(connect);
+          yield* (yield* scan(relay, (yield* code).uri)).approve({ namespaces: approving([1]) });
+          assert.strictEqual((yield* Fiber.join(again)).wallet, "walletConnect");
         }).pipe(Effect.provide(page(relay, yield* store)));
       }),
+  );
+
+  it.effect("fails with `SignerRejected` when the person refuses on the phone", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        const refusing = yield* Effect.forkChild(Effect.flip(connect));
+        const proposal = yield* scan(relay, (yield* code).uri);
+        yield* proposal.reject({ code: 5000, message: "User rejected." });
+        assert.strictEqual((yield* Fiber.join(refusing))._tag, "SignerRejected");
+        assert.strictEqual((yield* Connection.get).status, "disconnected");
+      }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
   );
 
   it.effect(
@@ -133,16 +167,28 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* Effect.gen(function* () {
           const [entry] = yield* Wallets.get;
           const provider = yield* entry!.provider;
-          const asking = yield* Effect.forkChild(
-            Effect.flip(requested(provider, { method: "eth_requestAccounts" })),
-          );
+          const accounts = { method: "eth_requestAccounts" };
+          const asking = yield* Effect.forkChild(requested(provider, accounts));
+          // a script of the page, which is no program of Effect
+          const script = yield* Deferred.make<unknown, Rejection>();
+          queueMicrotask(() => {
+            provider
+              .request(accounts)
+              .catch((error) => Deferred.doneUnsafe(script, Exit.fail(error)));
+          });
           yield* Effect.forkChild(connect);
+          yield* state(({ status }) => status === "connecting");
           const { uri } = yield* code;
 
           yield* Connection.disconnect;
           const shown = yield* Stream.runHead(WalletConnect.code);
           assert.isUndefined(Option.getOrThrow(shown));
-          assert.strictEqual((yield* Fiber.join(asking)).code, 4001);
+          const asked = yield* Fiber.await(asking);
+          assert(Exit.isFailure(asked) && Cause.hasInterruptsOnly(asked.cause));
+          assert.deepInclude(yield* Effect.flip(Deferred.await(script)), {
+            code: 4001,
+            message: "The code was closed before a wallet approved",
+          });
 
           // a phone that scans it late finds a proposal, and nobody who reads its answer
           yield* (yield* scan(relay, uri)).halfway;
@@ -156,17 +202,39 @@ describe("WalletConnect as a wallet of the list", () => {
       }),
   );
 
+  it.effect("interrupts what waits for the code, and nothing that had its accounts before", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        const connecting = yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1]),
+        });
+        yield* Fiber.join(connecting);
+        const [entry] = yield* Wallets.get;
+        const provider = yield* entry!.provider;
+        const given = yield* Deferred.make<unknown>();
+        const working = yield* Effect.forkChild(
+          requested(provider, { method: "eth_requestAccounts" }).pipe(
+            Effect.flatMap((accounts) => Deferred.succeed(given, accounts)),
+            Effect.andThen(Effect.never),
+          ),
+        );
+        assert.deepStrictEqual(yield* Deferred.await(given), [alice]);
+
+        yield* Effect.forkChild(phone.ask("wc_sessionDelete", { code: 6000, message: "" }));
+        yield* state(({ status }) => status === "disconnected");
+        const closing = yield* Effect.forkChild(connect);
+        yield* (yield* code).cancel;
+        assert.isTrue(Exit.isFailure(yield* Fiber.await(closing)));
+        assert.isUndefined(working.pollUnsafe());
+      }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
   it.effect("gives up its code when another wallet is picked, and keeps its sessions", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
-      const other: Wallets.Wallet = {
-        id: "other",
-        name: "Other",
-        provider: Effect.succeed({
-          request: ({ method }: { readonly method: string }) =>
-            Promise.resolve(method === "eth_chainId" ? "0x1" : [bob]),
-        } as Eip1193.Provider),
-      };
       yield* Effect.gen(function* () {
         yield* Effect.forkChild(Effect.exit(connect));
         yield* code;
@@ -183,6 +251,125 @@ describe("WalletConnect as a wallet of the list", () => {
         const [wallet] = yield* Wallets.get;
         yield* wallet!.cancel!;
         assert.strictEqual((yield* WalletConnect.sessions).length, 1);
+      }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
+  it.effect("has the name and the icon of the phone's wallet while there is a session", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const icon = "https://wallet.example.com/icon.png";
+      const usual = { id: "walletConnect", name: "WalletConnect", icon: undefined };
+      const faces = (list: ReadonlyArray<Wallets.Wallet>) =>
+        list.map(({ icon, id, name }) => ({ id, name, icon }));
+      yield* Effect.gen(function* () {
+        const lists = yield* Queue.unbounded<ReadonlyArray<Wallets.Wallet>>();
+        yield* Effect.forkScoped(
+          Stream.runForEach(Wallets.changes, (list) => Queue.offer(lists, list)),
+        );
+        assert.deepStrictEqual(faces(yield* Queue.take(lists)), [usual]);
+        const states = yield* Queue.unbounded<Connection.State>();
+        yield* Effect.forkScoped(
+          Stream.runForEach(Connection.changes, (state) => Queue.offer(states, state)),
+        );
+        assert.strictEqual((yield* Queue.take(states)).status, "disconnected");
+
+        const connecting = yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1, 8453]),
+        });
+        const connected = yield* Fiber.join(connecting);
+        assert.strictEqual(connected.wallet, "walletConnect");
+        assert.deepStrictEqual(faces(yield* Queue.take(lists)), [
+          { id: "walletConnect", name: "Test wallet", icon },
+        ]);
+        // the connection hears of nothing but its wallet: a new entry of the list is no event of it
+        yield* phone.event("chainChanged", 8453, "eip155:8453");
+        yield* state((now) => now.status === "connected" && now.chainId === 8453);
+        const seen = yield* Queue.takeAll(states);
+        assert.deepStrictEqual(
+          seen.map(({ status }) => status),
+          ["connecting", "connected", "connected"],
+        );
+        assert.strictEqual(yield* Queue.size(lists), 0);
+      }).pipe(Effect.scoped, Effect.provide(page(relay, kept)));
+
+      // it is there as soon as the page opens again, and gone with the session
+      yield* Effect.gen(function* () {
+        const [entry] = yield* Wallets.get;
+        assert.deepInclude(entry, { id: "walletConnect", name: "Test wallet", icon });
+        yield* entry!.disconnect!;
+        const named = yield* Wallets.changes.pipe(
+          Stream.filter(([entry]) => entry?.name === "WalletConnect"),
+          Stream.runHead,
+        );
+        assert.deepStrictEqual(faces(Option.getOrThrow(named)), [usual]);
+      }).pipe(Effect.provide(page(relay, kept)));
+    }),
+  );
+
+  it.effect("keeps the name WalletConnect for a wallet that says none, or no icon to show", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        for (const [said, name, icon] of [
+          [{ name: " ", icons: [] }, "WalletConnect", undefined],
+          [{ name: "One", icons: ["javascript:alert(1)", "icon.png"] }, "One", undefined],
+          [
+            { name: "Two", icons: ["", "http://a.example/1.png", "https://a.example/2.png"] },
+            "Two",
+            "https://a.example/2.png",
+          ],
+        ] as const) {
+          const connecting = yield* Effect.forkChild(connect);
+          yield* (yield* scan(relay, (yield* code).uri)).approve({
+            namespaces: approving([1]),
+            controller: { publicKey: "", metadata: said },
+          });
+          yield* Fiber.join(connecting);
+          const [entry] = yield* Wallets.get;
+          assert.strictEqual(entry?.name, name);
+          assert.strictEqual(entry?.icon, icon);
+          yield* Connection.disconnect;
+        }
+      }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
+  it.effect("with two sessions, has the name of the one it uses, and then of the other", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        const named = (name: string) =>
+          Wallets.changes.pipe(
+            Stream.filter(([entry]) => entry?.name === name),
+            Stream.runHead,
+          );
+        const connecting = yield* Effect.forkChild(connect);
+        const saying = (name: string) => ({
+          namespaces: approving([1]),
+          controller: { publicKey: "", metadata: { name, icons: [] } },
+        });
+        const first = yield* (yield* scan(relay, (yield* code).uri)).approve(saying("First"));
+        yield* Fiber.join(connecting);
+        yield* named("First");
+
+        // the app connects a second phone by itself, later
+        yield* TestClock.adjust("1 second");
+        const { approval, uri } = yield* WalletConnect.connect();
+        yield* (yield* scan(relay, uri)).approve(saying("Second"));
+        yield* approval;
+        assert.deepStrictEqual(
+          (yield* WalletConnect.sessions).map(({ peer }) => peer.name),
+          ["Second", "First"],
+        );
+        const [entry] = yield* Wallets.get;
+        assert.strictEqual(entry?.name, "First");
+
+        yield* Effect.forkChild(first.ask("wc_sessionDelete", { code: 6000, message: "" }));
+        yield* state(({ status }) => status === "disconnected");
+        yield* named("Second");
       }).pipe(Effect.provide(page(relay, yield* store)));
     }),
   );

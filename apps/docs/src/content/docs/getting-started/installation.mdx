@@ -30,8 +30,9 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
   </TabItem>
 </Tabs>
 
-To connect wallets on a phone, also install `@ethect/walletconnect@alpha`. See
-[Connect with WalletConnect](/guides/walletconnect/).
+To connect wallets on a phone, or to make a wallet that apps connect to, also install
+`@ethect/walletconnect@alpha`. See [Connect with WalletConnect](/guides/walletconnect/), or
+[Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/).
 
 ## Requirements
 
@@ -102,11 +103,12 @@ The package has one entry point per part of the library.
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, `TestPasskey` | [Testing](/reference/testing/) |
 | `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: what no mainnet runs yet. It can change in any release | [Frame transactions](/guides/frame-transactions/) |
 
-`@ethect/walletconnect` is another package, with two:
+`@ethect/walletconnect` is another package, with three:
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
 | `@ethect/walletconnect` | `WalletConnect`: an app's side | [WalletConnect](/walletconnect/) |
+| `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side | [WalletConnect in a wallet](/walletconnect/wallet/) |
 | `@ethect/walletconnect/relay` | `Relay`: what carries the messages | [The relay](/walletconnect/relay/) |
 
 ```ts
@@ -151,6 +153,7 @@ built with `composite`, export a call, a read or a contract from a file that imp
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestBundler`, `TestCoinbase`, `TestPasskey`, `TestSafe`, `TestSigner`, `TestWallet` |
 | `@ethect/core/experimental/<Module>` | `Frame`, `FrameSigner`, `FrameTx`, `Prover` |
 | `@ethect/walletconnect/<Module>` | `WalletConnect` |
+| `@ethect/walletconnect/wallet/<Module>` | `Wallet` |
 | `@ethect/walletconnect/relay/<Module>` | `Relay` |
 
 - **The examples of these docs import from the entry points.** A path gives the same
@@ -230,8 +233,11 @@ rows are bundled with rolldown, like the first table:
 
 | To a page that already | Minified | Gzipped |
 | --- | --- | --- |
-| connects browser wallets and sends transactions | 111.3 kB | 42.3 kB |
-| only connects browser wallets | 140.5 kB | 52.3 kB |
+| connects browser wallets and sends transactions | 115.2 kB | 43.7 kB |
+| only connects browser wallets | 144.5 kB | 53.8 kB |
+
+[A wallet](/guides/walletconnect-wallet/) that sends with a local key is 131.8 kB gzipped, and 183.7 kB once
+apps can connect to it: 51.9 kB more.
 
 ### A whole page
 

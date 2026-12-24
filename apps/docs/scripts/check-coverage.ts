@@ -121,6 +121,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
   "@ethect/core/siwe": "reference/siwe/",
   "@ethect/core/testing": "reference/testing/",
   "@ethect/walletconnect": "walletconnect/",
+  "@ethect/walletconnect/wallet": "walletconnect/wallet/",
   "@ethect/walletconnect/relay": "walletconnect/relay/",
 };
 

@@ -48,8 +48,8 @@ export type Move = [
 ];
 export interface Demo {
   api: string;
-  /** The name under the app, where a browser and a server both take part. */
-  app?: "Browser" | "Server";
+  /** The name under the app, where it is no app: a browser and a server that both take part, or a wallet. */
+  app?: "Browser" | "Server" | "Wallet";
   moves: Move[];
 }
 
