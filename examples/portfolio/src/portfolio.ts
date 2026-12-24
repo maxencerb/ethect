@@ -148,7 +148,10 @@ const readChain = (
     Transport.on(settings.id),
     Effect.timeout(PATIENCE),
     // Each by its name: a mistake of this program is not taken for a chain that is away.
-    Effect.catchTag("TransportUnknownChain", () => without(`${name} is not where its node is.`)),
+    Effect.catchTag("TransportUnknownChain", () => without(`${name} has no node.`)),
+    Effect.catchReason("TransportError", "WrongChain", () =>
+      without(`${name} is not where its node is.`),
+    ),
     Effect.catchTag(["TransportError", "RpcError", "TimeoutError"], () =>
       without(`${name} does not answer.`),
     ),
