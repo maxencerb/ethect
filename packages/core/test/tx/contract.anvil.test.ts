@@ -1,17 +1,24 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { type Address, Delegation, Signer, Tx } from "../../src/index.ts";
+import { Abi, type Address, Delegation, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { Probe, Token } from "../contract/definitions.ts";
+import * as BotCode from "../fixtures/contracts/BotAccount.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
-import { alice as account, keyOf } from "../signer/local/kit.ts";
+import { alice as account, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { fees, quickly } from "./kit.ts";
+
+/** `BotAccount.sol`, as far as this test calls it. */
+const BotAccount = Abi.parse([
+  "function limit(address key, address token, uint256 perDay)",
+  "function spend(address token, address to, uint256 amount)",
+]);
 
 const NOWHERE = `0x${"9b".repeat(20)}` as Address.Address;
 
@@ -100,6 +107,41 @@ anvil("a call to the account that sends", (it) => {
       // a note to oneself
       yield* Tx.send({ to: alice, data: "0x68656c6c6f" });
     }).pipe(Effect.provide(Key), quickly),
+  );
+});
+
+anvil("a call to an account that delegates", (it) => {
+  it.effect("pays while its owner lets it, and is refused once they stop", () =>
+    Effect.gen(function* () {
+      const [owner, bot, shop] = [account, bob, carol].map(({ address }) => address) as [
+        Address.Address,
+        Address.Address,
+        Address.Address,
+      ];
+      const own = yield* deploy(BotCode);
+      const token = yield* deploy(TokenCode);
+      const allow = Tx.send(
+        [Token(token).mint(owner, 10n), BotAccount(owner).limit(bot, token, 10n)],
+        {
+          batch: "atomic",
+        },
+      );
+      const Owner = Key.pipe(Delegation.batching(Delegation.erc7821(own)));
+      const spend = BotAccount(owner)
+        .spend(token, shop, 4n)
+        .pipe(Tx.send, Effect.provide(Signer.privateKey(keyOf(bob))));
+
+      yield* allow.pipe(Effect.provide(Owner));
+      yield* spend;
+      assert.strictEqual(yield* Token(token).balanceOf(shop), 4n);
+      yield* Delegation.revoke.pipe(Effect.provide(Owner));
+      const sent = yield* Eth.getTransactionCount(bot, "pending");
+      const error = yield* Effect.flip(spend);
+      assert.instanceOf(error, Tx.NoContract);
+      assert.strictEqual(error.to, owner);
+      assert.strictEqual(yield* Eth.getTransactionCount(bot, "pending"), sent);
+      assert.strictEqual(yield* Token(token).balanceOf(shop), 4n);
+    }).pipe(quickly),
   );
 });
 

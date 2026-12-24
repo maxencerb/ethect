@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import {
   Address,
   type Call,
+  Delegation,
   Err,
   type Hex,
   RpcError,
@@ -34,6 +35,8 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
   const state = {
     id: 1,
     contracts: new Set(contracts),
+    /** The accounts of a key that run a contract (EIP-7702), for as long as their owner likes. */
+    delegating: new Set<Address.Address>(),
     asked: [] as Array<string>,
     /** What the next questions for a code are answered, before whether there is a contract. */
     next: [] as Array<Code>,
@@ -52,7 +55,13 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
           case "eth_getCode":
             return (
               state.next.shift() ??
-              Effect.succeed(state.contracts.has(first as never) ? "0xfe" : "0x")
+              Effect.succeed(
+                state.delegating.has(first as never)
+                  ? Delegation.toCode(TOKEN)
+                  : state.contracts.has(first as never)
+                    ? "0xfe"
+                    : "0x",
+              )
             );
           case "eth_getTransactionReceipt":
             return Effect.succeed({
@@ -294,7 +303,6 @@ describe("a call to the account that sends", () => {
     signAuthorization: () => Effect.die(new Error("An authorization was asked for")),
   });
   const itself = { to: account, data: transfer.data };
-  const code = `eth_getCode ${account} pending`;
 
   it.effect("is refused when it runs no contract: it would succeed and do nothing", () =>
     Effect.gen(function* () {
@@ -329,16 +337,33 @@ describe("a call to the account that sends", () => {
     }),
   );
 
-  it.effect("is asked for each time: an account can stop to run its contract", () =>
+  it.effect("is asked for each time, as any account that delegates: its owner can stop", () =>
     Effect.gen(function* () {
-      const [signer, equipped] = [signing(), node(account)];
-      yield* Tx.send(itself).pipe(signer.provide, equipped.provide);
-      yield* Tx.send(itself).pipe(signer.provide, equipped.provide);
-      assert.deepStrictEqual(equipped.codes(), [code, code]);
-      assert.lengthOf(signer.asked.submits, 2);
-      equipped.state.contracts.delete(account);
-      refused(yield* later(Tx.send(itself)).pipe(signer.provide, equipped.provide));
-      assert.lengthOf(signer.asked.submits, 2);
+      const other = { to: at("0b"), data: transfer.data };
+      for (const call of [itself, other]) {
+        const [signer, running] = [signing(), node()];
+        const send = Tx.send(call).pipe(signer.provide, running.provide);
+        running.state.delegating.add(call.to);
+        yield* send;
+        yield* send;
+        const code = `eth_getCode ${call.to} pending`;
+        assert.deepStrictEqual(running.codes(), [code, code]);
+        assert.lengthOf(signer.asked.submits, 2);
+        running.state.delegating.delete(call.to);
+        assert.strictEqual(refused(yield* later(send)).to, call.to);
+        assert.lengthOf(signer.asked.submits, 2);
+      }
+    }),
+  );
+
+  it.effect("nothing more is asked of a contract, whatever the number of sends", () =>
+    Effect.gen(function* () {
+      const [signer, full] = [signing(), node(TOKEN)];
+      yield* Tx.send(transfer).pipe(Effect.repeat({ times: 4 }), signer.provide, full.provide);
+      assert.lengthOf(signer.asked.submits, 5);
+      assert.deepStrictEqual(full.codes(), [`eth_getCode ${TOKEN} pending`]);
+      // nor is the signer asked what the account can do
+      assert.isEmpty(signer.asked.capabilities);
     }),
   );
 

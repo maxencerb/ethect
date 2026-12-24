@@ -348,6 +348,8 @@ and nothing is signed.
 - **A step you planned waits for nothing.** [`Tx.plan`](/reference/tx/plan/#behavior) has checked
   its first step already, so a click opens the wallet at once.
 - **Once per contract.** A contract that is there is not asked about again on the same transport.
+- **An account that delegates is asked about at each send.** It can stop to run its contract, and a
+  call to it then does nothing: a bot would hear that it paid, and nobody was.
 - **It refuses only when it is sure.** With no code, the node is asked twice more within a second,
   and for its chain. A node that was a moment behind has the contract by then. On another chain than
   the send's, nothing is refused.
@@ -371,8 +373,7 @@ account its contract. It is sent when the send itself does:
   [`Delegation.batching`](/reference/delegation/batching/), a smart account that is not deployed
   yet. A wallet that would upgrade the account does it for several calls, and not for one.
 
-Raw bytes to oneself are sent: they are a note, and run nothing. An account can stop to run its
-contract, so it is asked about each time.
+Raw bytes to oneself are sent: they are a note, and run nothing.
 
 ## Errors
 
@@ -411,7 +412,7 @@ The `Signer` is asked. What it sends is its own: see
       <Request to="program" method="Tx.plan(calls, { batch, from })">one step, or `TxUnsupported` `"atomic"`. It checks the first call</Request>
     </Case>
     <Case when="a step that `Tx.plan` did not check">
-      <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract. The account that sends is asked about each time</Request>
+      <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract, and each time for an account that delegates</Request>
     </Case>
     <Case when="a capability asked as optional">
       <Request to="signer" method="capabilities(from, chainId)" />

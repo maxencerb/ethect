@@ -15,7 +15,8 @@
  * refused        the zero address, with no question
  *
  * eth_getCode(to, "pending")   code → the contract is there for as long as the transport lives.
- *                                An account that sends is asked again: it may stop to delegate
+ *   0xef0100…                  an account that delegates: the call is sent, and it is asked about
+ *                              again the next time. Its owner may stop between the two
  *   0x                         → twice more, half a second and a second later, beside eth_chainId
  *     0x each time, and the
  *     chain of the step        → TxNoContract
@@ -25,6 +26,7 @@
  * ```
  */
 import { type Duration, Effect } from "effect";
+import { isDelegated } from "../delegation/code.ts";
 import { ask } from "../internal/ask.ts";
 import { chainOf } from "../internal/chain.ts";
 import { perTransport } from "../internal/perTransport.ts";
@@ -61,7 +63,9 @@ const OWN = `0x${"0".repeat(32)}`;
 const missing = (to: Address.Address, chainId: number) => {
   // the same block as the nonce
   const empty = Effect.flatMap(ask(getCode(to, "pending")), (code) =>
-    code === "0x" ? Effect.void : Effect.fail("there" as const),
+    code === "0x"
+      ? Effect.void
+      : Effect.fail(isDelegated(code) ? ("for now" as const) : ("there" as const)),
   );
   const after = (wait: Duration.Input) => Effect.delay(empty, wait);
   const here = Effect.flatMap(ask(ethChainId()), (id) =>
@@ -124,18 +128,17 @@ const look = Effect.fnUntraced(function* (call: Function, origin: Origin, isAlon
   const transport = yield* Transport.Transport;
   if (to !== Address.zero) {
     if (to.startsWith(OWN)) return;
-    const isItself = to === from;
     const there = known(transport);
     const key = `${chainId}:${to}`;
-    if (!isItself && there.has(key)) return;
+    if (there.has(key)) return;
     const absent = missing(to, chainId);
     const refused = yield* (
-      isItself ? Effect.andThen(unequipped(origin, isAlone), absent) : absent
+      to === from ? Effect.andThen(unequipped(origin, isAlone), absent) : absent
     ).pipe(
       Effect.match({
         onSuccess: () => true,
         onFailure: (why) => {
-          if (why === "there" && !isItself) there.add(key);
+          if (why === "there") there.add(key);
           return false;
         },
       }),
