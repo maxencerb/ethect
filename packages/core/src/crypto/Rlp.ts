@@ -40,8 +40,11 @@ const measure = (item: Item, payloads: Array<number>): number => {
 };
 
 /**
- * Encodes bytes, or a list nested to any depth, after the bytes of `before`:
- * the type a typed transaction starts with.
+ * Encodes bytes, or a list, after the bytes of `before`: the type a typed
+ * transaction starts with.
+ *
+ * It calls itself for a list in a list: one nested thousands deep is more than
+ * the stack holds, and throws. What {@link decode} gives is never that deep.
  */
 export const encode = (item: Item, before: Uint8Array = empty): Uint8Array => {
   // two passes, so that each byte is written once and into one buffer: the sizes, then the bytes
@@ -122,11 +125,17 @@ const contentAt = (
 };
 
 /**
+ * How many lists may be inside of each other. What is read here is encoded, walked and compared by
+ * functions that call themselves for a list in a list, and somebody else may have written it: a
+ * level costs them a few bytes, so without a limit they could exhaust the stack. Nothing Ethereum
+ * writes nests more than a few levels.
+ */
+const DEEPEST = 64;
+
+/**
  * Decodes the one item `bytes` are the encoding of: what {@link encode} gives back the same
- * bytes for, and nothing else. An item is a view of `bytes`, not a copy.
- *
- * Written as a loop over the lists that are open: nesting costs whoever writes the bytes one
- * byte a level, and a call for each would let them exhaust the stack.
+ * bytes for, and nothing else. An item is a view of `bytes`, not a copy. Lists nested deeper
+ * than 64 are refused.
  */
 export const decode = (bytes: Uint8Array): Result.Result<Item, RlpError> => {
   const whole: Array<Item> = [];
@@ -142,6 +151,9 @@ export const decode = (bytes: Uint8Array): Result.Result<Item, RlpError> => {
     if (Result.isFailure(content)) return Result.fail(content.failure);
     const { start, end, list } = content.success;
     if (list) {
+      if (open.length === DEEPEST) {
+        return malformed(at, `is a list ${DEEPEST + 1} deep, and ${DEEPEST} is the most`);
+      }
       const items: Array<Item> = [];
       inner.items.push(items);
       open.push(inner);
