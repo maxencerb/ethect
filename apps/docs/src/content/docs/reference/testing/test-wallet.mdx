@@ -237,11 +237,15 @@ What the wallet does with several calls: see [the table above](#several-calls-as
 
 ### options.approve (optional)
 
-- **Type:** `(request: { method: string; params?: unknown }) => boolean`
+- **Type:** `(request: { method: string; params?: unknown }) => boolean | Effect<boolean>`
 - **Default:** yes to everything
 
 What the user answers to a prompt. It gets the request as the app sent it. A `false` refuses
 the request with `4001`, and nothing reaches the node.
+
+It is run where a real wallet opens its window, once for each window. A request that opens none
+does not run it: `eth_accounts`, a method the wallet does not have, a switch to a chain it does
+not know, or `eth_requestAccounts` once `wallet_connect` gave the accounts.
 
 ```ts {7-8}
 import { Effect } from "effect";
@@ -259,6 +263,29 @@ const cautious = (alice: Address.Address) => {
   }));
 };
 ```
+
+An effect is a user who takes their time. The request waits for it, as a page waits for a window
+that is open:
+
+```ts {11,13}
+import { Deferred, Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { TestWallet } from "@ethect/core/testing";
+
+const slow = (alice: Address.Address) =>
+  Effect.gen(function* () {
+    const answer = yield* Deferred.make<boolean>();
+    const wallet = yield* TestWallet.make({
+      accounts: [alice],
+      // the window stays open: check what the page shows meanwhile
+      approve: () => Deferred.await(answer),
+    });
+    return { wallet, sayYes: Deferred.succeed(answer, true) };
+  });
+```
+
+For a window of your own that gives a Promise, `ask(request)`, write
+`approve: (request) => Effect.promise(() => ask(request))`.
 
 ### options.chains (optional)
 

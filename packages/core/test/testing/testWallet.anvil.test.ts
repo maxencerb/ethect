@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Stream } from "effect";
+import { DateTime, Effect, Fiber, Queue, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
 import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
 import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
@@ -137,6 +137,45 @@ anvil("TestWallet: accounts and chain", (it) => {
       const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
       assert.strictEqual(yield* refusal(watching).pipe(through(closed)), 4001);
       assert.deepStrictEqual(refusing.prompts, ["wallet_watchAsset"]);
+    }),
+  );
+
+  it.effect("waits for a user who takes their time, one window at a time", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const windows = yield* Queue.unbounded<string>();
+      const answers = yield* Queue.unbounded<boolean>();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        atomic: "ready",
+        signIn: true,
+        approve: ({ method }) => Effect.andThen(Queue.offer(windows, method), Queue.take(answers)),
+      });
+      const paying = batch(alice, [{ to: bob, data: "0x", value: 1n }]).pipe(through(wallet));
+
+      // the upgrade is a window of its own, and the calls wait for the second
+      const sending = yield* Effect.forkChild(paying);
+      assert.strictEqual(yield* Queue.take(windows), "upgrade");
+      yield* Queue.offer(answers, true);
+      assert.strictEqual(yield* Queue.take(windows), "wallet_sendCalls");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      yield* Queue.offer(answers, true);
+      yield* Fiber.join(sending);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 1);
+
+      // a no is a no. The account is upgraded: one window
+      yield* Queue.offer(answers, false);
+      assert.strictEqual(yield* refusal(paying), 4001);
+      assert.strictEqual(yield* Queue.take(windows), "wallet_sendCalls");
+
+      // what opens no window waits for nobody
+      yield* Wallet.accounts().pipe(through(wallet));
+      const elsewhere = Wallet.switchEthereumChain({ chainId: 10 }).pipe(through(wallet));
+      assert.strictEqual(yield* refusal(elsewhere), 4902);
+      yield* Queue.offer(answers, true);
+      yield* Wallet.connect({ version: "1" }).pipe(through(wallet));
+      yield* Wallet.requestAccounts().pipe(through(wallet));
+      assert.deepStrictEqual(yield* Queue.takeAll(windows), ["wallet_connect"]);
     }),
   );
 

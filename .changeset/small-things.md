@@ -29,3 +29,9 @@ const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
 ```
 
 `Tx.Cost` is still the cost of any calls. Its `fields` are `Tx.EstimatedFields`, which `Tx.send` takes as before.
+
+**The user of a `TestWallet` can take their time.** `approve` gives a `boolean` or an `Effect<boolean>`, and the request waits for it. It is run where a real wallet opens its window, once for each window. The same holds for `TestCoinbase`.
+
+```ts
+TestWallet.make({ accounts, approve: (request) => Effect.promise(() => ask(request)) });
+```

@@ -48,8 +48,15 @@ export interface Options {
   readonly accounts: ReadonlyArray<Address.Address>;
   /** What `wallet_getCapabilities` says. `"none"`: the wallet has no EIP-5792. */
   readonly atomic?: "supported" | "ready" | "unsupported" | "none";
-  /** What the user answers to a prompt. Default: yes to everything. */
-  readonly approve?: (request: { readonly method: string; readonly params?: unknown }) => boolean;
+  /**
+   * What the user answers to a prompt. Default: yes to everything. It is run where a real wallet
+   * opens its window, once for each window, and never for a request that opens none. An effect
+   * is a user who takes their time: the request waits for it.
+   */
+  readonly approve?: (request: {
+    readonly method: string;
+    readonly params?: unknown;
+  }) => boolean | Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
   readonly chains?: ReadonlyArray<number>;
   /** Answers as that wallet does, where it differs from EIP-5792. Default: as EIP-5792 says. */
@@ -193,6 +200,13 @@ export const make = (
     const statusOf = (account: Address.Address) =>
       atomic === "ready" && upgraded.has(account) ? "supported" : atomic;
 
+    /** What the user answers in one window of the wallet. */
+    const approved = (request: Parameters<typeof approve>[0]) =>
+      Effect.suspend(() => {
+        const answer = approve(request);
+        return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
+      });
+
     /**
      * Answers a method. `respond` gets the method's arguments decoded, after
      * `asked`: the user's answer to this request, to wait for where a wallet
@@ -207,8 +221,9 @@ export const make = (
     ): MockProvider.Handler => ({
       method: method.method,
       respond: (params) => {
-        const request = { method: method.method, params };
-        const asked = Effect.suspend(() => (approve(request) ? Effect.void : rejected));
+        const asked = Effect.flatMap(approved({ method: method.method, params }), (yes) =>
+          yes ? Effect.void : rejected,
+        );
         // The method types what `respond` takes and gives: the glue to the handler does not.
         return MockProvider.handler<Method.Any>(method, (...args) =>
           respond(asked, ...(args as Parameters<M>)),
@@ -252,7 +267,7 @@ export const make = (
             );
           }
           if (statusOf(account) === "ready") {
-            if (!approve({ method: "upgrade", params: [account] })) {
+            if (!(yield* approved({ method: "upgrade", params: [account] }))) {
               return yield* refusal(5750, "The user rejected the upgrade of the account");
             }
             upgraded.add(account);
