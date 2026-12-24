@@ -129,6 +129,13 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `recoverTransactionAddress({ serializedTransaction })` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
 | `hashMessage`, `hashTypedData` | nothing to call | `Signature` hashes what it is given. A digest of your own goes to `Signature.verify` |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
+| `sendTransaction` of an account to itself with an ERC-7821 `execute` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/) | The calls are encoded for you, and the first batch delegates. See [Batch from a key](/guides/batch-from-a-key/) |
+| `signAuthorization`, `prepareAuthorization` | [`Signer.signAuthorization(delegate)`](/reference/signer/sign-authorization/) | For a transaction someone else sends |
+| `signAuthorization({ executor: "self" })`, then `sendTransaction({ authorizationList })` | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) after a send | One step, at the right nonce |
+| `sendTransaction({ authorizationList })` | `Tx.send(call, { fields: { authorizationList } })` | An authorization the chain is sure to pass over fails before it is sent |
+| `getDelegation` | [`Delegation.of(account)`](/reference/delegation/of/) | An `Option` |
+| `recoverAuthorizationAddress`, `verifyAuthorization` | [`Signature.recoverAuthorization`](/reference/signature/recover-authorization/), [`Delegation.check`](/reference/delegation/check/) | `check` also asks the node whether the chain would apply it |
+| `hashAuthorization` | [`Delegation.digest`](/reference/delegation/check/#digest) | |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
 
@@ -286,7 +293,7 @@ that request.
 | most of `viem/chains` | ten chains at [`@ethect/core/chains`](/reference/chains/). Any other is a [`Chain.make`](/reference/chain/) you write |
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
-| blob and EIP-7702 transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
+| blob transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | account abstraction, OP Stack and ZKsync extensions | none |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |

@@ -230,6 +230,13 @@ else given for it is kept.
 With no method named, the `code` given for the sender is the one it has for the calls, and not
 the node's: code runs them with `"simulateV1"`, and `"0x"` makes it an account.
 
+### options.authorizationList (optional)
+
+- **Type:** [`Authorization.List`](/rpc/types/authorization/)
+
+Accounts that take the code of a contract before the calls run, as a transaction that carries
+this list does (EIP-7702). Several calls then run with `"simulateV1"`.
+
 ### options.method (optional)
 
 - **Type:** `"override" | "simulateV1"`

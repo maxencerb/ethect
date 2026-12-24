@@ -308,11 +308,12 @@ Transaction hashes: any node knows where they stand.
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Transactions"` | |
-| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order |
+| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order. One for all when they are `atomic` |
 | `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, when the signer knows them: a local key does |
 | `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what each transaction went out with, one per hash, when the signer knows it |
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that sent them |
 | `chainId` | `number` | the chain they are on |
+| `atomic` | `true`, optional | one transaction carries all the calls: [`Delegation.batching`](/reference/delegation/batching/). `hashes` then has one |
 
 `fields` is what [replaces a stuck transaction](/reference/tx/submit/#a-stuck-transaction):
 given back as the `transaction` of a submit, with more fees, nothing has to be kept aside.
@@ -408,13 +409,15 @@ mined.
   block before its own. A run that does not revert again, or a node that no longer has that
   state, leaves a `Revert.Unknown` with no data. When the signer of a handle gives the reason,
   nothing is run.
-- **Only its signer knows which call of a handle reverted.** A wallet does not say, so the
-  `TxReverted` of a wallet batch has no `call`. A hash from anywhere has none.
+- **Which call of a batch reverted is not always known.** The `TxReverted` has a `call` when the
+  signer or the code that ran the batch says it, as `Delegation.simple7702` does. A hash from
+  anywhere has none.
 - **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
   transaction among its hashes: among the calls of one step, not of a whole plan.
-- **The reason of a batch is what the wallet's code reverted with.** A wallet runs a batch with
-  code of its own, so the reason may be a `Revert.Unknown` even when the error of the contract
-  is in `errors`. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of
+- **The reason of a batch is read out of what the account reverted with.** It is the error of
+  the call for the accounts of [`Delegation.batching`](/reference/delegation/batching/), and for
+  those Rainbow and MetaMask upgrade. The code of another wallet may give a `Revert.Unknown`
+  even when the error is in `errors`. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of
   the call that failed, as 32 bytes, followed by what that call reverted with.
 - **A wallet that does not know a batch has not dropped it.** `TxDropped` is for a wallet that
   says so, with a status from 400 to 499. One that answers 5730 fails the wait with

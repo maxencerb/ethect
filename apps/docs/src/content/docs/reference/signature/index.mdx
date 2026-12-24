@@ -72,6 +72,8 @@ that signature is its own.
 | [`Signature.recoverTypedData(data, signature)`](/reference/signature/recover-typed-data/) | function | The address whose key signed typed data. |
 | [`Signature.recover(digest, signature)`](/reference/signature/recover/) | function | The address whose key signed a digest. |
 | [`Signature.recoverMessageResult`](/reference/signature/recover-message/#recovermessageresult), [`Signature.recoverTypedDataResult`](/reference/signature/recover-typed-data/#recovertypeddataresult), [`Signature.recoverResult`](/reference/signature/recover/#recoverresult) | function | The same three, as a `Result`. |
+| [`Signature.recoverAuthorization(authorization)`](/reference/signature/recover-authorization/) | function | The account that signed an EIP-7702 authorization. |
+| [`Signature.recoverAuthorizationResult`](/reference/signature/recover-authorization/#recoverauthorizationresult) | function | The same, as a `Result`. |
 | [`Signature.fromHex(signature)`](/reference/signature/from-hex/) | function | Reads the 65 bytes of a signature as `r`, `s` and `yParity`. |
 | [`Signature.fromHexResult(signature)`](/reference/signature/from-hex/#fromhexresult) | function | The same, as a `Result`. |
 | [`Signature.toHex(signature)`](/reference/signature/from-hex/#tohex) | function | Writes `r`, `s` and `yParity` as 65 bytes. |

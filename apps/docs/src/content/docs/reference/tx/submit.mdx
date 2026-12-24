@@ -220,15 +220,30 @@ optional, and one left `undefined` is not set.
 | `maxPriorityFeePerGas` | `bigint` | the tip |
 | `gasPrice` | `bigint` | the price of a legacy transaction |
 | `accessList` | [`AccessList.AccessList`](/rpc/types/access-list/) | the addresses and slots it touches |
+| `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | [the accounts](#authorizations) that take the code of a contract |
 | `type` | `"legacy" \| "eip2930" \| "eip1559" \| "eip4844" \| "eip7702"`, or a chain's own | the transaction type |
 
 A transaction that [`Transaction.parse`](/reference/transaction/parse/) read can be given whole:
 the call is then sent with its fees, its gas and its nonce. Where it goes, its value, its data
 and its chain stay those of the call.
 
-No signer sends an `"eip4844"` or an `"eip7702"` transaction from its fields. They fail with
+No signer sends an `"eip4844"` transaction. It fails with
 [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) and the reason `"signing"`, before
-anything is asked. So does a transaction read from bytes that holds blobs or authorizations.
+anything is asked. So does a transaction read from bytes that holds blobs.
+
+### Authorizations
+
+`authorizationList` holds what other accounts signed with
+[`Signer.signAuthorization`](/reference/signer/sign-authorization/). They delegate before the
+call runs, and this account pays.
+
+- **A local key sends them.** A wallet has no place for them: it fails with `"signing"`.
+- **What the chain is sure to pass over fails with `"signing"`**: signed for another chain, or
+  by nobody. The nonce of another account is not checked:
+  [`Delegation.check`](/reference/delegation/check/) asks for it.
+- **For the account that sends, use [`Tx.delegate`](/reference/tx/options/#delegate).** It
+  signs for the right nonce.
+- **A deployment cannot carry them.** It fails with `"creation"`.
 
 ## Behavior
 

@@ -115,6 +115,9 @@ together, and the program above does not change.
 
 Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` turns it off.
 
+An account that [delegates](/guides/batch-from-a-key/) in a transaction uses two nonces: one for
+the transaction, one for its authorization. The counter knows.
+
 ## When it goes wrong
 
 **Two processes on one key.** Each has its own counter, and both hand out the same nonce.

@@ -148,7 +148,10 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 - **A call that would revert fails when its gas is estimated**, with the node's `RpcError`.
   Set `gas` to sign it anyway.
 - **The type follows the fees.** EIP-1559 where the chain has a base fee, unless `gasPrice` or
-  `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed.
+  `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, and `eip7702` when
+  `fields` holds an `authorizationList`.
+- **With `Tx.delegate` piped after it, the account delegates in this transaction.** It then
+  takes two nonces.
 - **Most browser wallets cannot.** They sign only what they send, and fail with
   `Tx.Unsupported`, reason `"signing"`.
 

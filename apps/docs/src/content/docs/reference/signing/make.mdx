@@ -41,10 +41,11 @@ A [`Signer.Account`](/reference/signer/make/#signeraccount) is a `Signing.Accoun
 
 ## Returns
 
-`Layer<Signer.Signer>`
+`Layer<Signer.Signer>`, or `Layer<Signer.Signer | Signer.Authorizer>` for an account with
+[`signAuthorization`](/reference/signer/make/#authorizingaccount).
 
-A layer that provides the [`Signer.Signer`](/reference/signer/#the-services) service alone,
-with one account. Building it cannot fail.
+A layer that provides the [services](/reference/signer/#the-services) that sign and do not
+send, with one account. Building it cannot fail.
 
 ## Parameters
 

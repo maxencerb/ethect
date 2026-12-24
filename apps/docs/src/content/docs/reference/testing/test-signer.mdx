@@ -198,6 +198,9 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 - **A reorg does not run the calls again.** Once their transaction is mined and `status` has
   seen it, the account has its own code back: the same transaction mined again in another
   block does nothing. A test of a reorg uses a plain transaction, one call at a time.
+- **It signs no authorization.** With it, a program that [delegates](/reference/delegation/)
+  does not compile: use [`Signer.privateKey`](/reference/signer/private-key/) over a key of
+  anvil. What another account signed goes in `fields.authorizationList`, and is sent.
 - **A handle is not stored.** Its id is the hash of the transaction: `status` asks the node,
   and any `TestSigner` answers for it. The `id` given to `submit` is not used.
 - **It has no capability.** A capability asked for without `optional` is refused.
@@ -212,6 +215,7 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 | `Tx.Unsupported` | `"atomic"` | several calls as one, with `atomic: "unsupported"`, or with a deployment among them |
 | `Tx.Unsupported` | `"capability"` | a capability asked for without `optional` |
 | `Tx.Unsupported` | `"signing"` | `signTransaction` |
+| `Tx.Unsupported` | `"creation"` | a deployment with `fields.authorizationList` |
 | `Tx.Partial` | | several calls, not as one: a call after the first was refused. `sent` holds what went out |
 | `Signer.Error` | `"Unknown"` | `signMessage`, `signTypedData`, or `status` for a handle of another kind |
 | `Signer.Error` | `"Disconnected"` | `status` could not reach the node |

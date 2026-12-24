@@ -94,9 +94,9 @@ const Fast = Layer.unwrap(
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender, Signer.Error>`
+`Layer<Signer.Signer | Signer.Sender | Signer.Authorizer, Signer.Error>`
 
-A layer that provides both [services](/reference/signer/#the-services), with one
+A layer that provides the three [services](/reference/signer/#the-services), with one
 account: the address of the key. Building it fails with `SignerError` `"InvalidKey"` when the
 value is no key.
 
@@ -130,7 +130,8 @@ once.
 - **Nothing is signed for a call that would revert.** The estimate finds it, and `submit`
   fails with `Signer.Estimate.Reverted`, which holds the revert data.
 - **Several calls are several transactions**, with nonces in a row. They are not atomic: a
-  call after the first can be refused, and `Tx.Partial` then says what went out.
+  call after the first can be refused, and `Tx.Partial` then says what went out. Pipe
+  [`Delegation.batching`](/reference/delegation/batching/) on the signer to make them one.
 - **A transaction that cannot be signed is found first.** A type this signer does not
   send, or a tip above its cap, fails before the node is asked anything.
 - **It signs for the chain of the transport.** Calls for another chain fail with
@@ -147,8 +148,9 @@ once.
 | `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap. Or `status`: a local signer gives no handle |
 | `Tx.Unsupported` | `"atomic"` | several calls that must succeed or fail as one |
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability asked for without `optional` |
-| `Tx.Unsupported` | `"gas"` | several calls with no gas set, on a node that has no `eth_simulateV1` |
-| `Tx.Unsupported` | `"signing"` | a transaction type it does not send: `eip4844`, `eip7702`, or the type of a chain's own |
+| `Tx.Unsupported` | `"gas"` | several calls with no gas set, on a node that has no `eth_simulateV1`. Or authorizations the node ignored in its estimate |
+| `Tx.Unsupported` | `"signing"` | a transaction type it does not send: `eip4844`, or the type of a chain's own. Or an [authorization](/reference/tx/submit/#authorizations) the chain is sure to pass over |
+| `Tx.Unsupported` | `"creation"` | a deployment with authorizations |
 | `Signer.Estimate.Reverted` | | a call would revert: nothing was sent. `call` is its index, `data` what it reverted with |
 | `Tx.Partial` | | a call after the first was refused. `sent` holds what went out |
 | `RpcError` | | the node refused the transaction: no funds, a fee too low |

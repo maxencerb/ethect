@@ -34,7 +34,7 @@ signer is decided where the program runs.
   other contract comes from its signatures, or from the ABI you already have.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
-  calls are one prompt on a wallet that batches, and the same code elsewhere.
+  calls are one prompt on a wallet that batches, and one transaction from a key that delegates.
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
@@ -93,7 +93,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | Import from            | Holds                                                                                               |
 | ---------------------- | --------------------------------------------------------------------------------------------------- |
 | `@ethect/core`         | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`        |
-|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Block`                        |
+|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Block`          |
 |                        | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
 |                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                             |
 | `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
