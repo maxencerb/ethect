@@ -140,7 +140,10 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
             ...(stateOverride && { stateOverride }),
           }),
         );
-        assert.strictEqual(failure.message, missing("transfer", token));
+        assert.strictEqual(
+          failure.message,
+          `transfer: it returned no data: a call to the sender, ${token}, does not run with \`method: "override"\`, where an executor takes its place. Simulate with \`method: "simulateV1"\``,
+        );
       }
       for (const way of [{}, { method: "simulateV1" }] as const) {
         const failure = yield* Effect.flip(Tx.simulate(calls, { from: token, ...way }));
@@ -230,6 +233,33 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
         );
         assert.strictEqual(rich.message, missing("approve", NOBODY));
       }).pipe(counting.provide);
+    }),
+  );
+
+  it.effect("gives false for a token that returns false, and asks for no code", () =>
+    Effect.gen(function* () {
+      const refusing = made(80);
+      // PUSH1 32, PUSH1 0, RETURN: a word of zeros, with no revert
+      const stateOverride = placed({ [refusing]: "0x60206000f3" });
+      const token = Erc20(refusing);
+      const calls = [
+        token.approve(bob, 1n),
+        token.transfer(bob, 1n),
+        token.transferFrom(alice, bob, 1n),
+      ];
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        for (const way of ways) {
+          const { results } = yield* Tx.simulate(calls, { from: alice, stateOverride, ...way });
+          assert.deepStrictEqual(results, [false, false, false]);
+        }
+        for (const call of calls) {
+          const { results } = yield* Tx.simulate(call, { from: alice, stateOverride });
+          assert.deepStrictEqual(results, [false]);
+        }
+      }).pipe(counting.provide);
+      // the sender's, beside the executor's call
+      assert.deepStrictEqual(codesOf(counting), [[alice, "latest"]]);
     }),
   );
 

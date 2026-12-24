@@ -13,7 +13,8 @@
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
  * a call of ERC-20 that returned nothing, where a token may (`transfer`, `approve`,
- * `transferFrom`)                 eth_getCode(to, block) then, once per address
+ * `transferFrom`)                 eth_getCode(to, block) then, once per address, but for a
+ *                                 code that is known and for the calls after one that failed
  * ```
  */
 import { Effect, Result } from "effect";
@@ -104,11 +105,14 @@ const several = (simulated: Simulated) =>
       concurrency: "unbounded",
     }).pipe(
       Effect.flatMap(([code, answer]) => {
-        if (code === "0x") return executed(Effect.fromResult(answer));
-        // What the executor answered is not taken: the sender's code was not there. A refusal
-        // of the override is still remembered, once eth_simulateV1 has run the calls.
+        // What the executor answered is not taken when the sender has code, which was not there. A
+        // refusal of the override is still remembered, once eth_simulateV1 has run the calls.
         const failure = Result.isFailure(answer) ? answer.failure : undefined;
-        return otherwise(hasCode(), failure?._tag === "NotServed" ? failure : undefined);
+        const taken =
+          code === "0x"
+            ? executed(Effect.fromResult(answer))
+            : otherwise(hasCode(), failure?._tag === "NotServed" ? failure : undefined);
+        return Effect.map(taken, (answer): Answer => ({ ...answer, senderCode: code }));
       }),
     );
   });
@@ -141,32 +145,44 @@ const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
     : undefined;
 
 /**
- * The addresses with no code, among those whose call returned nothing where a token may. An
- * address with no code answers any call the same way, and a transfer there moved nothing. The
- * code is the one the state override gives, or else the one at the block. Asked for these calls
- * alone: a token that returns a `bool` costs no request. A token that an earlier call of the
- * list creates has no code yet at the block, and fails.
+ * The addresses with no code, among those whose call returned nothing where a token may, each
+ * with what to say of it. An address with no code answers any call the same way, and a transfer
+ * there moved nothing. The code is the one the state override gives, or else the one at the
+ * block. Asked for these calls alone, up to the first that failed, which is the failure of the
+ * whole: a token that returns a `bool` costs no request. A token that an earlier call of the list
+ * creates has no code yet at the block, and fails.
+ *
+ * With the executor named, a call to the sender does not run, whatever the sender's code is.
  */
 const withoutCode = Effect.fnUntraced(function* (
   calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
-  { block, stateOverride }: Pick<Simulated, "block" | "stateOverride">,
+  { from, block, stateOverride }: Simulated,
+  method: Method | undefined,
+  senderCode: Hex.Hex | undefined,
 ) {
+  const failed = outcomes.findIndex(({ success }) => !success);
+  const ran = failed === -1 ? outcomes : outcomes.slice(0, failed);
   const asked = new Set(
-    outcomes.flatMap(({ success, data }, index) =>
-      success && silent(calls[index]!, data) ? [calls[index]!.to!] : [],
-    ),
+    ran.flatMap(({ data }, index) => (silent(calls[index]!, data) ? [calls[index]!.to!] : [])),
   );
-  const missing = new Set<Address.Address>();
+  const missing = new Map<Address.Address, string>();
+  if (method === "override" && asked.delete(from)) {
+    missing.set(
+      from,
+      `a call to the sender, ${from}, does not run with \`method: "override"\`, where an executor takes its place. Simulate with \`method: "simulateV1"\``,
+    );
+  }
   yield* Effect.forEach(
     asked,
-    (to) =>
-      Effect.map(
-        stateOverride?.[to]?.code === undefined
-          ? ask(getCode(to, block))
-          : Effect.succeed(stateOverride[to].code),
-        (code) => code === "0x" && missing.add(to),
-      ),
+    (to) => {
+      const known = stateOverride?.[to]?.code ?? (to === from ? senderCode : undefined);
+      return Effect.map(
+        known === undefined ? ask(getCode(to, block)) : Effect.succeed(known),
+        (code) =>
+          code === "0x" && missing.set(to, `there was no contract at ${to} before these calls`),
+      );
+    },
     { concurrency: "unbounded", discard: true },
   );
   return missing;
@@ -181,7 +197,7 @@ const withoutCode = Effect.fnUntraced(function* (
 const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
-  missing: ReadonlySet<Address.Address>,
+  missing: ReadonlyMap<Address.Address, string>,
 ) =>
   Effect.forEach(
     outcomes,
@@ -191,9 +207,10 @@ const settle = <E>(
       if (success) {
         const fn = silent(call, data);
         if (fn === undefined) return fromCodec(resultOf(call, data));
-        return missing.has(call.to!)
-          ? Effect.fail(noData(fn, `there was no contract at ${call.to} before these calls`))
-          : Effect.succeed(fn[TypeId].outputs.empty);
+        const why = missing.get(call.to!);
+        return why === undefined
+          ? Effect.succeed(fn[TypeId].outputs.empty)
+          : Effect.fail(noData(fn, why));
       }
       const reason = Err.decode(Err.of([call, ...calls]), data);
       return Effect.fail(
@@ -284,13 +301,7 @@ export const simulate: {
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
   };
-  const { outcomes, gas } = yield* answerOf(options?.method, simulated);
-  // the executor was in the place of the sender's code: a token that is the sender did not run
-  const missing = yield* withoutCode(list, outcomes, {
-    ...simulated,
-    ...(options?.method === "override" && {
-      stateOverride: { ...simulated.stateOverride, [simulated.from]: { code: "0x" } },
-    }),
-  });
+  const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
+  const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
   return { results: yield* settle(list, outcomes, missing), gas };
 });

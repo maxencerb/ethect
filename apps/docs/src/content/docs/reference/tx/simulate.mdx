@@ -352,6 +352,8 @@ contracts take one from an account.
 - **A token that returns nothing gives `true`.** `Tx.simulate` then asks for its code, once per
   address, and fails with an `AbiError` where there is none. See [a token that returns
   nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
+- **Such a token cannot be the sender with `method: "override"`.** The executor takes its place,
+  and the call does not run: an `AbiError` says to simulate with `"simulateV1"`.
 - **Such a token cannot be created in the same list.** It has no code before the calls, so the
   simulation fails with an `AbiError`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
