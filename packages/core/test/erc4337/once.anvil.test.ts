@@ -3,12 +3,20 @@
  * nodes that lose their answers, that are behind, and that say what is wrong.
  */
 import { assert } from "@effect/vitest";
-import { Context, Effect, Layer, Logger } from "effect";
+import { Clock, Context, Effect, Layer, Logger } from "effect";
 import { anvil as anvilChain } from "../../src/chains.ts";
 import { uint192 } from "../../src/abi/types/integers.ts";
 import * as Fn from "../../src/contract/Fn.ts";
 import { Bundler, EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { type Address, Hash, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
+import {
+  type Address,
+  Hash,
+  RpcError,
+  Signer,
+  Transport,
+  TransportError,
+  Tx,
+} from "../../src/index.ts";
 import type { _ } from "../../src/internal/names.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
@@ -35,6 +43,15 @@ const Manual = TestBundler.layer({ manual: true });
 
 const answered = (code: number, message: string): Effect.Effect<never, Transport.Error> =>
   Effect.fail(RpcError.fromWire({ code, message }));
+
+/** A server that refuses a request before anybody reads it, or fails at it. */
+const httpStatus = (status: number): Effect.Effect<never, Transport.Error> =>
+  Effect.fail(
+    new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status, body: "" },
+      message: `The bundler answered with HTTP status ${status}`,
+    }),
+  );
 
 /** An account that is there, with ten tokens of which it pays four: once. */
 const ready = (token: Address.Address) =>
@@ -187,6 +204,14 @@ anvil("A payment is made once", (it) => {
     ["an error of its own", answered(-32603, "Internal error")],
     ["an error nobody knows", answered(-32000, "upstream says no")],
     ["too many requests, for two minutes", answered(-32005, "Too many requests")],
+    ["HTTP 502, for two minutes", httpStatus(502)],
+    // the words of a gateway, with a code it has for everything: they only sound like a refusal
+    [
+      "a request that expired",
+      answered(-32000, "The request expired before the upstream answered"),
+    ],
+    ["a timeout on the way", answered(-32000, "timeout while saving the paymaster balance")],
+    ["a signature that is not its own", answered(-32011, "cannot check the request signature")],
   ] as const) {
     it.effect(`when the bundler takes it and gives ${name}: a handle, and a warning`, () =>
       Effect.gen(function* () {
@@ -210,6 +235,97 @@ anvil("A payment is made once", (it) => {
           Effect.provide(TestBundler.layer()),
           Effect.provide(layer),
         );
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }),
+    );
+  }
+
+  it.effect("when the bundler takes it and hangs: two minutes later there is a handle", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      let sent = 0;
+      const hanging = between((request) => (method, params) => {
+        if (method !== "eth_sendUserOperation" || ++sent === 1) return request(method, params);
+        return Effect.andThen(Effect.ignore(request(method, params)), Effect.never);
+      });
+      const { said, layer } = warnings();
+      yield* Effect.gen(function* () {
+        const { pay } = yield* ready(token);
+        const [pending, took] = yield* hurried(
+          Effect.gen(function* () {
+            const start = yield* Clock.currentTimeMillis;
+            const pending = yield* Tx.submit(pay);
+            return [pending, (yield* Clock.currentTimeMillis) - start] as const;
+          }),
+        );
+        // four times 30 seconds, and the pauses: the last one had what was left
+        assert.isAbove(took, 110_000);
+        assert.isAtMost(took, 120_000);
+        assert.strictEqual(sent, 5);
+        assert.strictEqual(said.length, 1);
+        yield* Tx.wait(pending);
+      }).pipe(
+        Effect.provide(Mine()),
+        hanging,
+        Effect.provide(TestBundler.layer()),
+        Effect.provide(layer),
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }),
+  );
+
+  for (const [name, first, then] of [
+    ["it said too many requests", answered(-32005, "Too many requests"), "AA21"],
+    ["its answer was lost", silence, "HTTP status 401"],
+  ] as const) {
+    it.effect(`when the bundler took it, ${name}, and refuses the same bytes: ${then}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        let sent = 0;
+        const refusing = between((request) => (method, params) => {
+          if (method !== "eth_sendUserOperation") return request(method, params);
+          sent += 1;
+          if (sent === 2) return Effect.andThen(request(method, params), first);
+          if (sent !== 3) return request(method, params);
+          return then === "AA21" ? answered(-32500, "AA21 didn't pay prefund") : httpStatus(401);
+        });
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          const deployed = yield* Tx.submit(giving(token, me, 0n));
+          yield* TestBundler.bundle;
+          yield* Tx.wait(deployed);
+          const pending = yield* hurried(Tx.submit(Token(token).transfer(bob, 4n)));
+          assert.strictEqual(sent, 3);
+          assert.strictEqual(yield* statusOf(pending), "pending");
+          yield* TestBundler.bundle;
+          yield* Tx.wait(pending);
+        }).pipe(Effect.provide(Mine()), refusing);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  for (const status of [401, 403]) {
+    it.effect(`and never, when the server lets nobody in: HTTP ${status}, asked once`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        let sent = 0;
+        let shut = false;
+        const door = between((request) => (method, params) => {
+          if (method !== "eth_sendUserOperation") return request(method, params);
+          sent += 1;
+          return shut ? httpStatus(status) : request(method, params);
+        });
+        yield* Effect.gen(function* () {
+          const { pay } = yield* ready(token);
+          shut = true;
+          const error = yield* Effect.flip(Tx.submit(pay));
+          assert(error._tag === "TransportError");
+          assert.strictEqual(sent, 2);
+          // signed in again: nothing was sent, so the same payment is made
+          shut = false;
+          yield* Tx.send(pay);
+        }).pipe(Effect.provide(Mine()), door, Effect.provide(TestBundler.layer()));
         assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
       }),
     );
@@ -252,7 +368,7 @@ anvil("A payment is made once", (it) => {
     [-32602, "Invalid params"],
     [-32700, "Parse error"],
     [-32000, "precheck failed: something new"],
-    [-32000, "UO's maximum cost is 3 but must be at most 2"],
+    [-32000, "precheck failed: UO's maximum cost is 3 but must be at most 2"],
     [-32603, "simulation failed: AA21 didn't pay prefund"],
   ] as const) {
     it.effect(`and never, when the bundler refuses it with ${code}: ${message}`, () =>
@@ -317,6 +433,71 @@ anvil("A payment is made once", (it) => {
   );
 });
 
+anvil("UserOperation.send, for an operation whose nonce another one used", (it) => {
+  /** Two operations with one nonce. The first one runs, and so many blocks pass. */
+  const overtaken = Effect.fnUntraced(function* (blocks: number) {
+    const { token } = yield* setup;
+    const node = yield* Transport.Transport;
+    return yield* Effect.gen(function* () {
+      const { pay } = yield* ready(token);
+      const account = yield* SmartAccount.coinbase();
+      const unsigned = yield* UserOperation.prepare(account, [pay]);
+      const late = yield* UserOperation.sign(account, { ...unsigned, callGasLimit: 99_999n });
+      yield* Tx.send(pay);
+      yield* node.request("anvil_mine", [`0x${blocks.toString(16)}`]);
+      return UserOperation.send(account.entryPoint, late);
+    }).pipe(Effect.provide(Mine()), Effect.provide(Signer.privateKey(key(0))));
+  });
+
+  /** The first blocks its events are looked for in, and the head it was looked for at. */
+  const ranges = (refuses = 0n) => {
+    const from: Array<bigint> = [];
+    const provide = betweenNode((request) => (method, params) => {
+      if (method !== "eth_getLogs") return request(method, params);
+      const [{ fromBlock }] = params as unknown as [{ fromBlock: string }];
+      return Effect.flatMap(request("eth_blockNumber", []), (head) => {
+        const blocks = BigInt(head as string) - BigInt(fromBlock);
+        from.push(blocks);
+        return refuses > 0n && blocks > refuses
+          ? answered(-32600, "eth_getLogs is limited to a range of 1,000 blocks")
+          : request(method, params);
+      });
+    });
+    return { from, provide };
+  };
+
+  for (const [blocks, looks] of [
+    [10, [64n]],
+    [500, [64n, 1_000n]],
+    [5_000, [64n, 1_000n, 10_000n]],
+  ] as const) {
+    it.effect(`fails, and gives no hash, ${blocks} blocks later`, () =>
+      Effect.gen(function* () {
+        const send = yield* overtaken(blocks);
+        const { from, provide } = ranges();
+        const refused = yield* Effect.flip(provide(send));
+        assert(refused._tag === "UserOperationRefused");
+        assert.strictEqual(refused.reason, "Nonce");
+        assert.strictEqual(from.length, looks.length);
+        // the last one starts at the first block of the chain
+        assert.deepStrictEqual(from.slice(0, -1), looks.slice(0, -1));
+      }).pipe(Effect.provide(TestBundler.layer())),
+    );
+  }
+
+  it.effect("gives its hash when the node does not say who used it, and asks no further", () =>
+    Effect.gen(function* () {
+      const send = yield* overtaken(5_000);
+      const { from, provide } = ranges(500n);
+      const { said, layer } = warnings();
+      const hash = yield* provide(send).pipe(Effect.provide(layer));
+      assert.match(hash, /^0x[0-9a-f]{64}$/);
+      assert.strictEqual(said.length, 1);
+      assert.deepStrictEqual(from, [64n, 1_000n]);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+});
+
 anvil("An operation is dropped when the chain proves it", (it) => {
   /** The bundler has no receipt, and the node finds no log, while `behind` says so. */
   const late = (behind: () => boolean) => {
@@ -352,6 +533,112 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(TestBundler.layer())),
   );
+
+  it.effect("nor because the node refuses to look through so many blocks", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      let late = false;
+      const limited = betweenNode(
+        (request) => (method, params) =>
+          method === "eth_getLogs"
+            ? answered(-32600, "eth_getLogs is limited to a range of 10 blocks")
+            : request(method, params),
+      );
+      const slow = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationReceipt" && late
+            ? Effect.succeed(null)
+            : request(method, params),
+      );
+      yield* Effect.gen(function* () {
+        const { pay } = yield* ready(token);
+        const pending = yield* Tx.submit(pay);
+        // it is in a block, and the bundler does not say so yet
+        late = true;
+        const looks = [1, 2, 3, 4].map(() => statusOf(pending));
+        assert.deepStrictEqual(yield* Effect.all(looks), Array(4).fill("pending"));
+        late = false;
+        assert.strictEqual(yield* statusOf(pending), "included");
+      }).pipe(Effect.provide(Mine()), limited, slow);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("and each look starts where the last one ended, 64 blocks below", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      const head = Effect.map(node.request("eth_blockNumber", []), (block) =>
+        BigInt(block as string),
+      );
+      const from: Array<bigint> = [];
+      const looking = betweenNode((request) => (method, params) => {
+        if (method === "eth_getLogs") {
+          from.push(BigInt((params as unknown as [{ fromBlock: string }])[0].fromBlock));
+        }
+        return request(method, params);
+      });
+      yield* node.request("anvil_mine", ["0x64"]);
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const first = yield* Tx.submit(giving(token, me, 0n));
+        yield* TestBundler.bundle;
+        yield* Tx.wait(first);
+        const given = yield* head;
+        const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
+        // used by hand: no event ever says by whom
+        yield* incrementNonce(me);
+        const heads: Array<bigint> = [];
+        for (let look = 0; look < 3; look++) {
+          yield* node.request("anvil_mine", ["0xc8"]);
+          heads.push(yield* head);
+          assert.strictEqual(yield* statusOf(pending), "pending");
+        }
+        assert.deepStrictEqual(from, [given - 64n, heads[0]! - 64n, heads[1]! - 64n]);
+      }).pipe(Effect.provide(Mine()), looking);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  for (const [name, removed] of [
+    ["one of a block that is gone, and says so", true],
+    ["one of another operation with its nonce, beside its own", undefined],
+  ] as const) {
+    it.effect(`nor because the node gives a log too many: ${name}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        let late = false;
+        const stale = betweenNode((request) => (method, params) => {
+          if (method !== "eth_getLogs") return request(method, params);
+          return Effect.map(request(method, params), (logs) => {
+            const all = logs as ReadonlyArray<{ readonly topics: ReadonlyArray<string> }>;
+            const { topics, ...own } = all.at(-1)!;
+            const other = Hash.keccak256Utf8("another operation");
+            const gone = {
+              ...own,
+              topics: [topics[0], other, ...topics.slice(2)],
+              transactionHash: Hash.keccak256Utf8("another bundle"),
+              ...(removed && { removed }),
+            };
+            // alone when it says that it is gone: nothing is known then
+            return removed ? [gone] : [gone, ...all];
+          });
+        });
+        const slow = between(
+          (request) => (method, params) =>
+            method === "eth_getUserOperationReceipt" && late
+              ? Effect.succeed(null)
+              : request(method, params),
+        );
+        yield* Effect.gen(function* () {
+          const { pay } = yield* ready(token);
+          const pending = yield* Tx.submit(pay);
+          late = true;
+          assert.strictEqual(yield* statusOf(pending), removed ? "pending" : "included");
+        }).pipe(Effect.provide(Mine()), stale, slow);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(TestBundler.layer())),
+    );
+  }
 
   it.effect("nor because two waits look at once", () =>
     Effect.gen(function* () {

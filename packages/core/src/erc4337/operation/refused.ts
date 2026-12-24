@@ -258,13 +258,21 @@ const CERTAIN: ReadonlySet<RpcError["reason"]["_tag"]> = new Set([
 ]);
 
 /**
+ * What Rundler says with a code of its own, of an operation it did not take. It is the only one:
+ * all else it refuses, and all that Alto does, has one of the codes above.
+ */
+const PRECHECK = /^precheck failed: /;
+
+/**
  * Whether the answer to an operation that was sent says that it was not taken. A bundler that
- * breaks, or that says what nobody knows, may have taken it first.
+ * breaks may have taken it first. So may the one behind a gateway that says, in words of its own,
+ * that a request expired: words that only sound like a refusal are none.
  */
 export const isCertain = (error: RpcError): boolean =>
   unserved(error) ||
   CERTAIN.has(error.reason._tag) ||
-  (isRefusal(error) && reasonOf(error, codeIn(error.message)) !== undefined);
+  codeIn(error.message) !== undefined ||
+  PRECHECK.test(error.message);
 
 /** The failure of a signer whose operation was refused: a `SignerError`, that holds why. */
 class SignerRefused extends SignerError {
