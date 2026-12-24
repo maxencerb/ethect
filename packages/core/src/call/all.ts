@@ -97,9 +97,9 @@ const outcomesOf = (
 /**
  * Reads several calls together: a tuple or a record of them. Each is a call that reads,
  * `Erc20(USDC).balanceOf(owner)`, raw bytes (`Call.raw`), or a state read (`Call.blockNumber`).
- * A value of a record may be a list of them, which gives a list: one level, and no effect.
- * Its options are those of a read, as a second argument or piped (`Call.block(n)`); its key
- * wins.
+ * A value of a record may be a list of them, which gives a list: one level deep; an effect in
+ * it does not compile. Its options are those of a read, as a second argument or piped
+ * (`Call.block(n)`); its key wins.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
@@ -159,11 +159,14 @@ export const all: {
     options?: ReadOptions,
   ): Effect.Effect<
     {
-      readonly [K in keyof C]: C[K] extends infer L extends ReadonlyArray<unknown>
-        ? { readonly [I in keyof L]: L[I] extends View<infer A, any, any> ? A : Hex.Hex }
-        : C[K] extends View<infer A, any, any>
-          ? A
-          : Hex.Hex;
+      // over each member of a union: a value may be a call or a list, as `user ? call : []` is
+      readonly [K in keyof C]: C[K] extends infer V
+        ? V extends ReadonlyArray<unknown>
+          ? { readonly [I in keyof V]: V[I] extends View<infer A, any, any> ? A : Hex.Hex }
+          : V extends View<infer A, any, any>
+            ? A
+            : Hex.Hex
+        : never;
     },
     | {
         readonly [K in keyof C]: (C[K] extends ReadonlyArray<infer U> ? U : C[K]) extends infer V
