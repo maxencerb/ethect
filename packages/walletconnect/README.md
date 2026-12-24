@@ -22,6 +22,8 @@ with the wallet on their phone, and your app signs and sends with that wallet.
 It is written from the [WalletConnect specifications](https://specs.walletconnect.com/2.0/), with no
 part of the WalletConnect SDK in it. It is not affiliated with WalletConnect or Reown.
 
+It has the other side too: [make a wallet](#a-wallet) that such apps can reach.
+
 ## Install
 
 ```bash
@@ -72,6 +74,45 @@ const signature = await program.pipe(Effect.provide(WalletConnectLive), Effect.r
 
 A session works for as long as its layer is open: a page keeps the layer in a `ManagedRuntime`.
 
+## A wallet
+
+`@ethect/walletconnect/wallet` reads the code an app shows, and gives your screens what the app proposes and
+asks. A key, a hardware wallet or a smart account signs: any `Signer` of ethect.
+
+```ts
+import { Effect, Stream } from "effect";
+import { Signer } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+// Your screen: shows a question, and gives the answer of the user.
+declare const confirm: (question: string | Wallet.Ask) => Effect.Effect<boolean>;
+
+const onProposal = Effect.fnUntraced(function* (proposal: Wallet.Proposal) {
+  if (!(yield* confirm(`Connect to ${proposal.app.name}?`))) return yield* proposal.reject;
+  yield* proposal.approve({ chains: [mainnet, base], accounts: yield* Signer.accounts });
+});
+
+const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const yes = request.ask._tag === "Read" || (yield* confirm(request.ask));
+  yield* yes ? Wallet.answer(request) : request.reject;
+});
+
+const wallet = Effect.all(
+  [Stream.runForEach(Wallet.proposals, onProposal), Stream.runForEach(Wallet.requests, onRequest)],
+  { concurrency: 2 },
+);
+// `Wallet.pair(uri)`, with the text of the code that was scanned, does the rest.
+```
+
+- **What is shown is what is signed.** `request.ask` is read and checked, and it is the object that gets
+  signed. What an app hides beside it is taken out.
+- **Nothing is done twice.** A wallet that is closed while it sends does not send again: the app is told to
+  look first.
+- **An app only gets what it asked for**, and only of what the wallet offers.
+
+[The guide](https://ethect.dev/guides/walletconnect-wallet/) has the layers, and each screen.
+
 ## What it does
 
 - **A session is a wallet like any other.** It is an EIP-1193 provider, and its `signer` works with
@@ -93,21 +134,25 @@ they could not verify your site. Everything works all the same:
 
 ## What it was tried with
 
-Reown's relay, and Reown's own wallet kit (`@reown/walletkit` 1.2.10). No wallet on a real phone has been
-tried yet, nor the current version of the kit. If one misbehaves,
+Reown's relay, with Reown's own code on the other side: the wallet kit (`@reown/walletkit` 1.2.10) for an app,
+and `@walletconnect/universal-provider` 2.21.8 for a wallet. No wallet on a real phone has been tried yet, nor
+the current versions of the two. If one misbehaves,
 [open an issue](https://github.com/maxencerb/ethect/issues).
 
 ## What is in the box
 
-| Import from                   | Holds                                                    |
-| ----------------------------- | -------------------------------------------------------- |
-| `@ethect/walletconnect`       | `WalletConnect`: an app's side                           |
-| `@ethect/walletconnect/relay` | `Relay`: what carries the messages, and cannot read them |
+| Import from                    | Holds                                                    |
+| ------------------------------ | -------------------------------------------------------- |
+| `@ethect/walletconnect`        | `WalletConnect`: an app's side                           |
+| `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side                                |
+| `@ethect/walletconnect/relay`  | `Relay`: what carries the messages, and cannot read them |
 
 ## Documentation
 
 - [Connect with WalletConnect](https://ethect.dev/guides/walletconnect/): a code, a wallet picker, a
   phone, the next visit, and what others can read.
+- [Make a wallet that WalletConnect apps can reach](https://ethect.dev/guides/walletconnect-wallet/): the screens
+  of a wallet, and what can go wrong.
 - [The reference](https://ethect.dev/walletconnect/) of each function.
 
 ## Status

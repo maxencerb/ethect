@@ -199,7 +199,7 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 | Package                                           | What it is                                                                                                                                      |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`@ethect/core`](packages/core)                   | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
-| [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan                                                       |
+| [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that such apps can reach                |
 | [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
 | [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
 
