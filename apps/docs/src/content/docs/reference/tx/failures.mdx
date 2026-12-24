@@ -141,10 +141,11 @@ the transactions of one signature: its `call` is an index among the calls of tha
 program that plans and waits step by step adds the calls of the steps before.
 
 The reason of a batch is the wallet's. A wallet runs several calls as one with code of its own,
-and a batch that reverts reverts with what that code gives. So the `reason` may be a
-[`Revert.Unknown`](/reference/revert/#what-is-unknown) even when the error of the contract is
-declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
-that failed, as 32 bytes, followed by what that call reverted with.
+and a batch that reverts reverts with what that code gives. MetaMask and Ambire give the error
+of the call as it is, and so does [`TestWallet`](/reference/testing/test-wallet/). Rainbow puts
+it inside an error of its own, `CallFailed(bytes)`: the `reason` is then a
+[`Revert.Unknown`](/reference/revert/#what-is-unknown), even when the error of the contract is
+declared.
 
 A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`
 alone: there the node answers for each call, and says why one failed when it did not revert.
