@@ -25,6 +25,9 @@ import * as Pace from "./range.ts";
 /**
  * How many blocks next to the head are read one by one, by their hash. A range is read by
  * number, and a node that is a little behind answers it with the logs it has, and no error.
+ *
+ * They are as many as a reorg is followed while the head is that near one. What was replaced is
+ * read again then, and a node that is behind answers a range with the logs that were there.
  */
 export const near = 8n;
 
@@ -34,8 +37,6 @@ export const recent = 256;
 /** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. */
 const depthOf = (confirmations = 0) =>
   BigInt(Number.isFinite(confirmations) ? Math.max(0, Math.floor(confirmations)) : 0);
-
-const least = (a: bigint, b: bigint | undefined) => (b === undefined || a < b ? a : b);
 
 /** Where to start, and how to read. */
 export interface Options {
@@ -111,14 +112,19 @@ export const reading = (
       let first = 0n;
       /** Whether what is known of the chain is not enough to go on: a head says more. */
       let stuck = true;
+      /** The number of the head before the last reorg, or after it when that is higher. */
+      let replacedAt: bigint | undefined;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
       const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
 
       const latest = () => chain.at(-1)!.number;
+      /** How many blocks next to the head are read by their hash. */
+      const byHash = () =>
+        replacedAt !== undefined && latest() - replacedAt <= near ? BigInt(remembered) : near;
       const cursor = () => (ends.length === 0 ? start : ends.at(-1)!.number + 1n);
       /** The last block that is deep enough for a page. */
-      const target = () => least(latest() - depth, toBlock);
+      const target = () => Pace.least(latest() - depth, toBlock);
 
       /** A block at or below the head: one of `Block.watch`, or asked for by its number. */
       const headerOf = (number: bigint) => {
@@ -136,20 +142,13 @@ export const reading = (
           head === undefined ? isBehind(`${names.last} ${number}`) : Effect.succeed(head.hash),
         );
 
-      /** The same, with no request where a head that just came says it. */
-      const shownBy = (head: Block.Head) => (number: bigint) =>
-        number === head.number
-          ? Effect.succeed(head.hash)
-          : number === head.number - 1n
-            ? Effect.succeed(head.parentHash)
-            : askedFor(number);
-
       /** Goes back to the last page that is still on the chain. */
-      const goBack = Effect.fnUntraced(function* (hashOf: typeof askedFor) {
+      const goBack = Effect.gen(function* () {
         const [oldest] = ends;
         if (oldest === undefined) return;
         const { length } = ends;
-        ends = yield* standing(ends, hashOf);
+        ends = yield* standing(ends, askedFor);
+        if (ends.length < length) replacedAt = latest();
         if (ends.length > 0) return;
         if (length >= remembered) return yield* Effect.fail(allReplaced());
         const before = wellBefore(oldest);
@@ -175,9 +174,13 @@ export const reading = (
         const tip = chain.at(-1);
         const index = chain.findLastIndex((block) => block.hash === head.parentHash);
         const parent = chain[index];
+        // further ahead than that, the blocks in between were missed, and not replaced
+        if (tip !== undefined && parent !== tip && head.number - tip.number <= recent) {
+          replacedAt = tip.number > head.number ? tip.number : head.number;
+        }
         chain = [...chain.slice(0, index + 1), head].slice(-recent);
         // the blocks start here, or start over: the pages are asked about
-        if (parent === undefined) return yield* goBack(shownBy(head));
+        if (parent === undefined) return yield* goBack;
         // a reorg of blocks that a page covered: they are read again, from the first that changed
         if (parent !== tip && cursor() > head.number) {
           ends = ends.filter((end) => end.number < parent.number);
@@ -216,7 +219,8 @@ export const reading = (
        * A range, by number. The hash of its last block is read before its logs: when the chain
        * changes in between, that hash is not on it any more, and the next page finds it. The
        * first block is read with the logs, where a reorg can reach it: it follows the page
-       * before, or that page was replaced.
+       * before, or that page was replaced. Each log names its block: behind a gateway, a node
+       * that is still on the chain of before gives the logs of blocks that were replaced.
        */
       const wide = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const { hash } = yield* headerOf(to);
@@ -228,20 +232,24 @@ export const reading = (
           },
           { concurrency: "unbounded" },
         );
+        const known = new Map(chain.map((head) => [head.number, head.hash])).set(to, hash);
+        const isOne = logs.every(
+          ({ blockNumber, blockHash }) => (known.get(blockNumber!) ?? blockHash) === blockHash,
+        );
         const read: Read = { logs, hash };
-        return block === undefined || follows(block) ? read : undefined;
+        return isOne && (block === undefined || follows(block)) ? read : undefined;
       });
 
       /** The blocks of the next page: as many up to the target as the node accepts, or the last ones. */
       const next = Effect.suspend(() => {
         const from = cursor();
-        const far = latest() - near;
+        const far = latest() - byHash();
         if (from > far) {
-          const to = least(target(), from + least(near, most) - 1n);
+          const to = Pace.least(target(), from + Pace.least(near, most) - 1n);
           return Effect.map(each(from, to), (value) => ({ value, toBlock: to, pace }));
         }
         const read = (from: bigint, to: bigint) => (from === to ? each : wide)(from, to);
-        return Pace.piece(read, from, least(target(), far), pace);
+        return Pace.piece(read, from, Pace.least(target(), far), pace);
       });
 
       /** The next page, once there is a block for it. Ends after the last block asked for. */
@@ -258,7 +266,7 @@ export const reading = (
           if (value === undefined) {
             // The page before, or a block of this one, was replaced. When that page stands, the
             // heads say what took the place of the block.
-            yield* goBack(askedFor);
+            yield* goBack;
             stuck = cursor() === from;
             continue;
           }

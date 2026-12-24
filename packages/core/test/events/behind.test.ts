@@ -4,6 +4,7 @@ import { Block, Ev, type Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import * as Gateway from "./gateway.ts";
 import * as MockNode from "./mockNode.ts";
+import { random } from "./store.ts";
 import { noting, poll } from "./unit.ts";
 
 /** Every log of the chain as it is, by its block and what it holds. */
@@ -44,7 +45,7 @@ const wrongIn = (events: ReadonlyArray<Ev.Of<typeof Transfer>>, chain: ReadonlyA
  */
 const run = (seed: number, source: Ev.Source, over: "http" | "socket") =>
   Effect.gen(function* () {
-    const draw = Gateway.random(seed);
+    const draw = random(seed);
     const node = MockNode.make({ length: 1 });
     const mine = () => node.emit(draw() < 0.7 ? 1 : 0);
     for (let block = 0; block < 30; block++) mine();
@@ -64,9 +65,7 @@ const run = (seed: number, source: Ev.Source, over: "http" | "socket") =>
           node.reorg(depth, 0);
           for (let block = 0; block < depth; block++) mine();
         }
-        // two blocks a second: a node that is two behind has a new one a second later
-        mine();
-        mine();
+        for (let blocks = Math.floor(draw() * 3); blocks > 0; blocks--) mine();
         gateway.push();
         if (away > 0 && --away === 0) gateway.connect();
         else if (away === 0 && draw() < 0.08) {

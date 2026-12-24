@@ -2,17 +2,6 @@ import { Effect, Layer, Queue, Stream } from "effect";
 import { RpcError, Transport } from "../../src/index.ts";
 import type * as MockNode from "./mockNode.ts";
 
-/** Numbers from 0 to 1, the same ones for a seed. */
-export const random = (seed: number) => {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-};
-
 /** How far behind the first node each one of a gateway is. */
 const lags = [0, 1, 2];
 

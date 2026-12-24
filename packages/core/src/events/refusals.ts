@@ -64,8 +64,8 @@ export interface TooManyBlocks {
   readonly limit: bigint | undefined;
 }
 
-/** A limit as nodes write one: "1000", "10,000", "2K". */
-const limits = "(\\d[\\d,]*k?)";
+/** A limit as nodes write one: "1000", "10,000", "2K". Not "10 000", "10.000" nor "1.5k". */
+const limits = "(\\d[\\d,]*k?)(?![ .]\\d)";
 
 /** The words of a table as a pattern, which captures the limit. */
 export const patternOf = (words: string): string => {

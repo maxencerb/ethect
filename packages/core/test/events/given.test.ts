@@ -1,21 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { Transport } from "../../src/index.ts";
+import type { Hash } from "../../src/index.ts";
 import type { Log } from "../../src/rpc.ts";
 import * as Given from "../../src/events/sources/given.ts";
 import * as MockNode from "./mockNode.ts";
 
-const over = (node: MockNode.MockNode) =>
-  Effect.provideService(Transport.Transport, node.transport);
-
-const criteria = { address: MockNode.token, topics: [MockNode.transfer] };
+/** The hash of a block, by its height and its fork. */
+const hashOf = (block: number, fork = 0) =>
+  `0x${fork.toString(16).padStart(2, "0")}${block.toString(16).padStart(62, "0")}` as Hash.Hash;
 
 /** A log of the token, as a source gets it. */
 const log = (block: number, index = 0, fork = 0): Log.Log => ({
   address: MockNode.token,
   topics: [MockNode.transfer],
   data: "0x",
-  blockHash: `0x${fork.toString(16).padStart(2, "0")}${block.toString(16).padStart(62, "0")}`,
+  blockHash: hashOf(block, fork),
   blockNumber: BigInt(block),
   transactionHash: `0x${"00".repeat(32)}`,
   transactionIndex: index,
@@ -23,187 +21,136 @@ const log = (block: number, index = 0, fork = 0): Log.Log => ({
   removed: false,
 });
 
-/** The blocks of the last request for logs. */
-const asked = (node: MockNode.MockNode) => {
-  const [filter] = node.called("eth_getLogs").at(-1)!;
-  const { fromBlock, toBlock } = filter as Record<string, string>;
-  return `${Number(fromBlock)}..${toBlock}`;
-};
+/** A range that was read, up to a head that is the end of it unless another is given. */
+const range = (
+  from: number,
+  to: number,
+  logs: ReadonlyArray<Log.Log>,
+  { fork = 0, head = to } = {},
+): Given.Told => ({
+  fromBlock: BigInt(from),
+  toBlock: BigInt(to),
+  hash: hashOf(to, fork),
+  head: BigInt(head),
+  logs,
+});
+
+/** What a source gives, as `+block/index` or `-block/index`, with the fork when it is not the first. */
+const shown = (logs: ReadonlyArray<Log.Log>) =>
+  logs.map(({ removed, blockNumber, blockHash, logIndex }) => {
+    const fork = Number(blockHash!.slice(0, 4));
+    return `${removed ? "-" : "+"}${blockNumber}/${logIndex}${fork === 0 ? "" : ` of ${fork}`}`;
+  });
+
+const removed = (log: Log.Log): Log.Log => ({ ...log, removed: true });
 
 describe("what a source remembers of the logs it gave", () => {
   it("gives a log once, and none from before the first block asked for", () => {
     const given = Given.from(10n);
-    assert.isFalse(given.fresh(log(9)));
-    assert.isTrue(given.fresh(log(10)));
-    assert.isFalse(given.fresh(log(10)));
-    assert.isTrue(given.fresh(log(10, 1)));
+    const take = (log: Log.Log) => shown(given.take(log));
+    assert.deepStrictEqual(take(log(9)), []);
+    assert.deepStrictEqual(take(log(10)), ["+10/0"]);
+    assert.deepStrictEqual(take(log(10)), []);
+    assert.deepStrictEqual(take(log(10, 1)), ["+10/1"]);
     // the same place in another version of the block is another log
-    assert.isTrue(given.fresh(log(10, 0, 1)));
+    assert.deepStrictEqual(take(log(10, 0, 1)), ["+10/0 of 1"]);
     // a log that is in no block is not one a source gives
-    assert.isFalse(given.fresh({ ...log(11), blockHash: null }));
-    assert.isFalse(given.fresh({ ...log(11), blockNumber: null }));
+    assert.deepStrictEqual(take({ ...log(11), blockHash: null }), []);
+    assert.deepStrictEqual(take({ ...log(11), blockNumber: null }), []);
   });
 
-  it("takes back what it gave, once, and gives it again when it comes back", () => {
+  it("takes back what the node takes back, once, and gives it again when it comes back", () => {
     const given = Given.from(0n);
-    const removed = { ...log(5), removed: true };
+    const take = (log: Log.Log) => shown(given.take(log));
     // a log that was never given is not taken back
-    assert.isFalse(given.fresh(removed));
-    assert.isTrue(given.fresh(log(5)));
-    assert.isTrue(given.fresh(removed));
-    assert.isFalse(given.fresh(removed));
-    assert.isTrue(given.fresh(log(5)));
+    assert.deepStrictEqual(take(removed(log(5))), []);
+    assert.deepStrictEqual(take(log(5)), ["+5/0"]);
+    assert.deepStrictEqual(take(removed(log(5))), ["-5/0"]);
+    assert.deepStrictEqual(take(removed(log(5))), []);
+    assert.deepStrictEqual(take(log(5)), ["+5/0"]);
   });
 
-  it("knows the logs of the last 64 blocks, and no more", () => {
+  it("knows the logs of the last 256 blocks at least, and forgets those before 320", () => {
     const given = Given.from(0n);
-    assert.isTrue(given.fresh(log(100)));
-    assert.isTrue(given.fresh(log(164)));
-    // still known: 64 blocks behind the last log
-    assert.isFalse(given.fresh(log(100)));
-    assert.isTrue(given.fresh(log(300)));
-    // forgotten: too far behind to be read again
-    assert.isTrue(given.fresh(log(100)));
-    assert.isFalse(given.fresh(log(300)));
+    const take = (log: Log.Log) => shown(given.take(log));
+    take(log(100));
+    take(log(356));
+    // still known, as far back as a reorg is followed
+    assert.deepStrictEqual(take(log(100)), []);
+    take(log(500));
+    // forgotten
+    assert.deepStrictEqual(take(removed(log(100))), []);
+    assert.deepStrictEqual(take(log(500)), []);
   });
 
-  it.effect("reads what was missed from 64 blocks before the last log given", () =>
-    Effect.gen(function* () {
-      const node = MockNode.make({ length: 200 });
-      yield* Effect.gen(function* () {
-        const given = Given.from(20n);
-        // nothing was given: from the first block asked for
-        assert.deepStrictEqual(yield* given.missed(criteria), []);
-        assert.strictEqual(asked(node), "20..latest");
-        // nothing was read: every block up to the head is done
-        assert.strictEqual(given.next(), 200n);
-        yield* given.missed(criteria);
-        assert.strictEqual(asked(node), "136..latest");
-      }).pipe(over(node));
-    }),
-  );
+  it("a range takes back what its blocks no longer hold, before it gives what is new", () => {
+    const given = Given.from(0n);
+    const [first, second, third] = [log(100), log(101), log(101, 1)];
+    assert.deepStrictEqual(shown(given.take(range(0, 101, [first, second, third]))), [
+      "+100/0",
+      "+101/0",
+      "+101/1",
+    ]);
+    // the same range again changes nothing
+    assert.deepStrictEqual(given.take(range(0, 101, [first, second, third])), []);
+    // block 101 was replaced
+    assert.deepStrictEqual(
+      shown(given.take(range(100, 101, [first, log(101, 0, 1)], { fork: 1 }))),
+      ["-101/0", "-101/1", "+101/0 of 1"],
+    );
+  });
 
-  it.effect("moves on as the logs it read are given, and not before", () =>
-    Effect.gen(function* () {
-      const node = MockNode.make({ length: 100 });
-      node.emit();
-      node.chain.mine(10);
-      node.emit();
-      node.chain.mine(10);
-      yield* Effect.gen(function* () {
-        const given = Given.from(0n);
-        const logs = yield* given.missed(criteria);
-        assert.deepStrictEqual(
-          logs.map((read) => read.blockNumber),
-          [100n, 111n],
-        );
-        // read, and not given: a connection that drops now loses nothing
-        assert.strictEqual(given.next(), 0n);
-        assert.deepStrictEqual((yield* given.missed(criteria)).length, 2);
-        assert.strictEqual(asked(node), "0..latest");
+  it("a range takes back nothing of the blocks after it, unless the chain ends there", () => {
+    const read = (fork: number, head: number) => {
+      const given = Given.from(0n);
+      given.take(range(0, 10, [log(8), log(9), log(10)]));
+      return shown(given.take(range(8, 9, [log(9, 0, fork)], { fork, head })));
+    };
+    // more ranges come, up to the head
+    assert.deepStrictEqual(read(1, 12), ["-8/0", "-9/0", "+9/0 of 1"]);
+    // the head is block 9 now: block 10 was replaced with what is before it
+    assert.deepStrictEqual(read(1, 9), ["-8/0", "-9/0", "-10/0", "+9/0 of 1"]);
+    // nothing before it was replaced: the node that was read is behind
+    const given = Given.from(0n);
+    given.take(range(0, 10, [log(8), log(9), log(10)]));
+    assert.deepStrictEqual(given.take(range(8, 9, [log(8), log(9)])), []);
+  });
 
-        assert.isTrue(given.fresh(logs[0]!));
-        assert.strictEqual(given.next(), 100n);
-        assert.isTrue(given.fresh(logs[1]!));
-        assert.strictEqual(given.next(), 111n);
-        // read again from 64 blocks before: what was given is not given twice
-        const again = yield* given.missed(criteria);
-        assert.strictEqual(asked(node), "47..latest");
-        assert.deepStrictEqual(again.map(given.fresh), [false, false]);
-      }).pipe(over(node));
-    }),
-  );
+  it("goes on from the ends of the ranges, and from each block that held a log", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 90, [log(50)]));
+    given.take(log(93));
+    given.take(log(95));
+    // the blocks up to 94 were all given: more logs of block 95 may come
+    assert.deepStrictEqual(
+      given.ends().map(({ number }) => number),
+      [90n, 50n, 93n],
+    );
+  });
 
-  it.effect("takes back the logs whose block the chain replaced, before what replaced them", () =>
-    Effect.gen(function* () {
-      const node = MockNode.make({ length: 100 });
-      node.emit();
-      node.emit(2);
-      node.emit();
-      yield* Effect.gen(function* () {
-        const given = Given.from(0n);
-        const read = yield* given.missed(criteria);
-        assert.deepStrictEqual(read.map(given.fresh), [true, true, true, true]);
-        // nothing was replaced: each block that held a log is asked for, and nothing is taken back
-        node.calls.length = 0;
-        assert.deepStrictEqual((yield* given.missed(criteria)).map(given.fresh), [
-          false,
-          false,
-          false,
-          false,
-        ]);
-        assert.deepStrictEqual(node.called("eth_getBlockByNumber"), [
-          ["0x64", false],
-          ["0x65", false],
-          ["0x66", false],
-          ["latest", false],
-        ]);
+  it("goes on from well before when a reading was not over", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 90, [log(50), log(85)]));
+    const over = given.ends();
+    given.take(log(120));
+    // the node may be ahead of the one that is read: what is between them was not given
+    assert.deepStrictEqual(
+      given.ends().map(({ number }) => number),
+      [50n],
+    );
+    // a reading that was left says nothing: another one is under way
+    given.take({ fromBlock: 83n, toBlock: 98n, logs: [log(85)], over });
+    assert.deepStrictEqual(
+      given.ends().map(({ number }) => number),
+      [90n, 50n, 85n],
+    );
+  });
 
-        // the last two blocks are replaced, by one that holds a log and one that holds none
-        node.reorg(2, 0);
-        node.emit();
-        node.chain.mine();
-        const after = yield* given.missed(criteria);
-        assert.deepStrictEqual(
-          after.map((log) => [log.removed, log.blockNumber, log.logIndex]),
-          [
-            // the two logs of block 101 and the one of block 102, taken back in the order they were given
-            [true, 101n, 0],
-            [true, 101n, 1],
-            [true, 102n, 0],
-            // then what the range holds: the log that still stands, and the one that replaced them
-            [false, 100n, 0],
-            [false, 101n, 0],
-          ],
-        );
-        assert.deepStrictEqual(after.map(given.fresh), [true, true, true, false, true]);
-        // taken back once: the blocks that are gone are not asked for again
-        node.calls.length = 0;
-        assert.deepStrictEqual((yield* given.missed(criteria)).map(given.fresh), [false, false]);
-        assert.deepStrictEqual(node.called("eth_getBlockByNumber"), [
-          ["0x64", false],
-          ["0x65", false],
-          ["latest", false],
-        ]);
-      }).pipe(over(node));
-    }),
-  );
-
-  it.effect("asks for the blocks of the last 64 that held a log, and for no other", () =>
-    Effect.gen(function* () {
-      const node = MockNode.make({ length: 10 });
-      for (let block = 0; block < 100; block++) node.emit();
-      yield* Effect.gen(function* () {
-        const given = Given.from(0n);
-        // a hundred blocks, each with a log that is given
-        (yield* given.missed(criteria)).forEach(given.fresh);
-        assert.strictEqual(given.next(), 109n);
-        node.calls.length = 0;
-        yield* given.missed(criteria);
-        const asked = node
-          .called("eth_getBlockByNumber")
-          .map(([block]) => block)
-          .filter((block) => block !== "latest")
-          .map(Number);
-        // as far back as a reorg is followed: 64 blocks behind the last log given
-        assert.deepStrictEqual(
-          asked,
-          Array.from({ length: 65 }, (_, index) => 45 + index).slice(-64),
-        );
-      }).pipe(over(node));
-    }),
-  );
-
-  it.effect("never asks for a range that starts after the head", () =>
-    Effect.gen(function* () {
-      const node = MockNode.make({ length: 10 });
-      yield* Effect.gen(function* () {
-        // a block that is not mined yet: the mock node refuses a range that starts after its head
-        const given = Given.from(50n);
-        assert.deepStrictEqual(yield* given.missed(criteria), []);
-        assert.strictEqual(asked(node), "9..latest");
-        assert.strictEqual(given.next(), 50n);
-      }).pipe(over(node));
-    }),
-  );
+  it("does not give again what a range took back, when a node that is behind tells of it", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 90, [log(90)]));
+    given.ends();
+    assert.deepStrictEqual(shown(given.take(range(90, 90, [], { fork: 1 }))), ["-90/0"]);
+    assert.deepStrictEqual(given.take(log(90)), []);
+  });
 });

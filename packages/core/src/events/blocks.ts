@@ -6,7 +6,7 @@
  * another one took its place, or the node has none at that height yet. The
  * last one says nothing of the chain, and is waited for.
  */
-import { Effect, Schedule } from "effect";
+import { Duration, Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
@@ -54,15 +54,23 @@ export const bound = (
   typeof block === "object" ? numberOf(block) : Effect.succeed(block);
 
 /**
- * The block at a height. A node that has none there yet, as one of several behind a URL that is
- * behind the others, is asked again each second, for half a minute. None when it never came.
+ * How long a node is given to get what another one behind the same URL has: a block, or its logs.
+ * It is five blocks of Ethereum.
+ */
+export const patience = Duration.seconds(60);
+
+/** When it is asked again meanwhile: after 250 ms, after 500 ms, then each second. */
+const waiting = Schedule.min([
+  Schedule.exponential("250 millis"),
+  Schedule.spaced("1 second"),
+]).pipe(Schedule.upTo({ duration: patience }));
+
+/**
+ * The block at a height. A node that has none there yet is asked again, for {@link patience}. None
+ * when it never came.
  */
 export const arrived = (number: bigint): Effect.Effect<Head | undefined, Error, Transport> =>
-  Effect.repeat(byNumber(number), {
-    while: (head) => head === undefined,
-    schedule: Schedule.spaced("1 second"),
-    times: 30,
-  });
+  Effect.repeat(byNumber(number), { while: (head) => head === undefined, schedule: waiting });
 
 /** What a watcher fails with when a node never gets to a block that was read before. */
 export const isBehind = (read: string): Effect.Effect<never, Error, Transport> =>
@@ -75,52 +83,44 @@ export const isBehind = (read: string): Effect.Effect<never, Error, Transport> =
     ),
   );
 
-/** How long a node is given to get a block that another one already has: 250 ms, 500 ms, 1 s. */
-const arrival = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3)]);
+/**
+ * What a node answers when it will never read a block, however long it is given: it does not have
+ * the method, it could not read the request, or the block holds more logs than it gives. What is
+ * not sure is left out. `InvalidInput` is "header not found", and `InvalidParams` was seen with
+ * "requested block range is in the future".
+ */
+const forGood: ReadonlySet<string> = new Set([
+  "MethodNotFound",
+  "MethodNotSupported",
+  "UnsupportedMethod",
+  "ParseError",
+  "InvalidRequest",
+  "JsonRpcVersionNotSupported",
+  "LimitExceeded",
+]);
+
+/** Whether a node that refused a block may read it in a moment: it may not have it yet. */
+const mayHaveIt = (error: Error): boolean =>
+  error._tag === "RpcError" && !forGood.has(error.reason._tag) && !refusesAll(error);
 
 /**
- * What the read of one block by its hash gave, or `undefined` when the node refused it and has
- * another block at its height: the chain replaced it, and the block that took its place comes
- * with a next head.
+ * What the read of one block by its hash gave, or `undefined` when the chain replaced the block:
+ * the one that took its place comes with a next head.
  *
  * A block that is refused may not have reached the node that was asked: behind one URL there are
- * often several, and the one that showed the block is ahead of the others. It is asked for
- * again, for about two seconds. Then a block that no node has is taken for replaced. A refusal
- * that no block changes, and one that lasts for a block that is there, is the failure.
+ * often several, and the one that showed the block is ahead of the others. While the block is
+ * on the chain, or none is at its height, it is asked for again for {@link patience}. Then a block
+ * that no node has is taken for replaced, and one that is there fails with the refusal.
  */
 export const onChain = <A, R>(
   block: Block,
   read: Effect.Effect<A, Error, R>,
 ): Effect.Effect<A | undefined, Error, R | Transport> =>
-  Effect.suspend(() => {
-    let isThere = true;
-    return Effect.catchTag(read, "RpcError", (refusal) =>
-      Effect.flatMap(byNumber(block.number), (now) => {
-        isThere = now !== undefined;
-        return isThere && now?.hash !== block.hash
-          ? Effect.succeed(undefined)
-          : Effect.fail(refusal);
-      }),
-    ).pipe(
-      Effect.retry({
-        while: (error) =>
-          error._tag === "RpcError" && error.reason._tag !== "LimitExceeded" && !refusesAll(error),
-        schedule: arrival,
-      }),
-      Effect.catchIf(
-        () => !isThere,
-        () => Effect.succeed(undefined),
-      ),
-    );
-  });
-
-/** The blocks with one more, in order. A height that is remembered keeps the block it has. */
-export const remember = (blocks: Blocks, block: Block): Blocks => {
-  const after = blocks.findIndex((known) => known.number >= block.number);
-  if (after === -1) return [...blocks, block];
-  if (blocks[after]!.number === block.number) return blocks;
-  return [...blocks.slice(0, after), block, ...blocks.slice(after)];
-};
+  Effect.catchIf(read, mayHaveIt, (refusal) =>
+    Effect.flatMap(arrived(block.number), (now) =>
+      now?.hash === block.hash ? Effect.fail(refusal) : Effect.succeed(undefined),
+    ),
+  ).pipe(Effect.retry({ while: mayHaveIt, schedule: waiting }));
 
 /**
  * The blocks that are still on the chain, up to the last one that is: each is asked for from
@@ -142,51 +142,3 @@ export const wellBefore = (oldest: Block): bigint => {
   const before = oldest.number - BigInt(remembered);
   return before < 0n ? 0n : before;
 };
-
-/** What a head leaves of the blocks remembered. */
-export interface Settled {
-  /** Those that are still on the chain. */
-  readonly standing: Blocks;
-  /** The height from which the chain replaced what was remembered. None when it all stands. */
-  readonly replacedFrom: bigint | undefined;
-}
-
-/**
- * What a head of `Block.watch` leaves of the heads that came before it.
- *
- * - Its parent is one of them: the blocks after the parent were replaced. That
- *   is none when it follows the last one.
- * - Its parent was never given: the stream of blocks started over, and says
- *   nothing of what it gave before. Each block remembered is asked for by its
- *   number, from the last one back, until one still has its hash.
- */
-export const settle = Effect.fnUntraced(function* (
-  known: Blocks,
-  head: Head,
-): Effect.fn.Return<Settled, Error, Transport> {
-  // nothing is remembered, or the head is: nothing changes
-  if (known.length === 0 || known.some((block) => block.hash === head.hash)) {
-    return { standing: known, replacedFrom: undefined };
-  }
-  const parent = known.findLastIndex((block) => block.hash === head.parentHash);
-  const stands =
-    parent !== -1
-      ? known.slice(0, parent + 1)
-      : yield* standing(known, (number) =>
-          Effect.flatMap(arrived(number), (block) =>
-            block === undefined
-              ? isBehind(`block ${number} was read before`)
-              : Effect.succeed(block.hash),
-          ),
-        );
-  const last = stands.at(-1);
-  return {
-    standing: stands,
-    replacedFrom:
-      stands.length === known.length
-        ? undefined
-        : last === undefined
-          ? wellBefore(known[0]!)
-          : last.number + 1n,
-  };
-});

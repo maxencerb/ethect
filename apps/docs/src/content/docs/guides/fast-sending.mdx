@@ -8,10 +8,10 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {23-27,29-40}
+```ts title="bot.ts" {23-27,29-48}
 import { Config, Effect, Layer, Result, Stream } from "effect";
 import { Socket } from "effect/socket";
-import { Abi, Address, Block, Fn, Signer, Transport, Tx, type _ } from "@ethect/core";
+import { Abi, Address, Block, Fn, type Hash, Signer, Transport, Tx, type _ } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // function set(uint256 next): what the bot writes at every block, and the contract it is on
@@ -37,9 +37,17 @@ const fields = {
   maxPriorityFeePerGas: 2n * 10n ** 9n,
 };
 
+let sentAt: Hash.Hash | undefined;
+
 // One request per block: eth_sendRawTransaction.
 const bot = Block.refresh((head) =>
-  Effect.as(Tx.submit(set(head.number).at(ORACLE), { fields }), head.number),
+  Effect.gen(function* () {
+    // the same block may come again after a failure: send once for it
+    if (head.hash === sentAt) return head.number;
+    sentAt = head.hash;
+    yield* Tx.submit(set(head.number).at(ORACLE), { fields });
+    return head.number;
+  }),
 ).pipe(
   Stream.runForEach(
     Result.match({
@@ -56,6 +64,8 @@ await bot.pipe(Effect.provide(Bot), Effect.runPromise);
 - **[`Block.refresh`](/reference/block/#refresh)** runs an effect at the latest block at once,
   then at each new one. What each run ended with is a `Result`, a success or a failure, so one
   send that fails does not stop the bot. `Stream.runForEach` is a `for await` loop over them.
+- **The same block can come twice.** When the node fails and is back before a new block, the
+  effect runs at its latest block again. The bot compares `head.hash`, so it sends once.
 - **`Tx.submit`** signs and sends, and does not wait for a receipt. `Tx.send` would hold the
   bot until the transaction is mined.
 - **`Bot`** is what the program runs with: a signer over your key, and a node. Both secrets

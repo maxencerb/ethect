@@ -371,9 +371,10 @@ describe("Ev.pages", () => {
           node.reorg(2);
           node.chain.mine(300);
           yield* poll;
-          yield* has(6);
-          assert.deepStrictEqual(seen.slice(4).map(shown), ["4..297", "298..305"]);
-          assert.strictEqual(seen[5]!.hash, node.chain.at(305).hash);
+          yield* has(12);
+          // after a reorg, the last 64 blocks are read by their hash, eight at a time
+          assert.deepStrictEqual(seen.slice(4, 7).map(shown), ["4..241", "242..249", "250..257"]);
+          assert.strictEqual(seen.at(-1)!.hash, node.chain.at(305).hash);
         }).pipe(over(node));
       }),
   );

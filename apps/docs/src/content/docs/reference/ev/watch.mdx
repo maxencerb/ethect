@@ -200,6 +200,7 @@ How often a transport that cannot push is asked. It sets
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
+| `TransportError` | when blocks are read over HTTP, the node still does not have one that was read before after 60 seconds. A node of development that started again does that: start the program again |
 
 A socket transport that is reconnecting does not fail a stream of pushed events: the stream
 waits, then reads what it missed.
