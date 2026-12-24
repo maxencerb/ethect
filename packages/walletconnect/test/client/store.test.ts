@@ -202,7 +202,7 @@ describe("a layer that is closed", () => {
         const late = yield* ask(method);
         assert.deepStrictEqual(
           [late.code, late.data],
-          [4900, { _tag: "WalletConnectError", reason: "Closed" }],
+          [4900, { _tag: "WalletConnectError", reason: "Closed", sent: false }],
         );
         assert.include(late.message, "keep the layer open with a ManagedRuntime");
       }

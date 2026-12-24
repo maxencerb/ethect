@@ -18,7 +18,7 @@
 import { Cause, Effect, Exit, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import * as Wallets from "@ethect/core/Wallets";
-import { codes, failure, make as provided, type Rejection } from "./provider.ts";
+import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
 import { type Session, WalletConnect } from "./service.ts";
 
 /** The events of a session, which the wallet of the list says in its place. */
@@ -96,6 +96,7 @@ const make = Effect.gen(function* () {
           return yield* Effect.fail({
             code: codes.disconnected,
             message: `No wallet is connected: eth_requestAccounts shows a code, and ${method} is for the wallet that scans it`,
+            data: unsent,
           });
         }
       }

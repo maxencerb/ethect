@@ -37,7 +37,7 @@ import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { RelayError } from "../relay/errors.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
-import type { AskOptions, Channel, Room } from "./channel.ts";
+import { type AskOptions, type Channel, over, type Room } from "./channel.ts";
 import { WalletConnectError } from "./errors.ts";
 import * as Messages from "./messages.ts";
 import { Metadata } from "./metadata.ts";
@@ -137,6 +137,12 @@ const DAY = 24 * 60 * 60 * 1000;
 export type Why = Pick<Messages.Refusal, "code" | "message">;
 
 const disconnected: Why = { code: 6000, message: "User disconnected." };
+
+/** Why nothing can be asked of a session that is over. */
+const ended = new WalletConnectError({
+  reason: "Ended",
+  message: "This WalletConnect session is over: connect again",
+});
 
 /** Why nothing can be asked of a session of a layer that is closed. */
 export const closed = new WalletConnectError({
@@ -277,7 +283,7 @@ export const make = <A extends Kept>(options: {
 
     const open = (room: Room, record: A | undefined): Effect.Effect<Session<A>> =>
       Effect.gen(function* () {
-        return {
+        const session: Session<A> = {
           topic: room.topic,
           key: room.key,
           scope: yield* Scope.fork(scope),
@@ -285,6 +291,12 @@ export const make = <A extends Kept>(options: {
           heard: Deferred.makeUnsafe<void, RelayError>(),
           writing: Semaphore.makeUnsafe(1),
         };
+        // who waits for its topic goes on, and finds that nobody listens to it any more
+        yield* Scope.addFinalizer(
+          session.scope,
+          Effect.suspend(() => Deferred.succeed(session.heard, undefined)),
+        );
+        return session;
       });
 
     /** Ends a session once its time is over, which the wallet may put off until then. */
@@ -387,10 +399,7 @@ export const make = <A extends Kept>(options: {
       if (isClosed()) return yield* closed;
       const record = recordOf(session);
       if (record === undefined || record.expiry <= (yield* seconds)) {
-        return yield* new WalletConnectError({
-          reason: "Ended",
-          message: "This WalletConnect session is over: connect again",
-        });
+        return yield* ended;
       }
       return record;
     });
@@ -446,7 +455,10 @@ export const make = <A extends Kept>(options: {
       ask: Effect.fnUntraced(function* (session, method, params, options) {
         yield* speaking(session);
         yield* Effect.suspend(() => Deferred.await(session.heard));
-        return yield* channel.ask(session, method, params, options);
+        // over since it was looked at, a moment ago
+        return yield* Effect.mapError(channel.ask(session, method, params, options), (error) =>
+          error === over ? (isClosed() ? closed : ended) : error,
+        );
       }),
       tell: Effect.fnUntraced(function* (session, method, params) {
         yield* speaking(session);
