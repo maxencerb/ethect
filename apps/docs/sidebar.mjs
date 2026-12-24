@@ -89,6 +89,7 @@ export const parts = [
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
+              { label: "Coinbase Wallet", slug: "guides/coinbase-wallet" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
@@ -304,6 +305,15 @@ export const parts = [
           },
           { label: "Installed wallets", badge: "Wallets", slug: "reference/wallets" },
           {
+            label: "Coinbase passkey wallet",
+            badge: "CoinbaseWallet",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/coinbase" },
+              { label: "Popup", slug: "reference/coinbase/popup" },
+            ],
+          },
+          {
             label: "Wallet connection",
             badge: "Connection",
             collapsed: true,
@@ -401,6 +411,7 @@ export const parts = [
           { label: "MockProvider", slug: "reference/testing/mock-provider" },
           { label: "TestWallet", slug: "reference/testing/test-wallet" },
           { label: "TestSigner", slug: "reference/testing/test-signer" },
+          { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
         ],
       },
     ],

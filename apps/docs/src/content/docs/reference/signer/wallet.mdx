@@ -329,6 +329,8 @@ What the wallet answers, by its error code.
 | `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
+| `TxUnsupported` | `"atomic"` | one call with `fields` set, and the wallet answers `4200`: it decides them itself |
+| `TxUnsupported` | `"creation"` | a call without `to`, alone or in a batch, and the wallet answers `4200`: it creates no contract |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |

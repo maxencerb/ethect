@@ -1,0 +1,263 @@
+---
+title: Coinbase passkey wallet (CoinbaseWallet)
+description: Coinbase Wallet in a popup, from the @ethect/core/coinbase entry point. An EIP-1193 provider whose user signs with a passkey, listed with the wallets of the browser.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The wallet at `keys.coinbase.com`, in a popup the page opens. The user signs there with a passkey,
+and the app holds no key. The import is `@ethect/core/coinbase`, an entry point of its own.
+[The guide](/guides/coinbase-wallet/) adds it to an app with a wallet picker.
+
+```ts {10-13,18}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(CoinbaseWallet.wallets),
+  Layer.provideMerge(
+    CoinbaseWallet.layer({ metadata: { name: "Test dapp" }, chains: [base, mainnet] }),
+  ),
+  Layer.provideMerge(Transport.layer(base)),
+  Layer.provide([KeyValueStore.layerStorage(() => localStorage), FetchHttpClient.layer]),
+);
+
+// Run from a click: it opens the popup.
+const signIn = Effect.gen(function* () {
+  for (const wallet of yield* Wallets.get) yield* Connection.connect(wallet);
+  return yield* Signer.signMessage("Sign in to Test dapp");
+});
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`CoinbaseWallet.layer(options)`](#layer) | layer | The wallet, over a popup of this browser. |
+| [`CoinbaseWallet.onPopup(options)`](#onpopup) | layer | The same, over a [`Popup`](/reference/coinbase/popup/) you give. |
+| [`CoinbaseWallet.wallets`](#wallets) | layer | A list of this one wallet, for [`Wallets.all`](/reference/wallets/#all). |
+| [`CoinbaseWallet.blocked`](#blocked) | stream | The request whose popup the browser refused. |
+| [`CoinbaseWallet.provider`](#provider) | effect | The EIP-1193 provider, for a program without `Connection`. |
+| [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What the four above are read from. |
+| [`CoinbaseWallet.Options`](#layer) | type | What `layer` and `onPopup` take. |
+| [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `open`, `cancel`. |
+
+## layer
+
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore | HttpClient>`
+
+```ts {6-12}
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+const Coinbase = CoinbaseWallet.layer({
+  // the popup shows the name, and the first icon
+  metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
+  // the account starts on the first one
+  chains: [base, mainnet],
+  // where the wallet is
+  url: "https://keys.example.com/connect",
+  // how long the popup may take to load
+  loadTimeout: "10 seconds",
+});
+```
+
+| Option | Type | Default |
+| --- | --- | --- |
+| `metadata.name` | `string` | |
+| `metadata.icons` | `ReadonlyArray<string>`, optional | none: the wallet shows no icon |
+| `chains` | one [`Chain`](/reference/chain/) or more | |
+| `url` | `string`, optional | `https://keys.coinbase.com/connect` |
+| `loadTimeout` | `Duration.Input`, optional | `"30 seconds"` |
+
+It needs two services of Effect.
+
+| Service | Is used for |
+| --- | --- |
+| `KeyValueStore` | the session: the keys of the page, the account, the chain. With `KeyValueStore.layerStorage(() => localStorage)`, a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
+| `HttpClient` | what the popup does not answer: the status of a batch, and every read |
+
+Building the layer opens nothing and sends nothing.
+
+## onPopup
+
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore | HttpClient>`
+
+The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
+[`TestCoinbase`](/reference/testing/test-coinbase/).
+
+```ts {8,9}
+import { Effect, Layer } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { base } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import type { TestCoinbase } from "@ethect/core/testing";
+
+const page = (coinbase: TestCoinbase.TestCoinbase) =>
+  CoinbaseWallet.onPopup({ metadata: { name: "Test dapp" }, chains: [base] }).pipe(
+    Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
+  );
+```
+
+## wallets
+
+- **Type:** `Layer<Wallets.Wallets, never, CoinbaseWallet>`
+
+A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`,
+`name: "Coinbase Wallet"`, no icon. Its `disconnect` drops the session.
+
+```ts {5}
+import { Wallets } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+// The wallets of the browser first, then this one.
+const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
+```
+
+| The page is | The list has |
+| --- | --- |
+| in a browser | this wallet |
+| in the browser of Coinbase's own app | nothing: `Wallets.browser` has that wallet, as the [host of the page](/guides/inside-a-wallet/) |
+| on a server | nothing |
+
+Coinbase's extension has the id `"com.coinbase.wallet"` and the same name. Both are listed: give
+one of them [another name](/guides/coinbase-wallet/#two-wallets-of-the-same-name).
+
+## blocked
+
+- **Type:** `Stream<Blocked | undefined, never, CoinbaseWallet>`
+
+The request that waits for a click now, and `undefined` when none does. A browser refuses a popup
+that is not opened in a click, or just after one.
+
+```ts {8}
+import { Effect, Stream } from "effect";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+// Stands for your page: it shows a button for a request, and hides it for `undefined`.
+declare const show: (blocked: CoinbaseWallet.Blocked | undefined) => void;
+
+const watch = CoinbaseWallet.blocked.pipe(
+  Stream.runForEach((blocked) => Effect.sync(() => show(blocked))),
+);
+```
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `method` | `string` | the request that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"` |
+| `open` | `Effect<void>` | opens the popup. Run it from a click, and the request goes on |
+| `cancel` | `Effect<void>` | gives the request up: it fails with [`Signer.Rejected`](/reference/signer/) |
+
+- **A request waits only while this stream runs.** With nobody to show the button, it fails at
+  once with `SignerError`, and the message says that the popup was blocked.
+- **`open` may be blocked too.** The request then still waits.
+- **Several requests wait for one click.** They go out in the same popup.
+
+## provider
+
+- **Type:** `Effect<Eip1193.Provider, never, CoinbaseWallet>`
+
+The wallet as an [EIP-1193 provider](/reference/eip1193/#provider), for a program that has no
+[`Connection`](/reference/connection/).
+
+```ts {8}
+import { Effect } from "effect";
+import { Eip1193 } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { Wallet } from "@ethect/core/rpc";
+
+// One prompt that connects the account and signs it in (ERC-7846).
+const connect = Effect.gen(function* () {
+  const provider = yield* CoinbaseWallet.provider;
+  return yield* Wallet.connect({
+    version: "1",
+    capabilities: { signInWithEthereum: { nonce: "f3a9c1d2", chainId: "0x2105" } },
+  }).pipe(Effect.provide(Eip1193.layer(provider)));
+});
+```
+
+## The service
+
+`CoinbaseWallet.CoinbaseWallet` is what the layers build. Replace it to give an app another wallet
+under the same name.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `provider` | `Eip1193.Provider` | see [`provider`](#provider) |
+| `blocked` | `Stream<Blocked \| undefined>` | see [`blocked`](#blocked) |
+| `disconnect` | `Effect<void>` | drops the keys and the account. The wallet is not told: it has no message for it |
+| `listed` | `boolean` | whether [`wallets`](#wallets) lists it: `false` on a server and in Coinbase's own app |
+
+## Where a request is answered
+
+| Request | Answered by |
+| --- | --- |
+| `eth_accounts`, `eth_chainId`, `net_version`, `eth_coinbase`, `wallet_getCapabilities` | the page, from the session |
+| `eth_requestAccounts` with an account, `wallet_disconnect` | the page |
+| `wallet_switchEthereumChain` to a chain the wallet named | the page |
+| `eth_requestAccounts` without an account, `wallet_connect` | the popup |
+| signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
+| any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
+| every other method, `wallet_getCallsStatus` with them | the node the wallet named for the chain, over the `HttpClient` |
+
+## Errors
+
+The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wallet/#errors) names it.
+
+| Code | When | `Signer` fails with |
+| --- | --- | --- |
+| `4001` | the user refuses, closes the popup, or `cancel` runs | `SignerRejected` |
+| `4100` | no account is connected, or the wallet forgot this page. The session is then dropped, and `Connection` is `disconnected` | `SignerError` `"Unauthorized"` |
+| `4200` | a call without `to` | `TxUnsupported` `"creation"` |
+| `4200` | a transaction with a nonce, a gas limit, fees or an access list | `TxUnsupported` `"atomic"` |
+| `4200` | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` | |
+| `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#if-the-popup-closes-at-once) | `SignerError` `"Unknown"`, with a message that says which |
+
+What is refused with `4200` opens no popup.
+
+## The session
+
+It is one value of the store, under `coinbase/keys.coinbase.com`: the host of `url`. It holds the
+private key of the page, the public key of the wallet, the account, its chain, the chains the wallet
+named with their nodes, and what the wallet can do.
+
+- **It is read again for each request.** Another tab may have connected or disconnected.
+- **Its key signs nothing.** It seals what the page and the wallet say to each other. Whoever reads
+  the store can read that, and no more: a signature takes the user, the passkey and the popup.
+- **It is in no failure, log or span**, and neither is the URL of a node the wallet named.
+- **A store that fails to write** keeps the session for the life of the page.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the layer is built">
+    <Request to="program">no request, no popup</Request>
+  </Phase>
+  <Phase when="a request the user decides">
+    <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that is open is used again</Request>
+    <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>
+    <Request to="program">answers with the name and the icon of the app, its address without its query, its chains</Request>
+    <Case when="no key is shared yet">
+      <Request to="wallet" label="popup" method="handshake">two P-256 public keys. The secret they share gives one AES-GCM key</Request>
+    </Case>
+    <Request to="wallet" label="popup" method="{ encrypted }">the request, with a new `iv`. Its answer is matched by id</Request>
+  </Phase>
+  <Phase when="while the popup is open">
+    <Request to="program">looks every 500 ms whether it is still there</Request>
+    <Case when="it went away before it loaded">
+      <Request to="other" label="HttpClient" method="HEAD">this page, to read its `Cross-Origin-Opener-Policy`</Request>
+    </Case>
+  </Phase>
+  <Phase when="a request the popup does not answer">
+    <Request to="node" label="HttpClient" method="POST">to the node the wallet named for the chain</Request>
+  </Phase>
+</Requests>
+
+Messages go to the origin of `url` and come from it: any other is dropped. The protocol is the first
+version of Base Account's, the one its SDK 2.6.0 speaks. Its messages were recorded from that SDK,
+and the tests of the library replay them.

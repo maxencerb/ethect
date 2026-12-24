@@ -23,7 +23,11 @@ interface Options {
   readonly reconnectTimeout?: Duration.Input;
 }
 
-export const ethect = (wallets: Layer.Layer<Wallets.Wallets>, options: Options = {}) =>
+/** `More` is what a page has beside its list of wallets: the service of one of them. */
+export const ethect = <More = never>(
+  wallets: Layer.Layer<Wallets.Wallets | More>,
+  options: Options = {},
+) =>
   Effect.gen(function* () {
     const node = yield* AnvilNode.AnvilNode;
     // The app, read from the bottom up.
@@ -71,7 +75,7 @@ export const ethect = (wallets: Layer.Layer<Wallets.Wallets>, options: Options =
   });
 
 /** What `ethect` gives: the runtime of a page, and its hooks. */
-export type Ethect = Effect.Success<ReturnType<typeof ethect>>;
+export type Ethect = Effect.Success<ReturnType<typeof ethect<never>>>;
 
 /** What a component rendered with last. */
 export const last = <A>(renders: ReadonlyArray<A>) => renders[renders.length - 1]!;

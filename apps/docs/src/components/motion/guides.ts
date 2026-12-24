@@ -826,6 +826,61 @@ export const guides = {
       },
     ],
   },
+  "guides/coinbase-wallet": {
+    question: "Which requests open the popup of the wallet?",
+    paths: [
+      {
+        label: "Connect",
+        summary: "Open the popup in the click, agree on a key, and get the account.",
+        demo: {
+          api: "Connection.connect → popup",
+          moves: [
+            ["select", ["popup", "nothing"], "Popup", "popup"],
+            ["Wallet", "public key", "Key", "shared"],
+            ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
+            ["Store", "keys + account", "Key", "kept"],
+          ],
+        },
+        names: ["Open", "Agree", "Approve", "Keep"],
+        steps: [
+          [
+            "Program",
+            "Call `window.open` in the click, before anything is waited for.",
+            "window.open",
+          ],
+          ["Wallet", "Say `PopupLoaded`, then exchange public keys with the page.", "handshake"],
+          ["Wallet", "The user approves `wallet_connect` with their passkey.", "wallet_connect"],
+          ["Service", "Keep the keys and the account in the `KeyValueStore`.", "Store session"],
+        ],
+      },
+      {
+        label: "Blocked",
+        summary: "Wait for a click when the browser refuses the popup, then go on.",
+        demo: {
+          api: "CoinbaseWallet.blocked → open",
+          moves: [
+            ["test", ["window.open", "a click"], "Popup", "Blocked", true],
+            ["wait", "blocked.open", "Popup", "Open"],
+            ["Wallet", "eth_sendTransaction", "Tx", "0xa1…7e"],
+          ],
+        },
+        names: ["Refused", "Click", "Send"],
+        steps: [
+          [
+            "Program",
+            "The browser refuses a popup that comes too long after the click.",
+            "Popup blocked",
+          ],
+          [
+            "Program",
+            "`blocked` gives the request. The user clicks, and `open` runs.",
+            "blocked.open",
+          ],
+          ["Wallet", "The user approves the same request in the popup.", "eth_sendTransaction"],
+        ],
+      },
+    ],
+  },
   "guides/inside-a-wallet": {
     question: "Who picks the wallet when the page opens inside one?",
     paths: [
