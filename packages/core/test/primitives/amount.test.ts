@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
+import { Config, ConfigProvider, Effect, Result, Schema } from "effect";
 import { formatUnits, maxUint256, parseUnits } from "viem";
 import { Amount } from "../../src/index.ts";
 
@@ -181,9 +181,45 @@ describe("Amount", () => {
     assert.strictEqual(text, formatUnits(units, decimals));
     if (units >= 0n) {
       assert.strictEqual(parsed(text, decimals), units);
+      assert.strictEqual(Schema.decodeSync(Amount.schema(decimals))(text), units);
       assert.strictEqual(parsed(text, decimals), parseUnits(text, decimals));
     }
   });
+
+  it.effect("as a Schema, reads and writes the same text, and fails with the same sentence", () =>
+    Effect.gen(function* () {
+      const Usdc = Amount.schema(6);
+      const decode = Schema.decodeUnknownEffect(Usdc);
+      assert.strictEqual(yield* decode(" 1.50 "), 1_500_000n);
+      assert.strictEqual(yield* decode("0"), 0n);
+      assert.strictEqual(yield* Schema.encodeEffect(Usdc)(1_500_000n), "1.5");
+      for (const [text, decimals] of [
+        ["1,5", 6],
+        ["1.1234567", 6],
+        ["-1", 6],
+        ["", 6],
+        ["1", Number.NaN],
+      ] as const) {
+        const { message } = yield* Effect.flip(
+          Schema.decodeUnknownEffect(Amount.schema(decimals))(text),
+        );
+        assert.include(message, refused(text, decimals).message);
+      }
+      // what could not be read back is not written
+      assert.isTrue(yield* Effect.isFailure(Schema.encodeEffect(Usdc)(-1n)));
+    }),
+  );
+
+  it.effect("as a Config, reads a fee in gwei, and says the variable that is wrong", () =>
+    Effect.gen(function* () {
+      const fee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
+      const from = (env: Record<string, string>) => fee.parse(ConfigProvider.fromUnknown(env));
+      assert.strictEqual(yield* from({ MAX_FEE_GWEI: "0.05" }), 50_000_000n);
+      const { message } = yield* Effect.flip(from({ MAX_FEE_GWEI: "30 gwei" }));
+      assert.include(message, "MAX_FEE_GWEI");
+      assert.include(message, "Expected an amount such as 1250.5, got 30 gwei");
+    }),
+  );
 
   it.prop(
     "shows the start of the exact amount, and zero for zero alone",

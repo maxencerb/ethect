@@ -120,6 +120,19 @@ export function AmountField({ typed, decimals, onType }: Props) {
 }
 ```
 
+The button takes the amount of the same `Result`. In a form, `0` is no amount to send:
+
+```ts {3}
+import { Result } from "effect";
+import { Amount } from "@ethect/core";
+const toSend = (typed: string) => Result.getOrElse(Amount.parseResult(typed, 6), () => 0n);
+
+const canSend = (typed: string, balance: bigint) => {
+  const amount = toSend(typed);
+  return amount > 0n && amount <= balance;
+};
+```
+
 A German reader who types `1.234` reads "You send 1,234", and sees that it is not a thousand.
 
 ## What you show
@@ -157,30 +170,26 @@ const shown = english.format(Amount.format(balance, 6, { digits: 4 })); // "1,23
 Keep `maximumFractionDigits: 20`: by default it keeps 3 digits, and rounds up as well as down.
 The types are those of `"lib": ["ES2023"]` in your `tsconfig.json`.
 
-## In a Schema
+## In a Config, a form or an API
 
-A form or a request that is decoded with a Schema reads the amount there.
+`Amount.schema(decimals)` is `Amount.parse` and `Amount.format` as one Schema. Use it wherever
+Effect takes one: a `Config`, the body of a request, a form.
 
-```ts {8,10}
-import { Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
+```ts {5,7,10}
+import { Config, Schema } from "effect";
 import { Address, Amount } from "@ethect/core";
 
-const Usdc = Schema.String.pipe(
-  Schema.decodeTo(
-    Schema.BigInt,
-    SchemaTransformation.transformEffect({
-      decode: (text: string) =>
-        Effect.mapError(
-          Amount.parse(text, 6),
-          ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
-        ),
-      encode: (units: bigint) => Effect.succeed(Amount.format(units, 6)),
-    }),
-  ),
-);
+// MAX_FEE_GWEI=30 is 30000000000n
+const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
 
+const Usdc = Amount.schema(6);
+
+// { "to": "0x…", "amount": "1.5" }
 const Transfer = Schema.Struct({ to: Address.schema, amount: Usdc });
 ```
+
+An amount that cannot be read fails with the message of `Amount.parse`, under the name of its
+variable or its field.
 
 ## Prices
 

@@ -12,3 +12,12 @@
 From one up nothing changes, and `digits: 0` still keeps the whole part alone.
 
 **A transport says how long its node has to answer:** `Transport.http(url, { timeout: "10 seconds" })`, and the same for `Transport.webSocket` and `Transport.ipc`. It holds for every request to that node, the first `eth_chainId` included, and for each member of a `Transport.fallback` on its own. `Transport.Timeout`, provided to a call, comes before it.
+
+**`Amount.schema(decimals)` reads and writes an amount wherever Effect takes a Schema:** a `Config`, a form, an HTTP API. It fails with the sentence of `Amount.parse`.
+
+```ts
+const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // MAX_FEE_GWEI=30 is 30000000000n
+const Transfer = Schema.Struct({ to: Address.schema, amount: Amount.schema(6) });
+```
+
+A program that only parses and formats keeps its size. With esbuild, import from `@ethect/core/Amount`: esbuild keeps all of a namespace taken from `@ethect/core`, and with it Effect's Schema, 42 kB minified when nothing else in the program uses it.

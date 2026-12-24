@@ -23,6 +23,7 @@ const program = Effect.gen(function* () {
 | [`parse`](#parse) | function | The units of an amount written in decimals, as an `Effect`. |
 | [`parseResult`](#parseresult) | function | The same, as a `Result`. |
 | [`format`](#format) | function | Units as decimal text. |
+| [`schema`](#schema) | function | The Schema of an amount as text, for a token of these decimals. |
 | [`ether`](#ether) | constant | One ether in wei. |
 | [`gwei`](#gwei) | constant | One gwei in wei. |
 | [`maxUint256`](#maxuint256) | constant | The largest `uint256`. |
@@ -114,6 +115,26 @@ Only zero is shown as `"0"`. `digits: 0` is the exception: it keeps the whole pa
 
 For thousands separators, give the text to `Intl.NumberFormat`, as in
 [Thousands, and other languages](/guides/amounts/#thousands-and-other-languages).
+
+## schema
+
+`parse` and `format` as one Schema, for a `Config`, a form or an HTTP API.
+
+```ts {4}
+import { Config } from "effect";
+import { Amount } from "@ethect/core";
+
+const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // MAX_FEE_GWEI=30 is 30000000000n
+```
+
+- **Parameters:** `decimals` (`number`), as above.
+- **Returns:** `Amount.schema`, a Schema from `string` to `bigint`.
+- **It decodes** what `parse` reads, and fails with the message of `parse`.
+- **It encodes** as `format` does with no option. A negative amount fails: it could not be read
+  back.
+- **A program ships Effect's Schema only when it uses `Amount.schema`.** With esbuild that takes
+  an import by path, `@ethect/core/Amount`: see
+  [Bundle size](/getting-started/installation/#bundle-size).
 
 ## ether
 

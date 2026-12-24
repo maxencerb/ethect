@@ -3,7 +3,7 @@
  * token of 6 decimals. Text and `bigint` alone: arithmetic on prices is `BigDecimal`'s, from
  * `effect`.
  */
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { AmountError } from "./errors.ts";
 
 export { AmountError as Error } from "./errors.ts";
@@ -123,3 +123,33 @@ export const format = (
   // what is dropped can leave nothing: no minus sign before a zero
   return (units < 0n && /[1-9]/.test(shown) ? `-${shown}` : shown) as `${number}`;
 };
+
+/** The type {@link schema} gives, under a name: the types built on it stay short. */
+export interface schema extends Schema.decodeTo<Schema.BigInt, Schema.String> {}
+
+/**
+ * Schema for an amount as text, for a token of these decimals: `"1.5"` at 6 decimals decodes to
+ * `1500000n`, and is written back as {@link format} writes it. For a `Config`, a form, or an
+ * HTTP API.
+ *
+ * ```ts
+ * Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // Config<bigint>
+ * ```
+ *
+ * It reads what {@link parse} reads, and its failure says the `message` of that one. A negative
+ * amount has no text that is read back: it is not written.
+ */
+export const schema = (decimals: number): schema =>
+  Schema.String.pipe(
+    Schema.decodeTo(
+      Schema.BigInt.check(Schema.isGreaterThanOrEqualToBigInt(0n)),
+      SchemaTransformation.transformEffect<bigint, string>({
+        decode: (text) =>
+          Effect.mapError(
+            parse(text, decimals),
+            ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
+          ),
+        encode: (units) => Effect.succeed(format(units, decimals)),
+      }),
+    ),
+  );
