@@ -1104,7 +1104,7 @@ function slips(source: string): string[] {
   )) {
     const path = code.replaceAll("?", "");
     // the name of a file or of a host, or what an example of the page writes: it is type-checked there
-    if (/\.(?:[cm]?[jt]sx?|json|sol|eth|md|com|org)$/.test(path)) continue;
+    if (/\.(?:[cm]?[jt]sx?|json|sol|eth|md|com|org|global)$/.test(path)) continue;
     if (new RegExp(`(?<!\\w)${escape(path)}(?!\\w)`).test(fences)) continue;
     const names = path.split(".");
     if (ELSEWHERE.has(names[0]!) || isForeign(names[0]!)) continue;

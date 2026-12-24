@@ -191,8 +191,9 @@ export const progress = (pending: Tx.Pending) =>
     ),
   );
 
+// No calls: after a reload the page has the pending alone.
 const paid = (pending: Tx.Pending) =>
-  Effect.match(settled(pending), {
+  Effect.match(settled(pending, []), {
     onSuccess: () => "Paid",
     onFailure: ({ message }) => message,
   });

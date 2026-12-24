@@ -900,7 +900,7 @@ export const guides = {
             ["store", "4 new logs", "Deposits", "4"],
           ],
         },
-        names: ["Rewind", "Read", "Replace"],
+        names: ["Compare", "Rewind", "Replace"],
         steps: [
           ["Node", "Return the block where the last saved page ended.", "End of last page"],
           [
@@ -908,10 +908,9 @@ export const guides = {
             "Its hash is not the one saved. The page before it ended at 19,999,998, which is still on the chain.",
             "Page before it",
           ],
-          ["Node", "Return the vault’s deposit logs from that block on.", "Logs"],
           [
             "Program",
-            "Replace saved deposits from the first page’s `fromBlock` onward.",
+            "Replace saved deposits from the first new page’s `fromBlock` onward.",
             "Replace deposits",
           ],
         ],

@@ -95,7 +95,7 @@ const writing = (initial: Settled) => {
 const leaving = (left: string | undefined) => (left === undefined ? {} : { left });
 
 /**
- * `Connection.layer` for a page, whether a server renders it or not: it starts from the connection
+ * Layer: `Connection.layer` for a page, whether a server renders it or not: it starts from the connection
  * its cookie holds, keeps the cookie in step with the wallet, and runs `Connection.reconnect` once.
  * Where there is no `document`, on a server, it is `Connection.layer()`.
  *
