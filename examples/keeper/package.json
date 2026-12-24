@@ -1,0 +1,24 @@
+{
+  "name": "@ethect/example-keeper",
+  "private": true,
+  "description": "A bot that liquidates unhealthy positions of a lending market",
+  "type": "module",
+  "scripts": {
+    "contracts": "node scripts/contracts.ts",
+    "dev": "node scripts/dev.ts",
+    "start": "node src/main.ts",
+    "test": "vp test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@ethect/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

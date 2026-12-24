@@ -1,0 +1,14 @@
+[profile.default]
+src = "."
+out = "out"
+cache_path = "cache"
+libs = []
+# The same compiler and settings for everyone: compiling again gives the same bytes.
+solc = "0.8.30"
+evm_version = "paris"
+optimizer = true
+bytecode_hash = "none"
+cbor_metadata = false
+
+[lint]
+lint_on_build = false
