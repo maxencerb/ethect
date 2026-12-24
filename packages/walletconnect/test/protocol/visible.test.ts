@@ -10,6 +10,8 @@ describe("a text of an app", () => {
       "",
       "Sign in to example.com:\n\tI accept 1,000.50 € — d’accord",
       "日本語 العربية עברית हिन्दी",
+      // marks of Arabic that are seen, a braille pattern with dots, what stands for a letter nobody has
+      at(0x0600, 0x0661, 0x06dd, 0x2801, 0xfffd),
       // a family, a skin tone with a tool, a heart in colours, a flag, a key
       at(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467),
       at(0x1f469, 0x1f3fd, 0x200d, 0x1f4bb),
@@ -30,6 +32,8 @@ describe("a text of an app", () => {
       0xfe0e,
       // controls, and what breaks a line without being one
       0x00, 0x08, 0x0d, 0x1b, 0x7f, 0x85, 0x9b, 0x2028, 0x2029,
+      // the marks of an annotation, and a braille pattern with no dot
+      0xfff9, 0xfffa, 0xfffb, 0x2800,
     ]) {
       const hex = code.toString(16).toUpperCase().padStart(4, "0");
       assert.strictEqual(visible(`a${at(code)}b`), `a⟨U+${hex}⟩b`);

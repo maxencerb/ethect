@@ -29,23 +29,23 @@ export const make = (
 } => {
   const records = Store.collection(store, "walletconnect/wallet/batch/", Kept);
   const here = new Map<string, Batch>();
-  const nameOf = ({ topic }: { readonly topic: string }, id: string) => Store.nameIn(topic, id);
+  const keptAs = ({ topic }: { readonly topic: string }, id: string) => Store.nameIn(topic, id);
   return {
     get: (session, id) =>
       Effect.suspend(() => {
-        const name = nameOf(session, id);
+        const name = keptAs(session, id);
         const known = here.get(name);
         return known === undefined ? records.get(name) : Effect.succeed(known);
       }),
     set: (session, batch) =>
       Effect.suspend(() => {
-        const name = nameOf(session, batch.id);
+        const name = keptAs(session, batch.id);
         here.set(name, batch);
         return noted(records.set(name, batch));
       }),
     remove: (session, id) =>
       Effect.suspend(() => {
-        const name = nameOf(session, id);
+        const name = keptAs(session, id);
         here.delete(name);
         return noted(records.remove(name));
       }),

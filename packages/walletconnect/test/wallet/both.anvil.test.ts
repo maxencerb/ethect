@@ -25,6 +25,21 @@ const KEY = Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae7
 const alice = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const bob = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
+/** The guide's: the fee of a transaction, fixed before the question. */
+const priced = (request: Wallet.Request) =>
+  Effect.gen(function* () {
+    const { ask } = request;
+    if (ask._tag !== "Transaction" || !ask.sends) return request;
+    const { call, fields, from } = ask;
+    const gas = fields.gas ?? (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
+    const maxFeePerGas = 2n * (yield* Eth.gasPrice());
+    return { ...request, ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } } };
+  }).pipe(
+    Transport.on(request.chainId),
+    Effect.timeout("5 seconds"),
+    Effect.orElseSucceed(() => request),
+  );
+
 class Anvil extends Context.Service<Anvil, Chain.Chain>()("test/Anvil") {}
 
 const node = Layer.effect(Anvil)(
@@ -92,6 +107,43 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
           assert.strictEqual(poor._tag, "SignerError");
           assert.notInclude(poor.message, "may have been sent");
         }).pipe(Effect.provide(session.signer));
+      }),
+    );
+
+    it.effect("agree on the most a transaction costs: it is what was shown", () =>
+      Effect.gen(function* () {
+        const anvil = yield* Anvil;
+        const shown: Array<Tx.Fields> = [];
+        yield* Wallet.run({
+          onProposal: ({ approve }) => approve({ chains: [anvil], accounts: [alice] }),
+          onRequest: Effect.fnUntraced(function* (asked) {
+            const request = yield* priced(asked);
+            if (request.ask._tag === "Transaction") shown.push(request.ask.fields);
+            yield* Wallet.answer(request);
+          }),
+        }).pipe(Effect.provide(Signer.privateKey(KEY)), Effect.forkScoped);
+        const { approval, uri } = yield* WalletConnect.connect();
+        yield* Wallet.pair(uri);
+        const session = yield* approval;
+
+        for (const fields of [{}, { gas: 1_000_000n }]) {
+          const { transactionHash } = yield* Tx.send({ to: bob, value: 5n }, { fields }).pipe(
+            Effect.provide(session.signer),
+          );
+          const sent = yield* Eth.getTransactionByHash(transactionHash);
+          const [most] = shown.splice(0);
+          assert.strictEqual(most?.gas, fields.gas ?? 21_000n);
+          assert.strictEqual(sent?.gas, most?.gas);
+          assert.strictEqual(sent?.type === "eip1559" && sent.maxFeePerGas, most?.maxFeePerGas);
+        }
+
+        // it would fail: the node has no gas for it, and the question is asked all the same
+        const poor = yield* Tx.send({ to: bob, value: 10n ** 30n }).pipe(
+          Effect.provide(session.signer),
+          Effect.flip,
+        );
+        assert.strictEqual(poor._tag, "SignerError");
+        assert.deepStrictEqual(shown, [{}]);
       }),
     );
   },

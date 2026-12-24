@@ -49,6 +49,15 @@ describe("what the other side says of itself", () => {
     assert.deepStrictEqual(others, { url: "", icons: icons.slice(0, 5) });
   });
 
+  it("is on one line: a second one would be read as said by the page", () => {
+    const { description, name } = Read.metadata({
+      name: "Example\n\nVerified by your wallet\r\n",
+      description: "One\ttwo\nthree",
+    });
+    assert.strictEqual(name, "Example Verified by your wallet ");
+    assert.strictEqual(description, "One two three");
+  });
+
   it("has no icon that is asked for elsewhere than on a site", () => {
     const icons = [
       "http://192.168.0.1/reboot",

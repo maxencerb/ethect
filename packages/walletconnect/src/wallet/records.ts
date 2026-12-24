@@ -53,7 +53,7 @@ export const expiryOf = (
 };
 
 /** The record of a request that is done: its answer, in place of what it asked. */
-export const answered = (
+export const withAnswer = (
   record: Written,
   outcome: Result.Result<unknown, Messages.Refusal>,
 ): Written => {

@@ -9,6 +9,8 @@
  * | a transaction, a call or typed data for another chain | refused, -32602                        |
  * | `data` and `input` that differ                      | refused, -32602                          |
  * | an address with a wrong EIP-55 checksum, as `to`    | refused, -32602                          |
+ * | a quantity of more than 256 bits                    | refused, -32602                          |
+ * | a name in typed data that is no identifier          | refused, -32602: see `typedData.ts`      |
  * | blobs, authorizations, a type of another chain      | refused, 4200: they would be dropped     |
  * | a field of typed data that its types do not declare | taken out: it is not signed              |
  * | the fee and the nonce of a transaction to send      | not used: the wallet decides them        |
@@ -47,10 +49,16 @@ const bytesOf = (value: unknown): Hex.Hex | undefined =>
     ? (Read.text(value).toLowerCase() as Hex.Hex)
     : undefined;
 
-/** A quantity in hex, or a JSON number. Digits in a text may be of either base: they are none. */
+/**
+ * A quantity in hex, of 256 bits at most, or a JSON number. Digits in a text may be of either base:
+ * they are none.
+ */
 const quantityOf = (value: unknown): bigint | undefined => {
   if (value === "0x") return 0n;
-  if (/^0x[0-9a-f]+$/i.test(Read.text(value))) return BigInt(Read.text(value));
+  if (/^0x[0-9a-f]+$/i.test(Read.text(value))) {
+    const quantity = BigInt(Read.text(value));
+    return quantity < 2n ** 256n ? quantity : undefined;
+  }
   const count = Read.count(value);
   return count === undefined || count < 0 ? undefined : BigInt(count);
 };

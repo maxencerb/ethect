@@ -1,12 +1,13 @@
 /**
  * What is not seen in a text, or turns the rest of it around: the characters Unicode has programs
- * leave out, the marks of direction, the controls but a new line and a tab, and the two separators.
+ * leave out, the marks of direction, the controls but a new line and a tab, the two separators, the
+ * three marks of an annotation (U+FFF9 to U+FFFB), and the braille pattern with no dot (U+2800).
  *
  * Two of them make the emoji they are in, and stay: the one that asks for its colours, and the one
  * that joins two of them.
  */
 const HIDDEN =
-  /(?![\u{FE0F}\n\t])(?!(?<=\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=\p{Extended_Pictographic}))[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cc}\u{2028}\u{2029}]/gu;
+  /(?![\u{FE0F}\n\t])(?!(?<=\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=\p{Extended_Pictographic}))[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cc}\u{2028}\u{2029}\u{2800}\u{FFF9}-\u{FFFB}]/gu;
 
 /**
  * A text with nothing hidden in it: a character that is not seen, or that turns the others around, is

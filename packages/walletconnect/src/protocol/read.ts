@@ -75,12 +75,16 @@ const opensAnApp = (address: unknown): address is string => {
 const site = (address: unknown): string =>
   /^https?:$/.test(schemeOf(address) ?? "") ? text(address) : "";
 
-/** The beginning of a text, with nothing hidden in it. */
+/**
+ * The beginning of a text, on one line and with nothing hidden in it. A name of two lines has its second
+ * one read as a line of whoever shows it: "Verified by your wallet".
+ */
 const shown = (value: unknown, most: number): string =>
   visible(
     Array.from(text(value).slice(0, 2 * most))
       .slice(0, most)
-      .join(""),
+      .join("")
+      .replace(/[\r\n\t]+/g, " "),
   );
 
 export const metadata = (value: unknown): Metadata => {
