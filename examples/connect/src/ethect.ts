@@ -1,5 +1,5 @@
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { useEffect, useState } from "react";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -18,11 +18,7 @@ const on = DEV ? anvil : mainnet;
 export const chain = url ? on.pipe(Transport.http(url)) : on;
 
 /** Reads from the node of the chain. */
-const Network = Transport.layer(chain).pipe(
-  Layer.provideMerge(FetchHttpClient.layer),
-  // Until `Transport.http` sends no trace headers: most nodes refuse a page that sends them.
-  Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
-);
+const Network = Transport.layer(chain).pipe(Layer.provideMerge(FetchHttpClient.layer));
 
 /** What Coinbase Wallet and a phone show of this page. */
 const app = {
