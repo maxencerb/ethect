@@ -67,7 +67,8 @@ the `async` and `await` of [Effect](/guides/effect-essentials/).
 
 With a local key, the script makes nine requests on the path shown here, including the
 chain check when the transport is built. That assumes both receipts are already available
-when the script first asks for them.
+when the script first asks for them. On a chain that runs the Glamsterdam fork, the two calls are
+simulated once more: ten requests.
 
 <Trace />
 
@@ -78,6 +79,7 @@ when the script first asks for them.
   <Request to="node" method="eth_chainId">once per node</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
+  <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork: [why](/reference/tx/simulate/#under-the-hood)</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
   <Request to="node" method="eth_sendRawTransaction">the approval</Request>

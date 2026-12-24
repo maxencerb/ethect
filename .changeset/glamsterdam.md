@@ -20,5 +20,5 @@ const tokens = transfers.filter(({ log }) => log.address !== Ev.ether);
 
 A `gas` you set yourself is used as it is. The fork makes a new slot five times dearer: the first transfer of a token to someone no longer fits `gas: 80_000n`. Measure such limits again.
 
-- Several calls sent with a local key, and `Tx.simulate` with `eth_simulateV1`, give each call enough gas for the slots it adds and clears again. Half as much again as what a call used was no longer enough. On a chain that runs the fork, this is one more `eth_simulateV1`.
+- Several calls sent with a local key, and `Tx.simulate` with `eth_simulateV1`, give each call enough gas for the slots it adds and clears again. Half as much again as what a call used was no longer enough. On a chain that runs the fork, the calls are simulated again with their limits, and a limit that is too low is doubled, up to what the block has left. Most calls need one more `eth_simulateV1`.
 - `Eth.getBlockAccessList` reads what geth answers. Its fields have other names there, and the call failed with a `CodecError`.
