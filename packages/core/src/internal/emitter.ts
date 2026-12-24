@@ -2,7 +2,10 @@
 export interface Emitter {
   readonly on: (event: string, listener: (payload: unknown) => void) => void;
   readonly removeListener: (event: string, listener: (payload: unknown) => void) => void;
-  /** Tells every listener, then throws what the first one that threw did. */
+  /**
+   * Tells every listener. One that throws is the app's: the others are told all the same, and what
+   * it threw is thrown again in a microtask, where the page sees it as an error of its own.
+   */
   readonly emit: (event: string, payload: unknown) => void;
   /** How many listeners an event has. */
   readonly listenerCount: (event: string) => number;
@@ -18,16 +21,16 @@ export const make = (): Emitter => {
       listeners.get(event)?.delete(listener);
     },
     emit: (event, payload) => {
-      const thrown: Array<unknown> = [];
       // a copy: a listener may add one, or remove itself
       for (const listener of Array.from(listeners.get(event) ?? [])) {
         try {
           listener(payload);
         } catch (error) {
-          thrown.push(error);
+          queueMicrotask(() => {
+            throw error;
+          });
         }
       }
-      if (thrown.length > 0) throw thrown[0];
     },
     listenerCount: (event) => listeners.get(event)?.size ?? 0,
   };

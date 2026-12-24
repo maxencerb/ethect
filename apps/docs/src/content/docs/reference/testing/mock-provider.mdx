@@ -240,6 +240,9 @@ provider.emit("message", {
 A listener only receives what is emitted after it registered. Wait for
 `provider.listenerCount("chainChanged") > 0` before emitting in a test.
 
+A listener that throws stops nothing: the others hear the event, and `emit` returns. What it threw is
+an uncaught error of the test, as it is one of the page with a real wallet.
+
 ## Behavior
 
 - **The first handler that accepts the params answers.** Among the handlers of the method
