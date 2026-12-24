@@ -16,13 +16,11 @@ import type { HttpClient } from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
-import * as Emitter from "../internal/emitter.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { hostOf } from "../transport/url.ts";
 import { of } from "../wallets/sources.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
 import { codes } from "../internal/rpcCodes.ts";
-import * as Kept from "./kept.ts";
 import * as Popup from "./Popup.ts";
 import * as Provider from "./provider.ts";
 import * as Windows from "./windows.ts";
@@ -95,7 +93,6 @@ export const onPopup = (
       const { chains, loadTimeout = "30 seconds", metadata } = options;
       const { url = "https://keys.coinbase.com/connect" } = options;
       const ids = chains.map((chain) => chain.id);
-      const events = Emitter.make();
       const { available } = yield* Popup.Popup;
       const windows = yield* Windows.make({
         url,
@@ -105,13 +102,8 @@ export const onPopup = (
       const { cancel, disconnect, provider } = yield* Provider.make({
         chains: ids,
         first: chains[0].id,
-        kept: yield* Kept.make(
-          `coinbase/${hostOf(url)}`,
-          Kept.none(chains[0].id),
-          Provider.told(events),
-        ),
+        key: `coinbase/${hostOf(url)}`,
         windows,
-        events,
       });
       yield* Effect.addFinalizer(() =>
         windows.end({ code: codes.Disconnected, message: "The app let go of the wallet" }),
@@ -163,7 +155,7 @@ export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Laye
 /**
  * The request that waits for a click now, `undefined` when none does. A browser refuses a popup
  * that is not opened in a click: while somebody runs this stream, such a request waits for
- * `open` or `cancel`. While nobody does, it fails at once.
+ * `open` or `cancel`. With nobody after a second, it fails.
  */
 export const blocked: Stream.Stream<Blocked | undefined, never, CoinbaseWallet> = Stream.unwrap(
   CoinbaseWallet.useSync((wallet) => wallet.blocked),
