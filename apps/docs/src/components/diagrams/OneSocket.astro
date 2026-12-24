@@ -1,0 +1,85 @@
+---
+// The tabs of an app and the relay: the first tab has the socket, and the others hang from it.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="OneSocket">
+  <div class="ethect-os">
+    <div class="ethect-os-row">
+      <span class="ethect-dg-node">tab 1</span>
+      <span class="ethect-dg-wire is-plain"></span>
+      <span class="ethect-dg-node">the relay</span>
+      <span class="ethect-dg-note ethect-dg-said">one socket, for all the tabs</span>
+    </div>
+    <div class="ethect-os-lanes">
+      <div class="ethect-os-lane">
+        <span class="ethect-dg-node">tab 2</span>
+        <span class="ethect-dg-note ethect-dg-said">asks tab 1, and hears what it hears</span>
+      </div>
+      <div class="ethect-os-lane">
+        <span class="ethect-dg-node">tab 3</span>
+        <span class="ethect-dg-note ethect-dg-said">the same, until one of them takes over</span>
+      </div>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-os-row,
+  .ethect-os-lane {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 0;
+  }
+
+  .ethect-os-row > .ethect-dg-wire {
+    flex: 0 1 56px;
+  }
+
+  .ethect-os-row > .ethect-dg-note {
+    flex: 1 0 100%;
+  }
+
+  .ethect-os-lanes {
+    margin-inline-start: 24px;
+  }
+
+  /* A lane hangs from the trunk: the trunk is its left border, its branch a line to the tab. */
+  .ethect-os-lane {
+    position: relative;
+    gap: 6px 12px;
+    border-inline-start: 1px solid var(--ethect-dg-stroke);
+    padding: 12px 0 0 18px;
+  }
+
+  .ethect-os-lane::before {
+    content: '';
+    position: absolute;
+    top: 26px;
+    left: 0;
+    width: 18px;
+    border-top: 1px solid var(--ethect-dg-stroke);
+  }
+
+  /* The trunk stops at the last branch. */
+  .ethect-os-lane:last-child {
+    border-inline-start-color: transparent;
+  }
+
+  .ethect-os-lane:last-child::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -1px;
+    height: 26px;
+    border-inline-start: 1px solid var(--ethect-dg-stroke);
+  }
+
+  @container ethect-dg (min-width: 520px) {
+    .ethect-os-row > .ethect-dg-note {
+      flex: 1 1 0;
+      padding-inline-start: 16px;
+    }
+  }
+</style>

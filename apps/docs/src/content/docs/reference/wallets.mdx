@@ -170,6 +170,8 @@ declare const ledger: Wallets.Wallet;
 const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
 ```
 
+[`WalletConnect.wallets`](/walletconnect/wallets/) is a source too, for the wallet of a phone.
+
 A wallet that two sources know is listed once: the first one is kept.
 
 If a source needs a service or can fail, so does the combined layer.

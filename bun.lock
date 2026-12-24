@@ -25,6 +25,7 @@
         "@effect/platform-node": "catalog:",
         "@effect/vitest": "catalog:",
         "@ethect/core": "workspace:*",
+        "@ethect/walletconnect": "workspace:*",
         "@types/node": "catalog:",
         "@types/react": "catalog:docs",
         "cf": "catalog:docs",

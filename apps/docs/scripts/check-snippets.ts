@@ -3,8 +3,8 @@
  *
  * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs into .snippets/, one
  * directory per page and one module per fence (an `export {}` is appended so identifiers never
- * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`, `effect`,
- * `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
+ * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`,
+ * `@ethect/walletconnect`, `effect`, `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
  * libraries) and `react` (for the components of the browser guides) resolvable.
  *
  * Conventions enforced on doc authors:
@@ -37,8 +37,8 @@
  * (`bun run check:snippets reference/eth guides/errors`): a partial run writes to its own
  * scratch directory, so several can run side by side. No argument checks everything.
  *
- * Requires `@ethect/core` to be built first (`vp run -r build` at the repo root): the package
- * resolves through its dist/ types. The compiler is TypeScript 7, the one the library itself is
+ * Requires the packages to be built first (`vp run -r build` at the repo root): each resolves
+ * through its dist/ types. The compiler is TypeScript 7, the one the library itself is
  * checked with (the `typescript-7` alias: the plain `typescript` of this app is version 6, which
  * `astro check` needs). Run via `bun run check:snippets` or `vp run @ethect/docs#check:snippets`
  * (plain Node, no Vite+ needed).

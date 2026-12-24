@@ -2,15 +2,16 @@
 // Sidebar tree for the docs site, imported by `astro.config.mjs`, by `Sidebar.astro` and by the
 // llms outputs.
 //
-// It is written in three parts, in the order a reader needs them. `Sidebar.astro` draws a
+// It is written in four parts, in the order a reader needs them. `Sidebar.astro` draws a
 // separator with a title before each part that has one:
 //
-//   (no title)   what is read first: Introduction, Guides, Concepts
-//   Reference    the API of `@ethect/core`, in sections named after what a program does:
-//                Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values
-//                and errors, and Testing for `@ethect/core/testing`
-//   JSON-RPC     the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
-//                definitions and its wire types
+//   (no title)      what is read first: Introduction, Guides, Concepts
+//   Reference       the API of `@ethect/core`, in sections named after what a program does:
+//                   Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values
+//                   and errors, and Testing for `@ethect/core/testing`
+//   WalletConnect   the package `@ethect/walletconnect`, by side: an app, and the relay
+//   JSON-RPC        the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
+//                   definitions and its wire types
 //
 // A module is a row of its section: a plain name a newcomer can read, with the name of the API
 // as its badge, since that name is what is typed (`Functions` + `Fn`). A module of one page is
@@ -88,6 +89,7 @@ export const parts = [
             label: "In a browser",
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
+              { label: "Connect with WalletConnect", slug: "guides/walletconnect" },
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Render on the server", slug: "guides/ssr" },
@@ -402,6 +404,26 @@ export const parts = [
           { label: "TestWallet", slug: "reference/testing/test-wallet" },
           { label: "TestSigner", slug: "reference/testing/test-signer" },
         ],
+      },
+    ],
+  },
+  // The package `@ethect/walletconnect`, and only it. Every page of it is under `/walletconnect/`.
+  {
+    title: "WalletConnect",
+    note: "@ethect/walletconnect",
+    groups: [
+      {
+        label: "WalletConnect in an app",
+        items: [
+          { label: "Overview", badge: "WalletConnect", slug: "walletconnect" },
+          { label: "connect", slug: "walletconnect/connect" },
+          { label: "Session", slug: "walletconnect/session" },
+          { label: "wallets", slug: "walletconnect/wallets" },
+        ],
+      },
+      {
+        label: "WalletConnect relay",
+        items: [{ label: "The relay", badge: "Relay", slug: "walletconnect/relay" }],
       },
     ],
   },

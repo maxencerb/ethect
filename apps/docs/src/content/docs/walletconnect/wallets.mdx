@@ -1,0 +1,114 @@
+---
+title: WalletConnect.wallets
+description: WalletConnect as a wallet of a picker, for Connection to connect as any other, and the code the page has to show meanwhile.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+WalletConnect as a wallet of the list. [`Connection.connect`](/reference/connection/connect/) connects
+it as any other, and the page shows [the code](#pairing) meanwhile.
+
+## Usage
+
+```ts {9}
+import { Layer } from "effect";
+import { Connection, Signer, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(
+    Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] })),
+  ),
+);
+// It needs `WalletConnect`: provide `WalletConnect.layer`.
+```
+
+[The guide](/guides/walletconnect/#in-a-wallet-picker) has the whole file, and the component that shows
+the code.
+
+## Returns
+
+`Layer<Wallets.Wallets, never, WalletConnect>`
+
+A [source](/reference/wallets/#a-source-of-your-own) of one wallet, for
+[`Wallets.all`](/reference/wallets/#all). Its `id` is `"walletConnect"` and its `name` is
+`"WalletConnect"`. [`Wallets.map`](/reference/wallets/#map) gives it an icon.
+
+It takes the [options of `connect`](/walletconnect/connect/#parameters).
+
+## What the wallet does
+
+| | |
+| --- | --- |
+| `Connection.connect` | The last session, if there is one. Else a code, and the wallet that scans it. |
+| `Connection.reconnect` | The last session, with no code. With none, the state is `disconnected`. |
+| `Connection.disconnect` | Every session ends, and their wallets are told. |
+| Two clicks | One code: both wait for the same wallet. |
+
+A failure is a [`SignerError`](/guides/errors/), whose message is the one of WalletConnect or of the
+relay. A refusal and a closed code are `SignerRejected`.
+
+## pairing
+
+- **Type:** `Stream<WalletConnect.Code | undefined, never, WalletConnect>`
+
+The code that waits for a wallet, and `undefined` once it is no longer needed: a wallet approved, the
+user refused, the code was closed, or five minutes went by.
+
+```ts {6}
+import { Effect, Stream } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const render: (code: WalletConnect.Code | undefined) => void;
+
+const watch = WalletConnect.pairing.pipe(
+  Stream.runForEach((code) => Effect.sync(() => render(code))),
+);
+```
+
+`WalletConnect.Code` is what to draw, and what to run when the user closes it.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `uri` | `string` | The text of the code. |
+| `cancel` | `Effect<void>` | Closes it: `Connection.connect` fails with `SignerRejected`. |
+
+Run `cancel` when your dialog closes. Else the click still waits, for five minutes at most.
+
+## link
+
+- **Type:** `(wallet: string, uri: string) => string`
+
+The link that opens the app of a wallet on a code. `wallet` is the address the wallet gives for its
+app: a site or a scheme.
+
+```ts
+import { WalletConnect } from "@ethect/walletconnect";
+
+WalletConnect.link("https://wallet.example", "wc:…"); // "https://wallet.example/wc?uri=wc%3A%E2%80%A6"
+WalletConnect.link("example-wallet://", "wc:…"); // "example-wallet://wc?uri=wc%3A%E2%80%A6"
+```
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`eth_requestAccounts`">
+    <Request to="program">reads the sessions of the store</Request>
+    <Case when="there is one" gives="its accounts">no code, and no request</Case>
+    <Case when="there is none">
+      <Request to="program">[`WalletConnect.connect`](/walletconnect/connect/#under-the-hood): the code is in `pairing`</Request>
+      <Request to="wallet" method="wc_sessionSettle" gives="its accounts">a wallet scanned it, and approved</Request>
+    </Case>
+  </Phase>
+  <Phase when="`eth_accounts`">
+    <Request to="program">the accounts of the last session, or none. Nothing is shown</Request>
+  </Phase>
+  <Phase when="anything else">
+    <Request to="wallet" method="wc_sessionRequest">what [the session](/walletconnect/session/#what-it-answers) does with it</Request>
+    <Case when="there is no session" fails="4900" />
+  </Phase>
+</Requests>

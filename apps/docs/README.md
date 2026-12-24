@@ -1,21 +1,23 @@
 # ethect documentation site
 
-The user documentation of `@ethect/core`: an [Astro Starlight](https://starlight.astro.build)
-site with a custom theme. Every code example is typechecked against the built library, and a
-coverage check fails when a public module or method has no page.
+The user documentation of `@ethect/core` and `@ethect/walletconnect`: an
+[Astro Starlight](https://starlight.astro.build) site with a custom theme. Every code example is
+typechecked against the built packages, and a coverage check fails when a public module or method
+has no page.
 
 ## Structure
 
-The site follows the package, which has one entry point per part of the library.
+The site follows the packages, which have one entry point per part.
 
 | Part of the sidebar                                                                                              | URL prefix                                    | Documents                                                                   |
 | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
 | Introduction, Guides, Concepts                                                                                   | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do   |
 | **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens` and `@ethect/core/testing` |
+| **WalletConnect**: WalletConnect in an app, WalletConnect relay                                                  | `/walletconnect/`                             | `@ethect/walletconnect`                                                     |
 | **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                        |
 
 - **Two navigation trees** share one rail. Guides contains learning material. Reference
-  contains the core API and JSON-RPC. Use the header or the mobile drawer to switch trees
+  contains the core API, WalletConnect and JSON-RPC. Use the header or the mobile drawer to switch trees
   without leaving the article. Its headings form a separate outline.
 - **A section of the reference is what a program does**, and a row of it is a module: a plain
   name with the name of the API as its badge, `Functions` + `Fn`. The badge is what is typed.
@@ -37,7 +39,7 @@ From the repository root, the library must be built before the gates run:
 
 ```bash
 vp install
-vp run -r build                          # builds @ethect/core, then this site
+vp run -r build                          # builds the packages, then this site
 ```
 
 From `apps/docs`:
@@ -142,7 +144,8 @@ what they need. Open the nearest existing page next to yours and match it.
   `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
   `@ethect/core/ens`. The chains come from `@ethect/core/chains`. The namespaces, the wire
   types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
-  `@ethect/core/testing`. The gates refuse anything else.
+  `@ethect/core/testing`. `WalletConnect` comes from `@ethect/walletconnect`, and `Relay` from
+  `@ethect/walletconnect/relay`. The gates refuse anything else.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
 - **A guide ends with `## Under the hood`**: what is sent, in order, as a

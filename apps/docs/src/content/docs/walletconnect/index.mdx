@@ -1,0 +1,162 @@
+---
+title: Connect a phone (WalletConnect)
+description: An app's side of WalletConnect. A code to show, the wallet that scanned it as an EIP-1193 provider, and the sessions of earlier visits.
+---
+
+import { Case, Phase, Request, Requests, SealedRelay, Trace } from '~/components/docs';
+
+An app's side of WalletConnect: it shows a code, a wallet scans it, and what comes back is a wallet
+like any other for ethect. It is the package `@ethect/walletconnect`, with no part of the
+WalletConnect SDK in it. The guide is [Connect with WalletConnect](/guides/walletconnect/).
+
+```ts {10,12,15-18}
+import { Effect, Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const program = Effect.gen(function* () {
+  const [last] = yield* WalletConnect.sessions; // of an earlier visit
+  if (last !== undefined) return last;
+  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet] });
+  yield* Effect.log(uri); // the text of the code to show
+  return yield* approval;
+});
+
+const App = WalletConnect.layer({
+  projectId: "…",
+  metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
+}).pipe(
+  Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
+
+const session = await program.pipe(Effect.provide(App), Effect.runPromise);
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`WalletConnect.layer(options)`](#layer) | layer | WalletConnect on Reown's relay, the one every wallet is on. |
+| [`WalletConnect.onRelay(options)`](#onrelay) | layer | The same on the [`Relay`](/walletconnect/relay/) you provide. |
+| [`WalletConnect.connect(options)`](/walletconnect/connect/) | function | Makes a code, and gives what waits for the wallet. |
+| [`WalletConnect.ConnectOptions`](/walletconnect/connect/#parameters) | type | What an app asks a wallet for: chains, methods. |
+| [`WalletConnect.Pairing`](/walletconnect/connect/#returns) | type | What `connect` gives: `uri` and `approval`. |
+| [`WalletConnect.Session`](/walletconnect/session/) | type | A wallet that approved: a provider, a `signer`, a `disconnect`. |
+| [`WalletConnect.Approved`, `WalletConnect.Account`](/walletconnect/session/#approved) | type | What the wallet approved, and an account of it. |
+| [`WalletConnect.sessions`](/walletconnect/session/#sessions) | effect | The sessions there are, those of earlier visits included. |
+| [`WalletConnect.changes`](/walletconnect/session/#changes) | stream | The same list, and again each time it changes. |
+| [`WalletConnect.wallets(options)`](/walletconnect/wallets/) | layer | WalletConnect as a wallet of a picker, for [`Connection`](/reference/connection/). |
+| [`WalletConnect.pairing`](/walletconnect/wallets/#pairing) | stream | The code a picker has to show now. |
+| [`WalletConnect.Code`](/walletconnect/wallets/#pairing) | type | That code: `uri` and `cancel`. |
+| [`WalletConnect.link(wallet, uri)`](/walletconnect/wallets/#link) | function | The link that opens a wallet's app on a code. |
+| [`WalletConnect.Metadata`](#metadata) | type | What an app or a wallet says of itself. |
+| [`WalletConnect.Error`](#errors) | error | What goes wrong, by `reason`. |
+| `WalletConnect.WalletConnect` | service | What the layers above provide, and what the functions need. |
+
+## layer
+
+WalletConnect on Reown's relay. Existing wallets are all on that one.
+
+- **Type:** `Layer<WalletConnect, never, KeyValueStore | WebSocketConstructor>`
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `projectId` | `string` | The id of your project, made on [dashboard.reown.com](https://dashboard.reown.com). It is public: it is in the page. The dashboard says which sites may use it. |
+| `metadata` | [`WalletConnect.Metadata`](#metadata) | What the wallet shows of your app. |
+
+It needs two services, which Effect has for each platform:
+
+| Service | In a browser | On Node |
+| --- | --- | --- |
+| `KeyValueStore`: where the sessions are kept | `KeyValueStore.layerStorage(() => localStorage)` | `KeyValueStore.layerFileSystem(directory)` |
+| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal` | the same |
+
+:::caution[The store holds keys]
+The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log
+or span shows one. [What others can read](/guides/walletconnect/#what-others-can-read) says who can do
+what with them.
+:::
+
+## onRelay
+
+The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both sides must be on it.
+
+- **Type:** `Layer<WalletConnect, never, KeyValueStore | Relay>`
+
+```ts {7-8}
+import { Layer } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+
+const metadata = { name: "Example", description: "", url: "https://example.com", icons: [] };
+
+const App = WalletConnect.onRelay({ metadata }).pipe(
+  Layer.provide(Relay.acrossTabs(Relay.webSocket({ url: "wss://relay.example.com" }))),
+);
+```
+
+`WalletConnect.layer({ projectId, metadata })` is `onRelay` over
+`Relay.acrossTabs(Relay.reown({ projectId }))`.
+
+## Metadata
+
+What an app or a wallet says of itself: `WalletConnect.Metadata`. The other side shows it, and nobody
+has checked it.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `name` | `string` | The name to show. |
+| `description` | `string` | A sentence. |
+| `url` | `string` | The address of the site. Write the true one: it is what the user checks. |
+| `icons` | `ReadonlyArray<string>` | The addresses of images. Show one as the `src` of an image, and nowhere else. |
+| `redirect` | `{ native?, universal? }`, optional | How a phone opens it: `"example-wallet://"`, `"https://wallet.example"`. |
+
+An address in the `redirect` of a wallet that would run in your page, such as `javascript:…`, is left
+out: you can put it in a link.
+
+## Errors
+
+`WalletConnect.Error` is `WalletConnectError`, with a `reason` and a `message` that says what to do.
+
+| Reason | When |
+| --- | --- |
+| `NoAnswer` | No wallet approved within the five minutes a code lasts. |
+| `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
+| `InvalidUri` | A text is no WalletConnect code, or its five minutes are over. |
+| `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
+| `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |
+
+What goes wrong between your app and the relay is a
+[`Relay.Error`](/walletconnect/relay/#errors). A user who says no is
+[`SignerRejected`](/guides/errors/).
+
+## Under the hood
+
+<SealedRelay />
+
+<Trace />
+
+<Requests>
+  <Phase when="the layer is built">
+    <Request to="program">reads the store. Nothing is asked of anyone if it holds no session</Request>
+    <Case when="it holds sessions">
+      <Request to="other" label="the relay" method="irn_batchSubscribe">listens to each of them. What the wallet said meanwhile comes first</Request>
+    </Case>
+    <Case when="a session ended while the relay was away">
+      <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`: the wallet is told now</Request>
+    </Case>
+  </Phase>
+  <Phase when="the wallet changes something">
+    <Request to="wallet" method="wc_sessionUpdate">the accounts and the chains it approves from now on</Request>
+    <Request to="wallet" method="wc_sessionEvent">the account or the chain it is on</Request>
+    <Request to="program">writes the session, then says `accountsChanged` or `chainChanged`</Request>
+  </Phase>
+  <Phase when="nothing is left to listen to">
+    <Request to="program">the socket closes</Request>
+  </Phase>
+</Requests>
+
+What each side says is encrypted with ChaCha20-Poly1305, under a key the two sides agree on with
+X25519. The formats are those of the
+[WalletConnect specifications](https://specs.walletconnect.com/2.0/).

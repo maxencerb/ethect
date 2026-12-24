@@ -30,6 +30,9 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
   </TabItem>
 </Tabs>
 
+Wallets of a phone, over WalletConnect, are a package beside it: `@ethect/walletconnect@alpha`. See
+[Connect with WalletConnect](/guides/walletconnect/).
+
 ## Requirements
 
 | Requirement | Version | Notes |
@@ -92,6 +95,13 @@ The package has five entry points, one per part of the library.
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
 
+`@ethect/walletconnect` is another package, with two:
+
+| Import from | Holds | Documented under |
+| --- | --- | --- |
+| `@ethect/walletconnect` | `WalletConnect`: an app's side | [WalletConnect](/walletconnect/) |
+| `@ethect/walletconnect/relay` | `Relay`: what carries the messages | [The relay](/walletconnect/relay/) |
+
 ```ts
 import { Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -126,8 +136,10 @@ built with `composite`, export a call, a read or a contract from a file that imp
 | `@ethect/core/ens/<Module>` | `Ens` |
 | `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
+| `@ethect/walletconnect/<Module>` | `WalletConnect` |
+| `@ethect/walletconnect/relay/<Module>` | `Relay` |
 
-- **The examples of these docs import from the five entry points.** A path gives the same
+- **The examples of these docs import from the entry points.** A path gives the same
   module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
 - **With esbuild, import by path.** It is how a program bundled with esbuild ships only what
   it uses: see [Bundle size](#bundle-size).
@@ -186,6 +198,10 @@ the gas, the fees and the submission that come with it.
 | --- | --- | --- |
 | `Signing.privateKey(key)` | 93.6 kB | 33.8 kB |
 | `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
+
+[`@ethect/walletconnect`](/guides/walletconnect/) adds 27.9 kB gzipped to an app that already
+connects browser wallets and sends transactions, 69 kB minified, bundled with esbuild from its module
+paths.
 
 ## Next steps
 
