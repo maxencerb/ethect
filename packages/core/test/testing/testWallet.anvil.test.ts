@@ -392,10 +392,11 @@ anvil("TestWallet: signing and sending", (it) => {
       assert.deepStrictEqual(asked.prompts, []);
       const hash = yield* pay(ANVIL).pipe(through(wallet));
       assert.strictEqual((yield* Chain.mined(hash)).from, alice);
-      // the chain it says it is on, which is not that of its node
+      // it moved, to a chain it has no node on
       yield* wallet.setChain(10);
       assert.strictEqual(yield* refusal(pay(ANVIL)).pipe(through(wallet)), -32602);
-      assert.strictEqual((yield* Chain.mined(yield* pay(10).pipe(through(wallet)))).from, alice);
+      const nodeless = yield* Effect.flip(pay(10)).pipe(through(wallet));
+      assert.include(nodeless.message, "TestWallet.onChains");
     }),
   );
 
