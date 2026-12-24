@@ -344,6 +344,8 @@ delegation, and has EIP-5792 behind a remote flag.
 | `wallet_sendCalls` | Needs `version`, `chainId`, `calls`, `from` and `atomicRequired`: without one, `-32602`. |
 | `wallet_getCapabilities`, `wallet_sendCalls`, for an account it cannot delegate | `-32004`, its "method not supported", where EIP-5792 says `unsupported`: `atomic: "unsupported"` is that account. |
 | all three, `atomic: "none"` | `-32004`: its flag is off. |
+| `wallet_switchEthereumChain`, to a chain it does not know | `-32600`, "Chain Id not supported", where other wallets answer `4902`. |
+| `wallet_addEthereumChain`, when the user refuses | `-32003`, and not `4001`. |
 
 Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and
 [`errorCodes.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/references/errorCodes.ts#L39-L42) of the provider, and in the extension's

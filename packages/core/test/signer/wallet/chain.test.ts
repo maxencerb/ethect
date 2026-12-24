@@ -141,6 +141,18 @@ describe('Signer.wallet: a wallet on another chain, with "switch"', () => {
     }).pipe(node()),
   );
 
+  it.effect("reads an invalid request (-32600) as a chain the wallet does not know", () =>
+    Effect.gen(function* () {
+      const provider = wallet({
+        eth_chainId: gives("0x1"),
+        wallet_switchEthereumChain: refuses(-32600),
+      });
+      const signer = yield* over(provider);
+      const error = yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }));
+      assert.strictEqual(tagged(error), "SignerError UnknownChain");
+    }).pipe(node()),
+  );
+
   it.effect("fails with SignerRejected when the user refuses to switch", () =>
     Effect.gen(function* () {
       const provider = wallet({

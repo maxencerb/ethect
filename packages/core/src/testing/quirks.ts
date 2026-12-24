@@ -64,6 +64,14 @@ const held = (wallet: Wallet, address: unknown) =>
     ? wallet.accounts().find((account) => account === address.toLowerCase())
     : undefined;
 
+/** The chain a request to switch to one names, when the wallet does not know it: as it was sent. */
+const unknownChain = (wallet: Wallet, params: unknown) =>
+  Effect.gen(function* () {
+    const { chainId } = (first(params) ?? {}) as { readonly chainId?: string };
+    if (chainId === undefined) return undefined;
+    return (yield* wallet.known).includes(Number(chainId)) ? undefined : chainId;
+  });
+
 /** The three methods of EIP-5792, each refused with `code`. */
 const without = (code: number, message: (method: string) => string) =>
   ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
@@ -241,13 +249,37 @@ const metamask = (
  * Rainbow (provider 0.2.0, browser extension): EIP-5792 behind a remote flag,
  * every field of `wallet_sendCalls` required, and batches only through a
  * delegation. An account it cannot delegate gets -32004, its "method not
- * supported", where EIP-5792 says `unsupported`.
+ * supported", where EIP-5792 says `unsupported`. A chain it does not know is
+ * an invalid request, and one the user refuses to add is -32003.
  */
 const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
+  const chains: ReadonlyArray<MockProvider.Handler> = [
+    {
+      method: "wallet_switchEthereumChain",
+      respond: (params) =>
+        Effect.flatMap(unknownChain(wallet, params), (unknown) =>
+          unknown === undefined
+            ? wallet.standard("wallet_switchEthereumChain", params)
+            : refusal(-32600, "Chain Id not supported"),
+        ),
+    },
+    {
+      method: "wallet_addEthereumChain",
+      respond: (params) =>
+        Effect.catchIf(
+          wallet.standard("wallet_addEthereumChain", params),
+          (error) => (error as Partial<Failure>).code === 4001,
+          () => refusal(-32003, "User rejected the request."),
+        ),
+    },
+  ];
   // Its remote flag is off: the methods are there, and each says so.
-  if (wallet.atomic === "none") return without(-32004, () => "EIP-5792 methods are not enabled");
+  if (wallet.atomic === "none") {
+    return [...chains, ...without(-32004, () => "EIP-5792 methods are not enabled")];
+  }
   const undelegated = refusal(-32004, "Delegation not available: unsupported_keychain");
   return [
+    ...chains,
     {
       method: "wallet_getCapabilities",
       respond: (params) => {
@@ -284,8 +316,8 @@ const rabby = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
     method: "wallet_switchEthereumChain",
     respond: (params) =>
       Effect.gen(function* () {
-        const asked = (first(params) as { readonly chainId?: string } | undefined)?.chainId;
-        if (asked !== undefined && !(yield* wallet.known).includes(Number(asked))) {
+        const asked = yield* unknownChain(wallet, params);
+        if (asked !== undefined) {
           const message = `Unrecognized chain ID "${asked}". Try adding the chain using wallet_switchEthereumChain first.`;
           return yield* refusal(-32603, message, { originalError: { code: 4902, message } });
         }

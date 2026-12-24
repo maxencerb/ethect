@@ -34,7 +34,10 @@ export const profiles: {
    * several calls, the chain left out of `wallet_getCapabilities`.
    */
   readonly metamask: Profile;
-  /** Rainbow v1.6.11. `from` required, -32004 when the account cannot be delegated. */
+  /**
+   * Rainbow v1.6.11. `from` required, -32004 when the account cannot be delegated. A chain it does
+   * not know is an invalid request, -32600, and a refused one is -32003.
+   */
   readonly rainbow: Profile;
   /**
    * Rabby v0.94.21: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
@@ -90,6 +93,10 @@ export const profiles: {
       `${RAINBOW}/src/entries/background/handlers/handleProviderRequest.ts#L429-L447`,
       `${RAINBOW}/src/entries/background/handlers/handleProviderRequest.ts#L536-L546`,
       `${RAINBOW}/src/core/resources/delegations/featureStatus.ts#L42-L82`,
+      // a chain it does not know: INVALID_REQUEST, -32600
+      `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L404-L427`,
+      // a chain the user refuses: TRANSACTION_REJECTED, -32003
+      `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L391-L399`,
     ],
   },
   rabby: {

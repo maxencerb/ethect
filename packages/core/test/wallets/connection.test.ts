@@ -883,6 +883,25 @@ describe("Connection.switchChain", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("reads the invalid request of Rainbow, and its refusal of a chain", () =>
+    Effect.gen(function* () {
+      let answer = false;
+      const wallet = yield* testWallet({
+        like: TestWallet.profiles.rainbow,
+        approve: ({ method }) => method !== "wallet_addEthereumChain" || answer,
+      });
+      yield* Connection.connect(wallet.wallet);
+      const unknown = yield* Effect.flip(Connection.switchChain(8453));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      const refused = yield* Effect.flip(Connection.switchChain(base));
+      assert.strictEqual(tagged(refused), "SignerRejected");
+      assert.strictEqual(refused.message, "The user refused to add chain 8453");
+      answer = true;
+      yield* Connection.switchChain(base);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 8453));
+    }).pipe(app(), node()),
+  );
+
   it.effect("names the explorer of a chain it offers", () =>
     Effect.gen(function* () {
       const provider = on(1, {
