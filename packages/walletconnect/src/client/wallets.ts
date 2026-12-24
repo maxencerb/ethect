@@ -26,10 +26,10 @@ const EVENTS = ["accountsChanged", "chainChanged", "disconnect", "message"];
 
 /**
  * The name and the icon of the phone's wallet, which the person knows it by. A wallet says what it
- * likes there: an icon that is no image a page can show is left out.
+ * likes there: an icon that is not over https is left out.
  */
 const faceOf = ({ peer }: Session): Pick<Wallets.Wallet, "name" | "icon"> => {
-  const icon = peer.icons.find((address) => /^(https:|data:image\/)/.test(address));
+  const icon = peer.icons.find((address) => address.startsWith("https:"));
   return {
     name: peer.name.trim() === "" ? "WalletConnect" : peer.name,
     ...(icon === undefined ? {} : { icon }),

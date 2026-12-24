@@ -317,9 +317,9 @@ describe("WalletConnect as a wallet of the list", () => {
           [{ name: " ", icons: [] }, "WalletConnect", undefined],
           [{ name: "One", icons: ["javascript:alert(1)", "icon.png"] }, "One", undefined],
           [
-            { name: "Two", icons: ["", "data:image/png;base64,AA=="] },
+            { name: "Two", icons: ["", "http://a.example/1.png", "https://a.example/2.png"] },
             "Two",
-            "data:image/png;base64,AA==",
+            "https://a.example/2.png",
           ],
         ] as const) {
           const connecting = yield* Effect.forkChild(connect);

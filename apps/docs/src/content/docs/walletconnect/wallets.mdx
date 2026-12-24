@@ -35,7 +35,7 @@ A [source](/reference/wallets/#a-source-of-your-own) of one wallet, for
 | | `name` | `icon` |
 | --- | --- | --- |
 | with no session | `"WalletConnect"` | none |
-| while there is a session | the name of the wallet on the phone | its first image over `https`, or in a `data:` address |
+| while there is a session | the name of the wallet on the phone | its first image over `https`, if it has one |
 
 A wallet says its name and its icon itself, and nobody has checked them. When there are two sessions,
 they are those of the one the entry uses. [`Wallets.changes`](/reference/wallets/#changes) gives the list again
