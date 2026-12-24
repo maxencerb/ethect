@@ -336,8 +336,8 @@ anvil("what an authorization cannot be sent with", (it) => {
       const signed = yield* signedByBob(simple7702.address);
       const list = { authorizationList: [signed] };
       const [creation, noPlace] = yield* refusal(list, { data: "0x6001" });
-      assert.strictEqual(creation, "Unknown");
-      assert.match(noPlace, /creates no contract/);
+      assert.strictEqual(creation, "creation");
+      assert.match(noPlace, /deploys no contract/);
       const [empty, none] = yield* refusal({ authorizationList: [] });
       assert.strictEqual(empty, "Unknown");
       assert.match(none, /authorizationList/);
@@ -349,6 +349,26 @@ anvil("what an authorization cannot be sent with", (it) => {
       assert.match(chain, /chain 5/);
       const [nobody] = yield* refusal({ authorizationList: [{ ...signed, yParity: 7 }] });
       assert.strictEqual(nobody, "signing");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("nor a deployment with an account that delegates in it", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const errors = yield* Effect.all([
+        Effect.flip(Tx.send({ data: "0x6001" }).pipe(Tx.delegate(simple7702.address))),
+        Effect.flip(
+          Signer.signTransaction(
+            { data: "0x6001" },
+            { fields: { authorizationList: [yield* signedByBob(simple7702.address)] } },
+          ),
+        ),
+      ]).pipe(counter.provide);
+      for (const error of errors) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "creation");
+      }
+      const asked = counter.requests.map(({ method }) => method).filter((m) => m !== "eth_chainId");
+      assert.deepStrictEqual(asked, []);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

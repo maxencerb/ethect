@@ -18,7 +18,7 @@ import type { TransactionError } from "../../crypto/errors.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { beyond, set } from "../../internal/fields.ts";
+import { beyond, set, uncreatable } from "../../internal/fields.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -69,10 +69,13 @@ const sendable = (fields: Tx.Fields): Effect.Effect<Tx.Fields, TxUnsupported> =>
 };
 
 /** A transaction as it would be signed, for whether it can be: its bytes are not kept. */
-const signable = (transaction: Unsigned) =>
-  Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
+const signable = (transaction: Unsigned) => {
+  const refused = uncreatable(transaction, transaction);
+  if (refused !== undefined) return Effect.fail(refused);
+  return Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
     reason === "UnsupportedType" ? unsendable(transaction.type) : failed("Unknown", message),
   );
+};
 
 /** A transaction is for the chain of the transport it is sent on. */
 const onChain = (chainId: number) =>
@@ -134,7 +137,8 @@ export const sender = (
 
   /**
    * What the fields make impossible to sign is found before the node is asked
-   * anything: a type that is not sent from here, a tip above its cap. Each
+   * anything: a type that is not sent from here, a deployment that carries
+   * authorizations, a tip above its cap. Each
    * transaction is tried with nothing for what is still to be asked.
    */
   const possible = Effect.fnUntraced(function* (

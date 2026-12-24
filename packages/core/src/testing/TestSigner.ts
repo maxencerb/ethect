@@ -2,7 +2,7 @@
 import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
-import { beyond, set } from "../internal/fields.ts";
+import { beyond, set, uncreatable } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -184,6 +184,10 @@ const service = (
           if (type !== undefined) {
             return yield* unsupported("signing", `TestSigner sends no transaction of type ${type}`);
           }
+          const refused = calls
+            .map((call, index) => uncreatable(call, fields(index)))
+            .find(Predicate.isNotUndefined);
+          if (refused !== undefined) return yield* refused;
           return calls.length > 1 && together
             ? yield* asOne(from, chainId, calls, fields(0))
             : yield* each(from, chainId, calls, fields);

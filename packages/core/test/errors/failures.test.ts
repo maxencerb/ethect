@@ -1,6 +1,6 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { AbiError, Address, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import { AbiError, Address, Delegation, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
@@ -45,6 +45,11 @@ const failures = [
     new Signer.Rejected({ message: "The user refused to sign" }),
     "SignerRejected",
     "The user refused to sign",
+  ],
+  [
+    new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
+    "DelegationSkipped",
+    "Nobody signed it",
   ],
   [
     new Signer.Estimate.Reverted({ call: 1, data: "0x" }),

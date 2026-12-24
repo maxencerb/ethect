@@ -9,7 +9,7 @@
  * the account is at its nonce          eth_getTransactionCount   ┘
  * ```
  */
-import { Data, Effect, Option, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import { Options } from "../call/read.ts";
 import * as Signed from "../crypto/authorization.ts";
 import { ask } from "../internal/ask.ts";
@@ -19,20 +19,7 @@ import { getCode, getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../transport/service.ts";
 import { fromCode } from "./code.ts";
-
-/** The chain would pass over the authorization, and say nothing. */
-export class Skipped extends Data.TaggedError("DelegationSkipped")<{
-  /**
-   * - `"chain"`: it is signed for another chain
-   * - `"signature"`: nobody signed it
-   * - `"code"`: the account is a contract
-   * - `"nonce"`: the account is not at its nonce
-   */
-  readonly reason: "chain" | "nonce" | "code" | "signature";
-  /** The account that signed it. `undefined` when the signature gives none. */
-  readonly authority: Address.Address | undefined;
-  readonly message: string;
-}> {}
+import { DelegationSkipped as Skipped } from "./errors.ts";
 
 export const check: (
   authorization: Authorization.Authorization,
@@ -41,7 +28,7 @@ export const check: (
     const signed = Signed.recover(authorization);
     if (Result.isFailure(signed)) {
       const { message } = signed.failure;
-      return yield* new Skipped({ reason: "signature", authority: undefined, message });
+      return yield* new Skipped({ reason: "signature", message });
     }
     const authority = signed.success;
     const skipped = (reason: Skipped["reason"], message: string) =>

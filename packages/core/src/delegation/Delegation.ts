@@ -31,12 +31,13 @@ import { send } from "../tx/send.ts";
 import type { Failure } from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 import { batching as batchingOf } from "./batching.ts";
-import { check as checkOf, type Skipped } from "./check.ts";
+import { check as checkOf } from "./check.ts";
 import * as Code from "./code.ts";
+import type { DelegationSkipped } from "./errors.ts";
 
 /** What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`. */
 export { TransactionError as Error } from "../crypto/errors.ts";
-export { Skipped } from "./check.ts";
+export { DelegationSkipped as Skipped } from "./errors.ts";
 
 /**
  * The contract an account delegates to, if it does. An account without code and a contract
@@ -85,7 +86,7 @@ export const digest = (
  */
 export const check = (
   authorization: Authorization.Authorization,
-): Effect.Effect<Address.Address, Skipped | Transport.Error, Transport.Transport> =>
+): Effect.Effect<Address.Address, DelegationSkipped | Transport.Error, Transport.Transport> =>
   checkOf(authorization);
 
 /**

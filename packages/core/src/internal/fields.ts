@@ -1,5 +1,7 @@
 import type { Unsigned } from "../crypto/Transaction.ts";
+import type * as Call from "../call/Call.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
+import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 
 /** The names of `Tx.Fields`, all of them: one that is missing here does not compile. */
@@ -38,3 +40,19 @@ export const beyond = (fields: Tx.Fields = {}): "eip4844" | undefined => {
   const holds = (blobVersionedHashes ?? maxFeePerBlobGas) !== undefined;
   return type === "eip4844" || holds ? "eip4844" : undefined;
 };
+
+/**
+ * Why this call is not sent with these fields: a transaction that carries authorizations
+ * (EIP-7702) calls an account, and creates no contract.
+ */
+export const uncreatable = (
+  { to }: Pick<Call.Encoded, "to">,
+  { authorizationList }: Tx.Fields = {},
+): TxUnsupported | undefined =>
+  to !== undefined || authorizationList === undefined
+    ? undefined
+    : new TxUnsupported({
+        reason: "creation",
+        message:
+          "A transaction that carries authorizations (EIP-7702) deploys no contract: send the deployment without them, or deploy through a factory contract",
+      });

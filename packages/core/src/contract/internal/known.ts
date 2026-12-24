@@ -1,6 +1,6 @@
 /**
- * The Schemas of the errors of encoding, of reverts, of signers, of chains and of ENS: built
- * the first time one is asked for, then kept. Each is its own definition, so a program ships
+ * The Schemas of the errors of encoding, of reverts, of signers, of delegation, of chains and of
+ * ENS: built the first time one is asked for, then kept. Each is its own definition, so a program ships
  * the ones it reaches and none of the custom errors' machinery. Those of a request are in
  * `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
  *
@@ -8,10 +8,12 @@
  * `instanceof`, its message and `catchTag` work on both sides.
  */
 import { Schema } from "effect";
+import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { codecError, rpcError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
+import * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
@@ -56,6 +58,14 @@ export const signerError = once<typeof SignerError>(() =>
 
 export const signerRejected = once<typeof SignerRejected>(() =>
   ofClass(SignerRejected, "SignerRejected", {
+    message: Schema.String,
+  }),
+);
+
+export const delegationSkipped = once<typeof DelegationSkipped>(() =>
+  ofClass(DelegationSkipped, "DelegationSkipped", {
+    reason: Schema.Literals(["chain", "nonce", "code", "signature"]),
+    authority: Schema.optionalKey(Address.wireSchema),
     message: Schema.String,
   }),
 );

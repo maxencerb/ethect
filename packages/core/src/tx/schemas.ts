@@ -71,6 +71,7 @@ export const txUnsupported = once<typeof TxUnsupported>(() =>
       "gas",
       "signing",
       "simulation",
+      "creation",
     ]),
     message: Schema.String,
   }),

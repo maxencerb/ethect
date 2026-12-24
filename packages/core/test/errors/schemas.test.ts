@@ -13,6 +13,7 @@ import {
   Address,
   Call,
   CodecError,
+  Delegation,
   Err,
   Fn,
   type Hex,
@@ -94,6 +95,20 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "SignerRejected", message: "The user refused to sign" },
   ],
   [
+    Delegation.Skipped,
+    new Delegation.Skipped({
+      reason: "nonce",
+      authority: Address.makeUnsafe(BOB),
+      message: "The account is at 1",
+    }),
+    { _tag: "DelegationSkipped", reason: "nonce", authority: BOB, message: "The account is at 1" },
+  ],
+  [
+    Delegation.Skipped,
+    new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
+    { _tag: "DelegationSkipped", reason: "signature", message: "Nobody signed it" },
+  ],
+  [
     Tx.Dropped,
     new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [receipt] }),
     { _tag: "TxDropped", transaction: hash, replacedBy: other, receipts: [wire] },
@@ -103,6 +118,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },
+  ],
+  [
+    Tx.Unsupported,
+    new Tx.Unsupported({ reason: "creation", message: "It deploys no contract" }),
+    { _tag: "TxUnsupported", reason: "creation", message: "It deploys no contract" },
   ],
   [
     Ens.Error,
