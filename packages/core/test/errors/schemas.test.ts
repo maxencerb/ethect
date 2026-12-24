@@ -208,6 +208,27 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   [
     Signer.Error,
     new Signer.Error({
+      reason: "MissingNonce",
+      nonce: 7,
+      message: "The nonce 7 is missing",
+      cause: RpcError.fromWire({ code: -32000, message: "transaction underpriced" }),
+    }),
+    {
+      _tag: "SignerError",
+      reason: "MissingNonce",
+      nonce: 7,
+      message: "The nonce 7 is missing",
+      cause: {
+        _tag: "RpcError",
+        code: -32000,
+        message: "transaction underpriced",
+        reason: { _tag: "InvalidInput" },
+      },
+    },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({
       reason: "UnknownChain",
       message: "The wallet does not know chain 10",
       cause: RpcError.fromWire({ code: 4902, message: "Unrecognized chain ID" }),

@@ -156,6 +156,14 @@ describe("types of the local signers", () => {
     void [ready, stuck];
   });
 
+  it("a counter that starts over needs the transport, whose chain it is on", () => {
+    expectTypeOf(Signer.Nonces.reset(Address.zero)).toEqualTypeOf<
+      Effect.Effect<void, Transport.Error, Transport.Transport>
+    >();
+    // the nonce that is missing is on the failure
+    expectTypeOf<Signer.Error["nonce"]>().toEqualTypeOf<number | undefined>();
+  });
+
   it("how signed bytes go out is a reference: one function, replaced for what is inside", () => {
     expectTypeOf(Tx.Broadcast).toEqualTypeOf<Context.Reference<Tx.Broadcast>>();
     expectTypeOf<Tx.Broadcast["send"]>().toEqualTypeOf<

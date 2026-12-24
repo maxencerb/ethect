@@ -10,16 +10,20 @@ import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
+import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender } from "../service.ts";
 import type { Unsigned } from "./account.ts";
+import { Broadcast } from "./broadcast.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
+import * as Look from "./look.ts";
 import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
@@ -74,6 +78,14 @@ const sentWith = (
     }).filter(([, value]) => value !== undefined),
   );
 
+/** Whether what is signed goes to the node of the transport. A program may send it elsewhere. */
+const toTheNode = Effect.map(Broadcast, ({ send }) => send === sendRawTransaction);
+
+/** Whether the fields leave something to ask of the node: the gas, or the fees. */
+const isOpen = ({ gas, gasPrice, maxFeePerGas, maxPriorityFeePerGas }: Tx.Fields) =>
+  gas === undefined ||
+  (gasPrice === undefined && (maxFeePerGas === undefined || maxPriorityFeePerGas === undefined));
+
 /** The `Sender` of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
 export const sender = (
   signatures: Signatures,
@@ -99,11 +111,13 @@ export const sender = (
    * asked anything: a type this library does not serialise, a tip above its
    * cap. Each transaction is tried with nothing for what is still to be asked.
    */
-  const prepare = Effect.fnUntraced(function* <E, R>(
+  const prepare = Effect.fnUntraced(function* <E, R, E2 = never, R2 = never>(
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
     gas: Effect.Effect<ReadonlyArray<bigint>, E, R>,
+    /** What else is asked in the same round. */
+    besides: Effect.Effect<void, E2, R2> = Effect.void as Effect.Effect<void, E2, R2>,
   ) {
     const feesOn = (market: Fees.Market) =>
       Effect.forEach(fields, (fields) => Fees.of(fields, market));
@@ -127,18 +141,29 @@ export const sender = (
       serialised(Transaction.encode({ ...draft, nonce: draft.nonce ?? 0 })),
     );
     const asked = yield* Effect.all(
-      { fees: feesOn(yield* Fees.market), gas },
+      { fees: feesOn(yield* Fees.market), gas, besides },
       { concurrency: "unbounded" },
     );
     return assemble(asked.fees, asked.gas);
   });
 
-  /** Signs a transaction at a nonce and hands it to the network. */
-  const send = (transaction: Prepared) => (nonce: number) =>
-    Effect.map(Effect.flatMap(sign({ ...transaction, nonce }), deliver), (hash) => ({
-      hash,
-      nonce,
-    }));
+  /**
+   * Signs a transaction at a nonce and hands it to the network. Accepted, it is kept, to be sent
+   * again if the node forgets it: beside a later send, or by a wait on this transport.
+   */
+  const send = (transaction: Prepared) =>
+    Effect.fnUntraced(function* (nonce: number) {
+      const counter = yield* Counter.of(address, transaction.chainId);
+      counter.taken.add(nonce);
+      return yield* Effect.gen(function* () {
+        const signed = yield* sign({ ...transaction, nonce });
+        const hash = yield* deliver(signed);
+        const shown = yield* toTheNode;
+        Counter.keep(counter, nonce, { hash, raw: shown ? signed.raw : undefined });
+        if (shown) yield* Lookout.leave(address, Look.forWaits(counter));
+        return { hash, nonce };
+      }).pipe(Effect.ensuring(Effect.sync(() => counter.taken.delete(nonce))));
+    });
 
   /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
@@ -173,7 +198,7 @@ export const sender = (
       from,
       chainId,
       capabilities: asked,
-      fields: set,
+      fields: given,
     }) {
       yield* held(from);
       if (atomic && calls.length > 1) {
@@ -191,8 +216,31 @@ export const sender = (
         });
       }
       yield* onChain(chainId);
-      const fields = calls.map((_, index) => (Array.isArray(set) ? set[index] : set) ?? {});
-      const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
+      const fields = calls.map((_, index) => (Array.isArray(given) ? given[index] : given) ?? {});
+      const counter = yield* Counter.of(address, chainId);
+      const shown = yield* toTheNode;
+      const set = fields.flatMap(({ nonce }) => nonce ?? []);
+      // The signer picks a nonce, and something is asked of the node anyway: whether an earlier
+      // one is missing is asked with it, and nothing is sent behind a hole. With nothing to ask,
+      // a send is one request: it goes first, and the look is after it, now and then.
+      const first =
+        shown &&
+        set.length < calls.length &&
+        (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
+      const unbroken = Effect.flatMap(Look.look(counter), (missing) =>
+        missing === undefined || set.includes(missing.nonce)
+          ? Effect.void
+          : Effect.fail(Look.failure(counter, missing)),
+      );
+      // A nonce that was set may leave a hole below it, which only the node can say.
+      const ahead = Counter.inDoubt(counter) || set.some((nonce) => nonce > counter.next);
+      const prepared = yield* prepare(
+        chainId,
+        calls,
+        fields,
+        Gas.of(from, calls, fields),
+        first ? unbroken : Effect.void,
+      );
 
       const hashes: Array<Hash.Hash> = [];
       const used: Array<number> = [];
@@ -222,6 +270,9 @@ export const sender = (
         );
         hashes.push(hash);
         used.push(nonce);
+      }
+      if (shown && !first && (ahead || (yield* Look.isDue(counter)))) {
+        yield* Effect.forkDetach(Look.aside(counter, Math.max(...used)));
       }
       return sent();
     }),

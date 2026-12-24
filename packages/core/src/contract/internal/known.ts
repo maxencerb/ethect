@@ -48,8 +48,10 @@ export const signerError = once<typeof SignerError>(() =>
       "InvalidKey",
       "UnknownBatch",
       "Unknown",
+      "MissingNonce",
     ]),
     message: Schema.String,
+    nonce: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Union([rpcError(), codecError()])),
   }),
 );

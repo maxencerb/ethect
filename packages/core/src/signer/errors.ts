@@ -15,8 +15,11 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | "Disconnected"
     | "InvalidKey"
     | "UnknownBatch"
-    | "Unknown";
+    | "Unknown"
+    | "MissingNonce";
   readonly message: string;
+  /** With `"MissingNonce"`: the nonce nothing was sent at, which every later one waits for. */
+  readonly nonce?: number;
   /**
    * What the wallet answered, when it answered: its refusal, or an answer that
    * cannot be read, which the `CodecError` holds as its `value`.

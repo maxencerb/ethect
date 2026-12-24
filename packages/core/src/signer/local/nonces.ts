@@ -1,4 +1,5 @@
 import { Context, Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import type * as Signer from "../Signer.ts";
@@ -140,9 +141,26 @@ export const Nonces: {
     readonly inFlight: number;
     readonly gap?: "fill" | "leave";
   }) => Nonces;
+  /**
+   * Forgets what was sent for an account on the chain of the transport in context: the next nonce
+   * is the node's count, even below what was handed out. For what a private relay gave up on, or
+   * after a `Signer.Error` `"MissingNonce"`. A strategy of your own has its own count: it does
+   * nothing to it.
+   *
+   * ```text
+   * RPC   eth_getTransactionCount(account, "pending"), at the next send
+   * ```
+   */
+  readonly reset: (
+    account: Address.Address,
+  ) => Effect.Effect<void, Transport.Error, Transport.Transport>;
 } = {
   // One at a time, a nonce given back is the next one taken: no hole is ever left behind.
   serial: strategy(1, "leave"),
   pipelined: ({ inFlight, gap = "fill" }) =>
     strategy(inFlight >= 1 ? Math.floor(inFlight) : 1, gap),
+  reset: (account) =>
+    Effect.flatMap(transportChainId, (chainId) =>
+      Effect.map(Counter.of(account, chainId), Counter.reset),
+    ),
 };

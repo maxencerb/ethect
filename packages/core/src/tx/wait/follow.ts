@@ -24,6 +24,8 @@
  *                                        forgot it, at 3 heads in a row                 → TxLost
  *                                        not asked when its signer said the nonce: it may have
  *                                        gone where this node does not see it
+ *       at 2 heads, or after a reorg     the signer that sent it from this program sends again what
+ *                                        the node forgot           signer/local/look.ts
  *     none, and its nonce is taken       2 heads in a row: what took it           replaced.ts
  *         a type whose nonce is another  when the signer said it: only its receipt settles it
  *         itself                         it is in a block: its receipt is asked for again
@@ -41,6 +43,7 @@
 import { Clock, Effect, Stream } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import { ask } from "../../internal/ask.ts";
+import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -263,6 +266,11 @@ const missing = Effect.fnUntraced(function* (
   );
   if (count <= sent.nonce) {
     const free = { ...absent, sent, strikes: 0, since: head.number };
+    // Two heads with no block for it, or a reorg: the node may have forgotten it, or one below
+    // it. The signer that sent it from this program looks, and sends again what is gone.
+    if (tx.since !== undefined || look.moved) {
+      yield* once(head, `lookout:${sent.from}`, Lookout.look(sent.from, look.moved));
+    }
     if (sent.signed) return free;
     if (known !== undefined) return { ...free, heard: look.waited };
     // The node had it, and may have forgotten it since. It is asked now and then, or this wait

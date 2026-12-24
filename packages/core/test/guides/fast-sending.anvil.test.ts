@@ -185,12 +185,14 @@ anvil("guides/fast-sending", (it) => {
         estimated: [
           "eth_estimateGas",
           "eth_getBlockByNumber",
+          "eth_getTransactionCount", // whether an earlier nonce is missing
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
         ],
         set: ["eth_sendRawTransaction"],
         several: [
           "eth_getBlockByNumber",
+          "eth_getTransactionCount", // whether an earlier nonce is missing
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
           "eth_sendRawTransaction",
