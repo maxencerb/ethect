@@ -12,6 +12,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, Values } from "../internal/abi.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { bytesOf } from "./codec/hex.ts";
+import { encodePacked as packed } from "./codec/packed.ts";
 import { decodeParameters, effectOf, encodeParameters } from "./codec/parameters.ts";
 import { type Codec, TypeId } from "./Type.ts";
 
@@ -110,6 +111,24 @@ export const encode: {
       Hex.fromBytes,
     ),
   );
+
+/**
+ * Values packed as `abi.encodePacked` packs them: each in the bytes its type takes, with no
+ * padding, no offset and no length. What Solidity hashes for a Merkle leaf or a salt.
+ *
+ * ```text
+ * Abi.encodePacked([Abi.address, Abi.uint256], [owner, 1n])   abi.encodePacked(owner, id)
+ * ```
+ *
+ * What Solidity does not pack fails: a struct, and an array of strings, of bytes or of arrays of
+ * any length. The bytes do not say where a value ends, so they cannot be decoded, and two texts
+ * side by side can be packed as two others are: `("a", "bc")` and `("ab", "c")`.
+ */
+export const encodePacked = <const Items extends Types>(
+  types: Items,
+  values: NoInfer<Values<Items>>,
+): Effect.Effect<Hex.Hex, AbiError | ErrorOf<Items>> =>
+  effectOf(() => packed(types, values)) as Effect.Effect<Hex.Hex, AbiError | ErrorOf<Items>>;
 
 /**
  * The value ABI-encoded bytes hold, or the values, as `abi.decode` reads them.

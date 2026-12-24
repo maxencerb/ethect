@@ -1,0 +1,79 @@
+---
+title: Signature.hashMessage
+description: The digest of a message as a wallet signs it, and Signature.hashTypedData for typed data. For a contract that checks a signature, or a signer of your own.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+The digest of a message, as [`Signer.signMessage`](/reference/signer/sign-message/) and a
+wallet's `personal_sign` sign it (EIP-191). Use it for a contract that takes the digest, and
+checks the signature itself.
+
+## Usage
+
+```ts {9}
+import { Effect } from "effect";
+import { Abi, Contract, Signature, Tx, type Address, type Hex } from "@ethect/core";
+
+const Drop = Contract.make(Abi.parse(["function claim(bytes32 digest, bytes signature)"]));
+
+const claim = (drop: Address.Address, message: string, signature: Hex.Hex) =>
+  Effect.gen(function* () {
+    // the 32 bytes the key signed, not the hash of the text alone
+    const digest = yield* Signature.hashMessage(message);
+    return yield* Drop(drop).claim(digest, signature).pipe(Tx.send);
+  });
+```
+
+You do not need it to check a signature: [`verifyMessage`](/reference/signature/verify-message/)
+and [`recoverMessage`](/reference/signature/recover-message/) hash the message themselves.
+
+## Returns
+
+`Effect<Hash.Hash, Signature.Error>`
+
+## Parameters
+
+### message
+
+- **Type:** `string | { readonly raw: Hex.Hex }`
+
+A text is hashed as its UTF-8 bytes, hex digits included. `{ raw: "0x…" }` is hashed as those
+bytes.
+
+## hashTypedData
+
+The digest of typed data, as [`Signer.signTypedData`](/reference/signer/sign-typed-data/) and
+`eth_signTypedData_v4` sign it (EIP-712): what a contract calls `_hashTypedDataV4(structHash)`. An
+owner of a Safe approves a transaction by its digest:
+
+```ts {8}
+import { Effect } from "effect";
+import { Abi, Contract, Signature, Tx, type Address, type Signer } from "@ethect/core";
+
+const Safe = Contract.make(Abi.parse(["function approveHash(bytes32 hashToApprove)"]));
+
+const approve = (safe: Address.Address, transaction: Signer.TypedData) =>
+  Effect.gen(function* () {
+    const digest = yield* Signature.hashTypedData(transaction);
+    return yield* Safe(safe).approveHash(digest).pipe(Tx.send);
+  });
+```
+
+- **Parameters:** `data` ([`Signer.TypedData`](/reference/signer/sign-typed-data/)).
+- **Returns:** `Effect<Hash.Hash, Signature.Error>`.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `Signature.Error` | `raw` is not hex |
+| `Signature.Error` | a value of the typed data does not fit its type, or a type is not declared |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the EIP-191 prefix, then Keccak-256</Request>
+</Requests>

@@ -16,6 +16,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
 import { define, withRules } from "./internal/define.ts";
+import { calledOf } from "./internal/called.ts";
 import { firstOf as firstOfFunctions } from "./internal/firstOf.ts";
 import type * as Revert from "./Revert.ts";
 import * as Internal from "./internal/function.ts";
@@ -298,6 +299,45 @@ export const decode = <A, F>(
   data: Hex.Hex,
 ): Effect.Effect<A, AbiError | F> =>
   effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;
+
+/** A call read back from its calldata: the function called, its name, and its arguments. */
+export type Called<F extends Any> =
+  F extends Fn<infer Name, infer Args, any, any, any, any>
+    ? { readonly name: Name; readonly fn: F; readonly args: Args }
+    : never;
+
+/**
+ * The call that calldata makes, when it is a call of one of these functions: found by its
+ * selector, with its arguments decoded. What a wallet shows before it signs, and what an
+ * explorer shows after. `name` tells the functions apart, with the arguments of each:
+ *
+ * ```ts
+ * const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.approve], calldata);
+ * if (call.name === "transfer") call.args; // [to: Address, value: bigint]
+ * ```
+ *
+ * Calldata of any other function fails with an `AbiError`.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const decodeCall = <const Functions extends ReadonlyArray<Any>>(
+  functions: Functions,
+  data: Hex.Hex,
+): Effect.Effect<
+  Called<Functions[number]>,
+  | AbiError
+  | (Functions[number] extends infer Each
+      ? Each extends Fn<string, any, any, any, any, infer F>
+        ? // `any` is that of `Fn.Any`, for a list built at run time: it would hide `AbiError`
+          0 extends 1 & F
+          ? never
+          : F
+        : never
+      : never)
+> => effectOf(() => calledOf(functions, data)) as never;
 
 /** The rules a function takes, by its mutability. */
 export interface RulesBy<A, E> {

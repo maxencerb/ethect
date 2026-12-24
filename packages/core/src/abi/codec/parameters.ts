@@ -92,11 +92,17 @@ const valueAt = (types: Types, index: number): string =>
     ? named(types)
     : `${layoutOf(types[index]!).signature}, value ${index} of ${named(types)}`;
 
-/** The ABI encoding of values, as the arguments of a call. */
-export const encodeParameters = (
+/** Values checked against their types: what is left is to write their bytes. */
+interface Checked {
+  readonly parts: ReadonlyArray<Component>;
+  readonly plain: ReadonlyArray<Value>;
+}
+
+/** The plain value of each value, with the types as components, or why one is not of its type. */
+export const plainOf = (
   types: Types,
   values: ReadonlyArray<unknown>,
-): Result.Result<Uint8Array, Failed> => {
+): Result.Result<Checked, Failed> => {
   const parts = tupleOf(types);
   if (Result.isFailure(parts)) return Result.fail(parts.failure);
   if (values.length !== types.length) {
@@ -113,8 +119,15 @@ export const encodeParameters = (
     }
     plain.push(value);
   }
-  return Result.succeed(encode(parts.success, plain));
+  return Result.succeed({ parts: parts.success, plain });
 };
+
+/** The ABI encoding of values, as the arguments of a call. */
+export const encodeParameters = (
+  types: Types,
+  values: ReadonlyArray<unknown>,
+): Result.Result<Uint8Array, Failed> =>
+  Result.map(plainOf(types, values), ({ parts, plain }) => encode(parts, plain));
 
 /** The values ABI bytes hold, one per type. Bytes after the last value are ignored. */
 export const decodeParameters = (

@@ -1572,6 +1572,33 @@ export const signing = {
       },
     ],
   },
+  "reference/signature/hash-message": {
+    question: "Which bytes does a wallet sign for a message?",
+    paths: [
+      {
+        label: "A text",
+        summary: "Put the prefix of EIP-191 before the text, then hash both.",
+        demo: {
+          api: 'Signature.hashMessage("hello world")',
+          moves: [
+            ["encode", "hello world", "Bytes", "11"],
+            ["pack", ["\\x19Ethereum…", "11", "text"], "Bytes", "Prefixed"],
+            ["pack", "keccak256", "Digest", "0xd9eb…7d68"],
+          ],
+        },
+        names: ["Bytes", "Prefix", "Hash"],
+        steps: [
+          ["Program", "Read the text as its UTF-8 bytes, here 11.", "11 bytes"],
+          [
+            "Program",
+            "Put `\\x19Ethereum Signed Message:\\n` and the number of bytes before them. No transaction starts this way.",
+            "EIP-191 prefix",
+          ],
+          ["Program", "Hash the whole with Keccak-256. The key signs these 32 bytes.", "Digest"],
+        ],
+      },
+    ],
+  },
   "reference/signature/recover": {
     question: "How does a signed digest identify a key without a node?",
     paths: [
@@ -1751,6 +1778,51 @@ export const signing = {
             "Recover another address without checking it against `owner`.",
             "Different address",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/signature/to-compact": {
+    question: "Where does the 65th byte go?",
+    paths: [
+      {
+        label: "Write",
+        summary: "Put the parity in the first bit of `s`, free once `s` is low.",
+        demo: {
+          api: "Signature.toCompact(signature)",
+          moves: [
+            ["test", ["s ≤ n / 2", "low s"], "First bit", "0"],
+            ["pack", ["yParity 1", "s 0x139c…"], "vs", "0x939c…"],
+            ["pack", ["r:32", "vs:32"], "Bytes", "64"],
+          ],
+        },
+        names: ["Check", "Parity", "Write"],
+        steps: [
+          ["Program", "Keep `s` in the lower half of the order: its first bit is zero.", "Low s"],
+          ["Program", "Set that bit when `yParity` is 1: `0x139c…` becomes `0x939c…`.", "Set bit"],
+          ["Program", "Write `r`, then this second word: 64 bytes.", "r‖vs"],
+        ],
+      },
+      {
+        label: "Read",
+        summary: "Take the parity back out of the second word.",
+        demo: {
+          api: "Signature.fromCompact(compact)",
+          moves: [
+            ["queue", ["r:32", "vs:32"], "Bytes", "64"],
+            ["decode", "vs 0x939c…", "Parity", "1"],
+            ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
+          ],
+        },
+        names: ["Split", "Parity", "Check"],
+        steps: [
+          ["Program", "Split the 64 bytes into two words of 32.", "Split r‖vs"],
+          [
+            "Program",
+            "Read the first bit of the second as `yParity`, the rest as `s`.",
+            "yParity: 1",
+          ],
+          ["Program", "Check that both numbers are in the range of the curve.", "Check scalars"],
         ],
       },
     ],

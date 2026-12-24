@@ -14,11 +14,32 @@ const topic = Hash.keccak256Utf8("Transfer(address,address,uint256)");
 // "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 ```
 
+## The hash of an encoding
+
+An order id, the key of a market, a leaf of a tree: most are `keccak256(abi.encode(…))` in the
+contract. `Abi.encode` gives hex, and `Hash.keccak256Hex` hashes the bytes it stands for.
+
+```ts {5-6}
+import { Effect } from "effect";
+import { Abi, Hash, type Address } from "@ethect/core";
+
+const orderId = (maker: Address.Address, nonce: bigint) =>
+  Abi.encode([Abi.address, Abi.uint256], [maker, nonce]).pipe(
+    Effect.flatMap(Hash.keccak256Hex),
+  );
+```
+
+For `keccak256(abi.encodePacked(…))`, write [`Abi.encodePacked`](/reference/abi/encode-packed/)
+in place of `Abi.encode`.
+
+## Exports
+
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Hash`](#hash) | type | A 32-byte hash as hex. |
 | [`schema`](#schema) | schema | Exactly 32 bytes of hex. |
 | [`keccak256`](#keccak256) | function | Keccak-256 of bytes. |
+| [`keccak256Hex`](#keccak256hex) | function | Keccak-256 of the bytes a hex string stands for. |
 | [`keccak256Utf8`](#keccak256utf8) | function | Keccak-256 of a string, encoded as UTF-8. |
 
 ## Hash
@@ -62,19 +83,33 @@ const short = decode("0x1234");
 
 Returns the Keccak-256 hash of bytes.
 
-```ts {5}
-import { Effect } from "effect";
-import { Hash, Hex } from "@ethect/core";
+```ts {3}
+import { Hash } from "@ethect/core";
 
-const hash = Hex.toBytes("0xdeadbeef").pipe(
-  Effect.map(Hash.keccak256),
-  // "0xd4fd4e189132273036449fc9e11198c739161b4c0116a9a2dccdfa1c492006f1"
-);
+const hash = Hash.keccak256(new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
+// "0xd4fd4e189132273036449fc9e11198c739161b4c0116a9a2dccdfa1c492006f1"
 ```
 
 - **Parameters:** `bytes` (`Uint8Array`).
 - **Returns:** `Hash.Hash`, in lowercase.
-- It takes bytes, not hex. To hash a hex string, decode it first with `Hex.toBytes`, as above.
+- It takes bytes, not hex. A hex string goes to [`keccak256Hex`](#keccak256hex): calldata, a
+  bytecode, or [an encoding](#the-hash-of-an-encoding).
+
+## keccak256Hex
+
+Returns the Keccak-256 hash of the bytes a hex string stands for, as Solidity hashes a `bytes`:
+calldata, bytecode, or [an encoding](#the-hash-of-an-encoding).
+
+```ts {5}
+import { Effect } from "effect";
+import { Hash, type Hex } from "@ethect/core";
+
+const isOf = (codeHash: Hash.Hash, code: Hex.Hex) =>
+  Hash.keccak256Hex(code).pipe(Effect.map((hash) => hash === codeHash));
+```
+
+- **Parameters:** `hex` (`Hex.Hex`).
+- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It fails on a string that is no hex.
 
 ## keccak256Utf8
 
@@ -101,5 +136,5 @@ const selector = Hash.keccak256Utf8("transfer(address,uint256)").slice(0, 10);
   hex string, so a literal works where one is expected.
 - **Lowercase from a node.** A hash in a result is lowercase, as is one from `keccak256`. Only
   a hash you wrote by hand can be in another case: lowercase it before comparing.
-- **No ABI coding.** The two functions hash. They do not encode arguments:
+- **No ABI coding.** The three functions hash. They do not encode arguments:
   [`Abi.encode`](/reference/abi/encode/) does.

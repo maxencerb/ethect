@@ -128,13 +128,13 @@ changes the call, so it is piped before the verb. Ether alone has no function: i
 written out, `{ to, value }`. On a function that is not payable, `Tx.value` does not compile.
 
 ```ts {5,7}
-import { type Address, Tx } from "@ethect/core";
+import { type Address, Amount, Tx } from "@ethect/core";
 import { Weth } from "./vault";
 
 const wrap = (weth: Address.Address) =>
-  Weth(weth).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
+  Weth(weth).deposit().pipe(Tx.value(Amount.ether), Tx.send);
 const tip = (to: Address.Address) =>
-  Tx.send({ to, value: 10n ** 17n });
+  Tx.send({ to, value: Amount.ether / 10n });
 ```
 
 ### Another account, deeper

@@ -46,21 +46,19 @@ A node keeps old state for a limited number of blocks unless it is an archive no
 
 ### In ether
 
-The result is a `bigint` of wei. ethect has no unit helpers: Effect's `BigDecimal` turns wei
-into text, as [Amounts and decimals](/guides/amounts/) shows. By hand, it is a division.
+The result is a `bigint` of wei. [`Amount.format`](/reference/primitives/amount/#format) writes
+it in ether, which has 18 decimals.
 
-```ts {9-10}
+```ts {9}
 import { Effect } from "effect";
-import { Address } from "@ethect/core";
+import { Address, Amount } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const inEther = Effect.gen(function* () {
   const wei = yield* Eth.getBalance(ADDRESS, "latest");
-  const whole = wei / 10n ** 18n; // 10000n
-  const rest = wei % 10n ** 18n; // 0n
-  return `${whole}.${rest.toString().padStart(18, "0")}`;
+  return Amount.format(wei, 18); // "10000"
 });
 ```
 

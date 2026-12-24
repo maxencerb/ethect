@@ -85,7 +85,9 @@ const asBytes = (r: bigint, s: bigint, yParity: 0 | 1) =>
   what `fromHex` read can differ from the bytes it was given, and it recovers the same
   address.
 - **`r` and `s` are checked**: above zero and below the order of the curve.
-- **64 bytes fail.** They have no `v`: see [64 bytes](/reference/signature/#64-bytes).
+- **64 bytes fail.** They have no `v`: see [64 bytes](/reference/signature/#64-bytes). When you
+  know they are compact, [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact)
+  reads them.
 - **The signature of a contract account is not one of these.** It is bytes the contract
   reads, of any length: [`verify`](/reference/signature/verify/) takes it as it is.
 

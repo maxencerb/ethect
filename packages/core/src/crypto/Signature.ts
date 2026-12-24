@@ -7,6 +7,8 @@
  * - `verify*` says whether an account signed. An account can be a contract,
  *   which has no key and says itself what it signed: that takes a node.
  *
+ * `hash*` gives the digest a signer signs, for a contract that checks it or a signer of one's own.
+ *
  * A signature is what a signer gives, 65 bytes of hex, or the `r`, `s` and
  * `yParity` it is made of.
  */
@@ -35,8 +37,8 @@ export interface Signature {
   readonly yParity: 0 | 1;
 }
 
-/** What cannot be hashed, or is no digest, as the failure of the recovery that needed it. */
-const unrecovered = (error: { readonly message: string }) =>
+/** What cannot be hashed, or is no digest, as a failure of this module. */
+const unsigned = (error: { readonly message: string }) =>
   new SignatureError({ message: error.message });
 
 /** The 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 27 or 28: what a signer gives. */
@@ -54,6 +56,41 @@ export const fromHexResult = (signature: Hex.Hex): Result.Result<Signature, Sign
 export const fromHex = (signature: Hex.Hex): Effect.Effect<Signature, SignatureError> =>
   Effect.fromResult(fromHexResult(signature));
 
+/**
+ * The 64 bytes of a compact signature (EIP-2098): `r`, then `s` with the parity in its first bit.
+ * What a contract takes as `(bytes32 r, bytes32 vs)`.
+ */
+export const toCompact = (signature: Signature): Hex.Hex => Written.toCompact(signature);
+
+/** {@link fromCompact} as a `Result`, for code that is not inside an `Effect`. */
+export const fromCompactResult = (compact: Hex.Hex): Result.Result<Signature, SignatureError> =>
+  Written.fromCompact(compact);
+
+/**
+ * Reads the 64 bytes of a compact signature (EIP-2098). It is asked for by its name: 64 bytes
+ * can also be `r ‖ s`, with no parity, and nothing in them tells the two apart.
+ */
+export const fromCompact = (compact: Hex.Hex): Effect.Effect<Signature, SignatureError> =>
+  Effect.fromResult(fromCompactResult(compact));
+
+const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
+  Result.mapError(Message.digest(message), unsigned);
+
+const typedDataDigest = (data: Signer.TypedData) =>
+  Result.mapError(TypedData.digest(data), unsigned);
+
+/**
+ * The digest of a message as `Signer.signMessage` and `personal_sign` sign it (EIP-191): a text
+ * as its UTF-8 bytes, `raw` as those bytes.
+ */
+export const hashMessage = (
+  message: string | { readonly raw: Hex.Hex },
+): Effect.Effect<Hash.Hash, SignatureError> => Effect.fromResult(messageDigest(message));
+
+/** The digest of typed data as `Signer.signTypedData` and `eth_signTypedData_v4` sign it (EIP-712). */
+export const hashTypedData = (data: Signer.TypedData): Effect.Effect<Hash.Hash, SignatureError> =>
+  Effect.fromResult(typedDataDigest(data));
+
 /** {@link recover} as a `Result`. */
 export const recoverResult = (
   digest: Hash.Hash,
@@ -61,7 +98,7 @@ export const recoverResult = (
 ): Result.Result<Address.Address, SignatureError> =>
   Result.flatMap(
     Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature),
-    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unrecovered),
+    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unsigned),
   );
 
 /**
@@ -79,9 +116,7 @@ export const recoverMessageResult = (
   message: string | { readonly raw: Hex.Hex },
   signature: Hex.Hex | Signature,
 ): Result.Result<Address.Address, SignatureError> =>
-  Result.flatMap(Result.mapError(Message.digest(message), unrecovered), (digest) =>
-    recoverResult(digest, signature),
-  );
+  Result.flatMap(messageDigest(message), (digest) => recoverResult(digest, signature));
 
 /**
  * The address whose key signed a message, as `Signer.signMessage` and
@@ -99,9 +134,7 @@ export const recoverTypedDataResult = (
   data: Signer.TypedData,
   signature: Hex.Hex | Signature,
 ): Result.Result<Address.Address, SignatureError> =>
-  Result.flatMap(Result.mapError(TypedData.digest(data), unrecovered), (digest) =>
-    recoverResult(digest, signature),
-  );
+  Result.flatMap(typedDataDigest(data), (digest) => recoverResult(digest, signature));
 
 /**
  * The address whose key signed typed data, as `Signer.signTypedData` and

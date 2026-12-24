@@ -121,8 +121,8 @@ Alpha: the versions are published under the `alpha` tag of npm, and the API can 
 from one to the next. Everything is tested against anvil, and the reads of the JSON-RPC layer
 have also been run against Geth, reth, Erigon and Nethermind.
 
-It has no React package, no WalletConnect connector, ten chains only, and no unit helpers:
-Effect's `BigDecimal` does that. "Why ethect" has the whole list.
+It has no React package, no WalletConnect connector and ten chains only. "Why ethect" has the
+whole list.
 
 ## License
 

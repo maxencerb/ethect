@@ -6,7 +6,7 @@ export const guides = {
     paths: [
       {
         label: "1.5 USDC",
-        summary: "Scale 1.5 USDC to six decimals, send it and format the receipt.",
+        summary: "Read 1.5 as units of USDC, send them and write the amount back.",
         demo: {
           api: 'pay(USDC, TO, "1.5")',
           moves: [
@@ -16,14 +16,18 @@ export const guides = {
             ["decode", "1500000n", "Amount", "1.5 USDC"],
           ],
         },
-        names: ["Read", "Scale", "Send", "Format"],
+        names: ["Read", "Parse", "Send", "Format"],
         steps: [
           [
             "Node",
             "One Multicall3 read gives 6 decimals and a balance of `1500000n`.",
             "Multicall3",
           ],
-          ["Program", '`parse` scales `"1.5"` to `1500000n` locally.', "1.5 → 1500000n"],
+          [
+            "Program",
+            '`Amount.parse` reads `"1.5"` as `1500000n`, with no request.',
+            "1.5 → 1500000n",
+          ],
           [
             "Program",
             "The balance covers it, so `Tx.send` sends the transfer and waits.",
@@ -31,7 +35,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Use `show` to report `1.5` and the receipt’s block number.",
+            "`Amount.format` writes `1.5`, beside the block number of the receipt.",
             "Show 1.5 USDC",
           ],
         ],
@@ -44,7 +48,7 @@ export const guides = {
           moves: [
             ["Node", "USDC × 2", "Decimals", "6"],
             ["decode", "1.123456789", "Digits", "9"],
-            ["test", ["9 digits", "6 allowed"], "Amount", "undefined", true],
+            ["test", ["9 digits", "6 allowed"], "Amount", "Refused", true],
           ],
         },
         names: ["Read", "Check", "Reject"],
@@ -52,12 +56,12 @@ export const guides = {
           ["Node", "`Call.all` reads the balance and USDC’s 6 decimals.", "Balance · decimals"],
           [
             "Program",
-            '`"1.123456789"` still has 9 decimal places after `BigDecimal.normalize`.',
+            '`"1.123456789"` has 9 decimals. USDC has a place for 6.',
             "9 decimal places",
           ],
           [
             "Program",
-            "`parse` returns `undefined`. Nothing is rounded or sent.",
+            "`Amount.parse` fails with `TooManyDecimals`. Nothing is rounded or sent.",
             "Amount rejected",
           ],
         ],

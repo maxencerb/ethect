@@ -155,6 +155,13 @@ export const encodeInput = (
     ),
   );
 
+/** The arguments of a call, from its calldata, which starts with the function's selector. */
+export const decodeInput = (
+  fn: Fn.Any,
+  data: Uint8Array,
+): Result.Result<ReadonlyArray<unknown>, Failed> =>
+  of(fn, decodeParameters(fn[TypeId].inputs, data.subarray(4)));
+
 /**
  * What a function returned, from the bytes a node answered. `to` is the
  * address called, when it is known: it is named where nothing came back.
