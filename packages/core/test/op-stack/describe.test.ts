@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { encodeAbiParameters, encodeEventTopics, parseAbi, parseAbiParameters } from "viem";
 import { base, optimism, unichain } from "../../src/chains.ts";
-import { Address, Fn, type Hash, type Hex, Abi } from "../../src/index.ts";
+import { Address, Fn, type Hash, Hex, Abi } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
 import { deposited, type Log, portalLog, recorded } from "./deposits.ts";
 
@@ -79,7 +79,10 @@ describe("Deposit.describe", () => {
     ]);
   });
 
-  it("tells nothing of a receipt with no deposit to the chain", () => {
+  it("tells nothing of a receipt with no deposit to the chain, nor of a version it does not know", () => {
+    const [event, from, to] = message.topics;
+    const topics = [event, from, to, Hex.padStart("0x1", 32)] as Log["topics"];
+    assert.deepStrictEqual(Deposit.describe(base, { logs: [{ ...message, topics }] }), []);
     assert.deepStrictEqual(Deposit.describe(unichain, token.receipt), []);
   });
 });
@@ -159,6 +162,9 @@ describe("Withdrawal.describe", () => {
         value: 5n,
         data: "0x1234",
       });
+      // one that moves nothing at all is no ether
+      const empty = Withdrawal.describe(withdrawal(alice, "0x"));
+      assert.include(empty, { _tag: "Message", value: 0n, data: "0x" });
       const data = yield* relayed(alice, 5n, "0x1234");
       assert.deepStrictEqual(Withdrawal.describe(withdrawal(messenger, data, 5n)), {
         ...plain,

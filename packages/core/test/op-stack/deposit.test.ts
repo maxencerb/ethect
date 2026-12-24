@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { keccak256 } from "viem";
+import { keccak256, type Log as ViemLog } from "viem";
+import { extractTransactionDepositedLogs, getL2TransactionHash } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
 import { type Address, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
@@ -66,6 +67,20 @@ describe("Deposit.transactions", () => {
       );
     },
   );
+
+  it("gives the hash viem does when the ether that comes is not the ether that is sent", () => {
+    const logs = [
+      deposited(ALICE, BOB, { mint: 5n, value: 0n }),
+      deposited(ALICE, BOB, { mint: 0n, value: 7n, data: "0x1234" }),
+      deposited(ALICE, BOB, { mint: 2n, value: 3n, isCreation: true, data: "0x6001" }),
+    ];
+    const byViem = extractTransactionDepositedLogs({ logs: logs as unknown as Array<ViemLog> });
+    assert.lengthOf(byViem, logs.length);
+    assert.deepStrictEqual(
+      Deposit.transactions(base, { logs }).map(({ hash }) => hash as string),
+      byViem.map((log) => getL2TransactionHash({ log })),
+    );
+  });
 
   it("gives no `to` for a deposit that creates a contract, whatever the portal wrote", () => {
     const [created] = Deposit.transactions(base, {
