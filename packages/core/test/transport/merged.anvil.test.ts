@@ -6,6 +6,7 @@ import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Block, Call, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import { anvil } from "../harness/anvil.ts";
 
 /** A port of this machine where nothing listens: a node that cannot be reached. */
@@ -97,7 +98,7 @@ anvil("several transports as one, against a node", (it) => {
         mainnet,
       );
       const error = yield* Eth.blockNumber().pipe(Effect.provide(built), Effect.flip);
-      assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+      assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 31337 });
       assert.match(
         error.message,
         /^The transport fallback\(.*\) given for chain 1 is on chain 31337$/,

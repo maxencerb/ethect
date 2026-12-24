@@ -59,6 +59,7 @@ const transportReason = (): Schema.Codec<Transport.Reason, unknown> =>
     Schema.TaggedStruct("HttpStatus", { status: Schema.Number, body: Schema.String, retryAfter }),
     Schema.TaggedStruct("ConnectionLost", {}),
     Schema.TaggedStruct("Timeout", {}),
+    Schema.TaggedStruct("WrongChain", { expected: Schema.Number, actual: Schema.Number }),
     Schema.TaggedStruct("Closed", {}),
     Schema.TaggedStruct("MalformedResponse", { body: AnyJson }),
     Schema.TaggedStruct("Unserializable", {}),

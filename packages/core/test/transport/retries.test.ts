@@ -3,6 +3,7 @@ import { Clock, Duration, Effect, Fiber, Layer, Random, Result, Schedule } from 
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 
@@ -231,6 +232,41 @@ describe("Transport.Retries, and what is never sent twice", () => {
           assert.lengthOf(a.asked, times);
         }
       }),
+  );
+
+  it.effect("a member of several on another chain is not asked again", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(() => Effect.fail(down)), node(() => Effect.succeed("0x7"))];
+      const wrong = Transport.wrap({
+        request: (request, next) =>
+          request.method === "eth_chainId" ? Effect.succeed("0xa") : next(request),
+      });
+      const both = Transport.fallback([
+        a.connector,
+        (given: Parameters<typeof b.connector>[0]) => wrong(b.connector(given)),
+      ]);
+      const failure = yield* run(always(Eth.blockNumber()), both);
+      assert.deepStrictEqual(Result.isFailure(failure) && reasonOf(failure.failure), {
+        _tag: "WrongChain",
+        expected: 1,
+        actual: 10,
+      });
+      assert.lengthOf(b.asked, 1);
+    }),
+  );
+
+  it.effect("nor is one whose layer was released, for as long as the schedule goes on", () =>
+    Effect.gen(function* () {
+      let looked = 0;
+      const a = node(() => Effect.fail(failed({ _tag: "Closed" })));
+      const endless = Effect.provideService(Transport.Retries, {
+        when: () => (looked++, true),
+        schedule: Schedule.spaced("500 millis"),
+      });
+      const failure = yield* run(endless(Eth.blockNumber()), a.connector);
+      assert.isTrue(Result.isFailure(failure));
+      assert.deepStrictEqual([a.asked.length, looked], [1, 0]);
+    }),
   );
 
   it.effect("a transport on another chain is not asked again", () =>

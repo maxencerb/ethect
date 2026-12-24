@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Option, PubSub, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { Block, Chain, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import * as MockChain from "../harness/mockChain.ts";
@@ -272,10 +273,8 @@ describe("Transport.layer", () => {
         ),
         Effect.flip,
       );
-      assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+      assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 8453, actual: 1 });
       assert.strictEqual(error.message, "The transport custom given for chain 8453 is on chain 1");
-      const { cause } = error as TransportError.TransportError;
-      assert.deepInclude(cause, { _tag: "TransportUnknownChain", chainId: 8453 });
       // it is a mistake, and no failure of the node: it was not asked again
       assert.deepStrictEqual(node.calls, [["eth_chainId"], ["eth_blockNumber"]]);
     }),

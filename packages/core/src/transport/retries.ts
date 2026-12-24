@@ -12,7 +12,6 @@
 import { Clock, Context, Duration, Effect, Random, Schedule } from "effect";
 import { isRateLimited, isTransient } from "./failures.ts";
 import { isHeld, isRead } from "./methods.ts";
-import { isMismatch } from "./mismatch.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
 import type { When } from "./Transport.ts";
@@ -57,6 +56,9 @@ const pauses = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs
 /** The longest a server is waited for when it says how long. */
 const patience = Duration.seconds(10);
 
+/** The failures that no pause changes: a layer that was released, a node on another chain. */
+const settled: ReadonlySet<string> = new Set(["Closed", "WrongChain"]);
+
 /** How long the server asks to wait. */
 const askedFor = (error: Error): Duration.Duration => {
   const http =
@@ -90,7 +92,7 @@ export const patient = (): Through => {
       Effect.flatMap(Retries, ({ when = isTransient, schedule = spread }) => {
         const again = (error: Error): boolean =>
           (read || isRateLimited(error)) &&
-          !isMismatch(error) &&
+          !settled.has(error.reason._tag) &&
           Duration.isLessThanOrEqualTo(askedFor(error), patience) &&
           when(error);
         if (!again(first)) return Effect.fail(first);

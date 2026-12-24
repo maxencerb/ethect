@@ -12,6 +12,8 @@ import { Data, type Duration } from "effect";
  *   wait, when it says so.
  * - `ConnectionLost`: the socket closed while the call was in flight.
  * - `Timeout`: the node did not answer within `Transport.Timeout`. It may still run the request.
+ * - `WrongChain`: the node is on chain `actual`, and the transport was given for `expected`. No
+ *   answer of it is given, and nothing that sends or signs was sent to it.
  * - `Closed`: the layer the transport comes from was released. Nothing was sent, or the answer
  *   will never be read.
  * - `MalformedResponse`: the answer is not valid JSON-RPC, or is missing.
@@ -27,6 +29,7 @@ export type Reason =
     }
   | { readonly _tag: "ConnectionLost" }
   | { readonly _tag: "Timeout" }
+  | { readonly _tag: "WrongChain"; readonly expected: number; readonly actual: number }
   | { readonly _tag: "Closed" }
   | { readonly _tag: "MalformedResponse"; readonly body: unknown }
   | { readonly _tag: "Unserializable" };

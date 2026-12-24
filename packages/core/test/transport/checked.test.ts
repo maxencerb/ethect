@@ -3,6 +3,7 @@ import { Deferred, Effect, Fiber, Layer, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import { pusher, until } from "../harness/pushers.ts";
@@ -111,12 +112,15 @@ describe("the chain of a transport, asked with its first request", () => {
       yield* Effect.gen(function* () {
         for (const request of [Eth.blockNumber(), send, Eth.gasPrice()]) {
           const error = yield* Effect.flip(request);
-          assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+          assert.deepStrictEqual(reasonOf(error), {
+            _tag: "WrongChain",
+            expected: 1,
+            actual: 8453,
+          });
           assert.strictEqual(
             error.message,
             "The transport custom given for chain 1 is on chain 8453",
           );
-          assert.instanceOf((error as TransportError.TransportError).cause, Transport.UnknownChain);
         }
         assert.strictEqual(yield* Eth.chainId(), 8453);
       }).pipe(over(a.connector));

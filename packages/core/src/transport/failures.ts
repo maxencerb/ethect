@@ -9,7 +9,6 @@
  * isTransient     the same request may be answered in a moment
  * ```
  */
-import { isMismatch } from "./mismatch.ts";
 import type { Error } from "./service.ts";
 import type { When } from "./Transport.ts";
 
@@ -52,8 +51,7 @@ export const refusesAll = (error: Error): boolean => {
 /** Whether the connection of a socket went, or could not be made. */
 export const isGone = (error: Error): boolean =>
   error._tag === "TransportError" &&
-  (error.reason._tag === "ConnectionLost" || error.reason._tag === "Unreachable") &&
-  !isMismatch(error);
+  (error.reason._tag === "ConnectionLost" || error.reason._tag === "Unreachable");
 
 /**
  * Whether the same request may be answered in a moment, by the same node: the default `when` of

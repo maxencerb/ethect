@@ -12,6 +12,9 @@ const refusals: ReadonlySet<string> = new Set([
   "ExecutionTimeout",
 ]);
 
+/** The failures of a transport that are the program's: what it sent, and what it was given. */
+const own: ReadonlySet<string> = new Set(["Unserializable", "WrongChain", "Closed"]);
+
 /**
  * Whether a failure is the node's, and not the answer to the call: the default `when` of
  * `Transport.fallback` and `Transport.weighted`.
@@ -24,10 +27,10 @@ const refusals: ReadonlySet<string> = new Set([
  *              LimitExceeded, ResourceUnavailable, InternalError, ExecutionTimeout
  * stays        a revert, bad params, InvalidInput (-32000), a rejected transaction, a request
  *              that cannot be written: another node gives the same answer
- *              a transport whose layer was released
+ *              a transport on another chain, or whose layer was released
  * ```
  */
 export const isNodeFailure: When = (error: Error): boolean =>
   error._tag === "TransportError"
-    ? error.reason._tag !== "Unserializable" && error.reason._tag !== "Closed"
+    ? !own.has(error.reason._tag)
     : refusals.has(error.reason._tag) || refusesAll(error);

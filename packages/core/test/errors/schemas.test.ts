@@ -155,6 +155,18 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       message: "rpc.example.com answered with HTTP status 503",
     },
   ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "WrongChain", expected: 1, actual: 10 },
+      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "WrongChain", expected: 1, actual: 10 },
+      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+    },
+  ],
   ...(["Timeout", "Closed"] as const).map(
     (tag) =>
       [

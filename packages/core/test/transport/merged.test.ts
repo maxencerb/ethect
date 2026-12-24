@@ -3,6 +3,7 @@ import { Effect, Layer, Random, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -102,6 +103,7 @@ const ofTheNode: ReadonlyArray<readonly [name: string, error: Transport.Error]> 
 const theAnswer: ReadonlyArray<readonly [name: string, error: Transport.Error]> = [
   ["Unserializable", transportError({ _tag: "Unserializable" })],
   ["Closed", transportError({ _tag: "Closed" })],
+  ["WrongChain", transportError({ _tag: "WrongChain", expected: 1, actual: 10 })],
   ["ExecutionReverted", rpcError(3, "execution reverted")],
   ["InvalidParams", rpcError(-32602)],
   ["InvalidInput", rpcError(-32000, "header not found")],
@@ -115,7 +117,7 @@ describe("Transport.isNodeFailure", () => {
   it("is true of what another node may not fail with, and of nothing else", () => {
     for (const [name, error] of ofTheNode) assert.isTrue(Transport.isNodeFailure(error), name);
     for (const [name, error] of theAnswer) assert.isFalse(Transport.isNodeFailure(error), name);
-    assert.strictEqual((theAnswer[2]![1] as RpcError.RpcError).reason._tag, "ExecutionReverted");
+    assert.strictEqual((theAnswer[3]![1] as RpcError.RpcError).reason._tag, "ExecutionReverted");
   });
 });
 
@@ -315,7 +317,7 @@ describe("the chain of each member", () => {
         over(Transport.fallback([a.connector, b.connector])),
         Effect.flip,
       );
-      assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+      assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 8453 });
       assert.strictEqual(
         error.message,
         "The transport fallback(custom, custom) given for chain 1 is on chain 8453",
@@ -332,11 +334,8 @@ describe("the chain of each member", () => {
         assert.strictEqual(yield* Eth.blockNumber(), 1n);
         a.fails = down;
         const error = yield* Effect.flip(Eth.blockNumber());
-        assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+        assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 10 });
         assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
-        const cause = (error as TransportError.TransportError).cause as Transport.UnknownChain;
-        assert.strictEqual(cause._tag, "TransportUnknownChain");
-        assert.strictEqual(cause.chainId, 1);
         // what was read of the wrong chain was not given, and nobody was asked in its place
         assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId", "eth_blockNumber"], []]);
         // it is not asked again, and it fails the same way
@@ -646,7 +645,6 @@ describe("Transport.custom", () => {
         "The transport <redacted:backup> given for chain 1 is on chain 10",
       );
       assert.notInclude(JSON.stringify(error), key);
-      assert.notInclude(String((error as TransportError.TransportError).cause), key);
     }),
   );
 });

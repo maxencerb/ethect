@@ -154,16 +154,15 @@ describe("a node that does not answer", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect("is not sent anything more once its transport is closed", () =>
-    Effect.gen(function* () {
-      const closed = new TransportError.TransportError({
-        reason: { _tag: "Closed" },
-        message: "The transport is closed",
-      });
-      const gone = node({ send: () => Effect.fail(closed) });
-      assert.strictEqual(yield* Effect.flip(send).pipe(gone.provide), closed);
-      assert.strictEqual(gone.sends.length, 1);
-    }).pipe(Effect.provide(Alice)),
+  it.effect.each([{ _tag: "Closed" }, { _tag: "WrongChain", expected: 31337, actual: 1 }] as const)(
+    "is not sent anything more by a transport that is $_tag",
+    (reason) =>
+      Effect.gen(function* () {
+        const closed = new TransportError.TransportError({ reason, message: reason._tag });
+        const gone = node({ send: () => Effect.fail(closed) });
+        assert.strictEqual(yield* Effect.flip(send).pipe(gone.provide), closed);
+        assert.strictEqual(gone.sends.length, 1);
+      }).pipe(Effect.provide(Alice)),
   );
 
   it.effect("is not sent a request that could not be written twice", () =>
