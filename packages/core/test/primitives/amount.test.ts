@@ -105,12 +105,30 @@ describe("Amount", () => {
       [1_500_000n, 4, "1.5"],
       [1_000_001n, 3, "1"],
       [1_234_567n, 20, "1.234567"],
-      [99n, 2, "0"],
-      [-99n, 2, "0"],
       [-1_999_999n, 2, "-1.99"],
     ] as const) {
       assert.strictEqual(Amount.format(units, 6, { digits }), text);
     }
+  });
+
+  it("counts them from the first that is not zero below one: what is held is never shown as zero", () => {
+    for (const [units, digits, text] of [
+      [500_000n, 4, "0.5"],
+      [999_999n, 2, "0.99"],
+      [12_345n, 2, "0.012"],
+      [10_010n, 2, "0.01"],
+      [99n, 1, "0.00009"],
+      [-99n, 1, "-0.00009"],
+      [1n, 4, "0.000001"],
+      [0n, 4, "0"],
+      // none is kept
+      [999_999n, 0, "0"],
+      [-999_999n, 0, "0"],
+    ] as const) {
+      assert.strictEqual(Amount.format(units, 6, { digits }), text);
+    }
+    assert.strictEqual(Amount.format(1n, 18, { digits: 2 }), "0.000000000000000001");
+    assert.strictEqual(Amount.format(0n, 0, { digits: 2 }), "0");
   });
 
   it("refuses decimals no token has, whatever the text: no amount is made of them", () => {
@@ -166,6 +184,18 @@ describe("Amount", () => {
       assert.strictEqual(parsed(text, decimals), parseUnits(text, decimals));
     }
   });
+
+  it.prop(
+    "shows the start of the exact amount, and zero for zero alone",
+    [Units, Decimals, Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))],
+    ([units, decimals, digits]) => {
+      const shown = Amount.format(units, decimals, { digits });
+      const held = Amount.format(units, decimals);
+      // the text of all the digits, stopped earlier
+      assert.isTrue(held.startsWith(shown));
+      assert.strictEqual(shown === "0", units === 0n);
+    },
+  );
 
   it.prop("never throws, whatever the text", [Schema.String, Decimals], ([text, decimals]) => {
     const result = Amount.parseResult(text, decimals);

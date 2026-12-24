@@ -97,7 +97,8 @@ export const parse = (text: string, decimals: number): Effect.Effect<bigint, Amo
  * told `roundingMode: "trunc"`.
  *
  * `digits` keeps that many after the point and cuts the rest, toward zero: nobody is shown more
- * than they hold, and a negative amount is shown closer to zero than it is.
+ * than they hold, and a negative amount is shown closer to zero than it is. Below one, they count
+ * from the first digit that is not zero: with one digit or more, `"0"` is said of zero alone.
  *
  * It never fails: with decimals that are no whole number from 0 to 255 it gives `"NaN"`, which no
  * reader takes for an amount.
@@ -112,10 +113,13 @@ export const format = (
   const kept = options?.digits;
   const digits = (units < 0n ? -units : units).toString().padStart(decimals + 1, "0");
   const point = digits.length - decimals;
+  const whole = digits.slice(0, point);
+  let first = point;
+  if (whole === "0" && kept !== 0) while (digits.charCodeAt(first) === 48) first++;
   // a number of digits that is no count cuts nothing
-  const end = kept !== undefined && isDecimals(kept) ? point + kept : undefined;
+  const end = kept !== undefined && isDecimals(kept) ? first + kept : undefined;
   const fraction = trimmedEnd(digits.slice(point, end));
-  const shown = `${digits.slice(0, point)}${fraction && `.${fraction}`}`;
+  const shown = `${whole}${fraction && `.${fraction}`}`;
   // what is dropped can leave nothing: no minus sign before a zero
   return (units < 0n && /[1-9]/.test(shown) ? `-${shown}` : shown) as `${number}`;
 };
