@@ -106,11 +106,12 @@ export type Wallet = "metamask" | "rabby" | "ambire";
 /**
  * What each wallet writes, in lowercase, when it asks its user nothing because it is asking
  * something already. MetaMask's code for it is -32002, which it also gives for a node of its
- * own that is down. The two others have codes that mean something else.
+ * own that is down, and for a token it cannot verify. The two others have codes that mean
+ * something else: Rabby's, while a window of its own is open, is that of a user who refuses.
  */
 export const wallets: Readonly<Record<Wallet, ReadonlyArray<string>>> = {
   metamask: ["already pending"],
-  rabby: ["already processing"],
+  rabby: ["already processing", "after current approval resolve"],
   ambire: ["until the previous transaction is fully processed"],
 };
 

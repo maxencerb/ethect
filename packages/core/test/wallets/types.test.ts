@@ -116,6 +116,17 @@ describe("types of Connection", () => {
     void Connection.connect("io.metamask");
   });
 
+  it("shows a token, and says no more than that the wallet took it", () => {
+    const address = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address.Address;
+    expectTypeOf(Connection.watchAsset({ type: "ERC20", options: { address } })).toEqualTypeOf<
+      Effect.Effect<void, Signer.Rejected | Signer.Error, Connection.Connection>
+    >();
+    // @ts-expect-error a token has an address
+    void Connection.watchAsset({ type: "ERC20", options: { symbol: "USDC" } });
+    // @ts-expect-error decimals are a number
+    void Connection.watchAsset({ type: "ERC20", options: { address, decimals: 6n } });
+  });
+
   it("switches to a chain given as an id, or as what a wallet needs to add it", () => {
     expectTypeOf(Connection.switchChain(8453)).toEqualTypeOf<
       Effect.Effect<void, Signer.Rejected | Signer.Error, Connection.Connection>
