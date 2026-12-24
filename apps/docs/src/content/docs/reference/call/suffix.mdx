@@ -1,0 +1,105 @@
+---
+title: Call.suffix
+description: Puts bytes after the calldata of a call, to say which app a transaction came from. Call.attribution writes them from the codes of the app, as ERC-8021 does. What they cost, and where they do not count.
+---
+
+Puts bytes after the calldata of a call. Its contract does not read them. They say which app a
+transaction came from (ERC-8021), such as the Builder Code of an app on Base.
+
+## Usage
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Address, Call, Erc20, Tx } from "@ethect/core";
+
+const pay = (usdc: Address.Address, to: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const suffix = yield* Call.attribution(["bc_b7k3p9da"]);
+    return yield* Erc20(usdc).transfer(to, amount).pipe(Call.suffix(suffix), Tx.send);
+  });
+```
+
+The bytes are in the call, so `Tx.send`, `Tx.simulate`, `Tx.plan` and the estimate of its gas
+all have them.
+
+### A list of calls
+
+```ts {4}
+import { Call, type Hex, Tx } from "@ethect/core";
+
+const sendAll = (calls: ReadonlyArray<Call.Call>, suffix: Hex.Hex) =>
+  Tx.send(calls.map(Call.suffix(suffix)));
+```
+
+[Say which app sent it](/guides/transactions/#say-which-app-sent-it) does this for every signer
+an app meets.
+
+## attribution
+
+`Call.attribution(codes)` writes the suffix of one or several codes:
+`Effect<Hex.Hex, AbiError.AbiError>`.
+
+```ts {4}
+import { Call } from "@ethect/core";
+
+// The app, then the service it is built on.
+const suffix = Call.attribution(["my-app", "my-platform"]);
+```
+
+| In the suffix | Bytes | Of `["bc_b7k3p9da"]` |
+| --- | --- | --- |
+| the codes, with a comma between two | 1 to 255 | `62635f62376b3370396461` |
+| their length | 1 | `0b` |
+| the schema, always `0` | 1 | `00` |
+| the marker | 16 | `80218021802180218021802180218021` |
+
+It fails with an [`AbiError`](/reference/errors/abi-error/) when there is no code, when a code
+is empty or holds a comma or a character that is not printable ASCII, and when the codes take
+more than 255 characters.
+
+The dashboard of Base shows the whole suffix of your code as its encoded string. Give that to
+`Call.suffix` as it is.
+
+## Parameters
+
+### bytes
+
+- **Type:** `Hex.Hex`
+
+What goes after the calldata: a suffix of ERC-8021, or any bytes.
+
+## Returns
+
+The call, with the same type. What it returns, what it reverts with and whether it takes ether
+do not change. The call you gave is not changed either.
+
+## What it costs
+
+Each byte costs 16 gas, and 4 when it is zero. The suffix of `bc_b7k3p9da` is 29 bytes:
+
+| Call | Without | With |
+| --- | --- | --- |
+| `transfer` of a token | 34,487 gas | 34,939 gas |
+| ether alone | 21,000 gas | 22,130 gas |
+
+Ether alone gets data, and a transaction that is mostly data costs 40 gas a byte.
+
+:::caution
+A contract with a `receive` function and no `fallback` refuses ether that comes with data. The
+gas estimate reverts, so nothing is sent. Leave the suffix out when you send ether to an address
+you do not know.
+:::
+
+## Behavior
+
+- **A smart account needs the wallet's capability.** It wraps your calls in its own calldata, and
+  a suffix counts at the end of that. Ask the wallet with
+  [`Tx.capabilities`](/reference/tx/options/#capabilities).
+- **Use the suffix or the capability, not both.** With both, the bytes are paid for twice. They
+  count once.
+- **A deployment is left as it is.** What follows its code is read by its constructor.
+- **The same codes are not added twice in a row.** Other codes go after the first ones, and only
+  the last suffix is read: give all your codes to one `Call.attribution`.
+- **It goes before or after [`Tx.value`](/reference/tx/options/), and before the verb.** It
+  changes a call, so it is not an option of `Tx.send`.
+- **A read takes one too.** The node runs it with the bytes, and the answer is the same.

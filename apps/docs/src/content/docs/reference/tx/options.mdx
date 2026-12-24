@@ -111,6 +111,10 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
   );
 ```
 
+`dataSuffix` says which app sent the calls. A wallet that lacks it needs
+[`Call.suffix`](/reference/call/suffix/):
+[Say which app sent it](/guides/transactions/#say-which-app-sent-it) has both.
+
 ## fields
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):

@@ -227,6 +227,7 @@ export const parts = [
               { label: "caching, rule, Store", slug: "reference/call/caching" },
               { label: "cacheOf, keyOf", slug: "reference/call/cache" },
               { label: "dehydrate, recorded, hydrate", slug: "reference/call/dehydrate" },
+              { label: "suffix, attribution", slug: "reference/call/suffix" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },
             ],

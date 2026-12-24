@@ -49,6 +49,8 @@ const program = Effect.gen(function* () {
 | [`Call.dehydrate`](/reference/call/dehydrate/) | effect | What every request of the program read and kept by a rule, as plain JSON a browser takes: for what every visitor may see. |
 | [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) | function | Runs an effect, and gives with its result what its reads asked for and is still kept: one render's answers. |
 | [`Call.hydrate(dehydrated)`](/reference/call/dehydrate/#hydrate) | function | Takes what a server sent into the program's memories, before the first read. |
+| [`Call.suffix(bytes)`](/reference/call/suffix/) | function | Bytes after the calldata of a call: which app a transaction came from. |
+| [`Call.attribution(codes)`](/reference/call/suffix/#attribution) | function | The suffix that says it, from the codes of the app (ERC-8021). |
 | [`Call.encode(call)`](/reference/call/encode/) | function | The call as a transaction carries it. The only place a call is encoded. |
 | [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call, for a cache of your own. It cannot fail. |
 | [`Call.Write<A, E>`](#what-a-call-is) | type | A call that writes, `Erc20(USDC).transfer(to, n)`: data with a `pipe`, sent with `Tx`. |
