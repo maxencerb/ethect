@@ -98,7 +98,8 @@ Reads the text of a code, `wc:…`. Once it is done, what the app proposes is on
 | It fails with | When |
 | --- | --- |
 | `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. |
-| `NoAnswer` | No proposal came in 10 seconds: the code was used, or its page is closed. |
+| `Unreachable` | The relay did not answer in 10 seconds. The code may still be good: read it again once the network is back. |
+| `NoAnswer` | The relay is there, and no proposal came in 10 seconds: the code was used, or its page is closed. |
 | `Unsupported` | The app requires an account that is not on an Ethereum chain. The app is told. |
 
 ## run
@@ -257,7 +258,7 @@ the relay is a [`Relay.Error`](/walletconnect/relay/#errors).
 
 | Reason | For a wallet |
 | --- | --- |
-| `InvalidUri`, `NoAnswer` | The code is no good: see [`pair`](#pair). |
+| `InvalidUri`, `NoAnswer` | The code is no good: see [`pair`](#pair). A relay that is away is `Unreachable`, a `Relay.Error`. |
 | `Unsupported` | The app and the wallet have nothing in common, or the app requires what the wallet lacks. |
 | `Ended` | The session, or the proposal, is over. |
 | `Closed` | The layer is closed. Keep it open with a `ManagedRuntime`. |

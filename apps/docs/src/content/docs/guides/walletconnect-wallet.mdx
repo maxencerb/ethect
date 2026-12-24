@@ -125,6 +125,7 @@ waits for the answer any more.
 | --- | --- |
 | scans a code | runs `Wallet.pair`, then your `onProposal` |
 | scans a code that was used, or is too old | `Wallet.pair` fails: "Show a new code in the app" |
+| scans a code with no network | `Wallet.pair` fails: "The relay cannot be reached". The same code can be scanned again |
 | says yes to an app | runs `proposal.approve`. The session lasts seven days |
 | is asked for a signature | runs your `onRequest`. The app waits until `request.expiresAt`, often 15 minutes |
 | says yes | runs `Wallet.answer`, which signs or sends, and tells the app |
@@ -440,7 +441,8 @@ it opens.
   <Phase when="`Wallet.pair`">
     <Request to="program">reads the key in the code. An old code stops here</Request>
     <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the code, where the app left its proposal</Request>
-    <Case when="nothing in 10 seconds" fails="`NoAnswer`">the code was used, or its page is closed</Case>
+    <Case when="the relay does not answer in 10 seconds" fails="`Unreachable`">the same code can be read again</Case>
+    <Case when="it does, and nothing is there in 10 seconds" fails="`NoAnswer`">the code was used, or its page is closed</Case>
   </Phase>
   <Phase when="the user says yes">
     <Request to="program">makes a key pair, agrees on a key with that of the app, and writes the session</Request>
