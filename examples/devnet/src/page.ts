@@ -118,6 +118,19 @@ const announce = () => {
 window.addEventListener("eip6963:requestProvider", announce);
 announce();
 
+// What a person does in the window of a real wallet. A test calls `setAccounts`.
+if (url === "/__wallets") {
+  const bar = document.createElement("div");
+  bar.style.cssText = "position: fixed; bottom: 1rem; right: 1rem; display: flex; gap: .5rem";
+  for (const { id, name } of wallets) {
+    const button = document.createElement("button");
+    button.textContent = `${name}: next account`;
+    button.addEventListener("click", () => void fetch(`${url}/${id}/next`, { method: "POST" }));
+    bar.append(button);
+  }
+  document.body.append(bar);
+}
+
 new EventSource(`${url}/events`).addEventListener("message", ({ data }) => {
   const { id, event, value } = JSON.parse(data);
   for (const listener of listening(id, event)) listener(value as never);

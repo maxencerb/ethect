@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Effect } from "effect";
+import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 
@@ -13,13 +14,14 @@ export interface Announced {
 
 /**
  * The two wallets of the devnet: one runs several calls as one transaction, the other has never
- * heard of it. They are made here, in Node, so a reload of the page forgets nothing of them.
+ * heard of it. They are made here, in Node, so a reload of the page forgets nothing of them. Each has
+ * two accounts, and is on the first.
  */
 export const make = Effect.gen(function* () {
-  const [alice, bob] = yield* Eth.accounts();
+  const [alice, bob, carol, dave] = yield* Eth.accounts();
   return {
-    batching: yield* TestWallet.make({ accounts: [alice!] }),
-    plain: yield* TestWallet.make({ accounts: [bob!], atomic: "none" }),
+    batching: yield* TestWallet.make({ accounts: [alice!, carol!] }),
+    plain: yield* TestWallet.make({ accounts: [bob!, dave!], atomic: "none" }),
   };
 });
 export type Wallets = Effect.Success<typeof make>;
@@ -60,7 +62,7 @@ const body = async (request: IncomingMessage) => {
 
 /**
  * Answers the script of the page, `page.ts`: `GET /` lists the wallets, `POST /<id>` is a request
- * to one, and `GET /events` streams what they emit.
+ * to one, `POST /<id>/next` puts it on its other account, and `GET /events` streams what they emit.
  */
 export const handler = (wallets: Wallets) => {
   const ids = Object.keys(wallets) as Array<Id>;
@@ -86,6 +88,13 @@ export const handler = (wallets: Wallets) => {
         }
       }
       return;
+    }
+    const moved = ids.find((id) => `${id}/next` === path);
+    if (moved !== undefined && request.method === "POST") {
+      const { provider, setAccounts } = wallets[moved];
+      const written = (await provider.request({ method: "eth_accounts" })) as Array<string>;
+      const [first, ...others] = written.map(Address.makeUnsafe);
+      return json(await Effect.runPromise(setAccounts([...others, first!])));
     }
     const id = ids.find((id) => id === path);
     if (id !== undefined && request.method === "POST") {
