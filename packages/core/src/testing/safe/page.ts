@@ -5,10 +5,10 @@
  * ```text
  * a message         given on a later turn, as a copy, to the origin it is sent to only
  * getSafeInfo       the Safe
- * getSafeBalances   the coin of the chain
+ * getSafeBalances   the coin of the chain, and the tokens the test names, as the node says them
  * rpcCall           the node
  * sendTransactions, signMessage, signTypedMessage
- *                   the window opens, and the first owner signs in it
+ *                   the window opens, and the owner who looks at the page signs in it
  *                   the user closes it        "Transaction was rejected". The window of a message
  *                                             signed on chain closes with no answer
  *                   "Add to batch", for transactions   the window closes, and nothing is said: the
@@ -27,23 +27,33 @@
  * what it does not know, or a node that fails   "Request failed"
  * a method it does not have                     no answer
  * ```
+ *
+ * A transaction is one of a real Safe: its fields, and the hash its owners sign. The Safe on the node
+ * says its owners and its nonce, so `Safe.waiting` and `Safe.changes` read it, with `queue`.
  */
-import { Data, Deferred, Effect, FiberSet, Latch, Result } from "effect";
+import { Data, DateTime, Deferred, Effect, FiberSet, Latch, Layer, Result } from "effect";
+import * as Call from "../../call/Call.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import { ask } from "../../internal/ask.ts";
 import { chainId as nodeChainId } from "../../internal/chainId.ts";
+import { SafeQueueError } from "../../internal/safeError.ts";
 import { accounts } from "../../rpc/namespaces/eth/client.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBalance } from "../../rpc/namespaces/eth/state.ts";
 import type { Frame, Received } from "../../safe/app/frame.ts";
+import { encode } from "../../safe/batch.ts";
+import { multiSendCallOnly } from "../../safe/deployments.ts";
 import { hash as messageHash } from "../../safe/message.ts";
+import { SafeQueue } from "../../safe/queue/service.ts";
 import type * as Safe from "../../safe/Safe.ts";
+import type { Entry, Origin } from "../../safe/SafeQueue.ts";
+import { of as transactionOf, rejection } from "../../safe/transaction.ts";
 import type { TypedData as Typed } from "../../signer/service.ts";
+import { Erc20 } from "../../standards/Erc20.ts";
 import { Transport } from "../../transport/service.ts";
-import { pack, type Packed } from "../../tx/simulate/pack.ts";
 import * as Account from "./account.ts";
 
 /** The site of Safe{Wallet}: the one `SafeApp.layer` trusts when it is told of no other. */
@@ -52,6 +62,39 @@ const ORIGIN = "https://app.safe.global";
 const VERSION = "9.1.0";
 /** What the page says when its user closes a prompt. */
 const REJECTED = "Transaction was rejected";
+/** Where Safe published the contract that signs a message for a Safe that runs it. */
+const SIGN_MESSAGE = "0xd53cd0ab83d845ac265be939c57f53ad838012c9";
+
+/** `signMessage(bytes)` of a digest. */
+const signing = (digest: Hash.Hash): Safe.Action => {
+  const length = "20".padStart(64, "0");
+  return {
+    to: Address.makeUnsafe(SIGN_MESSAGE),
+    value: 0n,
+    data: `0x85a5affe${length}${length}${digest.slice(2)}`,
+    operation: "delegatecall",
+  };
+};
+
+/** Calls as the one a Safe transaction holds. */
+const together = (calls: ReadonlyArray<Safe.Action>): Safe.Action =>
+  calls.length === 1
+    ? calls[0]!
+    : {
+        to: multiSendCallOnly["1.4.1"][0]!,
+        value: 0n,
+        data: encode(calls),
+        operation: "delegatecall",
+      };
+
+/** What Safe{Wallet} sets for each transaction: a call that fails takes no nonce, and nobody is paid. */
+const plain = {
+  safeTxGas: 0n,
+  baseGas: 0n,
+  gasPrice: 0n,
+  gasToken: Address.zero,
+  refundReceiver: Address.zero,
+} as const;
 
 /** What cannot be done with the page: no such transaction, no such owner, or a node that does not answer. */
 export class TestSafeError extends Data.TaggedError("TestSafeError")<{
@@ -60,7 +103,7 @@ export class TestSafeError extends Data.TaggedError("TestSafeError")<{
 
 /** The Safe the page is open on, and what its user does. */
 export interface Options {
-  /** Where the Safe is. Default: an address of its own, `0x5afe…5afe`. */
+  /** Where the Safe is. Default: an address of its own, which starts with `0x5afe`. */
   readonly address?: Address.Address;
   /**
    * The owners. The first one looks at the page: a prompt has their signature, unless they refuse
@@ -73,6 +116,13 @@ export interface Options {
   readonly readOnly?: boolean;
   /** Messages are signed by a transaction, as a Safe with no off-chain signing does. Default `false`. */
   readonly signsOnChain?: boolean;
+  /** The tokens `SafeApp.balances` gives beside ether, once the Safe has some. Default: none. */
+  readonly tokens?: ReadonlyArray<Address.Address>;
+  /**
+   * The app, as `queue` names it beside what it proposed. Default: `App`, at the address of the page
+   * the test runs in, when it runs in one.
+   */
+  readonly app?: Origin;
 }
 
 /** A message the owners were asked to sign. */
@@ -90,9 +140,8 @@ interface Signed extends Signing {
 }
 
 interface Proposal {
-  readonly safeTxHash: Hash.Hash;
-  readonly nonce: number;
-  readonly calls: ReadonlyArray<Packed>;
+  /** With the signatures it has. An approval on chain is none. */
+  readonly transaction: Safe.Transaction;
   /** The digest it signs, for a message signed by a transaction. */
   readonly digest?: Hash.Hash;
   readonly confirmedBy: ReadonlyArray<Address.Address>;
@@ -114,7 +163,7 @@ interface Window {
   readonly answers: boolean;
   /** Whether it has "Add to batch": it shows transactions. */
   readonly batches: boolean;
-  /** Has the first owner sign. It is done when the app can be told. */
+  /** Has the user sign. It is done when the app can be told. */
   readonly sign: Effect.Effect<object, TestSafeError>;
 }
 
@@ -140,16 +189,19 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
       Effect.mapError(({ message }) => new TestSafeError({ message })),
     );
 
-  const { readOnly = false, signsOnChain = false, threshold = 1 } = options;
-  const address = options.address ?? Address.makeUnsafe(`0x${"5afe".repeat(10)}`);
+  const { signsOnChain = false, threshold = 1, tokens = [] } = options;
   const owners = options.owners ?? (yield* onNode(ask(accounts()))).slice(0, 1);
-  const user = owners[0];
-  if (user === undefined || threshold < 1 || threshold > owners.length) {
+  const first = owners[0];
+  if (first === undefined || threshold < 1 || threshold > owners.length) {
     return yield* wrong(`A Safe of ${owners.length} owners cannot ask for ${threshold} signatures`);
   }
+  const address = options.address ?? (yield* onNode(Account.free(owners, threshold)));
   const chainId = yield* onNode(nodeChainId);
   const safe = { address, chainId, version: "1.4.1" };
-  yield* onNode(Account.place(address));
+  const { location } = globalThis as { readonly location?: { readonly origin: string } };
+  const app = options.app ?? { name: "App", ...(location && { url: location.origin }) };
+  /** The nonce of the first transaction the app asks for. */
+  const start = yield* onNode(Account.place(address, owners, threshold));
 
   const proposals = new Map<string, Proposal>();
   const signings = new Map<string, Signed>();
@@ -166,7 +218,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   const statusOf = Effect.fnUntraced(function* (
     proposal: Proposal,
   ): Effect.fn.Return<Safe.Status, TestSafeError> {
-    const { confirmedBy, hash, nonce, safeTxHash } = proposal;
+    const { confirmedBy, hash, transaction } = proposal;
+    const { safeTxHash } = transaction;
+    const { nonce } = transaction.fields;
     const notYet = owners.filter((owner) => !confirmedBy.includes(owner));
     const progress = { safeTxHash, nonce, required: threshold, confirmedBy, notYet };
     const outcome = yield* outcomeOf(proposal);
@@ -182,7 +236,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     Effect.map((all) => all.filter(({ _tag }) => _tag === "Confirming" || _tag === "Confirmed")),
   );
   /** The nonce of the next transaction the Safe executes. */
-  const next = Effect.map(waiting, ([first]) => first?.nonce ?? proposals.size);
+  const next = Effect.map(waiting, ([first]) => first?.nonce ?? start + proposals.size);
 
   // --- what the owners do -----------------------------------------------------------
 
@@ -197,25 +251,28 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   const inTurn = Effect.fnUntraced(function* (id: Hash.Hash) {
     const proposal = yield* proposalOf(id);
     const nonce = yield* next;
-    if (nonce !== proposal.nonce) {
+    const own = proposal.transaction.fields.nonce;
+    if (nonce !== own) {
       return yield* wrong(
-        `The Safe executes the transaction of nonce ${nonce} now, and ${id} has ${proposal.nonce}`,
+        `The Safe executes the transaction of nonce ${nonce} now, and ${id} has ${own}`,
       );
     }
     return proposal;
   });
 
   const run = Effect.fnUntraced(function* (id: Hash.Hash, keep: boolean) {
-    const { calls, confirmedBy, digest, ...proposal } = yield* inTurn(id);
+    const proposal = yield* inTurn(id);
+    const { confirmedBy, digest, transaction } = proposal;
     const owner = confirmedBy.at(-1);
     if (owner === undefined || confirmedBy.length < threshold) {
       return yield* wrong(`${id} has ${confirmedBy.length} signatures of ${threshold}`);
     }
     // to fail, a call the account does not take: it has a value, and no function it knows
+    const calls = digest === undefined ? transaction.calls : [];
     const ran = keep ? [{ to: address, data: "0x3f1a6b3c" as const, value: 1n }] : calls;
     const hash = yield* onNode(Account.execute(address, owner, id, ran, keep));
     if (digest !== undefined) yield* onNode(Account.sign(address, digest, "0x"));
-    proposals.set(id, { ...proposal, calls, confirmedBy, ...(digest && { digest }), hash });
+    proposals.set(id, { ...proposal, hash });
     return hash;
   });
 
@@ -234,44 +291,77 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     yield* Deferred.succeed(signature, written);
   });
 
+  /** A transaction with one more owner who signed it. */
+  const signedBy = Effect.fnUntraced(function* (proposal: Proposal, owner: Address.Address) {
+    if (proposal.confirmedBy.includes(owner)) return proposal;
+    const { transaction } = proposal;
+    const signature = yield* onNode(Account.approve(transaction, owner));
+    const confirmations = [...transaction.confirmations, ...(signature ? [signature] : [])];
+    return {
+      ...proposal,
+      confirmedBy: [...proposal.confirmedBy, owner],
+      transaction: { ...transaction, confirmations },
+    };
+  });
+
   const confirm = Effect.fnUntraced(function* (id: Hash.Hash, owner: Address.Address) {
     if (!owners.includes(owner)) return yield* wrong(`${owner} is no owner of the Safe`);
-    const by = (confirmedBy: ReadonlyArray<Address.Address>) => [
-      ...new Set([...confirmedBy, owner]),
-    ];
-    const signing = signings.get(id);
-    if (signing !== undefined) {
-      const signed = { ...signing, confirmedBy: by(signing.confirmedBy) };
+    const asked = signings.get(id);
+    if (asked !== undefined) {
+      const signed = { ...asked, confirmedBy: [...new Set([...asked.confirmedBy, owner])] };
       signings.set(id, signed);
       return yield* complete(signed);
     }
-    const proposal = yield* proposalOf(id);
-    proposals.set(id, { ...proposal, confirmedBy: by(proposal.confirmedBy) });
+    proposals.set(id, yield* signedBy(yield* proposalOf(id), owner));
+  });
+
+  /** The owners execute an empty transaction at the nonce of this one, as Safe{Wallet} has them do. */
+  const reject = Effect.fnUntraced(function* (id: Hash.Hash) {
+    const proposal = yield* inTurn(id);
+    const { calls, safeTxHash } = yield* onNode(rejection(proposal.transaction));
+    yield* onNode(Account.execute(address, first, safeTxHash, calls, false));
+    proposals.set(id, { ...proposal, replaced: true });
   });
 
   // --- what the page in the frame asks ------------------------------------------------
 
-  const propose = Effect.fnUntraced(function* (calls: ReadonlyArray<Packed>, digest?: Hash.Hash) {
-    const nonce = proposals.size;
-    const safeTxHash = Hash.keccak256Utf8(`${address}${nonce}${pack(calls)}${digest}`);
-    proposals.set(safeTxHash, {
-      safeTxHash,
-      nonce,
-      calls,
-      confirmedBy: [user],
-      ...(digest && { digest }),
-    });
+  const propose = Effect.fnUntraced(function* (
+    user: Address.Address,
+    action: Safe.Action,
+    digest?: Hash.Hash,
+  ) {
+    const nonce = start + proposals.size;
+    const transaction = yield* onNode(
+      Effect.fromResult(
+        transactionOf(
+          { safe: address, chainId, fields: { ...action, ...plain, nonce } },
+          {
+            // `queue` gives a transaction with no block: whoever reads it says since when
+            since: { block: 0n, nonce },
+            origin: app,
+            proposedBy: user,
+            proposedAt: yield* DateTime.now,
+          },
+        ),
+      ),
+    );
+    const { safeTxHash } = transaction;
+    const proposal = { transaction, confirmedBy: [], ...(digest && { digest }) };
+    // its nonce is taken from here on: another prompt has the one after
+    proposals.set(safeTxHash, proposal);
+    proposals.set(safeTxHash, yield* signedBy(proposal, user));
     // one signature is enough, and those before are executed: the user executes it at once
     if (threshold === 1 && (yield* next) === nonce) yield* run(safeTxHash, false);
     return { safeTxHash };
   });
 
   const sign = Effect.fnUntraced(function* (
+    user: Address.Address,
     message: string | Typed,
     digest: Result.Result<Hash.Hash, { readonly message: string }>,
   ) {
     const hashed = yield* onNode(Effect.fromResult(digest));
-    if (signsOnChain) return yield* propose([], hashed);
+    if (signsOnChain) return yield* propose(user, signing(hashed), hashed);
     const id = messageHash(safe, hashed);
     const signature = signings.get(id)?.signature ?? (yield* Deferred.make<Hex.Hex>());
     if (!signings.has(id)) {
@@ -315,9 +405,45 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     };
   });
 
-  const answers: {
+  /** A token of the Safe, as Safe's service tells of it. */
+  const tokenOf = (token: Address.Address) => {
+    const { balanceOf, decimals, name, symbol } = Erc20(token);
+    return onNode(
+      Effect.provide(
+        Call.all({
+          balance: balanceOf(address),
+          decimals: decimals(),
+          name: name(),
+          symbol: symbol(),
+        }),
+        Call.direct,
+      ),
+    );
+  };
+
+  const balances = Effect.gen(function* () {
+    const ether = { name: "Ether", symbol: "ETH", decimals: 18 };
+    const item = (type: string, token: Address.Address, balance: bigint, said: typeof ether) => ({
+      tokenInfo: { type, address: Address.checksum(token), ...said, logoUri: "" },
+      balance: balance.toString(),
+      fiatBalance: "0",
+      fiatConversion: "0",
+    });
+    const items = [
+      item("NATIVE_TOKEN", Address.zero, yield* onNode(ask(getBalance(address, "latest"))), ether),
+    ];
+    for (const token of tokens) {
+      const { balance, ...said } = yield* tokenOf(token);
+      if (balance > 0n) items.push(item("ERC20", token, balance, said));
+    }
+    return { fiatTotal: "0", items };
+  });
+
+  const answersOf = (
+    readOnly: boolean,
+  ): {
     readonly [method: string]: (params: any) => Effect.Effect<unknown, TestSafeError>;
-  } = {
+  } => ({
     getSafeInfo: () =>
       Effect.map(next, (nonce) => ({
         safeAddress: Address.checksum(address),
@@ -332,25 +458,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
         guard: null,
         version: safe.version,
       })),
-    getSafeBalances: () =>
-      Effect.map(onNode(ask(getBalance(address, "latest"))), (balance) => ({
-        fiatTotal: "0",
-        items: [
-          {
-            tokenInfo: {
-              type: "NATIVE_TOKEN",
-              address: Address.zero,
-              name: "Ether",
-              symbol: "ETH",
-              decimals: 18,
-              logoUri: "",
-            },
-            balance: balance.toString(),
-            fiatBalance: "0",
-            fiatConversion: "0",
-          },
-        ],
-      })),
+    getSafeBalances: () => balances,
     rpcCall: ({ call, params }) => onNode(transport.request(call, params)),
     getTxBySafeTxHash: ({ safeTxHash }) => details(safeTxHash),
     getOffChainSignature: (id) =>
@@ -360,131 +468,75 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
           ? Deferred.await(signature)
           : Effect.succeed(undefined);
       }),
-  };
+  });
 
-  /** What the user is asked, and what signs it. */
-  const prompts: {
+  /** What an owner is asked, and what signs it. */
+  const promptsOf = (
+    user: Address.Address,
+  ): {
     readonly [method: string]: (params: any) => Effect.Effect<object, TestSafeError>;
-  } = {
+  } => ({
     sendTransactions: ({ txs }) =>
       propose(
-        txs.map(
-          (call: { readonly to: string; readonly value: string; readonly data: Hex.Hex }) => ({
-            to: call.to.toLowerCase(),
-            value: BigInt(call.value),
-            data: call.data,
-          }),
+        user,
+        together(
+          txs.map(
+            (call: { readonly to: string; readonly value: string; readonly data: Hex.Hex }) => ({
+              to: call.to.toLowerCase(),
+              value: BigInt(call.value),
+              data: call.data.toLowerCase(),
+              operation: "call",
+            }),
+          ),
         ),
       ),
-    signMessage: ({ message }) => sign(read(message), Message.digest(read(message))),
-    signTypedMessage: ({ typedData }) => sign(typedData, TypedData.digest(typedData)),
+    signMessage: ({ message }) => sign(user, read(message), Message.digest(read(message))),
+    signTypedMessage: ({ typedData }) => sign(user, typedData, TypedData.digest(typedData)),
+  });
+
+  // --- what the owners share, whoever looks at a page ------------------------------------
+
+  /** What Safe's service has of a transaction. */
+  const entryOf = ({ transaction }: Proposal): Entry => {
+    const { calls: _calls, since: _since, ...entry } = transaction;
+    return entry;
   };
+  const isHere = (of: { readonly safe: Address.Address; readonly chainId: number }) =>
+    of.safe === address && of.chainId === chainId;
 
-  // --- the frame ------------------------------------------------------------------------
-
-  const listeners = new Set<(message: Received) => void>();
-  const say = (message: object) =>
-    // whoever listens now: the page in the frame may have been closed since it asked
-    listeners.forEach((listener) => listener({ origin: ORIGIN, data: structuredClone(message) }));
-  const answering = yield* FiberSet.makeRuntime();
-
-  const answer = (id: string, data: unknown) => say({ id, success: true, version: VERSION, data });
-  const refuse = (id: string, error: string) =>
-    say({ id, success: false, version: VERSION, error });
-
-  // --- the window -------------------------------------------------------------------------
-
-  /** The one window of the page, while it is open. */
-  let window: Window | undefined;
-  const isOpen = Latch.makeUnsafe();
-  const turnTo = (next: Window | undefined) => {
-    window = next;
-    if (next === undefined) isOpen.closeUnsafe();
-    else isOpen.openUnsafe();
-  };
-  /** The request the page answers for: the last one, until its window is closed. */
-  let current: string | undefined;
-  /** What the user does with the next prompt, and with the next question whether to discard one. */
-  let then: "sign" | "refuse" | "leave" | "batch" = "sign";
-  let keeps = false;
-
-  const close = () => {
-    if (window?.answers && current !== undefined) {
-      refuse(current, REJECTED);
-      current = undefined;
-    }
-    turnTo(undefined);
-  };
-
-  /** The first owner signs in the window that is open. */
-  const signIn = (own: Window) =>
-    Effect.matchEffect(own.sign, {
-      onSuccess: (data) =>
-        Effect.sync(() => {
-          // closed while the other owners signed: the app was told so
-          if (window !== own) return;
-          turnTo(undefined);
-          if (current === own.id) answer(own.id, data);
+  const queue = Layer.succeed(SafeQueue)({
+    waiting: (of) =>
+      waiting.pipe(
+        Effect.map((all) =>
+          isHere(of) ? all.map(({ safeTxHash }) => entryOf(proposals.get(safeTxHash)!)) : [],
+        ),
+        Effect.mapError(({ message }) => new SafeQueueError({ reason: "Unavailable", message })),
+      ),
+    get: (of) =>
+      Effect.suspend(() => {
+        const proposal = isHere(of) ? proposals.get(of.safeTxHash) : undefined;
+        return proposal === undefined
+          ? Effect.fail(
+              new SafeQueueError({
+                reason: "NotFound",
+                message: `The Safe has no transaction ${of.safeTxHash}`,
+              }),
+            )
+          : Effect.succeed(entryOf(proposal));
+      }),
+    put: () =>
+      Effect.fail(
+        new SafeQueueError({
+          reason: "Refused",
+          message:
+            "TestSafe has the transactions its app submits, and the signatures of its `confirm`: propose to SafeQueue.memory",
         }),
-      onFailure: () =>
-        Effect.sync(() => {
-          if (window === own) turnTo(undefined);
-          refuse(own.id, "Request failed");
-        }),
-    });
+      ),
+  });
 
-  /** Opens a window, and has the user do what the test said. */
-  const show = (own: Window) =>
-    Effect.suspend(() => {
-      current = own.id;
-      if (window !== undefined) {
-        const kept = keeps;
-        keeps = false;
-        if (kept) return Effect.void;
-        close();
-      }
-      turnTo(own);
-      // the window of a message has no "Add to batch": that is for the transaction after it
-      const later = then === "batch" && !own.batches;
-      const does = readOnly ? "refuse" : later ? "sign" : then;
-      if (!later) then = "sign";
-      if (does === "refuse") close();
-      if (does === "batch") turnTo(undefined);
-      return does === "sign" ? signIn(own) : Effect.void;
-    });
-
-  const receive = ({ id, method, params }: Request) =>
-    Effect.suspend(() => {
-      const sign = prompts[method]?.(params);
-      if (sign !== undefined) {
-        const batches = method === "sendTransactions";
-        return show({ id, answers: batches || !signsOnChain, batches, sign });
-      }
-      return Effect.match(answers[method]?.(params) ?? Effect.succeed(undefined), {
-        onSuccess: (data) => {
-          if (data !== undefined) answer(id, data);
-        },
-        onFailure: () => refuse(id, "Request failed"),
-      });
-    });
-
-  const frame: Frame = {
-    parent: ORIGIN,
-    post: (message, origin) => {
-      const copy = structuredClone(message) as Request;
-      if (origin === ORIGIN) answering(Effect.andThen(Effect.yieldNow, receive(copy)));
-    },
-    listen: (listener) => {
-      // the app is opened again, and no window is left of the time before
-      turnTo(undefined);
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-
-  /** What a test does with the page. */
-  const hands = {
+  const shared = {
     address,
+    queue,
     waiting,
     messages: Effect.sync((): ReadonlyArray<Signing> =>
       [...signings.values()]
@@ -494,30 +546,146 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     confirm,
     execute: (id: Hash.Hash) => run(id, false),
     fail: (id: Hash.Hash) => run(id, true),
-    reject: Effect.fnUntraced(function* (id: Hash.Hash) {
-      proposals.set(id, { ...(yield* inTurn(id)), replaced: true });
-    }),
-    refuseNext: Effect.sync(() => {
-      then = "refuse";
-    }),
-    leaveNext: Effect.sync(() => {
-      then = "leave";
-    }),
-    batchNext: Effect.sync(() => {
-      then = "batch";
-    }),
-    sign: Effect.andThen(
-      isOpen.await,
-      Effect.suspend(() => (window === undefined ? Effect.void : signIn(window))),
-    ),
-    close: Effect.andThen(isOpen.await, Effect.sync(close)),
+    reject,
   };
-  return {
-    frame,
-    hands,
-    /** Asked whether to discard what is in the window, the user says no, once. */
-    keepNext: Effect.sync(() => {
-      keeps = true;
-    }),
+
+  const answering = yield* FiberSet.makeRuntime();
+
+  /** Safe{Wallet} in the browser of one person: an owner, or whoever can only look. */
+  const as = (user: Address.Address) => {
+    const readOnly = options.readOnly === true || !owners.includes(user);
+    const answers = answersOf(readOnly);
+    const prompts = promptsOf(user);
+
+    // --- the frame ------------------------------------------------------------------------
+
+    const listeners = new Set<(message: Received) => void>();
+    const say = (message: object) =>
+      // whoever listens now: the page in the frame may have been closed since it asked
+      listeners.forEach((listener) => listener({ origin: ORIGIN, data: structuredClone(message) }));
+
+    const answer = (id: string, data: unknown) =>
+      say({ id, success: true, version: VERSION, data });
+    const refuse = (id: string, error: string) =>
+      say({ id, success: false, version: VERSION, error });
+
+    // --- the window -------------------------------------------------------------------------
+
+    /** The one window of the page, while it is open. */
+    let window: Window | undefined;
+    const isOpen = Latch.makeUnsafe();
+    const turnTo = (next: Window | undefined) => {
+      window = next;
+      if (next === undefined) isOpen.closeUnsafe();
+      else isOpen.openUnsafe();
+    };
+    /** The request the page answers for: the last one, until its window is closed. */
+    let current: string | undefined;
+    /** What the user does with the next prompt, and with the next question whether to discard one. */
+    let then: "sign" | "refuse" | "leave" | "batch" = "sign";
+    let keeps = false;
+
+    const close = () => {
+      if (window?.answers && current !== undefined) {
+        refuse(current, REJECTED);
+        current = undefined;
+      }
+      turnTo(undefined);
+    };
+
+    /** The user signs in the window that is open. */
+    const signIn = (own: Window) =>
+      Effect.matchEffect(own.sign, {
+        onSuccess: (data) =>
+          Effect.sync(() => {
+            // closed while the other owners signed: the app was told so
+            if (window !== own) return;
+            turnTo(undefined);
+            if (current === own.id) answer(own.id, data);
+          }),
+        onFailure: () =>
+          Effect.sync(() => {
+            if (window === own) turnTo(undefined);
+            refuse(own.id, "Request failed");
+          }),
+      });
+
+    /** Opens a window, and has the user do what the test said. */
+    const show = (own: Window) =>
+      Effect.suspend(() => {
+        current = own.id;
+        if (window !== undefined) {
+          const kept = keeps;
+          keeps = false;
+          if (kept) return Effect.void;
+          close();
+        }
+        turnTo(own);
+        // the window of a message has no "Add to batch": that is for the transaction after it
+        const later = then === "batch" && !own.batches;
+        const does = readOnly ? "refuse" : later ? "sign" : then;
+        if (!later) then = "sign";
+        if (does === "refuse") close();
+        if (does === "batch") turnTo(undefined);
+        return does === "sign" ? signIn(own) : Effect.void;
+      });
+
+    const receive = ({ id, method, params }: Request) =>
+      Effect.suspend(() => {
+        const sign = prompts[method]?.(params);
+        if (sign !== undefined) {
+          const batches = method === "sendTransactions";
+          return show({ id, answers: batches || !signsOnChain, batches, sign });
+        }
+        return Effect.match(answers[method]?.(params) ?? Effect.succeed(undefined), {
+          onSuccess: (data) => {
+            if (data !== undefined) answer(id, data);
+          },
+          onFailure: () => refuse(id, "Request failed"),
+        });
+      });
+
+    const frame: Frame = {
+      parent: ORIGIN,
+      post: (message, origin) => {
+        const copy = structuredClone(message) as Request;
+        if (origin === ORIGIN) answering(Effect.andThen(Effect.yieldNow, receive(copy)));
+      },
+      listen: (listener) => {
+        // the app is opened again, and no window is left of the time before
+        turnTo(undefined);
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+
+    /** What a test does with the page. */
+    const hands = {
+      ...shared,
+      refuseNext: Effect.sync(() => {
+        then = "refuse";
+      }),
+      leaveNext: Effect.sync(() => {
+        then = "leave";
+      }),
+      batchNext: Effect.sync(() => {
+        then = "batch";
+      }),
+      sign: Effect.andThen(
+        isOpen.await,
+        Effect.suspend(() => (window === undefined ? Effect.void : signIn(window))),
+      ),
+      close: Effect.andThen(isOpen.await, Effect.sync(close)),
+    };
+    return {
+      frame,
+      hands,
+      /** Asked whether to discard what is in the window, the user says no, once. */
+      keepNext: Effect.sync(() => {
+        keeps = true;
+      }),
+    };
   };
+
+  return { ...as(first), as };
 });

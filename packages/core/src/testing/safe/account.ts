@@ -3,7 +3,10 @@
  * what the owners do with it.
  *
  * ```text
+ * free       eth_getCode, until an address has none
  * place      eth_getCode, anvil_setCode. The code it had is put back when the scope closes
+ *            anvil_setStorageAt: its owners and its threshold
+ *            eth_getStorageAt: its nonce, which goes on where an earlier Safe of the address left it
  * execute    eth_accounts. An owner the node has not unlocked: anvil_impersonateAccount, and an
  *            ether to pay the gas with when they have less
  *            eth_sendTransaction { from: the owner, to: the Safe, data: execute(hash, calls, keep) }
@@ -11,23 +14,28 @@
  *            before that. Not waited for on a node that does not mine by itself, which
  *            anvil_getAutomine and anvil_getMiningPaused say
  * standing   eth_getTransactionReceipt, and what the account told in its logs
+ * approve    eth_signTypedData_v4, for an owner whose key the node has
+ *            anvil_setStorageAt for any other: the account says that they approved the hash
  * sign       anvil_setStorageAt: the account says the signature of a digest is good
  * ```
  */
-import { Effect, type Scope } from "effect";
+import { Effect, Result, type Scope } from "effect";
 import * as Bytes from "../../crypto/bytes.ts";
 import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/TestSafe.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { impersonateAccount } from "../../rpc/namespaces/anvil/accounts.ts";
 import { getAutomine, getMiningPaused } from "../../rpc/namespaces/anvil/mining.ts";
 import { setBalance, setCode, setStorageAt } from "../../rpc/namespaces/anvil/state.ts";
 import { accounts } from "../../rpc/namespaces/eth/client.ts";
-import { sendTransaction } from "../../rpc/namespaces/eth/sending.ts";
-import { getBalance, getCode } from "../../rpc/namespaces/eth/state.ts";
+import { sendTransaction, signTypedDataV4 } from "../../rpc/namespaces/eth/sending.ts";
+import { getBalance, getCode, getStorageAt } from "../../rpc/namespaces/eth/state.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
+import { typedData } from "../../safe/hash.ts";
+import type * as Safe from "../../safe/Safe.ts";
+import { toJson } from "../../signer/wallet/typedData.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { pack, type Packed } from "../../tx/simulate/pack.ts";
 
@@ -42,15 +50,51 @@ const ETHER = 10n ** 18n;
 const word = (value: bigint | number | string): string =>
   (typeof value === "string" ? value.slice(2) : value.toString(16)).padStart(64, "0");
 
-/** Puts the code of a Safe at an address, for as long as the scope. */
-export const place = (
+/** The slots of the contract, in the order of its variables. */
+const SIGNATURES = 0;
+const NONCE = 1;
+const THRESHOLD = 2;
+const OWNERS = 3;
+const APPROVED = 4;
+
+/** Where a mapping has the value of a key. */
+const slotOf = (key: string, mapping: number | string): Hash.Hash =>
+  Hash.keccak256(Bytes.fromDigits(`${word(key)}${word(mapping)}`));
+
+const store = (safe: Address.Address, slot: bigint | string, value: bigint | number | string) =>
+  ask(setStorageAt(safe, `0x${word(slot)}`, `0x${word(value)}`));
+
+/** An address for a Safe of these owners that has no code yet: two Safes on one node are two. */
+export const free = Effect.fnUntraced(function* (
+  owners: ReadonlyArray<Address.Address>,
+  threshold: number,
+): Effect.fn.Return<Address.Address, Error, Transport> {
+  for (let salt = 0; ; salt++) {
+    const hash = Hash.keccak256Utf8(`${threshold} of ${owners.join()}, ${salt}`);
+    const address = Address.makeUnsafe(`0x5afe${hash.slice(2, 38)}`);
+    if ((yield* ask(getCode(address, "latest"))) === "0x") return address;
+  }
+});
+
+/** Puts the code of a Safe at an address, for as long as the scope, and gives its nonce. */
+export const place = Effect.fnUntraced(function* (
   address: Address.Address,
-): Effect.Effect<void, Error, Transport | Scope.Scope> =>
-  Effect.acquireRelease(
+  owners: ReadonlyArray<Address.Address>,
+  threshold: number,
+): Effect.fn.Return<number, Error, Transport | Scope.Scope> {
+  yield* Effect.acquireRelease(
     Effect.tap(ask(getCode(address, "latest")), () => ask(setCode(address, runtime))),
     // the node may be gone already: there is nothing left to put back then
     (own) => Effect.ignore(ask(setCode(address, own))),
   );
+  yield* store(address, BigInt(THRESHOLD), threshold);
+  yield* store(address, BigInt(OWNERS), owners.length);
+  const first = BigInt(Hash.keccak256(Bytes.fromDigits(word(OWNERS))));
+  for (const [index, owner] of owners.entries()) {
+    yield* store(address, first + BigInt(index), owner);
+  }
+  return Number(yield* ask(getStorageAt(address, `0x${word(NONCE)}`, "latest")));
+});
 
 /** A node that mines by itself, and did not put a transaction in a block. */
 interface NotMined {
@@ -118,10 +162,24 @@ export const sign = (
   safe: Address.Address,
   digest: Hash.Hash,
   signature: Hex.Hex,
-): Effect.Effect<void, Error, Transport> => {
-  // the slot of a key of the first variable of the contract, which is a mapping
-  const slot = Hash.keccak256(Bytes.fromDigits(`${digest.slice(2)}${word(0)}`));
-  return Effect.asVoid(
-    ask(setStorageAt(safe, slot, Hash.keccak256(Bytes.fromDigits(signature, 2)))),
+): Effect.Effect<void, Error, Transport> =>
+  Effect.asVoid(
+    store(safe, slotOf(digest, SIGNATURES), Hash.keccak256(Bytes.fromDigits(signature, 2))),
   );
-};
+
+/**
+ * Has an owner approve a transaction: with their signature when the node has their key, or else on
+ * chain, where the Safe says it.
+ */
+export const approve = Effect.fnUntraced(function* (
+  transaction: Safe.Transaction,
+  owner: Address.Address,
+): Effect.fn.Return<Safe.Confirmation | undefined, Error, Transport> {
+  const text = toJson(typedData(transaction));
+  if (Result.isSuccess(text) && (yield* ask(accounts())).includes(owner)) {
+    return { owner, signature: yield* ask(signTypedDataV4(owner, text.success)) };
+  }
+  const { safe, safeTxHash } = transaction;
+  yield* store(safe, slotOf(safeTxHash, slotOf(owner, APPROVED)), 1);
+  return undefined;
+});
