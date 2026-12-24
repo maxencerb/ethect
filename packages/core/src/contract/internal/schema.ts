@@ -12,6 +12,7 @@ import * as Errors from "../../errors/schemas.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ofClass, type Tagged } from "../../internal/errorSchema.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
+import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import { TxDropped, TxPartial, TxReverted, TxUnsupported } from "../../tx/errors.ts";
@@ -40,7 +41,9 @@ export type Schemable =
   | typeof TxPartial
   | typeof TransportUnknownChain
   | typeof EnsError
-  | typeof SafeAppError;
+  | typeof SafeAppError
+  | typeof SafeError
+  | typeof SafeQueueError;
 
 /**
  * The package's own errors, with their Schemas. Made when a Schema is first asked for: the
@@ -64,6 +67,8 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [TransportUnknownChain, Known.unknownChain],
     [EnsError, Known.ensError],
     [SafeAppError, Known.safeAppError],
+    [SafeError, Known.safeError],
+    [SafeQueueError, Known.safeQueueError],
   ]);
 
 let known: Map<Function, () => Schema.Top> | undefined;

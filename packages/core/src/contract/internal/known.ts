@@ -13,6 +13,7 @@ import { AbiError } from "../../errors/AbiError.ts";
 import { codecError, rpcError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
+import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
@@ -80,6 +81,40 @@ export const safeAppError = once<typeof SafeAppError>(() =>
     reason: Schema.Literals(["Outside", "NoAnswer", "Refused", "Unreadable"]),
     message: Schema.String,
     answer: Schema.optionalKey(Schema.String),
+    cause: Schema.optionalKey(codecError()),
+  }),
+);
+
+export const safeError = once<typeof SafeError>(() =>
+  ofClass(SafeError, "SafeError", {
+    reason: Schema.Literals([
+      "NotASafe",
+      "NotAnOwner",
+      "Contract",
+      "Mismatch",
+      "Signature",
+      "NotEnough",
+      "Nonce",
+      "NoMultiSend",
+      "Setup",
+      "Unreadable",
+    ]),
+    message: Schema.String,
+  }),
+);
+
+export const safeQueueError = once<typeof SafeQueueError>(() =>
+  ofClass(SafeQueueError, "SafeQueueError", {
+    reason: Schema.Literals([
+      "Unauthorized",
+      "RateLimited",
+      "NotFound",
+      "Refused",
+      "Unavailable",
+      "Unreadable",
+    ]),
+    message: Schema.String,
+    retryAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
     cause: Schema.optionalKey(codecError()),
   }),
 );
