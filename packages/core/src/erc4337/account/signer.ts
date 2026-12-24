@@ -20,6 +20,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import type { Reverted } from "../../signer/Estimate.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
@@ -30,7 +31,7 @@ import { ask } from "../../internal/ask.ts";
 import { callsOnChain, nodeOnChain } from "../bundler/onChain.ts";
 import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
-import { arrivalOf, executions, type Failure, prepared } from "../operation/prepare.ts";
+import { arrivalOf, executions, prepared } from "../operation/prepare.ts";
 import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
 import { sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
@@ -55,6 +56,15 @@ const capabilities: Capabilities = { atomic: "supported", unattended: false, all
 
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   Effect.fail(new TxUnsupported({ reason, message }));
+
+/** What an operation fails with until it is on its way: nothing was sent. */
+type Failure =
+  | UserOperationRefused
+  | Reverted
+  | SignerRejected
+  | SignerError
+  | AbiError
+  | Transport.Error;
 
 /** The fields of a transaction that an operation has too: `gas` is the limit of its calls. */
 type Given = Pick<Tx.Fields, "gas" | "maxFeePerGas" | "maxPriorityFeePerGas">;
@@ -167,7 +177,7 @@ const make = Effect.fnUntraced(function* (
     calls: ReadonlyArray<Execution>,
     given: Given,
     passing?: Lanes.Lane,
-  ): Effect.Effect<Hash.Hash, Failure | SignerRejected, Bundler | Transport.Transport> => {
+  ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
     return inTurn((arrival) =>
       lanes.on(

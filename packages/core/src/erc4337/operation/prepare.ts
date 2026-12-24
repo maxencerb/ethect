@@ -40,7 +40,7 @@ import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
 
 /** What preparing fails with. A node and a bundler that are on two chains are a `SignerError`. */
-export type Failure = UserOperationRefused | Reverted | SignerError | AbiError | Transport.Error;
+type Failure = UserOperationRefused | Reverted | SignerError | AbiError | Transport.Error;
 
 /** What an account runs. It deploys no contract: a call with no address is refused. */
 export const executions = (
