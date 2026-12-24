@@ -1,13 +1,13 @@
 import { Effect } from "effect";
-import { type Address, Amount } from "@ethect/core";
-import { AnyToken, Vault } from "./contracts.ts";
+import { type Address, Amount, Erc20 } from "@ethect/core";
+import { Vault } from "./contracts.ts";
 import { sign, type Tell } from "./pending.ts";
 import type { Position, VaultInfo } from "./vaults.ts";
 
 /** Deposits, after an approval when the vault needs one. Gives what to tell the user. */
 export const deposit = (vault: VaultInfo, amount: bigint, from: Address.Address, tell: Tell) =>
   Effect.gen(function* () {
-    const token = AnyToken(vault.asset);
+    const token = Erc20(vault.asset);
     const amountText = `${Amount.format(amount, vault.decimals)} ${vault.symbol}`;
     const depositing = {
       call: Vault(vault.address).deposit(amount, from),

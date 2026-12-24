@@ -1,11 +1,11 @@
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import { type Address, Amount, Call, Signer, Tx } from "@ethect/core";
+import { type Address, Amount, Call, Erc20, Signer, Tx } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 import { Devnet } from "@ethect/examples-devnet";
 import { deployTaxed, uniswap } from "../contracts/deploy.ts";
-import { AnyToken, Permit2, PERMIT2, ROUTER, type Token, TOKENS } from "../src/contracts.ts";
+import { Permit2, PERMIT2, ROUTER, type Token, TOKENS } from "../src/contracts.ts";
 import { inWords } from "../src/errors.ts";
 import type { Tell } from "../src/pending.ts";
 import { bestQuote } from "../src/quote.ts";
@@ -120,9 +120,7 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
     Effect.gen(function* () {
       const wallet = yield* newWallet();
       const wanted = yield* order("USDT", "ETH", "100");
-      yield* Tx.send(AnyToken(wanted.from.address).approve(PERMIT2, 5n)).pipe(
-        Tx.from(wallet.account),
-      );
+      yield* Tx.send(Erc20(wanted.from.address).approve(PERMIT2, 5n)).pipe(Tx.from(wallet.account));
       assert.strictEqual(yield* wallet.swap(wanted), wanted.quote.amountOut);
       assert.deepStrictEqual(yield* wallet.prompts, [SEND, SEND, SEND, SEND]);
     }),

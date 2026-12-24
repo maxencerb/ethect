@@ -1,4 +1,4 @@
-import { Abi, Address, Contract, Erc20, Erc4626 } from "@ethect/core";
+import { Abi, Address, Contract, Erc4626 } from "@ethect/core";
 
 /** The vaults of the page. */
 export const VAULTS = [
@@ -6,12 +6,6 @@ export const VAULTS = [
   Address.makeUnsafe("0xdd0f28e19C1780eb6396170735D45153D261490d"), // Gauntlet USDC Prime
   Address.makeUnsafe("0xbEef047a543E45807105E51A8BBEFCc5950fcfBa"), // Steakhouse USDT
 ];
-
-// Until `Erc20` reads the `approve` of USDT, which answers nothing.
-export const AnyToken = Contract.extend(
-  Erc20,
-  Abi.parse(["function approve(address spender, uint256 value)"]),
-);
 
 /** A Morpho vault: the standard, its fee, the markets it supplies, and what it refuses with. */
 export const Vault = Contract.extend(

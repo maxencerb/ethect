@@ -1,4 +1,4 @@
-import { Abi, Address, Contract, Erc20, Err } from "@ethect/core";
+import { Abi, Address, Contract, Err } from "@ethect/core";
 
 /** What the page shows of a token, and what it needs to count it. */
 export interface Token {
@@ -35,12 +35,6 @@ export const TOKENS: ReadonlyArray<Token> = [
 export const PERMIT2 = Address.makeUnsafe("0x000000000022D473030F116dDEE9F6B43aC78BA3");
 export const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
 export const ROUTER = Address.makeUnsafe("0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af");
-
-// Until `Erc20` reads the `approve` of USDT, which answers nothing.
-export const AnyToken = Contract.extend(
-  Erc20,
-  Abi.parse(["function approve(address spender, uint256 value)"]),
-);
 
 // QuoterV2 runs the swap and undoes it: said to leave nothing behind, a quote is a read.
 export const Quoter = Contract.rules(

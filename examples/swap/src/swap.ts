@@ -1,7 +1,7 @@
 import { Data, Effect } from "effect";
 import { type Address, Amount, Call, Erc20, Ev, Tx } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
-import { AnyToken, Permit2, PERMIT2, ROUTER, WETH } from "./contracts.ts";
+import { Permit2, PERMIT2, ROUTER, WETH } from "./contracts.ts";
 import { sign, type Tell } from "./pending.ts";
 import { type Order, swapCall } from "./router.ts";
 
@@ -11,7 +11,7 @@ const TWENTY_MINUTES = 1200n;
 /** The calls that let the router take the token until the deadline, less those already made. */
 const allow = ({ from, quote }: Order, me: Address.Address, deadline: bigint) =>
   Effect.gen(function* () {
-    const token = AnyToken(from.address);
+    const token = Erc20(from.address);
     const permit2 = Permit2(PERMIT2);
     const { held, permitted } = yield* Call.all({
       held: token.allowance(me, PERMIT2),
