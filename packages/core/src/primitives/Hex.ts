@@ -17,8 +17,8 @@ export type Hex = `0x${string}`;
 /** A string that is not valid hex, or not hex of the expected length. */
 export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
   /**
-   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake, such
-   * as a private key, so do not log it.
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
+   * such as a private key, so do not log it.
    */
   readonly value: string;
   /** What is wrong with it. A text of more than 42 characters is not quoted: its length is said. */

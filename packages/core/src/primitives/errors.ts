@@ -16,8 +16,8 @@ export class AmountError extends Data.TaggedError("AmountError")<{
    */
   readonly reason: "Empty" | "NotANumber" | "Negative" | "TooManyDecimals" | "InvalidDecimals";
   /**
-   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake, such
-   * as a private key, so do not log it.
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
+   * such as a private key, so do not log it.
    */
   readonly value: string;
   readonly message: string;

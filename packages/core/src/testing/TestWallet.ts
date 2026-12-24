@@ -326,7 +326,9 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
 
     /** How the window that connects the page ends, while it is open. */
     let connection: Deferred.Deferred<void, Failure> | undefined;
-    /** Opens the window that connects the page. There is one at a time, however often it is asked. */
+    /**
+     * Opens the window that connects the page. There is one at a time, however often it is asked.
+     */
     const connects = (asked: Effect.Effect<void, Failure>): Effect.Effect<void, Failure> =>
       Effect.suspend(() => {
         if (connection !== undefined) {
