@@ -185,6 +185,28 @@ describe("a request", () => {
     }),
   );
 
+  it.effect("whose answer finds no network is answered once there is one", () =>
+    Effect.gen(function* () {
+      const line = cut();
+      const { app, store, wallet } = yield* Phone.reached({}, undefined, line.of);
+      const { times, work } = counted();
+      const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      const request = yield* Phone.next(wallet.requests);
+      line.away = true;
+      const answering = yield* Effect.forkChild(request.answerWith(work));
+      yield* TestClock.adjust("2 minutes");
+      yield* Fiber.join(answering);
+      line.away = false;
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* asking, "0x01");
+      yield* settled;
+      assert.strictEqual(times(), 1);
+      assert.deepStrictEqual(yield* statesIn(store), [
+        { state: "done", params: null, answered: false },
+      ]);
+    }),
+  );
+
   it.effect("waits with the others, the first one first, and each reader has them all", () =>
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
@@ -251,6 +273,9 @@ describe("a request that is out of bounds", () => {
         const asking = yield* app.ask(method, params, options);
         assert.strictEqual((yield* Effect.flip(asking)).code, code, method);
       }
+      // what a person can do about it is in the words
+      const elsewhere = yield* app.ask("personal_sign", sign, { chainId: "eip155:10" });
+      assert.include((yield* Effect.flip(elsewhere)).message, "connect again with this chain");
       assert.deepStrictEqual(yield* statesIn(store), []);
       yield* app.ask("personal_sign", sign);
       assert.strictEqual((yield* Phone.next(wallet.requests)).method, "personal_sign");

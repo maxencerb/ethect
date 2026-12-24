@@ -329,7 +329,8 @@ describe("several calls", () => {
       const mined: Record<string, string> = {};
       const { ask, submitted } = yield* answering({
         submit: () => sent("1", "2"),
-        node: (method, params) => node(mined)(method, params),
+        // the node of the chain it was sent on, and no other, knows of it
+        node: (method, params, chainId) => (chainId === 1 ? node(mined)(method, params) : null),
       });
       const answer: any = yield* ask("wallet_sendCalls", [{ atomicRequired: false, calls }]);
       assert.isFalse(submitted[0]!.atomic);

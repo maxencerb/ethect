@@ -1,6 +1,6 @@
 /** A code that is read, the proposal of its app, and the yes or no of the person. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Queue, Result, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Result, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Channel from "../../src/protocol/channel.ts";
@@ -92,18 +92,21 @@ describe("a code", () => {
   it.effect("holds one proposal: whoever photographed it cannot add another", () =>
     Effect.gen(function* () {
       const { relay, wallet } = yield* setUp;
-      const { pairing, uri } = yield* Dapp.show(relay);
+      const { channel, pairing, uri } = yield* Dapp.show(relay);
       yield* wallet.pair(uri);
+      const seen: Array<string> = [];
+      yield* Stream.runForEach(wallet.proposals, ({ app }) =>
+        Effect.sync(() => seen.push(app.name)),
+      ).pipe(Effect.forkScoped);
       const thief = yield* Channel.make(relay);
       yield* thief.tell(pairing, "wc_sessionPropose", {
         ...Dapp.wishing([1]),
         proposer: { publicKey: "11".repeat(32), metadata: { name: "Thief" } },
       });
-      yield* Effect.yieldNow;
-      const proposal = yield* Phone.next(wallet.proposals);
-      assert.strictEqual(proposal.app.name, App.metadata.name);
-      yield* proposal.reject;
-      assert.isUndefined((yield* Effect.forkChild(Phone.next(wallet.proposals))).pollUnsafe());
+      // answered after what the thief sent was read
+      assert.isTrue(yield* Effect.flatten(channel.ask(pairing, "wc_pairingPing", {})));
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      assert.deepStrictEqual(seen, [App.metadata.name]);
     }),
   );
 
