@@ -1,0 +1,225 @@
+---
+title: WalletConnect in a wallet (Wallet)
+description: A wallet that the apps of WalletConnect can reach. It reads the code an app shows, agrees on a session, and answers what the app asks with the signer of the program.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A wallet that the apps of WalletConnect can reach. It reads the code an app shows, and gives you what the
+app proposes and asks, for the user to say yes or no. It is imported from `@ethect/walletconnect/wallet`.
+The guide is [Make a wallet that WalletConnect apps can reach](/guides/walletconnect-wallet/).
+
+```ts {6,8,11-12}
+import { Effect, Stream } from "effect";
+import { Signer } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+// Connects to one app, with no question. `uri` is the text of its code.
+const connect = Effect.fnUntraced(function* (uri: string) {
+  yield* Wallet.pair(uri);
+  const [proposal] = yield* Wallet.proposals.pipe(Stream.take(1), Stream.runCollect);
+  const accounts = yield* Signer.accounts;
+  return yield* proposal!.approve({ chains: [mainnet], accounts });
+});
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Wallet.layer(options)`](#layer) | layer | A wallet on Reown's relay, the one apps are on. |
+| [`Wallet.onRelay(options)`](#onrelay) | layer | The same on the [`Relay`](/walletconnect/relay/) you provide. |
+| [`Wallet.pair(uri)`](#pair) | function | Reads the code an app shows. |
+| [`Wallet.proposals`](#proposals) | stream | The apps that wait for a yes or a no. |
+| [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | type | An app that asks for a session: `approve`, `reject`. |
+| [`Wallet.Offer`](/walletconnect/wallet/proposal/#approve) | type | What the wallet has for it: chains, accounts, methods. |
+| [`Wallet.requests`](#requests) | stream | What apps ask, until it is answered. |
+| [`Wallet.Request`](/walletconnect/wallet/request/) | type | One of them: `ask`, `answerWith`, `reject`. |
+| [`Wallet.Ask`](/walletconnect/wallet/request/#ask) | type | What it asks, read: a message, typed data, a transaction, calls. |
+| [`Wallet.answer(request)`](/walletconnect/wallet/request/#answer) | function | Does what is asked, once, and tells the app. |
+| [`Wallet.handle(request)`](/walletconnect/wallet/request/#handle) | function | Does what is asked, and tells nobody. |
+| [`Wallet.Refusal`](/walletconnect/wallet/request/#refusal) | error | What an app is told in place of a result. |
+| [`Wallet.sessions`](#sessions) | effect | The apps the wallet is connected to. |
+| [`Wallet.changes`](#changes) | stream | The same list, and again each time it changes. |
+| [`Wallet.Session`](/walletconnect/wallet/session/) | type | A session with an app: `update`, `extend`, `emit`, `disconnect`. |
+| [`Wallet.Approved`, `Wallet.Account`](/walletconnect/wallet/session/#get) | type | What a session allows, and an account of it. |
+| [`Wallet.methods`](#methods) | constant | The methods `handle` does. |
+| [`Wallet.unattended(options)`](#unattended) | function | Says yes to everything, for tests. |
+| [`Wallet.Metadata`](/walletconnect/#metadata) | type | What an app or a wallet says of itself. |
+| [`Wallet.Error`](#errors) | error | What goes wrong, by `reason`. |
+| [`Wallet.Wallet`](#a-wallet-of-a-test) | service | What the layers above provide, and what the functions need. |
+| [`Wallet.Batch`](#a-wallet-of-a-test) | type | Calls that were sent for an app, as the service keeps them. |
+
+## layer
+
+- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet, never, KeyValueStore | WebSocketConstructor>`
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `projectId` | `string` | The id of your project, made on [dashboard.reown.com](https://dashboard.reown.com). |
+| `metadata` | [`Wallet.Metadata`](/walletconnect/#metadata) | What apps show of your wallet. Its `redirect` is how an app opens it again on a phone. |
+
+The two services it needs are those of
+[an app's layer](/walletconnect/#layer), for the browser and for Node.
+
+:::caution[The store holds keys, and what was asked]
+The store has the keys of the sessions as text, the requests that wait, and which ones were done. Whoever
+reads it can speak to the apps in the place of your wallet. It never has the key of an account. Give the
+wallet the same store at each start: without it, a request that was done could be shown again.
+:::
+
+## onRelay
+
+- **Type:** `(options: { metadata: Wallet.Metadata }) => Layer<Wallet, never, KeyValueStore | Relay>`
+
+The same on another [`Relay`](/walletconnect/relay/). The app has to be on it as well.
+
+A relay gives a client nothing of what that client sent. An app and a wallet in one program are two clients:
+over [`Relay.webSocket`](/walletconnect/relay/#websocket), give each a store of its own, with
+`KeyValueStore.prefix`. [`Relay.memory`](/walletconnect/relay/#memory) needs nothing of the kind.
+
+## pair
+
+- **Type:** `(uri: string) => Effect<void, Wallet.Error | Relay.Error, Wallet>`
+
+Reads the text of a code, `wc:…`. Once it is done, what the app proposes is one of
+[`proposals`](#proposals). The same code read twice is one proposal.
+
+| It fails with | When |
+| --- | --- |
+| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. |
+| `NoAnswer` | No proposal came in 10 seconds: the code was used, or its page is closed. |
+| `Unsupported` | The app requires an account that is not on an Ethereum chain. The app is told. |
+
+## proposals
+
+- **Type:** `Stream<Wallet.Proposal, never, Wallet>`
+
+The [apps that wait](/walletconnect/wallet/proposal/) for a yes or a no, the first one first, then each new
+one. One that is still waiting when the wallet closes is there again at the next start, for as long as its
+code is good.
+
+## requests
+
+- **Type:** `Stream<Wallet.Request, never, Wallet>`
+
+[What apps ask](/walletconnect/wallet/request/), the first one first, then each new one. Everyone who runs
+the stream gets all that waits. One that is over by the time you come to it is passed over.
+
+`Stream.runForEach` takes one request at a time, so a question that stays open for minutes holds the others
+back. To answer reads meanwhile, take several at once and show one question at a time:
+
+```ts {9-11}
+import { Effect, Semaphore, Stream } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (question: Wallet.Ask) => Effect.Effect<boolean>;
+
+const answering = Effect.gen(function* () {
+  const screen = yield* Semaphore.make(1);
+  yield* Wallet.requests.pipe(
+    Stream.mapEffect(
+      Effect.fnUntraced(function* (request) {
+        const isRead = request.ask._tag === "Read";
+        const yes = isRead || (yield* screen.withPermit(confirm(request.ask)));
+        yield* yes ? Wallet.answer(request) : request.reject;
+      }),
+      { concurrency: 20 },
+    ),
+    Stream.runDrain,
+  );
+});
+```
+
+## sessions
+
+- **Type:** `Effect<ReadonlyArray<Wallet.Session>, Wallet.Error, Wallet>`
+
+The [sessions](/walletconnect/wallet/session/) there are, the latest first, those of earlier starts
+included. A session is the same object each time.
+
+## changes
+
+- **Type:** `Stream<ReadonlyArray<Wallet.Session>, never, Wallet>`
+
+The same list now, and again each time a session is made, changed or ended.
+
+## methods
+
+- **Type:** `ReadonlyArray<string>`
+
+What a session has when the offer names no `methods`, and what [`handle`](/walletconnect/wallet/request/#handle)
+does.
+
+| Method | `ask._tag` |
+| --- | --- |
+| `personal_sign` | `Message` |
+| `eth_signTypedData_v4` | `TypedData` |
+| `eth_sendTransaction`, `eth_signTransaction` | `Transaction` |
+| `wallet_sendCalls` | `Calls` |
+| `wallet_getCallsStatus`, `wallet_getCapabilities`, `eth_accounts`, `eth_requestAccounts`, `eth_chainId` | `Read` |
+
+`eth_sign` is left out: it signs 32 bytes that nobody can read, and they may be a transaction.
+
+## unattended
+
+- **Type:** `(options: { chains: ReadonlyArray<Chain> }) => Effect<never, never, Wallet | Signer | Sender | Transport.Chains>`
+
+A wallet with nobody in front of it. It approves every app on the `chains` you name, with the accounts of the
+signer, and does all they ask. For tests, and for a key that holds nothing. It runs until it is
+interrupted, so fork it.
+
+## A wallet of a test
+
+`Wallet.Wallet` is the service the functions above need: `pair`, `proposals`, `requests`, `sessions`,
+`changes`, and `batches`, where `handle` keeps each `Wallet.Batch` it sent. A test of your screens gives its
+own:
+
+```ts {4-11}
+import { Effect, Layer, Stream } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const asking = (request: Wallet.Request) =>
+  Layer.succeed(Wallet.Wallet)({
+    pair: () => Effect.void,
+    proposals: Stream.empty,
+    requests: Stream.make(request),
+    sessions: Effect.succeed([]),
+    changes: Stream.make([]),
+    batches: { get: () => Effect.succeed(undefined), set: () => Effect.void },
+  });
+```
+
+## Errors
+
+`Wallet.Error` is [`WalletConnectError`](/walletconnect/#errors), the same as an app's. What goes wrong with
+the relay is a [`Relay.Error`](/walletconnect/relay/#errors).
+
+| Reason | For a wallet |
+| --- | --- |
+| `InvalidUri`, `NoAnswer` | The code is no good: see [`pair`](#pair). |
+| `Unsupported` | The app and the wallet have nothing in common, or the app requires what the wallet lacks. |
+| `Ended` | The session, or the proposal, is over. |
+| `Closed` | The layer is closed. Keep it open with a `ManagedRuntime`. |
+| `Storage` | The `KeyValueStore` could not be read or written. |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the layer is built">
+    <Request to="other" label="the relay" method="irn_subscribe, or irn_batchSubscribe">listens to every session it kept. What was asked meanwhile comes first</Request>
+    <Case when="a request was waiting">
+      <Request to="program">it is one of `requests` again</Request>
+    </Case>
+    <Case when="a request was begun, and has no answer">
+      <Request to="other" label="the relay" method="irn_publish" gives="-32603">"It may have signed and sent it". It is not begun again</Request>
+    </Case>
+    <Case when="a request was done, and the app was not told">
+      <Request to="other" label="the relay" method="irn_publish">its answer</Request>
+    </Case>
+  </Phase>
+  <Phase when="the wallet is open in two tabs">
+    <Request to="program">one socket for both, as for [an app](/walletconnect/relay/#acrosstabs). Both show a request, and a lock lets one of them do it</Request>
+  </Phase>
+</Requests>

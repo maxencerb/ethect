@@ -31,7 +31,8 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
 </Tabs>
 
 To connect wallets on a phone, also install `@ethect/walletconnect@alpha`. See
-[Connect with WalletConnect](/guides/walletconnect/).
+[Connect with WalletConnect](/guides/walletconnect/), or
+[Make a wallet that WalletConnect apps can reach](/guides/walletconnect-wallet/).
 
 ## Requirements
 
@@ -95,11 +96,12 @@ The package has five entry points, one per part of the library.
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
 
-`@ethect/walletconnect` is another package, with two:
+`@ethect/walletconnect` is another package, with three:
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
 | `@ethect/walletconnect` | `WalletConnect`: an app's side | [WalletConnect](/walletconnect/) |
+| `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side | [WalletConnect in a wallet](/walletconnect/wallet/) |
 | `@ethect/walletconnect/relay` | `Relay`: what carries the messages | [The relay](/walletconnect/relay/) |
 
 ```ts
@@ -137,6 +139,7 @@ built with `composite`, export a call, a read or a contract from a file that imp
 | `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |
 | `@ethect/walletconnect/<Module>` | `WalletConnect` |
+| `@ethect/walletconnect/wallet/<Module>` | `Wallet` |
 | `@ethect/walletconnect/relay/<Module>` | `Relay` |
 
 - **The examples of these docs import from the entry points.** A path gives the same

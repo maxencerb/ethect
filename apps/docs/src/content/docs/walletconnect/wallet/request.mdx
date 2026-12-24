@@ -1,0 +1,170 @@
+---
+title: Wallet.Request
+description: Something an app asks of a wallet. What it is, read and checked, the answer to it, and what the app is told when the signer cannot do it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Something an app asks. It comes from [`Wallet.requests`](/walletconnect/wallet/#requests), and is kept until it is
+answered or over, also when the wallet closes.
+
+## Usage
+
+```ts {8-9}
+import { Effect } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (app: string, question: Wallet.Ask) => Effect.Effect<boolean>;
+
+const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const { ask, session } = request;
+  const yes = ask._tag === "Read" || (yield* confirm(session.app.name, ask));
+  yield* yes ? Wallet.answer(request) : request.reject;
+});
+```
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `session` | [`Wallet.Session`](/walletconnect/wallet/session/) | The app that asks. |
+| `chainId` | `number` | The chain it is for: one of the session. |
+| `ask` | [`Wallet.Ask`](#ask) | What it asks, read and checked. |
+| `method`, `params` | `string`, `unknown` | The same as the app wrote it. |
+| `expiresAt` | `DateTime.Utc` | When the app stops waiting. |
+| `answerWith` | function | [Does the work once](#answerwith), and tells the app. |
+| `reject` | `Effect<void>` | The user said no: `4001`. |
+| `over` | `Effect<void>` | Done once nobody waits: it was answered, the session ended, or the time is over. |
+
+## Ask
+
+What the app asks, and what gets signed. Show this one. `from` is an account of the session on that chain.
+
+| `_tag` | Fields | Notes |
+| --- | --- | --- |
+| `Message` | `from`, `message`, `text?` | `text` is absent when the bytes are not text. It is also absent when the text has characters that turn it around or hide a part of it. |
+| `TypedData` | `from`, `data` | Only what the types declare: the rest is not in the signature. |
+| `Transaction` | `from`, `call`, `fields`, `sends` | `call` is `{ to, data, value }`, with no `to` for a new contract. `sends` is `false` when the app only wants it signed. |
+| `Calls` | `from`, `calls`, `atomicRequired`, `capabilities`, `id?` | Several calls ([EIP-5792](/rpc/wallet/send-calls/)). |
+| `Read` | | Nothing is signed and nothing is sent. |
+| `Other` | | A method you added in the offer. Nothing of it was checked. |
+
+What cannot be read, or is not of the session, is refused before it gets here. The
+[guide](/guides/walletconnect-wallet/#what-an-app-cannot-do) lists it.
+
+## answer
+
+- **Type:** `(request: Wallet.Request) => Effect<void, never, Wallet | Signer | Sender | Transport.Chains>`
+
+Does what is asked with the signer in context, on the chain of the request, and tells the app what came of it.
+It is `request.answerWith(Wallet.handle(request))`.
+
+It never fails: a refusal or a failure of the signer is what the app is told. Read
+[what it is told](#what-the-app-is-told) below.
+
+## answerWith
+
+- **Type:** `<R>(work: Effect<unknown, Wallet.Refusal, R>) => Effect<void, never, R>`
+
+Does the work, and tells the app: its result, which is JSON, or its [`Refusal`](#refusal).
+
+- **Once.** That it begins is written before it does. A wallet that closes in the middle does not begin again.
+- **For the first who answers.** The work of a second answer is not done, also in another tab.
+- **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.
+- **To the end.** The answer is kept until the relay has it. You wait for that for 5 seconds at most, and it goes
+  on without you.
+
+A defect in the work, or its interruption, tells the app that it may have been done.
+
+```ts {6-13}
+import { Effect } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const save: (sent: unknown) => Effect.Effect<void>;
+
+// The same as `Wallet.answer`, with a word before and after.
+const answer = (request: Wallet.Request) =>
+  request.answerWith(
+    Wallet.handle(request).pipe(
+      Effect.tap(save),
+      Effect.tapError((refusal) => Effect.log(refusal.message)),
+    ),
+  );
+```
+
+## handle
+
+- **Type:** `(request: Wallet.Request) => Effect<unknown, Wallet.Refusal, Wallet | Signer | Sender | Transport.Chains>`
+
+Does what is asked, and gives what the app is to be told. It is the work to give to
+[`answerWith`](#answerwith). Run by itself it tells nobody, and signs each time.
+
+| Method | Done with | Gives |
+| --- | --- | --- |
+| `personal_sign` | [`Signer.signMessage`](/reference/signer/sign-message/) | the signature |
+| `eth_signTypedData_v4` | [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | the signature |
+| `eth_sendTransaction` | the `Sender` | the hash. A smart account is waited for until it is known |
+| `eth_signTransaction` | the `Sender` | the signed bytes |
+| `wallet_sendCalls` | the `Sender` | the id, and the hashes when they are known (CAIP-345) |
+| `wallet_getCallsStatus` | the batch it kept, and your node | where the calls stand |
+| `wallet_getCapabilities` | the `Sender` | what it can do, by chain |
+| any other | | a `Refusal`, `4200` |
+
+### Several calls
+
+| The signer | The app requires all or nothing | Then |
+| --- | --- | --- |
+| takes them as one | | they go as one |
+| does not | yes | `5760`: nothing is sent, and the app sends each on its own |
+| does not | no | one transaction for each, in order |
+
+When some went out and one was refused, the app gets the id of the batch, whose status is then `600`: some of
+it is done. It is not told that you refused.
+
+## Refusal
+
+What an app is told in place of a result: `new Wallet.Refusal({ code, message, data })`. It is an error of
+Effect, so a program can `yield*` it.
+
+| Code | Means |
+| --- | --- |
+| `4001` | the user said no. `request.reject` says it |
+| `4100` | the session does not allow it |
+| `4200` | the wallet does not know the method |
+
+### What the app is told
+
+| The signer | The app is told |
+| --- | --- |
+| `Signer.Rejected` | `4001` |
+| `Tx.Unsupported`: `"atomic"`, `"upgradeRejected"`, `"capability"` | `5760`, `5750`, `5700` |
+| `Tx.Unsupported`, any other reason | `4200` |
+| found that a call would revert | `3`, with the revert data, as a node says it |
+| was refused by the node | the code and the message of the node |
+| `Signer.Error`: `"Unauthorized"`, `"ChainMismatch"` | `4100`, `4901` |
+| failed in any other way while it signs | `-32603`, with the message |
+| failed in any other way while it sends | `-32603`: "It may have been sent: look in the wallet before you ask again" |
+
+:::note[An app is a stranger]
+The address of your node may hold a key, so it is taken out of every message.
+:::
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="a request comes">
+    <Request to="other" label="the relay" method="wc_sessionRequest">opened with the key of the session</Request>
+    <Case when="its time is over" fails="8000">nobody waits for it</Case>
+    <Case when="the session does not have the chain, the method or the account" fails="4100">nobody sees it</Case>
+    <Request to="program" gives="`request`">reads what is asked, and writes it to the store as waiting</Request>
+  </Phase>
+  <Phase when="`answerWith`">
+    <Request to="program">looks once more: still waiting, still in time, still allowed</Request>
+    <Request to="program">writes that it begins, and does the work</Request>
+    <Request to="program">writes the answer</Request>
+    <Request to="other" label="the relay" method="irn_publish">the answer, sealed. Tried again while the app may wait for it</Request>
+  </Phase>
+  <Phase when="the time of the request is over">
+    <Request to="program">forgets it a minute later. Until then it is known, should the relay give it again</Request>
+  </Phase>
+</Requests>

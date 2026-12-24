@@ -156,6 +156,7 @@ a picker with the ethect side of this table.
 | wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#the-setup) has them in one file |
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `walletConnect({ projectId, metadata })` | [`WalletConnect.wallets`](/walletconnect/wallets/), of `@ethect/walletconnect`: see [Connect with WalletConnect](/guides/walletconnect/). There is no modal: your page draws the code that [`WalletConnect.code`](/walletconnect/wallets/#code) gives |
+| `WalletKit` of Reown: `pair`, `session_proposal`, `session_request` | [`Wallet`](/walletconnect/wallet/), of `@ethect/walletconnect/wallet`: `pair`, `proposals`, `requests`. See [Make a wallet that WalletConnect apps can reach](/guides/walletconnect-wallet/) |
 | `EthereumProvider` of WalletConnect, its `display_uri` event | [`WalletConnect.connect`](/walletconnect/connect/): `uri`, and a [session](/walletconnect/session/) that is a provider |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
 | wagmi `useAccount`, `watchAccount` | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
