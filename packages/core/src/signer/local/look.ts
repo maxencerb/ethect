@@ -17,7 +17,9 @@
  *                                               said for 3 seconds
  *     an error that is no refusal               the look ends with it: it says nothing of the bytes
  *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
- *   taken by an authorization in one of ours    nothing: it goes with that one
+ *   taken by an authorization in one of ours    nothing: it goes with that one. Unless the nonce of
+ *                                               that one is mined, and this one is not used: a gap.
+ *                                               eth_getTransactionCount(account, "latest")
  *   nothing of ours                             a gap: another program sent it, or a nonce above it
  *                                               was set by hand
  * above the first gap, nothing is sent again: it waits for that one
@@ -39,6 +41,7 @@ import { type Place, together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
+import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { isRateLimited } from "../../transport/failures.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { SignerError } from "../errors.ts";
@@ -100,6 +103,13 @@ const search = Effect.fnUntraced(function* (
   const back: Array<Hash.Hash> = [];
   for (let nonce = count; nonce < end; nonce++) {
     if (counter.taken.has(nonce) || Counter.isCut(counter, nonce)) continue;
+    const before = counter.sent.get(nonce);
+    // The transaction it is in may only wait: the node counts that one, and what it authorizes
+    // later. Mined, both are counted at once: a count that stops here says that it never will be.
+    if (nonce === count && before !== undefined && "of" in before) {
+      const mined = yield* ask(getTransactionCount(counter.account, "latest"));
+      if (mined === nonce) Counter.unauthorize(counter, before.of, nonce);
+    }
     const kept = counter.sent.get(nonce);
     if (kept === undefined) gaps.push({ nonce });
     // what is above a gap waits for it, on the node or not: it is looked at once that is filled

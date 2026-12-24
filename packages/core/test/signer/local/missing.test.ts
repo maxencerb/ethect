@@ -8,6 +8,7 @@ import * as Counter from "../../../src/signer/local/counter.ts";
 import * as Look from "../../../src/signer/local/look.ts";
 import { written } from "../../harness/leaks.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf, pay, sent, submit } from "./kit.ts";
+import { simple7702 } from "../../fixtures/delegates.ts";
 import { instead, nonceOf, open, pool, send, set, valueOf } from "./pool.ts";
 
 // What a signer keeps of what it sent, and does about what the node has lost, on a node a test
@@ -38,6 +39,51 @@ const told = (hash: Hash.Hash, became: Lookout.Over["became"], nonce?: number, b
 
 /** The look a wait has done at each head. */
 const waits = Effect.andThen(Lookout.look(alice.address), TestClock.adjust(1));
+
+describe("the nonce of an authorization", () => {
+  /** One that delegates, at nonces 0 and 1, and one above it. Then something is at nonce 0. */
+  const behind = (node: ReturnType<typeof pool>, mined: number) =>
+    Effect.gen(function* () {
+      yield* Tx.submit(pay(bob.address, 1n), { fields: set }).pipe(Tx.delegate(simple7702.address));
+      assert.deepStrictEqual((yield* send(set, 2n)).nonces, [2]);
+      yield* TestClock.adjust("10 seconds");
+      Object.assign(node.state, { count: 1, mined });
+    });
+
+  it.effect("is free once another program's transaction is mined in the place of ours", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* behind(node, 1);
+      assert.deepStrictEqual((yield* send(open, 3n)).nonces, [1]);
+      node.state.count = 3;
+      assert.deepStrictEqual((yield* send(open, 4n)).nonces, [3]);
+      assert.deepStrictEqual(node.warnings(), []);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("and a wait warns, when no send comes to take it", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* behind(node, 1);
+      yield* waits;
+      yield* TestClock.adjust("10 seconds");
+      yield* waits;
+      assert.lengthOf(node.warnings(), 1);
+      assert.include(node.warnings()[0], "Nothing is at nonce 1 of");
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("is not while the transaction it is in waits: the node counts that one alone", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* behind(node, 0);
+      assert.deepStrictEqual((yield* send(open, 3n)).nonces, [3]);
+      yield* TestClock.adjust("10 seconds");
+      yield* waits;
+      assert.deepStrictEqual(node.warnings(), []);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+});
 
 describe("what a send asks about the nonces", () => {
   it.effect("nothing when every field is set, but every ten seconds, beside the send", () => {
