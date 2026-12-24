@@ -2,7 +2,7 @@
  * What the provider rejects with: an error object of EIP-1193, by its code. The
  * wallet's own errors go through as it sent them.
  */
-import { Schema } from "effect";
+import { Data, Schema } from "effect";
 import { codes } from "../internal/rpcCodes.ts";
 import * as RpcError from "../errors/RpcError.ts";
 
@@ -25,6 +25,9 @@ export const unsupported = (message: string): Failure => ({
 
 /** Nobody refused, and it did not work. */
 export const internal = (message: string): Failure => ({ code: codes.InternalError, message });
+
+/** What the wallet itself refused. Its window is its own to close: the page closes it for the rest. */
+export class Refused extends Data.TaggedError("Refused")<{ readonly failure: Failure }> {}
 
 const isFailure = Schema.is(RpcError.Wire);
 

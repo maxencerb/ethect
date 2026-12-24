@@ -29,22 +29,26 @@ const CURVE = { name: "ECDH", namedCurve: "P-256" };
 const digits = (bytes: ArrayBuffer) => Hex.fromBytes(new Uint8Array(bytes)).slice(2);
 const bytes = (hex: string) => new Uint8Array(fromDigits(hex));
 
-/** Asks the browser's own cryptography, which is there on a page served over https, and on localhost. */
+/** The browser's own cryptography. It gives it to a page served over https, and to localhost. */
+export const available: Effect.Effect<SubtleCrypto, Failure> = Effect.suspend(() => {
+  const subtle = globalThis.crypto?.subtle as SubtleCrypto | undefined;
+  return subtle === undefined
+    ? Effect.fail(
+        internal(
+          "The browser gives no cryptography to this page: it has to be served over https, or from localhost",
+        ),
+      )
+    : Effect.succeed(subtle);
+});
+
 const subtly = <A>(
   use: (subtle: SubtleCrypto) => Promise<A>,
   message: string,
 ): Effect.Effect<A, Failure> =>
-  Effect.suspend(() => {
-    const subtle = globalThis.crypto?.subtle as SubtleCrypto | undefined;
-    return subtle === undefined
-      ? Effect.fail(
-          internal(
-            "The browser gives no cryptography to this page: it has to be served over https, or from localhost",
-          ),
-        )
-      : // what went wrong is left out: it may hold what was being read
-        Effect.tryPromise({ try: () => use(subtle), catch: () => internal(message) });
-  });
+  Effect.flatMap(available, (subtle) =>
+    // what went wrong is left out: it may hold what was being read
+    Effect.tryPromise({ try: () => use(subtle), catch: () => internal(message) }),
+  );
 
 /** A new key pair. */
 export const generate: Effect.Effect<Keys, Failure> = subtly(async (subtle) => {

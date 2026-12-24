@@ -13,12 +13,16 @@
  * 4100      what needs an account, before one is connected
  *
  * in the popup, `eth_requestAccounts` is a handshake, then `wallet_connect`
+ * the same connection asked twice at once is asked once: both get its answer
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
- * account are dropped, and `accountsChanged` is []
+ * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
+ * an answer is kept if the page did not give the request up, and if the store still has the keys
+ * it was asked with: another tab may have disconnected, or connected again
  * ```
  */
-import { Effect, Option, Predicate, Result, Schema, Semaphore } from "effect";
+import { Deferred, Effect, Equal, Option, Predicate, Result, Schema, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import type { Emitter } from "../internal/emitter.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Quantity from "../primitives/Quantity.ts";
@@ -30,6 +34,7 @@ import { Transport } from "../transport/service.ts";
 import {
   type Failure,
   internal,
+  Refused,
   rejected,
   sent,
   thrown,
@@ -74,7 +79,8 @@ const CONNECTS = new Set(["eth_requestAccounts", "wallet_connect"]);
 /** What this wallet does not have. */
 const ABSENT = new Set(["eth_sign", "eth_signTypedData_v2", "eth_subscribe", "eth_unsubscribe"]);
 
-const gone = rejected("The app disconnected the wallet before it answered");
+const gone = rejected("The app gave the request up before the wallet answered");
+const elsewhere = unauthorized("Another tab disconnected the wallet, or connected it again");
 
 /** What a transaction may say: the wallet decides the rest of it. */
 const FIELDS = new Set(["from", "to", "data", "input", "value", "chainId", "type"]);
@@ -140,37 +146,37 @@ const capabilities = (
     },
   });
 
-/** An emitter as a provider has one. A listener that throws keeps no other from being told. */
-export const emitter = () => {
-  const listeners = new Map<string, Set<(payload: unknown) => void>>();
-  return {
-    on: (event: string, listener: (payload: unknown) => void) => {
-      listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
-    },
-    removeListener: (event: string, listener: (payload: unknown) => void) => {
-      listeners.get(event)?.delete(listener);
-    },
-    emit: (event: string, payload: unknown) => {
-      // a copy: a listener may add one, or remove itself
-      const told = Array.from(listeners.get(event) ?? []);
-      for (const listener of told) {
-        Result.try(() => listener(payload));
-      }
-    },
-  };
-};
-export type Emitter = ReturnType<typeof emitter>;
-
 /** What a change of the session is to who listens to the provider. */
-export const told =
-  (events: Emitter) =>
-  (before: Session, after: Session): void => {
+export const told = (events: Emitter) => {
+  // a listener that throws is the app's: the session is what it is
+  const emit = (event: string, payload: unknown) =>
+    void Result.try(() => events.emit(event, payload));
+  return (before: Session, after: Session): void => {
     if (before.accounts.join() !== after.accounts.join()) {
-      events.emit("accountsChanged", writtenAccounts(after.accounts));
+      emit("accountsChanged", writtenAccounts(after.accounts));
       if (after.accounts.length === 0) return;
     }
-    if (before.chain !== after.chain) events.emit("chainChanged", hex(after.chain));
+    if (before.chain !== after.chain) emit("chainChanged", hex(after.chain));
   };
+};
+
+/** The page and the store as they were when something was asked. */
+interface Asked {
+  /** How many times the app had given up what it asked. */
+  readonly given: number;
+  /** The public key of the page, `undefined` before it has one. */
+  readonly keys: string | undefined;
+}
+
+/** A connection the person is asked for. */
+interface Connecting {
+  readonly request: Request;
+  readonly answer: Deferred.Deferred<unknown, Failure>;
+}
+
+const isSame = (one: Request, other: Request) =>
+  one.method === other.method &&
+  (one.method === "eth_requestAccounts" || Equal.equals(one.params, other.params));
 
 export const make = Effect.fnUntraced(function* (options: {
   readonly chains: ReadonlyArray<number>;
@@ -179,7 +185,11 @@ export const make = Effect.fnUntraced(function* (options: {
   readonly windows: Windows;
   readonly events: Emitter;
 }): Effect.fn.Return<
-  { readonly provider: Eip1193.Provider; readonly disconnect: Effect.Effect<void> },
+  {
+    readonly provider: Eip1193.Provider;
+    readonly disconnect: Effect.Effect<void>;
+    readonly cancel: Effect.Effect<void>;
+  },
   never,
   HttpClient.HttpClient
 > {
@@ -187,104 +197,139 @@ export const make = Effect.fnUntraced(function* (options: {
   const context = yield* Effect.context<HttpClient.HttpClient>();
   const oneHandshake = Semaphore.makeUnsafe(1).withPermits(1);
 
-  /** How many times the app disconnected: an answer from before the last one changes nothing. */
-  let left = 0;
+  const connecting = new Set<Connecting>();
 
-  const forget = kept.update(() => none(options.first));
+  /** How many times the app gave up what it asked: an answer from before changes nothing. */
+  let given = 0;
 
-  /** Keeps what an answer brought, unless the app disconnected since `then`. */
-  const keep = (
-    then: number,
-    change: (session: Session) => Session,
-  ): Effect.Effect<void, Failure> =>
-    Effect.suspend(() => (then === left ? kept.update(change) : Effect.fail(gone)));
+  const forgotten = () => none(options.first);
+
+  /** Changes the session, unless it is no longer the one of what was asked. Says whether it did. */
+  const keep = (asked: Asked, change: (session: Session) => Session) =>
+    kept.update((session) =>
+      asked.given === given && asked.keys === session.keys?.public ? change(session) : undefined,
+    );
+
+  /** The same, for an answer that is nothing if it is not kept. */
+  const settle = (asked: Asked, change: (session: Session) => Session) =>
+    Effect.flatMap(keep(asked, change), (did) => {
+      if (did) return Effect.void;
+      return Effect.fail(asked.given === given ? elsewhere : gone);
+    });
 
   /** Fails with what the wallet refused. A page it does not know any more is told so. */
-  const refused = (error: unknown): Effect.Effect<never, Failure> => {
+  const refused = (asked: Asked, error: unknown): Effect.Effect<never, Refused> => {
     const failure = sent(error);
     return Effect.andThen(
-      failure.code === codes.Unauthorized ? forget : Effect.void,
-      Effect.fail(failure),
+      failure.code === codes.Unauthorized ? keep(asked, forgotten) : Effect.void,
+      Effect.fail(new Refused({ failure })),
     );
   };
 
-  /** Opens an answer, and learns what the wallet says beside it. */
+  /** Opens an answer: what the wallet says, and what the page learns beside it. */
   const read = Effect.fnUntraced(function* (
-    then: number,
-    answer: Protocol.Answer,
+    asked: Asked,
+    { content }: Protocol.Answer,
     secret: CryptoKey,
-    learn: (session: Session) => Session = (session) => session,
-  ): Effect.fn.Return<unknown, Failure> {
-    if ("failure" in answer.content) return yield* refused(answer.content.failure);
+  ): Effect.fn.Return<
+    {
+      readonly said: Effect.Effect<unknown, Refused>;
+      readonly learn: (session: Session) => Session;
+    },
+    Failure | Refused
+  > {
+    if ("failure" in content) return yield* refused(asked, content.failure);
     const opened = Option.getOrUndefined(
-      Protocol.opened(yield* Sealing.open(secret, answer.content.encrypted)),
+      Protocol.opened(yield* Sealing.open(secret, content.encrypted)),
     );
     if (opened === undefined) {
       return yield* Effect.fail(internal("The wallet answered what is not of its protocol"));
     }
     const { data, result } = opened;
     const { capabilities, chains } = data ?? {};
-    yield* keep(then, (session) => ({
-      ...learn(session),
-      ...(chains === undefined ? {} : { chains: Protocol.nodes(chains) }),
-      ...(capabilities === undefined ? {} : { capabilities }),
-    }));
-    return "error" in result ? yield* refused(result.error) : result.value;
+    return {
+      said: "error" in result ? refused(asked, result.error) : Effect.succeed(result.value),
+      learn: (session) => ({
+        ...session,
+        ...(chains === undefined ? {} : { chains: Protocol.nodes(chains) }),
+        ...(capabilities === undefined ? {} : { capabilities }),
+      }),
+    };
   });
 
   /** The keys of the page, and the secret it shares with the wallet: asked of it when there is none. */
-  const agreed = (then: number, window: Conversation, connecting: boolean) =>
+  const agreed = (then: number, window: Conversation, connects: boolean) =>
     oneHandshake(
       Effect.gen(function* () {
         const session = kept.now();
-        if (session.keys !== undefined && session.wallet !== undefined && !connecting) {
-          return {
-            keys: session.keys,
-            secret: yield* Sealing.secret(session.keys, session.wallet),
-          };
+        const asked: Asked = { given: then, keys: session.keys?.public };
+        // Keys that do not fit never will: without them, the next connection makes new ones.
+        const secretOf = (keys: Sealing.Keys, wallet: string) =>
+          Effect.tapError(Sealing.secret(keys, wallet), () => keep(asked, forgotten));
+        if (session.keys !== undefined && session.wallet !== undefined && !connects) {
+          return { keys: session.keys, secret: yield* secretOf(session.keys, session.wallet) };
         }
         const keys = session.keys ?? (yield* Sealing.generate);
         const answer = yield* window.ask(keys.public, Protocol.handshake);
-        if ("failure" in answer.content) return yield* refused(answer.content.failure);
-        const secret = yield* Sealing.secret(keys, answer.sender);
-        yield* read(then, answer, secret, (now) => ({ ...now, keys, wallet: answer.sender }));
+        if ("failure" in answer.content) return yield* refused(asked, answer.content.failure);
+        const secret = yield* secretOf(keys, answer.sender);
+        const { learn, said } = yield* read(asked, answer, secret);
+        yield* settle(asked, (now) => ({ ...learn(now), keys, wallet: answer.sender }));
+        yield* said;
         return { keys, secret };
       }),
     );
 
   /** Asks the person, in the popup. */
   const person = (request: Request): Effect.Effect<unknown, Failure> =>
-    Effect.gen(function* () {
-      // First, and before anything is waited for: the browser wants it in the click.
-      const window = yield* windows.open(request.method);
-      const then = left;
-      const { accounts, chain } = yield* kept.read;
-      if (accounts.length === 0 && !CONNECTS.has(request.method)) {
-        const elsewhere = unauthorized("The wallet was disconnected in another tab");
-        yield* window.end(elsewhere);
-        return yield* Effect.fail(elsewhere);
-      }
-      const { keys, secret } = yield* agreed(then, window, accounts.length === 0);
-      const action =
-        request.method === "eth_requestAccounts"
-          ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
-          : request;
-      const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
-      const answer = yield* window.ask(keys.public, { encrypted });
-      const value = yield* read(then, answer, secret);
-      return yield* settled(then, request, value);
+    // First, and before anything is waited for: the browser wants the window in the click.
+    windows.use(request.method, (window) =>
+      Effect.gen(function* () {
+        const then = given;
+        const { accounts, chain } = yield* kept.read;
+        if (accounts.length === 0 && !CONNECTS.has(request.method)) {
+          return yield* Effect.fail(elsewhere);
+        }
+        const { keys, secret } = yield* agreed(then, window, accounts.length === 0);
+        const asked: Asked = { given: then, keys: keys.public };
+        const action =
+          request.method === "eth_requestAccounts"
+            ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
+            : request;
+        const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
+        const answer = yield* window.ask(keys.public, { encrypted });
+        const { learn, said } = yield* read(asked, answer, secret);
+        // Kept or not, the answer is the wallet's: a transaction it sent is sent.
+        yield* keep(asked, learn);
+        return yield* settled(asked, request, yield* said);
+      }),
+    );
+
+  /** The same connection asked twice, by a double click, is asked once. */
+  const connect = (request: Request): Effect.Effect<unknown, Failure> =>
+    Effect.suspend(() => {
+      const same = Array.from(connecting).find((each) => isSame(each.request, request));
+      if (same !== undefined) return Effect.andThen(windows.show, Deferred.await(same.answer));
+      const mine: Connecting = { request, answer: Deferred.makeUnsafe() };
+      connecting.add(mine);
+      return Effect.onExit(person(request), (exit) =>
+        Effect.sync(() => {
+          connecting.delete(mine);
+          Deferred.doneUnsafe(mine.answer, exit);
+        }),
+      );
     });
 
   /** What the page keeps of an answer, and the answer as the method has it. */
   const settled = (
-    then: number,
+    asked: Asked,
     request: Request,
     value: unknown,
   ): Effect.Effect<unknown, Failure> => {
     const chain = chainAsked(request);
     if (chain !== undefined) {
       return Effect.as(
-        keep(then, (session) => ({ ...session, chain })),
+        settle(asked, (session) => ({ ...session, chain })),
         value ?? null,
       );
     }
@@ -296,7 +341,7 @@ export const make = Effect.fnUntraced(function* (options: {
           ({ address }) => address,
         );
         return Effect.as(
-          keep(then, (session) => ({ ...session, accounts })),
+          settle(asked, (session) => ({ ...session, accounts })),
           request.method === "wallet_connect" ? value : writtenAccounts(accounts),
         );
       },
@@ -362,15 +407,16 @@ export const make = Effect.fnUntraced(function* (options: {
 
   const answer = (request: Request): Effect.Effect<unknown, Failure> =>
     Effect.suspend(() => {
+      const ask = CONNECTS.has(request.method) ? connect : person;
       const refusing = refusal(request);
       if (refusing !== undefined) return Effect.fail(refusing);
       const known = kept.now();
       // What this page knows says whether to open the popup: a store may take its time to answer.
-      if (here(known, request) === undefined && asks(known, request)) return person(request);
+      if (here(known, request) === undefined && asks(known, request)) return ask(request);
       return Effect.flatMap(kept.read, (session) => {
         const answered = here(session, request);
         if (answered !== undefined) return answered;
-        if (asks(session, request)) return person(request);
+        if (asks(session, request)) return ask(request);
         return session.accounts.length === 0
           ? Effect.fail(
               unauthorized("No account is connected: ask for one with eth_requestAccounts"),
@@ -379,14 +425,20 @@ export const make = Effect.fnUntraced(function* (options: {
       });
     });
 
-  /** The window closes, and the page forgets the wallet. */
-  const disconnect = Effect.suspend(() => {
-    left++;
-    return Effect.andThen(windows.end(gone), forget);
+  /** Whatever the person is asked, they need not answer any more. */
+  const give = Effect.suspend(() => {
+    given++;
+    connecting.clear();
+    return windows.end(gone);
   });
+
+  /** The window closes, and the page forgets the wallet. */
+  const disconnect = Effect.andThen(give, kept.update(forgotten));
 
   return {
     disconnect,
+    // A connection is all it gives up: a signature the person is asked for goes on.
+    cancel: Effect.suspend(() => (connecting.size === 0 ? Effect.void : give)),
     provider: {
       on: events.on,
       removeListener: events.removeListener,

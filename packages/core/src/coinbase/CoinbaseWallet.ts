@@ -16,6 +16,7 @@ import type { HttpClient } from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
+import * as Emitter from "../internal/emitter.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { hostOf } from "../transport/url.ts";
 import { of } from "../wallets/sources.ts";
@@ -62,6 +63,11 @@ export class CoinbaseWallet extends Context.Service<
     /** Drops the keys and the account. The wallet is not told: it has no message for it. */
     readonly disconnect: Effect.Effect<void>;
     /**
+     * Gives up the connection the user is asked for: its popup closes, or it stops waiting for a
+     * click. An account that is connected stays, and with none asked for it does nothing.
+     */
+    readonly cancel: Effect.Effect<void>;
+    /**
      * Whether `wallets` lists it. Not on a server, and not in the browser of Coinbase's own app:
      * `Wallets.browser` has that wallet, as the host of the page.
      */
@@ -86,13 +92,13 @@ export const onPopup = (
       const { chains, loadTimeout = "30 seconds", metadata } = options;
       const { url = "https://keys.coinbase.com/connect" } = options;
       const ids = chains.map((chain) => chain.id);
-      const events = Provider.emitter();
+      const events = Emitter.make();
       const windows = yield* Windows.make({
         url,
         loadTimeout,
         app: { name: metadata.name, icon: metadata.icons?.[0] ?? "", chains: ids },
       });
-      const { disconnect, provider } = yield* Provider.make({
+      const { cancel, disconnect, provider } = yield* Provider.make({
         chains: ids,
         first: chains[0].id,
         kept: yield* Kept.make(
@@ -106,7 +112,7 @@ export const onPopup = (
       yield* Effect.addFinalizer(() =>
         windows.end({ code: codes.Disconnected, message: "The app let go of the wallet" }),
       );
-      return { provider, blocked: windows.blocked, disconnect, listed: !inApp() };
+      return { provider, blocked: windows.blocked, disconnect, cancel, listed: !inApp() };
     }),
   );
 
@@ -130,7 +136,7 @@ export const layer = (
  * `Wallets.browser` has the wallet as the host of the page.
  */
 export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Layer.unwrap(
-  CoinbaseWallet.useSync(({ disconnect, listed, provider }) =>
+  CoinbaseWallet.useSync(({ cancel, disconnect, listed, provider }) =>
     of(
       listed
         ? [
@@ -140,6 +146,7 @@ export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Laye
               name: "Coinbase Wallet",
               provider: Effect.succeed(provider),
               disconnect,
+              cancel,
             },
           ]
         : [],

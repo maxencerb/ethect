@@ -129,6 +129,66 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
     }),
   );
 
+  it.live("closed without a word: the next request does not go to it", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const first = yield* refused(request("eth_requestAccounts"));
+      window.tell({ event: "PopupLoaded", id: "hello" });
+      window.closed = true;
+      // before the page looked again whether it is there
+      const second = yield* refused(request("wallet_connect", [{ version: "1" }]));
+      assert.strictEqual(window.opened.length, 2);
+      assert.strictEqual((yield* Fiber.join(first)).code, 4001);
+      window.tell({ event: "PopupUnload" });
+      assert.strictEqual((yield* Fiber.join(second)).code, 4001);
+    }),
+  );
+
+  it.effect("a page without https is refused first, and nothing opens", () =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        // what a browser gives a page over http: no `subtle`, and no `randomUUID`
+        Effect.sync(() => vi.stubGlobal("crypto", {})),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const error = yield* Effect.flip(request("eth_requestAccounts"));
+      assert.strictEqual(error.code, -32603);
+      assert.include(error.message, "served over https");
+      assert.deepStrictEqual(window.opened, []);
+    }),
+  );
+
+  it.effect("a window that fails as it opens leaves nothing behind", () =>
+    Effect.gen(function* () {
+      let left = 0;
+      const broken = Layer.succeed(Popup.Popup)({
+        open: () =>
+          Effect.andThen(
+            Effect.addFinalizer(() => Effect.sync(() => void left++)),
+            Effect.die(new Error("a window of the app's own")),
+          ),
+      });
+      const context = yield* Layer.build(
+        CoinbaseWallet.onPopup(options).pipe(
+          Layer.provide([broken, Http.none.layer, KeyValueStore.layerMemory]),
+        ),
+      );
+      const { provider } = Context.get(context, CoinbaseWallet.CoinbaseWallet);
+      for (const count of [1, 2]) {
+        yield* Effect.promise(() =>
+          provider.request({ method: "eth_requestAccounts" }).then(
+            () => assert.fail("it opened"),
+            () => {},
+          ),
+        );
+        assert.strictEqual(left, count);
+      }
+    }),
+  );
+
   it.live("closed between the handshake and the request: 4001", () =>
     Effect.gen(function* () {
       const { layer, window } = played();
@@ -347,8 +407,15 @@ describe("CoinbaseWallet: its secrets", () => {
           const app = yield* page(yield* wallet(), Refusing);
           yield* app.ask("eth_requestAccounts");
           assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+          assert.isAbove(written.length, 0);
+          // what it cannot remove is still there, and the log does not say the opposite
+          const before = written.length;
+          yield* app.disconnect;
+          const [forgetting, ...more] = written.splice(before);
+          assert.include(String(forgetting), "The store cannot forget the session with the wallet");
+          assert.include(String(forgetting), "it is still there");
+          assert.deepStrictEqual(more, []);
         }).pipe(Effect.provide(Logger.layer([logger])));
-        assert.isAbove(written.length, 0);
         for (const message of written) {
           assert.include(
             String(message),

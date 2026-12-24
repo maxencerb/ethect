@@ -3,17 +3,20 @@
  * waits in it when it closes.
  *
  * ```text
- * open       the window, before anything else. It is there already: focused
+ * a page that is not served over https                       fails, and nothing opens
+ * use        opens the window, before anything else. It is there already: focused
  *   refused by the browser, somebody listens to `blocked`    waits for `open`, or for `cancel`
  *   refused by the browser, nobody does                      fails at once
  * PopupLoaded        the page says who it is, and the requests go out
  * PopupUnload, or the window is gone                         what waits is refused: 4001
+ * the page fails, and nobody else asks in it                 the window is closed
  * no PopupLoaded after `loadTimeout`                         fails, and the window is closed
  * gone before PopupLoaded    HEAD, the page's own address: does its `Cross-Origin-Opener-Policy`
  *                            cut the window off? It is named, with its cure. Else 4001
  * ```
  */
 import {
+  Cause,
   Clock,
   Deferred,
   type Duration,
@@ -27,9 +30,10 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { Blocked } from "./CoinbaseWallet.ts";
-import { type Failure, internal, rejected } from "./failures.ts";
+import { type Failure, internal, Refused, rejected } from "./failures.ts";
 import { type Page, Popup } from "./Popup.ts";
 import * as Protocol from "./protocol.ts";
+import * as Sealing from "./sealing.ts";
 
 /** How often the page looks whether the window is still there. Nothing tells it. */
 const LOOK = "500 millis";
@@ -44,13 +48,15 @@ export interface Conversation {
     sender: string,
     content: Protocol.Content,
   ) => Effect.Effect<Protocol.Answer, Failure>;
-  /** Closes it: what is asked in it fails with this. */
-  readonly end: (failure: Failure) => Effect.Effect<void>;
 }
 
 /** A window, and what is known of it from outside. */
 interface Opened extends Conversation {
   readonly page: Page;
+  /** Closes it: what is asked in it fails with this. */
+  readonly end: (failure: Failure) => Effect.Effect<void>;
+  /** How many requests are in it. */
+  users: number;
 }
 
 /** A request the browser refused a window to, until somebody clicks. */
@@ -59,8 +65,17 @@ interface Waiting {
 }
 
 export interface Windows {
-  /** The window of the wallet, for a request: opened, or the one that is there. */
-  readonly open: (method: string) => Effect.Effect<Conversation, Failure>;
+  /**
+   * Asks in the window of the wallet: opened for it, or the one that is there. What the wallet
+   * refused is a `Refused`, and leaves the window to the wallet. Any other failure closes it,
+   * unless another request is in it.
+   */
+  readonly use: <A>(
+    method: string,
+    ask: (window: Conversation) => Effect.Effect<A, Failure | Refused>,
+  ) => Effect.Effect<A, Failure>;
+  /** Shows the window again, or tries again to open the one a request waits for. */
+  readonly show: Effect.Effect<void>;
   readonly blocked: Stream.Stream<Blocked | undefined>;
   /** Closes the window, and gives up what waits for one. */
   readonly end: (failure: Failure) => Effect.Effect<void>;
@@ -71,8 +86,10 @@ const refused = internal(
   "The browser blocked the popup of the wallet: open it from a click, or show `CoinbaseWallet.blocked`",
 );
 
+const broken = internal("The page failed while the wallet was asked");
+
 /** The policies that leave a window the page opened its opener. */
-const open = ["", "unsafe-none", "same-origin-allow-popups"];
+const sharing = ["", "unsafe-none", "same-origin-allow-popups"];
 
 /** The policy of this page that cuts its popups off, asked of its own server. */
 const cutting = Effect.fnUntraced(
@@ -83,7 +100,7 @@ const cutting = Effect.fnUntraced(
       HttpClientRequest.head(`${here.origin}${here.pathname}`),
     );
     const policy = (response.headers["cross-origin-opener-policy"] ?? "").split(";")[0]!.trim();
-    return open.includes(policy) ? undefined : policy;
+    return sharing.includes(policy) ? undefined : policy;
   },
   Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   Effect.timeoutOption(HEADERS),
@@ -115,7 +132,8 @@ export const make = Effect.fnUntraced(function* (options: {
 
   /** Opens the window now, or fails with `undefined` when the browser refuses. */
   const attempt: Effect.Effect<Opened, Failure | undefined> = Effect.gen(function* () {
-    // The first thing done, in the click: nothing before it waits.
+    // In the click: nothing here waits.
+    yield* Sealing.available;
     const url = yield* Effect.try({
       try: () => Protocol.address(new URL(options.url)),
       catch: () => internal(`The address of the wallet is not a URL: ${options.url}`),
@@ -123,6 +141,7 @@ export const make = Effect.fnUntraced(function* (options: {
     const loaded = Deferred.makeUnsafe<string>();
     const ready = Deferred.makeUnsafe<void>();
     const over = Deferred.makeUnsafe<never, Failure>();
+    /** What is asked in this window, for as long as it is there. */
     const answers = new Map<string, Deferred.Deferred<Protocol.Answer, Failure>>();
     const own = yield* Scope.fork(scope);
 
@@ -150,7 +169,7 @@ export const make = Effect.fnUntraced(function* (options: {
     };
     const page = yield* popup.open(url, receive).pipe(
       Scope.provide(own),
-      Effect.tapError(() => Scope.close(own, Exit.void)),
+      Effect.onError(() => Scope.close(own, Exit.void)),
       Effect.mapError(() => undefined),
     );
 
@@ -160,6 +179,7 @@ export const make = Effect.fnUntraced(function* (options: {
     const opened: Opened = {
       page,
       end,
+      users: 0,
       ask: (sender, content) =>
         Effect.gen(function* () {
           yield* Deferred.await(ready);
@@ -167,10 +187,7 @@ export const make = Effect.fnUntraced(function* (options: {
           const answer = Deferred.makeUnsafe<Protocol.Answer, Failure>();
           answers.set(id, answer);
           yield* page.post(Protocol.request(id, sender, content, yield* Clock.currentTimeMillis));
-          return yield* Effect.ensuring(
-            Deferred.await(answer),
-            Effect.sync(() => answers.delete(id)),
-          );
+          return yield* Deferred.await(answer);
         }).pipe(within),
     };
     current = opened;
@@ -227,18 +244,36 @@ export const make = Effect.fnUntraced(function* (options: {
       }).pipe(Effect.andThen(Deferred.await(mine.window)));
     });
 
+  /** The window of the wallet: the one that is there, or a new one. */
+  const open = Effect.fnUntraced(function* (method: string): Effect.fn.Return<Opened, Failure> {
+    const there = current;
+    if (there !== undefined) {
+      if (!(yield* there.page.closed)) return yield* Effect.as(there.page.focus, there);
+      yield* there.end(closed);
+    }
+    return yield* Effect.catch(attempt, (failure) =>
+      failure === undefined ? click(method) : Effect.fail(failure),
+    );
+  });
+
   return {
-    open: (method) =>
-      Effect.gen(function* () {
-        const there = current;
-        if (there !== undefined) {
-          if (!(yield* there.page.closed)) return yield* Effect.as(there.page.focus, there);
-          yield* there.end(closed);
-        }
-        return yield* Effect.catch(attempt, (failure) =>
-          failure === undefined ? click(method) : Effect.fail(failure),
+    use: (method, ask) =>
+      Effect.flatMap(open(method), (window) => {
+        window.users++;
+        return ask(window).pipe(
+          Effect.onExit((exit) => {
+            const left = --window.users;
+            if (Exit.isSuccess(exit) || left > 0) return Effect.void;
+            const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+            return error instanceof Refused ? Effect.void : window.end(error ?? broken);
+          }),
+          Effect.mapError((error) => (error instanceof Refused ? error.failure : error)),
         );
       }),
+    show: Effect.suspend(() => {
+      if (current !== undefined) return current.page.focus;
+      return waiting === undefined ? Effect.void : Effect.ignore(attempt);
+    }),
     blocked: Stream.unwrap(
       Effect.acquireRelease(
         Effect.sync(() => void listeners++),

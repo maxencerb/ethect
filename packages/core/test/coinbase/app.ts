@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Predicate } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { CoinbaseWallet } from "../../src/coinbase.ts";
+import { CoinbaseWallet, Popup } from "../../src/coinbase.ts";
 import { base, mainnet } from "../../src/chains.ts";
 import { type Address, Transport } from "../../src/index.ts";
 import { TestCoinbase } from "../../src/testing.ts";
@@ -33,6 +33,35 @@ export const wallet = (
     Transport.Transport,
     signing,
   );
+
+/** One window of a wallet. */
+interface Seen {
+  closed: boolean;
+}
+
+/**
+ * The same wallet, with its windows in sight: each one that was opened, and whether the page
+ * closed it. `answered` runs right after an answer is given to the page, before it is read.
+ */
+export const watched = (coinbase: TestCoinbase.TestCoinbase, answered: () => void = () => {}) => {
+  const windows: Array<Seen> = [];
+  const layer = Layer.effect(Popup.Popup)(
+    Effect.map(Popup.Popup, (popup) => ({
+      open: (url, receive) =>
+        Effect.gen(function* () {
+          const page = yield* popup.open(url, (message) => {
+            receive(message);
+            if (Predicate.hasProperty(message, "requestId")) answered();
+          });
+          const seen: Seen = { closed: false };
+          windows.push(seen);
+          yield* Effect.addFinalizer(() => Effect.sync(() => void (seen.closed = true)));
+          return page;
+        }),
+    })),
+  ).pipe(Layer.provideMerge(coinbase.layer));
+  return { ...coinbase, layer, windows };
+};
 
 /** A store in memory that a test looks into, and that keeps what a page left when it reloads. */
 export const store = () => {

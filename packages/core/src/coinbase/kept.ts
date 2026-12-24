@@ -4,6 +4,7 @@
  * ```text
  * coinbase/<host of the wallet>   { keys, wallet, accounts, chain, chains, capabilities }, as JSON
  * a request                       reads it first: another tab may have changed it
+ * an answer                       reads it again, and is kept only if it still belongs to what is there
  * the store refuses               it is logged, and kept in memory from then on: until the page reloads
  * ```
  */
@@ -49,7 +50,10 @@ export interface Kept {
   readonly now: () => Session;
   /** The session as the store has it now. */
   readonly read: Effect.Effect<Session>;
-  readonly update: (change: (session: Session) => Session) => Effect.Effect<void>;
+  /**
+   * Changes what the store has now, and says whether it did: `undefined` leaves it as it is.
+   */
+  readonly update: (change: (session: Session) => Session | undefined) => Effect.Effect<boolean>;
 }
 
 /** `changed` is told of each change, whether this page made it or another tab. */
@@ -73,14 +77,14 @@ export const make = Effect.fnUntraced(function* (
     });
 
   // Neither the failure nor what was read is logged: a store may repeat what it was given.
-  const kept = (what: string) =>
+  const inMemory = (what: string) =>
     Effect.logWarning(`${what}: the session with the wallet lasts until the page reloads`);
 
   const read = Effect.suspend(() =>
     stored
       ? store.get(key).pipe(
           Effect.matchEffect({
-            onFailure: () => Effect.as(kept("The store cannot be read"), session),
+            onFailure: () => Effect.as(inMemory("The store cannot be read"), session),
             onSuccess: (text) => {
               if (text === undefined) return Effect.succeed(first);
               return Option.match(decode(text), {
@@ -100,21 +104,24 @@ export const make = Effect.fnUntraced(function* (
       : Effect.succeed(session),
   );
 
-  const write = Effect.suspend(() =>
-    (session.keys === undefined && Equal.equals(session, first)
+  const write = Effect.suspend(() => {
+    const forgotten = session.keys === undefined && Equal.equals(session, first);
+    const written = forgotten
       ? store.remove(key)
-      : Effect.flatMap(Effect.orDie(encode(session)), (text) => store.set(key, text))
-    ).pipe(
-      Effect.matchEffect({
-        onSuccess: () => Effect.sync(() => void (stored = true)),
-        onFailure: () =>
-          Effect.andThen(
-            Effect.sync(() => void (stored = false)),
-            kept("The store cannot be written"),
-          ),
-      }),
-    ),
-  );
+      : Effect.flatMap(Effect.orDie(encode(session)), (text) => store.set(key, text));
+    return Effect.matchEffect(written, {
+      onSuccess: () => Effect.sync(() => void (stored = true)),
+      onFailure: () =>
+        Effect.andThen(
+          Effect.sync(() => void (stored = false)),
+          forgotten
+            ? Effect.logWarning(
+                "The store cannot forget the session with the wallet: it is still there, and the page has it again once it reloads",
+              )
+            : inMemory("The store cannot be written"),
+        ),
+    });
+  });
 
   yield* read;
   return {
@@ -122,10 +129,12 @@ export const make = Effect.fnUntraced(function* (
     read: alone(read),
     update: (change) =>
       alone(
-        Effect.andThen(
-          Effect.suspend(() => become(change(session))),
-          write,
-        ),
+        Effect.flatMap(read, (now) => {
+          const next = change(now);
+          return next === undefined
+            ? Effect.succeed(false)
+            : Effect.as(Effect.andThen(become(next), write), true);
+        }),
       ),
   };
 });
