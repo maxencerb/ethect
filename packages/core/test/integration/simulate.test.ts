@@ -1,11 +1,12 @@
 import { afterAll, assert, describe, layer } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { type Address, Erc20, Hex, Tx } from "../../src/index.ts";
+import { Abi, type Address, Contract, Erc20, Hex, Tx } from "../../src/index.ts";
 import { runtime } from "../../src/internal/bytecode/Executor.ts";
 import { Probe } from "../contract/definitions.ts";
 import { fieldsOf } from "../contract/logs.ts";
 import * as CompiledPool from "../fixtures/contracts/Pool.ts";
 import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
+import * as CompiledWrapped from "../fixtures/contracts/Wrapped.ts";
 import { Pool } from "../tx/simulate/kit.ts";
 import { Eth, Web3 } from "../../src/rpc.ts";
 import { Http, httpUrl, report, summary } from "./harness.ts";
@@ -166,6 +167,43 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         assert.deepStrictEqual(deployed.results, [0n, 7n]);
         assert.strictEqual(deployed.gas?.length, 2);
         report.notes.add("a contract sender: simulateV1");
+      }),
+    );
+
+    it.effect("previews what calls give and take, a balance read before them and after them", () =>
+      Effect.gen(function* () {
+        // ether as a token: its `deposit` has no `Transfer`, and `sell` gives ether back
+        const Wrapped = Contract.make(
+          Abi.parse(["function deposit(address to) payable", "function sell(uint256 value)"]),
+        );
+        const previewed = yield* ifServed(
+          "preview",
+          Tx.preview(
+            [Wrapped(probe).deposit(sender).pipe(Tx.value(50n)), Wrapped(probe).sell(20n)],
+            {
+              from: sender,
+              metadata: true,
+              stateOverride: { ...stateOverride, [probe]: { code: CompiledWrapped.runtime } },
+            },
+          ),
+        );
+        if (previewed === undefined) return;
+        const eth = 10n ** 18n;
+        assert.deepStrictEqual(previewed.changes, [
+          { _tag: "Ether", before: eth, after: eth - 30n, diff: -30n },
+          {
+            _tag: "Token",
+            token: probe,
+            before: 0n,
+            after: 30n,
+            diff: 30n,
+            symbol: "WRAP",
+            decimals: 18,
+          },
+        ]);
+        assert.deepStrictEqual(previewed.unread, []);
+        assert.strictEqual(previewed.gas.length, 2);
+        report.notes.add("preview: served, with the fees of the calls in no balance");
       }),
     );
 
