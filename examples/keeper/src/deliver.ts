@@ -105,18 +105,21 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
 
   /** Waits for the nonce of a note to be used, by whichever version of it. */
   const outcomeOf = (note: Note) =>
-    Tx.wait({
-      _tag: "Transactions",
-      hashes: note.hashes.slice(-1),
-      nonces: [note.nonce],
-      from: me,
-      chainId,
-    }).pipe(
+    Tx.wait(
+      Tx.fromSigned({
+        raw: note.raw,
+        hash: note.hashes.at(-1)!,
+        nonce: note.nonce,
+        from: me,
+        chainId,
+      }),
+    ).pipe(
       Effect.map(([receipt]): Outcome => ({ _tag: "Mined", receipt: receipt! })),
       Effect.catchTags({
         TxReverted: (error) => Effect.succeed(reverted(error)),
         TxDropped: () => minedOf(note),
-        TxLost: () => minedOf(note),
+        // A node that has it no more says nothing of its nonce: it is sent again when its time is up.
+        TxLost: ({ reason }) => (reason === "nonceTaken" ? minedOf(note) : Effect.never),
       }),
       // A node that is down says nothing of the transaction: the wait starts again.
       Effect.tapError(nodeFails),
@@ -228,15 +231,10 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
           return yield* new NotSent({ topic: "gas", message: "gas is over the limit" });
         }
         const { to, data } = yield* Call.encode(call);
-        const { gas } = yield* Tx.simulate([call], { from: me, method: "simulateV1" });
         // A fifth more than it takes now: the state can be another one when it is mined.
-        const note = yield* take(what, {
-          to: to!,
-          data,
-          repays,
-          gas: (gas[0]! * 6n) / 5n,
-          ...fees,
-        });
+        const estimate = yield* Tx.estimate(call, { from: me, fields: fees });
+        const [{ gas }] = estimate.fields;
+        const note = yield* take(what, { to: to!, data, repays, gas, ...fees });
         yield* deliver(note);
         yield* Effect.log(`${what}: sent`);
         return true;

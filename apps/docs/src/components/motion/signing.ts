@@ -5065,7 +5065,11 @@ export const signing = {
         names: ["Ask", "Give up", "Go on"],
         steps: [
           ["Wallet", "The site around the page is no Safe, and says nothing.", "getSafeInfo"],
-          ["Service", "Stop waiting after 2 seconds.", "Around: other"],
+          [
+            "Service",
+            "Stop waiting after 2 seconds, in a browser that does not say which site it is.",
+            "Around: other",
+          ],
           ["Program", "List the wallets of the browser, without the Safe.", "Wallets.browser"],
         ],
       },

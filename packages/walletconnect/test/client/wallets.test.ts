@@ -66,7 +66,7 @@ describe("WalletConnect as a wallet of the list", () => {
         const connected = yield* Fiber.join(connecting);
         assert.deepStrictEqual(connected, {
           status: "connected",
-          wallet: "walletConnect",
+          wallet: WalletConnect.id,
           accounts: [alice.toLowerCase() as Address.Address, bob.toLowerCase() as Address.Address],
           chainId: 1,
         });
@@ -98,7 +98,7 @@ describe("WalletConnect as a wallet of the list", () => {
         const connected = yield* Connection.reconnect;
         assert.deepStrictEqual(connected, {
           status: "connected",
-          wallet: "walletConnect",
+          wallet: WalletConnect.id,
           accounts: [alice.toLowerCase() as Address.Address],
           chainId: 1,
         });
@@ -109,7 +109,7 @@ describe("WalletConnect as a wallet of the list", () => {
         Effect.provide(
           page(relay, kept, {
             status: "reconnecting",
-            wallet: "walletConnect",
+            wallet: WalletConnect.id,
             accounts: [alice.toLowerCase() as Address.Address],
             chainId: 1,
           }),

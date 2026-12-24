@@ -38,9 +38,15 @@ const label = await program.pipe(
 Give `from`: what a call costs depends on who sends it. The examples below leave the transport
 out.
 
+:::caution[It does not price a smart account]
+The number is that of a transaction signed by a key. The operation of a
+[smart account](/guides/smart-accounts/) takes more gas, and somebody else may pay for it:
+[show what it costs](/guides/smart-accounts/#show-what-it-costs) another way.
+:::
+
 ### What the number leaves out
 
-`fee` and `maxFee` are the gas, paid in ether by `from`.
+`fee` and `maxFee` are the gas, that of the blobs included, paid in ether by `from`.
 
 | Not counted | So |
 | --- | --- |
@@ -87,6 +93,71 @@ const sendUnder = (call: Call.Call<unknown, unknown>, limit: bigint) =>
 The send then estimates nothing. [Amounts](/guides/amounts/#send-everything) sends all an
 account has.
 
+### The gas limit alone
+
+One call has one set of fields, and its `gas` is always there. For a call that something else
+sends:
+
+```ts {5}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+const gasFor = Effect.fnUntraced(function* (call: Call.Call<unknown, unknown>, from: Address.Address) {
+  const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
+  return gas;
+});
+```
+
+### A batch from a key
+
+`fee` above is for one transaction per call, which is how a key alone sends them. A key with
+[`Delegation.batching`](/reference/delegation/batching/) sends several calls as one transaction, and
+its price is another one. Price the one call it makes: the account calls itself, with the calls in
+the data.
+
+```ts {6-9}
+import { Effect } from "effect";
+import { type Address, Call, Delegation, Tx } from "@ethect/core";
+
+const priceOfBatch = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, me: Address.Address) =>
+  Effect.gen(function* () {
+    const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    return yield* Tx.estimate({ to: me, data }, { from: me }).pipe(
+      Tx.delegate(Delegation.simple7702.address),
+    );
+  });
+```
+
+`Tx.delegate` is for an account that does not delegate yet: the first batch pays for it. It asks for
+the key of the account, so provide the [signer](/reference/signer/private-key/). Pricing signs
+nothing with it. Leave it out once [`Delegation.of`](/reference/delegation/of/) says that the account
+delegates.
+
+### Blobs
+
+Give the [sidecar](/reference/blob/sidecar/) in `fields`, as a send takes it. `fee` and `maxFee` hold
+the gas of the blobs beside the gas of the call.
+
+```ts {4}
+import { type Address, type Blob, Tx } from "@ethect/core";
+
+const priceOfPost = (inbox: Address.Address, sidecar: Blob.Sidecar, me: Address.Address) =>
+  Tx.estimate({ to: inbox }, { from: me, fields: { sidecar } });
+```
+
+The `fields` that come back have the sidecar, the names of its blobs and `maxFeePerBlobGas`: a send
+with them carries the blobs.
+
+### Options piped around it
+
+| Piped | Does it hold? |
+| --- | --- |
+| `Tx.from`, `Tx.fields` | yes: `options.from` and `options.fields` win |
+| `Tx.delegate` | yes: the account runs the code of the contract from the first call on, and the first transaction pays for the authorization. `fields` holds none, since nobody signed one: pipe `Tx.delegate` after the send too |
+| `Call.stateOverride` | yes: the calls are measured on that state |
+| `Call.block`, `Call.blockOverride` | no: what a send costs is measured on the latest block |
+| `Call.from`, `Call.gas`, `Call.unbatched` | no: they speak of reads |
+
 ## An account that cannot pay
 
 The cost is asked most often by someone who cannot pay it, and that is when a node refuses to
@@ -101,6 +172,8 @@ pays anything as a state override. The override lives for that one request.
 | Scroll | [`Signer.Error`](/reference/signer/#failures) `"InsufficientFunds"`: it takes no override |
 
 - **The real balance comes first.** A contract may read it, and cost more or less with it.
+- **An account that runs code may revert in its own words.** The code pays for the calls of a batch,
+  so any revert of such an account is measured once more with that balance.
 - **Only the ether balance is replaced.** A transfer of more tokens than the account holds still
   reverts: `Tx.Reverted`.
 
@@ -114,7 +187,10 @@ A `Tx.Cost`, in wei:
 | --- | --- | --- |
 | `fee` | `bigint` | what the calls cost at the price of the latest block. A label shows this one |
 | `maxFee` | `bigint` | the most they can cost with `fields`: the gas limits, [margin](/reference/tx/gas-margin/) included, at the fee caps. The account has to hold it, beside the `value` |
-| `fields` | [`ReadonlyArray<Tx.Fields>`](/reference/tx/submit/#txfields) | one set per call: the gas limit, the fees, and what you set. For the `fields` of a send |
+| `fields` | `readonly [Tx.EstimatedFields]` for one call, `ReadonlyArray<Tx.EstimatedFields>` for an array | one set per call: the gas limit, the fees, and what you set. For the `fields` of a send |
+
+A `Tx.EstimatedFields` is a [`Tx.Fields`](/reference/tx/submit/#txfields) whose `gas` is always
+there. A function that takes the cost of any calls writes `Tx.Cost`.
 
 ## Parameters
 
@@ -152,6 +228,9 @@ counted with that limit, and one that is too low is found in its block.
   under [`Transport.on`](/reference/transport/chains/#on).
 - **Do not give `fields` to a wallet for several calls.** A batch has no place for them, so
   `Tx.send` asks for one signature per call instead.
+- **On an L2 of the OP Stack it is the gas alone.** Base and OP Mainnet also charge for publishing the
+  transaction on Ethereum. [`Fee.estimate`](/reference/op-stack/fee/#estimate) counts that too, takes
+  the same arguments and gives the same shape.
 - **It is a price now.** The base fee moves at each block. `maxFee` leaves room for it.
 
 ## Errors
@@ -159,6 +238,10 @@ counted with that limit, and one that is too low is found in its block.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `call` says which, `reason` is typed |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"signing"` | `fields` is a list, and not one set per call. Or a `nonce`, an `authorizationList` or a `sidecar` is given once for several calls |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"signing"` | a `type` that carries no authorization with `Tx.delegate`, blobs with an authorization, or names of blobs without their `sidecar` |
+| [`Signer.Error`](/reference/signer/#failures) | `"Unknown"` | fields that do not go together: a tip above `maxFeePerGas`, or a `gasPrice` with `Tx.delegate` |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"creation"` | a deployment that carries authorizations or blobs, those of `Tx.delegate` included |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"gas"` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing |
 | [`Signer.Error`](/reference/signer/#failures) | `"InsufficientFunds"` | the account cannot pay, on a node that takes no override |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
@@ -177,12 +260,13 @@ counted with that limit, and one that is too low is found in its block.
       <Request to="node" method="eth_simulateV1">each call sees the ones before it</Request>
     </Case>
     <Case when="the node refuses, or a call reverts and says nothing">
-      <Request to="node" method="the same">once more, with a balance that pays anything</Request>
+      <Request to="node" method="the same">once more, with a balance that pays anything. So is any revert of an account that runs code</Request>
     </Case>
   </Phase>
   <Phase when="the fees, at the same time">
     <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the most gas a transaction can ask for</Request>
     <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+    <Request to="node" method="eth_blobBaseFee">what a blob costs. Asked only with a `sidecar`</Request>
   </Phase>
 </Requests>
 

@@ -16,11 +16,12 @@
 import { Context, Effect, Layer, Option, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { checked } from "./checked.ts";
-import { type Connected, connect, nameOf, named } from "./connector.ts";
+import { type Connected, connect, named, nodeOf } from "./connector.ts";
 import { gated, heldBy } from "./held.ts";
 import { checking, type Here, hereOf } from "./here.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import { remade } from "./through.ts";
+import type { Node } from "./timeout.ts";
 import type { Connector, Member, Needs, ProvidesSome, Request } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
@@ -45,7 +46,7 @@ export interface Assembled {
 export const assembled = <R>(
   chain: Chain.Any,
   members: ReadonlyArray<Connected<any, any>>,
-  name: string,
+  node: Node,
   assemble: (
     transports: ReadonlyArray<Transport["Service"]>,
     // of each, in the same order: `undefined` for one that cannot push
@@ -75,7 +76,7 @@ export const assembled = <R>(
         : Context.add(requests, Subscriptions, subscriptions);
     }),
   );
-  return connect(chain, named(transport, name));
+  return connect(chain, named(transport, node));
 };
 
 /**
@@ -98,14 +99,15 @@ export const merged =
   ): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> =>
   (chain) => {
     const connected = members.map((member) => member(chain));
-    const names = connected.map(nameOf);
-    return assembled(chain, connected, `${kind}(${names.join(", ")})`, (built, pushers) =>
+    const nodes = connected.map(nodeOf);
+    const name = `${kind}(${nodes.map((node) => node.name).join(", ")})`;
+    return assembled(chain, connected, { name }, (built, pushers) =>
       Effect.gen(function* () {
         // Each member is checked against the chain, the first time it is used.
         const checks = yield* Effect.forEach(built, (transport, index) => {
           const own = hereOf(transport);
           return own === undefined
-            ? checked(chain, names[index]!, transport.request)
+            ? checked(chain, nodes[index]!, transport.request)
             : Effect.succeed({ through: (send: typeof transport.request) => send, here: own });
         });
         const pushing = pushers.flatMap((pusher, index) => {
@@ -117,7 +119,7 @@ export const merged =
         const members = (request: (index: number) => Member["request"]) =>
           strategy(
             checks.map(({ here }, index) =>
-              checking({ index, name: names[index]!, request: request(index) }, here),
+              checking({ index, name: nodes[index]!.name, request: request(index) }, here),
             ),
           );
         return {

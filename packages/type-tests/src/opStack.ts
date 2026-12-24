@@ -68,7 +68,7 @@ expectType<Same<Effect.Success<ReturnType<typeof advance>>, DateTime.Utc | undef
 expectType<
   Same<
     Extract<Effect.Error<ReturnType<typeof advance>>, { readonly _tag: `Withdrawal${string}` }>,
-    Withdrawal.NoGame | Withdrawal.Unsupported
+    Withdrawal.NoGame | Withdrawal.Undone | Withdrawal.Unsupported
   >
 >();
 
@@ -83,7 +83,18 @@ expectType<Same<(typeof Row)["Type"]["withdrawal"], Withdrawal.Withdrawal>>();
 
 // --- fees, and the contracts among the reads of a program ---
 export const fee = Fee.estimate(Erc20(token).transfer(user, 1n), { from: user });
-expectType<Same<Effect.Success<typeof fee>, Fee.Estimate>>();
+expectType<Same<Effect.Success<typeof fee>, Fee.Estimate<readonly [Tx.EstimatedFields]>>>();
+// one call has one set of fields, with nothing to check
+export const limit = Effect.map(fee, ({ fields: [{ gas }] }): bigint => gas);
+// what each call of a list can revert with, and the same shape as `Tx.estimate`
+export const both = Fee.estimate([
+  Erc20(token).transfer(user, 1n),
+  Deposit.ether(base, { to: user, value: 1n }),
+]);
+expectType<Same<Effect.Success<typeof both>, Fee.Estimate>>();
+type Refusal = Extract<Effect.Error<typeof both>, { readonly _tag: "TxReverted" }>["reason"];
+expectType<Extract<Refusal, { readonly _tag: "OutOfGas" }> extends never ? false : true>();
+expectType<Fee.Estimate extends Tx.Cost ? true : false>();
 export const reads = Call.all({
   l1: GasPriceOracle.getL1Fee("0x12"),
   remote: MintableErc20(token).remoteToken(),

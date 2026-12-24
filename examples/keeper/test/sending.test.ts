@@ -7,7 +7,6 @@ import { AnvilNode } from "@ethect/core/testing";
 import { eventually } from "@ethect/examples-devnet";
 import { incentive } from "../src/health.ts";
 import { Morpho } from "../src/morpho.ts";
-import { node } from "../src/node.ts";
 import {
   ALICE,
   atRisk,
@@ -22,6 +21,7 @@ import {
   LENDER,
   local,
   makeAlerts,
+  mineAtPrice,
   minedBy,
   pooled,
   pooledBecome,
@@ -36,8 +36,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       yield* atRisk(world, ALICE, BOB, CAROL);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(3);
         yield* Anvil.mine();
         for (const account of [ALICE, BOB, CAROL]) yield* debtOf(world, account).pipe(isGone);
@@ -52,8 +51,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       yield* atRisk(world, ALICE);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         const [first] = yield* pooledBecome(1);
         const [second] = yield* pooled.pipe(eventually(([sent]) => sent?.hash !== first?.hash));
         assert.strictEqual(second?.nonce, first?.nonce);
@@ -73,8 +71,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       yield* atRisk(world, ALICE);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(1);
         yield* priceBecomes(world, 3_000);
         yield* pooled.pipe(eventually(([sent]) => sent?.to === KEEPER));
@@ -92,8 +89,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       yield* atRisk(world, ALICE);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         const [sent] = yield* pooledBecome(1);
         yield* Anvil.dropTransaction(sent!.hash);
         yield* pooledBecome(1);
@@ -130,7 +126,8 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       });
       const { httpUrl } = yield* AnvilNode.AnvilNode;
       const Unsteady = Transport.layer(
-        node(anvil, httpUrl).pipe(
+        anvil.pipe(
+          Transport.http(httpUrl),
           Transport.wrap({
             request: (request, next) =>
               Effect.suspend(() => (isDown ? Effect.fail(down) : next(request))).pipe(
@@ -169,8 +166,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       yield* world.fund(LENDER, 10_000);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(1);
         // the same liquidation from another account, that pays the block builder more
         yield* Morpho(world.market.morpho)
@@ -235,8 +231,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("a stop", (it)
       yield* atRisk(world, ALICE);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(1);
         // The block that has it comes once the keeper was asked to stop.
         yield* Deferred.await(waits).pipe(Effect.andThen(Anvil.mine()), Effect.forkIn(test));
@@ -252,8 +247,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("a stop", (it)
       yield* atRisk(world, ALICE);
       const [sent] = yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         return yield* pooledBecome(1);
       }).pipe(Effect.provide(keeping(world, { stopWithin: "100 millis" })));
 

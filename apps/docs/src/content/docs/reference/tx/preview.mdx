@@ -263,8 +263,9 @@ Also reads `symbol()` and `decimals()` of each contract, in the same request.
 As for [`Tx.simulate`](/reference/tx/simulate/#parameters), with the same defaults:
 [`Tx.from`](/reference/tx/options/#from), [`Call.block`](/reference/call/options/#block),
 [`Call.stateOverride`](/reference/call/options/#stateoverride) and
-[`Call.blockOverride`](/reference/call/options/#blockoverride) piped around it. There is no
-`method`: `eth_simulateV1` is the one that gives the events of the calls.
+[`Call.blockOverride`](/reference/call/options/#blockoverride) piped around it. With
+[`Tx.delegate`](/reference/tx/options/#delegate) around it, the account runs the code of the
+contract from the first call on. There is no `method`: `eth_simulateV1` is the one that gives the events of the calls.
 
 ## Behavior
 

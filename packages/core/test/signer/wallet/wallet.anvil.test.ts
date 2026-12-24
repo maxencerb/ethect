@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseTransaction } from "viem";
-import { Address, Hex, Signer, type Tx } from "../../../src/index.ts";
+import { Address, type Eip1193, Hex, Signer, type Tx } from "../../../src/index.ts";
 import { Eth, Txpool } from "../../../src/rpc.ts";
 import { TestWallet } from "../../../src/testing.ts";
 import { accounts } from "../../crypto/keys.ts";
@@ -96,7 +96,15 @@ anvil("Signer.wallet: one call", (it) => {
         { method: "eth_chainId", params: [] },
         {
           method: "eth_sendTransaction",
-          params: [{ from: wire(alice), to: wire(probe), data: data.set(7n), value: "0x0" }],
+          params: [
+            {
+              from: wire(alice),
+              chainId: "0x7a69",
+              to: wire(probe),
+              data: data.set(7n),
+              value: "0x0",
+            },
+          ],
         },
       ]);
     }),
@@ -416,6 +424,30 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
     }),
   );
 
+  it.effect("that its user moves as it is asked refuses the transaction: nothing is sent", () =>
+    Effect.gen(function* () {
+      const asking = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 1],
+        approve: asking.approve,
+      });
+      // the user picks another chain in the wallet, after ethect asked which one it is on
+      const moving: Eip1193.Provider = {
+        ...wallet.provider,
+        request: async (request) => {
+          if (request.method === "eth_sendTransaction") await Effect.runPromise(wallet.setChain(1));
+          return wallet.provider.request(request);
+        },
+      };
+      const signer = yield* over(moving);
+      const error = yield* Effect.flip(signer.submit(transfer));
+      assert.strictEqual(tagged(error), "SignerError ChainMismatch");
+      assert.deepStrictEqual(asking.prompts, []);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+    }),
+  );
+
   it.effect('fails with ChainMismatch under "fail", and is not asked to switch', () =>
     Effect.gen(function* () {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
@@ -444,6 +476,10 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
       const signer = yield* over(wallet.provider);
       const error = yield* Effect.flip(signer.submit(transfer));
       assert.strictEqual(tagged(error), "SignerError UnknownChain");
+      assert.strictEqual(
+        error.message,
+        `The wallet does not know chain ${ANVIL}: Connection.switchChain(chain) offers to add it`,
+      );
       assert.notInclude(yield* asked(wallet), "eth_sendTransaction");
     }),
   );

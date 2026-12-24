@@ -14,3 +14,19 @@ export const quoted = (given: unknown, most = 100): string => {
     (hidden) => `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
   );
 };
+
+/**
+ * The characters of an address. A private key has 64 digits, and the shortest seed phrase 47
+ * characters.
+ */
+export const LONGEST = 42;
+
+/**
+ * What a message shows of a text a person gave. One that is longer than `most` can be a secret in
+ * the wrong field: none of it is quoted, and its length is said. `most` stays below the 64 digits
+ * of a private key. `the` is the word before "text". What a node answered is {@link quoted}.
+ */
+export const typed = (given: unknown, most = LONGEST, the = "a"): string => {
+  const text = String(given);
+  return text.length > most ? `${the} text of ${text.length} characters` : quoted(text);
+};

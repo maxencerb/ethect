@@ -115,6 +115,46 @@ describe("Tx.submit: what the signer is asked", () => {
     }),
   );
 
+  it.effect("the calls as batch says, when the signer could do otherwise", () =>
+    Effect.gen(function* () {
+      const calls = [transfer, deposit] as const;
+      const each = taking({}, true);
+      const refused = yield* Effect.flip(Tx.submit(calls, { batch: "atomic" })).pipe(
+        each.provide,
+        onChain(1),
+      );
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.deepStrictEqual(each.asked.submits, []);
+
+      const together = scripted({
+        capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+        submit: () => Effect.succeed(hashes),
+      });
+      const alone = yield* Effect.flip(Tx.submit(calls, { batch: "never" })).pipe(
+        together.provide,
+        onChain(1),
+      );
+      assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason, "atomic");
+      assert.include(alone.message, '"never"');
+      assert.deepStrictEqual(together.asked.submits, []);
+
+      // the key wins over what is piped, and one call is one signature either way
+      yield* Tx.submit(calls, { batch: "atomic" }).pipe(
+        Tx.batch("never"),
+        together.provide,
+        onChain(1),
+      );
+      yield* Tx.submit(transfer, { batch: "never" }).pipe(together.provide, onChain(1));
+      assert.deepStrictEqual(
+        together.asked.submits.map(({ calls, atomic }) => [calls.length, atomic]),
+        [
+          [2, true],
+          [1, true],
+        ],
+      );
+    }),
+  );
+
   it.effect("an argument that does not encode is an AbiError, and the signer is not asked", () =>
     Effect.gen(function* () {
       const signer = taking();

@@ -193,6 +193,15 @@ describe("Secp256k1", () => {
     }
   });
 
+  it("does not quote a private key that is given as the digest", () => {
+    const { hex, key } = accounts[0]!;
+    const { message } = ok(Result.flip(Secp256k1.sign(hex.slice(2) as Hash.Hash, key)));
+    assert.strictEqual(
+      message,
+      "Expected a digest: 32 bytes of 0x-prefixed hex, got a text of 64 characters",
+    );
+  });
+
   it.each([
     ["an r of zero", { r: 0n, s: 1n }],
     ["an s of zero", { r: 1n, s: 0n }],

@@ -19,6 +19,7 @@ ethect ships no KZG library, which is what computes the proofs. `Blob.kzg` takes
 
 - `Blob`, a new module: `fromBytes`, `toBytes`, `sidecar`, `versionedHash`, `kzg`, `ofTransaction`, `beacon`, `checked`, `attach`, `detach`, and its error `Blob.Error`.
 - `Tx.Fields` has `sidecar`, `blobVersionedHashes` and `maxFeePerBlobGas`. The fee is twice the current one when it is left out. A wallet and a `TestSigner` refuse blobs with `Tx.Unsupported`, before anything is asked.
+- `Tx.estimate` with a `sidecar` counts the gas of the blobs in `fee` and in `maxFee`, and gives `fields` that send them.
 - A deployment beside blobs fails with `Tx.Unsupported` and the reason `"creation"`: a transaction of that type creates no contract.
 - The proofs are the 128 cell proofs of EIP-7594, the form Ethereum takes since the Osaka fork of December 2025. The older form is not written.
 - A transaction that waits behind one of the other kind, with blobs and without, is sent again for up to two minutes. Nodes refuse to hold both for one account. So is one that arrives before the transaction below it, as with `Signer.Nonces.pipelined`.

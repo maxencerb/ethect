@@ -70,7 +70,7 @@ const manager = (name: string) =>
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"InvalidName"` | the name does not normalise. The message says why |
+| `EnsError` | `"InvalidName"` | the name does not normalise, or is 64 hex digits, which may be a private key. The message says why |
 
 ## Under the hood
 

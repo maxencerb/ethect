@@ -1,5 +1,5 @@
 /**
- * One signature.
+ * One step: what a signer is asked at once.
  *
  * ```text
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
@@ -19,7 +19,6 @@ import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
-import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
@@ -36,28 +35,29 @@ import {
 import { merge } from "../internal/merge.ts";
 import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
-import type { Pending, Step, SubmitOptions } from "./Tx.ts";
+import type { Pending, PlanOptions, Step, SubmitCallsOptions, SubmitOptions } from "./Tx.ts";
 import { measured } from "./why.ts";
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
 
-const notAsOne = () =>
+const notAsOne = (batch: PlanOptions["batch"]) =>
   new TxUnsupported({
     reason: "atomic",
-    message:
-      "The signer takes these calls one signature at a time: submit each step of Tx.plan, or send them with Tx.send",
+    message: `${batch === "never" ? 'batch: "never" takes' : "The signer takes"} these calls one signature at a time: submit each step of Tx.plan, or send them with Tx.send`,
   });
 
 /** The one step the calls make together. A signer that would take several signatures cannot. */
-const together = Effect.fnUntraced(function* (input: Input, from: Address.Address | undefined) {
-  const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
+const together = Effect.fnUntraced(function* (input: Input, options: SubmitCallsOptions) {
+  const [step, ...more] = yield* plan(input, options);
   if (more.length > 0) {
     const deploys = [step!, ...more].some(({ calls }) => calls.some(creates));
-    return yield* deploys ? creation() : notAsOne();
+    return yield* deploys ? creation() : notAsOne(options.batch);
   }
   // no call: a step of nothing, which asks no signature
-  return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
+  return (
+    step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(options.from)) }
+  );
 });
 
 /** Whether a signer reports a capability, and not as one it lacks. */
@@ -85,8 +85,10 @@ const offered = Effect.fnUntraced(function* (
 });
 
 /**
- * Submits one signature: a step, or calls to sign as one. Hands them to the network, and does not
- * wait.
+ * Submits one step: what a signer is asked to sign at once. A wallet signs it as one, a batch or a
+ * call. A key signs a transaction for each call of it, and one for all with `Delegation.batching`.
+ * Calls are planned first, as {@link SubmitCallsOptions} `batch` says, and have to be one step. It
+ * hands them to the network, and does not wait.
  *
  * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`, the
  * wallet did not say.
@@ -98,7 +100,7 @@ export const submit: <
     | ReadonlyArray<Call.Call<any, any, any>>,
 >(
   step: I,
-  options?: SubmitOptions,
+  options?: I extends Step<any, any> ? SubmitOptions : SubmitCallsOptions,
 ) => Effect.Effect<
   Pending,
   | SignerRejected
@@ -128,9 +130,12 @@ export const submit: <
   | SignerError
   | Transport.Error,
   Sender | Transport.Transport
-> = Effect.fnUntraced(function* (input: Input | Step<unknown, unknown>, given?: SubmitOptions) {
-  const options: SubmitOptions = merge(yield* Options, given);
-  const step = isStep(input) ? input : yield* together(input, options.from);
+> = Effect.fnUntraced(function* (
+  input: Input | Step<unknown, unknown>,
+  given?: SubmitCallsOptions,
+) {
+  const options: SubmitCallsOptions = merge(yield* Options, given);
+  const step = isStep(input) ? input : yield* together(input, options);
   const { calls, atomic, from, chainId } = step;
   const { id, fields } = options;
   // calls that do not go as one are a transaction each

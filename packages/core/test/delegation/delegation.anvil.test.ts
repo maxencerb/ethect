@@ -187,16 +187,16 @@ anvil("an account that delegates", (it) => {
   );
 });
 
-anvil("a transaction that is signed and not sent", (it) => {
-  /** Two payments that the account makes to itself, through the code it takes. */
-  const batch: Call.Call<unknown> = {
-    to: alice.address,
-    data: Delegation.simple7702.encode([
-      { to: carol.address, data: "0x", value: 3n },
-      { to: bob.address, data: "0x", value: 4n },
-    ]),
-  };
+/** Two payments in one call of the account to itself, through the code it takes. */
+const batch: Call.Call<unknown> = {
+  to: alice.address,
+  data: Delegation.simple7702.encode([
+    { to: carol.address, data: "0x", value: 3n },
+    { to: bob.address, data: "0x", value: 4n },
+  ]),
+};
 
+anvil("a transaction that is signed and not sent", (it) => {
   it.effect("delegates as the one a submit sends: the same bytes, and they do what they say", () =>
     Effect.gen(function* () {
       yield* chain;
@@ -535,6 +535,154 @@ anvil("a simulation with Tx.delegate around it", (it) => {
       const executor = yield* refusal(pay, { method: "override" });
       assert.strictEqual(executor._tag === "TxUnsupported" && executor.reason, "simulation");
       assert.include(executor.message, "which the executor would replace");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+anvil("an estimate with Tx.delegate around it", (it) => {
+  const options = { from: alice.address };
+
+  it.effect("is that of the transaction a submit makes, with no authorization in its fields", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const estimate = Tx.estimate(batch, options).pipe(Tx.delegate(simple7702.address));
+      const [set] = (yield* estimate).fields;
+      assert.isFalse("authorizationList" in set!);
+      const pending = yield* Tx.submit(batch).pipe(Tx.delegate(simple7702.address));
+      const [sent] = pending._tag === "Transactions" ? pending.fields! : [];
+      const { authorizationList, nonce: _, ...same } = sent!;
+      assert.deepStrictEqual([set, authorizationList?.length], [same, 1]);
+      yield* Tx.wait(pending);
+
+      // the fields are for a send: it asks for nothing more, and does what it says
+      const before = yield* Eth.getBalance(carol.address, "latest");
+      yield* Tx.send(batch, { fields: [set!] }).pipe(Tx.delegate(simple7702.address));
+      assert.strictEqual(yield* Eth.getBalance(carol.address, "latest"), before + 3n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("of several calls: the first transaction carries it, and each runs the code", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const set = { to: alice.address, data: Probe.set(7n) } as const;
+      const calls = [set, { to: alice.address, data: Probe.set(8n) }] as const;
+      const { fields } = yield* Tx.estimate(calls, options).pipe(Tx.delegate(probe));
+      const pending = yield* Tx.submit(calls).pipe(Tx.delegate(probe), oneByOne);
+      const sent = pending._tag === "Transactions" ? pending.fields! : [];
+      assert.deepStrictEqual(
+        fields.map(({ gas }) => gas),
+        sent.map(({ gas }) => gas),
+      );
+      yield* Tx.wait(pending);
+      assert.strictEqual(yield* Probe(alice.address).value(), 8n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("for an account that cannot pay, and the revert of a call that fails", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const probe = yield* deploy(ProbeCode);
+      const delegate = Tx.delegate(simple7702.address);
+      const cost = yield* Tx.estimate(pay, options).pipe(delegate);
+      const reverts = { to: alice.address, data: Probe.fail() };
+      const error = yield* Effect.flip(Tx.estimate(reverts, options).pipe(Tx.delegate(probe)));
+      assert.isTrue(error._tag === "TxReverted" && error.reason instanceof Failed);
+      const creation = yield* Effect.flip(Tx.estimate({ data: "0x6001" }, options).pipe(delegate));
+      assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason, "creation");
+      yield* Anvil.setBalance(alice.address, 0n);
+      const poor = yield* Tx.estimate(pay, options).pipe(delegate);
+      assert.strictEqual(poor.fields[0]!.gas, cost.fields[0]!.gas);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("prices a batch that pays more ether than the account holds", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const probe = yield* deploy(ProbeCode);
+      const calls = [
+        { to: bob.address, value: 3n },
+        { to: carol.address, value: 4n },
+      ];
+      const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+      const cost = Tx.estimate({ to: alice.address, data }, options).pipe(
+        Tx.delegate(simple7702.address),
+      );
+      const rich = yield* cost;
+      // the code of the account reverts, with words of its own: the node refuses nothing
+      yield* Anvil.setBalance(alice.address, 5n);
+      const poor = yield* cost;
+      assert.strictEqual(poor.fields[0].gas, rich.fields[0].gas);
+
+      // a revert that no balance mends is the call's own
+      const counter = Counting.make();
+      const error = yield* Effect.flip(
+        Tx.estimate({ to: alice.address, data: Probe.fail() }, options).pipe(
+          Tx.delegate(probe),
+          counter.provide,
+        ),
+      );
+      assert.isTrue(error._tag === "TxReverted" && error.reason instanceof Failed);
+      // one simulation of each of the two states, with the authorization and without it
+      assert.isAtMost(counter.count("eth_estimateGas"), 4);
+
+      // the account delegates already: its batch is priced as the first one was
+      yield* Anvil.setBalance(alice.address, 10n ** 18n);
+      yield* Delegation.set(simple7702.address);
+      const later = Tx.estimate({ to: alice.address, data }, options);
+      const { fields } = yield* later;
+      yield* Anvil.setBalance(alice.address, 5n);
+      assert.strictEqual((yield* later).fields[0].gas, fields[0].gas);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("refuses the types a transaction with an authorization is not of, as a signature", () =>
+    Effect.gen(function* () {
+      const step = Tx.delegate(simple7702.address);
+      for (const fields of [
+        { gasPrice: 1n },
+        { type: "legacy" },
+        { type: "eip2930" },
+        { type: "eip1559" },
+      ] as const) {
+        const counter = Counting.make();
+        const priced = yield* Effect.flip(
+          Tx.estimate(pay, { ...options, fields }).pipe(step, counter.provide),
+        );
+        const signed = yield* Effect.flip(Signer.signTransaction(pay, { fields }).pipe(step));
+        // the words of the signature: a type with no place for the authorization, or a field too many
+        assert.deepStrictEqual<unknown>(priced, signed);
+        assert.include(priced.message, "is not a field of a transaction of type");
+        assert.lengthOf(counter.requests, 0);
+      }
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+anvil("a submit whose fields give an account its code", (it) => {
+  it.effect("calls it at once, as a send does", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const authorizationList = [
+        yield* Signer.signAuthorization(probe).pipe(Effect.provide(Signer.privateKey(keyOf(bob)))),
+      ];
+      const call = Probe(bob.address).set(7n);
+      yield* Tx.wait(yield* Tx.submit(call, { fields: { authorizationList } }));
+      assert.strictEqual(yield* Probe(bob.address).value(), 7n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+anvil("a preview with Tx.delegate around it", (it) => {
+  it.effect("says what the batch moves, on an account that has the code", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const { changes } = yield* Tx.preview(batch, { from: alice.address }).pipe(
+        Tx.delegate(simple7702.address),
+      );
+      assert.deepStrictEqual(
+        changes.map(({ _tag, diff }) => [_tag, diff]),
+        [["Ether", -7n]],
+      );
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

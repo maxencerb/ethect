@@ -1,6 +1,13 @@
-import { Effect, Stream } from "effect";
-import { Address, type Call, Connection, type Transport, type Tx, Wallets } from "@ethect/core";
-import { parse, show } from "./amounts.ts";
+import { Effect, Result, Stream } from "effect";
+import {
+  Address,
+  Amount,
+  type Call,
+  Connection,
+  type Transport,
+  type Tx,
+  Wallets,
+} from "@ethect/core";
 import { run } from "./ethect.ts";
 import { DECIMALS, holdings, unwrap, wrap } from "./weth.ts";
 
@@ -9,7 +16,12 @@ const form = element<HTMLFormElement>("form");
 const fields = element<HTMLFieldSetElement>("fields");
 const amount = element<HTMLInputElement>("amount");
 const wallets = element("wallets");
+const disconnect = element("disconnect");
 const say = (text: string) => void (element("status").textContent = text);
+
+/** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
+const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
+const show = (wei: bigint) => short.format(Amount.format(wei, DECIMALS, { digits: 4 }));
 
 /** What went wrong, for the person in front of the page. */
 const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error): string => {
@@ -23,10 +35,9 @@ const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error):
     case "TransportError":
       return "The network does not answer. Try again in a moment";
     case "SignerError":
-      // Until the library has a reason for it: most wallets say these words.
-      return /insufficient funds/i.test(error.message)
+      return error.reason === "InsufficientFunds"
         ? "Keep some ether to pay for the gas"
-        : `${error.message}. Look at your wallet's activity before you try again`;
+        : error.message;
     default:
       return error.message;
   }
@@ -54,16 +65,18 @@ const connect = (wallet: Wallets.Wallet) =>
     Effect.catch((error) => Effect.succeed(inWords(error))),
     Effect.map(say),
   );
+disconnect.onclick = () => run(Connection.disconnect);
 
 // Who is connected, and what they hold: the page shows the wallets, or the form.
 run(
   Stream.runForEach(holdings, ({ account, held, isOffline }) =>
     Effect.sync(() => {
       element("account").textContent = account ? Address.checksum(account) : "";
+      disconnect.hidden = account === undefined;
       wallets.hidden = account !== undefined;
       form.hidden = account === undefined;
-      element("ether").textContent = held ? show(held.ether, DECIMALS, 4) : "…";
-      element("weth").textContent = held ? show(held.weth, DECIMALS, 4) : "…";
+      element("ether").textContent = held ? show(held.ether) : "…";
+      element("weth").textContent = held ? show(held.weth) : "…";
       element("network").hidden = !isOffline;
     }),
   ),
@@ -71,8 +84,8 @@ run(
 
 /** Does what a button says, once: the buttons and the amount wait until it is over. */
 const start = (action: typeof wrap) => {
-  const typed = parse(amount.value, DECIMALS);
-  if (typed === undefined) return say(`"${amount.value}" is not an amount of ether`);
+  const typed = Result.getOrElse(Amount.parseResult(amount.value, DECIMALS), () => 0n);
+  if (typed === 0n) return say(`"${amount.value}" is not an amount of ether`);
   fields.disabled = true;
   say("Checking…");
   run(

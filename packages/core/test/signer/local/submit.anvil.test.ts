@@ -406,6 +406,27 @@ anvil("a local signer sends nothing", (it) => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect("for a number its field cannot hold, before it takes a nonce", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      for (const [name, fields] of [
+        ["gas", { gas: -1n }],
+        ["nonce", { nonce: -1 }],
+        ["maxFeePerGas", { maxFeePerGas: 2n ** 256n }],
+      ] as const) {
+        const error = yield* Effect.flip(
+          submit(alice.address, [pay(bob.address)], { fields }).pipe(counter.provide),
+        );
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "Unknown");
+        assert.include(error.message, `${name} is not an unsigned integer its field can hold`);
+      }
+      assert.deepStrictEqual(
+        [...new Set(counter.requests.map((request) => request.method))],
+        ["eth_chainId"],
+      );
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect("for a type it does not know, and it names no other", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(

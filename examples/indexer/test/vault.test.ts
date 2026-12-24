@@ -3,7 +3,6 @@ import { Effect, Layer } from "effect";
 import { Erc20, Erc4626, Transport, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { Addresses, Devnet, eventually, Local } from "@ethect/examples-devnet";
-import { node } from "../src/node.ts";
 import type { Source } from "../src/source.ts";
 import { Store } from "../src/Store.ts";
 import { ALICE, BOB, first, indexing, temporaryDatabase } from "./support.ts";
@@ -12,7 +11,7 @@ const fork = process.env["MAINNET_RPC_URL"];
 
 /** A chain with a vault: ours, or the real one of a fork. */
 const Vaults = Layer.effectDiscard(Devnet.setUp({ fork }).pipe(Transport.on(first))).pipe(
-  Layer.provideMerge(Local.chains([first], { node, fork })),
+  Layer.provideMerge(Local.chains([first], { fork })),
 );
 
 layer(Vaults, { excludeTestServices: true, timeout: "60 seconds" })("a vault", (it) => {

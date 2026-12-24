@@ -1,21 +1,18 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
-import { node } from "./node.ts";
 
-// `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node.
-export const chain = node(import.meta.env.DEV ? anvil : mainnet, import.meta.env["VITE_RPC_URL"]);
+// `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node: when it says
+// nothing for ten seconds, it does not answer.
+const url = import.meta.env["VITE_RPC_URL"];
+const network = import.meta.env.DEV ? anvil : mainnet;
+export const chain = url ? network.pipe(Transport.http(url, { timeout: "10 seconds" })) : network;
 
-/** Reads from the node of the chain. */
-const Network = Transport.layer(chain).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  // Until `Transport.http` sends no trace headers: most nodes refuse a page that sends them.
-  Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
-);
+const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** The wallets that are installed, and the one that is connected. */
-const Wallet = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
+/** The wallets that are installed, and the one that is connected, also at the next visit. */
+const Wallet = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 
 /** The page has all of these, and signs with the wallet that is connected. */
 const App = Signer.connected().pipe(Layer.provideMerge(Wallet), Layer.provideMerge(Network));

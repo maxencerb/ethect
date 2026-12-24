@@ -96,8 +96,9 @@ export const ambire: Extension = {
     },
     answers: {
       because:
-        "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch.",
+        "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch. It does not read the chain of a transaction, and sends it on the chain it is on.",
       facts: {
+        transactionElsewhere: "sent on the first chain",
         typedElsewhere: "refused: -32600",
         unknownMethod: "refused: -32601",
         sendCalls: "{ id: string }",

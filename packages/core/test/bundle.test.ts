@@ -202,6 +202,15 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.deepStrictEqual(holds(await using("TypedData")), []);
   });
 
+  it("a program ships the Schema of an amount when it names it, and only then", async () => {
+    const using = (use: string) =>
+      bundled(`import { Amount } from ${entry("index")}; console.log(${use});`);
+    const parsing = await using(`Amount.parse("1.5", 6), Amount.format(1n, 6, { digits: 2 })`);
+    assert.include(parsing, "TooManyDecimals");
+    assert.notInclude(parsing, "effect/Schema");
+    assert.include(await using("Amount.schema(6)"), "effect/Schema");
+  });
+
   it("a program that reads a signature ships no curve", async () => {
     const curve = "@noble/curves";
     const reading = await bundled(
@@ -609,6 +618,15 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.notInclude(key, "eth_estimateUserOperationGas");
     assert.notInclude(key, "0x4337084d9e255ff0702461cf8895ce9e3b5ff108");
+  });
+
+  it("an estimate refuses what a signer refuses, and ships no encoder for it", async () => {
+    const page = await bundled(
+      `import { Signer, Tx } from ${entry("index")}; console.log(Tx.send, Tx.estimate, Signer.wallet);`,
+    );
+    // which fields go together, and not whether a number fits its field, which the encoder says
+    assert.include(page, "is not a field of a transaction of type");
+    assert.notInclude(page, "is not an unsigned integer its field can hold");
   });
 
   it("a program ships what blobs take when it names `Blob`, and only then", async () => {

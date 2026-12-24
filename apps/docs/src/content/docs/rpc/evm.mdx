@@ -210,7 +210,7 @@ import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
 const later = Effect.gen(function* () {
-  const ahead = yield* Evm.increaseTime(3600n); // 3600
+  const ahead = yield* Evm.increaseTime(3600); // 3600
   yield* Evm.mine();
   const block = yield* Eth.getBlockByNumber("latest", false);
   return { ahead, timestamp: block?.timestamp };
@@ -218,7 +218,7 @@ const later = Effect.gen(function* () {
 ```
 
 - **JSON-RPC:** `evm_increaseTime`
-- **Parameters:** `seconds` (`bigint`).
+- **Parameters:** `seconds` (`number`).
 - **Returns:** `number`. How many seconds the chain's clock is now ahead of the real one,
   negative when it is behind.
 - **The whole offset of the node, not what was added.** On a node that has just started it

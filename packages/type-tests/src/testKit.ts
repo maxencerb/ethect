@@ -22,6 +22,19 @@ expectType<Same<TestWallet.TestWallet["wallet"], Wallets.Wallet>>();
 expectType<Same<TestWallet.TestWallet["disconnect"], Effect.Effect<void>>>();
 expectType<Same<ReturnType<TestWallet.TestWallet["listenerCount"]>, Effect.Effect<number>>>();
 
+// a user who takes their time, and a wallet over the nodes of several chains
+export const everywhere = TestWallet.onChains({
+  accounts: [Address.zero],
+  chains: [1, 8453],
+  approve: ({ method }) => Effect.succeed(method === "personal_sign"),
+});
+expectType<
+  Same<
+    typeof everywhere,
+    Effect.Effect<TestWallet.TestWallet, never, Transport.Chains | Scope.Scope>
+  >
+>();
+
 // a wallet as one really answers, locked until the test unlocks it
 export const ambire = TestWallet.make({
   accounts: [Address.zero],
@@ -57,7 +70,7 @@ expectType<Same<TestWallet.TestWallet["memory"], Effect.Effect<TestWallet.Memory
 expectType<
   Same<
     NonNullable<TestWallet.Options["approve"]>,
-    (request: TestWallet.Request) => Effect.Effect<boolean>
+    (request: TestWallet.Request) => boolean | Effect.Effect<boolean>
   >
 >();
 // in the list of a page, for as long as the scope
@@ -65,9 +78,6 @@ export const announced = Effect.flatMap(wallet, (made) =>
   TestWallet.announce(made, { name: "Local wallet" }),
 );
 expectType<Same<typeof announced, Effect.Effect<void, never, Transport.Transport | Scope.Scope>>>();
-
-// @ts-expect-error the user answers with an Effect
-TestWallet.make({ accounts: [Address.zero], approve: () => false });
 
 // the ten accounts of anvil: none of them may be missing
 export const [alice, bob] = TestSigner.accounts;

@@ -1,6 +1,6 @@
 ---
 title: Storing a pending
-description: Tx.toJson, Tx.fromJson and Tx.pendingSchema write what was submitted as text or as JSON data, and read it back to wait for it after a reload.
+description: Tx.toJson, Tx.fromJson and Tx.pendingSchema write what was submitted as text or as JSON data, and read it back to wait for it after a reload. Tx.fromSigned makes a pending of a transaction you signed.
 ---
 
 Store a [pending](/reference/tx/wait/#txpending) with `Tx.toJson`, and it survives a reload. What
@@ -34,6 +34,7 @@ otherwise, to ask again. [A button with steps](/guides/transaction-button/#a-rel
 | --- | --- |
 | text: local storage, a cookie, a column | [`Tx.toJson`](#txtojson) and [`Tx.fromJson`](#txfromjson) |
 | data of your own: a command, a message, the state of a store | [`Tx.pendingSchema`](#txpendingschema) |
+| nowhere yet: the bytes were signed, and you send them yourself | [`Tx.fromSigned`](#txfromsigned) |
 
 ## Tx.toJson
 
@@ -56,6 +57,41 @@ is no pending all give none. A field it does not know is left out.
 
 It reads what `Tx.toJson` wrote, and what earlier versions did: a pending without its fees, or
 with its addresses in lowercase.
+
+## Tx.fromSigned
+
+- **Type:** `(signed: Signer.Signed) => Tx.Transactions`
+
+The pending of a transaction that [`Signer.signTransaction`](/reference/signer/sign-transaction/)
+signed and you send yourself. It is what `Tx.submit` gives of the same transaction from a key.
+
+Keep `signed`, which is text and numbers. It has the bytes, and the pending is made of it again
+after a reload.
+
+```ts {8,10}
+import { Effect } from "effect";
+import { type Call, Signer, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const pay = (call: Call.Call<unknown>) =>
+  Effect.gen(function* () {
+    const signed = yield* Signer.signTransaction(call);
+    localStorage.setItem("payment", JSON.stringify(signed));
+    yield* Eth.sendRawTransaction(signed.raw);
+    return yield* Tx.wait(Tx.fromSigned(signed));
+  });
+```
+
+- **It knows more than the hash.** When another transaction takes the nonce, the wait ends in a
+  [`TxDropped`](/reference/tx/failures/#txdropped). `Tx.wait(signed.hash)` finds that only when the
+  node still has the first one.
+- **The `fields`, the `calls`, the `contents` and `atomic` are read from the bytes.** Those of a type
+  ethect does not read leave the four out. It never fails.
+- **It can be sped up and cancelled**, with [`Tx.speedUp`](/reference/tx/speed-up/) and `Tx.cancel`,
+  as what a submit gives.
+- **It sends nothing, and neither does the wait.** When the node forgets the transaction, the wait
+  ends in a [`TxLost`](/reference/tx/failures/#txlost) after two minutes. Send the same bytes again:
+  they can be mined once.
 
 ## Tx.pendingSchema
 

@@ -61,6 +61,7 @@ export const standard: Expected = {
     unlocked: "SignerError Disconnected",
   },
   lockedReturn: { comesBack: "disconnected" },
+  late: { moved: true, sent: "sent on the first chain" },
   answers: {
     refusedSignature: "refused: 4001",
     refusedTransaction: "refused: 4001",
@@ -75,6 +76,8 @@ export const standard: Expected = {
     unknownBatch: "refused: 5730",
     batchElsewhere: "refused: 5710",
     unknownCapability: "refused: 5700",
+    // no standard says it: what Rabby does, and the one that sends nothing on another chain
+    transactionElsewhere: "refused: -32602",
   },
 };
 

@@ -15,6 +15,8 @@ import { BlobError } from "./errors.ts";
 
 /** The bytes of a blob: 4096 numbers of 32. */
 export const SIZE = 131_072;
+/** The gas of a blob: one unit for each byte. */
+export const GAS = 131_072n;
 const FIELD = 32;
 /** The bytes of data a number holds. */
 const HELD = FIELD - 1;

@@ -87,6 +87,8 @@ expectType<
 expectType<Same<typeof Popup.browser, Layer.Layer<Popup.Popup>>>();
 expectType<Same<Popup.Refused["_tag"], "PopupRefused">>();
 
+expectType<Same<typeof CoinbaseWallet.id, "com.coinbase.keys">>();
+
 // --- a test's wallet ---
 declare const alice: Address.Address;
 export const tested = TestCoinbase.make({

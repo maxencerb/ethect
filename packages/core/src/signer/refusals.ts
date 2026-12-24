@@ -169,7 +169,7 @@ export const unnamed: ReadonlyArray<string> = [
 /**
  * What a wallet writes, in lowercase, when it asks its user nothing because it is asking
  * something already. MetaMask's code for it is -32002, which it also gives for a node of its
- * own that is down, and for a token it cannot verify. The two others have codes that mean
+ * own that is down, and for a token it cannot verify. Rabby and Ambire have codes that mean
  * something else: Rabby's, while a window of its own is open, is that of a user who refuses.
  */
 export const pending: ReadonlyArray<string> = [
@@ -177,6 +177,7 @@ export const pending: ReadonlyArray<string> = [
   "already processing", // Rabby
   "after current approval resolve", // Rabby
   "until the previous transaction is fully processed", // Ambire
+  "already asking for a signature", // a Safe around the page, as `safe/app/provider.ts` says it
 ];
 
 /**
@@ -184,6 +185,18 @@ export const pending: ReadonlyArray<string> = [
  * is that of a user who refuses, and no window was opened.
  */
 export const accountless: ReadonlyArray<string> = ["must has at least one account"];
+
+/**
+ * What a wallet writes, in lowercase, when what it is asked to sign names another chain than the
+ * one it is on. No code says it: these come with -32600, -32602 and -32603.
+ */
+export const elsewhere: ReadonlyArray<string> = [
+  "chainid should be same as current chainid", // Rabby: a transaction, and typed data
+  "chainid must match the network client", // MetaMask, in the code it checks a transaction with
+  "must match the active chainid", // MetaMask: typed data
+  "chain id mismatch", // Rainbow: typed data
+  "does not match the current network chainid", // Ambire: typed data
+];
 
 /**
  * What a wallet writes, in lowercase, when its user said no and its code says something else.
@@ -215,6 +228,7 @@ const refusing = words(unnamed);
 const prompting = words(pending);
 const empty = words(accountless);
 const rejecting = words(rejected);
+const mismatching = words(elsewhere);
 
 /**
  * What an error says: its message, and the one of the error it was made of. A wallet writes
@@ -382,6 +396,12 @@ export const saysNotSent = ({ data }: RpcError): boolean =>
 export const isPending = (error: RpcError): boolean =>
   (!reverted(error) && says(error, prompting)) ||
   (error.reason._tag === "ResourceUnavailable" && saysNotSent(error));
+
+/**
+ * Whether a wallet says, in its words, that it is on another chain than what it is asked to sign.
+ */
+export const isElsewhere = (error: RpcError): boolean =>
+  !reverted(error) && says(error, mismatching);
 
 /** Whether a wallet says, in its words, that it holds no account to ask with. */
 export const isAccountless = (error: RpcError): boolean => says(error, empty);

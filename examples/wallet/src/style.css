@@ -1,0 +1,128 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  --line: #8884;
+  --warn: light-dark(#9a3412, #fdba74);
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  display: grid;
+  gap: 1.25rem;
+}
+h1,
+h2,
+p,
+dl,
+dd,
+figure,
+pre,
+ul {
+  margin: 0;
+}
+h1 {
+  font-size: 1.4rem;
+}
+h2 {
+  font-size: 1.1rem;
+}
+code,
+pre {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+fieldset {
+  display: grid;
+  gap: 0.75rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+input,
+button {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+}
+ul {
+  list-style: none;
+  padding: 0;
+}
+li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1rem;
+  align-items: start;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+li > span:last-child {
+  max-width: 14rem;
+}
+[role="status"]:empty {
+  display: none;
+}
+.notice,
+.warning {
+  color: var(--warn);
+}
+.question {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.25rem;
+  border: 2px solid currentColor;
+  border-radius: 12px;
+}
+.question h2 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+dl div {
+  display: grid;
+  grid-template-columns: 10rem 1fr;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+dt {
+  opacity: 0.75;
+}
+dd {
+  overflow-wrap: anywhere;
+}
+/* What an app wrote never looks like what the wallet says. */
+figure {
+  border: 1px dashed;
+  border-radius: 8px;
+  padding: 0.6rem;
+}
+figcaption {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+pre {
+  white-space: pre-wrap;
+  max-height: 14rem;
+  overflow: auto;
+}
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}

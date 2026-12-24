@@ -53,6 +53,7 @@ const session = await runtime.runPromise(connect);
 | [`WalletConnect.sessions`](/walletconnect/session/#sessions) | effect | The sessions there are, those of earlier visits included. |
 | [`WalletConnect.changes`](/walletconnect/session/#changes) | stream | The same list, and again each time it changes. |
 | [`WalletConnect.wallets`](/walletconnect/wallets/) | layer | WalletConnect as a wallet of a picker, for [`Connection`](/reference/connection/). |
+| [`WalletConnect.id`](/walletconnect/wallets/#returns) | constant | `"walletConnect"`, the `id` of that wallet. |
 | [`WalletConnect.code`](/walletconnect/wallets/#code) | stream | The code a picker has to show now. |
 | [`WalletConnect.Code`](/walletconnect/wallets/#code) | type | That code: `uri` and `cancel`. |
 | [`WalletConnect.link(wallet, uri)`](/walletconnect/wallets/#link) | function | The link that opens a wallet's app on a code. |

@@ -120,65 +120,76 @@ export function AmountField({ typed, decimals, onType }: Props) {
 }
 ```
 
+The button takes the amount of the same `Result`. In a form, `0` is no amount to send:
+
+```ts {3}
+import { Result } from "effect";
+import { Amount } from "@ethect/core";
+const toSend = (typed: string) => Result.getOrElse(Amount.parseResult(typed, 6), () => 0n);
+
+const canSend = (typed: string, balance: bigint) => {
+  const amount = toSend(typed);
+  return amount > 0n && amount <= balance;
+};
+```
+
 A German reader who types `1.234` reads "You send 1,234", and sees that it is not a thousand.
 
 ## What you show
 
 `Amount.format` writes every digit, with no exponent and no zero at the end. `digits` keeps a
-few of them.
+few of them after the point.
 
 ```ts {3-5}
 import { Amount } from "@ethect/core";
 
 const all = Amount.format(1_239_000n, 6); // "1.239"
 const two = Amount.format(1_239_000n, 6, { digits: 2 }); // "1.23"
-const wei = Amount.format(1n, 18); // "0.000000000000000001"
+const small = Amount.format(1_239n, 6, { digits: 2 }); // "0.0012"
 ```
 
-The rest is dropped, never rounded up: a person who reads `1.24` and holds `1.239` cannot send
-what the screen says. It also means that a very small balance can be shown as `0`.
+- **The rest is dropped, never rounded up.** A person who reads `1.24` and holds `1.239` cannot
+  send what the screen says.
+- **Below one, `digits` counts from the first digit that is not zero.** A very small balance is
+  shown, and never as `0`.
 
 ### Thousands, and other languages
 
-`Intl.NumberFormat` is in every browser. It takes the text of `Amount.format`, and loses no
-digit on the way.
+`Intl.NumberFormat` is in every browser, and takes the text of `Amount.format`. Leave the choice
+of the digits to `digits`, and let it write all it is given, up to 20 decimals.
 
-```ts {6}
+```ts {3,6}
 import { Amount } from "@ethect/core";
 
-const english = new Intl.NumberFormat("en", { maximumFractionDigits: 4, roundingMode: "trunc" });
+const english = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
 
 const balance = 1_234_567_891_000n; // USDC
-const shown = english.format(Amount.format(balance, 6)); // "1,234,567.891"
+const shown = english.format(Amount.format(balance, 6, { digits: 4 })); // "1,234,567.891"
 ```
 
-Keep `roundingMode: "trunc"`: by default it rounds, up as well as down. The types are those of
-`"lib": ["ES2023"]` in your `tsconfig.json`.
+Keep `maximumFractionDigits: 20`: by default it keeps 3 digits, and rounds up as well as down. It
+is enough for a token of up to 20 decimals. The types are those of `"lib": ["ES2023"]` in your `tsconfig.json`.
 
-## In a Schema
+## In a Config, a form or an API
 
-A form or a request that is decoded with a Schema reads the amount there.
+`Amount.schema(decimals)` is `Amount.parse` and `Amount.format` as one Schema. Use it wherever
+Effect takes one: a `Config`, the body of a request, a form.
 
-```ts {8,10}
-import { Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
+```ts {5,7,10}
+import { Config, Schema } from "effect";
 import { Address, Amount } from "@ethect/core";
 
-const Usdc = Schema.String.pipe(
-  Schema.decodeTo(
-    Schema.BigInt,
-    SchemaTransformation.transformEffect({
-      decode: (text: string) =>
-        Effect.mapError(
-          Amount.parse(text, 6),
-          ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
-        ),
-      encode: (units: bigint) => Effect.succeed(Amount.format(units, 6)),
-    }),
-  ),
-);
+// MAX_FEE_GWEI=30 is 30000000000n
+const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
 
+const Usdc = Amount.schema(6);
+
+// { "to": "0x…", "amount": "1.5" }
 const Transfer = Schema.Struct({ to: Address.schema, amount: Usdc });
 ```
+
+An amount that cannot be read fails with the message of `Amount.parse`, under the name of its
+variable or its field.
 
 ## Prices
 

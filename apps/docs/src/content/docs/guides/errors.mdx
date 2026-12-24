@@ -265,12 +265,13 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `SafeError` | [`Safe`](/reference/safe/#failures) | A Safe cannot do what was asked, or a transaction is not what it says. `reason` says which |
 | `SafeQueueError` | [`Safe`, `SafeQueue`](/reference/safe/queue/#failures) | The service that keeps the transactions of a Safe refused, or did not answer |
 | `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
-| `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum |
+| `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum, and [`Deposit.retry`](/reference/op-stack/deposit/#retry) asks for it again |
 | `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
+| `WithdrawalUndone` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) | The L2 took the withdrawal back. Start it again |
 | `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
 | `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization. `reason` says why |
 | `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
-| `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none |
+| `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
 | `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |

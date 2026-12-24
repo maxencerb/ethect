@@ -14,9 +14,12 @@ import { Effect, Layer, type Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import { type Address, Block, Call, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
-import { Withdrawal } from "../../src/op-stack.ts";
+import { MintableErc20, Withdrawal } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { Token as Minting } from "../contract/definitions.ts";
+import * as Token from "../fixtures/contracts/Token.ts";
+import { deploy } from "../harness/deploy.ts";
 import { alice, bob, keyOf } from "../signer/local/kit.ts";
 
 const read = <A>(name: string): A =>
@@ -193,9 +196,33 @@ export const answering = (words: Readonly<Record<Hex.Hex, bigint>>): Hex.Hex => 
   return `0x5f3560e01c${jumps.join("")}5f5ffd${answers.join("")}`;
 };
 
+/** cbETH of the recorded Base. */
+export const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
+
+/** Puts a token where the one CBETH stands for is on Ethereum, with 1,000 of it for Alice. */
+export const paired = Effect.gen(function* () {
+  const token = yield* MintableErc20(CBETH).remoteToken().pipe(Transport.on(base));
+  yield* Effect.gen(function* () {
+    yield* Anvil.setCode(token, yield* Eth.getCode(yield* deploy(Token), "latest"));
+    yield* Tx.send(Minting(token).mint(alice.address, 1_000n));
+  }).pipe(Transport.on(mainnet));
+  return token;
+});
+
 /** Where a withdrawal stands on the anvil. */
 export const statusOf = (withdrawal: Withdrawal.Withdrawal) =>
   Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
+
+/** The first slot of a game: when it was made, when it ended, then what came out of it. */
+const FIRST = `0x${"00".repeat(32)}` as const;
+
+/** Writes the end of a game: 1 for a false claim, and 2 for a true one. */
+export const settled = (game: Address.Address, status: 1 | 2, when: bigint) =>
+  Effect.gen(function* () {
+    const slot = BigInt(yield* Eth.getStorageAt(game, FIRST, "latest"));
+    const ended = slot | (BigInt(status) << 128n) | (when << 64n);
+    yield* Anvil.setStorageAt(game, FIRST, `0x${ended.toString(16).padStart(64, "0")}`);
+  }).pipe(Transport.on(mainnet));
 
 /** Proves a withdrawal on the anvil with games, as whoever signs. */
 export const proven = (

@@ -19,6 +19,7 @@ import {
   Signature,
   Signer,
   Signing,
+  TransportError,
   Wallets,
 } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
@@ -90,6 +91,24 @@ describe("Eip1193.make", () => {
         Effect.provide(Eip1193.bare(provider)),
       );
       assert.strictEqual(seen._tag === "RpcError" && seen.reason._tag, "UnsupportedMethod");
+    }),
+  );
+
+  it.effect("rejects with -32603 and the message of a TransportError", () =>
+    Effect.gen(function* () {
+      const secret = "https://node.example.com/a-key";
+      const away = new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "The node did not answer",
+        cause: new Error(secret),
+      });
+      const { provider } = yield* Eip1193.make(() => Effect.fail(away));
+      const error = yield* refusal(provider, "eth_call");
+      assert.instanceOf(error, Error);
+      assert.deepStrictEqual([error.code, error.message], [-32603, "The node did not answer"]);
+      // what caused it may hold more than its message says: the app is not told
+      assert.notProperty(error, "data");
+      assert.isUndefined(error.cause);
     }),
   );
 

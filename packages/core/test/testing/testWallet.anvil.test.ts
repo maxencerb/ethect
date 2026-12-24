@@ -1,7 +1,15 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
-import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
+import {
+  Address,
+  Connection,
+  Eip1193,
+  type Hash,
+  Hex,
+  Transport,
+  Wallets,
+} from "../../src/index.ts";
 import { Anvil, Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -147,6 +155,94 @@ anvil("TestWallet: accounts and chain", (it) => {
     }),
   );
 
+  it.effect("sends and reads nothing on a chain its node is not on, and says why", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const all = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [10, ANVIL],
+        approve: all.approve,
+      });
+      const paying = Wallet.sendTransaction({ to: bob, value: 1n }).pipe(through(wallet));
+      const batching = Wallet.sendCalls({
+        version: "2.0.0",
+        chainId: 10,
+        atomicRequired: true,
+        calls: [{ to: bob, value: 1n }],
+      }).pipe(through(wallet));
+      const reading = Eth.getBalance(bob, "latest").pipe(through(wallet));
+      for (const effect of [paying, batching, reading]) {
+        const error = yield* Effect.flip<unknown, { readonly message: string }, never>(effect);
+        assert.propertyVal(error, "code", 4901);
+        assert.include(
+          error.message,
+          "The test wallet is on chain 10 and its only node is on chain 31337: TestWallet.onChains gives it a node on each",
+        );
+      }
+      assert.deepStrictEqual(all.prompts, []);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      // a message is signed on any chain, and what it sends goes out once it is back
+      yield* Wallet.personalSign("0x1234", alice).pipe(through(wallet));
+      yield* wallet.setChain(ANVIL);
+      yield* paying;
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 1);
+    }),
+  );
+
+  it.effect("lacks the same methods of a wallet on every chain, and asks no node", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 10] });
+      const connecting = refusal(Wallet.connect({ version: "1", capabilities: {} }));
+      for (const chainId of [ANVIL, 10]) {
+        yield* wallet.setChain(chainId);
+        const showing = refusal(Wallet.showCallsStatus("0x1"));
+        assert.strictEqual(yield* connecting.pipe(through(wallet)), 4200);
+        assert.strictEqual(yield* showing.pipe(through(wallet)), 4200);
+      }
+    }),
+  );
+
+  it.effect("waits for a user who takes their time, one window at a time", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const windows = yield* Queue.unbounded<string>();
+      const answers = yield* Queue.unbounded<boolean>();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        atomic: "ready",
+        signIn: true,
+        approve: ({ method }) => Effect.andThen(Queue.offer(windows, method), Queue.take(answers)),
+      });
+      const paying = batch(alice, [{ to: bob, data: "0x", value: 1n }]).pipe(through(wallet));
+
+      // the upgrade is a window of its own, and the calls wait for the second
+      const sending = yield* Effect.forkChild(paying);
+      assert.strictEqual(yield* Queue.take(windows), "upgrade");
+      yield* Queue.offer(answers, true);
+      assert.strictEqual(yield* Queue.take(windows), "wallet_sendCalls");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      yield* Queue.offer(answers, true);
+      yield* Fiber.join(sending);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 1);
+
+      // a no is a no. The account is upgraded: one window
+      yield* Queue.offer(answers, false);
+      assert.strictEqual(yield* refusal(paying), 4001);
+      assert.strictEqual(yield* Queue.take(windows), "wallet_sendCalls");
+
+      // what opens no window waits for nobody
+      yield* Wallet.accounts().pipe(through(wallet));
+      const elsewhere = Wallet.switchEthereumChain({ chainId: 10 }).pipe(through(wallet));
+      assert.strictEqual(yield* refusal(elsewhere), 4902);
+      yield* Queue.offer(answers, true);
+      yield* Wallet.connect({ version: "1" }).pipe(through(wallet));
+      yield* Wallet.requestAccounts().pipe(through(wallet));
+      assert.deepStrictEqual(yield* Queue.takeAll(windows), ["wallet_connect"]);
+    }),
+  );
+
   it.effect("asks before it switches, and before it adds a chain", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
@@ -172,6 +268,32 @@ anvil("TestWallet: accounts and chain", (it) => {
       assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), ANVIL);
       yield* Wallet.switchEthereumChain({ chainId: 1 }).pipe(through(wallet));
       assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 1);
+    }),
+  );
+
+  it.effect("opens no window for the chain it is on, and one to go to a chain it has", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const all = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 10],
+        approve: all.approve,
+      });
+      const moves: Array<string> = [];
+      wallet.provider.on("chainChanged", (id) => void moves.push(String(id)));
+      yield* Effect.gen(function* () {
+        yield* Wallet.switchEthereumChain({ chainId: ANVIL });
+        yield* Wallet.addEthereumChain({ chainId: ANVIL });
+        assert.deepStrictEqual([all.prompts, moves], [[], []]);
+        // it has nothing to add: its user is asked to go there
+        yield* Wallet.addEthereumChain({ chainId: 10 });
+        assert.deepStrictEqual(all.prompts, ["wallet_addEthereumChain"]);
+        assert.strictEqual(yield* Wallet.chainId(), 10);
+        yield* Wallet.switchEthereumChain({ chainId: 10 });
+        assert.deepStrictEqual(moves, ["0xa"]);
+        assert.lengthOf(all.prompts, 1);
+      }).pipe(through(wallet));
     }),
   );
 });
@@ -259,6 +381,30 @@ anvil("TestWallet: signing and sending", (it) => {
       // the user is not asked about an account that is not theirs
       assert.deepStrictEqual(refusing.prompts, ["eth_sendTransaction"]);
       assert.strictEqual((yield* Txpool.status()).pending, 0);
+    }),
+  );
+
+  it.effect("sends for the chain it is on, and refuses a transaction for another", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const asked = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 10],
+        approve: asked.approve,
+      });
+      const pay = (chainId: number) =>
+        Wallet.sendTransaction({ from: alice, to: bob, value: 1n, chainId });
+      const refused = yield* Effect.flip(pay(10)).pipe(through(wallet));
+      assert.strictEqual(refused._tag === "RpcError" && refused.code, -32602);
+      assert.deepStrictEqual(asked.prompts, []);
+      const hash = yield* pay(ANVIL).pipe(through(wallet));
+      assert.strictEqual((yield* Chain.mined(hash)).from, alice);
+      // it moved, to a chain it has no node on
+      yield* wallet.setChain(10);
+      assert.strictEqual(yield* refusal(pay(ANVIL)).pipe(through(wallet)), -32602);
+      const nodeless = yield* Effect.flip(pay(10)).pipe(through(wallet));
+      assert.include(nodeless.message, "TestWallet.onChains");
     }),
   );
 
@@ -389,8 +535,8 @@ anvil("TestWallet: signing and sending", (it) => {
       assert.strictEqual(yield* Eth.blockNumber().pipe(through(wallet)), 2n);
       assert.strictEqual(yield* Eth.getBalance(alice, "latest").pipe(through(wallet)), 10n ** 22n);
       // the node's refusal comes back as it gave it
-      const unknown = Transport.Transport.use((node) => node.request("eth_unknown", []));
-      assert.strictEqual(yield* refusal(unknown).pipe(through(wallet)), -32601);
+      const over = yield* Effect.flip(Eth.sendRawTransaction("0x02")).pipe(through(wallet));
+      assert.deepStrictEqual(over, yield* Effect.flip(Eth.sendRawTransaction("0x02")));
       // a method of wallets is not for a node to answer
       assert.strictEqual(yield* refusal(Wallet.showCallsStatus("0x1")).pipe(through(wallet)), 4200);
       // it pushes nothing, and says so: a subscription is not left to a node it could not hear
@@ -399,7 +545,7 @@ anvil("TestWallet: signing and sending", (it) => {
       assert.deepStrictEqual(yield* wallet.requests, [
         { method: "eth_blockNumber", params: [] },
         { method: "eth_getBalance", params: [Address.checksum(alice), "latest"] },
-        { method: "eth_unknown", params: [] },
+        { method: "eth_sendRawTransaction", params: ["0x02"] },
         { method: "wallet_showCallsStatus", params: ["0x1"] },
         { method: "eth_subscribe", params: ["newHeads"] },
       ]);
@@ -744,6 +890,67 @@ anvil("TestWallet: a user who takes their time", (it) => {
     }),
   );
 
+  it.effect("connecting twice opens one window, and the second request is refused", () =>
+    Effect.gen(function* () {
+      const connect = Effect.asVoid(Wallet.requestAccounts());
+      const permit = Effect.asVoid(Wallet.requestPermissions({ eth_accounts: {} }));
+      const signIn = Effect.asVoid(Wallet.connect({ version: "1" }));
+      for (const [first, second] of [
+        [connect, connect],
+        [connect, permit],
+        [permit, connect],
+        [permit, permit],
+        [connect, signIn],
+        [signIn, connect],
+      ] as const) {
+        const answers = [yield* Deferred.make<boolean>(), yield* Deferred.make<boolean>()] as const;
+        const asked = yield* Queue.make<string>();
+        let windows = 0;
+        const wallet = yield* TestWallet.make({
+          accounts: [TestSigner.accounts[0]],
+          permitted: false,
+          signIn: true,
+          approve: ({ method }) =>
+            Effect.andThen(Queue.offer(asked, method), Deferred.await(answers[windows++]!)),
+        });
+        const waiting = yield* Effect.forkChild(refusal(first).pipe(through(wallet)));
+        yield* Queue.take(asked);
+        assert.strictEqual(yield* refusal(second).pipe(through(wallet)), -32002);
+        assert.strictEqual(windows, 1);
+        // what does not connect the page is answered meanwhile
+        assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), []);
+        yield* Deferred.succeed(answers[0], false);
+        assert.strictEqual(yield* Fiber.join(waiting), 4001);
+        // the window is closed: the page may ask again
+        yield* Deferred.succeed(answers[1], true);
+        yield* second.pipe(through(wallet));
+        assert.strictEqual(windows, 2);
+        assert.lengthOf(yield* Wallet.accounts().pipe(through(wallet)), 1);
+      }
+    }),
+  );
+
+  it.effect("an app that connects twice at once is told of the window that is open", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<boolean>();
+      const wallet = yield* TestWallet.make({
+        accounts: [TestSigner.accounts[0]],
+        permitted: false,
+        approve: () => Deferred.await(answer),
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* Effect.forkChild(Effect.exit(Connection.connect(wallet.wallet)));
+        yield* Effect.repeat(Effect.andThen(Effect.yieldNow, wallet.requests), {
+          until: (requests) => requests.length > 0,
+        });
+        const error = yield* Effect.flip(Connection.connect(wallet.wallet));
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "RequestPending");
+        yield* Deferred.succeed(answer, true);
+        yield* Fiber.join(first);
+      }).pipe(Effect.provide(Layer.provideMerge(Connection.layer(), Wallets.of([wallet.wallet]))));
+    }),
+  );
+
   it.effect("a connection gives the account the user picked while it was asked", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
@@ -881,6 +1088,20 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
     }),
   );
 
+  it.effect("an `approve` that is interrupted is a window closed with no answer: a no", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: ({ method }) =>
+          method === "personal_sign" ? Effect.interrupt : Effect.succeed(true),
+      });
+      const signed = Wallet.personalSign(Hex.fromUtf8("hello"), alice);
+      assert.strictEqual(yield* refusal(signed).pipe(through(wallet)), 4001);
+      // the wallet is still connected
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), ANVIL);
+    }),
+  );
+
   it.effect("an `approve` that fails is named in the refusal", () =>
     Effect.gen(function* () {
       const wallet = yield* TestWallet.make({
@@ -891,6 +1112,7 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
         through(wallet),
         Effect.flip,
       );
+      assert.propertyVal(error, "code", -32603);
       assert.include(error.message, "`approve` of the test wallet failed: Error: no window");
     }),
   );

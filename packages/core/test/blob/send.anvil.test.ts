@@ -187,6 +187,11 @@ anvil("a transaction that carries blobs", (it) => {
       assert.strictEqual(yield* mined(alice.address), 0);
       const hash = yield* Eth.sendRawTransaction(signed.raw);
       assert.strictEqual(hash, signed.hash);
+      // and what to wait for is read past the blobs: the same bytes, submitted, say the same
+      const pending = Tx.fromSigned(signed);
+      assert.lengthOf(pending.fields![0]!.blobVersionedHashes!, 1);
+      const fields = { ...pending.fields![0]!, sidecar };
+      assert.deepStrictEqual(pending, (yield* Tx.submit(pay, { fields })) as Tx.Transactions);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

@@ -32,7 +32,7 @@ export { Kzg, type KzgLibrary, Source } from "./services.ts";
 export { Sidecar } from "./sidecar.ts";
 
 /** The gas of one blob. It has a price of its own, which `Eth.blobBaseFee` gives. */
-export const gasPerBlob = 131_072n;
+export const gasPerBlob = Data.GAS;
 
 /** The most blobs one transaction carries (EIP-7594). More of them take several transactions. */
 export const maxPerTransaction = MOST;

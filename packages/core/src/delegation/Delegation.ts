@@ -129,11 +129,19 @@ export interface Delegate {
 }
 
 /**
+ * What {@link simple7702} is. Its address is in its type, for `AnvilNode.placeDelegate`: the code
+ * of that contract is there, and of no other.
+ */
+export interface Simple7702 extends Delegate {
+  readonly address: Address.Address & "0xe6cae83bde06e4c305530e199d7217f42808555b";
+}
+
+/**
  * `Simple7702Account` of eth-infinitism, for the EntryPoint 0.8 of ERC-4337. It keeps nothing in
  * the storage of the account, and says which call of a batch failed.
  */
-export const simple7702: Delegate = {
-  address: "0xe6cae83bde06e4c305530e199d7217f42808555b" as Address.Address,
+export const simple7702: Simple7702 = {
+  address: "0xe6cae83bde06e4c305530e199d7217f42808555b" as Simple7702["address"],
   encode: Batch.executeBatch,
 };
 

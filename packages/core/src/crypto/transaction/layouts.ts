@@ -117,12 +117,6 @@ const typeOfFields = (transaction: Unsigned): Type => {
   return priced ? (accessList === undefined ? "legacy" : "eip2930") : "eip1559";
 };
 
-/** The type a transaction is serialised as: the one it names, or the one its fields say. */
-export const typeOf = (transaction: Unsigned): Result.Result<Type, TransactionError> => {
-  const type = transaction.type ?? typeOfFields(transaction);
-  return isSupported(type) ? Result.succeed(type) : unsupported(type, "serialised");
-};
-
 /** Why no transaction of `type` can be this one, whatever each of its fields holds. */
 export const problemOf = (type: Type, transaction: Unsigned): string | undefined => {
   const fields: ReadonlyArray<string> = layouts[type].fields;
@@ -145,4 +139,17 @@ export const problemOf = (type: Type, transaction: Unsigned): string | undefined
     maxPriorityFeePerGas > maxFeePerGas
     ? `maxPriorityFeePerGas, ${quoted(maxPriorityFeePerGas)}, is above maxFeePerGas, ${maxFeePerGas}`
     : undefined;
+};
+
+/**
+ * The type a transaction is serialised as, the one it names or the one its fields say, or why it is
+ * of none. Whether each number fits its field is found where the fields are written.
+ */
+export const typeOf = (transaction: Unsigned): Result.Result<Type, TransactionError> => {
+  const type = transaction.type ?? typeOfFields(transaction);
+  if (!isSupported(type)) return unsupported(type, "serialised");
+  const problem = problemOf(type, transaction);
+  return problem === undefined
+    ? Result.succeed(type)
+    : Result.fail(new TransactionError({ reason: "InvalidField", message: problem }));
 };

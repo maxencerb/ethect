@@ -1,12 +1,15 @@
 ---
 title: Tx.submit
-description: Asks for one signature and hands the calls to the network. It gives what to wait for, and does not wait.
+description: Signs one step, a call or several, and hands it to the network. It gives what to wait for, and does not wait.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Asks for one signature and hands the calls to the network. It gives what to wait for, and does
-not wait.
+Signs one step and hands it to the network. It gives what to wait for, and does not wait.
+
+A step is what the signer is asked to do at once. A wallet signs it once. A key signs one
+transaction for each call in it, or one for all with
+[`Delegation.batching`](/reference/delegation/batching/).
 
 ## Usage
 
@@ -30,12 +33,12 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 ### A step, or calls
 
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
-is. Calls are planned first, and have to fit in one signature.
+is. Calls are planned first, and have to be one step.
 
 ```ts {6}
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
-// Planned first, and they must fit in one signature. On a wallet that does not batch:
+// Planned first, and they must be one step. On a wallet that does not batch:
 // `TxUnsupported` "atomic", and nothing is signed.
 const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
   Tx.submit([Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)]);
@@ -48,6 +51,15 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
 | several calls | a local key | one transaction per call, sent together |
 | several calls | a local key with [`Delegation.batching`](/reference/delegation/batching/) | one transaction, all or nothing |
 | several calls | a wallet that does not batch | nothing: `TxUnsupported` `"atomic"`. Use [`Tx.send`](/reference/tx/send/), or submit each step |
+
+To have them as one transaction or not at all, say it with [`batch`](#optionsbatch-optional):
+
+```ts {4}
+import { type Call, Tx } from "@ethect/core";
+
+const allOrNothing = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Tx.submit(calls, { batch: "atomic" }); // a key alone: `TxUnsupported` "atomic"
+```
 
 ### Sign now, wait later
 
@@ -171,6 +183,15 @@ A step of a plan, or [calls](/reference/call/) to sign as one, such as
 
 The account that sends, when calls are given. A step has its own `from`, which is used.
 
+### options.batch (optional)
+
+- **Type:** `"auto" | "atomic" | "never"`
+- **Default:** the mode of [`Tx.batch`](/reference/tx/options/#batch) piped around it, else `"auto"`
+
+How the calls are grouped, as for [`Tx.plan`](/reference/tx/plan/#the-table). `"atomic"` is one
+transaction, all or nothing. `"never"` is one step per call, so several calls fail. It is for calls
+alone: a step was grouped by `Tx.plan`, and refuses it as a type.
+
 ### options.id (optional)
 
 - **Type:** `string`
@@ -205,7 +226,10 @@ Without `optional`, a signer that lacks the capability fails with `TxUnsupported
 - **Type:** [`Tx.Fields`](#txfields) `| ReadonlyArray<Tx.Fields>`
 
 Fields for every transaction of the step, or a list with one set per call. A list of another
-length fails with `"signing"`. This type and the three above are `Tx.SubmitOptions`.
+length fails with `"signing"`.
+
+`from`, `id`, `capabilities` and `fields` are `Tx.SubmitOptions`, for a step. `Tx.SubmitCallsOptions`
+has `batch` too, for calls.
 
 ### Tx.Fields
 
@@ -342,7 +366,7 @@ A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Signer.Rejected`](/reference/signer/) | | the user refused to sign. Nothing was sent |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | calls that take more than one signature. Or what [the signer](/reference/signer/wallet/#errors) refuses as one |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | calls that take more than one step, as `batch: "never"` makes of several. Or what [the signer](/reference/signer/wallet/#errors) refuses as one |
 | `Tx.Unsupported` | `"upgradeRejected"` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `"capability"` | the signer lacks a capability that is not `optional` |
 | `Tx.Unsupported` | `"gas"` | a local key with no gas set: several calls on a node without `eth_simulateV1`, or on Monad, or [authorizations](#authorizations) the node ignored |
@@ -369,7 +393,7 @@ The `Signer` is asked. What it sends is its own: see
 <Requests>
   <Phase when="`Tx.submit(step, { id, capabilities, fields })`">
     <Case when="given calls">
-      <Request to="program" method="Tx.plan(calls, { from })">one step, or `TxUnsupported` `"atomic"`. It checks the first call</Request>
+      <Request to="program" method="Tx.plan(calls, { batch, from })">one step, or `TxUnsupported` `"atomic"`. It checks the first call</Request>
     </Case>
     <Case when="a step that `Tx.plan` did not check">
       <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract</Request>

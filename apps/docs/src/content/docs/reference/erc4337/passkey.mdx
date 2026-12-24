@@ -53,7 +53,12 @@ another domain, so choose it before your first user.
 ## browser
 
 `Passkey.browser` is a `Layer<Passkey>` over WebAuthn. It needs a page over HTTPS, or
-`localhost`. On a server it can be built, and fails with a `Signer.Error` when it is used.
+`localhost`. Open `http://localhost`, and not `http://127.0.0.1`: a passkey is for a domain, and an
+IP address is none.
+
+On a server, give it to
+[`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) to
+compute the address of an account: that asks no browser. Anything else fails with a `Signer.Error`.
 
 ## Credential
 
@@ -68,6 +73,11 @@ another domain, so choose it before your first user.
 **Keep it on your server.** The browser gives the public key once, when the passkey is made, and
 your app needs it to find the address. Many passkeys follow the person to a new device. Some stay
 on one device, such as a security key.
+
+**A person who comes back** picks their passkey in the browser, which gives its `id` and no public
+key. Your server finds the `Credential` by that `id`. ethect has no function that asks for it
+today: `pick`, in [`device.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/device.ts)
+of the `gasless` example, does it with `navigator.credentials.get`.
 
 **A deleted passkey cannot be made again.** If it was the only owner, the account is lost: see
 [several owners](/reference/erc4337/smart-account/coinbase/#several-owners).

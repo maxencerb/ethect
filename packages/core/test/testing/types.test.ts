@@ -21,6 +21,18 @@ describe("types of the testing kit", () => {
       approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
       chains: [31337],
     });
+    expectTypeOf(TestWallet.make).toBeCallableWith({
+      accounts: [Address.zero],
+      approve: ({ method }) => Effect.succeed(method === "personal_sign"),
+    });
+    // @ts-expect-error an answer cannot fail: a user says yes or no
+    void TestWallet.make({ accounts: [Address.zero], approve: () => Effect.fail("no") });
+    // over several nodes, it needs the chains, and is told which ones it knows
+    expectTypeOf(
+      TestWallet.onChains({ accounts: [Address.zero], chains: [1, 8453] }),
+    ).toEqualTypeOf<Effect.Effect<TestWallet.TestWallet, never, Transport.Chains | Scope.Scope>>();
+    // @ts-expect-error it starts on the first of its chains
+    void TestWallet.onChains({ accounts: [Address.zero] });
     // @ts-expect-error an account is a validated address
     void TestWallet.make({ accounts: ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"] });
     // @ts-expect-error it holds accounts, and takes no key

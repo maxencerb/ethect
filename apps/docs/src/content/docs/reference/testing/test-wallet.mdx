@@ -21,8 +21,10 @@ import { TestWallet } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`make`](#returns) | function | A wallet over the node of the transport in context. |
+| [`onChains`](#several-chains) | function | A wallet over the nodes of `Transport.chains`: it sends on the chain it is on. |
 | [`announce`](#testwalletannouncewallet-announcement) | function | Puts the wallet in the list of a page, as an extension is there. |
 | [`Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `memory`, `permitted`, `signIn` and `silent`. |
+| [`OnChainsOptions`](#several-chains) | type | The same options, with `chains` required. |
 | [`Request`](#optionsapprove-optional) | type | A request of the app: `method` and `params`. |
 | [`Memory`](#optionsmemory-optional) | type | What a wallet remembers over a reload. |
 | [`Announcement`](#testwalletannouncewallet-announcement) | type | What a wallet says of itself to a page: `id`, `name` and `icon`. |
@@ -208,7 +210,7 @@ const visit = Effect.gen(function* () {
 
 ### A user who takes their time
 
-`approve` is an `Effect`, and the request waits for it. A prompt left open is an `approve` that
+`approve` may give an `Effect`, and the request waits for it. A prompt left open is an `approve` that
 has not answered yet: here, until the test completes `answer`.
 
 ```ts {11,18}
@@ -252,6 +254,42 @@ const reloaded = Effect.gen(function* () {
   return yield* TestWallet.make({ accounts: [alice, bob], memory }); // still on Bob
 });
 ```
+
+### Several chains
+
+`TestWallet.make` has one node, and sends on the chain of that node alone. For an app on several
+chains, `TestWallet.onChains` takes the nodes of
+[`Transport.chains`](/reference/transport/chains/): what the wallet sends goes to the chain it is
+on, as with a real wallet.
+
+```ts {8-9,14}
+import { Effect } from "effect";
+import { type Address, Signer, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { TestWallet } from "@ethect/core/testing";
+
+const onBoth = (alice: Address.Address, bob: Address.Address) =>
+  Effect.gen(function* () {
+    // on mainnet, the first of its chains
+    const wallet = yield* TestWallet.onChains({
+      accounts: [alice],
+      chains: [mainnet.id, base.id],
+    });
+    // the signer has it switch, and the ether moves on Base
+    return yield* Tx.send({ to: bob, value: 1n }).pipe(
+      Transport.on(base),
+      Effect.provide(Signer.wallet(wallet.provider)),
+    );
+  });
+```
+
+It gives a `TestWallet.TestWallet`, and needs `Transport.Chains` and a scope. A chain the page
+adds with `Connection.switchChain` is sent to as the others are.
+
+Its [`memory`](#a-reload-of-the-page) says the chain of each batch, for the wallet of the next page.
+
+On a chain that has no node, either wallet still signs messages. It refuses to send and to read
+with `4901`, says which chain it is on, and opens no window.
 
 ### What the app sent
 
@@ -313,15 +351,23 @@ What the wallet does with several calls: see [the table above](#several-calls-as
 
 ### options.approve (optional)
 
-- **Type:** `(request: TestWallet.Request) => Effect<boolean>`
+- **Type:** `(request: TestWallet.Request) => boolean | Effect<boolean>`
 - **Default:** yes to everything
 
 What the user answers to a prompt. It gets the request as the app sent it: a
 `TestWallet.Request`, with its `method` and its `params`. The request waits for the answer. A
 `false` refuses it with `4001`, and nothing reaches the node.
 
-A page that may read the accounts gets them from `eth_requestAccounts` with no prompt, as from a real
-wallet. To refuse a connection, start from a first visit: [`permitted: false`](#optionspermitted-optional).
+It is run once for each window the wallet opens. A request that opens none does not run it:
+`eth_accounts`, a method the wallet does not have, or a switch to the chain it is on or to one it
+does not know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt
+either. To refuse a connection, start from a first visit:
+[`permitted: false`](#optionspermitted-optional).
+
+A switch to another chain it knows asks each time. MetaMask asks nothing when the page may use that
+chain already and no other request of the page is open.
+
+An `approve` that is interrupted is a window closed with no answer: `4001`, as for a `false`.
 
 ```ts {9-13}
 import { Effect, Ref } from "effect";
@@ -342,8 +388,9 @@ const cautious = (alice: Address.Address) =>
   });
 ```
 
-In a page, `approve` can ask the person in front of it:
-`({ method }) => Effect.sync(() => window.confirm(method))`.
+In a page, `approve` can ask the person in front of it: `({ method }) => window.confirm(method)`. For
+a window of your own that gives a Promise, `ask(request)`, write
+`(request) => Effect.promise(() => ask(request))`.
 
 ### options.chains (optional)
 
@@ -352,7 +399,8 @@ In a page, `approve` can ask the person in front of it:
 
 The chains the wallet knows. It starts on the first. Given a list, it knows those chains and
 no other, not even the node's: `chains: [1]` is a wallet on mainnet that answers `4902` when
-asked to switch to the chain of the test.
+asked to switch to the chain of the test. On a chain its node is not on, it signs messages and
+refuses the rest: [`TestWallet.onChains`](#several-chains) has a node on each.
 
 ### options.like (optional)
 
@@ -483,10 +531,10 @@ What each answers, and the files it was read in: [Profiles](/reference/testing/p
 | `wallet_getPermissions` | `eth_accounts`, with the accounts, while the page may read them. |
 | `wallet_requestPermissions` | Asks `approve`, then answers as `wallet_getPermissions`. |
 | `wallet_revokePermissions` | With `eth_accounts`: the page reads no account and signs nothing, until `eth_requestAccounts` or `wallet_requestPermissions` is approved. Emits `accountsChanged` with none. |
-| `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
+| `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. With a `chainId` that is not the chain it is on, `-32602`, and nobody is asked. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
-| `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. |
-| `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. |
+| `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. The chain it is on: answers without asking. |
+| `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. A chain it knows already: does what `wallet_switchEthereumChain` does. |
 | `wallet_watchAsset` | Asks `approve`, then answers `true`. |
 | `wallet_getCapabilities` | `atomic` as configured, for each chain it knows among those asked. |
 | `wallet_sendCalls` | Asks `approve`, then runs the calls as one transaction. Its id is the one given, or the hash of that transaction. |
@@ -509,6 +557,16 @@ A request is checked again once the user has answered.
 | the scope of the wallet closes | is refused with `4900`, as is any request after it |
 | another batch asks for the same `id` | goes on. The other is refused with `5720` |
 
+### A second click on Connect
+
+There is one window to connect the page. While it is open, a second `eth_requestAccounts`,
+`wallet_requestPermissions` or `wallet_connect` is refused with `-32002`, which `Connection.connect`
+gives as `SignerError` `"RequestPending"`. Once the window is closed, the page may ask again.
+
+That is what MetaMask does. Rabby refuses with `-32001`, which ethect reads as the same
+`"RequestPending"`, Ambire gives both requests the answer of its one window, and Rainbow asks its user
+again once the first is answered. Give a [profile](#profiles) as `like` for any of them.
+
 ### What it does not do
 
 | Not there | Instead |
@@ -524,9 +582,9 @@ A request is checked again once the user has answered.
   hash, all or nothing.
 - **The account has code while its batch is pending.** It gets its own back as the batch is
   sent, on a node that mines at once. On another, the next time the wallet is asked anything once
-  the transaction is mined or dropped, and at the latest when the scope closes. With that code the account takes tokens (ERC-721, ERC-1155) and validates its
-  own signatures (ERC-1271), as a wallet that batches does. A contract that refuses callers
-  with code refuses a call of a batch.
+  the transaction is mined or dropped, and at the latest when the scope closes. With that code the
+  account takes tokens (ERC-721, ERC-1155) and validates its own signatures (ERC-1271), as a wallet
+  that batches does. A contract that refuses callers with code refuses a call of a batch.
 - **A batch that reverts is followed by an empty block**, and the account has its own code back
   after it. The batch is [run again](/reference/tx/failures/#txunexplained) after its own block to
   say why, and the code has to be there still. On a chain mined by hand no block is added: the
@@ -541,8 +599,6 @@ A request is checked again once the user has answered.
   by one: `atomicRequired: false` changes nothing, and an `"unsupported"` wallet refuses every
   batch.
 - **A batch deploys nothing.** A call without a `to` is refused with `-32602`.
-- **The wallet's chain is what it says, not where it sends.** `setChain(1)` changes what
-  `eth_chainId` answers. Transactions still go to the node of the test.
 - **A batch leaves no code behind.** A wallet that starts from a `memory` puts the account's own code
   back when the code of the batch is still there. A node that was started again meanwhile is left as
   it is.
@@ -559,10 +615,11 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 
 | Code | Reason | When |
 | --- | --- | --- |
-| `4001` | `UserRejectedRequest` | `approve` gave `false`, or the page switched the chain while the prompt was open |
+| `4001` | `UserRejectedRequest` | `approve` gave `false` or was interrupted, or the page switched the chain while the prompt was open |
 | `4100` | `Unauthorized` | the request names an account the wallet does not hold, or the page may read none |
 | `4200` | `UnsupportedMethod` | `eth_subscribe`, `eth_unsubscribe`, a `wallet_` method it does not have, and [what signs or sends with no prompt](#what-it-answers) |
 | `4900` | `Disconnected` | any request open at `disconnect` or after it, until `setChain`. The same when the scope closes, for good |
+| `4901` | `ChainDisconnected` | a request to send or to read, on a chain the wallet has no node for |
 | `4902` | `UnrecognizedChain` | `wallet_switchEthereumChain` to a chain it does not know |
 | `5700` | `UnsupportedNonOptionalCapability` | a batch asks for a capability without marking it `optional`: the wallet has none |
 | `5710` | `UnsupportedChainId` | a batch for another chain than the one the wallet is on |
@@ -571,6 +628,8 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 | `5750` | `AtomicReadyWalletRejectedUpgrade` | a `"ready"` wallet whose user refused the upgrade |
 | `5760` | `AtomicityNotSupported` | a batch for an `"unsupported"` wallet |
 | `-32601` | `MethodNotFound` | a batch method on a wallet with `atomic: "none"`, or a method the wallet of `like` does not have |
+| `-32002` | `ResourceUnavailable` | a request to connect, while the window of another is [open](#a-second-click-on-connect) |
+| `-32001` | `ResourceNotFound` | like Rabby: the same |
 | `-32004` | `MethodNotSupported` | like Rainbow: an account it cannot delegate, `atomic: "none"`, or a method it does not have |
 | `-32602` | `InvalidParams` | params the method does not take, a batch call without a `to`, or a sign-in that makes no message |
 | `-32603` | `InternalError` | the node could not be reached, or `approve` died: the message names it |
@@ -650,6 +709,9 @@ Every request is answered by the wallet or passed to the node of its transport.
   </Phase>
   <Phase when="a method in `silent`">
     <Request to="wallet">holds it until `unlock`, then answers as above</Request>
+  </Phase>
+  <Phase when="any other `wallet_*`">
+    <Request to="wallet">refuses</Request>
   </Phase>
   <Phase when="anything else">
     <Request to="node">the same request</Request>

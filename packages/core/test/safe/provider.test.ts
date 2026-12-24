@@ -10,6 +10,8 @@ import * as Provider from "../../src/safe/app/provider.ts";
 import { SafeApp } from "../../src/safe/app/service.ts";
 import { hash as messageHash } from "../../src/safe/message.ts";
 import type { Safe } from "../../src/safe.ts";
+import * as RpcError from "../../src/errors/RpcError.ts";
+import * as Refusals from "../../src/signer/refusals.ts";
 import { bob } from "../signer/wallet/scripted.ts";
 import { around, Refusal, type Script, SITE, turn } from "./around.ts";
 
@@ -168,6 +170,7 @@ describe("the provider of a Safe", () => {
           to,
           value: "0x5",
           gas: "0x5208",
+          chainId: "0x1",
         });
         assert.strictEqual(sent, ID);
         assert.deepStrictEqual(asked("sendTransactions"), [
@@ -191,6 +194,15 @@ describe("the provider of a Safe", () => {
         assert.strictEqual(yield* send({ calls: sponsored }), 5700);
         assert.strictEqual(yield* refused("eth_sendTransaction", { from: to, to }), 4100);
         assert.strictEqual(yield* refused("eth_sendTransaction", { data: "0x00" }), -32602);
+        // the Safe is on one chain, and a transaction for another is not sent there
+        const elsewhere = yield* Effect.flip(
+          request("eth_sendTransaction", { to, chainId: "0xa" }),
+        );
+        assert.strictEqual(elsewhere.code, -32602);
+        assert.strictEqual(
+          elsewhere.message,
+          "The Safe is on chain 1, and the transaction is for chain 10",
+        );
         assert.deepStrictEqual(page.asked(), []);
         // one the app can do without is left out
         yield* request(
@@ -251,6 +263,8 @@ describe("the provider of a Safe", () => {
             const busy = yield* Effect.flip(request(...second));
             assert.strictEqual(busy.code, -32002);
             assert.include(busy.message, "already asking for a signature: finish or close it");
+            // the words by which a signer knows that nothing was asked
+            assert.isTrue(Refusals.isPending(RpcError.fromWire(busy)));
           }
           assert.strictEqual(page.asked().length, asked);
           // the answer frees it: what is refused is what the owner refused
@@ -261,6 +275,34 @@ describe("the provider of a Safe", () => {
         yield* turn;
         page.answer("sendTransactions", { safeTxHash: ID });
         assert.strictEqual(yield* Fiber.join(last), ID);
+      }),
+    );
+
+    it.effect("for a minute from when it was asked for, however slow the page around is", () =>
+      Effect.gen(function* () {
+        const page = around(SITE, { getSafeInfo: () => ({}) });
+        const app = yield* make(page);
+        yield* turn;
+        const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
+        const request = () =>
+          Effect.promise(() =>
+            provider.request({ method: "eth_sendTransaction", params: [{ to }] }).then(
+              () => undefined,
+              (error: Error & { readonly code: number }) => error,
+            ),
+          );
+        const first = yield* Effect.forkChild(request());
+        yield* turn;
+        // is the Safe deployed? It takes 9 seconds to say so
+        yield* TestClock.adjust("9 seconds");
+        page.answer("rpcCall", "0x6001");
+        yield* turn;
+        assert.strictEqual(page.sent.at(-1)!.method, "sendTransactions");
+        yield* TestClock.adjust("51 seconds");
+        yield* Effect.forkChild(request());
+        yield* turn;
+        assert.strictEqual(page.asked().filter((it) => it === "sendTransactions").length, 2);
+        assert.include((yield* Fiber.join(first))!.message, "does not say whether it was signed");
       }),
     );
 

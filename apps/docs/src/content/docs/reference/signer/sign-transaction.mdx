@@ -40,11 +40,12 @@ For a relayer, a bundle, or a machine that signs and never sends. To sign and se
 
 ### Send it later, or elsewhere
 
-The bytes are a whole transaction: any node takes them.
+The bytes are a whole transaction: any node takes them. [`Tx.fromSigned`](/reference/tx/storing/#txfromsigned)
+is what to wait for.
 
-```ts {7}
+```ts {7,11}
 import { Effect } from "effect";
-import { type Call, Signer } from "@ethect/core";
+import { type Call, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const signThenSend = (call: Call.Call<unknown>) =>
@@ -53,7 +54,7 @@ const signThenSend = (call: Call.Call<unknown>) =>
     // the hash is known before anything is sent
     yield* Effect.log(`Sending ${signed.hash}`);
     yield* Eth.sendRawTransaction(signed.raw);
-    return signed.hash;
+    return yield* Tx.wait(Tx.fromSigned(signed));
   });
 ```
 

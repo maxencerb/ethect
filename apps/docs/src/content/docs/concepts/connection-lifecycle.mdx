@@ -51,9 +51,8 @@ ends. Each request carries an id, so answers can come back in any order.
 - **Calls do not wait for a node that is away.** Each try fails at once, so a read fails after
   its few tries, and anything else immediately. A URL the socket cannot use counts as a node
   that is away.
-- **A call has the time that [`Transport.Timeout`](/reference/transport/retries/#timeout)
-  gives it**, the wait for a connection included. It then fails with `Timeout`, and the
-  connection stays.
+- **A call has [30 seconds](/reference/transport/retries/#timeout), or the time you give it**,
+  the wait for a connection included. It then fails with `Timeout`, and the connection stays.
 - **Subscriptions do wait.** A stream stays open across the outage and carries on when the
   connection is back. One whose `eth_subscribe` was not answered yet is issued again too.
 

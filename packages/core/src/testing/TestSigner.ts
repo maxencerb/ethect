@@ -241,9 +241,10 @@ const service = (
               message: `TestSigner gave no handle of the kind "${handle.kind}"`,
             });
           }
-          // Mined or dropped, the account that sent the calls has its own code back from here on.
-          yield* batches.settle;
+          // Read first: once it is mined or dropped here, it is so for `settle` too, and the account
+          // that sent the calls has its own code back from here on.
           const standing = yield* Batch.standing(handle.id as Hash.Hash);
+          yield* batches.settle;
           if (standing === "pending") return { _tag: standing };
           if (standing === "dropped") {
             return yield* new SignerError({

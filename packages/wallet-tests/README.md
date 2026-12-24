@@ -37,9 +37,9 @@ into one file, and only that file is kept. To change a version, edit `handlers/p
 npm install --package-lock-only --ignore-scripts --prefix packages/wallet-tests/handlers
 ```
 
-Three scenarios need a browser, and only the extensions give their facts: how the page finds the
-wallet, the wallet locked while the page is open, and locked when it is loaded again. No profile is
-held to them.
+Four scenarios need a browser, and only the extensions give their facts: how the page finds the
+wallet, the wallet locked while the page is open, locked when it is loaded again, and a window that
+is left open. No profile is held to them.
 
 ## The extensions
 

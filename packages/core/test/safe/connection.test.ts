@@ -1,6 +1,6 @@
 /** What an app is connected to, by who the page around it is. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { make } from "../../src/safe/app/messages.ts";
@@ -25,7 +25,11 @@ const info = {
 
 const extension = listed(
   "io.metamask",
-  scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") }),
+  scripted({
+    eth_accounts: gives([alice]),
+    eth_requestAccounts: gives([alice]),
+    eth_chainId: gives("0x1"),
+  }),
 );
 
 /** The app, with this page around it, and a wallet of the browser beside. */
@@ -96,27 +100,137 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     }),
   );
 
-  it.effect("lists a Safe that answers after the time it had, and one click connects it", () => {
-    const page = around();
+  const connected = {
+    status: "connected",
+    wallet: "safe",
+    accounts: [safe],
+    chainId: 1,
+    host: true,
+  } as const;
+
+  /** Opens the app, and has the Safe answer this long after. Gives the states the page was shown. */
+  const answering = Effect.fnUntraced(function* (page: Around, seconds: number) {
+    const states: Array<string> = [];
+    yield* Connection.changes.pipe(
+      Stream.runForEach(({ status }) => Effect.sync(() => states.push(status))),
+      Effect.forkChild,
+    );
+    const [state, waited] = yield* reconnected;
+    assert.deepStrictEqual(state, { status: "disconnected" });
+    assert.strictEqual(waited, 2_000);
+    yield* TestClock.adjust((seconds - 2) * 1000);
+    assert.deepStrictEqual(states, ["disconnected", "connecting", "disconnected"]);
+    page.answer("getSafeInfo", info);
+    yield* turn;
+    // the one that says which Safe it is
+    page.answer("getSafeInfo", info);
+    yield* turn;
+    return states;
+  });
+
+  for (const [says, site] of [
+    ["names it", SITE],
+    ["does not say who is around", undefined],
+  ] as const) {
+    for (const seconds of [5, 20]) {
+      it.effect(
+        `connects a Safe that answers after ${seconds} s, with no click, in a browser that ${says}`,
+        () => {
+          const page = around(site);
+          return Effect.gen(function* () {
+            const states = yield* answering(page, seconds);
+            assert.deepStrictEqual(yield* Connection.get, connected);
+            assert.deepStrictEqual(states.slice(3), ["connecting", "connected"]);
+          }).pipe(Effect.provide(app(page)));
+        },
+      );
+
+      it.effect(
+        `leaves the wallet the user picked before a Safe answers, after ${seconds} s, in a browser that ${says}`,
+        () => {
+          const page = around(site);
+          return Effect.gen(function* () {
+            yield* reconnected;
+            yield* Connection.connect(extension);
+            yield* TestClock.adjust(seconds * 1000);
+            page.answer("getSafeInfo", info);
+            yield* turn;
+            page.answer("getSafeInfo", info);
+            yield* turn;
+            assert.deepStrictEqual(yield* Connection.get, toMetaMask);
+            // and it is there for a click
+            assert.strictEqual((yield* Wallets.get)[0]?.id, "safe");
+          }).pipe(Effect.provide(app(page)));
+        },
+      );
+
+      it.effect(
+        `leaves a Safe the user left before, when it answers after ${seconds} s, in a browser that ${says}`,
+        () => {
+          const page = around(site);
+          return Effect.gen(function* () {
+            yield* reconnected;
+            yield* TestClock.adjust(seconds * 1000);
+            page.answer("getSafeInfo", info);
+            yield* turn;
+            page.answer("getSafeInfo", info);
+            yield* turn;
+            assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "safe" });
+          }).pipe(Effect.provide(app(page, { status: "disconnected", left: "safe" })));
+        },
+      );
+    }
+  }
+
+  it.effect("leaves a Safe the user disconnected while it was not answering", () => {
+    const page = around(SITE);
+    return Effect.gen(function* () {
+      yield* reconnected;
+      yield* Connection.disconnect;
+      page.answer("getSafeInfo", info);
+      yield* turn;
+      page.answer("getSafeInfo", info);
+      yield* turn;
+      assert.strictEqual((yield* Connection.get).status, "disconnected");
+    }).pipe(Effect.provide(app(page)));
+  });
+
+  it.effect("keeps the wallet it went on with when the Safe answers later", () => {
+    const page = around(SITE);
     return Effect.gen(function* () {
       const [state] = yield* reconnected;
-      assert.deepStrictEqual(state, { status: "disconnected" });
-      assert.deepStrictEqual(
-        (yield* Wallets.get).map(({ id }) => id),
-        ["io.metamask"],
-      );
+      assert.deepStrictEqual(state, toMetaMask);
       yield* TestClock.adjust("5 seconds");
       page.answer("getSafeInfo", info);
       yield* turn;
-      const [safeWallet] = yield* Wallets.get;
-      assert.strictEqual(safeWallet?.id, "safe");
-      assert.strictEqual((yield* Connection.get).status, "disconnected");
-
-      const clicked = yield* Effect.forkChild(Connection.connect(safeWallet!));
+      page.answer("getSafeInfo", info);
       yield* turn;
-      if (clicked.pollUnsafe() === undefined) page.answer("getSafeInfo", info);
-      assert.deepStrictEqual((yield* Fiber.join(clicked)).accounts, [safe]);
-    }).pipe(Effect.provide(app(page)));
+      assert.deepStrictEqual(yield* Connection.get, toMetaMask);
+    }).pipe(Effect.provide(app(page, remembered)));
+  });
+
+  it.effect("connects the Safe of the last visit when it answers late", () => {
+    const page = around(SITE);
+    return Effect.gen(function* () {
+      const [state] = yield* reconnected;
+      assert.deepStrictEqual(state, { status: "disconnected" });
+      yield* TestClock.adjust("20 seconds");
+      page.answer("getSafeInfo", info);
+      yield* turn;
+      page.answer("getSafeInfo", info);
+      yield* turn;
+      assert.deepStrictEqual(yield* Connection.get, connected);
+    }).pipe(
+      Effect.provide(
+        app(page, {
+          status: "reconnecting",
+          wallet: "safe",
+          accounts: [safe],
+          chainId: 1,
+          host: true,
+        }),
+      ),
+    );
   });
 
   it.effect("goes on with the wallet that is remembered in a frame that is no Safe", () =>

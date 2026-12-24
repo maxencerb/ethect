@@ -615,7 +615,7 @@ describe("CoinbaseWallet: the store", () => {
   it.live("a reload is answered from it, with no popup", () =>
     Effect.gen(function* () {
       const kept = store();
-      const coinbase = yield* wallet();
+      const coinbase = yield* wallet({}, 1);
       const before = yield* Effect.scoped(
         Effect.gen(function* () {
           const app = yield* page(coinbase, kept.layer);

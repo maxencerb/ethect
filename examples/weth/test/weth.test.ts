@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe } from "vite-plus/test";
-import { Erc20 } from "@ethect/core";
+import { Amount, Erc20 } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
@@ -58,7 +58,7 @@ describe.concurrent("weth", () => {
       await expect(status(app)).toHaveText(`"${typed}" is not an amount of ether`);
     }
     await submit(app, "10001", "Wrap");
-    await expect(status(app)).toHaveText("You hold 10,000 ether only");
+    await expect(status(app)).toHaveText("You hold 10000 ether only");
     await submit(app, "1", "Unwrap");
     await expect(status(app)).toHaveText("You hold 0 wrapped ether only");
   });
@@ -84,7 +84,7 @@ describe.concurrent("weth", () => {
     const [, , carol, dave] = await app.run(Eth.accounts());
     await app.run(app.wallets.plain.setAccounts([carol!]));
     await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
-    await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: 10n ** 18n }));
+    await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: Amount.ether }));
     await expect(app.page.locator("#ether")).toHaveText("10,001");
   });
 
@@ -139,6 +139,21 @@ describe.concurrent("weth", () => {
     await expect(app.page.getByRole("alert")).toBeHidden();
   });
 
+  test("keeps the connection over a reload, and forgets it when asked", async ({ app }) => {
+    const { page } = app;
+    await connect(app);
+    await page.reload();
+    await expect(page.locator("#ether")).toHaveText("10,000");
+    await submit(app, "1", "Wrap");
+    await app.approve();
+    await expect(status(app)).toHaveText("Wrapped 1 ether");
+    await page.getByRole("button", { name: "Disconnect" }).click();
+    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(page.getByLabel("Amount")).toBeHidden();
+  });
+
   test("connects a wallet while the node keeps the page waiting", async ({ app }) => {
     app.node("silent");
     await app.page.reload();
@@ -163,6 +178,6 @@ describe.concurrent("weth", () => {
     await expect(status(app)).toHaveText("Wrapped 2 ether");
     const [alice] = await app.run(Eth.accounts());
     const held = await app.run(Erc20(Addresses.WETH).balanceOf(alice!));
-    expect(held).toBe(2n * 10n ** 18n);
+    expect(held).toBe(2n * Amount.ether);
   });
 });

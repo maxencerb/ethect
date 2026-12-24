@@ -247,7 +247,7 @@ export const layer = (
         );
       });
 
-      const inTime = limited(name)(request);
+      const inTime = limited({ name, timeout: options.timeout })(request);
       return Context.make(Transport, { request: inTime }).pipe(
         Context.add(
           Subscriptions,

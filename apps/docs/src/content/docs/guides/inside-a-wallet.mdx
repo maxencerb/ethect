@@ -99,11 +99,11 @@ in the cookie. Without the cookie, a reload forgets it, and `reconnect` prompts 
 [`Wallets.browser`](/reference/wallets/#browser) marks the host. It reads what the page and the
 wallet's provider say, and asks the wallet nothing.
 
-| The page has | So it is in |
-| --- | --- |
-| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Live |
-| a provider with `isCoinbaseBrowser`, or `CoinbaseWalletRN/` in the user agent | Coinbase Wallet |
-| a provider with `isTrust`, on a phone | Trust Wallet |
+| The page has | So it is in | A wallet that says no name is listed as |
+| --- | --- | --- |
+| a provider with `isCoinbaseBrowser`, or `CoinbaseWalletRN/` in the user agent | Coinbase Wallet | "Coinbase Wallet" |
+| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Live | "Browser wallet" |
+| a provider with `isTrust`, on a phone | Trust Wallet | "Trust Wallet" |
 
 A wallet that is not recognized is listed as usual, and costs its user one click. The rule is
 strict on purpose: a browser extension taken for a host would prompt as the page loads.
@@ -203,9 +203,9 @@ it.effect("a user who refuses is not asked again", () =>
 
 A host that fails, or that does not answer, is one warning in the log, with why.
 
-Some apps announce their wallet after the page has loaded. It is connected when it does, unless the
-user connected or disconnected a wallet meanwhile. A host that did not answer, and gives another
-provider later, waits for a click.
+Some apps announce their wallet after the page has loaded, and some take longer than 2 seconds to
+answer. The state is `disconnected` until then. The host is connected when it answers, if the user did
+nothing meanwhile. After a click on another wallet, refused or cancelled too, it stays `disconnected`.
 
 `host` says which wallet to ask. It proves nothing about the user or the app, since any page or
 extension can set these marks. A user proves that an account is theirs when they

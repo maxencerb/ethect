@@ -14,12 +14,11 @@ that hold 10,000 ether each. Nothing you do there leaves your machine.
 
 ## What to look at
 
-| File                               | Shows                                                                                       |
-| ---------------------------------- | ------------------------------------------------------------------------------------------- |
-| [`src/ethect.ts`](src/ethect.ts)   | the whole setup: a chain and its node, the wallets, the signer                              |
-| [`src/weth.ts`](src/weth.ts)       | a contract from two signatures, balances at each block, a transaction followed to its block |
-| [`src/main.ts`](src/main.ts)       | the page: a list of wallets, a form, and each failure in words                              |
-| [`src/amounts.ts`](src/amounts.ts) | wei to text, and what a person typed to wei                                                 |
+| File                             | Shows                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------- |
+| [`src/ethect.ts`](src/ethect.ts) | the whole setup: a chain and its node, the wallets, the signer                              |
+| [`src/weth.ts`](src/weth.ts)     | a contract from two signatures, balances at each block, a transaction followed to its block |
+| [`src/main.ts`](src/main.ts)     | the page: a list of wallets, a form, and each failure in words                              |
 
 ## What it leaves out
 

@@ -26,7 +26,7 @@ that hold 10,000 USDC and 10,000 USDT each. Try a deposit with both:
 | [`src/pending.ts`](src/pending.ts)   | what a wallet is asked, kept from before it is asked to the block, and how it can end |
 | [`src/activity.ts`](src/activity.ts) | what the page is doing, found again after a reload and in another tab                 |
 | [`src/vaults.ts`](src/vaults.ts)     | a rate worked out from the chain, and every vault read in one request                 |
-| [`src/ethect.ts`](src/ethect.ts)     | the setup, and three hooks: the connection, an action, a read at each block           |
+| [`src/ethect.ts`](src/ethect.ts)     | the setup: the chain, the wallets, the connection                                     |
 | [`src/errors.ts`](src/errors.ts)     | each failure, in words                                                                |
 
 The rate is what borrowers pay in each market of a vault, times the share that is borrowed,

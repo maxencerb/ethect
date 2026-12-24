@@ -44,7 +44,7 @@ looked for.
 
 | Option | Type | Is |
 | --- | --- | --- |
-| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes few requests: enough to try, not for production |
+| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes 5,000 requests from one visitor in a few days, by its answers of December 2026: enough for a page, and not for a server that watches many Safes |
 | `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
 | `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
 

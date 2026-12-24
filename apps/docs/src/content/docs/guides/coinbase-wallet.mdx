@@ -204,35 +204,11 @@ export function PayButton({ shop, amount }: { shop: Address.Address; amount: big
 For several calls, `error.pending` is the batch: [`Tx.wait(error.pending)`](/reference/tx/wait/) asks
 the node of the wallet what became of it.
 
-## Two wallets of the same name
+## Its name and its icon
 
-Coinbase's extension is called Coinbase Wallet too: a user who has it sees two rows with one name. In
-`wallets.ts`, name this one:
-
-```ts title="wallets.ts" {14-18}
-import { Layer } from "effect";
-import { Wallets } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import { CoinbaseWallet } from "@ethect/core/coinbase";
-
-const Coinbase = CoinbaseWallet.layer({
-  metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
-  chains: [base],
-}).pipe(Layer.provide(Wallets.storage));
-
-export const Sources = Wallets.all(
-  Wallets.browser,
-  // the name your picker shows
-  CoinbaseWallet.wallets.pipe(
-    Wallets.map((wallet) => ({
-      ...wallet,
-      name: "Coinbase Wallet (passkey)",
-    })),
-  ),
-).pipe(Layer.provideMerge(Coinbase));
-```
-
-This wallet comes with no icon. Set `icon` in the same place.
+It is listed as "Coinbase Wallet (passkey)", since Coinbase's extension is called Coinbase Wallet too. It
+comes with no icon. [`Wallets.map`](/guides/wallet-selection/#every-kind-of-wallet-in-one-list) gives it
+yours, or another name.
 
 ## Pay the gas of your users
 

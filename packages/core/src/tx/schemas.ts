@@ -72,6 +72,7 @@ export const txRevertedOf = (errors: ReadonlyArray<Schema.Top>): Schema.Top =>
     call: Schema.optionalKey(Schema.Number),
     receipts: Schema.Array(Receipt.schema),
     outOfGas: Schema.optionalKey(Schema.Literal(true)),
+    undone: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Union([rpcError(), transportError()])),
   });
 

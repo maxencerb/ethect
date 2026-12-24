@@ -7,6 +7,7 @@
  * | ------------------------------------ | ------------------------------------------------ |
  * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
  * | 4001, 5000, or the words of a no     | `SignerRejected`                                 |
+ * | what it signs is for another chain   | `SignerError` `"ChainMismatch"`                  |
  * | 4100                                 | `SignerError` `"Unauthorized"`                   |
  * | 4900, 4901                           | `SignerError` `"Disconnected"`                   |
  * | why the node refused a transaction   | `SignerError`, as `unsent.ts` says it            |
@@ -84,8 +85,8 @@ const because = (reason: SignerError["reason"], what: string, cause: RpcError.Rp
 
 /**
  * What any request that prompts may be refused with, whatever it asks: a request that is already
- * open, or the user's no. The words come before the code: Rabby writes 4001 for both, and while
- * it holds no account.
+ * open, another chain than the wallet is on, or the user's no. The words come before the code:
+ * Rabby writes 4001 for a no and for an open request, and while it holds no account.
  */
 export const prompted = (
   what: string,
@@ -93,6 +94,7 @@ export const prompted = (
 ): SignerRejected | SignerError | undefined => {
   if (error._tag !== "RpcError") return undefined;
   if (Refusals.isPending(error)) return because("RequestPending", what, error);
+  if (Refusals.isElsewhere(error)) return because("ChainMismatch", what, error);
   if (!Refusals.isRejected(error)) return undefined;
   return Refusals.isAccountless(error)
     ? because("Unauthorized", what, error)

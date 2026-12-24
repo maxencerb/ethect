@@ -108,7 +108,8 @@ Does the work, and tells the app: its result, which is JSON, or its [`Refusal`](
 gives `null`.
 
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
-  start it again.
+  start it again. Until the work is done it keeps no hash: [keep a list](/guides/walletconnect-wallet/#keep-a-list-of-what-was-done)
+  for the user to look at.
 - **First answer wins.** A second answer does nothing, even from another tab.
 - **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.
 - **Until the app is told.** The answer is kept until the relay has it. Your code waits 5 seconds at most, and the
@@ -166,6 +167,10 @@ Does what is asked, and gives what the app is to be told. It is the work to give
 | takes them as one | | they go as one |
 | does not | yes | `5760`: nothing is sent, and the app sends each on its own |
 | does not | no | one transaction for each, in order |
+
+**`5760` is said after the yes.** `Wallet.run` does not know what your signer can do, so your `onRequest` is run all
+the same. With a signer that sends calls one by one, refuse before the question: `ask.atomicRequired` says it, and
+`request.answerWith` takes the `Refusal`.
 
 When some went out and one was refused, the app gets the id of the batch, whose status is then `600`: some of
 it is done. It is not told that you refused.

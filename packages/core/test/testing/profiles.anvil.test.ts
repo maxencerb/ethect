@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Layer, Queue } from "effect";
 import { encodeFunctionData } from "viem";
-import { Address, Eip1193, type Hash, type Hex } from "../../src/index.ts";
+import { Address, Connection, Eip1193, type Hash, type Hex, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
@@ -573,6 +573,35 @@ anvil("TestWallet like any of them", (it) => {
   );
 });
 
+anvil("TestWallet like each of them: a transaction for another chain", (it) => {
+  it.effect.each([ambire, metamask, rainbow, safe])("$_tag sends it on its own", (like) =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like });
+      const from = Address.checksum(alice);
+      const before = yield* Eth.getBalance(bob);
+      yield* ask(wallet, "eth_sendTransaction", [{ from, to: bob, value: "0x1", chainId: "0x1" }]);
+      // the hash a Safe gives is no transaction's: what it did is what there is to wait for
+      const after = yield* Effect.repeat(Eth.getBalance(bob), { until: (held) => held !== before });
+      assert.strictEqual(after - before, 1n);
+    }),
+  );
+
+  it.effect("Rabby refuses it, and sends one for the chain it is on", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby });
+      const payment = (chainId: string) => [{ from: alice, to: bob, value: "0x1", chainId }];
+      assert.deepStrictEqual(yield* refusal(wallet, "eth_sendTransaction", payment("0x1")), {
+        code: -32602,
+        message: "chainId should be same as current chainId",
+      });
+      const hash = (yield* ask(wallet, "eth_sendTransaction", payment("0x7a69"))) as Hash.Hash;
+      assert.strictEqual((yield* Chain.mined(hash)).status, "success");
+    }),
+  );
+});
+
 anvil("TestWallet like Safe", (it) => {
   it.effect("answers a hash no node knows, and says the transaction in the status alone", () =>
     Effect.gen(function* () {
@@ -593,7 +622,9 @@ anvil("TestWallet like Safe", (it) => {
       ] as const) {
         assert.match(hash, /^0x[0-9a-f]{64}$/);
         assert.isNull(yield* Eth.getTransactionByHash(hash));
-        const status = (yield* ask(wallet, "wallet_getCallsStatus", [hash])) as {
+        const status = (yield* Effect.repeat(ask(wallet, "wallet_getCallsStatus", [hash]), {
+          until: (answer) => (answer as { readonly status: number }).status !== 100,
+        })) as {
           readonly id: Hash.Hash;
           readonly status: number;
           readonly chainId: string;
@@ -721,6 +752,101 @@ anvil("TestWallet: the permissions of each wallet", (it) => {
       const revoked = yield* refusal(wallet, "wallet_revokePermissions", eth_accounts);
       assert.deepStrictEqual(revoked, { code: -32603, message: "next" });
       assert.deepStrictEqual(yield* ask(wallet, "eth_accounts", []), []);
+    }),
+  );
+});
+
+anvil("TestWallet: a page that connects twice", (it) => {
+  /** Two requests to connect, the second while the window of the first is open: how each ends. */
+  const twice = Effect.fnUntraced(function* (like: TestWallet.Profile, yes: boolean) {
+    const { alice } = yield* users;
+    const windows = yield* Queue.make<Deferred.Deferred<boolean>>();
+    let opened = 0;
+    const wallet = yield* TestWallet.make({
+      accounts: [alice],
+      permitted: false,
+      like,
+      approve: () =>
+        Effect.gen(function* () {
+          opened++;
+          const answer = yield* Deferred.make<boolean>();
+          yield* Queue.offer(windows, answer);
+          return yield* Deferred.await(answer);
+        }),
+    });
+    const connect = Effect.match(ask(wallet, "eth_requestAccounts", []), {
+      onSuccess: () => "connected",
+      onFailure: ({ code }) => code,
+    });
+    const first = yield* Effect.forkChild(connect);
+    const window = yield* Queue.take(windows);
+    const second = yield* Effect.forkChild(connect);
+    yield* Effect.repeat(Effect.andThen(Effect.yieldNow, wallet.requests), {
+      until: (requests) => requests.length > 1,
+    });
+    // one window, whatever the wallet
+    assert.strictEqual(opened, 1);
+    yield* Deferred.succeed(window, yes);
+    const answers = [yield* Fiber.join(first)];
+    // a wallet that asks again: this time, yes
+    if (like._tag === "Rainbow") yield* Deferred.succeed(yield* Queue.take(windows), true);
+    answers.push(yield* Fiber.join(second));
+    return { answers, opened };
+  });
+
+  it.effect("MetaMask and Rabby refuse the second, each with its code", () =>
+    Effect.gen(function* () {
+      for (const [like, code] of [
+        [metamask, -32002],
+        [rabby, -32001],
+      ] as const) {
+        assert.deepStrictEqual(yield* twice(like, true), {
+          answers: ["connected", code],
+          opened: 1,
+        });
+        assert.deepStrictEqual(yield* twice(like, false), { answers: [4001, code], opened: 1 });
+      }
+    }),
+  );
+
+  it.effect("Ambire gives both the answer of the one window", () =>
+    Effect.gen(function* () {
+      const both = { answers: ["connected", "connected"], opened: 1 };
+      assert.deepStrictEqual(yield* twice(ambire, true), both);
+      assert.deepStrictEqual(yield* twice(ambire, false), { answers: [4001, 4001], opened: 1 });
+    }),
+  );
+
+  it.effect("Rainbow asks its user again once the first is answered", () =>
+    Effect.gen(function* () {
+      const both = { answers: ["connected", "connected"], opened: 2 };
+      assert.deepStrictEqual(yield* twice(rainbow, true), both);
+      assert.deepStrictEqual(yield* twice(rainbow, false), {
+        answers: [4001, "connected"],
+        opened: 2,
+      });
+    }),
+  );
+
+  it.effect("is told by ethect of the window that is open, with Rabby's code too", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      for (const like of [metamask, rabby]) {
+        const { wallet, requests } = yield* TestWallet.make({
+          accounts: [alice],
+          permitted: false,
+          like,
+          approve: () => Effect.never,
+        });
+        yield* Effect.gen(function* () {
+          yield* Effect.forkChild(Effect.exit(Connection.connect(wallet)));
+          yield* Effect.repeat(Effect.andThen(Effect.yieldNow, requests), {
+            until: (asked) => asked.length > 0,
+          });
+          const error = yield* Effect.flip(Connection.connect(wallet));
+          assert.strictEqual(error._tag === "SignerError" && error.reason, "RequestPending");
+        }).pipe(Effect.provide(Layer.provideMerge(Connection.layer(), Wallets.of([wallet]))));
+      }
     }),
   );
 });
