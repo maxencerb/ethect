@@ -6,7 +6,7 @@
  * eth_getTransactionCount(account, "pending")   the nonce the node expects next
  *   never handed out, given back, on its way    no hole
  *   accepted here                               the same bytes again: eth_sendRawTransaction
- *     accepted                                  the node had forgotten it: a warning, and the next nonce
+ *     accepted                                  the node had not got it: a warning, and the next nonce
  *     "already known", "nonce too low"          the node has it after all: no hole
  *     refused                                   a hole
  *   sent through a `Tx.Broadcast` of yours      the node was never given it: nothing is known
@@ -20,7 +20,6 @@
  * whoever sends.
  */
 import { Clock, Deferred, Effect } from "effect";
-import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -34,7 +33,7 @@ import * as Refusals from "../refusals.ts";
 export interface Missing {
   readonly nonce: number;
   /** The transaction that was accepted at it, and why the node refuses it now. */
-  readonly was?: { readonly hash: Hash.Hash; readonly refused: RpcError };
+  readonly was?: Counter.Refused;
 }
 
 /** How many times a hole is looked at again before it is one, and how long apart. */
@@ -72,7 +71,7 @@ const refill = Effect.fnUntraced(function* (
         : { nonce, was: { hash: sent.hash, refused } };
     }
     yield* Effect.logWarning(
-      `${place(counter, nonce)} was free again: the node had forgotten the transaction ${sent.hash}, and was sent it once more`,
+      `${place(counter, nonce)} was free: the node did not have the transaction ${sent.hash}, and was sent it once more`,
     );
   }
 });
@@ -85,6 +84,7 @@ const search = Effect.fnUntraced(function* (
     const before = counter.order;
     const missing = yield* refill(counter, yield* Counter.read(counter), before);
     counter.missing = missing?.nonce;
+    counter.refused = missing?.was;
     if (missing === undefined || tries === AGAIN) return missing;
     yield* Effect.sleep(APART);
   }
@@ -117,7 +117,7 @@ export const failure = (counter: Counter.Counter, { nonce, was }: Missing): Sign
   const why =
     was === undefined
       ? "the node has no transaction there, and this signer sent none. Another program did, or a nonce above it was set"
-      : `the node forgot the transaction ${was.hash}, and refuses it now: ${was.refused.message}`;
+      : `the node does not have the transaction ${was.hash}, and refuses it now: ${was.refused.message}`;
   return new SignerError({
     reason: "MissingNonce",
     nonce,
@@ -154,12 +154,14 @@ export const aside = (
   );
 
 /** What a wait runs while a transaction of the account is in no block: at most every 10 seconds. */
-export const forWaits =
-  (counter: Counter.Counter) =>
-  (moved: boolean): Effect.Effect<void, never, Transport> =>
+export const forWaits = (counter: Counter.Counter) => ({
+  look: (moved: boolean): Effect.Effect<void, never, Transport> =>
     Effect.all([isDue(counter), transportChainId]).pipe(
       Effect.flatMap(([due, chainId]) =>
         chainId === counter.chainId && (moved || due) ? aside(counter) : Effect.void,
       ),
       Effect.ignore,
-    );
+    ),
+  refusal: (hash: Hash.Hash) =>
+    counter.refused?.hash === hash ? counter.refused.refused : undefined,
+});

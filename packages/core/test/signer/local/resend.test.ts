@@ -4,7 +4,6 @@ import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
 import { type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
-import { written } from "../../harness/leaks.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
 
 const unreachable = new TransportError.TransportError({
@@ -71,14 +70,15 @@ describe("a node that does not answer", () => {
       Effect.gen(function* () {
         const down = node({ send: () => Effect.fail(unreachable) });
         const start = yield* Clock.currentTimeMillis;
-        const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(down.provide));
+        const fiber = yield* Effect.forkChild(send.pipe(down.provide));
         yield* TestClock.adjust("199 millis");
         assert.strictEqual(down.sends.length, 1);
         yield* TestClock.adjust("1 millis");
         assert.strictEqual(down.sends.length, 2);
         yield* TestClock.adjust("3 minutes");
-        const error = yield* Fiber.join(fiber);
-        assert.strictEqual(error, unreachable);
+        // it may have arrived: the hash, for a wait to say what became of it
+        const pending = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(pending.hashes, [keccak256(down.sends[0]!.raw)]);
 
         const times = down.sends.map(({ at }) => at - start);
         const waits = times.slice(1).map((at, index) => at - times[index]!);
@@ -88,12 +88,10 @@ describe("a node that does not answer", () => {
         assert.isAbove(times.at(-1)!, 110_000);
         assert.isAtMost(times.at(-1)!, 125_000);
         assert.strictEqual(new Set(down.sends.map(({ raw }) => raw)).size, 1);
-        // the key is in nothing the failure holds
-        assert.notInclude(written(error), alice.hex.slice(2));
       }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect("keeps its nonce: the count is read again before the next one is taken", () =>
+  it.effect("keeps its nonce: the next send gives the same bytes, then takes the next one", () =>
     Effect.gen(function* () {
       let up = false;
       let count = 0;
@@ -102,19 +100,23 @@ describe("a node that does not answer", () => {
         count: () => count,
       });
       yield* Effect.gen(function* () {
-        const fiber = yield* Effect.forkChild(Effect.flip(send));
+        const fiber = yield* Effect.forkChild(send);
         yield* TestClock.adjust("3 minutes");
-        assert.strictEqual(yield* Fiber.join(fiber), unreachable);
+        const [lost] = (yield* Fiber.join(fiber)).hashes;
         assert.strictEqual(flaky.count("eth_getTransactionCount"), 1);
+        const { length } = flaky.sends;
 
-        // the node is back, and never got it: the nonce is free
+        // the node is back, and never got it
         up = true;
-        assert.deepStrictEqual((yield* send).nonces, [0]);
-        assert.strictEqual(flaky.count("eth_getTransactionCount"), 2);
-        // and once accepted, the counter is the truth again
-        count = 1;
         assert.deepStrictEqual((yield* send).nonces, [1]);
-        assert.strictEqual(flaky.count("eth_getTransactionCount"), 2);
+        const [again, next] = flaky.sends.slice(length).map(({ raw }) => keccak256(raw));
+        assert.strictEqual(again, lost);
+        assert.notStrictEqual(next, lost);
+        // and once accepted, the counter is the truth again
+        count = 2;
+        const asked = flaky.count("eth_getTransactionCount");
+        assert.deepStrictEqual((yield* send).nonces, [2]);
+        assert.strictEqual(flaky.count("eth_getTransactionCount"), asked);
       }).pipe(flaky.provide);
     }).pipe(Effect.provide(Alice)),
   );
@@ -128,7 +130,7 @@ describe("a node that does not answer", () => {
         count: () => (up ? 1 : 0),
       });
       yield* Effect.gen(function* () {
-        const fiber = yield* Effect.forkChild(Effect.flip(send));
+        const fiber = yield* Effect.forkChild(send);
         yield* TestClock.adjust("3 minutes");
         yield* Fiber.join(fiber);
         up = true;
@@ -183,41 +185,30 @@ describe("a node that does not answer", () => {
     );
 
     it.effect(
-      "a node that does not have it may be behind: the lost answer, and no other nonce",
+      "a node that does not have it may be behind: its hash all the same, and no other nonce",
       () =>
         Effect.gen(function* () {
           for (const then of refusals) {
             for (const lookup of [false, busy, unreachable]) {
               const flaky = losing(then, () => lookup);
               yield* Effect.gen(function* () {
-                const fiber = yield* Effect.forkChild(Effect.flip(send));
+                const fiber = yield* Effect.forkChild(send);
                 yield* TestClock.adjust("200 millis");
-                assert.strictEqual(yield* Fiber.join(fiber), unreachable, then.message);
+                const { hashes } = yield* Fiber.join(fiber);
+                assert.deepStrictEqual(hashes, [keccak256(flaky.sends[0]!.raw)], then.message);
                 // the same bytes both times: nothing was signed again
                 assert.strictEqual(flaky.sends.length, 2);
                 assert.strictEqual(new Set(flaky.sends.map(({ raw }) => raw)).size, 1);
                 // the counter is in doubt: the next send asks for the count
                 const before = flaky.count("eth_getTransactionCount");
-                yield* Effect.flip(send);
+                const next = yield* Effect.forkChild(Effect.exit(send));
+                yield* TestClock.adjust("20 seconds");
+                yield* Fiber.join(next);
                 assert.isAbove(flaky.count("eth_getTransactionCount"), before);
               }).pipe(flaky.provide);
             }
           }
         }).pipe(Effect.provide(Alice)),
-    );
-
-    it.effect("the first answer that was lost is the one said, when two are", () =>
-      Effect.gen(function* () {
-        let answers = 0;
-        const later = new TransportError.TransportError({
-          reason: { _tag: "HttpStatus", status: 429, body: "" },
-          message: "Too many requests",
-        });
-        const flaky = node({ send: () => Effect.fail(answers++ === 0 ? unreachable : later) });
-        const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(flaky.provide));
-        yield* TestClock.adjust("3 minutes");
-        assert.strictEqual(yield* Fiber.join(fiber), unreachable);
-      }).pipe(Effect.provide(Alice)),
     );
   });
 
@@ -323,10 +314,9 @@ describe("a node that answers", () => {
       // its nonce is used by then: what the node had is in a block
       const used = yield* outcome(nethermind("nonce too low"));
       assert.strictEqual(used._tag, "Success");
-      // and a node that cannot be asked says nothing
+      // and a node that cannot be asked says nothing: it may have it
       const deaf = yield* outcome(nethermind("insufficient funds", () => unreachable));
-      assert(deaf._tag === "Failure");
-      assert.strictEqual(deaf.failure._tag, "TransportError");
+      assert.strictEqual(deaf._tag, "Success");
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -343,7 +333,7 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect('"nonce too low", and nobody says whose it is: a lost answer, and no other nonce', () =>
+  it.effect('"nonce too low", and nobody says whose it is: its hash, and no other nonce', () =>
     Effect.gen(function* () {
       for (const lookup of [unreachable, refusal("rate limited")]) {
         const vague = node({
@@ -351,10 +341,8 @@ describe("a node that answers", () => {
           knows: () => lookup,
           count: () => 5,
         });
-        const error = yield* Effect.flip(send).pipe(vague.provide);
-        assert(error._tag === "TransportError");
-        assert.strictEqual(error.cause, lookup);
-        assert.include(error.message, "nonce too low");
+        const { hashes } = yield* send.pipe(vague.provide);
+        assert.deepStrictEqual(hashes, [keccak256(vague.sends[0]!.raw)]);
         assert.strictEqual(vague.sends.length, 1);
       }
     }).pipe(Effect.provide(Alice)),

@@ -5,6 +5,7 @@
  * until something puts it in doubt. What the node forgets is found by `look.ts`.
  */
 import { Effect, Semaphore } from "effect";
+import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -19,6 +20,12 @@ export interface Kept {
   readonly raw: Hex.Hex | undefined;
   /** Its place among those that were accepted. */
   readonly order: number;
+}
+
+/** A transaction the node has not got, and refuses. */
+export interface Refused {
+  readonly hash: Hash.Hash;
+  readonly refused: RpcError;
 }
 
 /** Where an account stands on a chain, as its signers know it. */
@@ -48,6 +55,8 @@ export interface Counter {
   /** The hole the last look found, and the last one a warning was logged for. */
   missing: number | undefined;
   warned: number | undefined;
+  /** The transaction that was sent at that hole, and why the node refuses it now. */
+  refused: Refused | undefined;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
   doubts: number;
   /** How many of those doubts the node's count has answered. */
@@ -83,6 +92,7 @@ export const of = (
         looking: undefined,
         missing: undefined,
         warned: undefined,
+        refused: undefined,
         doubts: 1,
         answered: 0,
         lock: Semaphore.makeUnsafe(1),
@@ -181,6 +191,7 @@ export const reset = (counter: Counter): void => {
   counter.sent.clear();
   counter.missing = undefined;
   counter.warned = undefined;
+  counter.refused = undefined;
   doubt(counter);
 };
 

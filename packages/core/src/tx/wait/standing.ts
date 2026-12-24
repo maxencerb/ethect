@@ -16,7 +16,9 @@
  *     for 2 minutes                      eth_getTransactionByHash: the node still has it, or
  *                                        forgot it, at 3 heads in a row                   → lost
  *                                        not asked when its signer said the nonce: it may have
- *                                        gone where this node does not see it
+ *                                        gone where this node does not see it. The signer sends it
+ *                                        again, and the node refuses it: at 3 heads in a row, and
+ *                                        for 2 minutes                                    → lost
  *   its nonce is taken                   at 2 heads in a row, and for 10 seconds: by what?
  *                                                                                    replaced.ts
  *     the same call, other fees          it was sped up: the new hash is followed
@@ -172,9 +174,26 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
   }
   // The node had it, and may have forgotten it since. It is asked now and then, or this wait
   // would have no end.
-  if (sent.signed || waited - heard < FORGOTTEN.lasting) return free;
+  if (sent.signed) return yield* bySigner({ ...free, forgotten: tx.forgotten }, sent, look);
+  if (waited - heard < FORGOTTEN.lasting) return free;
   if ((yield* knownOf(hash)) !== undefined) return { ...free, heard: waited };
   return unheard({ ...free, forgotten: tx.forgotten }, look);
+});
+
+/**
+ * Its signer said its nonce: it may have gone where this node does not see it, and the silence of
+ * the node says nothing. The signer may know more: the node refused it when it was sent again.
+ */
+const bySigner = Effect.fnUntraced(function* (
+  { forgotten: before, ...tx }: Followed,
+  { from }: Sent,
+  { waited }: Look,
+): Standing {
+  const cause = yield* Lookout.refusal(from, tx.hash);
+  if (cause === undefined) return tx;
+  const forgotten = seen(before, waited);
+  const lost = { reason: "unknownTransaction", transaction: tx.hash, cause } as const;
+  return { ...tx, forgotten, lost: isSure(forgotten, waited, FORGOTTEN) ? lost : undefined };
 });
 
 /** The node has neither the transaction nor its receipt. It may not have heard of it yet. */

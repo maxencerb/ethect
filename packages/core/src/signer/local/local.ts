@@ -150,8 +150,8 @@ export const sender = (
   });
 
   /**
-   * Signs a transaction at a nonce and hands it to the network. Accepted, it is kept, to be sent
-   * again if the node forgets it: beside a later send, or by a wait on this transport.
+   * Signs a transaction at a nonce and hands it to the network. It is kept, to be sent again if
+   * the node forgets it, or never got it: beside a later send, or by a wait on this transport.
    */
   const send = (transaction: Prepared) =>
     Effect.fnUntraced(function* (nonce: number) {
@@ -159,9 +159,11 @@ export const sender = (
       counter.taken.add(nonce);
       return yield* Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
-        const hash = yield* deliver(signed);
+        const { hash, inDoubt } = yield* deliver(signed);
         const shown = yield* toTheNode;
         Counter.keep(counter, nonce, { hash, raw: shown ? signed.raw : undefined });
+        // the next send looks first, and sends these bytes again if the node has not got them
+        if (inDoubt) Counter.doubt(counter);
         if (shown) yield* Lookout.leave(address, Look.forWaits(counter));
         return { hash, nonce };
       }).pipe(Effect.ensuring(Effect.sync(() => counter.taken.delete(nonce))));
