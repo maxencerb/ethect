@@ -258,10 +258,12 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
+| `PermitUnsupported` | [`Permit`](/reference/standards/permit/#permitunsupported) | The token has no permit, or refuses the signature: approve in a transaction. `reason` says why |
 | `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none |
 | `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
+| `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
 | `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
 | `SiweMalformed` | [`Siwe.make`](/reference/siwe/make/#malformed), and what reads a sign-in | The text is no sign-in message, or a field cannot be in one. `field` says which |
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
@@ -275,7 +277,7 @@ page. [Failures](/reference/tx/failures/) has every field of the five failures o
 Every failure in the table is a plain class. Those above `InvalidAddressError` have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
-`AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
+`PermitUnsupported`, `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
 or of a command, each crosses a wire as its tag and its fields, and is read back as an instance
 of its class. Its message no longer says the read. A program that writes no failure ships no
 Schema for them.
