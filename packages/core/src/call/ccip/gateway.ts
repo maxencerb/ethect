@@ -48,15 +48,21 @@ export const isRefusal = ({ reason }: Unanswered): boolean =>
 /** The longest text of a contract or of a gateway that a message repeats. */
 const MAX_TEXT = 200;
 
-/** A gateway as a message names it: its URL as the contract wrote it, cut when it is long. */
-const named = (url: string): string =>
-  `The gateway ${url.length > MAX_TEXT ? `${url.slice(0, MAX_TEXT)}…` : url}`;
+/**
+ * That text, as a message repeats it: cut when it is long, and with a space for each control
+ * character, which a terminal would obey.
+ */
+const quoted = (text: string): string =>
+  (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/\p{Cc}/gu, " ");
 
-/** What a gateway says of its failure: `{ "message": "…" }`, as EIP-3668 has it. */
-const said = (body: string): string => {
-  const json = jsonOf(body);
-  const message = Predicate.hasProperty(json, "message") ? json.message : undefined;
-  return typeof message === "string" ? `: ${message.slice(0, MAX_TEXT)}` : "";
+/** A gateway as a message names it: its URL as the contract wrote it. */
+const named = (url: string): string => `The gateway ${quoted(url)}`;
+
+/** What a gateway says of its failure: `{ "message": "…" }` as JSON, as EIP-3668 has it. */
+const said = (json: boolean, body: string): string => {
+  const parsed = json ? jsonOf(body) : undefined;
+  const message = Predicate.hasProperty(parsed, "message") ? parsed.message : undefined;
+  return typeof message === "string" ? `: ${quoted(message)}` : "";
 };
 
 /** The bytes a gateway answered: `{ "data": "0x…" }`, or the hex alone when the body is not JSON. */
@@ -75,14 +81,14 @@ const askOne = Effect.fnUntraced(function* (
   url: string,
   { sender, data }: Query,
 ): Effect.fn.Return<Hex.Hex, Unanswered> {
-  const target = url.replace("{sender}", sender).replace("{data}", data);
+  const target = url.replaceAll("{sender}", sender).replaceAll("{data}", data);
   const posted = url.includes("{data}") ? {} : { body: { data, sender } };
   const { status, json, body } = yield* Effect.mapError(send(http, target, posted), (reason) =>
     unanswered(`${named(url)} gave no answer: ${reason}`),
   );
   const start = body.slice(0, MAX_TEXT);
   if (status < 200 || status >= 300) {
-    const message = `${named(url)} answered with HTTP status ${status}${said(body)}`;
+    const message = `${named(url)} answered with HTTP status ${status}${said(json, body)}`;
     return yield* Effect.fail(unanswered(message, { _tag: "HttpStatus", status, body: start }));
   }
   const answered = dataOf(json, body);

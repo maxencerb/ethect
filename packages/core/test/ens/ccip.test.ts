@@ -219,6 +219,53 @@ describe("an offchain lookup", () => {
     }),
   );
 
+  it.effect("every place of the URL template is filled, the second as the first", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => record("ok"));
+      const template = "https://gateway.test/{sender}/{data}?again={data}&of={sender}";
+      yield* Effect.provide(Ens.text("a.eth", "url"), names(lookup([template]), http).layer);
+      const { UNIVERSAL } = Names;
+      assert.deepStrictEqual(
+        http.requests.map(({ url }) => url),
+        [`https://gateway.test/${UNIVERSAL}/0x1234?again=0x1234&of=${UNIVERSAL}`],
+      );
+    }),
+  );
+
+  it.effect("an error is read as JSON only when it says it is", () =>
+    Effect.gen(function* () {
+      const body = JSON.stringify({ message: "not here" });
+      const messageOf = (response: () => Response) =>
+        Ens.text("a.eth", "url").pipe(
+          Effect.provide(
+            names(lookup(["https://gateway.test/{data}"]), FakeHttp.make(response)).layer,
+          ),
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const start = "The gateway https://gateway.test/{data} answered with HTTP status 500";
+      const plain = { status: 500, headers: { "content-type": "text/plain" } };
+      assert.strictEqual(yield* messageOf(() => new Response(body, plain)), start);
+      const json = () => FakeHttp.json({ message: "not here" }, 500);
+      assert.strictEqual(yield* messageOf(json), `${start}: not here`);
+    }),
+  );
+
+  it.effect("the text of a server and of a contract is cut, and its control characters go", () =>
+    Effect.gen(function* () {
+      const escape = String.fromCharCode(27);
+      const http = FakeHttp.make(() =>
+        FakeHttp.json({ message: `${escape}[31mred\n${"x".repeat(300)}` }, 500),
+      );
+      const ens = names(lookup([`https://gateway.test/{data}?${escape}[2J`]), http);
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      assert.strictEqual(
+        error.message,
+        `The gateway https://gateway.test/{data}?${" "}[2J answered with HTTP status 500:  [31mred ${"x".repeat(191)}…`,
+      );
+    }),
+  );
+
   it.effect("a gateway is told nothing of the program: no trace header goes with the request", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(() => record("ok"));
