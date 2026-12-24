@@ -36,8 +36,8 @@ export interface Wallet {
   readonly standard: (method: string, params: unknown) => Effect.Effect<unknown, unknown>;
 }
 
-const refusal = (code: number, message: string): Effect.Effect<never, Failure> =>
-  Effect.fail({ code, message });
+const refusal = (code: number, message: string, data?: unknown): Effect.Effect<never, Failure> =>
+  Effect.fail({ code, message, ...(data === undefined ? {} : { data }) });
 
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
 
@@ -274,8 +274,25 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   ];
 };
 
-/** Rabby (rpcFlow.ts): a method with no handler is not found, and EIP-5792 has none. */
-const rabby = without(-32601, (method) => `method [${method}] doesn't has corresponding handler`);
+/**
+ * Rabby (rpcFlow.ts, controller.ts): a method with no handler is not found, and EIP-5792 has
+ * none. Its 4902 reaches the app inside an internal error.
+ */
+const rabby = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
+  ...without(-32601, (method) => `method [${method}] doesn't has corresponding handler`),
+  {
+    method: "wallet_switchEthereumChain",
+    respond: (params) =>
+      Effect.gen(function* () {
+        const asked = (first(params) as { readonly chainId?: string } | undefined)?.chainId;
+        if (asked !== undefined && !(yield* wallet.known).includes(Number(asked))) {
+          const message = `Unrecognized chain ID "${asked}". Try adding the chain using wallet_switchEthereumChain first.`;
+          return yield* refusal(-32603, message, { originalError: { code: 4902, message } });
+        }
+        return yield* wallet.standard("wallet_switchEthereumChain", params);
+      }),
+  },
+];
 
 /** The handlers of a profile, to put before those of the wallet it changes. */
 export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
@@ -288,6 +305,6 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
     case "Rainbow":
       return rainbow(wallet);
     case "Rabby":
-      return rabby;
+      return rabby(wallet);
   }
 };

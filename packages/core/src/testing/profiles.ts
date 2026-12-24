@@ -20,7 +20,7 @@ const RAINBOW =
   "https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451";
 const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
-const RABBY = "https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254";
+const RABBY = "https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d8b483f03a97e78ce81707";
 
 /** The wallets read so far. */
 export const profiles: {
@@ -36,7 +36,10 @@ export const profiles: {
   readonly metamask: Profile;
   /** Rainbow v1.6.11. `from` required, -32004 when the account cannot be delegated. */
   readonly rainbow: Profile;
-  /** Rabby v0.94.18: no EIP-5792, -32601 for all three methods. Brave and Frame do the same. */
+  /**
+   * Rabby v0.94.21: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
+   * not know is an internal error that holds the 4902.
+   */
   readonly rabby: Profile;
 } = {
   ambire: {
@@ -91,12 +94,14 @@ export const profiles: {
   },
   rabby: {
     _tag: "Rabby",
-    release: "v0.94.18",
+    release: "v0.94.21",
     sources: [
       // a method with no handler, other than eth_*: -32601
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L67-L92`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L99-L123`,
       // the wallet_* handlers: none of EIP-5792
-      `${RABBY}/src/background/controller/provider/controller.ts#L1645-L1830`,
+      `${RABBY}/src/background/controller/provider/controller.ts#L1640-L1846`,
+      // a chain it does not know: a 4902, which its content script sends on inside a -32603
+      `${RABBY}/src/background/controller/provider/controller.ts#L1690-L1740`,
     ],
   },
 };

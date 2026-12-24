@@ -94,6 +94,16 @@ describe("RpcError", () => {
     assert.strictEqual(error.reason._tag, "UserRejectedRequest");
   });
 
+  it("reads the error a wallet wrapped in an internal one", () => {
+    // Rabby, for a chain it does not know
+    const message = 'Unrecognized chain ID "0xb39df".';
+    const originalError = { code: 4902, message };
+    assert.strictEqual(reason(-32603, message, { originalError })._tag, "UnrecognizedChain");
+    // the code that holds it says what kind of answer it is: only an internal error is opened
+    assert.strictEqual(reason(4001, "no", { originalError })._tag, "UserRejectedRequest");
+    assert.strictEqual(reason(-32603, message, { originalError: {} })._tag, "InternalError");
+  });
+
   it("looks one level into a relayed error, however deep the data goes", () => {
     const cyclic: { code: number; message: string; data?: unknown } = {
       code: -32603,

@@ -25,7 +25,8 @@ const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(
 const ask = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>
   Effect.tryPromise({
     try: () => wallet.provider.request({ method, params }),
-    catch: (failure) => failure as { readonly code: number; readonly message: string },
+    catch: (failure) =>
+      failure as { readonly code: number; readonly message: string; readonly data?: unknown },
   });
 
 /** The error a wallet rejects a request with, as it sends it. */
@@ -371,6 +372,21 @@ anvil("TestWallet like Rabby", (it) => {
       }
       // what is not EIP-5792 is answered as before
       assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+    }),
+  );
+
+  it.effect("holds the 4902 of a chain it does not know in an internal error", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby });
+      const message =
+        'Unrecognized chain ID "0x2105". Try adding the chain using wallet_switchEthereumChain first.';
+      assert.deepStrictEqual(
+        yield* refusal(wallet, "wallet_switchEthereumChain", [{ chainId: "0x2105" }]),
+        { code: -32603, message, data: { originalError: { code: 4902, message } } },
+      );
+      // a chain it knows is switched to as anywhere
+      yield* Wallet.switchEthereumChain({ chainId: ANVIL }).pipe(through(wallet));
     }),
   );
 });

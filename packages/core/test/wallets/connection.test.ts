@@ -872,6 +872,17 @@ describe("Connection.switchChain", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("reads that answer where Rabby puts it, inside an internal error", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ like: TestWallet.profiles.rabby });
+      yield* Connection.connect(wallet.wallet);
+      const unknown = yield* Effect.flip(Connection.switchChain(8453));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      yield* Connection.switchChain(base);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 8453));
+    }).pipe(app(), node()),
+  );
+
   it.effect("names the explorer of a chain it offers", () =>
     Effect.gen(function* () {
       const provider = on(1, {
