@@ -1495,13 +1495,13 @@ export const guides = {
           ],
           [
             "Wallet",
-            "The wallet cannot identify the batch. `Tx.wait` reports `UnknownBatch`.",
-            "UnknownBatch",
+            "The wallet cannot identify the batch. `Tx.wait` fails with `TxLost`.",
+            "TxLost",
           ],
           [
             "Program",
-            "Keep the pending data. A click checks again before any new signature.",
-            "Keep pending",
+            "Keep the pending data. Sign again only once the user has looked in their wallet.",
+            "Ask the user",
           ],
         ],
       },

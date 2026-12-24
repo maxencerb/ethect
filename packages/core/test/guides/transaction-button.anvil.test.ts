@@ -10,6 +10,7 @@ import {
   Erc20,
   Erc4626,
   Err,
+  Hex,
   Signer,
   Tx,
   Wallets,
@@ -55,10 +56,6 @@ type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 // One pending per account: a batch is only known to the wallet of the account that sent it.
 const key = (account: Address.Address) => `pending:${account}`;
 
-// A wallet that does not know the batch never will, and the batch may still be mined.
-const unknown = (error: unknown) =>
-  error instanceof Signer.Error && error.reason === "UnknownBatch";
-
 // What the page shows for one signature.
 interface Row {
   readonly step: Tx.Step; // the calls, whether they are atomic, the account, the chain
@@ -81,22 +78,25 @@ const storage = () => {
 };
 
 const page = (localStorage: ReturnType<typeof storage>) => {
-  // In a block, over (Tx.isOutcome: reverted, or dropped), or unknown. Anything else means
-  // nobody could say: it is asked again.
-  const settled = (pending: Tx.Pending, calls: Calls = []) => {
-    const forget = () => Effect.sync(() => localStorage.removeItem(key(pending.from)));
-    return Tx.wait(pending, { errors: Err.of(calls) }).pipe(
-      Effect.retry({
-        while: (error) => !Tx.isOutcome(error) && !unknown(error),
-        schedule: Schedule.spaced("50 millis"),
-      }),
-      Effect.tap(forget),
-      // over: forgotten. An unknown one is kept
-      Effect.tapError((error) => (Tx.isOutcome(error) ? forget() : Effect.void)),
-    );
-  };
+  const keep = (pending: Tx.Pending) =>
+    Effect.sync(() => localStorage.setItem(key(pending.from), Tx.toJson(pending)));
+  const forget = (account: Address.Address) =>
+    Effect.sync(() => localStorage.removeItem(key(account)));
 
-  // What this account left pending is waited for. It fails while its wallet does not know it.
+  // Waits for the end of it, and forgets it there. What is not over is kept.
+  const settled = (pending: Tx.Pending, calls: Calls = []) =>
+    Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+      Effect.retry({
+        // not over, and not lost: nobody answered. Asked again, for a minute
+        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
+        schedule: Schedule.spaced("50 millis"),
+        times: 12,
+      }),
+      Effect.tap(forget(pending.from)),
+      Effect.tapError((error) => (Tx.isOutcome(error) ? forget(pending.from) : Effect.void)),
+    );
+
+  // What this account left is waited for. It fails while nobody knows how it ended.
   const resume = (account: Address.Address | undefined) =>
     Effect.suspend(() => {
       const stored = Tx.fromJson(account && localStorage.getItem(key(account)));
@@ -104,13 +104,27 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       return Effect.catchIf(settled(stored.value), Tx.isOutcome, () => Effect.void);
     });
 
+  // Several calls go out as a batch. Its id is ours: it is known before the wallet is asked.
+  const batchOf = ({ calls, from, chainId }: Tx.Step): Tx.Handle | undefined => {
+    if (calls.length < 2) return undefined;
+    const id = Hex.fromBytes(crypto.getRandomValues(new Uint8Array(32)));
+    return { _tag: "Handle", kind: "eip5792", id, from, chainId };
+  };
+
   // One click: one signature, then its block. `update` is the `setState` of that row.
   const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
     Effect.gen(function* () {
       update({ status: "signing" });
-      yield* resume(step.from); // no signature while an earlier batch may still be mined
-      const pending = yield* Tx.submit(step); // the wallet prompts
-      localStorage.setItem(key(step.from), Tx.toJson(pending)); // plain data, for a reload
+      yield* resume(step.from); // no signature while an earlier one may still be mined
+      const batch = batchOf(step);
+      if (batch) yield* keep(batch); // for a reload while the wallet asks
+      const pending = yield* Tx.submit(step, batch && { id: batch.id }).pipe(
+        // refused: nothing was sent. After a `SignerError`, the wallet may have it
+        Effect.tapError((error) =>
+          error._tag === "SignerError" ? Effect.void : forget(step.from),
+        ),
+      );
+      yield* keep(pending); // plain data, for a reload
       update({ status: "pending" });
       yield* settled(pending, step.calls);
       update({ status: "done" });
@@ -173,9 +187,20 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       return run(sign(step, update));
     };
 
+    // Nobody knows how the last one ended: the user looked in their wallet, and says go on.
+    const lost = () => rows?.some(({ error }) => error?._tag === "TxLost") ?? false;
+    const startAgain = () => {
+      setRows((rows) => rows?.map(({ step }) => ({ step, status: "todo" })));
+      return run(forget(account!));
+    };
+
     return {
       seen,
       next,
+      startAgain: Effect.promise(() => startAgain()),
+      get lost() {
+        return lost();
+      },
       /** A click on the button, waited for until its row is done or failed. */
       click: Effect.promise(() => next()),
       /** The component rendered for another account, with the calls of that account. */
@@ -208,21 +233,54 @@ const page = (localStorage: ReturnType<typeof storage>) => {
   return { useFlow };
 };
 
+// `sent.ts`: whether an account sent something since its nonce was `before`.
+const sentSince = (account: Address.Address, before: number) =>
+  Effect.map(Eth.getTransactionCount(account, "pending"), (now) => now > before);
+
 /** The page is closed: its runtime is gone, with every click that was still running. */
 const closed = (app: Ethect) => Effect.promise(() => app.runtime.dispose());
 
-/** The same wallet, which says what it says and then answers 5760 to every batch. */
-const refusingBatches = ({ wallet, provider }: TestWallet.TestWallet): Wallets.Wallet => {
-  const refusing: Eip1193.Provider = {
-    request: (args) =>
-      args.method === "wallet_sendCalls"
-        ? Promise.reject({ code: 5760, message: "The wallet does not batch on this chain" })
-        : provider.request(args),
+/** The same wallet, with the answers of `instead` to the methods it has one for. */
+const answering = (
+  { wallet, provider }: TestWallet.TestWallet,
+  instead: (args: Parameters<Eip1193.Provider["request"]>[0]) => Promise<unknown> | undefined,
+): Wallets.Wallet => {
+  const answers: Eip1193.Provider = {
+    request: (args) => instead(args) ?? provider.request(args),
     on: (event, listener) => provider.on(event, listener),
     removeListener: (event, listener) => provider.removeListener(event, listener),
   };
-  return { ...wallet, provider: Effect.succeed(refusing) };
+  return { ...wallet, provider: Effect.succeed(answers) };
 };
+
+const refuses = (code: number, method: string) =>
+  Promise.reject({ code, message: `The wallet refuses ${method}` });
+
+/** It says what it can do and then answers 5760 to every batch. */
+const refusingBatches = (wallet: TestWallet.TestWallet) =>
+  answering(wallet, ({ method }) =>
+    method === "wallet_sendCalls" ? refuses(5760, method) : undefined,
+  );
+
+/** It knows nothing of EIP-5792. */
+const without5792 = (wallet: TestWallet.TestWallet) =>
+  answering(wallet, ({ method }) =>
+    /Capabilities|Calls/.test(method) ? refuses(-32601, method) : undefined,
+  );
+
+/** It takes a batch, and cannot say where it stands. */
+const failingStatus = (wallet: TestWallet.TestWallet) =>
+  answering(wallet, ({ method }) =>
+    method === "wallet_getCallsStatus" ? refuses(-32603, method) : undefined,
+  );
+
+/** It takes a batch, and its answer never reaches the page: that one was closed meanwhile. */
+const unheard = (wallet: TestWallet.TestWallet) =>
+  answering(wallet, (args) =>
+    args.method === "wallet_sendCalls"
+      ? wallet.provider.request(args).then(() => new Promise(() => {}))
+      : undefined,
+  );
 
 /** A deposit to make: the fixtures, a wallet of the first account, and the page connected to it. */
 const depositing = (
@@ -610,7 +668,7 @@ anvil("guide: a button with steps", (it) => {
       // another wallet answers that it does not know it. That is no word on the batch, which
       // is still on its way: the wait says so, and does not say the batch was dropped.
       const asking = yield* reloaded.click(reasonOf(Tx.wait(pending)));
-      assert.deepStrictEqual(asking, Exit.succeed("UnknownBatch"));
+      assert.deepStrictEqual(asking, Exit.succeed("unknownBatch"));
       yield* Chain.mine();
       assert.strictEqual(yield* sharesOf(vault, alice), 40n);
     }),
@@ -643,8 +701,8 @@ anvil("guide: a button with steps", (it) => {
       yield* again.click;
       assert.deepStrictEqual(again.shown, ["approve + deposit: failed"]);
       const error = again.rows![0]!.error!;
-      assert.strictEqual(error._tag, "SignerError");
-      assert.include(error.message, "may still be mined");
+      assert.strictEqual(error._tag, "TxLost");
+      assert.include(error.message, "look in the wallet before you sign again");
       assert.notInclude(yield* asked(other), "wallet_sendCalls");
       assert.deepStrictEqual(stored(alice), pending);
       assert.strictEqual(again.button, "approve + deposit");
@@ -662,6 +720,99 @@ anvil("guide: a button with steps", (it) => {
       assert.deepStrictEqual(again.shown, ["approve + deposit: done"]);
       assert.isUndefined(stored(alice));
       assert.strictEqual(yield* sharesOf(vault, alice), 80n);
+    }),
+  );
+
+  it.effect(
+    "a wallet that has no batches cannot say either: the retry ends, and so does the row",
+    () =>
+      Effect.gen(function* () {
+        const { alice, vault, app, localStorage, stored, calls, flow } = yield* depositing({
+          atomic: "supported",
+        });
+        yield* Chain.automine(false);
+        void flow.next();
+        yield* eventually(() => flow.rows?.[0]?.status === "pending");
+        yield* closed(app);
+
+        // The same account in a wallet without EIP-5792: it answers -32601 to every such method.
+        const other = yield* TestWallet.make({ accounts: [alice], atomic: "unsupported" });
+        const second = { ...without5792(other), id: "other.wallet" };
+        const reloaded = yield* ethect(Wallets.of([second]));
+        yield* reloaded.click(Connection.connect(second));
+        const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
+        yield* eventually(() => again.rows !== undefined);
+        yield* again.click;
+        assert.deepStrictEqual(again.shown, ["approve: failed", "deposit: todo"]);
+        assert.isTrue(again.lost);
+        assert.isDefined(stored(alice));
+
+        // The user looked in the wallet that took it, and it was mined: they go on from there.
+        yield* Chain.mine();
+        assert.strictEqual(yield* sharesOf(vault, alice), 40n);
+        yield* again.startAgain;
+        assert.isFalse(again.lost);
+        assert.isUndefined(stored(alice));
+        assert.strictEqual(again.button, "approve");
+      }),
+  );
+
+  it.effect("a node that does not answer: asked again, then the row says so and it is kept", () =>
+    Effect.gen(function* () {
+      const { alice, wallet, app, localStorage, stored, calls, flow } = yield* depositing({
+        atomic: "supported",
+      });
+      yield* Chain.automine(false);
+      void flow.next();
+      yield* eventually(() => flow.rows?.[0]?.status === "pending");
+      const pending = stored(alice)!;
+      yield* closed(app);
+      // a wallet that can no longer say where a batch stands, for a reason that may pass
+      const reloaded = yield* ethect(Wallets.of([failingStatus(wallet)]));
+      yield* reloaded.click(Connection.connect(failingStatus(wallet)));
+      yield* Chain.mine();
+      const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
+      yield* Effect.repeat(Effect.andThen(Chain.mine(), Effect.sleep("20 millis")), {
+        until: () => again.rows !== undefined,
+      });
+      // the plan is made, and what is not over is still there: a click waits for it first
+      assert.deepStrictEqual(again.shown, ["approve + deposit: todo"]);
+      assert.deepStrictEqual(stored(alice), pending);
+    }),
+  );
+
+  it.effect("a reload while the wallet asks: the id of the batch is known already", () =>
+    Effect.gen(function* () {
+      const { alice, vault, wallet, app, localStorage, stored, calls, flow } = yield* depositing(
+        { atomic: "supported" },
+        40n,
+        unheard,
+      );
+      void flow.next();
+      // The user says yes, and the page is closed before it hears of it.
+      yield* Effect.repeat(sharesOf(vault, alice), { until: (shares) => shares === 40n });
+      assert.strictEqual(flow.rows?.[0]?.status, "signing");
+      assert.strictEqual(stored(alice)?._tag, "Handle");
+      yield* closed(app);
+
+      // Loaded again, the page finds the batch it never got an answer for: it is over.
+      const reloaded = yield* ethect(Wallets.of([wallet.wallet]));
+      yield* reloaded.click(Connection.connect(wallet.wallet));
+      const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
+      yield* eventually(() => again.rows !== undefined);
+      assert.isUndefined(stored(alice));
+      assert.strictEqual(yield* sharesOf(vault, alice), 40n);
+    }),
+  );
+
+  it.effect("one transaction signed after a reload: its hash is lost, and the nonce moved", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* setup;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const before = yield* Eth.getTransactionCount(alice, "pending");
+      assert.isFalse(yield* sentSince(alice, before));
+      yield* Tx.submit({ to: bob, value: 1n }).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+      assert.isTrue(yield* sentSince(alice, before));
     }),
   );
 
