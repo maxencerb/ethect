@@ -250,6 +250,9 @@ export const onPick = (wallet: Wallets.Wallet, nonce: string) =>
   });
 ```
 
+**Inside a wallet's browser, use the first button.** The page is
+[connected as it opens](/guides/inside-a-wallet/), so signing in is one prompt.
+
 **Some wallets need the nonce before the click.** A wallet that opens in a window of its own
 needs a click that has just happened, or the browser blocks the window. For such a wallet, the
 first button also asks for its nonce as the page opens, and for a new one after 10 minutes.
