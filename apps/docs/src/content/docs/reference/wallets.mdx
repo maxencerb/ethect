@@ -36,7 +36,7 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
-| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect`. |
+| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect` and `cancel`. |
 
 ## Wallet
 
@@ -50,6 +50,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the app connects or reconnects to this wallet, and not before. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
+| `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
 
 An injected wallet's `provider` is already there. A wallet with an SDK loads it in that effect, so
 nothing is loaded for a wallet nobody picks.
@@ -109,6 +110,34 @@ const phone: Wallets.Wallet = {
   provider was asked for.
 - **It runs while the wallet is being asked too.** The user may give up just after the session was
   opened.
+
+### A wallet that shows something
+
+A popup, or a code to scan, stays on the screen when nobody waits for the connection any more: the
+page interrupted `Connection.connect`, or the user picked another wallet. `cancel` takes it away.
+
+```ts {14}
+import { Effect } from "effect";
+import type { Eip1193, Wallets } from "@ethect/core";
+
+// Stands for a wallet the page opens in a popup.
+declare const popup: {
+  readonly provider: Eip1193.Provider;
+  readonly close: Effect.Effect<void>;
+};
+
+const inPopup: Wallets.Wallet = {
+  id: "com.example.popup",
+  name: "Popup",
+  provider: Effect.succeed(popup.provider),
+  cancel: popup.close,
+};
+```
+
+- **It ends no session.** What the wallet has open already stays: `disconnect` ends that.
+- **It never runs once the wallet gave its accounts**, or refused.
+- **Only a click on the same wallet waits for it**, so that the wallet shows one thing at a time. If
+  it fails, the log has a warning.
 
 ## browser
 
