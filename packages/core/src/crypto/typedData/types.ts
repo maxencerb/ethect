@@ -18,6 +18,12 @@ const NAME_REGEXP = /^[A-Za-z0-9_$:]+$/;
 // What reads as a type of Solidity, sizes that do not exist included: others would read `uint7` as one.
 const SOLIDITY_REGEXP = /^(address|bool|string|(u?int|bytes)\d*)$/;
 
+/**
+ * What the text of a type is made of. In the name of a field, it would end the field, or the
+ * struct, and begin another one: the hash would be the one of a type nobody declared.
+ */
+const FORGES_REGEXP = /[(),]/;
+
 /** The fields a domain can have, in the order of the standard. */
 const domainFields = [
   { name: "name", type: "string" },
@@ -34,7 +40,10 @@ const itemOf = (type: string): string => {
 };
 
 const isField = (u: unknown): u is Types[string][number] =>
-  Predicate.isReadonlyObject(u) && Predicate.isString(u.name) && Predicate.isString(u.type);
+  Predicate.isReadonlyObject(u) &&
+  Predicate.isString(u.name) &&
+  u.name !== "" &&
+  Predicate.isString(u.type);
 
 /**
  * `EIP712Domain` for a domain: the fields it has, in the order of the
@@ -52,8 +61,8 @@ export const domainType = (
 
 /**
  * What keeps the types from being hashed, if anything: a struct under the name
- * of a type of Solidity, or a field whose type is neither declared nor one of
- * Solidity's.
+ * of a type of Solidity, a field whose name would read as another type, or one
+ * whose type is neither declared nor one of Solidity's.
  */
 export const problem = (types: Types): string | undefined => {
   for (const [name, fields] of Object.entries(types)) {
@@ -63,6 +72,9 @@ export const problem = (types: Types): string | undefined => {
     if (!Array.isArray(fields)) return `The type ${name} is not a list of fields`;
     for (const field of fields) {
       if (!isField(field)) return `The type ${name} has a field with no name or no type`;
+      if (FORGES_REGEXP.test(field.name)) {
+        return `The type ${name} has a field named ${JSON.stringify(field.name)}: with a parenthesis or a comma, it would be signed as another type`;
+      }
       const type = itemOf(field.type);
       if (!Object.hasOwn(types, type) && !isElementary(type)) {
         return `${name}.${field.name} is of type ${field.type}, which is neither declared nor a type of Solidity`;
