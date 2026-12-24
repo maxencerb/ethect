@@ -131,8 +131,10 @@
     "@adraffy/ens-normalize": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@paulmillr/trusted-setups": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "micro-eth-signer": "catalog:",
     "typescript": "catalog:",
     "viem": "catalog:",
     "vite-plus": "catalog:"
